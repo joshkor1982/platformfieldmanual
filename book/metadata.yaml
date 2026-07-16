@@ -1,0 +1,12 @@
+---
+title: "Platform Field Manual"
+subtitle: "Building Platforms on the Edge, When the Network Isn't There"
+author: "Joshua"
+date: "2026"
+lang: en-US
+titlepage: true
+toc: true
+toc-depth: 1
+book: true
+# Typeset with: pandoc *.md --metadata-file metadata.yaml -o platform-field-manual.pdf --pdf-engine=typst
+---
