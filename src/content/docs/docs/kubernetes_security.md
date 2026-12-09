@@ -1,6 +1,6 @@
 ---
 title: "Kubernetes RBAC and Pod Security Field Manual"
-description: "Who may do what, and what a pod may do: RBAC, service accounts, Pod Security, and NetworkPolicy by command."
+description: "Who may do what, and what a pod may do: authentication, RBAC, service accounts, Pod Security Admission, NetworkPolicy, audit logging and control plane hardening, by command."
 sidebar:
   label: "Kubernetes Security"
   order: 27
@@ -12,21 +12,29 @@ Download the [Kubernetes Security PDF](/field-manuals/kubernetes_security.pdf) f
 
 ## About This Manual
 
-A terse reference for the two questions a cluster must answer on every request: who may do what, and what a pod may do once it is running. It covers authentication, RBAC, service accounts, Pod Security Admission, the `securityContext` fields that matter, NetworkPolicy, quotas, audit logging, control plane hygiene, and the CIS benchmark. It was written against **Kubernetes v1.37**, the newest stable release line as of 2026-11-15 (v1.37.1, released 2026-09-15; supported lines on that date are v1.35 through v1.37). Every command, field, and configuration key was checked against the official documentation at [https://kubernetes.io/docs/](https://kubernetes.io/docs/) and the kube-bench repository on 2026-11-15. Sample output appears only where it is deterministic, and version-dependent behavior is flagged inline.
+This manual covers the two questions a Kubernetes cluster answers on every request: who may do what, and what a pod may do once it runs. It covers authentication, RBAC, service accounts, Pod Security Admission, the `securityContext` fields that matter, NetworkPolicy, quotas, audit logging, control plane hardening, the CIS Kubernetes Benchmark with kube-bench, and where image policy plugs in. It assumes you can already read pods and namespaces with `kubectl`, as taught in [the Kubernetes manual](/docs/kubernetes/). etcd operation and backup belong to [the etcd manual](/docs/etcd/), Secret handling to [the Secrets manual](/docs/secrets/), node operating system hardening to [the Linux Hardening manual](/docs/linux_hardening/), and policy engines to [the Kyverno manual](/docs/kyverno/).
 
-The companion *Kubernetes Field Manual* covers kubectl fluency, object surgery, and cluster triage. This manual assumes you can already read a pod and a namespace and starts where that one stops.
+It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08, and the supported release lines on that date are v1.35, v1.36 and v1.37. The kube-bench chapter uses kube-bench v0.17.0, released 2026-11-30. Every command, field and configuration key was checked against the official Kubernetes documentation, the Kubernetes source for v1.37.4 and the kube-bench repository on 2026-12-09, and version-dependent behavior is flagged inline.
 
-Print the client and server versions before you trust anything else in this book:
+## What It Is
 
-```console
-$ kubectl version
-```
+Kubernetes security is a set of layers, each answering one question. The API server checks every request: who is asking, whether that identity may do this, and whether the object it sends is acceptable. Once a pod runs, the kubelet and the container runtime enforce what the pod may do on the node, and the network plugin enforces whom it may talk to. Everything rests on the control plane itself: whoever can read etcd or holds the cluster CA owns the cluster, whatever RBAC says.
 
-The shape of every job here: find out which layer refused the request, grant the smallest permission that fixes it, and prove the grant with a read-only check before you walk away.
+| Layer | Question | Controls In This Manual |
+| --- | --- | --- |
+| Authentication | Who is calling? | Certificates, OIDC, service account tokens |
+| Authorization | May this identity do this? | RBAC |
+| Admission | Is this object acceptable? | Pod Security Admission, quotas, ValidatingAdmissionPolicy, webhooks |
+| Runtime | What may the container do on the node? | `securityContext`, seccomp, capabilities |
+| Network | Whom may the pod reach? | NetworkPolicy |
+| Record | What happened? | Audit logging |
+| Foundation | Who can bypass all of the above? | etcd access, encryption at rest, certificates, API server and kubelet flags |
 
-## The Request Path
+The shape of every job in this manual: find out which layer refused or allowed the request, grant the smallest permission that fixes it, and prove the result with a read-only check before you walk away.
 
-Every API request passes three gates in order: authentication, authorization, admission. Knowing which gate rejected you saves most of a troubleshooting session, because each gate has its own error, its own configuration, and its own fix.
+### The Request Path
+
+Every API request passes three gates in order: authentication, authorization, admission. Knowing which gate rejected you saves most of a troubleshooting session, because each gate has its own error, its own configuration and its own fix.
 
 | Gate | Question It Answers | Error You See |
 | --- | --- | --- |
@@ -50,22 +58,11 @@ $ kubectl auth whoami
 The v1.37 reference still labels `kubectl auth whoami` experimental. The answer comes from the stable `authentication.k8s.io/v1` SelfSubjectReview API, so the output shape may change but the facts do not.
 :::
 
-List the admission plugins enabled by default on a control plane node:
+In v1.37 the default admission plugins include `NamespaceLifecycle`, `LimitRanger`, `ServiceAccount`, `PodSecurity`, `ResourceQuota`, `MutatingAdmissionPolicy`, `ValidatingAdmissionPolicy` and the two webhook plugins; the `--enable-admission-plugins` entry in the kube-apiserver reference lists them all. `--enable-admission-plugins` adds plugins to that default set. On a kubeadm control plane node, read what the API server was given:
 
 ```console
-# kube-apiserver -h | grep enable-admission-plugins
+$ sudo grep admission /etc/kubernetes/manifests/kube-apiserver.yaml
 ```
-
-| HTTP Method | Request Verb | Note |
-| --- | --- | --- |
-| `POST` | `create` | Cannot be limited by `resourceNames` |
-| `GET`, `HEAD` on one object | `get` | Returns the full object |
-| `GET` on a collection | `list` | Returns full objects, including Secret data |
-| `GET` with `watch=true` | `watch` | Same data exposure as `list` |
-| `PUT` | `update` | Whole object |
-| `PATCH` | `patch` | Partial object |
-| `DELETE` on one object | `delete` | Not applicable |
-| `DELETE` on a collection | `deletecollection` | Cannot be limited by `resourceNames` |
 
 ## Authentication
 
@@ -183,6 +180,19 @@ rules:
 - `<3>` `get`, `list`, and `watch` return the same data; granting one of them on `secrets` grants the contents.
 - `<4>` `resourceNames` narrows a rule to named objects. It cannot narrow `create` or `deletecollection`, because the name is unknown when the request is authorized.
 
+Authorization sees a verb, not an HTTP method. The API server maps each request to one:
+
+| HTTP Method | Request Verb | Note |
+| --- | --- | --- |
+| `POST` | `create` | Cannot be limited by `resourceNames` |
+| `GET`, `HEAD` on one object | `get` | Returns the full object |
+| `GET` on a collection | `list` | Returns full objects, including Secret data |
+| `GET` with `watch=true` | `watch` | Same data exposure as `list` |
+| `PUT` | `update` | Whole object |
+| `PATCH` | `patch` | Partial object |
+| `DELETE` on one object | `delete` | Not applicable |
+| `DELETE` on a collection | `deletecollection` | Cannot be limited by `resourceNames` |
+
 Create the same Role from the command line:
 
 ```console
@@ -265,10 +275,10 @@ Make the manifest authoritative, removing rules and subjects it no longer lists:
 $ kubectl auth reconcile -f rbac.yaml --remove-extra-permissions --remove-extra-subjects
 ```
 
-Preview a reconcile without changing anything:
+Preview a reconcile without changing anything; `reconcile` supports only the client dry run, which still reads the live objects and lists the rules it would add:
 
 ```console
-$ kubectl auth reconcile -f rbac.yaml --dry-run=server
+$ kubectl auth reconcile -f rbac.yaml --dry-run=client
 ```
 
 ### Default ClusterRoles
@@ -317,7 +327,7 @@ Some grants are worth more than they look. Each of the following turns into clus
 | `create` on `pods` or any workload resource | A pod can mount any Secret in the namespace and run as any service account there; a privileged pod owns the node. |
 | `get`, `list`, or `watch` on `secrets` | All three return the Secret contents, including service account tokens. |
 | `create` on `serviceaccounts/token` | Mints a token for any existing service account in scope. |
-| `get` on `nodes/proxy` | Reaches the kubelet API directly: logs, exec, and attach on every pod on the node, bypassing audit and admission. |
+| Any access to `nodes/proxy`, including `get` | Reaches the kubelet API directly: logs, exec and attach on every pod on the node, bypassing audit and admission. `get` is not read-only here. |
 | `create` on `persistentvolumes` | A `hostPath` PersistentVolume exposes the node filesystem. |
 | `create` on `certificatesigningrequests` plus `update` on `certificatesigningrequests/approval` | Issues client certificates for any username, including system components. |
 | write on `mutatingwebhookconfigurations` or `validatingwebhookconfigurations` | Reads, and for mutating webhooks rewrites, every admitted object. |
@@ -489,7 +499,7 @@ Check what the pod's identity may do before you ship it:
 $ kubectl auth can-i --list --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>
 ```
 
-Find legacy long-lived token Secrets, which should not exist on a cluster newer than v1.24:
+Find legacy long-lived token Secrets. Kubernetes stopped creating them automatically in v1.24, so any you find were created by hand or survive from an older cluster:
 
 ```console
 $ kubectl get secrets -A --field-selector type=kubernetes.io/service-account-token
@@ -502,8 +512,8 @@ The *Pod Security Standards* define three profiles. *Pod Security Admission* is 
 | Profile | What It Forbids |
 | --- | --- |
 | `privileged` | Nothing. For system agents run by trusted operators (CNI, storage, node monitoring). |
-| `baseline` | Known privilege escalations: host namespaces, privileged containers, `hostPath`, host ports, non-default `procMount`, `Unconfined` seccomp, capabilities beyond a safe list, unsafe sysctls, custom AppArmor and SELinux settings. |
-| `restricted` | Everything in `baseline`, plus: volume types limited to configMap, csi, downwardAPI, emptyDir, ephemeral, image, persistentVolumeClaim, projected, and secret; `allowPrivilegeEscalation` must be `false`; `runAsNonRoot` must be `true`; `runAsUser` must not be `0`; seccomp must be set to `RuntimeDefault` or `Localhost`; capabilities must drop `ALL` and may add only `NET_BIND_SERVICE`. |
+| `baseline` | Known privilege escalations: host namespaces, privileged containers, `hostPath`, host ports, the `host` field in probes and lifecycle hooks (v1.34 and later), non-default `procMount`, `Unconfined` seccomp, capabilities beyond a safe list, unsafe sysctls, disabling AppArmor, and custom SELinux users, roles or types. |
+| `restricted` | Everything in `baseline`, plus: volume types limited to configMap, csi, downwardAPI, emptyDir, ephemeral, persistentVolumeClaim, projected, and secret; `allowPrivilegeEscalation` must be `false`; `runAsNonRoot` must be `true`; `runAsUser` must not be `0`; seccomp must be set to `RuntimeDefault` or `Localhost`; capabilities must drop `ALL` and may add only `NET_BIND_SERVICE`. |
 
 ### Namespace Labels
 
@@ -513,7 +523,7 @@ Each namespace carries up to three modes, each with an optional pinned version.
 | --- | --- |
 | `enforce` | Violating pods are rejected. Applies only to Pod objects, not to the Deployment or Job that creates them. |
 | `audit` | Violations are allowed and recorded as an annotation on the audit event. Applies to pods and to workload templates. |
-| `warn` | Violations are allowed and returned to the client as a warning. Applies to pods and to workload templates. |
+| `warn` | Violations are allowed and returned to the client as a warning. Applies to pods and to workload templates. When you set `enforce` and leave `warn` unset, `warn` defaults to the enforce level. |
 
 ```yaml
 apiVersion: v1
@@ -533,7 +543,7 @@ metadata:
 - `<2>` Audit and warn at the level you want to enforce next; enforce one level below until the warnings are gone.
 
 :::danger
-Because `enforce` ignores Deployments, a Deployment whose template violates the profile is accepted and then creates no pods. The failure appears as `FailedCreate` events on its ReplicaSet, not at `kubectl apply`. Set `warn` to the same level so the author sees the problem at apply time.
+Because `enforce` ignores Deployments, a Deployment whose template violates the profile is accepted and then creates no pods. The failure appears as `FailedCreate` events on its ReplicaSet. At `kubectl apply` the author sees only a `Warning: would violate PodSecurity` line, which scripts and CI logs bury, and none at all if someone set `warn` to a looser level than `enforce`. Keep `warn` at least as strict as `enforce`, and check ReplicaSet events after every rollout to a newly enforced namespace.
 :::
 
 ### Roll Out a Profile Without Breaking Workloads
@@ -793,7 +803,7 @@ $ kubectl exec <pod> -n <namespace> -- nc -zv -w 3 <service>.<namespace>.svc 543
 ```
 
 :::note
-A `podSelector` must match a pod's labels, not its Deployment's labels. Egress rules in both directions must agree: the source's egress policy and the destination's ingress policy each have to allow the connection.
+A `podSelector` must match a pod's labels, not its Deployment's labels. When both ends of a connection are isolated, both policies must allow it: the source's egress policy and the destination's ingress policy.
 :::
 
 ## Quotas and Limit Ranges
@@ -869,7 +879,7 @@ Read the limit ranges in force:
 $ kubectl describe limitrange -n <namespace>
 ```
 
-A rejected request returns `403 Forbidden` with `exceeded quota:` and the resource that overflowed. A Deployment that exceeds quota is created anyway; its ReplicaSet records the refusal in events.
+A rejected request returns `403 Forbidden` with `exceeded quota:` and the resource that overflowed. A Deployment whose pods would exceed the quota is still created; its ReplicaSet records each refused pod as a `FailedCreate` event.
 
 ## Audit Logging
 
@@ -943,16 +953,16 @@ Ship events instead of, or as well as, writing them locally. The webhook backend
 --audit-webhook-mode=batch
 ```
 
-Count events per user in the local log, which is JSON lines:
+Count events per user in the local log, which holds one JSON event per line; [the jq and yq manual](/docs/jq_yq/) shows richer queries:
 
 ```console
-# grep -o '"username":"[^"]*"' /var/log/kubernetes/audit/audit.log | sort | uniq -c | sort -rn | head
+$ sudo grep -o '"username":"[^"]*"' /var/log/kubernetes/audit/audit.log | sort | uniq -c | sort -rn | head
 ```
 
 Find who touched a Secret, trimmed to the fields that matter:
 
 ```console
-# grep '"resource":"secrets"' /var/log/kubernetes/audit/audit.log | grep -o '"username":"[^"]*"\|"verb":"[^"]*"\|"name":"[^"]*"\|"requestReceivedTimestamp":"[^"]*"' | paste - - - -
+$ sudo grep '"resource":"secrets"' /var/log/kubernetes/audit/audit.log | grep -o '"username":"[^"]*"\|"verb":"[^"]*"\|"name":"[^"]*"\|"requestReceivedTimestamp":"[^"]*"' | paste - - - -
 ```
 
 Confirm the API server actually loaded the policy:
@@ -967,65 +977,24 @@ Everything in this manual can be bypassed by anyone who can read etcd or hold th
 
 ### Encryption at Rest
 
-Secrets live in etcd as plain text until you configure an `EncryptionConfiguration`. The first provider in the list encrypts new writes; every provider is tried in order for reads, which is how you rotate keys.
+The API server stores Secrets in etcd unencrypted unless you give it an `EncryptionConfiguration`, so anyone with an etcd snapshot or a copy of the control plane disk reads every Secret. [The Secrets manual](/docs/secrets/) walks through writing the configuration, re-encrypting existing Secrets and rotating keys. Two choices in it matter for hardening:
 
-```yaml
-apiVersion: apiserver.config.k8s.io/v1
-kind: EncryptionConfiguration
-resources:
-- resources:
-  - secrets
-  - configmaps
-  providers:
-  - aescbc:                             # <1>
-      keys:
-      - name: key1
-        secret: <base64-encoded-32-byte-key>
-  - identity: {}                        # <2>
-```
+- **The provider.** A `kms` v2 provider, which keeps the key in an external key service, is the strongest choice. Of the local providers, the Kubernetes documentation rates `secretbox` strong and recommends against `aescbc`, which is open to padding oracle attacks, and `aesgcm` unless you rotate keys automatically. `identity` means no encryption, and putting it first in the list turns encryption off.
+- **The scope.** Encrypt `secrets` at least, and any other resource, such as `configmaps` or a custom resource, that carries credentials.
 
-- `<1>` Local key providers: `aescbc`, `aesgcm`, `secretbox`. A `kms` v2 provider delegating to an external key service is the recommended choice when one is available. Only one provider type per list entry.
-- `<2>` `identity` means plain text. Keeping it last lets the server read records written before encryption. Putting it first disables encryption.
-
-Pass the file with `--encryption-provider-config=<path>` and, to pick up key rotation without a restart, `--encryption-provider-config-automatic-reload=true`.
-
-Generate a key of the right size:
+Prove a Secret is encrypted on disk by reading its raw value from etcd. An encrypted record starts with `k8s:enc:<provider>:v1:<key-name>:`, for example `k8s:enc:secretbox:v1:key1:`; an unencrypted one starts with `k8s` followed by readable field names:
 
 ```console
-$ head -c 32 /dev/urandom | base64
+$ sudo etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/<namespace>/<secret> | hexdump -C | head
 ```
 
-Rewrite every Secret so it is stored with the new provider:
-
-```console
-$ kubectl get secrets --all-namespaces -o json | kubectl replace -f -
-```
-
-Prove a Secret is encrypted on disk; an encrypted record starts with `k8s:enc:aescbc:v1:key1:` and a plain one shows readable YAML:
-
-```console
-# ETCDCTL_API=3 etcdctl --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/<namespace>/<secret> | hexdump -C | head
-```
+Since v1.37, the API server can also list and delete resources it can no longer decrypt, for example after a lost key, through the API instead of by editing etcd; this is a beta feature.
 
 ### etcd Access
 
 Access to etcd is root on the cluster. Run it with `--client-cert-auth=true` and `--trusted-ca-file`, so only holders of a certificate from the etcd CA connect, and give that certificate to the API servers alone (`--etcd-cafile`, `--etcd-certfile`, `--etcd-keyfile`). Peer traffic uses `--peer-client-cert-auth=true` with `--peer-trusted-ca-file`. Firewall ports 2379 and 2380 to the control plane nodes.
 
-Take a snapshot before any control plane change:
-
-```console
-# ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save /var/backups/etcd-<date>.db
-```
-
-Verify the snapshot is readable:
-
-```console
-# etcdutl --write-out=table snapshot status /var/backups/etcd-<date>.db
-```
-
-:::note
-`etcdctl snapshot status` and `etcdctl snapshot restore` are deprecated since etcd 3.5 and removed in 3.6; `etcdutl` is the tool for both. A snapshot holds every Secret in the cluster, encrypted only if encryption at rest was on when they were written. Store it like a root credential.
-:::
+Take an etcd snapshot before any control plane change, and store it like a root credential: it holds every Secret in the cluster, encrypted only if encryption at rest was on when each was written. [The etcd manual](/docs/etcd/) covers taking, checking and restoring snapshots with `etcdctl` and `etcdutl`.
 
 ### Certificates and the Admin Kubeconfig
 
@@ -1034,14 +1003,16 @@ kubeadm issues component certificates for one year and CA certificates for ten. 
 List every certificate and its remaining time:
 
 ```console
-# kubeadm certs check-expiration
+$ sudo kubeadm certs check-expiration
 ```
 
-Renew them all, then restart the control plane static pods so they reload:
+Renew them all:
 
 ```console
-# kubeadm certs renew all
+$ sudo kubeadm certs renew all
 ```
+
+The control plane components read their certificates only at start, so restart each static pod after a renewal: move its manifest out of `/etc/kubernetes/manifests/`, wait about 20 seconds for the kubelet to stop it, and move it back. Do one component, and one control plane node, at a time. A `kubeadm upgrade` renews the certificates as part of the upgrade, so clusters upgraded at least once a year rarely hit expiry.
 
 kubeadm writes two superuser kubeconfigs. `/etc/kubernetes/super-admin.conf` is bound to `system:masters` and bypasses RBAC; `/etc/kubernetes/admin.conf` is bound to the group `kubeadm:cluster-admins`, which RBAC grants `cluster-admin` and which you can therefore revoke. Move `super-admin.conf` off the node into break-glass storage and hand out nothing but OIDC identities for daily work.
 
@@ -1070,23 +1041,23 @@ $ kubectl get csr
 | kube-apiserver `--authorization-mode` | `Node,RBAC` | `AlwaysAllow` is the flag default when no config file is given |
 | kube-apiserver `--profiling` | `false` | Defaults to `true`; exposes `/debug/pprof` |
 | kube-apiserver `--service-account-lookup` | `true` (default) | Rejects tokens whose Secret was deleted |
-| kube-apiserver `--tls-min-version` | `VersionTLS12` or higher | Older TLS is not refused by default |
+| kube-apiserver `--tls-min-version` | `VersionTLS12` or `VersionTLS13` | States the floor explicitly. Current releases are built with Go 1.22 or later, whose servers already refuse TLS 1.0 and 1.1 when no minimum is set |
 | kubelet `authentication.anonymous.enabled` | `false` (default) | Anonymous kubelet access reads logs and runs exec |
 | kubelet `authorization.mode` | `Webhook` (default) | `AlwaysAllow` makes every kubelet caller root on the node |
 | kubelet `readOnlyPort` | `0` (default) | An unauthenticated port with pod and node data |
 | kubelet `protectKernelDefaults` | `true` | Default `false` lets the kubelet rewrite sysctls |
 
-## CIS Benchmark with kube-bench
+## CIS Benchmark With kube-bench
 
-kube-bench runs the CIS Kubernetes Benchmark against a node and prints a pass, fail, or warn per check with a remediation for each failure. It reads configuration files and process arguments on the node, so it runs on the node (or in a pod with the host filesystem mounted), one target at a time. This manual was checked against kube-bench v0.16.0, released 2026-08-05.
+kube-bench runs the CIS Kubernetes Benchmark, the Center for Internet Security's consensus checklist for configuring Kubernetes, against a node and prints a pass, fail or warn per check with a remediation for each failure. It reads configuration files and process arguments on the node, so it runs on the node or in a pod with the host filesystem mounted, one target at a time. The targets are `master` (API server, controller manager and scheduler), `controlplane`, `etcd`, `node` (kubelet) and `policies` (RBAC, service accounts, Pod Security and NetworkPolicy).
 
-Run it as a Job in the cluster, using the manifest from the repository, then read the log:
+Run it as a Job in the cluster, using the manifest from the release you trust:
 
 ```console
-$ kubectl apply -f https://raw.githubusercontent.com/aquasecurity/kube-bench/main/job.yaml
+$ kubectl apply -f https://raw.githubusercontent.com/aquasecurity/kube-bench/v0.17.0/job.yaml
 ```
 
-Find the pod the Job created and print its report:
+Print the report from the pod the Job created:
 
 ```console
 $ kubectl logs -l job-name=kube-bench
@@ -1095,35 +1066,31 @@ $ kubectl logs -l job-name=kube-bench
 Run it directly on a control plane node against every target:
 
 ```console
-# kube-bench run --targets master,controlplane,etcd,node,policies
+$ sudo kube-bench run --targets master,controlplane,etcd,node,policies
 ```
 
-Pick the benchmark version yourself; kube-bench maps the detected Kubernetes version to a CIS release, and the newest mapping in v0.16.0 is `cis-2.0` for Kubernetes 1.34 and 1.35:
+kube-bench maps the detected Kubernetes version to a CIS benchmark release. In v0.17.0 the newest entry maps Kubernetes 1.34 and 1.35 to `cis-2.0`; for a newer cluster such as v1.37 it steps down to the nearest mapped version and uses `cis-2.0`. Name the benchmark explicitly so reports stay comparable across kube-bench upgrades:
 
 ```console
-# kube-bench run --benchmark cis-2.0 --targets node
+$ sudo kube-bench run --benchmark cis-2.0 --targets node
 ```
-
-:::note
-Kubernetes 1.36 and 1.37 have no entry in the version map shipped with v0.16.0. On those clusters pass `--benchmark cis-2.0` explicitly, or auto-detection fails to pick a profile.
-:::
 
 Run a single check by its CIS number:
 
 ```console
-# kube-bench run --targets master --check 1.2.1
+$ sudo kube-bench run --targets master --check 1.2.1
 ```
 
 Write machine-readable output for a ticket or a pipeline gate:
 
 ```console
-# kube-bench run --targets node --json --outputfile /var/tmp/kube-bench-node.json
+$ sudo kube-bench run --targets node --json --outputfile /var/tmp/kube-bench-node.json
 ```
 
-Fail the shell when any check fails, for use in CI:
+Return exit code 3 when any check fails, for use in CI:
 
 ```console
-# kube-bench run --targets node --exit-code 3
+$ sudo kube-bench run --targets node --exit-code 3
 ```
 
 Reading the output: each check prints `[PASS]`, `[FAIL]`, `[WARN]`, or `[INFO]` with its number and title. `WARN` means the check is manual or the tool could not inspect the setting, not that it passed. The remediation section repeats every failed and warned check with the exact flag or file change. Fix the `FAIL` lines on the API server, controller manager, scheduler, etcd, and kubelet, and treat `WARN` lines as a review list. The `policies` target covers RBAC, service accounts, Pod Security, and NetworkPolicy, and most of its checks are manual; this manual's chapters are the remediation for that section.
@@ -1168,7 +1135,7 @@ spec:
 
 - `<1>` Start with `Warn` or `Audit`, read what trips it, then switch to `Deny`. `Deny` and `Warn` cannot be combined.
 
-Kyverno is the usual choice for signature verification. Its `ImageValidatingPolicy` (`policies.kyverno.io/v1`) matches images by reference, names cosign or notary attestors with a public key or keyless identity, and admits a pod only when `verifyImageSignatures` succeeds; the older `ClusterPolicy` with `verifyImages` rules is marked deprecated in the Kyverno 1.18 documentation. Sigstore's policy-controller does the same job with a `ClusterImagePolicy`. The built-in `ImagePolicyWebhook` admission plugin, configured through `--admission-control-config-file`, calls a backend you write.
+Kyverno is the usual choice for signature verification. Its `ImageValidatingPolicy` (`policies.kyverno.io/v1`) matches images by reference, names [cosign](/docs/cosign/) or Notary attestors with a public key or keyless identity, and admits a pod only when the signature check succeeds; [the Kyverno manual](/docs/kyverno/) covers writing one and migrating from the older `ClusterPolicy` form. Sigstore's policy-controller does the same job with a `ClusterImagePolicy`. The built-in `ImagePolicyWebhook` admission plugin, configured through `--admission-control-config-file`, calls a backend you write.
 
 Whichever you choose, it sits in the admission path for every pod: set its failure policy deliberately, exempt `kube-system`, and run it in warn mode before enforce, exactly as with Pod Security.
 
@@ -1311,7 +1278,7 @@ Symptom: the control plane disk fills, or the API server grows slow, after turni
 Measure what is being written:
 
 ```console
-# du -sh /var/log/kubernetes/audit/
+$ sudo du -sh /var/log/kubernetes/audit/
 ```
 
 Find the heaviest users and verbs with the counting commands in the Audit Logging chapter. The usual causes, in order: `RequestReceived` not omitted (doubles the volume), `RequestResponse` on high-churn resources such as pods, events, or leases, and no `None` rule for system components' watches. Lower the catch-all to `Metadata`, add `None` rules for `system:kube-proxy`, `system:kube-scheduler`, `system:kube-controller-manager`, and the node group's `leases` traffic, and tighten `--audit-log-maxsize` and `--audit-log-maxbackup`. The policy file is read at API server start; restart the static pod after editing it, or move to the webhook backend and let the collector keep history.
@@ -1323,10 +1290,10 @@ Find the heaviest users and verbs with the counting commands in the Audit Loggin
 | `kubectl auth whoami` | Who the server thinks you are |
 | `kubectl auth can-i <verb> <resource> -n <ns>` | One permission check |
 | `kubectl auth can-i --list -n <ns>` | Everything you may do here |
-| `kubectl auth can-i '' ''` | Are you a superuser |
+| `kubectl auth can-i '*' '*'` | Are you a superuser |
 | `kubectl auth can-i <verb> <resource> --as=system:serviceaccount:<ns>:<sa>` | What a workload may do |
 | `kubectl auth can-i get pods --subresource=log` | Subresource check |
-| `kubectl auth reconcile -f rbac.yaml --dry-run=server` | Preview RBAC changes |
+| `kubectl auth reconcile -f rbac.yaml --dry-run=client` | Preview RBAC changes |
 | `kubectl create role <n> --verb=get,list --resource=pods -n <ns>` | Namespaced role |
 | `kubectl create rolebinding <n> --clusterrole=view --serviceaccount=<ns>:<sa> -n <ns>` | Bind a built-in role to a workload |
 | `kubectl get clusterrolebindings -o jsonpath='{range .items[?(@.roleRef.name=="cluster-admin")]}{.metadata.name}{"\n"}{end}'` | Who is cluster-admin |
@@ -1339,10 +1306,10 @@ Find the heaviest users and verbs with the counting commands in the Audit Loggin
 | `kubectl get networkpolicy -n <ns>` | Policies in force |
 | `kubectl exec <pod> -n <ns> -- nslookup kubernetes.default` | DNS still works after default deny |
 | `kubectl describe quota -n <ns>` | Use against the cap |
-| `kubeadm certs check-expiration` | Certificate remaining time |
+| `sudo kubeadm certs check-expiration` | Certificate remaining time |
 | `kubectl get csr` | Pending kubelet certificates |
 | `etcdctl ... get /registry/secrets/<ns>/<name> \| hexdump -C` | Encryption at rest is real |
-| `kube-bench run --targets node --benchmark cis-2.0` | CIS checks on a node |
+| `sudo kube-bench run --targets node --benchmark cis-2.0` | CIS checks on a node |
 | `kubectl get validatingwebhookconfigurations,validatingadmissionpolicies` | What else sits in admission |
 
 | Field | Set It To |
@@ -1358,18 +1325,18 @@ Find the heaviest users and verbs with the counting commands in the Audit Loggin
 | `NetworkPolicy` first | `podSelector: {}` with both policy types, then `allow-dns` |
 | `ResourceQuota` | Caps on `pods`, `requests.*`, `count/*`, and `0` on load balancers for tenants |
 | Audit policy catch-all | `Metadata`, with `RequestReceived` omitted |
-| `EncryptionConfiguration` first provider | `aescbc`, `secretbox`, or `kms`, never `identity` |
+| `EncryptionConfiguration` first provider | `kms` v2, or `secretbox`; never `identity` |
 
 ## Sources
 
-- [https://kubernetes.io/releases/](https://kubernetes.io/releases/) (supported versions as of 2026-11-15; v1.37.1 released 2026-09-15)
+- [https://kubernetes.io/releases/](https://kubernetes.io/releases/) (supported release lines on 2026-12-09; v1.37.4 released 2026-12-08)
 - [https://kubernetes.io/docs/reference/access-authn-authz/authentication/](https://kubernetes.io/docs/reference/access-authn-authz/authentication/) (authentication strategies, OIDC flags, AuthenticationConfiguration, impersonation, anonymous requests)
 - [https://kubernetes.io/docs/reference/access-authn-authz/authorization/](https://kubernetes.io/docs/reference/access-authn-authz/authorization/) (authorizer chain, request attributes, verb mapping, access review APIs)
 - [https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/) (admission phases, default plugins, PodSecurity, ImagePolicyWebhook)
 - [https://kubernetes.io/docs/reference/access-authn-authz/rbac/](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) (Role, ClusterRole, bindings, aggregation, escalate and bind, default ClusterRoles, kubectl create role and auth reconcile)
 - [https://kubernetes.io/docs/concepts/security/rbac-good-practices/](https://kubernetes.io/docs/concepts/security/rbac-good-practices/) (privilege escalation risks by verb and resource)
 - [https://kubernetes.io/docs/concepts/security/service-accounts/](https://kubernetes.io/docs/concepts/security/service-accounts/) and [https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/) (bound tokens, projected volumes, automount, token rotation, legacy Secrets)
-- [https://kubernetes.io/docs/reference/kubectl/generated/kubectl\_auth/](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/) and [https://kubernetes.io/docs/reference/kubectl/generated/kubectl\_create/kubectl\_create\_token/](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/) (kubectl auth can-i, whoami, reconcile, create token flags, v1.37)
+- [https://kubernetes.io/docs/reference/kubectl/generated/kubectl\_auth/](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/) and [https://kubernetes.io/docs/reference/kubectl/generated/kubectl\_create/kubectl\_create\_token/](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/) (kubectl auth can-i, whoami, reconcile and its client-only dry run, create token flags, v1.37)
 - [https://kubernetes.io/docs/concepts/security/pod-security-standards/](https://kubernetes.io/docs/concepts/security/pod-security-standards/) (privileged, baseline, restricted controls)
 - [https://kubernetes.io/docs/concepts/security/pod-security-admission/](https://kubernetes.io/docs/concepts/security/pod-security-admission/) and [https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/](https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/) (labels, modes, exemptions, admission configuration, dry run)
 - [https://kubernetes.io/docs/tasks/configure-pod-container/security-context/](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/) (securityContext fields by level, seccomp types)
@@ -1377,10 +1344,13 @@ Find the heaviest users and verbs with the counting commands in the Audit Loggin
 - [https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/) (kube-dns label, nslookup test)
 - [https://kubernetes.io/docs/concepts/policy/resource-quotas/](https://kubernetes.io/docs/concepts/policy/resource-quotas/) and [https://kubernetes.io/docs/concepts/policy/limit-range/](https://kubernetes.io/docs/concepts/policy/limit-range/) (quota keys, count syntax, LimitRange fields and behavior)
 - [https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/) (audit policy, levels, stages, log and webhook backends)
-- [https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/) (EncryptionConfiguration, providers, etcd verification, re-encryption)
-- [https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/](https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/) (etcd TLS flags, access restriction, snapshot save and status, etcdutl)
+- [https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/) (provider strength table, etcd verification prefix)
+- [https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/](https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/) (etcd TLS flags and access restriction)
+- [https://kubernetes.io/blog/2026/08/26/kubernetes-v1-37-release/](https://kubernetes.io/blog/2026/08/26/kubernetes-v1-37-release/) (undecryptable resource handling beta in v1.37)
+- [https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/pod-security-admission/api/helpers.go](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/pod-security-admission/api/helpers.go) (warn level defaults to the enforce level when unset)
+- [https://go.dev/doc/go1.22](https://go.dev/doc/go1.22) (crypto/tls servers default to a TLS 1.2 minimum)
 - [https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/) (certificate lifetimes, check-expiration, renew, admin.conf and super-admin.conf)
 - [https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/) and [https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/) (API server flags and defaults, KubeletConfiguration fields and defaults)
 - [https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/) (ValidatingAdmissionPolicy and binding, stable since v1.30)
-- [https://github.com/aquasecurity/kube-bench](https://github.com/aquasecurity/kube-bench) (v0.16.0, 2026-08-05; docs/running.md, docs/flags-and-commands.md, cfg/config.yaml version mapping)
-- [https://release-1-18-0.kyverno.io/docs/policy-types/image-validating-policy/](https://release-1-18-0.kyverno.io/docs/policy-types/image-validating-policy/) (ImageValidatingPolicy, Kyverno 1.18)
+- [https://github.com/aquasecurity/kube-bench](https://github.com/aquasecurity/kube-bench) (v0.17.0, 2026-11-30; job.yaml, run flags, cfg/config.yaml version and target mapping, version step-down in cmd/common.go)
+- [https://kyverno.io/docs/policy-types/image-validating-policy/](https://kyverno.io/docs/policy-types/image-validating-policy/) (ImageValidatingPolicy, policies.kyverno.io/v1)
