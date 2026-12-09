@@ -1,6 +1,6 @@
 ---
 title: "mTLS and X.509 Field Manual"
-description: "Issue identities, enforce mutual trust, and rotate certificates without surprises."
+description: "Mutual TLS from design to rotation: a private CA hierarchy, separate client and server identities, enforcement at the proxy and in code, and trust rotation without an outage."
 sidebar:
   label: "mTLS and X.509"
   order: 32
@@ -12,84 +12,90 @@ Download the [mTLS and X.509 PDF](/field-manuals/mtls_x509.pdf) for offline use,
 
 ## About This Manual
 
-Use mutual TLS to authenticate both ends of a connection, then make a separate authorization decision about the identity you accepted. This manual goes beyond certificate inspection into issuance, trust distribution, rotation, and application integration.
+This manual covers mutual TLS (mTLS), where both ends of a connection present certificates, and the X.509 design decisions behind it: how to lay out a private CA hierarchy, how to give servers and clients separate identities, how to enforce client certificates at a proxy and in application code, how to issue through step-ca (Smallstep's open source online CA) and cert-manager, and how to rotate a CA without cutting anyone off. Read the [TLS and Certificates Field Manual](/docs/tls_certificates/) first; it covers reading certificates, chains, file formats, trust stores and server-side failures, and this manual builds on it. You need OpenSSL, curl and a scratch directory. The lab CA in this manual is a learning tool and a starting point for design, not a production PKI (public key infrastructure, the keys, CAs and processes that issue certificates).
 
-Read *TLS and Certificates* first. You need OpenSSL, curl, a disposable directory, and a basic understanding of HTTP proxies. The documentation baseline is OpenSSL 3.5, with local issuance checks using OpenSSL 4.1.0. The nginx and HAProxy fragments follow the companion manuals' 1.30 and 3.2 baselines. Official references were checked on 16 November 2026.
+It was written against **OpenSSL 3.5 LTS** (3.5.10, released 2026-12-01), and every OpenSSL command also runs on the 4.1 feature series. The step-ca commands match the **step CLI 0.31.0** (released 2026-09-25) and the step-ca documentation; the cert-manager example matches **cert-manager 1.21.3** (released 2026-10-23). Every command, directive and API was checked against official documentation on 2026-12-09. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-The local certificate exercise is a learning CA, not a production PKI. Controller, proxy, and application examples are documentation-checked; their deployment and renewal behavior still need testing in your environment. The `$` prompt is not typed. Replace angle-bracketed placeholders.
+## What It Is
 
-## State What the Handshake Proves
+In ordinary TLS only the server proves who it is. In mutual TLS the server also asks the client for a certificate, and the client proves it holds the matching private key. Both sides then know which identity is on the other end before a single application byte moves.
 
-TLS can authenticate the server and encrypt traffic. Mutual TLS additionally requires the client to prove possession of an accepted private key. A valid certificate chain does not decide whether that client may read a particular record or change a configuration.
+You meet mTLS between services inside a platform, between devices and the broker they report to, on administrative APIs, in service meshes such as [Istio](/docs/istio/), and in workload identity systems such as [SPIRE](/docs/spire/), which issue and rotate these certificates for you. For example, a sensor gateway presents a certificate naming `spiffe://example.internal/gateway/site-3`; the ingest API accepts the connection only if that certificate chains to the platform's private CA.
 
-Write the authorization rule beside the identity rule. For example, an accepted workload identity may submit measurements for one device but not administer every device. Avoid equating membership under a trusted CA with unrestricted application authority.
+A valid client certificate proves identity, not permission. Keep three checks distinct:
 
-Keep three checks distinct:
+- **Chain validation:** was the certificate issued through a path that ends at a CA you trust?
+- **Identity validation:** is the peer the service or workload you expect, by the name in its certificate?
+- **Authorization:** may that identity perform this operation on this resource?
 
-- Chain validation: was the certificate issued through an accepted path?
-- Identity validation: is the peer the expected service or workload?
-- Authorization: may that identity perform this operation on this resource?
+The TLS layer answers the first two. Your application or proxy policy must answer the third. Write the authorization rule beside the identity rule: the gateway above may submit measurements for site 3, not administer every site. Treating "presented a certificate from our CA" as "may do anything" is a common and costly mTLS design mistake.
 
-An encrypted connection with verification disabled satisfies none of those identity requirements merely because packets are unreadable in transit.
+Client certificates now come from a private CA. Public CAs are removing the client authentication purpose from the certificates they issue; Let's Encrypt removed it from its default profile on 2026-02-11 and retired its last client profile on 2026-07-08. The [TLS and Certificates Field Manual](/docs/tls_certificates/) has the details.
 
-## Read the Fields That Affect Trust
+## The X.509 Fields That Carry Identity
 
-X.509 carries names, validity bounds, public-key information, and extensions. The verifier's policy determines how they are interpreted.
+With the checks named, look at where a certificate stores the identity and the limits a verifier enforces. A verifier's policy decides how each field is used; the certificate only carries them.
 
-| Field | Operational Meaning |
+| Field | What It Means for mTLS |
 | --- | --- |
-| Subject | Descriptive identity data; do not assume a common name substitutes for SAN validation |
-| Subject Alternative Name | DNS names, IP addresses, or URI identities appropriate to the protocol |
-| Basic Constraints | Whether the certificate is a CA and relevant path restrictions |
-| Key Usage | Which cryptographic uses are permitted |
-| Extended Key Usage | Intended application purposes such as server or client authentication |
-| Validity | The interval during which the certificate can be accepted |
-| Name Constraints | Limits on permitted subordinate names where supported and applicable |
-| Serial and Issuer | Inputs for identifying a certificate in issuer and revocation records |
+| Subject Alternative Name (SAN) | The identity. `DNS:` for a host name, `IP:` for an address, `URI:` for a workload identity such as a SPIFFE ID. Do not rely on the Subject's Common Name. |
+| Extended Key Usage (EKU) | `serverAuth` for a server, `clientAuth` for a client. Issue them separately so a stolen client key cannot impersonate a server. |
+| Key Usage | `digitalSignature` for an ECDSA leaf; `keyCertSign` and `cRLSign` for a CA. |
+| Basic Constraints | `CA:TRUE` with an optional `pathlen`, the number of CA levels allowed below this one; `CA:FALSE` on a leaf. |
+| Name Constraints | On a CA: the names it may issue for. A CA limited to `.example.internal` cannot issue a valid certificate for `www.example.org`. |
+| Authority and Subject Key Identifiers | Hashes that link a certificate to its issuer. Strict verifiers require them. |
+| Validity | The window in which the certificate can be accepted. |
+| Serial and Issuer | Together they identify a certificate in revocation lists and CA audit logs. |
 
-Inspect the public certificate without printing a private key:
+A **SPIFFE ID** is a URI of the form `spiffe://<trust-domain>/<path>`, defined by the SPIFFE (Secure Production Identity Framework for Everyone) standard. Putting one in a URI SAN by hand does not make an ordinary HTTPS client check it. Host name verification and workload identity authorization are different policies, implemented by different code.
 
-```console
-$ openssl x509 -in server.pem -noout -text
-```
+## Designing the CA Hierarchy
 
-URI SANs do not automatically turn an ordinary HTTPS client into a workload identity verifier. Standard hostname validation and SPIFFE identity authorization are different policies implemented by different integrations.
+Before you issue anything, decide which keys sign what, because that layout decides how much a single lost key costs you.
 
-## Design the CA Boundary
+Use two tiers. The **root** CA signs only intermediates; keep its key offline or in a hardware security module, and bring it out a few times a year. **Intermediate** CAs sign leaves; each one runs inside an issuance service and carries a scope (a site, an environment, a purpose), a lifetime shorter than the root's, and a recovery plan. If an intermediate leaks, you revoke it and distribute nothing new to verifiers, because they trust the root.
 
-Keep a production root offline or in an appropriately protected signing system. Use intermediates with a scope, lifetime, and recovery plan suited to the environment. Separate an issuance service from the workloads that receive certificates.
+Set limits in the CA certificates themselves:
 
-Decide who can request each name and how the issuer authenticates that request. Automating issuance without enforcing name ownership automates impersonation. Record the issuer's policy and audit trail, not just its API.
+- `pathlen:1` on the root and `pathlen:0` on an intermediate stop an intermediate from creating further CAs.
+- Name constraints on an intermediate restrict the names it can issue for, so a compromise of a site CA cannot mint identities for another domain.
+- Separate intermediates for servers and clients, or for each environment, keep a mistake in one from spreading.
 
-Choose certificate lifetimes together with renewal reliability. A short lifetime limits exposure but demands a working renewal path before expiry. A disconnected site may need local issuance, cached trust, and reliable local time to meet both requirements.
+Decide who may request each name and how the CA authenticates the request. Automating issuance without checking name ownership automates impersonation. Record the issuer's policy and audit trail, not only its API.
 
-### Decide How Revocation Reaches Verifiers
+Choose lifetimes together with renewal reliability. A 24-hour leaf limits a stolen key's value, but only if renewal works every day. A site that loses its link to the CA for a week needs either a local issuer, longer leaves, or both, plus reliable local time, since every validity check depends on the clock.
 
-Certificate revocation lists and OCSP require verifier support and a distribution strategy. Short-lived certificates bound exposure only when issuance stops for a revoked identity and the remaining validity interval is acceptable.
+## Deciding How Revocation Works
 
-Do not assume ordinary TLS libraries fetch revocation information for you. Document whether the application checks it, how fresh it must be, and whether an unavailable revocation source causes rejection or continued use.
+Revocation is how you invalidate a certificate before it expires, and in a private PKI you build it yourself. There are three options:
 
-## Create a Disposable Lab CA
+- **CRL (certificate revocation list):** the CA publishes a signed list of revoked serials, and the verifier loads it. nginx reads one with `ssl_crl`; HAProxy with `crl-file` on the `bind` line. The list must be refreshed before it expires or verification fails.
+- **OCSP (Online Certificate Status Protocol):** the verifier asks a responder about one certificate. Public CAs are shutting OCSP down, and most TLS libraries do not query it unless the application asks.
+- **Short lifetimes:** issue leaves that live for hours or days and stop renewing a revoked identity. The exposure is bounded by the remaining lifetime.
 
-Create an empty directory for this exercise and work inside it. Nothing generated here should enter a production trust store. The private keys are unencrypted only to keep the disposable command exercise reproducible.
+Do not assume a TLS library fetches revocation data for you. For each verifier, write down whether it checks revocation, how fresh the data must be, and whether an unreachable source means reject or accept. Short lifetimes plus an issuer that refuses revoked identities is the simplest design that works offline.
+
+## Building a Lab CA Hierarchy
+
+Now build the two-tier design in a scratch directory to see each decision as a command. Nothing generated here belongs in a production trust store. The keys are unencrypted only so the exercise runs without prompts.
 
 :::caution
-The next commands create signing keys. Use a private disposable directory, never reuse these keys, and remove them after the exercise. Production CA keys need a separate protected custody design.
+These commands create signing keys. Use a private scratch directory, never reuse these keys, and delete them when you finish.
 :::
 
-Restrict newly created files in the current shell:
+Make new files readable only by you, for this shell:
 
 ```console
 $ umask 077
 ```
 
-Generate a lab root key:
+Generate the root key:
 
 ```console
 $ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out root.key
 ```
 
-Create a short-lived root certificate:
+Create the root certificate. `pathlen:1` allows one CA level below it, and the Key Usage limits the key to signing certificates and CRLs:
 
 ```console
 $ openssl req -new -x509 -key root.key -sha256 -days 30 -subj '/CN=Field Lab Root' -addext 'basicConstraints=critical,CA:TRUE,pathlen:1' -addext 'keyUsage=critical,keyCertSign,cRLSign' -out root.pem
@@ -101,38 +107,39 @@ Generate the intermediate key:
 $ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out issuer.key
 ```
 
-Create its certificate request:
+Create the intermediate's signing request:
 
 ```console
 $ openssl req -new -key issuer.key -subj '/CN=Field Lab Issuer' -out issuer.csr
 ```
 
-Save the intermediate extensions as `issuer.ext`:
+Save the intermediate's extensions as `issuer.ext`. The name constraints permit DNS names under `example.internal` and URIs whose host is `example.internal`:
 
 ```ini
 basicConstraints=critical,CA:TRUE,pathlen:0
 keyUsage=critical,keyCertSign,cRLSign
+nameConstraints=critical,permitted;DNS:.example.internal,permitted;URI:example.internal
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid,issuer
 ```
 
-Sign the intermediate with the disposable root:
+Sign the intermediate with the root:
 
 ```console
 $ openssl x509 -req -in issuer.csr -CA root.pem -CAkey root.key -CAcreateserial -days 20 -sha256 -extfile issuer.ext -out issuer.pem
 ```
 
-Verify the resulting chain:
+Verify the intermediate under strict rules:
 
 ```console
-$ openssl verify -CAfile root.pem issuer.pem
+$ openssl verify -x509_strict -CAfile root.pem issuer.pem
 ```
 
-This exercise uses `openssl x509` as a simple signer. It is not a managed CA database, approval workflow, revocation service, or safe concurrent issuance system. Use an operational CA for those responsibilities.
+`openssl x509 -req` is a signer, not a CA. It keeps no database of what it issued, runs no approval step, publishes no revocation data and is unsafe for concurrent issuance. Use an operational CA such as step-ca for those duties.
 
-## Issue Separate Server and Client Identities
+## Issuing Server and Client Identities
 
-Give the server a DNS SAN and server-authentication purpose. Give the client a separate key and client-authentication purpose. Sharing one key between services makes ownership, revocation, and incident scope ambiguous.
+With the intermediate in place, issue one identity for the server and a different one for the client. Each gets its own key and its own purpose; sharing a key between services makes ownership, revocation and incident scope ambiguous.
 
 Generate the server key:
 
@@ -140,13 +147,13 @@ Generate the server key:
 $ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out server.key
 ```
 
-Create its request:
+Create the server's request:
 
 ```console
-$ openssl req -new -key server.key -subj '/CN=Field Lab Server' -out server.csr
+$ openssl req -new -key server.key -subj '/CN=api.example.internal' -out server.csr
 ```
 
-Save `server.ext` with the intended DNS identity:
+Save `server.ext` with the server's DNS name and the `serverAuth` purpose:
 
 ```ini
 basicConstraints=critical,CA:FALSE
@@ -157,25 +164,25 @@ subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid,issuer
 ```
 
-Sign the server certificate:
+Sign the server certificate for two days:
 
 ```console
 $ openssl x509 -req -in server.csr -CA issuer.pem -CAkey issuer.key -CAcreateserial -days 2 -sha256 -extfile server.ext -out server.pem
 ```
 
-Generate a different client key:
+Generate a separate client key:
 
 ```console
 $ openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out client.key
 ```
 
-Create the client request:
+Create the client's request:
 
 ```console
-$ openssl req -new -key client.key -subj '/CN=Field Lab Client' -out client.csr
+$ openssl req -new -key client.key -subj '/CN=reader' -out client.csr
 ```
 
-Save `client.ext` with a lab URI identity:
+Save `client.ext` with a URI identity and the `clientAuth` purpose:
 
 ```ini
 basicConstraints=critical,CA:FALSE
@@ -186,107 +193,113 @@ subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid,issuer
 ```
 
-Sign the client certificate:
+Sign the client certificate, reusing the intermediate's serial file:
 
 ```console
 $ openssl x509 -req -in client.csr -CA issuer.pem -CAkey issuer.key -CAserial issuer.srl -days 2 -sha256 -extfile client.ext -out client.pem
 ```
 
-The URI demonstrates an identity field. Adding it by hand does not provide SPIRE attestation, Workload API delivery, or a complete SPIFFE-conformant deployment. Those are separate mechanisms.
+## Testing Identity, Purpose and Constraints
 
-## Test Identity, Purpose, and Missing Chains
+A lab that tests only the valid certificate cannot prove the verifier checks anything, so run each check both ways.
 
-Verify the server's chain, purpose, and hostname together:
-
-```console
-$ openssl verify -CAfile root.pem -untrusted issuer.pem -purpose sslserver -verify_hostname api.example.internal server.pem
-```
-
-Verify the client's intended purpose:
+Verify the server's chain, purpose and name together:
 
 ```console
-$ openssl verify -CAfile root.pem -untrusted issuer.pem -purpose sslclient client.pem
+$ openssl verify -x509_strict -CAfile root.pem -untrusted issuer.pem -purpose sslserver -verify_hostname api.example.internal server.pem
 ```
 
-Now deliberately ask for the wrong server name:
+Verify the client's chain and purpose:
+
+```console
+$ openssl verify -x509_strict -CAfile root.pem -untrusted issuer.pem -purpose sslclient client.pem
+```
+
+Both print `OK`. Now ask for the wrong server name:
 
 ```console
 $ openssl verify -CAfile root.pem -untrusted issuer.pem -verify_hostname wrong.example.internal server.pem
 ```
 
-This must fail. A lab that tests only the valid certificate cannot prove that the verifier checks the intended name.
-
-Test the wrong certificate purpose:
+This fails with `error 62 at 0 depth lookup: hostname mismatch`. Use the client certificate as a server:
 
 ```console
 $ openssl verify -CAfile root.pem -untrusted issuer.pem -purpose sslserver client.pem
 ```
 
-This must also fail. Finally omit the intermediate:
+This fails with `error 26 at 0 depth lookup: unsuitable certificate purpose`. Leave out the intermediate:
 
 ```console
 $ openssl verify -CAfile root.pem server.pem
 ```
 
-In this isolated trust setup, the verifier cannot complete the path. Supplying the intermediate as untrusted chain material does not make it a new trust anchor; trust remains rooted in the configured root.
+This fails with `error 20`: the verifier cannot complete the path. Supplying the intermediate with `-untrusted` makes it chain material, not a new trust anchor; trust stays rooted in `root.pem`.
 
-## Assemble the Presented Chain
+To see the name constraints work, sign a certificate for `www.example.org` with the same intermediate (use a `server.ext` copy with that name) and verify it. It fails with `error 47 at 0 depth lookup: permitted subtree violation`.
 
-The peer normally sends the leaf and needed intermediate certificates. The root is distributed separately as trust material. Keep their roles distinct when naming files and configuring applications.
+## Assembling the Presented Chain
 
-Assemble the server chain, leaf first:
+Each side sends its leaf and the intermediates; the root travels separately as trust material. Keep the two roles apart in file names and configuration.
+
+Assemble the server's chain, leaf first:
 
 ```console
 $ cat server.pem issuer.pem > server-chain.pem
 ```
 
-Assemble the client chain:
+Assemble the client's chain:
 
 ```console
 $ cat client.pem issuer.pem > client-chain.pem
 ```
 
-Inspect the certificate file the application actually loads after deployment. Updating a source directory does not prove that a container mount or copied configuration received the same bytes.
+After deployment, inspect the file the application loads, not the one in your source directory. A container mount or copied configuration may not hold the same bytes.
 
-## Require Client Certificates at a Proxy
+## Requiring Client Certificates at a Proxy
 
-In nginx, the following directives belong to a TLS server block. The listener, server certificate, private key, and upstream are configured separately as described in the *nginx Field Manual*.
+A reverse proxy is the usual place to enforce mTLS, because it terminates TLS before traffic reaches the application. The [nginx](/docs/nginx/) and [HAProxy](/docs/haproxy/) manuals cover the full listener configuration; these are the lines that turn client verification on.
+
+In an nginx `server` block, require a client certificate that chains to your CA:
 
 ```nginx
-ssl_client_certificate /etc/nginx/tls/client-roots.pem;
+ssl_client_certificate /etc/nginx/tls/client-ca.pem;
 ssl_verify_client on;
-ssl_verify_depth 3;
+ssl_verify_depth 2;
 ```
 
-In HAProxy, the equivalent listener requirement is explicit on `bind`:
+nginx sends the names of the CAs in `ssl_client_certificate` to clients during the handshake; when you do not want that list disclosed, its documentation points to `ssl_trusted_certificate` instead. `ssl_verify_depth` defaults to 1; raise it if client chains carry more intermediates. The verification result is in the `$ssl_client_verify` variable.
+
+In HAProxy, the requirement sits on the `bind` line:
 
 ```haproxy
-bind :443 ssl crt /etc/haproxy/tls/server.pem ca-file /etc/haproxy/tls/client-roots.pem verify required
+bind :443 ssl crt /etc/haproxy/tls/server.pem ca-file /etc/haproxy/tls/client-ca.pem verify required
 ```
 
-An Envoy deployment uses a downstream TLS context with a validation context and `require_client_certificate` enabled. Use the Envoy API schema for the deployed release; do not substitute an upstream TLS context, which authenticates the connection in the other direction.
+In Envoy, configure a `DownstreamTlsContext` with a validation context and `require_client_certificate: true`. An `UpstreamTlsContext` authenticates the other direction, Envoy to its backends, and does not enforce client certificates.
 
-For every proxy, test no certificate, a trusted client, and an untrusted client. If the backend sees an identity header, overwrite it at the trusted proxy and prevent direct client access to the backend.
+For every proxy, test three clients: no certificate, a trusted certificate and a certificate from an unrelated CA. If the proxy passes the client identity to the backend in a header, overwrite that header at the proxy on every request and block direct access to the backend; otherwise any client can send the header itself.
 
-## Connect With curl and OpenSSL
+## Connecting With curl and OpenSSL
 
-Keep server verification active while presenting a client identity:
+From the client side, present your identity while keeping server verification on.
+
+Call the API with a client certificate:
 
 ```console
 $ curl --fail --show-error --cacert root.pem --cert client-chain.pem --key client.key https://api.example.internal/
 ```
 
-Inspect a handshake with explicit SNI, hostname verification, and client chain material:
+Inspect the same handshake with OpenSSL, with name checking and an abort on any verification error:
 
 ```console
-$ openssl s_client -connect api.example.internal:443 -servername api.example.internal -verify_hostname api.example.internal -verify_return_error -CAfile root.pem -cert client.pem -cert_chain issuer.pem -key client.key
+$ openssl s_client -connect api.example.internal:443 -servername api.example.internal -verify_hostname api.example.internal -verify_return_error -CAfile root.pem -cert client.pem -cert_chain issuer.pem -key client.key -brief </dev/null
 ```
 
-`-verify_return_error` matters: a diagnostic tool that prints a verification error but continues is not a passing acceptance test. Also inspect the application result; a valid handshake can be followed by an authorization refusal that is correct for that client.
+A successful run prints `Verification: OK` and `Verified peername: api.example.internal`. Without `-verify_return_error`, `s_client` prints a verification error and continues, so a diagnostic session is not an acceptance test. A valid handshake followed by an HTTP 403 can be correct: the identity was accepted and authorization refused it.
 
-## Use a Verified TLS Context in Python
+## Using a Client Certificate in Python
 
-The following client uses the standard library's default server-validation behavior and adds a client chain. Save it as `client.py` in the lab directory. It expects a prepared server at the URL shown.
+Application code needs the same three pieces: the trust root, the client chain and the client key. Python's default context keeps server verification and host name checking on. Save this as `client.py` in the lab directory:
 
 ```python
 import ssl
@@ -304,11 +317,11 @@ with urllib.request.urlopen(
     print(response.status)
 ```
 
-Do not turn off `check_hostname` to accommodate a certificate issued for the wrong name. Repair issuance or the application's intended endpoint. Treat a timeout as a separate result from a certificate-validation failure.
+Since Python 3.13 the default context applies OpenSSL's strict X.509 checks, so certificates without Authority Key Identifiers, or CA certificates without Key Usage, fail here while curl accepts them; the lab certificates above pass. Do not turn off `check_hostname` to accept a certificate issued for the wrong name; fix the issuance. Treat a timeout as a different result from a verification failure.
 
-## Configure a Go HTTP Client
+## Using a Client Certificate in Go
 
-Load the trust roots and client identity once, check every load error, and give the HTTP client a deadline. This complete example is a lab client, not a certificate hot-reload implementation.
+Go's `crypto/tls` takes the same pieces as a `tls.Config`. Load the roots and identity once, check every error, and give the client a deadline:
 
 ```go
 package main
@@ -350,27 +363,43 @@ func main() {
 }
 ```
 
-For a Go server, mandatory verification uses `RequireAndVerifyClientCert` with an appropriate client CA pool. The application then authorizes the validated peer identity. Do not set `InsecureSkipVerify` as a replacement for implementing the expected identity policy.
+This client loads its certificate once at startup. A long-running service that must pick up renewed certificates sets `GetClientCertificate` on the `tls.Config` to load the current file on each handshake.
 
-## Issue Through step-ca
+On a Go server, set `ClientAuth: tls.RequireAndVerifyClientCert` and `ClientCAs` to a pool holding your CA. The verified chain is then in `r.TLS.VerifiedChains`, and your handler authorizes the identity it finds there. Never set `InsecureSkipVerify` to get past a verification error.
 
-A running step-ca supplies issuance policy and lifecycle operations missing from the disposable OpenSSL signer. Before requesting a certificate, bootstrap trust using an independently verified CA fingerprint and an approved provisioner or workload authentication method.
+## Issuing Through step-ca
 
-With that environment already prepared, request a lab server identity:
+The OpenSSL signer above has no policy, audit or renewal. step-ca, from Smallstep, is an online CA that adds them: it authenticates requests through **provisioners** (one-time tokens, OIDC single sign-on, ACME, cloud instance identity and others), applies certificate templates, and renews certificates over mTLS. Its default TLS certificate lifetime is 24 hours.
+
+Bootstrap trust on a client. Get the root fingerprint from the CA operator through a channel you already trust, never from the CA URL itself:
+
+```console
+$ step ca bootstrap --ca-url https://ca.example.internal --fingerprint <root-sha256-fingerprint>
+```
+
+Request a server certificate; the CLI asks for a provisioner and its credential:
 
 ```console
 $ step ca certificate api.example.internal server.pem server.key
 ```
 
-The CA's template and policy determine the actual names and usages allowed. Inspect the issued certificate; do not assume that the requested subject proves the serverAuth purpose or every desired SAN was granted.
+Inspect what the CA granted, because its template and policy decide the actual names and purposes:
 
-Plan automated renewal and application reload together. A renewed file that the application never reads leaves the old certificate active until expiry.
+```console
+$ step certificate inspect server.pem --short
+```
 
-## Request a Certificate With cert-manager
+Run renewal as a daemon that renews after two-thirds of the lifetime and reloads the service:
 
-This example assumes cert-manager and a Ready namespaced Issuer called `lab-issuer` already exist in namespace `field-lab`. The issuer's backend must support the requested usages and lifetime.
+```console
+$ step ca renew --daemon --exec "nginx -s reload" server.pem server.key
+```
 
-Save this resource as `certificate.yaml`:
+Run the daemon under your service manager so it restarts with the host. A renewed file that the application never rereads leaves the old certificate in use until it expires.
+
+## Issuing Client Certificates With cert-manager
+
+Inside Kubernetes, cert-manager issues and renews certificates into Secrets. The [cert-manager Field Manual](/docs/cert_manager/) covers installing it, creating a CA issuer and following a request through to a Secret. For mTLS, the part that differs is the Certificate itself: a URI identity and the client purpose. This example assumes a Ready Issuer named `lab-issuer` in the `field-lab` namespace:
 
 ```yaml
 apiVersion: cert-manager.io/v1
@@ -383,6 +412,8 @@ spec:
   duration: 48h
   renewBefore: 12h
   privateKey:
+    algorithm: ECDSA
+    size: 256
     rotationPolicy: Always
   uris:
     - spiffe://example.internal/workload/reader
@@ -394,112 +425,142 @@ spec:
     kind: Issuer
 ```
 
-Validate against the installed CRD without persisting the resource:
+Without `usages`, cert-manager does not request the client purpose, so always list `client auth` and let the certificate state what it is for. Mount the Secret only into the workload that owns the identity.
 
-```console
-$ kubectl apply --dry-run=server -f certificate.yaml
-```
+## Workload Identity With SPIFFE and SPIRE
 
-:::caution
-Applying this object requests a private key and certificate in the cluster. Restrict Secret access and use the disposable namespace for the lab.
-:::
+Hand-issued client certificates work for a handful of services. At scale, SPIRE, the reference implementation of SPIFFE, issues them for you: it attests each node and workload by what it can observe (for example, the Kubernetes namespace and service account), then delivers a short-lived X.509 certificate called an **SVID** (SPIFFE Verifiable Identity Document) and the trust bundle through a local socket, the Workload API, and rotates both before expiry.
 
-Apply the request:
-
-```console
-$ kubectl apply -f certificate.yaml
-```
-
-Inspect readiness and issuer events:
-
-```console
-$ kubectl -n field-lab describe certificate field-client
-```
-
-Do not print the Secret's private key into a troubleshooting transcript. Mount it only into the workload that needs it and test how that workload observes Secret updates. Delete the lab Certificate and its generated Secret when finished, after confirming no other workload uses them.
-
-## Consume SPIRE Identities Through the Workload API
-
-SPIRE authenticates nodes and workloads, then supplies identities authorized by registration policy. A workload consumes its SVID and trust bundle through the Workload API. That is a different trust model from manually signing a CSR with an arbitrary requested URI.
-
-In a prepared SPIRE lab, a workload with a matching registration can inspect the agent's X.509 delivery using the CLI supported by its installed version:
+In a SPIRE lab, a registered workload can fetch its SVID to check what SPIRE issued:
 
 ```console
 $ spire-agent api fetch x509 -socketPath /run/spire/sockets/agent.sock
 ```
 
-Confirm the returned identity matches the registration and the process's attested selectors. Protect diagnostic output. For applications, prefer a maintained SPIFFE library that follows Workload API updates rather than copying one short-lived credential into a permanent file.
+Applications should use a SPIFFE library that follows Workload API updates instead of copying a credential into a file. Federation between trust domains distributes bundles; it does not authorize every identity in the other domain. The [SPIRE Field Manual](/docs/spire/) covers registration, deployment and federation.
 
-Trust-domain federation distributes accepted bundles; it does not by itself authorize every identity in a peer domain. Apply the intended service identity policy after bundle validation. See the *SPIRE Field Manual* for the complete registration and deployment workflow.
+## Rotating Trust Without an Outage
 
-## Rotate Trust Before Replacing Identities
+Sooner or later you replace a CA: it nears expiry, its key is retired, or the hierarchy changes. Leaf rotation and trust-anchor rotation are different jobs. A new leaf from the same CA needs only a reload of the service that holds it. A new root changes what every verifier trusts, so it needs an overlap period in which both old and new are accepted.
 
-For a CA transition, distribute a bundle accepting both the old and new issuers before switching leaf issuance. Prove every verifier has the overlap bundle, then introduce new identities and test both directions.
+Move through these stages and confirm each one before starting the next:
 
-Do not remove the old issuer until all required peers have moved and the rollback window is understood. Include infrequently connected devices, jobs, and disaster-recovery instances in that inventory.
+1. Old CA trusted, old leaves in use.
+2. A bundle containing both the old and new CA distributed to every verifier, and confirmed loaded.
+3. New leaves issued from the new CA and loaded by every service and client.
+4. Fresh handshakes in both directions prove the new identities work.
+5. Old leaves expire or are retired.
+6. Old CA removed from the bundle, and the negative tests from Testing Identity, Purpose and Constraints repeated.
 
-A useful rotation record has these stages:
+Do not remove the old CA until every peer has moved and you understand the rollback window. The inventory must include devices that connect rarely, batch jobs and disaster-recovery copies; silence from a peer does not prove it updated.
 
-1. Old issuer accepted and old leaves in use.
-2. Overlap bundle distributed and confirmed.
-3. New leaves issued and loaded by applications.
-4. Fresh handshakes prove new identities work.
-5. Old identities expire or are retired according to policy.
-6. Old trust removed and negative tests repeated.
+Plan renewal lead time from issuance delay, delivery delay, reload delay and the longest expected link outage. A process can hold a certificate in memory after its file changes, and an established TLS session can outlive the certificate that started it, so test a new connection and a long-lived one during every rotation.
 
-Keep leaf rotation separate from trust-anchor rotation. The first may need only an application reload; the second affects every verifier's trust policy.
+A compromised CA is not a scheduled rotation. Keeping the overlap open also keeps the attacker's certificates valid, so decide the trade between containment and availability explicitly with the service owners.
 
-## Test Reload and Connection Lifetime
+## When It Breaks
 
-A process can keep a certificate in memory after its file changes. Existing TLS sessions can also survive while new sessions fail. Probe both a new connection and the behavior of a long-lived connection during rotation.
+### Handshake Fails With `certificate required`
 
-Record how each component reloads: signal, watched file, restart, API, or library callback. A Kubernetes Secret volume update does not guarantee the application rereads it, and a subPath mount has different update behavior.
+Symptom: the client sees `tlsv13 alert certificate required` (TLS alert 116) or `peer did not return a certificate`. The server demands a client certificate and received none. In order of likelihood: the client was not given one, its certificate and key paths are wrong, or the client did not offer it because its CA is not in the list the server sent.
 
-Plan renewal lead time from issuance delay, delivery delay, reload delay, and the longest expected link outage. A certificate renewed one minute before expiry provides little room for a failed dependency.
+Connect with OpenSSL and present the identity explicitly:
 
-## Debug the Handshake Before the Application
+```console
+$ openssl s_client -connect api.example.internal:443 -servername api.example.internal -CAfile root.pem -cert client.pem -cert_chain issuer.pem -key client.key -brief </dev/null
+```
 
-Check time, endpoint name, the presented chain, accepted trust roots, and certificate purpose. Then inspect whether the client certificate was requested and whether the client selected the intended identity.
+If this works, fix the client's configuration. If it fails the same way, check the server's accepted CA file.
 
-| Symptom | Inspect | Corrective Direction |
-| --- | --- | --- |
-| Unknown CA | Chain and verifier trust store | Supply intermediates or distribute approved roots |
-| Certificate required | Server client-auth policy | Present an authorized client identity |
-| Bad certificate | Purpose, signature, validity, and policy | Inspect the rejected certificate and verifier log |
-| Hostname mismatch | SAN and requested endpoint | Correct issuance or the intended name |
-| Works in curl, fails in app | App trust store and chain loading | Match effective trust and identity configuration |
-| Fails after a long outage | Time, expiry, and renewal dependencies | Restore trusted time and issuance path |
-| Handshake works, HTTP denied | Application authorization | Inspect the accepted principal and requested resource |
+### Server Rejects the Client Certificate as `unknown ca`
 
-Read symbolic verification errors with the installed library's documentation. Do not memorize a numeric error code as a universal diagnosis across tools. TLS alerts can be intentionally nonspecific; the verifying endpoint's log often provides the useful detail.
+Symptom: the client sees `alert unknown ca` or `bad certificate`, and the server log shows a verification error. The client certificate does not chain to the CA the server trusts, most often because the client sent only its leaf and the server trusts only the root.
+
+Verify the client chain against the server's CA file:
+
+```console
+$ openssl verify -CAfile client-ca.pem -untrusted issuer.pem -purpose sslclient client.pem
+```
+
+Send the chain (`client-chain.pem`) instead of the leaf, or add the intermediate to the server's accepted CA file.
+
+### Verification Fails With `unsuitable certificate purpose`
+
+Symptom: `error 26` or `unsupported certificate purpose`. A server certificate is being used as a client certificate, or the reverse. Read the purpose:
+
+```console
+$ openssl x509 -in client.pem -noout -ext extendedKeyUsage
+```
+
+Reissue with `clientAuth` for clients and `serverAuth` for servers. In cert-manager, set `usages` explicitly.
+
+### Verification Fails With `permitted subtree violation`
+
+Symptom: `error 47`. The certificate names something outside the issuing CA's name constraints. Compare the two:
+
+```console
+$ openssl x509 -in issuer.pem -noout -ext nameConstraints
+```
+
+Issue the name from a CA whose constraints permit it. A leading dot (`.example.internal`) matches names below the domain, not the domain itself.
+
+### Client Certificate From a Public CA Stopped Working
+
+Symptom: a client that used a publicly issued certificate fails after its latest renewal. Public CAs no longer include `clientAuth`. Confirm it:
+
+```console
+$ openssl x509 -in client.pem -noout -ext extendedKeyUsage
+```
+
+If only `TLS Web Server Authentication` appears, move the client to a private CA and add that CA to the server's accepted list.
+
+### Works in curl, Fails in the Application
+
+Symptom: curl with the same files succeeds and the application fails. In order of likelihood: the application uses its own trust store, loads only the leaf instead of the chain, or applies stricter checks (Python 3.13 and later). Run the strict check that matches Python's behavior:
+
+```console
+$ openssl verify -x509_strict -CAfile root.pem -untrusted issuer.pem client.pem
+```
+
+Fix the certificates if strict checking fails; otherwise point the application at the same root and chain files curl used.
+
+### Handshake Succeeds and the Request Is Denied
+
+Symptom: `Verification: OK` in `s_client`, and the application returns 401 or 403. This is authorization, not TLS. Read the identity the server accepted from its log or the identity header, compare it with the policy for that resource, and fix the policy or the identity. Do not widen the trusted CA list to make it pass.
 
 ## Quick Reference
 
-These commands inspect certificates or test the lab's intended validation.
-
 | Task | Command |
 | --- | --- |
-| Certificate fields | `openssl x509 -in server.pem -noout -text` |
-| Expiry | `openssl x509 -in server.pem -noout -dates` |
-| Root and intermediate path | `openssl verify -CAfile root.pem issuer.pem` |
-| Server purpose | `openssl verify -CAfile root.pem -untrusted issuer.pem -purpose sslserver server.pem` |
-| Client purpose | `openssl verify -CAfile root.pem -untrusted issuer.pem -purpose sslclient client.pem` |
-| Controller status | `kubectl -n field-lab describe certificate field-client` |
+| Read identity fields | `openssl x509 -in client.pem -noout -ext subjectAltName,extendedKeyUsage` |
+| Verify a server identity | `openssl verify -x509_strict -CAfile root.pem -untrusted issuer.pem -purpose sslserver -verify_hostname <name> server.pem` |
+| Verify a client identity | `openssl verify -x509_strict -CAfile root.pem -untrusted issuer.pem -purpose sslclient client.pem` |
+| Read name constraints | `openssl x509 -in issuer.pem -noout -ext nameConstraints` |
+| mTLS request with curl | `curl --cacert root.pem --cert client-chain.pem --key client.key https://<name>/` |
+| mTLS handshake with OpenSSL | `openssl s_client -connect <name>:443 -servername <name> -verify_hostname <name> -verify_return_error -CAfile root.pem -cert client.pem -cert_chain issuer.pem -key client.key -brief </dev/null` |
+| Bootstrap step-ca trust | `step ca bootstrap --ca-url <url> --fingerprint <fingerprint>` |
+| Renew with step-ca | `step ca renew --daemon --exec "<reload command>" server.pem server.key` |
 
-## Sources and Next Reading
+| Setting | Where | Meaning |
+| --- | --- | --- |
+| `ssl_verify_client on` | nginx | Require and verify a client certificate |
+| `ssl_client_certificate <file>` | nginx | CAs that client certificates must chain to |
+| `verify required` with `ca-file <file>` | HAProxy `bind` | Require a client certificate from these CAs |
+| `require_client_certificate: true` | Envoy `DownstreamTlsContext` | Require a client certificate |
+| `RequireAndVerifyClientCert` | Go `tls.Config.ClientAuth` | Require and verify a client certificate |
+| `extendedKeyUsage=clientAuth` | Certificate | Allows use as a client certificate |
+| `pathlen:0` | CA certificate | No CA may sit below this one |
 
-Use these references with the exact library and controller release installed.
+## Sources
 
-- [Requests and self-signed certificates](https://docs.openssl.org/3.5/man1/openssl-req/).
-- [Certificate issuance and inspection](https://docs.openssl.org/3.5/man1/openssl-x509/).
-- [Verification policy](https://docs.openssl.org/3.5/man1/openssl-verify/).
-- [Handshake diagnostics](https://docs.openssl.org/3.5/man1/openssl-s_client/).
-- [step-ca certificate requests](https://smallstep.com/docs/step-cli/reference/ca/certificate/).
-- [Certificate resources](https://cert-manager.io/docs/usage/certificate/).
-- [SVID delivery](https://spiffe.io/docs/latest/deploying/svids/).
-- [Python TLS contexts](https://docs.python.org/3/library/ssl.html).
-- [Go TLS configuration](https://pkg.go.dev/crypto/tls).
-- [nginx client verification](https://nginx.org/en/docs/http/ngx_http_ssl_module.html).
-- [HAProxy TLS verification](https://docs.haproxy.org/3.2/configuration.html).
-
-Continue with *SPIRE* for workload attestation and *Secrets Management* for key delivery. This house edition uses Saira, Chakra Petch, and IBM Plex Mono under the bundled open font licenses.
+- [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280): X.509 fields, basic constraints, name constraints and path validation.
+- [OpenSSL 3.5 `openssl-verify`](https://docs.openssl.org/3.5/man1/openssl-verify/), [`openssl-x509`](https://docs.openssl.org/3.5/man1/openssl-x509/), [`openssl-s_client`](https://docs.openssl.org/3.5/man1/openssl-s_client/) and [verification options](https://docs.openssl.org/3.5/man1/openssl-verification-options/): every OpenSSL command, flag and error code above.
+- [Let's Encrypt: Ending TLS Client Authentication](https://letsencrypt.org/2025/05/14/ending-tls-client-authentication/) and [ACME profiles](https://letsencrypt.org/docs/profiles/): removal of `clientAuth` and the retired `tlsclient` profile.
+- [nginx `ngx_http_ssl_module`](https://nginx.org/en/docs/http/ngx_http_ssl_module.html): `ssl_verify_client`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_verify_depth` and `ssl_crl`.
+- [HAProxy 3.2 configuration manual](https://docs.haproxy.org/3.2/configuration.html): `bind` options `ca-file`, `verify` and `crl-file`.
+- [Envoy TLS API](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/transport_sockets/tls/v3/tls.proto): `DownstreamTlsContext` and `require_client_certificate`.
+- [Python `ssl` module](https://docs.python.org/3/library/ssl.html): default context behavior and strict flags since 3.13.
+- [Go `crypto/tls`](https://pkg.go.dev/crypto/tls): `Config`, `ClientAuth`, `GetClientCertificate`.
+- [step-ca documentation](https://smallstep.com/docs/step-ca/), [`step ca certificate`](https://smallstep.com/docs/step-cli/reference/ca/certificate/) and [`step ca renew`](https://smallstep.com/docs/step-cli/reference/ca/renew/): provisioners, lifetimes and renewal daemon behavior.
+- [cert-manager Certificate resource](https://cert-manager.io/docs/usage/certificate/): `uris`, `usages` and their defaults.
+- [SPIFFE concepts](https://spiffe.io/docs/latest/spiffe-about/spiffe-concepts/) and [SVID delivery](https://spiffe.io/docs/latest/deploying/svids/): SPIFFE IDs, SVIDs and the Workload API.
