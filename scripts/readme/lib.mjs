@@ -1,12 +1,69 @@
 // Shared drawing helpers for the profile HUD panels.
-// Every panel is self contained SVG: system monospace type, no external
-// resources, light and dark variants written from one palette table.
+// GitHub's image proxy strips font loading from SVGs, so every text run is
+// converted to vector outlines of the site's own faces (Saira for display,
+// IBM Plex Mono for everything else) at render time. OFL licenses for both
+// families sit beside the subset fonts in assets/fonts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const opentype = require("opentype.js");
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const OUT = join(ROOT, ".github", "readme");
+
+const loadFont = (file) => {
+  const buf = readFileSync(join(ROOT, ".github", "readme", "fonts", file));
+  return opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+};
+const FONTS = {
+  mono: loadFont("IBMPlexMono-400.shape.ttf"),
+  disp: loadFont("Saira-700.shape.ttf"),
+};
+
+export function esc(s) {
+  return String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+// Advance width of a string in px, including letter spacing.
+export function advance(str, { size = 12, ls = 0, family = "mono" } = {}) {
+  return FONTS[family].getAdvanceWidth(str, size, { kerning: true, letterSpacing: ls / size });
+}
+
+// A text run as a filled outline path. anchor: start, middle or end.
+export function text(str, { x = 0, y = 0, size = 12, fill = "#fff", ls = 0, family = "mono", anchor = "start", cls = "" } = {}) {
+  const font = FONTS[family];
+  const opts = { kerning: true, letterSpacing: ls / size };
+  let ax = x;
+  if (anchor !== "start") {
+    const w = font.getAdvanceWidth(str, size, opts);
+    ax = anchor === "end" ? x - w : x - w / 2;
+  }
+  // opentype.js's own toPathData emits NaN at some coordinate combinations,
+  // so serialize the commands directly.
+  const r = (v) => String(Math.round(v * 100) / 100);
+  const d = font
+    .getPath(str, ax, y, size, opts)
+    .commands.map((c) => {
+      if (c.type === "M") return `M${r(c.x)} ${r(c.y)}`;
+      if (c.type === "L") return `L${r(c.x)} ${r(c.y)}`;
+      if (c.type === "Q") return `Q${r(c.x1)} ${r(c.y1)} ${r(c.x)} ${r(c.y)}`;
+      if (c.type === "C") return `C${r(c.x1)} ${r(c.y1)} ${r(c.x2)} ${r(c.y2)} ${r(c.x)} ${r(c.y)}`;
+      return "Z";
+    })
+    .join("");
+  return `<path ${cls ? `class="${cls}" ` : ""}d="${d}" fill="${fill}"/>`;
+}
+
+// Small right pointing triangle, the stand in for U+25B8 which the faces lack.
+export function marker(x, y, fill, cls = "") {
+  return `<path ${cls ? `class="${cls}" ` : ""}d="M ${x} ${y - 8} l 7 4 l -7 4 z" fill="${fill}"/>`;
+}
 
 export const PALETTES = {
   dark: {
@@ -35,43 +92,10 @@ export const PALETTES = {
   },
 };
 
-export const MONO =
-  '"IBM Plex Mono", ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace';
-export const DISP = '"Saira", "IBM Plex Mono", ui-sans-serif, system-ui, sans-serif';
-
-// The site's own faces, subset to the glyphs the panels use and embedded as
-// data URIs so GitHub's image proxy needs no external fetch. OFL licenses for
-// both families sit beside the subsets in assets/fonts.
-let FONT_CSS;
-function fontCss() {
-  if (!FONT_CSS) {
-    const b64 = (f) => readFileSync(join(ROOT, ".github", "readme", "fonts", f)).toString("base64");
-    const face = (fam, w, file) =>
-      `@font-face { font-family: "${fam}"; font-weight: ${w}; src: url(data:font/woff2;base64,${b64(file)}) format("woff2"); }`;
-    FONT_CSS = [
-      face("IBM Plex Mono", "400", "IBMPlexMono-400.woff2"),
-      face("IBM Plex Mono", "600 800", "IBMPlexMono-600.woff2"),
-      face("Saira", "600", "Saira-600.woff2"),
-      face("Saira", "700 800", "Saira-700.woff2"),
-    ].join("\n    ");
-  }
-  return FONT_CSS;
-}
-
-export function esc(s) {
-  return String(s)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
 // Base style block: boot animations plus a reduced motion fallback.
 export function baseStyle() {
   return `
   <style>
-    ${fontCss()}
-    .mono { font-family: ${MONO}; }
-    .disp { font-family: ${DISP}; }
     .draw { stroke-dasharray: 1400; stroke-dashoffset: 1400; animation: hudDraw 1.2s cubic-bezier(.6,0,.2,1) forwards; }
     @keyframes hudDraw { to { stroke-dashoffset: 0; } }
     .rise { opacity: 0; animation: hudRise .7s cubic-bezier(.2,.7,.2,1) forwards; }
@@ -110,8 +134,8 @@ export function frame(p, x, y, w, h, { arm = 18, fill = true } = {}) {
 }
 
 // Small uppercase label with wide tracking.
-export function micro(p, x, y, text, { fill = p.muted, size = 11, ls = 3, anchor = "start", cls = "fade" } = {}) {
-  return `<text class="mono ${cls}" x="${x}" y="${y}" font-size="${size}" letter-spacing="${ls}" fill="${fill}" text-anchor="${anchor}">${esc(text)}</text>`;
+export function micro(p, x, y, str, { fill = p.muted, size = 11, ls = 3, anchor = "start", cls = "fade" } = {}) {
+  return text(str, { x, y, size, fill, ls, family: "mono", anchor, cls });
 }
 
 // A rail of tick marks, every fifth one taller.
@@ -128,7 +152,7 @@ export function ticks(p, x, y, w, n = 60) {
 // Section tab: ghost numeral, accent label, path hint on the right.
 export function sectionTab(p, num, label, path, width) {
   return `
-  <text class="disp fade" x="40" y="54" font-size="44" fill="${p.ghost}" font-weight="bold">${esc(num)}</text>
+  ${text(num, { x: 40, y: 54, size: 44, fill: p.ghost, family: "disp", cls: "fade" })}
   ${micro(p, 112, 46, label, { fill: p.accent, size: 13, ls: 5 })}
   ${micro(p, width - 40, 46, path, { anchor: "end", fill: p.dim, size: 11, ls: 2 })}
   <line class="draw" x1="40" y1="64" x2="${width - 40}" y2="64" stroke="${p.line}" stroke-width="1"/>`;

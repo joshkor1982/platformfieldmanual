@@ -3,10 +3,9 @@
 // correctly on both GitHub themes.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writePanel, svgDoc, frame, micro, ticks, esc, ROOT, PALETTES } from "./lib.mjs";
+import { writePanel, svgDoc, frame, micro, text, advance, ticks, ROOT, PALETTES } from "./lib.mjs";
 
 const W = 1080;
-const chW = (size, ls = 0) => size * 0.602 + ls;
 const logo = readFileSync(join(ROOT, "public", "pfm-logo-new.png")).toString("base64");
 
 // The header always sits on the dark plate: the lockup's lettering is white.
@@ -25,7 +24,7 @@ writePanel("header", (p, theme) => {
     <image href="data:image/png;base64,${logo}" x="${(W - 460) / 2}" y="86" width="460" height="173"/>
   </g>
   <g class="fade d4">
-    <text class="mono" x="${W / 2}" y="296" font-size="14" letter-spacing="2" text-anchor="middle" fill="${d.muted}">BUILT FIRST FOR PLATFORM ENGINEERS AT THE EDGE</text>
+    ${text("BUILT FIRST FOR PLATFORM ENGINEERS AT THE EDGE", { x: W / 2, y: 296, size: 14, ls: 2, fill: d.muted, anchor: "middle" })}
   </g>
   ${ticks(d, 40, 326, W - 80)}`;
   return svgDoc(W, 360, "Platform Field Manual: the site's source", body);
@@ -34,7 +33,7 @@ writePanel("header", (p, theme) => {
 // Library stat band, same drawing as the profile's.
 writePanel("library", (p) => {
   const stat = (x, n, label, cls) => `
-    <text class="disp rise ${cls}" x="${x}" y="150" font-size="60" font-weight="bold" fill="${p.ink}">${n}</text>
+    ${text(n, { x, y: 150, size: 60, family: "disp", fill: p.ink, cls: `rise ${cls}` })}
     ${micro(p, x + 2, 176, label, { size: 11, ls: 3, cls: `fade ${cls}` })}`;
   const heights = [52, 64, 46, 70, 58, 50, 66, 44, 60, 54, 68, 48, 62, 56];
   let shelf = `<g class="rise d5">`;
@@ -65,10 +64,16 @@ const chips = [
 for (const [name, label] of chips) {
   writePanel(name, (p) => {
     const size = 12, ls = 3;
-    const w = Math.round((label.length + 2) * chW(size, ls) + 44);
+    const aw = advance("> ", { size, ls });
+    const lw = advance(label, { size, ls });
+    const w = Math.round(aw + lw + 44);
+    const x0 = (w - aw - lw) / 2;
     const body = `
     ${frame(p, 2, 2, w - 4, 36, { arm: 9 })}
-    <text class="mono fade" x="${w / 2}" y="24" font-size="${size}" letter-spacing="${ls}" text-anchor="middle" fill="${p.ink}"><tspan fill="${p.accent}">&gt; </tspan>${esc(label)}</text>`;
+    <g class="fade">
+      ${text("> ", { x: x0, y: 24, size, ls, fill: p.accent })}
+      ${text(label, { x: x0 + aw, y: 24, size, ls, fill: p.ink })}
+    </g>`;
     return svgDoc(w, 40, label, body);
   });
 }
