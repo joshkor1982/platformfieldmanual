@@ -14,7 +14,7 @@ const tiles = CATEGORIES.map((c) => ({
   count: c.slugs.length,
   covers: c.slugs.slice(0, 3).map((s) => `/field-manuals/covers-dark/${s}.png`),
 }));
-const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', cover: '/field-manuals/covers-dark/complete-field-manual.png' };
+const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: '/field-manuals/covers-dark/complete-field-manual.png' };
 
 const title = 'Platform Field Manual';
 const description = 'The field manual library for platform engineers: one manual per tool, organized by CNCF category, readable online or as PDFs.';
@@ -75,6 +75,7 @@ const description = 'The field manual library for platform engineers: one manual
               <div class="complete-actions">
                 <a class="btn btn-primary btn-small" href={library.url}>Read Online</a>
                 <a class="btn btn-ghost btn-small" href={library.pdf} download>Download PDF</a>
+                <a class="btn btn-ghost btn-small" href={library.epub} download>Download EPUB</a>
               </div>
             </div>
           </div>

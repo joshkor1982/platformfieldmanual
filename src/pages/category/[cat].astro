@@ -12,7 +12,7 @@ export async function getStaticPaths() {
 }
 
 const { category } = Astro.props;
-const { modules, pdfs } = await loadCatalog();
+const { modules, pdfs, epubs } = await loadCatalog();
 const bySlug = new Map(modules.map((m) => [m.url.replace(/^\/docs\//, '').replace(/\/$/, ''), m]));
 const shelf = category.slugs
   .map((slug) => {
@@ -23,6 +23,7 @@ const shelf = category.slugs
       url: m.url,
       short: m.title.replace(/\s*Field Manual$/, ''),
       pdf: pdfs.includes(`${slug}.pdf`) ? `/field-manuals/${slug}.pdf` : null,
+      epub: epubs.includes(`${slug}.epub`) ? `/field-manuals/epub/${slug}.epub` : null,
       cover: `/field-manuals/covers-dark/${slug}.png`,
     };
   })
@@ -63,6 +64,7 @@ const title = `${category.title} | Platform Field Manual`;
                 <div class="vol-actions">
                   <a href={b.url} aria-label={`Read the ${b.short} Field Manual`}>Read</a>
                   {b.pdf && <a href={b.pdf} download aria-label={`Download the ${b.short} Field Manual PDF`}>PDF</a>}
+                  {b.epub && <a href={b.epub} download aria-label={`Download the ${b.short} Field Manual EPUB`}>EPUB</a>}
                 </div>
               </article>
             ))}
