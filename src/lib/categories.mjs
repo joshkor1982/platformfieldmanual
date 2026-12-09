@@ -29,13 +29,25 @@ export const CATEGORIES = [
     key: 'security',
     title: 'Security and Compliance',
     blurb: 'Identity, certificates, secrets, policy and scanning.',
-    slugs: ['falco', 'kyverno', 'trivy', 'cosign', 'cert_manager', 'spire', 'secrets', 'tls_certificates', 'mtls_x509', 'keycloak', 'ory', 'oauth2_proxy', 'linux_hardening'],
+    slugs: ['falco', 'kyverno', 'trivy', 'cosign', 'cert_manager', 'spire', 'secrets', 'tls_certificates', 'mtls_x509', 'keycloak', 'ory', 'oauth2_proxy', 'linux_hardening', 'cryptography'],
   },
   {
     key: 'delivery',
     title: 'App Definition and Delivery',
     blurb: 'Git to running software: pipelines, GitOps and releases.',
     slugs: ['git', 'gitlab', 'pipelines', 'argocd', 'flux'],
+  },
+  {
+    key: 'cloud',
+    title: 'Cloud Providers',
+    blurb: 'Each cloud in a nutshell: the services, the names, and how they map across providers.',
+    slugs: ['aws', 'gcp', 'azure'],
+  },
+  {
+    key: 'data',
+    title: 'Data and Storage',
+    blurb: 'Where state lives and how it moves: databases, object stores, backup and transfer.',
+    slugs: ['databases', 'object_storage', 'backup_recovery', 'moving_data'],
   },
   {
     key: 'messaging',
@@ -53,6 +65,6 @@ export const CATEGORIES = [
     key: 'general',
     title: 'General Platform Engineering',
     blurb: 'The ground floor: Linux, networking and the connective tissue. Pocket guides land here.',
-    slugs: ['linux_systemd', 'shell_coreutils', 'tmux', 'jq_yq', 'platform_engineering', 'open_source_repos', 'pr_review'],
+    slugs: ['linux_systemd', 'shell_coreutils', 'tmux', 'jq_yq', 'regex', 'platform_engineering', 'open_source_repos', 'pr_review', 'testing', 'software_teams', 'llms_agents', 'cncf_landscape'],
   },
 ];

@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 58 field manuals, one page per tool."
+description: "The online edition of all 71 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 58 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 71 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 58 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 71 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Orchestration and Management
 
@@ -70,6 +70,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Ory | Operate identity, OAuth, access decisions, and recovery as separate services | [Read](/docs/ory/) | [Download](/field-manuals/ory.pdf) | [Download](/field-manuals/epub/ory.epub) |
 | oauth2-proxy | The sidecar-auth pattern: provider config, cookies, header trust, nginx and Traefik integration, and redirect-loop debugging | [Read](/docs/oauth2_proxy/) | [Download](/field-manuals/oauth2_proxy.pdf) | [Download](/field-manuals/epub/oauth2_proxy.epub) |
 | Linux Hardening | Accounts, SSH, firewall, MAC, audit, updates, and integrity on a container host | [Read](/docs/linux_hardening/) | [Download](/field-manuals/linux_hardening.pdf) | [Download](/field-manuals/epub/linux_hardening.epub) |
+| Cryptography | Hashing versus encryption versus signing, symmetric and asymmetric choices, certificates, password storage, randomness, post-quantum, and the openssl command for each | [Read](/docs/cryptography/) | [Download](/field-manuals/cryptography.pdf) | [Download](/field-manuals/epub/cryptography.epub) |
 
 ## App Definition and Delivery
 
@@ -80,6 +81,23 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | CI/CD Pipelines | GitHub Actions and Tekton syntax, patterns, caching, secrets, and debugging | [Read](/docs/pipelines/) | [Download](/field-manuals/pipelines.pdf) | [Download](/field-manuals/epub/pipelines.epub) |
 | Argo CD | App management, sync windows, rollbacks, and diagnosis with the argocd CLI | [Read](/docs/argocd/) | [Download](/field-manuals/argocd.pdf) | [Download](/field-manuals/epub/argocd.epub) |
 | Flux | Bootstrap, reconcile, suspend, trace, and debug GitOps delivery from the CLI | [Read](/docs/flux/) | [Download](/field-manuals/flux.pdf) | [Download](/field-manuals/epub/flux.epub) |
+
+## Cloud Providers
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
+| AWS | AWS terminology in a nutshell: the mental model, every service you actually meet, the CLI, and the bills that surprise you | [Read](/docs/aws/) | [Download](/field-manuals/aws.pdf) | [Download](/field-manuals/epub/aws.epub) |
+| Google Cloud | Google Cloud terminology in a nutshell: the mental model, every service you actually meet, the CLI, and the bills that surprise you | [Read](/docs/gcp/) | [Download](/field-manuals/gcp.pdf) | [Download](/field-manuals/epub/gcp.epub) |
+| Azure | Azure terminology in a nutshell: the mental model, every service you actually meet, the CLI, and the bills that surprise you | [Read](/docs/azure/) | [Download](/field-manuals/azure.pdf) | [Download](/field-manuals/epub/azure.epub) |
+
+## Data and Storage
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
+| Databases | The storage landscape as decision tables, then operator-grade PostgreSQL: triage, locks, slow queries, vacuum, replication, backup | [Read](/docs/databases/) | [Download](/field-manuals/databases.pdf) | [Download](/field-manuals/epub/databases.epub) |
+| Object Storage | The S3 model, the mc and aws s3 command sets against any S3-compatible store, lifecycle, presigned URLs, and the self-hosted field | [Read](/docs/object_storage/) | [Download](/field-manuals/object_storage.pdf) | [Download](/field-manuals/epub/object_storage.epub) |
+| Backup and Recovery | 3-2-1 in plain words, RPO and RTO, restic end to end, pg_dump and WAL archiving, volume snapshots, and testing restores on a schedule | [Read](/docs/backup_recovery/) | [Download](/field-manuals/backup_recovery.pdf) | [Download](/field-manuals/epub/backup_recovery.epub) |
+| Moving Data | rsync as the worked example, scp and sftp, bad links, checksums end to end, object stores, air gaps, and big files | [Read](/docs/moving_data/) | [Download](/field-manuals/moving_data.pdf) | [Download](/field-manuals/epub/moving_data.epub) |
 
 ## Streaming and Messaging
 
@@ -109,6 +127,11 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Shell and Coreutils | Bash as the reference shell: pipes, exit codes, find, grep, sed, awk, xargs, and the one-liners you actually type | [Read](/docs/shell_coreutils/) | [Download](/field-manuals/shell_coreutils.pdf) | [Download](/field-manuals/epub/shell_coreutils.epub) |
 | tmux | Sessions, windows, panes, copy mode, and the persistence that keeps a remote shell alive through a flaky link | [Read](/docs/tmux/) | [Download](/field-manuals/tmux.pdf) | [Download](/field-manuals/epub/tmux.epub) |
 | jq and yq | jq filters from select to group_by, twenty expressions against kubectl output, and yq for surgical YAML edits | [Read](/docs/jq_yq/) | [Download](/field-manuals/jq_yq.pdf) | [Download](/field-manuals/epub/jq_yq.epub) |
+| Regex | Syntax, flavor traps, catastrophic backtracking, and worked one-liners for grep, sed, awk, ripgrep, and jq | [Read](/docs/regex/) | [Download](/field-manuals/regex.pdf) | [Download](/field-manuals/epub/regex.epub) |
 | Platform Engineering | What a platform is, the product stance, golden paths, layering, day-2 operations, and how to measure a platform | [Read](/docs/platform_engineering/) | [Download](/field-manuals/platform_engineering.pdf) | [Download](/field-manuals/epub/platform_engineering.epub) |
 | Open Source Repos | Licenses, DCO, signed releases, SECURITY.md, review discipline, CI gates, and governance for a public repository | [Read](/docs/open_source_repos/) | [Download](/field-manuals/open_source_repos.pdf) | [Download](/field-manuals/epub/open_source_repos.epub) |
 | PR Review | Triage a backlog, find work that already landed, test the merged tree, and check blast radius before you approve | [Read](/docs/pr_review/) | [Download](/field-manuals/pr_review.pdf) | [Download](/field-manuals/epub/pr_review.epub) |
+| Testing | The pyramid, test doubles, table-driven tests, coverage as a signal, infrastructure testing, CI gating, and flaky test triage | [Read](/docs/testing/) | [Download](/field-manuals/testing.pdf) | [Download](/field-manuals/epub/testing.epub) |
+| Software Teams | Agile and XP stripped of ceremony: what each practice buys, Scrum versus Kanban, trunk versus branches, the DORA four, and the anti-patterns that eat a team alive | [Read](/docs/software_teams/) | [Download](/field-manuals/software_teams.pdf) | [Download](/field-manuals/epub/software_teams.epub) |
+| LLMs and Agents | How a language model actually works, choosing one by evaluation instead of vibes, MCP and tool use, and running agents safely: least privilege, injection, and when it breaks | [Read](/docs/llms_agents/) | [Download](/field-manuals/llms_agents.pdf) | [Download](/field-manuals/epub/llms_agents.epub) |
+| CNCF Landscape | Every graduated and must-know incubating CNCF project, grouped by area, with what it replaces and the one gotcha that bites | [Read](/docs/cncf_landscape/) | [Download](/field-manuals/cncf_landscape.pdf) | [Download](/field-manuals/epub/cncf_landscape.epub) |
