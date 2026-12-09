@@ -141,17 +141,24 @@ export function bracket(p, px, py, dx, dy, arm = 18) {
   return `<path class="draw" d="M ${px + dx * arm} ${py} L ${px} ${py} L ${px} ${py + dy * arm}" stroke="${p.accent}" stroke-width="2" fill="none"/>`;
 }
 
-export function frame(p, x, y, w, h, { arm = 18, cut = 16, fill = true } = {}) {
-  const shape = `M ${x} ${y} L ${x + w - cut} ${y} L ${x + w} ${y + cut} L ${x + w} ${y + h} L ${x + cut} ${y + h} L ${x} ${y + h - cut} Z`;
+export function frame(p, x, y, w, h, { arm = 18, fill = true } = {}) {
   const uid = `f${Math.round(x)}x${Math.round(y)}`;
   return `
-  ${panelDefs(p, uid, shape)}
-  ${fill ? `<path d="${shape}" fill="url(#${uid}g)"/>
-  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${uid}d)" clip-path="url(#${uid}c)" opacity="0.55"/>` : ""}
-  <path d="${shape}" fill="none" stroke="${p.edge}" stroke-width="1"/>
-  <path class="fade d2" d="M ${x + w - cut} ${y} L ${x + w} ${y + cut}" stroke="${p.accentDim}" stroke-width="2"/>
-  <path class="fade d2" d="M ${x} ${y + h - cut} L ${x + cut} ${y + h}" stroke="${p.accentDim}" stroke-width="2"/>
+  <defs>
+    <linearGradient id="${uid}g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${p.panelHi}"/>
+      <stop offset="1" stop-color="${p.panel}"/>
+    </linearGradient>
+    <pattern id="${uid}d" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1" fill="${p.grid}"/>
+    </pattern>
+  </defs>
+  ${fill ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${uid}g)"/>
+  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${uid}d)" opacity="0.55"/>` : ""}
+  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${p.edge}" stroke-width="1"/>
   ${bracket(p, x, y, 1, 1, arm)}
+  ${bracket(p, x + w, y, -1, 1, arm)}
+  ${bracket(p, x, y + h, 1, -1, arm)}
   ${bracket(p, x + w, y + h, -1, -1, arm)}`;
 }
 
