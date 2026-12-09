@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src=".github/readme/header-dark.svg" width="100%" alt="Platform Field Manual: the site's source, built first for platform engineers at the edge"/>
+<img src=".github/readme/header-dark.svg?v=5" width="100%" alt="Platform Field Manual: the site's source, built first for platform engineers at the edge"/>
 
-<a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-site-dark.svg"/><img src=".github/readme/chip-site-light.svg" alt="Site"/></picture></a>
-<a href="https://platformfieldmanual.com/manuals/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-library-dark.svg"/><img src=".github/readme/chip-library-light.svg" alt="The Library"/></picture></a>
-<a href="https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-pdf-dark.svg"/><img src=".github/readme/chip-pdf-light.svg" alt="The Complete Field Manual PDF"/></picture></a>
-<a href="https://platformfieldmanual.com/field-manuals/epub/complete.epub"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-epub-dark.svg"/><img src=".github/readme/chip-epub-light.svg" alt="The Complete Field Manual EPUB"/></picture></a>
+<a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-site-dark.svg?v=5"/><img src=".github/readme/chip-site-light.svg?v=5" alt="Site"/></picture></a>
+<a href="https://platformfieldmanual.com/manuals/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-library-dark.svg?v=5"/><img src=".github/readme/chip-library-light.svg?v=5" alt="The Library"/></picture></a>
+<a href="https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-pdf-dark.svg?v=5"/><img src=".github/readme/chip-pdf-light.svg?v=5" alt="The Complete Field Manual PDF"/></picture></a>
+<a href="https://platformfieldmanual.com/field-manuals/epub/complete.epub"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-epub-dark.svg?v=5"/><img src=".github/readme/chip-epub-light.svg?v=5" alt="The Complete Field Manual EPUB"/></picture></a>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/library-dark.svg"/><img src=".github/readme/library-light.svg" width="100%" alt="71 field manuals in 11 categories, readable online, as PDFs and as EPUBs, every book built in CI"/></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/library-dark.svg?v=5"/><img src=".github/readme/library-light.svg?v=5" width="100%" alt="71 field manuals in 11 categories, readable online, as PDFs and as EPUBs, every book built in CI"/></picture>
 
 </div>
 
