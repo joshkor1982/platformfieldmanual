@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "render:readme": "node scripts/readme/render.mjs",
     "dev": "astro dev",
     "start": "astro dev",
     "build": "astro build",
