@@ -1,6 +1,6 @@
 ---
 title: "Observability Field Manual"
-description: "PromQL, alert rules, exporters, Loki queries, and the OpenTelemetry Collector."
+description: "Choose what to measure, set SLOs and error budgets, and design alerts that page only for real user pain."
 sidebar:
   label: "Observability"
   order: 37
@@ -12,371 +12,273 @@ Download the [Observability PDF](/field-manuals/observability.pdf) for offline u
 
 ## About This Manual
 
-A command-first reference for running the open observability stack in the field: PromQL, rules, promtool, Alertmanager, exporters, Loki, the OpenTelemetry Collector, Grafana administration, and scrape debugging. It targets the current stable releases as of 2026-10-27: **Prometheus 3.15** (3.13 is the LTS line), **Alertmanager 0.33**, **Grafana 13.2**, **Loki 3.7**, and **OpenTelemetry Collector 0.164.0**.
+This manual covers the goals of observability rather than any one tool: what to measure, how to turn measurements into service level objectives, how to alert on them so a page means real user pain, how to probe services from outside, how to query logs, and how to know your monitoring still works. It summarizes and links the tool manuals instead of repeating them: [Prometheus](/docs/prometheus/) for metrics, PromQL, rules and Alertmanager routing; [Grafana](/docs/grafana/) for dashboards; [OpenTelemetry](/docs/opentelemetry/) for instrumentation, traces and the Collector. This manual also covers logs with Loki, the node and blackbox exporters, and SLO alerting rules. It is for engineers who run services and carry the pager, or are about to.
 
-Every command and query was checked against the official documentation on 2026-10-27. Sample output appears only where it is deterministic. Version-dependent behavior, such as the Prometheus 3.8 native histogram change, is flagged inline.
+The practices come from Google's Site Reliability Engineering book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The rules here also run unchanged on the Prometheus 3.13 LTS line; [the Prometheus manual](/docs/prometheus/) covers choosing between the two, and [the Grafana manual](/docs/grafana/) covers the Grafana release. You need a running Prometheus to try the rules; the Prometheus manual sets one up. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`.
 
-Example endpoints use private addresses (10.0.0.0/8) and the name `portal.example.test`.
+## What Observability Is
 
-## PromQL Essentials
+Monitoring answers questions you thought of in advance: is the disk above 90 percent, is the service up. **Observability** is the property of a system that lets you answer questions you did not think of in advance, from the telemetry it already emits, without shipping new code. You need both. Monitoring tells you something is wrong; observability lets you find out why.
 
-An **instant vector** is one sample per series at one timestamp; a **range vector** is a window of samples per series. Functions like `rate()` take a range and return an instant. Graphs and alert expressions must end as instant vectors.
+Picture a checkout service whose slowest one percent of requests jumped from 300 ms to 4 seconds. A metric tells you how bad and since when. A trace of one slow request shows that the time goes to a call to the payment service. A log line from that call shows a TLS handshake retry. Each signal answers a different question, and the investigation moves between them.
 
-Select an instant vector:
+Telemetry comes in four signals:
 
-```text
-up{job="node"}
-```
+| Signal | What It Is | Answers | Cost Driver | Tool in This Series |
+| --- | --- | --- | --- | --- |
+| Metrics | Numbers sampled over time, each series identified by a name and labels | How much, how often, how fast, trending which way | Number of distinct label combinations | [Prometheus](/docs/prometheus/) |
+| Logs | Timestamped text or structured records of events | What exactly happened, with what message | Volume of bytes | Loki, below |
+| Traces | The path of one request across services, as a tree of timed spans | Where the time went, which call failed | Number of traces kept | [OpenTelemetry](/docs/opentelemetry/) |
+| Profiles | Where code spends CPU and memory | Which function is slow | Sampling rate | Still maturing; not covered |
 
-Select a range vector, the last five minutes of each series:
+Two terms recur. A **label** is a key-value pair attached to a metric series, such as `job="checkout"`. **Cardinality** is the number of distinct label combinations a metric has; every combination is its own series, stored and queried separately, so a label holding user IDs can multiply storage a millionfold. Keep labels bounded.
 
-```text
-up{job="node"}[5m]
-```
+## Choose What to Measure
 
-The counter rule: counters only ever rise, so you read them with `rate()`, and you always rate before you aggregate. `sum(rate(x[5m]))` is correct; `rate(sum(x)[5m:])` hides counter resets inside the sum and produces garbage.
+Collecting everything is expensive and hides the signal, so start from a short list. Three methods cover most systems, and each fits a different kind of component.
 
-Per-second rate over a window, the default for dashboards and alerts:
+The **four golden signals**, from Google's SRE book, describe any user-facing service:
 
-```text
-rate(http_requests_total[5m])
-```
-
-Rate from only the last two samples, for fast-moving spot checks, never for alerts:
-
-```text
-irate(http_requests_total[5m])
-```
-
-Aggregate, keeping only the labels you name:
-
-```text
-sum by (instance) (rate(http_requests_total[5m]))
-```
-
-Quantile from a classic histogram; the `le` label must survive the aggregation:
-
-```text
-histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))
-```
-
-Quantile from a native histogram; no `_bucket` suffix and no `le`:
-
-```text
-histogram_quantile(0.99, sum(rate(http_request_duration_seconds[5m])))
-```
-
-:::note
-Native histograms are stable since Prometheus 3.8. The old `--enable-feature=native-histograms` flag is a no-op from 3.9; you enable ingestion per scrape config with `scrape_native_histograms: true` (and keep `always_scrape_classic_histograms: true` during migration).
-:::
-
-The label matchers, usable in any selector:
-
-| Matcher | Meaning |
+| Signal | Definition |
 | --- | --- |
-| `{job="node"}` | Exact match |
-| `{job!="node"}` | Exact non-match |
-| `{code=~"5.."}` | Regex match, fully anchored |
-| `{code!~"4..\|5.."}` | Regex non-match |
+| Latency | The time it takes to serve a request. Track failed requests separately; a fast error is not good latency. |
+| Traffic | Demand on the system, such as requests per second. |
+| Errors | The rate of requests that fail. |
+| Saturation | How full the service is: the resource closest to its limit, such as a connection pool or queue. |
 
-Alert when a metric disappears entirely, which a threshold never catches:
+The **RED method** (Rate, Errors, Duration) is the golden signals minus saturation, for request-driven services. The **USE method** (Utilization, Saturation, Errors), from Brendan Gregg, is for resources: for every CPU, disk, network link and pool, check how busy it is, how much work is waiting, and how many errors it reports.
 
-```text
-absent(up{job="node"})
-```
-
-Compare now against the same series a day ago:
+Use RED for services and USE for the hosts and resources beneath them. For a service instrumented with a request counter and a latency histogram, RED looks like this in PromQL. Request rate per second:
 
 ```text
-sum(rate(http_requests_total[5m])) / sum(rate(http_requests_total[5m] offset 1d))
+sum by (job) (rate(http_requests_total[5m]))
 ```
 
-Total increase of a counter over a window, for human-readable "how many since":
+Error ratio, failed requests as a fraction of all requests:
 
 ```text
-increase(http_requests_total[1h])
+sum by (job) (rate(http_requests_total{code=~"5.."}[5m])) / sum by (job) (rate(http_requests_total[5m]))
 ```
 
-Smooth a spiky gauge before alerting on it:
-
-```text
-avg_over_time(node_load1[15m])
-```
-
-## The Top Ten Queries
-
-The queries every operator runs, assuming node\_exporter, cAdvisor or kube-state-metrics, and an instrumented app.
-
-CPU utilization percent per host:
-
-```text
-100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])))
-```
-
-Memory utilization percent per host:
-
-```text
-100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
-```
-
-Disk utilization percent per filesystem, ignoring pseudo filesystems:
-
-```text
-100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes)
-```
-
-Disks that will fill within a day at the current trend:
-
-```text
-predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}[6h], 24 * 3600) < 0
-```
-
-Container restarts in the last hour:
-
-```text
-increase(kube_pod_container_status_restarts_total[1h]) > 0
-```
-
-Error rate as a fraction of all requests:
-
-```text
-sum(rate(http_requests_total{code=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
-```
-
-Targets that are down right now:
-
-```text
-up == 0
-```
-
-Scrapes running slow against their timeout:
-
-```text
-scrape_duration_seconds > 5
-```
-
-Request latency p99 per job:
+Duration as the 99th percentile from a classic histogram:
 
 ```text
 histogram_quantile(0.99, sum by (job, le) (rate(http_request_duration_seconds_bucket[5m])))
 ```
 
-The ten biggest metrics by series count, the cardinality shortlist:
+[The Prometheus manual](/docs/prometheus/) explains `rate()`, aggregation, classic and native histograms, and the queries for host USE metrics from node_exporter.
 
-```text
-topk(10, count by (__name__) ({__name__!=""}))
+## Collect Host and Probe Metrics
+
+Services report their own RED metrics; two Prometheus exporters cover what services cannot see about themselves. An **exporter** is a small process that translates a system's state into Prometheus metrics on an HTTP endpoint.
+
+**node_exporter** reports host metrics (CPU, memory, disks, filesystems, network) on port 9100, which feed the USE method. The flags worth knowing:
+
+| Flag | Why |
+| --- | --- |
+| `--web.listen-address=:9100` | Change the port or bind one address. |
+| `--collector.textfile.directory=<dir>` | Serve `.prom` files written by cron jobs and scripts; the standard way to export batch job results. |
+| `--collector.systemd` | Report systemd unit states; off by default. |
+| `--collector.processes` | Report process counts; off by default. |
+| `--no-collector.<name>` | Disable a collector that is on by default. |
+| `--collector.filesystem.mount-points-exclude=<regex>` | Skip pseudo and container mounts. |
+
+**blackbox_exporter** probes endpoints from outside, over HTTP, TCP, DNS, ICMP or gRPC, on port 9115. This is **black-box monitoring**: testing behavior the user sees, as opposed to **white-box monitoring** of internal metrics. Black-box probes catch what internal metrics miss, such as an expired certificate, a broken load balancer or a DNS failure, and they are symptom-oriented by nature, which makes them good paging signals. The blackbox exporter is a multi-target exporter: Prometheus tells it what to probe through the `target` URL parameter. This scrape job probes two sites with the `http_2xx` module from the exporter's default configuration:
+
+```yaml
+scrape_configs:
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - https://www.example.org
+          - https://api.example.org/healthz
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 192.0.2.40:9115
 ```
 
-## Recording and Alerting Rules
+The relabeling copies each target into the `target` parameter, keeps it as the `instance` label, then points the actual scrape at the exporter. Run one probe by hand with a debug log that names the failing phase (resolve, connect, TLS, HTTP status):
 
-Rules live in files the Prometheus config lists under `rule_files`. One file, both kinds:
+```console
+$ curl -s 'http://192.0.2.40:9115/probe?module=http_2xx&target=https://www.example.org&debug=true'
+```
+
+`probe_success` is 1 when the probe passed. `probe_ssl_earliest_cert_expiry` gives the certificate expiry as a Unix timestamp, which makes a good ticket alert days before a certificate lapses.
+
+## Define SLIs and SLOs
+
+Thresholds on raw metrics ("error rate above 1 percent") page on noise and miss slow damage. Service level objectives replace them with a target tied to what users experience. Four terms, from the SRE book:
+
+- A **service level indicator (SLI)** is a measured ratio of good events to valid events. For example, the fraction of checkout requests in the last 30 days that returned without a server error.
+- A **service level objective (SLO)** is the target for an SLI over a window. For example, 99.9 percent of checkout requests succeed, measured over a rolling 30 days.
+- A **service level agreement (SLA)** is a contract with consequences, usually looser than the SLO so you have room to react.
+- The **error budget** is the failure the SLO allows: 100 percent minus the target. A 99.9 percent SLO has a 0.1 percent budget, which is 1 failed request in 1,000, or 43.2 minutes of complete outage in 30 days.
+
+The budget turns reliability into a decision rule. While budget remains, ship features. When it runs out, spend effort on reliability until it recovers. Choose an SLO the service can meet today and users would notice falling below; 100 percent is never the right target, because it forbids every change.
+
+Pick SLIs that sit as close to the user as you can measure: load balancer or ingress metrics beat application metrics, and a black-box probe catches failures that never reach the application. Count only valid events; health checks and requests rejected for bad input are usually excluded.
+
+To alert on an SLO, Prometheus needs the error ratio over several windows. These recording rules precompute it for a `checkout` job over five windows that the alerts below use. The naming follows the Prometheus `level:metric:operations` convention. Save the recording rules and alerts together as `slo-checkout.yml`:
 
 ```yaml
 groups:
-  - name: host-rules
-    interval: 30s
+  - name: slo-checkout-recording
     rules:
-      - record: instance:node_cpu_utilisation:rate5m
-        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])))
-      - alert: HostDown
-        expr: up{job="node"} == 0
-        for: 5m
+      - record: job:slo_errors_per_request:ratio_rate5m
+        expr: |
+          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[5m]))
+          /
+          sum by (job) (rate(http_requests_total{job="checkout"}[5m]))
+      - record: job:slo_errors_per_request:ratio_rate30m
+        expr: |
+          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[30m]))
+          /
+          sum by (job) (rate(http_requests_total{job="checkout"}[30m]))
+      - record: job:slo_errors_per_request:ratio_rate1h
+        expr: |
+          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[1h]))
+          /
+          sum by (job) (rate(http_requests_total{job="checkout"}[1h]))
+      - record: job:slo_errors_per_request:ratio_rate6h
+        expr: |
+          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[6h]))
+          /
+          sum by (job) (rate(http_requests_total{job="checkout"}[6h]))
+      - record: job:slo_errors_per_request:ratio_rate3d
+        expr: |
+          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[3d]))
+          /
+          sum by (job) (rate(http_requests_total{job="checkout"}[3d]))
+  - name: slo-checkout-alerts
+    rules:
+      - alert: CheckoutErrorBudgetFastBurn
+        expr: |
+          (
+            job:slo_errors_per_request:ratio_rate1h{job="checkout"} > (14.4 * 0.001)
+            and
+            job:slo_errors_per_request:ratio_rate5m{job="checkout"} > (14.4 * 0.001)
+          )
+          or
+          (
+            job:slo_errors_per_request:ratio_rate6h{job="checkout"} > (6 * 0.001)
+            and
+            job:slo_errors_per_request:ratio_rate30m{job="checkout"} > (6 * 0.001)
+          )
         labels:
           severity: page
         annotations:
-          summary: "{{ $labels.instance }} has been unreachable for 5 minutes"
+          summary: "Checkout is spending its 30-day error budget too fast"
+          runbook_url: "https://runbooks.example.org/checkout/error-budget"
+      - alert: CheckoutErrorBudgetSlowBurn
+        expr: |
+          job:slo_errors_per_request:ratio_rate3d{job="checkout"} > 0.001
+          and
+          job:slo_errors_per_request:ratio_rate6h{job="checkout"} > 0.001
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Checkout will exhaust its error budget before the window ends"
+          runbook_url: "https://runbooks.example.org/checkout/error-budget"
 ```
 
-What each field does:
+The next section explains the alert thresholds.
 
-| Field | Meaning |
-| --- | --- |
-| `record` | A new series name for a precomputed expression; the `level:metric:operations` naming convention keeps them findable. |
-| `alert` | The alert name, which becomes the `alertname` label. |
-| `for` | The expression must stay true this long before the alert fires; until then it is `pending`. Make it longer than one scrape interval or a single failed scrape pages you. |
-| `labels` | Attached to the alert and used for routing, grouping, and silencing in Alertmanager. |
-| `annotations` | Human-facing text, templated from labels. Never routed on, never matched by silences. |
+## Alert on Burn Rate
 
-Reload rules without a restart:
+With an SLO in place, alert on how fast you are spending the budget rather than on the raw error rate. **Burn rate** is how fast, relative to the SLO, the service consumes its error budget. A burn rate of 1 spends exactly the whole budget by the end of the window; a burn rate of 14.4 on a 30-day window spends 2 percent of the budget in one hour and the whole budget in about two days.
 
-```console
-$ curl -X POST http://127.0.0.1:9090/-/reload
-```
+The SRE workbook compares alerting strategies on four properties: **precision** (the share of alerts that were significant), **recall** (the share of significant events that alerted), **detection time** and **reset time** (how long an alert keeps firing after recovery). A plain threshold scores badly on at least one. Its recommendation, multiwindow multi-burn-rate alerting, scores well on all four. For a 99.9 percent SLO over 30 days:
 
-:::note
-The reload endpoint answers only when Prometheus runs with `--web.enable-lifecycle`; otherwise send the process a SIGHUP.
-:::
+| Severity | Long Window | Short Window | Burn Rate | Budget Spent When It Fires |
+| --- | --- | --- | --- | --- |
+| Page | 1 hour | 5 minutes | 14.4 | 2% |
+| Page | 6 hours | 30 minutes | 6 | 5% |
+| Ticket | 3 days | 6 hours | 1 | 10% |
 
-## promtool
+Each alert fires only when both windows exceed the threshold. The long window proves the problem is significant; the short window, one twelfth of the long one, proves it is still happening, so the alert resets within minutes of recovery instead of hours. Each threshold is the burn rate times the error budget, which is why the rules above compare against `14.4 * 0.001`. For a different SLO, replace `0.001` with your budget.
 
-promtool ships in the Prometheus tarball and validates everything before you ship it.
-
-Check the main config and every file it references:
-
-```console
-$ promtool check config /etc/prometheus/prometheus.yml
-```
-
-Check a rule file alone:
-
-```console
-$ promtool check rules /etc/prometheus/rules/host-rules.yml
-```
-
-Run an instant query from the CLI:
-
-```console
-$ promtool query instant http://127.0.0.1:9090 'up == 0'
-```
-
-Run a range query from the CLI:
-
-```console
-$ promtool query range --start 2026-10-27T00:00:00Z --end 2026-10-27T06:00:00Z --step 5m http://127.0.0.1:9090 'sum(rate(http_requests_total[5m]))'
-```
-
-Unit-test rules against synthetic series:
-
-```console
-$ promtool test rules /etc/prometheus/rules/host-rules-test.yml
-```
-
-A minimal rule test file:
+Prove the rules behave before you trust them. A `promtool` unit test feeds synthetic series and checks which alerts fire. This test sends 5 percent errors (a burn rate of 50) and expects a page within 10 minutes, then sends 0.05 percent errors and expects silence. Save it beside the rule file as `slo-checkout-test.yml`:
 
 ```yaml
 rule_files:
-  - host-rules.yml
+  - slo-checkout.yml
 evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
-      - series: 'up{job="node", instance="10.0.0.5:9100"}'
-        values: '1 1 0 0 0 0 0'
+      - series: 'http_requests_total{job="checkout", code="200"}'
+        values: '0+950x120'
+      - series: 'http_requests_total{job="checkout", code="500"}'
+        values: '0+50x120'
     alert_rule_test:
-      - eval_time: 7m
-        alertname: HostDown
+      - eval_time: 10m
+        alertname: CheckoutErrorBudgetFastBurn
         exp_alerts:
           - exp_labels:
-              job: node
-              instance: 10.0.0.5:9100
+              job: checkout
               severity: page
+            exp_annotations:
+              summary: "Checkout is spending its 30-day error budget too fast"
+              runbook_url: "https://runbooks.example.org/checkout/error-budget"
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout", code="200"}'
+        values: '0+9995x120'
+      - series: 'http_requests_total{job="checkout", code="500"}'
+        values: '0+5x120'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CheckoutErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: CheckoutErrorBudgetSlowBurn
+        exp_alerts: []
 ```
 
-Analyze what fills the TSDB, the cardinality ground truth (run against the data directory, ideally on a stopped or snapshot copy):
+Run the test; it prints `SUCCESS` when every expectation holds:
 
 ```console
-$ promtool tsdb analyze /var/lib/prometheus/data
+$ promtool test rules slo-checkout-test.yml
 ```
 
-## Alertmanager and amtool
+Burn-rate alerts need traffic. A service that handles a few requests an hour can burn its whole budget on one failure, so a single error pages. For low-traffic services, add synthetic requests from a black-box probe, combine several small services into one SLO, or lengthen the windows.
 
-Alertmanager turns firing alerts into notifications through a routing tree: the alert's labels walk the tree top down, and the deepest matching route's receiver gets it. A minimal `alertmanager.yml`:
+## Design Alerts People Can Act On
 
-```yaml
-route:
-  receiver: default-mail
-  group_by: [alertname, instance]
-  group_wait: 30s
-  group_interval: 5m
-  repeat_interval: 4h
-  routes:
-    - matchers:
-        - severity = "page"
-      receiver: oncall-webhook
+An alert is a request for a human's attention, and attention runs out. The SRE book's rule is that every page should be actionable, should require judgment rather than a scripted response, and should be about a new problem. Sort every alert into one of three classes:
 
-receivers:
-  - name: default-mail
-    email_configs:
-      - to: ops@example.test
-  - name: oncall-webhook
-    webhook_configs:
-      - url: http://10.0.0.30:8080/alert
-```
+| Class | When | Delivery | Examples |
+| --- | --- | --- | --- |
+| Page | Users are hurt now or will be within the hour, and a human must act | Phone, pager | Fast error budget burn, black-box probe failing from several locations |
+| Ticket | Something needs fixing within days | Issue tracker, team channel | Slow burn, disk full within 3 days, certificate expires within 14 days |
+| Dashboard only | Useful context, no action required | Nothing sent | CPU at 70 percent, one replica restarted |
 
-`group_wait` delays the first notification to batch related alerts; `repeat_interval` controls re-paging for alerts that stay firing. A route without `continue: true` stops the walk at the first match.
+Rules that keep paging honest:
 
-amtool speaks to a running Alertmanager. Every call takes `--alertmanager.url`; to stop repeating it, put `alertmanager.url: http://127.0.0.1:9093` in `~/.config/amtool/config.yml`.
+- **Page on symptoms, ticket on causes.** Users feel errors and latency, not high CPU. A cause that has not yet hurt users is a ticket.
+- **Give every alert a `severity` label and a `runbook_url` annotation.** Alertmanager routes on labels; the runbook tells a tired responder what to check first.
+- **Set `for` longer than one scrape interval** on threshold alerts, so one failed scrape does not page. Burn-rate alerts get the same protection from their short window.
+- **Group related alerts** by service or cluster in Alertmanager so one outage sends one notification, and use inhibition so a cluster-down alert suppresses the hundred service alerts it causes. [The Prometheus manual](/docs/prometheus/) covers routing, grouping, inhibition and silences.
+- **Review pages regularly.** Delete or demote any alert that fired without anyone needing to act.
 
-List the alerts Alertmanager currently holds:
+## Query Logs With Loki
 
-```console
-$ amtool --alertmanager.url=http://127.0.0.1:9093 alert query
-```
+When metrics say something is wrong, logs usually say what. Loki is the log store from Grafana Labs. It indexes only a small set of labels per stream and keeps the log text compressed and unindexed, which makes it cheap to run but means every query must start by narrowing to a stream with a label selector. Keep labels low-cardinality (job, namespace, host), never request IDs; filter on content after the selector. Grafana displays Loki results; `logcli` queries it from a terminal.
 
-Silence an alert for a maintenance window:
-
-```console
-$ amtool --alertmanager.url=http://127.0.0.1:9093 silence add alertname=HostDown instance=10.0.0.5:9100 --duration 2h --comment "planned reboot"
-```
-
-List active silences:
-
-```console
-$ amtool --alertmanager.url=http://127.0.0.1:9093 silence query
-```
-
-Expire a silence early:
-
-```console
-$ amtool --alertmanager.url=http://127.0.0.1:9093 silence expire <silence-id>
-```
-
-Validate the Alertmanager config before reloading:
-
-```console
-$ amtool check-config /etc/alertmanager/alertmanager.yml
-```
-
-Test which receiver a label set routes to, offline, against the config file:
-
-```console
-$ amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml severity=page team=platform
-```
-
-Print the whole routing tree:
-
-```console
-$ amtool config routes --config.file=/etc/alertmanager/alertmanager.yml
-```
-
-## Exporters Quick Kit
-
-node\_exporter flags worth knowing:
-
-| Flag | Why |
-| --- | --- |
-| `--web.listen-address=:9100` | Move the port or bind one address. |
-| `--collector.textfile.directory=/var/lib/node_exporter` | Serve `.prom` files written by cron jobs and scripts; the standard way to export batch results. |
-| `--collector.systemd` | Unit states as metrics; off by default. |
-| `--collector.processes` | Process counts; off by default. |
-| `--no-collector.<name>` | Disable any default collector. |
-| `--collector.filesystem.mount-points-exclude=<regex>` | Stop scraping pseudo mounts. |
-
-List what a running node\_exporter actually serves:
-
-```console
-$ curl -s http://10.0.0.5:9100/metrics | grep -c '^node_'
-```
-
-Test a blackbox exporter probe by hand, with the debug trace that explains a failure:
-
-```console
-$ curl -s 'http://127.0.0.1:9115/probe?module=http_2xx&target=https://portal.example.test&debug=true'
-```
-
-The `probe_success` metric at the end is what Prometheus records; the debug log above it names the failing phase (resolve, connect, TLS, status code).
-
-## Loki and LogQL
-
-Every LogQL query starts with a label selector; filters and parsers chain after it. Labels are indexed and must stay low-cardinality; log content is not indexed and is cheap to filter.
-
-Select a stream and filter lines:
+A LogQL query is a stream selector followed by filters and parsers. Select a stream and keep lines that contain "error":
 
 ```text
 {job="nginx"} |= "error"
 ```
 
-Exclude noise with a negative filter:
+Drop noise with a negative filter:
 
 ```text
 {job="nginx"} |= "error" != "healthcheck"
@@ -394,7 +296,7 @@ Parse logfmt logs and filter on a field:
 {job="app"} | logfmt | level="error"
 ```
 
-Turn logs into a rate, per host:
+Turn matching lines into a per-host rate, which you can graph or alert on like a metric:
 
 ```text
 sum by (host) (rate({job="nginx"} |= "error" [5m]))
@@ -406,10 +308,10 @@ Count lines over a window:
 count_over_time({job="app"}[1h])
 ```
 
-logcli is the Loki CLI. Point it at the server once per shell:
+`logcli` reads the server address from `LOKI_ADDR`. Set it once per shell:
 
 ```console
-$ export LOKI_ADDR=http://127.0.0.1:3100
+$ export LOKI_ADDR=http://192.0.2.50:3100
 ```
 
 List all label names:
@@ -424,22 +326,22 @@ List the values of one label:
 $ logcli labels job
 ```
 
-Run a query over the last hour:
+Run a query. By default `logcli` looks back one hour and returns 30 lines; `--since` and `--limit` change both:
 
 ```console
 $ logcli query '{job="nginx"} |= "error"' --since=1h --limit=100
 ```
 
-Tail a stream live:
+Follow a stream live:
 
 ```console
 $ logcli query --tail '{job="nginx"}'
 ```
 
-Print raw log lines only, for piping into other tools:
+Print only the raw log lines, without labels or timestamps, for piping into other tools:
 
 ```console
-$ logcli query -o raw '{job="nginx"}' --since=1h
+$ logcli query -o raw --since=1h '{job="nginx"}'
 ```
 
 Evaluate a metric query over logs at one instant:
@@ -448,273 +350,96 @@ Evaluate a metric query over logs at one instant:
 $ logcli instant-query 'sum by (host) (rate({job="nginx"} |= "error" [5m]))'
 ```
 
-List the streams a selector matches, the cardinality check for Loki labels:
+List the streams a selector matches, which is the cardinality check for Loki labels:
 
 ```console
 $ logcli series '{job="nginx"}'
 ```
 
-## OpenTelemetry Collector
+## Monitor the Monitoring
 
-The Collector is pipelines: receivers in, processors between, exporters out, wired up in `service`. A component that is defined but not named in a pipeline does nothing.
+Every monitoring system fails silently from the inside: a stopped Prometheus raises no alerts, and that looks exactly like a healthy system. Watch the watchers with these checks.
 
-A minimal working config:
+**A dead man's switch.** Add an alert that always fires and route it to an external service that pages when the alert stops arriving. If Prometheus, Alertmanager or the network between them dies, the heartbeat stops and the outside service raises the alarm:
 
 ```yaml
-receivers:
-  otlp:
-    protocols:
-      grpc:
-        endpoint: 0.0.0.0:4317
-      http:
-        endpoint: 0.0.0.0:4318
-
-processors:
-  memory_limiter:
-    check_interval: 1s
-    limit_mib: 512
-  batch: {}
-
-exporters:
-  otlphttp:
-    endpoint: http://10.0.0.20:4318
-  debug:
-    verbosity: normal
-
-extensions:
-  health_check: {}
-  zpages: {}
-
-service:
-  extensions: [health_check, zpages]
-  pipelines:
-    traces:
-      receivers: [otlp]
-      processors: [memory_limiter, batch]
-      exporters: [otlphttp]
+groups:
+  - name: meta
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: heartbeat
+        annotations:
+          summary: "Always firing; proves the alerting pipeline works end to end"
 ```
 
-:::note
-`memory_limiter` must be the first processor in the pipeline, or data is accepted before the limiter can refuse it.
-:::
+The external watcher must not share the failure it detects. A heartbeat receiver in the same cluster, on the same network, goes down with it. [The Platform Triage manual](/docs/platform_triage/) covers testing detection and delivery as separate failures.
 
-Validate a config without starting the service:
+**Absence alerts.** A threshold on a metric that has disappeared never fires. Alert when an expected series vanishes:
 
-```console
-$ otelcol validate --config=/etc/otelcol/config.yaml
+```text
+absent(up{job="checkout"})
 ```
 
-List every receiver, processor, exporter, and extension compiled into this binary; a component missing here needs a different distribution, not more config:
+**Pipeline health metrics.** Alert on these failure counters, each of which means alerts or data are being lost:
 
-```console
-$ otelcol components
-```
-
-Debug a pipeline by adding the `debug` exporter to it and raising verbosity to `detailed`; every item the pipeline emits then prints to the Collector's log. The old `logging` exporter is removed; `debug` is its replacement.
-
-Check the health endpoint of the health\_check extension:
-
-```console
-$ curl -s http://127.0.0.1:13133/
-```
-
-Open the live zpages in a browser or fetch them: `/debug/servicez`, `/debug/pipelinez`, and `/debug/tracez` on the zpages port:
-
-```console
-$ curl -s http://127.0.0.1:55679/debug/pipelinez
-```
-
-Read the Collector's own metrics, where refused and dropped counts live:
-
-```console
-$ curl -s http://127.0.0.1:8888/metrics | grep -E 'refused|failed|queue'
-```
-
-## Grafana Administration
-
-Reset the admin password on the server (package installs keep the homepath at `/usr/share/grafana`; older installs name the binary `grafana-cli`):
-
-```console
-# grafana cli --homepath /usr/share/grafana admin reset-admin-password <new-password>
-```
-
-The paths that matter on a package install:
-
-| Path | Holds |
+| Metric | Meaning |
 | --- | --- |
-| `/etc/grafana/grafana.ini` | Main config; every setting also has a `GF_<SECTION>_<KEY>` environment form. |
-| `/etc/grafana/provisioning/datasources/` | Data sources as YAML, applied at startup. |
-| `/etc/grafana/provisioning/dashboards/` | Dashboard providers pointing at JSON folders. |
-| `/etc/grafana/provisioning/alerting/` | Alert rules, contact points, and policies as YAML. |
-| `/var/lib/grafana/grafana.db` | The SQLite database when no external DB is set; back it up before upgrades. |
+| `prometheus_rule_evaluation_failures_total` | Rules that failed to evaluate, so their alerts cannot fire |
+| `prometheus_rule_group_iterations_missed_total` | Rule groups falling behind their interval |
+| `prometheus_notifications_dropped_total` | Alerts Prometheus failed to hand to Alertmanager |
+| `alertmanager_notifications_failed_total` | Notifications Alertmanager failed to deliver, by integration |
+| `loki_discarded_samples_total` | Log lines Loki refused, by `reason` |
+| `otelcol_exporter_send_failed_spans` | Spans the OpenTelemetry Collector failed to export; [the OpenTelemetry manual](/docs/opentelemetry/) lists the rest |
 
-A minimal provisioned data source:
-
-```yaml
-apiVersion: 1
-datasources:
-  - name: Prometheus
-    type: prometheus
-    access: proxy
-    url: http://127.0.0.1:9090
-    isDefault: true
-```
-
-Check that Grafana itself is healthy, including its database:
-
-```console
-$ curl -s http://127.0.0.1:3000/api/health
-```
-
-Install a plugin from the CLI, then restart the service to load it:
-
-```console
-# grafana cli plugins install <plugin-id>
-```
-
-## Scrape Debugging
-
-List every target with its health and last error, straight from the API:
-
-```console
-$ curl -s http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | {pool: .scrapePool, health: .health, lastError: .lastError}'
-```
-
-The scrape's own meta-metrics, recorded for every target:
-
-| Metric | Tells You |
-| --- | --- |
-| `up` | 1 if the last scrape succeeded, 0 if not. |
-| `scrape_duration_seconds` | How close the scrape runs to its timeout. |
-| `scrape_samples_scraped` | How many series the target exposed; a sudden jump is a cardinality event. |
-| `scrape_samples_post_metric_relabeling` | What survived your relabeling. |
-
-Fetch a target's metrics exactly as Prometheus would, to separate exporter faults from scrape config faults:
-
-```console
-$ curl -s http://10.0.0.5:9100/metrics | head -20
-```
-
-Dump the configuration the server is actually running, which settles "did the reload take":
-
-```console
-$ curl -s http://127.0.0.1:9090/api/v1/status/config
-```
-
-Relabeling in one glance: `relabel_configs` runs **before** the scrape and shapes targets (rewrite `address`, set `metrics_path`, drop whole targets); `metric_relabel_configs` runs **after** the scrape and shapes series (drop metrics, delete labels). Cardinality fixes belong in the second.
-
-Drop one noisy metric at scrape time:
-
-```yaml
-metric_relabel_configs:
-  - source_labels: [__name__]
-    regex: 'go_gc_duration_seconds.*'
-    action: drop
-```
+Finally, send a test alert through the full chain on a schedule and confirm a person received it. A rule that evaluates correctly proves nothing about the pager.
 
 ## When It Breaks
 
-### Target Down vs Up but Stale
+### Pages Nobody Acts On
 
-`up == 0` is a failed scrape; find the reason in the API's `lastError`:
+Symptom: the on-call engineer acknowledges and ignores pages, or mutes a channel. Likely causes, most likely first: alerts on causes (CPU, memory, one pod restart) rather than symptoms; thresholds with no `for` or short window, so they flap; duplicate alerts for one outage. Count last month's pages by `alertname` and mark which ones led to an action. Demote cause alerts to tickets or dashboards, replace raw thresholds with burn-rate alerts, and group by service in Alertmanager.
 
-```console
-$ curl -s http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | select(.health != "up") | {pool: .scrapePool, lastError: .lastError}'
-```
+### An Outage Happened and Nothing Paged
 
-`up == 1` with a flat graph is a live scrape of a stuck exporter: the process answers but its values never change. Compare two fetches of the exporter a minute apart:
+Symptom: users reported a failure the alerts never caught. Likely causes: the failure was outside what the SLI measures (DNS, certificate, load balancer), so only a black-box probe would have seen it; the metric disappeared and a threshold on it could not fire; the alert fired but routing or delivery failed. Check Prometheus's alert history for the window, then `alertmanager_notifications_failed_total`. Add a black-box probe of the user-facing path, an `absent()` alert for the series, and a dead man's switch.
 
-```console
-$ curl -s http://10.0.0.5:9100/metrics | sha256sum
-```
+### The SLO Looks Healthy While Users Complain
 
-An identical hash on a metric set that should move means the exporter is wedged; restart the exporter, not Prometheus.
+Symptom: the dashboard shows 99.95 percent success and support tickets pile up. Likely causes: the SLI counts the wrong events (health checks inflating the good count, or client-side failures that never reach the server); errors return as HTTP 200 with an error body; latency is the problem and the SLO measures only availability. Compare the SLI's raw counts with load balancer logs for the same window. Exclude synthetic traffic from the SLI, measure closer to the user, and add a latency SLI such as "99 percent of requests complete within 500 ms".
 
-### Cardinality Explosion
+### Graphs Spike, Gap or Disagree Between Hosts
 
-Symptom: memory climbs, queries slow, and `prometheus_tsdb_head_series` jumps. Find the guilty metric:
+Symptom: rates jump or go negative-looking, graphs have gaps, and alerts flap on one host while its service is healthy. A common cause is clock drift: samples stamped by a wrong clock land in the wrong place. Find drifting hosts from node_exporter:
 
 ```text
-topk(10, count by (__name__) ({__name__!=""}))
+abs(node_timex_offset_seconds) > 0.05
 ```
 
-Then find the guilty label inside it:
-
-```text
-count(count by (path) (http_requests_total))
-```
-
-A label holding user IDs, request paths, or UUIDs is the usual cause. Stop ingesting it with a `metric_relabel_configs` drop or `labeldrop` on that job, and fix the instrumentation. The TSDB status API gives the same shortlist without PromQL:
+Check time sync on the offending host:
 
 ```console
-$ curl -s http://127.0.0.1:9090/api/v1/status/tsdb | jq '.data.seriesCountByMetricName[:10]'
+$ chronyc tracking
 ```
 
-### Rule Evaluation Failures
-
-Symptom: alerts stop firing or recorded series go stale, and the log shows `Evaluating rule failed`.
-
-Confirm and locate:
-
-```text
-increase(prometheus_rule_evaluation_failures_total[15m]) > 0
-```
-
-Validate the files before reloading the fix:
+If the offset is large, step the clock immediately:
 
 ```console
-$ promtool check rules /etc/prometheus/rules/host-rules.yml
+$ sudo chronyc makestep
 ```
 
-### Alertmanager Notifies Nothing
+Then find out why the host drifted. [The Platform Triage manual](/docs/platform_triage/) covers time sync failures. If clocks are fine, check that panels compared side by side use the same `rate()` window and step.
 
-Symptom: alerts show firing in Prometheus and nobody gets paged. Walk the chain: did Alertmanager receive it, did the route match, did the notification send?
+### Recent Logs Are Missing From Loki
 
-Check receipt:
+Symptom: log agents report HTTP 429 and recent logs are absent. Loki's per-tenant ingestion limit rejected them; the error text includes `ingestion rate limit exceeded`. Confirm and see the reason from Loki's own metrics:
 
 ```console
-$ amtool --alertmanager.url=http://127.0.0.1:9093 alert query
+$ curl -s http://192.0.2.50:3100/metrics | grep loki_discarded_samples_total
 ```
 
-Check where the label set routes:
-
-```console
-$ amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml severity=page team=platform
-```
-
-An alert matching no route falls to the root receiver; a route with the wrong matcher swallows it silently. Check for failed sends:
-
-```text
-increase(alertmanager_notifications_failed_total[1h]) > 0
-```
-
-### A Silence That Did Not Match
-
-Symptom: you silenced it and it paged anyway. Silences match the alert's **labels** only, with exact or regex matchers; annotations never match, and a label misspelling matches nothing.
-
-Compare the silence matchers to the live alert's labels:
-
-```console
-$ amtool --alertmanager.url=http://127.0.0.1:9093 silence query
-```
-
-Print the alert's full label set and fix the matcher that differs:
-
-```console
-$ amtool --alertmanager.url=http://127.0.0.1:9093 alert query alertname=HostDown
-```
-
-### Loki Ingestion Rate Limits
-
-Symptom: agents log HTTP 429 with `Ingestion rate limit exceeded`, and recent logs are missing.
-
-Confirm from the distributor's metrics:
-
-```console
-$ curl -s http://127.0.0.1:3100/metrics | grep loki_discarded_samples_total
-```
-
-Raise the per-tenant limits in the Loki config, then reload:
+A `reason="rate_limited"` count means the tenant limit (default 4 MB/s, burst 6 MB); `reason="per_stream_rate_limit"` means one stream exceeded its own limit (default 3 MB/s), which splitting the stream with another label fixes. First cut noisy logs at the source. If the volume is legitimate, raise the limits in `limits_config` and restart Loki, or set per-tenant overrides in the runtime configuration file, which Loki rereads every 10 seconds by default:
 
 ```yaml
 limits_config:
@@ -722,56 +447,86 @@ limits_config:
   ingestion_burst_size_mb: 16
 ```
 
-### OTel Pipeline Dropping Data
+### Metrics Storage Keeps Growing
 
-Symptom: spans or metrics vanish between the app and the backend. The two usual chokepoints are the memory limiter refusing input and the exporter queue overflowing; the log lines are `data refused due to high memory usage` and `sending queue is full`.
-
-Read the Collector's own counters:
-
-```console
-$ curl -s http://127.0.0.1:8888/metrics | grep -E 'refused|enqueue_failed'
-```
-
-Refusals mean the limiter is doing its job: raise `limit_mib` or add Collector replicas. Queue failures mean the backend is slow or down: fix the backend, or buy headroom in the exporter:
-
-```yaml
-exporters:
-  otlphttp:
-    endpoint: http://10.0.0.20:4318
-    sending_queue:
-      queue_size: 5000
-```
-
-### Clock Skew Ruining rate()
-
-Symptom: spiky or negative-looking rates, gaps in graphs, and alerts flapping on one host while its service is healthy. Samples arrive timestamped by a drifting clock.
-
-Measure drift where node\_exporter runs:
+Symptom: Prometheus memory and disk climb, queries slow down, and `prometheus_tsdb_head_series` jumps. A label with unbounded values (user IDs, request paths, UUIDs) is creating new series. Find the biggest metrics by series count:
 
 ```text
-abs(node_timex_offset_seconds) > 0.05
+topk(10, count by (__name__) ({__name__!=""}))
 ```
 
-Check and fix time sync on the offending host:
+Drop the label at scrape time and fix the instrumentation; [the Prometheus manual](/docs/prometheus/) covers the TSDB status API and `metric_relabel_configs`. If the data arrives through the OpenTelemetry Collector, fix the attribute at the source as [the OpenTelemetry manual](/docs/opentelemetry/) describes.
+
+### Traces or Metrics Vanish Between the App and the Backend
+
+Symptom: the application sends telemetry and the backend never shows it. The usual chokepoints are the Collector's memory limiter refusing input and its exporter queue overflowing. Read the Collector's own counters:
 
 ```console
-$ chronyc tracking
+$ curl -s http://127.0.0.1:8888/metrics | grep -E 'refused|enqueue_failed|send_failed'
 ```
 
-Then force a step if the drift is large:
+[The OpenTelemetry manual](/docs/opentelemetry/) walks through each cause and fix.
 
-```console
-# chronyc makestep
-```
+## Quick Reference
+
+Error budget for common SLOs over 30 days:
+
+| SLO | Error Budget | Complete Outage Allowed |
+| --- | --- | --- |
+| 99% | 1 in 100 | 7.2 hours |
+| 99.5% | 1 in 200 | 3.6 hours |
+| 99.9% | 1 in 1,000 | 43.2 minutes |
+| 99.95% | 1 in 2,000 | 21.6 minutes |
+| 99.99% | 1 in 10,000 | 4.32 minutes |
+
+Burn-rate alerts for a 30-day SLO (threshold = burn rate x error budget):
+
+| Severity | Long Window | Short Window | Burn Rate |
+| --- | --- | --- | --- |
+| Page | 1h | 5m | 14.4 |
+| Page | 6h | 30m | 6 |
+| Ticket | 3d | 6h | 1 |
+
+What to measure:
+
+| Method | For | Measures |
+| --- | --- | --- |
+| Golden signals | User-facing services | Latency, traffic, errors, saturation |
+| RED | Request-driven services | Rate, errors, duration |
+| USE | Resources (CPU, disk, pools) | Utilization, saturation, errors |
+
+Default ports:
+
+| Component | Port |
+| --- | --- |
+| Prometheus | 9090 |
+| Alertmanager | 9093 |
+| node_exporter | 9100 |
+| blackbox_exporter | 9115 |
+| Loki | 3100 |
+| Grafana | 3000 |
+| OTLP gRPC and HTTP | 4317, 4318 |
+| OpenTelemetry Collector internal metrics | 8888 |
+
+Alert checklist:
+
+- It describes a symptom users feel, or it is a ticket.
+- It has a `severity` label and a `runbook_url` annotation.
+- It has a `for` duration or a short window so one bad scrape cannot fire it.
+- It has a `promtool` unit test.
+- A dead man's switch and an `absent()` alert protect the data it depends on.
+- Someone acted on it the last time it fired.
 
 ## Sources
 
-- Prometheus documentation (querying, rules, configuration, feature flags): [https://prometheus.io/docs/prometheus/latest/](https://prometheus.io/docs/prometheus/latest/)
-- Prometheus native histogram specification: [https://prometheus.io/docs/specs/native\_histograms/](https://prometheus.io/docs/specs/native_histograms/)
-- promtool reference: [https://prometheus.io/docs/prometheus/latest/command-line/promtool/](https://prometheus.io/docs/prometheus/latest/command-line/promtool/)
-- Alertmanager documentation and amtool README: [https://prometheus.io/docs/alerting/latest/alertmanager/](https://prometheus.io/docs/alerting/latest/alertmanager/) and [https://github.com/prometheus/alertmanager](https://github.com/prometheus/alertmanager)
-- node\_exporter: [https://github.com/prometheus/node\_exporter](https://github.com/prometheus/node_exporter)
-- blackbox\_exporter: [https://github.com/prometheus/blackbox\_exporter](https://github.com/prometheus/blackbox_exporter)
-- Loki documentation (LogQL, logcli, limits): [https://grafana.com/docs/loki/latest/](https://grafana.com/docs/loki/latest/)
-- OpenTelemetry Collector documentation (configuration, troubleshooting, internal telemetry): [https://opentelemetry.io/docs/collector/](https://opentelemetry.io/docs/collector/)
-- Grafana documentation (CLI, provisioning): [https://grafana.com/docs/grafana/latest/](https://grafana.com/docs/grafana/latest/)
+- [Google SRE book, Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/): the four golden signals, white-box and black-box monitoring, symptoms versus causes, and paging rules.
+- [Google SRE book, Service Level Objectives](https://sre.google/sre-book/service-level-objectives/): SLI, SLO and SLA definitions.
+- [Google SRE workbook, Implementing SLOs](https://sre.google/workbook/implementing-slos/): choosing SLIs and error budget policy.
+- [Google SRE workbook, Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): burn rate, the multiwindow multi-burn-rate table, the 1/12 short window and low-traffic services.
+- [The USE Method](https://www.brendangregg.com/usemethod.html): utilization, saturation and errors for resources.
+- [Grafana dashboard best practices](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/best-practices/): the RED method and its relation to USE and the golden signals.
+- [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/), [recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) and [rule unit testing](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/): rule syntax, naming and `promtool test rules`.
+- [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/): grouping, inhibition and silences.
+- [node_exporter](https://github.com/prometheus/node_exporter) and [blackbox_exporter](https://github.com/prometheus/blackbox_exporter): collectors, flags, the multi-target scrape pattern and `debug=true`.
+- [Loki LogQL](https://grafana.com/docs/loki/latest/query/), [logcli](https://grafana.com/docs/loki/latest/query/logcli/) and [Loki configuration](https://grafana.com/docs/loki/latest/configure/): query syntax, logcli defaults, ingestion limits and runtime configuration.
+- [OpenTelemetry signals](https://opentelemetry.io/docs/concepts/signals/) and [Collector internal telemetry](https://opentelemetry.io/docs/collector/internal-telemetry/): signal definitions and Collector failure metrics.
