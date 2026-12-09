@@ -30,17 +30,16 @@
       <stop offset="0" stop-color="#151c26"/>
       <stop offset="1" stop-color="#10151c"/>
     </linearGradient>
-    <clipPath id="f2x2c"><path d="M 2 2 L 165 2 L 175 12 L 175 38 L 12 38 L 2 28 Z"/></clipPath>
     <pattern id="f2x2d" width="22" height="22" patternUnits="userSpaceOnUse">
       <circle cx="1.5" cy="1.5" r="1" fill="#1c242e"/>
     </pattern>
   </defs>
-  <path d="M 2 2 L 165 2 L 175 12 L 175 38 L 12 38 L 2 28 Z" fill="url(#f2x2g)"/>
-  <rect x="2" y="2" width="173" height="36" fill="url(#f2x2d)" clip-path="url(#f2x2c)" opacity="0.55"/>
-  <path d="M 2 2 L 165 2 L 175 12 L 175 38 L 12 38 L 2 28 Z" fill="none" stroke="#242d38" stroke-width="1"/>
-  <path class="fade d2" d="M 165 2 L 175 12" stroke="#b8453f" stroke-width="2"/>
-  <path class="fade d2" d="M 2 28 L 12 38" stroke="#b8453f" stroke-width="2"/>
+  <rect x="2" y="2" width="173" height="36" fill="url(#f2x2g)"/>
+  <rect x="2" y="2" width="173" height="36" fill="url(#f2x2d)" opacity="0.55"/>
+  <rect x="2" y="2" width="173" height="36" fill="none" stroke="#242d38" stroke-width="1"/>
   <path class="draw" d="M 11 2 L 2 2 L 2 11" stroke="#e05549" stroke-width="2" fill="none"/>
+  <path class="draw" d="M 166 2 L 175 2 L 175 11" stroke="#e05549" stroke-width="2" fill="none"/>
+  <path class="draw" d="M 11 38 L 2 38 L 2 29" stroke="#e05549" stroke-width="2" fill="none"/>
   <path class="draw" d="M 166 38 L 175 38 L 175 29" stroke="#e05549" stroke-width="2" fill="none"/>
     <g class="fade">
       <path d="M23.22 23.81L23.22 22.81L27.48 20.4L27.48 20.3L23.22 17.89L23.22 16.87L28.38 19.86L28.38 20.82L23.22 23.81" fill="#e05549"/>
