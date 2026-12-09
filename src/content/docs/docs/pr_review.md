@@ -3,8 +3,10 @@ title: "Reviewing Pull Requests Field Manual"
 description: "Review a pull request by checking its claims yourself: triage a backlog, find work that already landed, test main plus the change, and size the blast radius before you approve."
 sidebar:
   label: "PR Review"
-  order: 52
+  order: 68
 ---
+
+Download the [PR Review PDF](/field-manuals/pr_review.pdf) for offline use, the [EPUB](/field-manuals/epub/pr_review.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#reviewing-pull-requests-field-manual).
 
 ## About This Manual
 
@@ -667,7 +669,7 @@ $ git grep -il '<topic>' origin/main -- docs/adr/
 
 ## Security and Dependencies
 
-The last pass before the verdict looks for what an attacker, or an unlucky dependency, could bring in. [The Security manual](/docs/security/) covers the wider picture.
+The last pass before the verdict looks for what an attacker, or an unlucky dependency, could bring in. The [Trivy manual](/docs/trivy/) covers dependency and image scanning in depth, and the [Cosign manual](/docs/cosign/) covers checking signatures.
 
 ### Scan the Commits for Secrets
 

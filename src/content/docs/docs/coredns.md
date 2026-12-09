@@ -3,8 +3,10 @@ title: "CoreDNS Field Manual"
 description: "Corefile anatomy, the plugins that matter, Kubernetes service discovery, forwarding, and debugging a resolver with dig and the log plugin."
 sidebar:
   label: "CoreDNS"
-  order: 52
+  order: 16
 ---
+
+Download the [CoreDNS PDF](/field-manuals/coredns.pdf) for offline use, the [EPUB](/field-manuals/epub/coredns.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#coredns-field-manual).
 
 ## About This Manual
 

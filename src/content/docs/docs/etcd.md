@@ -3,8 +3,10 @@ title: "etcd Field Manual"
 description: "Run, inspect, compact, back up and restore etcd with etcdctl and etcdutl, standalone or under kubeadm and k3s, and keep quorum through failures."
 sidebar:
   label: "etcd"
-  order: 50
+  order: 6
 ---
+
+Download the [etcd PDF](/field-manuals/etcd.pdf) for offline use, the [EPUB](/field-manuals/epub/etcd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#etcd-field-manual).
 
 ## About This Manual
 

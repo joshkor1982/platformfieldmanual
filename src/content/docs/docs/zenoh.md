@@ -3,8 +3,10 @@ title: "Zenoh Field Manual"
 description: "Install a Zenoh router, design key expressions, lock it down with mTLS and access control, add storage where replay matters, and diagnose the failures that report success."
 sidebar:
   label: "Zenoh"
-  order: 52
+  order: 54
 ---
+
+Download the [Zenoh PDF](/field-manuals/zenoh.pdf) for offline use, the [EPUB](/field-manuals/epub/zenoh.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#zenoh-field-manual).
 
 ## About This Manual
 

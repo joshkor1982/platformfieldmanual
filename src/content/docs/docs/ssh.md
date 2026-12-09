@@ -3,8 +3,10 @@ title: "SSH Field Manual"
 description: "OpenSSH from first connection to fleet access: keys, host verification, client config, the agent, jump hosts, tunnels, server settings, certificates and debugging."
 sidebar:
   label: "SSH"
-  order: 51
+  order: 13
 ---
+
+Download the [SSH PDF](/field-manuals/ssh.pdf) for offline use, the [EPUB](/field-manuals/epub/ssh.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#ssh-field-manual).
 
 ## About This Manual
 

@@ -3,14 +3,16 @@ title: "Kafka Field Manual"
 description: "Run Apache Kafka 4.4 in KRaft mode: a working broker, topic and partition design, consumer lag, access control, quotas, and the failures that cost the most hours."
 sidebar:
   label: "Kafka"
-  order: 50
+  order: 51
 ---
+
+Download the [Kafka PDF](/field-manuals/kafka.pdf) for offline use, the [EPUB](/field-manuals/epub/kafka.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kafka-field-manual).
 
 ## About This Manual
 
 This manual covers running and operating Apache Kafka from a shell: a minimal single-node broker, topic and partition design, producing and consuming, consumer group health, access control, quotas, and the failures you hit most. It is for an engineer who has to stand up or keep alive a Kafka cluster and needs the exact commands. It does not cover Kafka Streams, Kafka Connect or client application code. You need a Linux shell, Java 17 or later, and a working idea of TCP ports and DNS; [the Networking manual](/docs/networking/) and [the Linux and systemd manual](/docs/linux_systemd/) cover both.
 
-The manual was written against **Apache Kafka 4.4.0**, released 22 October 2026, and checked against the official Kafka documentation on 9 December 2026. Since Kafka 4.0, every cluster runs in KRaft mode only: ZooKeeper support was removed, so a cluster still on ZooKeeper must migrate to KRaft on a 3.x release before it can upgrade to 4.x.
+The manual was written against **Apache Kafka 4.4.0**, released 2026-10-22, and checked against the official Kafka documentation on 2026-12-09. Since Kafka 4.0, every cluster runs in KRaft mode only: ZooKeeper support was removed, so a cluster still on ZooKeeper must migrate to KRaft on a 3.x release before it can upgrade to 4.x.
 
 ## What It Is
 
