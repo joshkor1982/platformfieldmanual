@@ -1,6 +1,6 @@
 ---
 title: "Cilium Field Manual"
-description: "Follow packets, enforce policy, and diagnose broken paths."
+description: "Install Cilium in a lab cluster, prove pod connectivity, enforce and observe network policy with Hubble, and find where packets stop."
 sidebar:
   label: "Cilium"
   order: 14
@@ -12,71 +12,118 @@ Download the [Cilium PDF](/field-manuals/cilium.pdf) for offline use, or read th
 
 ## About This Manual
 
-Cilium connects Kubernetes workloads and enforces network policy. Use this manual to establish a known-good path, restrict it deliberately, and locate the point where packets stop. Read the *Networking* and *Kubernetes* manuals first. You need a disposable Linux Kubernetes cluster, administrator access, and a separate recovery path to its nodes.
+This manual covers Cilium as the network layer of a Kubernetes cluster: installing it in a lab, proving a known-good request, restricting it with network policy, watching the verdicts with Hubble, and finding the point where packets stop. It leaves out migrating a running cluster from another network plugin, BGP and multi-cluster design in depth, and Cilium's service mesh features beyond a summary; the [Istio Field Manual](/docs/istio/) owns service mesh. Read the [Networking Field Manual](/docs/networking/) and the [Kubernetes Field Manual](/docs/kubernetes/) first. You need a disposable Linux Kubernetes cluster, cluster administrator access, and a way into the nodes that does not depend on the pod network.
 
-The documentation baseline is Cilium 1.20.4, checked on 16 November 2026. Examples use Kubernetes NetworkPolicy v1 and CiliumNetworkPolicy v2. Installation depends on the distribution, kernel, addressing, and existing container network interface (CNI). This is not an in-place CNI migration guide. The cluster exercises have not been executed for this edition; treat their results as acceptance criteria, not measured outcomes.
+It was written against **Cilium 1.20.5** (released 2026-11-17) and **cilium CLI 0.20.3** (released 2026-11-12). The 1.20, 1.19 and 1.18 branches all received patch releases on 2026-11-17. Examples use Kubernetes NetworkPolicy `networking.k8s.io/v1` and CiliumNetworkPolicy `cilium.io/v2`. Every command, Helm value and policy field was checked against the official Cilium documentation and release pages on 2026-12-09. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
-Commands run in zsh; do not type the `$` prompt. Replace angle-bracketed placeholders before execution. All mutations belong in the disposable lab. Keep the chosen Cilium release, CLI version, chart, values, and image digests in the lab record. A moving documentation URL is not a release pin.
+## What It Is
 
-Edition note: Saira, Chakra Petch, and IBM Plex Mono are used under the SIL Open Font License.
+Every Kubernetes cluster needs a CNI (Container Network Interface) plugin: the component that gives each pod an address, connects it to other pods, and enforces NetworkPolicy. Cilium is a CNI plugin that does this work with eBPF (extended Berkeley Packet Filter), small programs loaded into the Linux kernel that inspect and forward packets without leaving the kernel. Because it already sees every packet, Cilium can also replace kube-proxy for Service load balancing, encrypt traffic between nodes, and report every forwarding decision it makes.
 
-## Understand the Packet Path
+A Cilium installation has four parts you meet in every diagnosis:
 
-A pod sends traffic through its network namespace and the node datapath. Cilium uses extended Berkeley Packet Filter (eBPF) programs and maps in the Linux kernel for networking functions. The agent configures that datapath; the operator performs cluster-level work. Kubernetes objects provide desired state. Those are separate failure surfaces.
-
-Start a diagnosis with one source pod, one destination, one protocol, and one port. Record whether the destination is a pod address, a Service address, or a name. A name first introduces DNS. A Service introduces backend selection. A cross-node request introduces the underlay or tunnel. An HTTP policy may introduce a proxy. Do not combine these into one unexplained timeout.
-
-An endpoint's security identity represents labels used for policy decisions. Changing labels can change authorization even when the application and address stay the same. Review deployment labels as part of the security contract.
-
-### Separate Three Observations
-
-Keep these observations together in an incident record:
-
-| Observation | What It Establishes |
+| Part | What It Does |
 | --- | --- |
-| Agent health | The networking components report their own state |
-| A flow verdict | A particular observed flow was forwarded or dropped |
-| Application response | The intended operation completed at that moment |
+| Agent | A DaemonSet pod (`cilium`) on every node. It loads the eBPF programs and keeps them in step with Kubernetes. |
+| Operator | A Deployment (`cilium-operator`) that does cluster-wide work such as address allocation and garbage collection. |
+| Hubble | The observability layer. Each agent records flows; Hubble Relay gathers them from every node for the `hubble` CLI and UI. |
+| cilium CLI | A tool on your workstation for install, status and tests. Inside an agent pod the debug tool is `cilium-dbg`. |
 
-A forwarded packet does not prove that the server accepted the request. A healthy agent does not prove that a route on the physical network exists. A successful request from one node does not prove every node works.
+Policy in Cilium is built on identity, not addresses. Cilium groups pods that share the same security-relevant labels into a numeric security identity and writes policy decisions against that identity. For example, every pod labeled `app=client` in namespace `shop` shares one identity, so a rule that allows `app=client` follows those pods wherever they are scheduled. The consequence: changing a pod's labels can change what it may reach, even when its address stays the same. Treat deployment labels as part of the security contract.
 
-Source: [Cilium introduction](https://docs.cilium.io/en/stable/overview/intro/).
+Cilium and a service mesh overlap. Cilium enforces L3 and L4 policy (addresses, identities, ports) for every pod, can enforce some L7 HTTP rules through an Envoy proxy it runs on each node, offers Gateway API ingress, and can encrypt node-to-node traffic with WireGuard or IPsec. Its mutual authentication feature is beta in 1.20. A mesh such as Istio gives each workload a certificate identity, mTLS between workloads, and rich L7 routing and authorization. Many clusters run both: Cilium as the CNI and network policy engine, Istio for workload identity and L7. [Running Cilium Beside Istio](#running-cilium-beside-istio) covers the settings that combination needs.
 
-## Prepare a Recoverable Lab
+## Install Cilium in a Lab Cluster
 
-Before installation, record pod and Service ranges, node addresses, MTU, kernel versions, firewall rules, and the existing CNI. Decide whether the installation uses tunneling or native routing and whether Cilium replaces kube-proxy. Choose these from the distribution-specific installation guide. Do not infer compatibility from a successful Helm render.
+Installing a CNI is the one step that can cut every pod off the network, so start on a new cluster built without a CNI. Cilium needs Linux kernel 5.10 or later (or a distribution kernel with the same features, such as 4.18 on RHEL 8.10) on AMD64 or AArch64 nodes.
 
 :::caution
-Replacing an existing CNI can interrupt all pod networking. Use a new lab cluster for this manual. Keep node access independent of the pod network and preserve cluster provisioning files before installing Cilium.
+Replacing an existing CNI interrupts all pod networking. Use a new lab cluster for this manual, keep node access independent of the pod network, and keep the cluster's provisioning files before installing.
 :::
 
-Use a pinned chart and saved values. Transfer images for every enabled component, including the operator, Hubble Relay, and optional proxies. A successful install with warm image caches does not prove an offline rebuild.
+Before installing, record the pod and Service address ranges, node addresses, interface MTU, kernel versions, firewall rules between nodes, and two decisions: tunnel (VXLAN or Geneve encapsulation between nodes) or native routing, and whether Cilium replaces kube-proxy. The Helm default leaves kube-proxy in place (`kubeProxyReplacement: "false"`), which is also the mode Cilium recommends when running beside Istio.
 
-Inspect the selected context before any mutation:
+Nodes must reach each other on these ports, from the Cilium system requirements:
+
+| Port | Use |
+| --- | --- |
+| UDP 8472 | VXLAN tunnel |
+| UDP 6081 | Geneve tunnel |
+| TCP 4240 | Cluster health checks between agents |
+| TCP 4244 | Hubble server on each node |
+| TCP 4245 | Hubble Relay |
+| UDP 51871 | WireGuard encryption |
+
+For a local lab, kind (Kubernetes in Docker) can build a cluster with no CNI. Save this as `kind-config.yaml`:
+
+```yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
+networking:
+  disableDefaultCNI: true
+```
+
+Create the cluster:
+
+```console
+$ kind create cluster --config kind-config.yaml
+```
+
+The nodes report `NotReady` until a CNI is installed. Confirm the context points at the lab before any change:
 
 ```console
 $ kubectl config current-context
 ```
 
-After installing by the release's distribution-specific procedure, inspect Cilium from a matching CLI:
+Install the cilium CLI from its GitHub releases. The CLI release is separate from the Cilium release; the download URL pattern is `https://github.com/cilium/cilium-cli/releases/download/<cli-version>/cilium-linux-amd64.tar.gz`, with a `.sha256sum` file beside it. Verify the checksum, then extract the binary into `/usr/local/bin`:
 
 ```console
-$ cilium status
+$ sudo tar xzvfC cilium-linux-amd64.tar.gz /usr/local/bin
 ```
 
-Record failures before running workload tests. The connectivity test creates resources and generates traffic; run it only on the disposable cluster:
+Install a pinned Cilium release:
+
+```console
+$ cilium install --version 1.20.5
+```
+
+The CLI renders the official Helm chart for your cluster. To manage Cilium with Helm directly, add the chart repository:
+
+```console
+$ helm repo add cilium https://helm.cilium.io/
+```
+
+Then install the same release from the chart, with your saved values file:
+
+```console
+$ helm install cilium cilium/cilium --version 1.20.5 --namespace kube-system -f values.yaml
+```
+
+Wait until every component reports ready:
+
+```console
+$ cilium status --wait
+```
+
+Run the built-in connectivity test. It creates its own test namespace, deploys client and server pods, and generates traffic, so run it only on a lab cluster:
 
 ```console
 $ cilium connectivity test
 ```
 
-Result: evaluate every subtest, including skipped tests and external-network dependencies. An external probe cannot succeed in an isolated lab without an equivalent local fixture. Preserve the test report and clean up resources according to that CLI release's test options.
+Read every result, including skipped tests. Tests that probe the internet fail in an isolated lab without a local stand-in; record which failures are expected. If the test pods fail with "too many open files", raise the host's inotify limits (`fs.inotify.max_user_instances` and `fs.inotify.max_user_watches`).
 
-Source: [Installation](https://docs.cilium.io/en/stable/gettingstarted/k8s-install-default/).
+For a disconnected install, mirror every image the chart enables (agent, operator, Envoy, Hubble Relay and UI) and pin them by digest in your values file. A successful install on a node with warm image caches does not prove an offline rebuild works; the [Zarf Field Manual](/docs/zarf/) covers packaging for disconnected sites.
 
-## Establish a Baseline Request
+## Prove a Baseline Request
 
-Before you begin, select a cached, pinned server image and client image. The client must provide a shell and curl; the server must listen on TCP 8080. Substitute those images into this file, `workloads.yaml`. Their entrypoints must already provide the stated behavior. Record those image contracts.
+Before adding policy, prove that a plain request works. Without this baseline, a broken application looks exactly like a policy that is working.
+
+Pick a server image that listens on TCP 8080 and a client image that has a shell and `curl`, both from a registry the cluster can reach, pinned by digest. Save this as `workloads.yaml` with your images substituted:
 
 ```yaml
 apiVersion: v1
@@ -124,35 +171,36 @@ spec:
       targetPort: 8080
 ```
 
-This creates only lab resources. Apply the substituted manifest:
+Apply the manifest:
 
 ```console
 $ kubectl apply -f workloads.yaml
 ```
 
-Wait for both containers to be ready:
+Wait for both pods to be ready:
 
 ```console
-$ kubectl wait -n pfm-net --for=condition=Ready pod --all \
-  --timeout=120s
+$ kubectl wait -n pfm-net --for=condition=Ready pod --all --timeout=120s
 ```
 
-Request the service from the client:
+Request the Service by name from the client:
 
 ```console
-$ kubectl exec -n pfm-net client -- curl --fail --max-time 5 \
-  http://server:8080/
+$ kubectl exec -n pfm-net client -- curl --fail --max-time 5 http://server:8080/
 ```
 
-Result: the server returns its expected response. If this fails, inspect pod status, EndpointSlices, server logs, and DNS before adding policy. Save the response and timestamps. This baseline prevents a broken application from being mistaken for successful policy enforcement.
-
-Source: [Services](https://kubernetes.io/docs/concepts/services-networking/service/).
+The server returns its normal response. If it fails, check pod status, the Service's EndpointSlices, the server's logs and DNS before you add any policy. The request by name depends on CoreDNS; the [CoreDNS Field Manual](/docs/coredns/) covers cluster DNS.
 
 ## Deny, Allow, and Prove the Difference
 
-NetworkPolicy allows are additive. A policy cannot subtract an allow granted by another Kubernetes NetworkPolicy. Cilium's explicit deny rules have their own precedence; do not confuse the two models. In the default Cilium policy mode, selection enables default denial for the applicable direction.
+With a working baseline, you can now restrict it and prove the restriction does what you intend. Two policy models apply on a Cilium cluster:
 
-Before you begin, confirm the baseline request works and inspect existing policies in the namespace. Save this ingress-only policy as `deny.yaml`:
+- **Kubernetes NetworkPolicy** is allow-only. Selecting a pod for a direction (ingress or egress) puts it into default deny for that direction, and every policy that selects it adds allows. One policy cannot subtract what another allows. The [Kubernetes Security Field Manual](/docs/kubernetes_security/#networkpolicy) owns these semantics.
+- **CiliumNetworkPolicy** adds identity-aware rules, L7 HTTP and DNS rules, and explicit deny rules (`ingressDeny`, `egressDeny`) that win over any allow.
+
+Cilium's policy enforcement mode decides what an unselected pod may do. In the default mode (`policyEnforcementMode: default`), a pod has unrestricted access until a policy with an ingress or egress section selects it, and then only allowed traffic passes in that direction. The `always` mode denies everything not allowed, even for unselected pods; `never` disables enforcement.
+
+Save this ingress-only policy as `deny.yaml`. Its empty `ingress` list allows nothing:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -168,15 +216,15 @@ spec:
   ingress: []
 ```
 
-Applying it intentionally blocks ingress to the lab server:
+Apply it to block ingress to the lab server:
 
 ```console
 $ kubectl apply -f deny.yaml
 ```
 
-Repeat the baseline curl in a new connection. It must fail; the client remains able to resolve DNS because this policy does not restrict its egress. Record the drop evidence. If the request still succeeds, check policy mode, endpoint selection, preexisting allow policies, and whether you tested the same path.
+Repeat the baseline `curl`. It must fail with a timeout. The client still resolves the name, because this policy restricts only the server's ingress. If the request still succeeds, check for another policy that allows it, confirm the server's labels match the selector, and confirm you tested the same path.
 
-Now save `allow.yaml`. Its name deliberately matches the first policy so applying it replaces that object's empty ingress list:
+Save `allow.yaml`. It uses the same name, so applying it replaces the empty ingress list with one allowed caller and port:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -205,87 +253,309 @@ Allow the intended caller:
 $ kubectl apply -f allow.yaml
 ```
 
-Result: the original request succeeds. As a negative control, change only the lab client's label to `app=untrusted` and repeat the request. It must fail. Restore `app=client`, then prove success again. The podSelector in this rule selects peers in the policy's namespace; cross-namespace access needs an intentional namespace selector.
+The baseline request succeeds again. Now run a negative control: relabel the client so it no longer matches.
 
-Cleanup deletes the disposable workloads and policies, not Cilium itself:
+```console
+$ kubectl label pod -n pfm-net client app=untrusted --overwrite
+```
+
+The request must fail. Restore the label and prove success once more:
+
+```console
+$ kubectl label pod -n pfm-net client app=client --overwrite
+```
+
+A `podSelector` in a rule matches pods in the policy's own namespace only; cross-namespace callers need a `namespaceSelector`.
+
+### Add an L7 Rule With CiliumNetworkPolicy
+
+NetworkPolicy stops at ports. A CiliumNetworkPolicy can also allow only certain HTTP methods and paths; Cilium then sends matching traffic through its node-local Envoy proxy. Save this as `l7.yaml`:
+
+```yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: server-l7
+  namespace: pfm-net
+spec:
+  endpointSelector:
+    matchLabels:
+      app: server
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: client
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: "/"
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f l7.yaml
+```
+
+A `GET /` from the client succeeds; any other method or path gets an HTTP `403 Forbidden` from the proxy instead of a timeout. That difference is useful in diagnosis: a timeout means an L3 or L4 drop, a 403 means an L7 denial. Cilium cannot read L7 traffic that is already encrypted end to end, such as Istio mTLS; see [Running Cilium Beside Istio](#running-cilium-beside-istio).
+
+Delete the lab namespace when you finish. This removes the workloads and policies, not Cilium:
 
 ```console
 $ kubectl delete namespace pfm-net
 ```
 
-Sources: [Policy modes](https://docs.cilium.io/en/stable/security/policy/intro/), [Deny precedence](https://docs.cilium.io/en/stable/security/policy/deny/), and [NetworkPolicy semantics](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
+## Watch Verdicts With Hubble
 
-## Observe Drops With Hubble
+A failed `curl` tells you that a request failed, not where. Hubble shows each flow with its source and destination identity, port and verdict (`FORWARDED` or `DROPPED`), so you can see the drop and the reason.
 
-Hubble exposes network observations. Relay collects observations from nodes; the client queries them. Missing Relay connectivity can hide flows even while application traffic works. Check observer health before treating an empty result as proof that no request occurred.
+Enabling Hubble and Relay through the CLI changes the installation and restarts the agents. Schedule it as a network change, not as an incident-time command:
 
-Before you begin, enable Hubble and Relay using the saved deployment values. The documented `cilium hubble enable` operation changes the installation and can restart agents. Schedule it as a networking change, not an incident-time read-only command. Relay needs access to node Hubble listeners, including the documented TCP 4244 path.
+```console
+$ cilium hubble enable
+```
 
-In a separate lab terminal, keep the Relay port-forward open:
+On a Helm install, set `hubble.relay.enabled=true` in your values instead. Relay must reach TCP 4244 on every node.
+
+In a separate terminal, forward the Relay port to your workstation. The command stays in the foreground and serves Relay at `127.0.0.1:4245`:
 
 ```console
 $ cilium hubble port-forward
 ```
 
-Inspect recent flows during a repeat of the policy test:
+Check that Relay sees every node:
 
 ```console
-$ hubble observe --since 3m --namespace pfm-net
+$ hubble status
 ```
 
-Record source and destination identities, protocol, port, verdict, and time. Compare failed and successful controls. Hubble's bounded observation history is not a complete, durable audit trail. Export and retain the evidence needed for your incident process without collecting unnecessary payload details.
+Show dropped flows in the lab namespace from the last three minutes:
 
-Source: [Hubble setup](https://docs.cilium.io/en/stable/observability/hubble/setup/).
+```console
+$ hubble observe --namespace pfm-net --verdict DROPPED --since 3m
+```
 
-## Diagnose DNS and MTU Separately
+Follow one pod's flows live while you repeat a test:
 
-DNS policy requires more than an application hostname. The client must reach its configured resolver. DNS inspection and fully qualified domain name policies introduce cache and proxy behavior. A name that resolved yesterday may map to different addresses after a TTL expires.
+```console
+$ hubble observe --pod pfm-net/client --follow
+```
 
-First compare a name-based request with a direct address request to the same backend. Then inspect the resolver configured in the pod. Do not replace the system resolver as a diagnostic shortcut; that changes the dependency you are trying to measure.
+Compare the failed and successful requests: source and destination identity, port, verdict and drop reason (for example `Policy denied`). An empty result is not proof that no traffic occurred; check `hubble status` first. Hubble keeps a bounded ring buffer of recent flows on each node, so it is not a durable audit trail. Export the flows you need for an incident record, and avoid collecting payload detail you do not need. The [Observability Field Manual](/docs/observability/) covers long-term storage for metrics and logs.
 
-MTU faults often appear as small requests succeeding while larger transfers stall. Encapsulation consumes part of the path MTU. Compare same-node and cross-node traffic, then test payload sizes along the actual route. An ICMP block can hide path MTU feedback. Repeated application retries do not fix it.
+## Inspect the Agent on a Node
 
-Keep a path worksheet with source node, destination node, tunnel mode, interface MTUs, observed packet size, and firewall counters. Change one variable at a time. Save node-level evidence before restarting an agent.
+Hubble answers "what happened to this flow". The agent answers "what does this node believe". Use it when Hubble is not deployed, or when a problem is specific to one node.
 
-Source: [Troubleshooting](https://docs.cilium.io/en/stable/operations/troubleshooting/).
+Find the agent pod on the node in question:
+
+```console
+$ kubectl -n kube-system get pods -l k8s-app=cilium -o wide
+```
+
+Print that agent's detailed status, including controller and health failures:
+
+```console
+$ kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg status --verbose
+```
+
+List the endpoints (pods) on the node with their identities and policy enforcement state:
+
+```console
+$ kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg endpoint list
+```
+
+Stream drop notifications from the datapath as they happen:
+
+```console
+$ kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg monitor --type drop
+```
+
+Check node-to-node health as the agents measure it:
+
+```console
+$ kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-health status
+```
+
+Collect a support archive (agent state, logs and configuration from every node) before you restart anything:
+
+```console
+$ cilium sysdump
+```
+
+Before Cilium 1.15 the in-pod tool was called `cilium`; older runbooks show `cilium status` run inside the agent pod. On current releases, `cilium` is the workstation CLI and `cilium-dbg` is the in-pod tool.
+
+## Separate DNS From MTU Problems
+
+Two faults masquerade as policy problems more often than any other: name resolution and packet size. Test them separately.
+
+**DNS.** A request by name depends on the client reaching its resolver, usually CoreDNS through the `kube-dns` Service. Compare a request by name with a request to the Service's ClusterIP. If only the name fails, check the pod's `/etc/resolv.conf` and the CoreDNS pods, as the [CoreDNS Field Manual](/docs/coredns/) describes. Any egress policy that selects a pod must allow UDP and TCP 53 to the DNS pods. Cilium DNS rules and FQDN rules (`toFQDNs`) send DNS through Cilium's DNS proxy, so a name that resolved earlier can map to different addresses after its TTL expires.
+
+**MTU.** Path MTU faults show up as small requests succeeding while large transfers stall. Tunnel encapsulation consumes part of each packet, and WireGuard adds its own overhead. Compare a same-node request with a cross-node request, then test increasing payload sizes along the real route. A firewall that drops ICMP hides the "fragmentation needed" messages that path MTU discovery depends on. The [Networking Field Manual](/docs/networking/) covers packet capture on the nodes.
+
+Change one variable at a time and save node evidence before restarting an agent.
+
+## Running Cilium Beside Istio
+
+Istio redirects pod traffic with its own CNI plugin, which ambient mode requires and sidecar mode can use, so Cilium must share the node's CNI configuration with it. Cilium's Istio integration guide lists these settings:
+
+| Setting | Why |
+| --- | --- |
+| `cni.exclusive: false` | By default Cilium removes other CNI configurations from the node, which would remove Istio's. |
+| `socketLB.hostNamespaceOnly: true` | Needed only when Cilium replaces kube-proxy, so Cilium's socket load balancing does not bypass Istio's proxies. |
+| `bpf.masquerade` left off | The Istio ambient prerequisites say BPF masquerading breaks pod health checks; keep the default iptables masquerading. |
+
+In ambient mode, Istio rewrites kubelet health probes to come from the link-local address `169.254.7.127`. If you already run default-deny policies, Cilium drops those probes. The Istio ambient prerequisites give this cluster-wide allow, which does not itself turn on default deny:
+
+```yaml
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: allow-ambient-hostprobes
+spec:
+  description: "Allows SNAT-ed kubelet health check probes into ambient pods"
+  enableDefaultDeny:
+    egress: false
+    ingress: false
+  endpointSelector: {}
+  ingress:
+    - fromCIDR:
+        - "169.254.7.127/32"
+```
+
+Pick one owner for L7 policy. Once Istio encrypts traffic with mTLS, Cilium sees only the encrypted stream (in ambient mode, a tunnel on port 15008) and cannot apply L7 HTTP rules to it. Cilium L3 and L4 policy still applies. Use Istio AuthorizationPolicy for L7 rules on meshed workloads, and keep Cilium for L3 and L4 isolation.
 
 ## Operate Through Disconnection
 
-Loss of the Internet, Kubernetes API, a remote cluster, and the local node are different experiments. Existing programmed local forwarding can remain useful during a control-plane outage, but this is not a guarantee for new pods, identities, routes, agent restarts, or certificate renewal.
+Clusters at the edge lose their uplink, and that is a different failure from losing the Kubernetes API or a node. Existing local forwarding usually keeps working while the API server is unreachable, because the eBPF programs are already loaded. That is not a guarantee for new pods, new identities, route changes, agent restarts or certificate renewal.
 
-For an island-mode acceptance exercise, keep two local workloads exchanging requests. Disconnect only the external uplink using the lab network's reversible control. Record existing connections and new connections separately. Then test a pod restart and an agent restart in separate trials. Restore the baseline between trials so failures have an attributable cause.
+Test each case on its own. Keep two local workloads exchanging requests, cut only the external uplink with a reversible control, and record existing and new connections separately. Then test a pod restart and an agent restart in separate trials, restoring the baseline between them so each failure has one cause. Record the longest outage you tested, what survived, what failed, and how the cluster recovered.
 
-Cluster Mesh connects clusters; it does not turn a partitioned remote service into a local one. Decide which services have local endpoints, where DNS resolves during isolation, and whether callers can tolerate a remote backend disappearing. Preserve independent recovery credentials and clock sources. Cached trust has an expiry time.
+Cluster Mesh connects several Cilium clusters; it does not make a partitioned remote service local. Decide which services need local endpoints during an outage, and where DNS resolves while the link is down.
 
-The acceptance record should state the longest tested outage, the workloads that survived, the actions that failed, and how the environment recovered. Avoid the unqualified label "offline capable."
+## Upgrade and Recover
 
-Source: [Cluster Mesh](https://docs.cilium.io/en/stable/network/clustermesh/intro/).
+Cilium upgrades replace the agent on every node, so prepare them like any network change. Before upgrading, save the Helm values, rendered manifests, image digests and a passing connectivity test. Read the upgrade notes for every minor version you cross, and run the upgrade pre-flight check the upgrade guide describes. Run your policy tests on a representative lab first. A Helm rollback does not reverse every change to eBPF map formats or kernel state, so read the version's rollback notes before relying on one.
 
-## Size, Upgrade, and Recover
+When a node fails, separate scheduling health from network health. When an agent fails, collect `cilium sysdump` before you restart it. When a route fails, check the underlay network rather than reinstalling Cilium. Prefer replacing a node over deleting eBPF maps by hand.
 
-Measure resource use with your actual workload count, connection churn, policy size, and observability settings. Connection tracking maps, proxy work, and flow retention consume different resources. There is no useful single memory allowance that describes every deployment.
+Cilium suits teams that can operate Linux networking and keep node kernels current. A small cluster with simple needs may be better served by a simpler CNI. Turn on L7 policy, Cluster Mesh, BGP and mesh features when a requirement and an owner justify each one.
 
-Before upgrading, preserve chart values, manifests, image digests, and the working test report. Read the exact version's upgrade and rollback support. Run the policy matrix on a representative lab before changing production. A chart rollback may not reverse every data-format or kernel-state change.
+## When It Breaks
 
-When a node fails, separate scheduling health from network health. When an agent fails, collect status and logs before replacement. When a route fails, check the underlay instead of repeatedly reinstalling Cilium. Prefer a controlled node replacement over manually deleting unfamiliar BPF maps.
+### Nodes Stay NotReady After Install
 
-Cilium is the wrong starting point if the team cannot operate Linux networking or cannot maintain compatible kernels. A simpler supported CNI may fit a small deployment better. Adopt extra L7, mesh, and routing features only when a requirement and an operational owner justify them.
+Symptom: `kubectl get nodes` shows `NotReady` and pods sit in `ContainerCreating`. Likely causes, in order: the agent cannot start on that node (image pull failure, kernel too old), another CNI's configuration is still present, or the agent cannot reach the API server. Check the agents:
 
-Source: [Upgrade guidance](https://docs.cilium.io/en/stable/operations/upgrade/).
+```console
+$ cilium status
+```
 
-## Field Reference
+Then read the failing agent's log:
 
-Use the smallest observation that answers the current question:
+```console
+$ kubectl -n kube-system logs <cilium-pod> -c cilium-agent --tail=100
+```
+
+Fix the image source or kernel, remove the leftover CNI configuration from `/etc/cni/net.d/` on a lab node, or restore API reachability.
+
+### Policy Applied but Traffic Still Flows
+
+Symptom: you applied a deny and the request still succeeds. Likely causes: another policy allows the traffic, the selector does not match the pod's labels, you reused an existing connection, or enforcement mode is `never`. List every policy in the namespace:
+
+```console
+$ kubectl get networkpolicy,ciliumnetworkpolicy -n <namespace>
+```
+
+Check the endpoint's enforcement state on its node with `cilium-dbg endpoint list`. Fix the selector or the conflicting allow, and retest with a new connection.
+
+### Everything Breaks After the First Egress Policy
+
+Symptom: after adding a policy with an egress section, every request by name fails. Cause: the policy put the pod into default deny for egress, which also blocks DNS. Confirm with Hubble:
+
+```console
+$ hubble observe --namespace <namespace> --port 53 --verdict DROPPED
+```
+
+Add an egress allow for UDP and TCP 53 to the `kube-dns` pods, as the `allow-dns` policy in the [Kubernetes Security Field Manual](/docs/kubernetes_security/#networkpolicy) shows.
+
+### Same-Node Traffic Works, Cross-Node Fails
+
+Symptom: two pods on one node talk; the same pods on different nodes time out. Likely causes: the tunnel port (UDP 8472 for VXLAN, UDP 6081 for Geneve) is blocked between nodes, native routing lacks routes for the pod ranges, or an MTU mismatch. Check node-to-node health from an agent:
+
+```console
+$ kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-health status
+```
+
+Open the tunnel port between nodes, add the missing routes, or correct the MTU.
+
+### Large Transfers Stall
+
+Symptom: small requests succeed, large downloads hang. Cause: the path MTU is smaller than the packets Cilium sends, and ICMP that would report it is blocked. Test payload sizes between the two nodes with `ping -M do -s <size>` and allow ICMP "fragmentation needed" through the firewall, or set Cilium's MTU to the smallest link on the path.
+
+### Hubble Shows No Flows
+
+Symptom: `hubble observe` returns nothing while traffic is clearly flowing. Likely causes: the port-forward stopped, Relay cannot reach TCP 4244 on some nodes, or Hubble is disabled. Check Relay's view of the nodes:
+
+```console
+$ hubble status
+```
+
+Restart the port-forward, open TCP 4244 between nodes, or enable Hubble.
+
+### Probes Fail Once Istio Ambient Is Installed
+
+Symptom: pods in an ambient namespace fail readiness probes after you add a default-deny policy. Cause: Cilium drops the probes from `169.254.7.127`. Apply the `allow-ambient-hostprobes` policy in [Running Cilium Beside Istio](#running-cilium-beside-istio).
+
+## Quick Reference
+
+| Command | Purpose |
+| --- | --- |
+| `cilium status --wait` | Wait for every Cilium component to be ready |
+| `cilium connectivity test` | Run the built-in end-to-end tests (lab only) |
+| `cilium hubble enable` | Enable Hubble and Relay (restarts agents) |
+| `cilium hubble port-forward` | Serve Relay at `127.0.0.1:4245` |
+| `hubble status` | Relay health and connected nodes |
+| `hubble observe --namespace <ns> --verdict DROPPED --since 3m` | Recent drops in a namespace |
+| `hubble observe --pod <ns>/<pod> --follow` | Live flows for one pod |
+| `kubectl -n kube-system get pods -l k8s-app=cilium -o wide` | Agent pod per node |
+| `kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg status --verbose` | One agent's detailed state |
+| `kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg endpoint list` | Endpoints, identities, enforcement |
+| `kubectl -n kube-system exec <cilium-pod> -c cilium-agent -- cilium-dbg monitor --type drop` | Live datapath drops |
+| `cilium sysdump` | Support archive from every node |
 
 | Question | Evidence |
 | --- | --- |
-| Are agents healthy? | Cilium status and affected node logs |
-| Does a selector match? | Pod labels and all selecting policies |
-| Does the Service have backends? | EndpointSlices and readiness |
-| Where is traffic dropped? | Hubble verdicts and node counters |
+| Are agents healthy? | `cilium status` and the affected agent's log |
+| Does a selector match? | Pod labels and every policy that selects the pod |
+| Does the Service have backends? | EndpointSlices and pod readiness |
+| Where is traffic dropped? | Hubble verdicts and drop reasons |
 | Is it only cross-node? | Paired same-node and cross-node tests |
-| Is the outage recoverable? | Restored positive and negative controls |
+| Is it L4 or L7? | Timeout (L3 or L4 drop) versus HTTP 403 (L7 denial) |
 
-A **CNI** connects container network namespaces. An **identity** groups endpoints for security decisions. A **datapath** processes packets. A **control plane** configures that processing. **Ingress** enters the selected endpoint; **egress** leaves it. **MTU** is the maximum transmission unit for a link.
+| Helm Value | Default | Meaning |
+| --- | --- | --- |
+| `kubeProxyReplacement` | `"false"` | Whether Cilium replaces kube-proxy |
+| `policyEnforcementMode` | `default` | `default`, `always` or `never` |
+| `hubble.relay.enabled` | `false` | Deploy Hubble Relay |
+| `cni.exclusive` | `true` | Remove other CNI configurations; set `false` beside Istio |
+| `socketLB.hostNamespaceOnly` | `false` | Set `true` beside Istio when replacing kube-proxy |
 
-Read *cert-manager* next for certificate lifecycle dependencies, and *OpenTelemetry* for application evidence above the packet layer.
+## Sources
+
+- [Cilium releases](https://github.com/cilium/cilium/releases) and [cilium CLI releases](https://github.com/cilium/cilium-cli/releases): versions and release dates.
+- [Cilium quick installation](https://docs.cilium.io/en/stable/gettingstarted/k8s-install-default/): CLI install, `cilium install`, `cilium status --wait` and the connectivity test.
+- [System requirements](https://docs.cilium.io/en/stable/operations/system_requirements/): kernel version, architectures and firewall ports.
+- [Policy enforcement modes](https://docs.cilium.io/en/stable/security/policy/intro/): `default`, `always`, `never` and `enableDefaultDeny`.
+- [Deny policies](https://docs.cilium.io/en/stable/security/policy/deny/): `ingressDeny` and `egressDeny` precedence.
+- [Hubble setup](https://docs.cilium.io/en/stable/observability/hubble/setup/): `cilium hubble enable`, Relay and `hubble observe`.
+- [Troubleshooting](https://docs.cilium.io/en/stable/operations/troubleshooting/): `cilium-dbg` commands, `cilium-health` and `cilium sysdump`.
+- [Integration with Istio](https://docs.cilium.io/en/stable/network/servicemesh/istio/): `cni.exclusive`, `socketLB.hostNamespaceOnly` and L7 policy limits under mTLS.
+- [Istio ambient platform prerequisites](https://istio.io/latest/docs/ambient/install/platform-prerequisites/): Cilium settings and the health probe policy.
+- [Transparent encryption](https://docs.cilium.io/en/stable/security/network/encryption/): IPsec, WireGuard and ztunnel options and their status.
+- [Kubernetes NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/): NetworkPolicy semantics.
+- [Upgrade guide](https://docs.cilium.io/en/stable/operations/upgrade/): pre-flight checks and rollback notes.
