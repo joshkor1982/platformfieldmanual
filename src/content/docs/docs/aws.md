@@ -1,6 +1,6 @@
 ---
 title: "AWS Field Manual"
-description: "AWS terminology in a nutshell: the mental model, every service you actually meet, the CLI, and the bills that surprise you."
+description: "AWS in plain words: how accounts, Regions and IAM fit together, the services you meet every week, the CLI, the bills that surprise you, and the same service on Google Cloud and Azure."
 sidebar:
   label: "AWS"
   order: 60
@@ -8,395 +8,479 @@ sidebar:
 
 ## About This Manual
 
-This manual is for an engineer who knows one cloud, or none, and just landed on AWS. It is not a how-to; it is the vocabulary and the shape of the thing, so you can read a diagram, a Terraform file, or a coworker's sentence and know what they mean.
+This manual is for an engineer who knows one cloud, or none, and has to work on Amazon Web Services (AWS) today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell.
 
-Checked against AWS's own products page and current documentation on 2026-12-09. Cloud providers rename and reorganize services constantly; AWS alone renamed or rebranded several services in 2025 and 2026 (AWS Application Migration Service became AWS Transform MGN, Amazon QuickSight's parent product became AWS Quick). The core services in this manual, the ones you meet every week, have been stable for years, but check the service's own page before you write anything that has to be correct in six months.
+It was checked against AWS documentation, the AWS products page and AWS What's New on 2026-12-09, and the commands match AWS CLI version 2 (release 2.43.6, published 2026-12-09). AWS renames services often: AWS Application Migration Service became AWS Transform MGN in June 2026, and Amazon QuickSight became Amazon Quick Suite in October 2025 and is now AWS Quick. The core services here have kept their names for years, but check a service's own page before you write anything that has to stay correct.
 
-## The Mental Model
+## What It Is
 
-AWS organizes everything around the **account**. An account is the hard isolation boundary: its own billing, its own service limits, its own blast radius if something goes wrong. Nearly every real AWS estate is multi-account by design, not as an afterthought: one account for shared networking, one per environment, one per team, sometimes one per workload.
+AWS is a public cloud: you rent computing, storage, databases and networking from Amazon through an API, pay for what you use, and never touch the hardware. Every action, whether a click in the web console, a CLI command or a Terraform apply, becomes an authenticated API call to a service endpoint such as `ec2.us-east-1.amazonaws.com`.
 
-**AWS Organizations** ties accounts together. A root Organization contains accounts, grouped into **Organizational Units (OUs)** the way folders group files. **Service Control Policies (SCPs)** attach at the OU or account level and set a ceiling on what any identity in that account can do, no matter what its own permissions say. SCPs are guardrails, not grants: they only take away, never give.
+Three ideas carry the rest of this manual. An **account** is the container that owns resources and receives the bill. A **Region** is the geographic location where those resources run. **IAM** (Identity and Access Management) decides which identity may call which API on which resource. For example, "create a virtual machine" means: in account 111122223333, in Region `eu-west-1`, an IAM role that is allowed `ec2:RunInstances` calls the EC2 API.
 
-Geography has two layers. A **Region** is an independent geographic area (`us-east-1`, `eu-west-1`); each Region contains multiple **Availability Zones (AZs)**, physically separate data centers with independent power and networking, usually three or more per Region. Some services are global (IAM, Route 53), most are regional, and some resources live in exactly one AZ (an EBS volume, an EC2 instance's underlying host).
+If you know Google Cloud or Azure, the account plays the role of a Google Cloud project or an Azure subscription. The [Google Cloud manual](/docs/gcp/) and the [Azure manual](/docs/azure/) cover those platforms, and the service map near the end of this manual lines up all three.
 
-**IAM (Identity and Access Management)** thinks in policies, not in permissions you edit directly. A policy is a JSON document of Allow and Deny statements, attached to a user, group, or role (identity-based) or to a resource like an S3 bucket (resource-based). Everything is denied by default, and an explicit Deny anywhere always wins over any Allow, including one from an SCP above it. Roles, not long-lived user credentials, are how both people and services are meant to get access: a role is assumed through **AWS STS** and hands back temporary credentials.
+## How AWS Is Organized
 
-Most organizations that have grown past a handful of accounts run **AWS Control Tower** or an equivalent landing zone on top of Organizations: it bakes in a standard account structure and a baseline of SCPs so new accounts don't start from a blank slate. You'll meet this as "the landing zone" or "the account vending machine" before you meet the word Control Tower itself. A typical landing zone has:
+Everything on AWS hangs off the account, so start there.
 
-- A **Management** account: owns billing and Organizations itself, and nothing else runs here.
-- A **Log Archive** account: a single destination for CloudTrail and config logs from every other account, so no account can tamper with its own audit trail.
-- A **Security Tooling / Audit** account: runs GuardDuty, Security Hub, and similar tools with read access across the Organization.
-- One account per environment (dev, staging, production), sometimes per team on top of that.
+**Accounts.** An account is the hard isolation boundary: its own bill, its own service quotas, its own blast radius if something goes wrong. Real AWS estates are multi-account by design: one account for shared networking, one per environment, often one per team or workload.
 
-Everything you create can carry **tags**, key-value pairs used for cost allocation, automation, and access control conditions in IAM policies. A resource with no tags is invisible to cost reports that split spend by team or project; tagging discipline, or the lack of it, is usually the real reason a monthly bill is unreadable.
+**AWS Organizations** ties accounts together. An organization has one **root**, under which you create **organizational units (OUs)**, folders that hold accounts. **Service control policies (SCPs)** attach to the root, an OU or an account and set the maximum permissions any IAM user or role in the affected accounts can have. SCPs never grant access; they only limit it. They do not apply to the management account, the account that owns the organization, which is one more reason to run nothing there.
 
-## Compute
+**Landing zones.** Most organizations past a handful of accounts run **AWS Control Tower** or an equivalent "landing zone": a standard account layout plus baseline guardrails, so a new account does not start from a blank slate. You often hear "the landing zone" or "the account vending machine" before you hear the product name. A typical layout has:
 
-**Amazon EC2 (Elastic Compute Cloud)**
-On-demand virtual machines, sized by instance type (CPU, memory, network, sometimes GPU). The baseline compute unit; reach for it when you need control over the OS and runtime, or a workload that doesn't fit a managed platform.
+- A **management account** that owns billing and Organizations, and runs no workloads.
+- A **log archive account** that receives CloudTrail and AWS Config logs from every other account, so no account can tamper with its own audit trail.
+- A **security tooling** (or audit) account that runs GuardDuty, Security Hub and similar tools with read access across the organization.
+- One account per environment (development, staging, production), sometimes per team as well.
 
-**EC2 Auto Scaling**
-Adds and removes EC2 instances to match load or a schedule, within a group you define. Pairs with a Launch Template so new instances come up configured the same way.
+**Regions and Availability Zones.** A **Region** is an independent geographic area such as `us-east-1` or `eu-west-1`. Each Region contains several **Availability Zones (AZs)**: physically separate data centers with independent power and networking, three or more in most Regions. Some services are global (IAM, Route 53, CloudFront), most are regional, and some resources live in exactly one AZ (an EBS volume, a running EC2 instance). Spreading a workload across AZs is how you survive a data center failure.
 
-**EC2 Dedicated Hosts / AWS Outposts**
-Dedicated Hosts give you a physical server reserved for your instances only, usually for licensing that cares about physical cores. Outposts extends AWS infrastructure and APIs into your own data center, for workloads that must stay on premises but still look like AWS.
+**IAM.** IAM works in policies, not in permissions you toggle one by one. A policy is a JSON document of `Allow` and `Deny` statements. It attaches to an identity (a user, group or role) or to a resource such as an S3 bucket. Everything is denied by default, and an explicit `Deny` anywhere (an identity policy, a resource policy or an SCP) beats any `Allow`. People and services should get access through **roles**: a role is assumed through **AWS STS** (Security Token Service), which hands back temporary credentials. Workloads use roles too: an EC2 instance profile, a Lambda execution role, or EKS Pod Identity for Kubernetes pods. Long-lived user access keys are the exception, not the pattern.
 
-**EC2 Spot Instances**
-Spare EC2 capacity sold at a steep discount, interruptible with two minutes' notice when AWS needs the capacity back. Reach for it for batch jobs, CI runners, and anything stateless that can tolerate being killed mid-run; never for a database or anything that can't checkpoint.
+**Tags.** Most resources accept **tags**, key-value pairs used for cost allocation, automation and conditions in IAM policies. A resource with no tags is invisible to cost reports that split spend by team or project, so tagging discipline is usually what decides whether a monthly bill is readable.
 
-**AWS Graviton**
-AWS's own ARM-based processor family, offered as an instance type option across EC2, RDS, and Lambda, usually cheaper per unit of performance than the equivalent x86 instance. Reach for it by default for new workloads unless a dependency specifically requires x86.
+## Getting Started With the AWS CLI
 
-## Containers and Kubernetes
+The AWS CLI is how you explore an account from a terminal, and the rest of this manual uses it. Install version 2 by following the [official installation guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) for your platform, then confirm the version:
 
-**Amazon EKS (Elastic Kubernetes Service)**
-A managed Kubernetes control plane. You run worker nodes (EC2 or Fargate) or let EKS manage them too; either way, AWS runs etcd and the API server so you don't.
+```console
+$ aws --version
+```
 
-**Amazon ECS (Elastic Container Service)**
-AWS's own, simpler container orchestrator, not Kubernetes. Tasks and services instead of pods and deployments; reach for it when you want containers on AWS without taking on Kubernetes itself.
-
-**Amazon ECR (Elastic Container Registry)**
-Stores and scans your container images. Integrates with EKS and ECS without extra credential plumbing when both sit in the same account.
-
-**AWS Fargate**
-Serverless compute for containers, used underneath ECS or EKS. You specify CPU and memory for a task; AWS runs it without you provisioning or patching a node. Reach for it when you want containers without owning the instance underneath them.
-
-## Serverless Functions
-
-**AWS Lambda**
-Runs your code on a trigger (an HTTP request, a queue message, a schedule, an S3 upload) and bills per invocation and execution time. No server to patch, but a cold start and a time limit come with the deal; reach for it for event-driven glue code and APIs with spiky, unpredictable traffic.
-
-**Amazon API Gateway**
-Fronts Lambda functions (or any backend) with a managed HTTP API: routing, throttling, auth, and request validation, without you running a web server. The usual front door for a Lambda-based API.
-
-## Storage
-
-**Amazon S3 (Simple Storage Service)**
-Object storage for unstructured data: files, backups, logs, static sites, datasets. Addressed over HTTP, not a filesystem; effectively unlimited capacity, billed per GB stored and per request.
-
-**Amazon EBS (Elastic Block Store)**
-Block storage volumes attached to one EC2 instance at a time, like a virtual hard disk. Reach for it for a database's data directory or anything that needs a real filesystem with low latency.
-
-**Amazon EFS (Elastic File System)**
-A network file system (NFS) that many instances mount at once. Reach for it when several EC2 instances or containers need to share the same files.
-
-**Amazon FSx**
-Managed Windows File Server and Lustre file systems, for workloads that specifically need those filesystems rather than generic NFS. Reach for it when EFS's NFS-only model doesn't fit, most often Windows workloads or HPC jobs that need Lustre's throughput.
-
-**S3 Glacier**
-The cold storage tier of S3, for data you rarely read back. Cheapest per GB by far, but retrieval takes minutes to hours depending on the tier you choose; reach for it for compliance archives and long-term backups, never for anything you might need in a hurry.
-
-## Databases
-
-**Amazon RDS (Relational Database Service)**
-Managed Postgres, MySQL, MariaDB, SQL Server, or Oracle. AWS handles patching, backups, and failover (Multi-AZ); you still design the schema and write the queries.
-
-**Amazon DynamoDB**
-Managed NoSQL, key-value and document. Scales horizontally by partition key without you sharding anything by hand; reach for it when access patterns are known up front and you need predictable low-latency reads at scale.
-
-**Amazon ElastiCache**
-A managed in-memory cache, Redis or Memcached, sitting in front of a slower database or computed result. Reach for it to cut database load and latency for data you read far more than you write.
-
-**Amazon Redshift**
-A data warehouse for SQL analytics over large volumes, columnar storage under the hood. Reach for it for BI dashboards and batch analytics, not for your application's transactional database.
-
-**Amazon Aurora**
-A MySQL- and Postgres-compatible database engine, API-compatible with RDS but with its own distributed storage layer underneath, built for higher throughput and faster failover than stock RDS. Reach for it when RDS's performance ceiling becomes the problem and you don't want to leave the relational model.
-
-**Amazon DocumentDB**
-A MongoDB-compatible managed database, built on the same storage approach as Aurora. Reach for it when an application already speaks the MongoDB wire protocol and you want AWS running the cluster instead of you.
-
-## Networking
-
-**Amazon VPC (Virtual Private Cloud)**
-The private, isolated network your resources live in: subnets, route tables, and the boundary everything else in this section operates inside. Two layers of firewall sit on top: **security groups** are stateful and attach to individual resources (a return packet is automatically allowed); **network ACLs** are stateless and attach to a subnet (you must allow both directions yourself). Most teams do all their real filtering with security groups and leave NACLs at their permissive default.
-
-**Elastic Load Balancing (ALB, NLB, CLB)**
-Distributes traffic across backends. The Application Load Balancer (ALB) works at Layer 7 (HTTP, host and path routing); the Network Load Balancer (NLB) works at Layer 4 (raw TCP/UDP, extreme throughput, static IPs); the Classic Load Balancer (CLB) is the old one you shouldn't start new work on.
-
-**Amazon Route 53**
-Managed DNS: hosted zones, health checks, and routing policies (latency-based, geolocation, weighted). Also handles domain registration.
-
-**Amazon CloudFront**
-A content delivery network (CDN): caches and serves content from edge locations close to users, in front of S3, an ALB, or any origin you point it at.
-
-**AWS Direct Connect**
-A private, dedicated network link from your data center into AWS, bypassing the public internet entirely. Reach for it when a VPN isn't fast or stable enough, or compliance requires it.
-
-**NAT Gateway**
-Lets resources in a private subnet reach the internet outbound (for updates, API calls) without having a public IP themselves. One-way: nothing from the internet can initiate a connection back in.
-
-**AWS Transit Gateway**
-A hub that connects many VPCs (and on-premises networks over Direct Connect or VPN) without a full mesh of peering connections. Reach for it once you have more than a handful of VPCs that all need to talk to each other.
-
-**AWS PrivateLink**
-A private path to a service, yours or a vendor's, that never crosses the public internet, without the IP range management a VPC peering connection or Transit Gateway attachment requires. Reach for it to reach a specific service (an API, a SaaS endpoint) privately, not to connect whole networks.
-
-## Identity and Secrets
-
-**AWS IAM**
-Who can do what, to which resource. Users, groups, roles, and policies; see The Mental Model above for how the pieces fit together.
-
-**AWS KMS (Key Management Service)**
-Manages encryption keys and the hardware security modules that protect them. Most AWS storage services (S3, EBS, RDS) take a KMS key ID and encrypt with it transparently.
-
-**AWS Secrets Manager**
-Stores and rotates credentials, API keys, and tokens, with automatic rotation for RDS and a few other integrations. Reach for it instead of an environment variable or a config file whenever a secret has to be rotated or audited.
-
-**AWS Systems Manager Parameter Store**
-Stores configuration values and secrets, cheaper than Secrets Manager and without built-in rotation. Reach for it for non-rotating config and secrets where the cost of Secrets Manager's per-secret pricing isn't worth it.
-
-## Observability
-
-**Amazon CloudWatch Logs**
-Centralized log storage and search for anything that ships logs to it: Lambda, ECS, EC2 with the agent installed, and most managed services by default.
-
-**Amazon CloudWatch Metrics**
-Time-series metrics (CPU, request count, custom application metrics) with alarms that trigger actions, like notifying a team or scaling a group.
-
-**AWS X-Ray**
-Distributed tracing: follows one request as it crosses Lambda functions, API Gateway, and backend services, so you can see where the time actually went.
-
-**AWS CloudTrail**
-A log of every API call made against your account: who called what, from where, and when. Different job from CloudWatch Logs, which carries application and infrastructure output; CloudTrail is the audit trail for control-plane activity, and the first place to look after "who did this."
-
-## Delivery
-
-**AWS CodePipeline**
-Automates build, test, and deploy stages, usually calling CodeBuild (build and test) and CodeDeploy (deploy) as steps, or any third-party tool you wire in. CodeCommit, AWS's own Git hosting, was de-emphasized for new signups in 2024 and returned to full general availability in late 2025; most teams host Git elsewhere and only use CodePipeline for the pipeline itself.
-
-**AWS CloudFormation**
-Declarative infrastructure as code, native to AWS: you describe resources in JSON or YAML, CloudFormation creates, updates, or deletes them to match. Most teams on a multi-cloud footprint use Terraform instead and treat CloudFormation as what AWS's own console features generate under the hood.
-
-## Security
-
-**Amazon GuardDuty / Amazon Inspector**
-GuardDuty watches account activity and network traffic for threats (compromised credentials, unusual API calls). Inspector scans EC2 instances, container images, and Lambda functions for known vulnerabilities. Different jobs, often run together.
-
-**AWS WAF (Web Application Firewall)**
-Filters malicious HTTP traffic (SQL injection, bot patterns, rate limits) in front of CloudFront, an ALB, or API Gateway, using rules you write or managed rule groups you subscribe to.
-
-**AWS Shield**
-Absorbs large-scale denial-of-service traffic before it reaches your resources. Shield Standard is automatic and free on every account; Shield Advanced adds larger-scale protection and a response team, for a fee.
-
-**AWS Security Hub**
-Aggregates findings from GuardDuty, Inspector, third-party scanners, and your own checks into one place, scored against standards like CIS or PCI DSS. Reach for it when the findings from five different tools need one dashboard instead of five tabs.
-
-## Government and Sovereign Clouds
-
-**AWS GovCloud (US)**
-An isolated AWS partition, two Regions (US-East, US-West), with administrative access restricted to screened US persons. Built for workloads needing FedRAMP High, ITAR, or DoD Impact Level 4/5 compliance. Expect fewer services than commercial AWS and separate endpoints, ARNs, and credentials from your normal account.
-
-## Rosetta Stone
-
-The same job, three names. Use this when you're reading a diagram or a doc written for someone else's cloud.
-
-| AWS | GCP | Azure | What it does |
-| --- | --- | --- | --- |
-| Amazon EC2 | Compute Engine | Virtual Machines | On-demand virtual servers, the baseline compute unit |
-| EC2 Auto Scaling | Managed Instance Groups (MIGs) | Virtual Machine Scale Sets | Adds and removes instances to match load |
-| EC2 Dedicated Hosts / Outposts | Bare Metal Solution | Azure Dedicated Host | Single-tenant hardware for licensing or hardware-level control |
-| AWS Batch | (run on GKE or Compute Engine) | Azure Batch | Runs large parallel or batch jobs without managing a cluster |
-| Amazon EKS | Google Kubernetes Engine (GKE) | Azure Kubernetes Service (AKS) | A managed Kubernetes control plane |
-| Amazon ECR | Artifact Registry | Azure Container Registry | Stores and scans container images |
-| AWS Fargate | Cloud Run | Azure Container Apps | Runs a container without you managing the node |
-| AWS Lambda | Cloud Run functions | Azure Functions | Runs code on a trigger, billed per invocation |
-| Amazon S3 | Cloud Storage | Blob Storage | Object storage for unstructured data over HTTP |
-| Amazon EBS | Persistent Disk | Azure Managed Disks | Block storage attached to one VM at a time |
-| Amazon EFS | Filestore | Azure Files | A network file system mounted by many instances |
-| S3 Glacier | Cloud Storage Archive class | Azure Archive storage tier | Cheapest tier, built for data you rarely read |
-| Amazon RDS | Cloud SQL | Azure SQL Database | Managed relational databases, patched and backed up for you |
-| Amazon DynamoDB | Firestore (+ Bigtable for wide-column) | Azure Cosmos DB | Managed NoSQL that scales horizontally |
-| Amazon ElastiCache | Memorystore | Azure Managed Redis | A managed in-memory cache in front of a slower store |
-| Amazon Redshift | BigQuery | Azure Synapse Analytics | A data warehouse for SQL analytics |
-| Amazon VPC | VPC | Virtual Network (VNet) | The private network your resources live in |
-| Elastic Load Balancing (ALB/NLB) | Cloud Load Balancing | Load Balancer / Application Gateway | Distributes traffic across backends, L4 and L7 |
-| Amazon Route 53 | Cloud DNS | Azure DNS | Managed DNS hosting and resolution |
-| Amazon CloudFront | Cloud CDN | Azure Front Door | Caches and serves content from edge locations |
-| AWS Direct Connect | Cloud Interconnect | Azure ExpressRoute | A private dedicated link from your data center |
-| NAT Gateway | Cloud NAT | Azure NAT Gateway | Outbound internet for private subnets, no inbound |
-| AWS IAM | Cloud IAM | Microsoft Entra ID + Azure RBAC | Who can do what, to which resource |
-| AWS KMS | Cloud KMS | Azure Key Vault (keys) | Manages encryption keys and the hardware behind them |
-| AWS Secrets Manager | Secret Manager | Azure Key Vault (secrets) | Stores and rotates credentials and tokens |
-| Amazon CloudWatch Logs | Cloud Logging | Azure Monitor Logs | Centralized log storage and search |
-| Amazon CloudWatch Metrics | Cloud Monitoring | Azure Monitor Metrics | Time-series metrics and alerting |
-| AWS X-Ray | Cloud Trace | Application Insights | Distributed tracing across services |
-| AWS CodePipeline | Cloud Build + Cloud Deploy | Azure Pipelines | Automates build, test, and deploy stages |
-| AWS CloudFormation | Infrastructure Manager / Terraform | ARM templates / Bicep | Native declarative infrastructure as code |
-| GuardDuty + Inspector | Security Command Center | Microsoft Defender for Cloud | Finds threats and vulnerabilities across resources |
-| AWS WAF | Cloud Armor | Azure Web Application Firewall | Filters malicious HTTP traffic at the edge |
-| AWS Shield | Cloud Armor (DDoS protection) | Azure DDoS Protection | Absorbs large-scale denial-of-service traffic |
-| AWS GovCloud (US) | Assured Workloads (Google Cloud Sovereign Cloud) | Azure Government | An isolated environment meeting government compliance regimes |
-
-## The CLI in Brief
-
-Auth with IAM Identity Center single sign-on (the current recommended path) or a long-lived access key pair:
+The recommended sign-in path for people is **IAM Identity Center** single sign-on (SSO). Create a named profile that points at your organization's sign-in portal:
 
 ```console
 $ aws configure sso
 ```
 
+Sign in with that profile; the CLI opens a browser and caches temporary credentials:
+
 ```console
-$ aws sso login --profile myprofile
+$ aws sso login --profile <profile>
 ```
 
-Credentials and defaults live in `~/.aws/credentials` and `~/.aws/config`, organized into named **profiles**. Select one per command with `--profile <name>`, or export `AWS_PROFILE` for the whole shell session. `AWS_DEFAULT_REGION` sets the region the same way.
+The Identity Center sign-in lasts 8 hours by default; an administrator can set it anywhere from 15 minutes to 90 days. Recent CLI releases also add `aws login`, which reuses your AWS Management Console sign-in to fetch temporary credentials for local development. Long-lived access keys (`aws configure` with an access key ID and secret) still work, but they never expire on their own, so a leaked key stays dangerous until someone notices and rotates it. To act as a role in another account, `aws sts assume-role` returns temporary credentials for that role.
 
-SSO sessions expire in hours and are the current recommended approach; long-lived access key pairs (`aws configure` with an access key ID and secret) still work and never expire on their own, which is exactly why they're the weaker choice: a leaked key pair is a standing liability until someone notices and rotates it. If you need to act as a role in another account, `aws sts assume-role` hands back temporary credentials for that role without a separate login.
+Settings live in `~/.aws/config` and `~/.aws/credentials`, organized into named **profiles**. Pick one per command with `--profile <profile>`, or export `AWS_PROFILE` for the whole shell. `AWS_REGION` (or the older `AWS_DEFAULT_REGION`) sets the Region the same way.
 
-Who am I, and which account am I actually in:
+Check which identity and account you are using. Run this first whenever something behaves oddly:
 
 ```console
 $ aws sts get-caller-identity
 ```
 
-List every region available to you:
+List the Regions enabled for your account:
 
 ```console
 $ aws ec2 describe-regions --output table
 ```
 
-List running instances with the fields that matter:
+List instances with the fields that matter, using a JMESPath `--query` to trim the output:
 
 ```console
 $ aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType]' --output table
 ```
 
-Tail a CloudWatch Logs group live:
+Follow a CloudWatch Logs log group live:
 
 ```console
-$ aws logs tail /my/log-group --follow
+$ aws logs tail <log-group> --follow
 ```
 
-Pull this month's cost so far:
+Pull the month's cost so far. The end date is exclusive, so set it to tomorrow to include today:
 
 ```console
-$ aws ce get-cost-and-usage --time-period Start=2026-12-01,End=2026-12-09 --granularity MONTHLY --metrics UnblendedCost
+$ aws ce get-cost-and-usage --time-period Start=2026-12-01,End=2026-12-10 --granularity MONTHLY --metrics UnblendedCost
 ```
+
+## Compute
+
+Compute is where your code runs. Pick the service by how much of the machine you want to manage.
+
+**Amazon EC2 (Elastic Compute Cloud)**
+On-demand virtual machines, sized by instance type (CPU, memory, network, sometimes GPU). The baseline compute unit; reach for it when you need control of the operating system and runtime, or a workload that does not fit a managed platform.
+
+**EC2 Auto Scaling**
+Adds and removes EC2 instances to match load or a schedule, within a group you define. It pairs with a launch template so new instances come up configured the same way.
+
+**EC2 Spot Instances**
+Spare EC2 capacity sold at a steep discount. AWS can reclaim it with a two-minute interruption notice. Use it for batch jobs, CI runners and anything stateless that tolerates being stopped mid-run; never for a database or anything that cannot checkpoint.
+
+**AWS Graviton**
+AWS's own Arm-based processors, offered as instance types across EC2, RDS and Lambda and usually cheaper per unit of performance than the equivalent x86 instance. Choose it for new workloads unless a dependency requires x86.
+
+**EC2 Dedicated Hosts and AWS Outposts**
+A Dedicated Host is a physical server reserved for your instances, usually for software licensed by physical core. Outposts puts AWS hardware and APIs in your own data center for workloads that must stay on premises but should look like AWS.
+
+**AWS Batch**
+Queues and runs batch jobs on EC2, Spot or Fargate capacity that it provisions and scales for you. Use it for large parallel jobs such as rendering or simulations when you do not want to run a scheduler yourself.
+
+## Containers and Kubernetes
+
+Containers package an application with its dependencies; these services store, schedule and run them. [The Kubernetes manual](/docs/kubernetes/) covers Kubernetes itself.
+
+**Amazon EKS (Elastic Kubernetes Service)**
+A managed Kubernetes control plane: AWS runs etcd and the API server. You run the worker nodes as EC2 instances, let EKS manage them, or use Fargate.
+
+**Amazon ECS (Elastic Container Service)**
+AWS's own, simpler container orchestrator. It uses tasks and services instead of pods and deployments. Use it when you want containers on AWS without taking on Kubernetes.
+
+**Amazon ECR (Elastic Container Registry)**
+Stores and scans container images. EKS and ECS pull from it with IAM permissions, so you manage no registry passwords.
+
+**AWS Fargate**
+Serverless compute for containers under ECS or EKS. You set CPU and memory for a task and AWS runs it without you provisioning or patching a node.
+
+## Serverless Functions
+
+Functions run small pieces of code in response to events, with no server for you to keep running.
+
+**AWS Lambda**
+Runs your code on a trigger (an HTTP request, a queue message, a schedule, an S3 upload) and bills per request and execution time. A single invocation can run for at most 15 minutes, and a function that has been idle pays a cold-start delay on its next call. Use it for event-driven glue code and APIs with spiky traffic.
+
+**Amazon API Gateway**
+Puts a managed HTTP API in front of Lambda functions or any backend: routing, throttling, authentication and request validation without a web server of your own. It is the usual front door for a Lambda-based API.
+
+## Storage
+
+Storage comes in three shapes: objects over HTTP, block devices for one machine, and shared file systems. [The Object Storage manual](/docs/object_storage/) teaches the S3 model and its command-line tools in depth.
+
+**Amazon S3 (Simple Storage Service)**
+Object storage for files, backups, logs, static sites and datasets. You address it over HTTP, not as a file system; capacity is effectively unlimited, and you pay per GB stored and per request.
+
+**S3 Glacier storage classes**
+The archive classes of S3 for data you rarely read: Glacier Instant Retrieval (millisecond reads), Glacier Flexible Retrieval (minutes to hours) and Glacier Deep Archive (hours). Lower storage prices come with retrieval fees and minimum storage durations. Do not confuse them with the original standalone Amazon Glacier vault service, which stopped accepting new customers on 2025-12-15; new archives belong in the S3 storage classes.
+
+**Amazon EBS (Elastic Block Store)**
+Block storage volumes that attach to an EC2 instance, like a virtual disk. Use it for a database's data directory or anything that needs a real file system with low latency. A volume lives in one AZ.
+
+**Amazon EFS (Elastic File System)**
+A managed NFS file system that many instances and containers mount at once. Use it when several machines must share the same files.
+
+**Amazon FSx**
+Managed file systems for workloads that need a specific one: FSx for Windows File Server, FSx for Lustre (high-performance computing), FSx for NetApp ONTAP and FSx for OpenZFS. Use it when EFS's NFS-only model does not fit.
+
+## Databases
+
+AWS runs the database engine; you still design the schema and own the data. [The Databases manual](/docs/databases/) covers engine choice and operations, and [the Backup and Recovery manual](/docs/backup_recovery/) covers backup strategy.
+
+**Amazon RDS (Relational Database Service)**
+Managed PostgreSQL, MySQL, MariaDB, SQL Server, Oracle or Db2. AWS handles patching, backups and failover to a standby in another AZ (Multi-AZ).
+
+**Amazon Aurora**
+A MySQL- and PostgreSQL-compatible engine, managed through RDS, with its own distributed storage layer for higher throughput and faster failover than standard RDS. Use it when RDS performance becomes the limit and you want to stay relational. **Aurora DSQL**, generally available since May 2025, is a separate serverless, distributed PostgreSQL-compatible service with strong consistency across Regions.
+
+**Amazon DynamoDB**
+Managed NoSQL, key-value and document. It scales by partition key without you sharding by hand. Use it when access patterns are known up front and you need predictable low-latency reads at scale.
+
+**Amazon ElastiCache**
+A managed in-memory cache running Valkey, Redis OSS or Memcached, placed in front of a slower database. Use it to cut database load and latency for data you read far more often than you write.
+
+**Amazon DocumentDB**
+A MongoDB-compatible managed database. Use it when an application already speaks the MongoDB API and you want AWS to run the cluster.
+
+**Amazon Redshift**
+A columnar data warehouse for SQL analytics over large volumes. Use it for dashboards and batch analytics, not as an application's transactional database.
+
+## Networking
+
+Every resource that has an IP address lives inside a network you define. The concepts (CIDR, routing, NAT) are in [the Networking manual](/docs/networking/); this section gives the AWS names.
+
+**Amazon VPC (Virtual Private Cloud)**
+Your private, isolated network in one Region: subnets (each in one AZ), route tables and gateways. Two firewall layers apply. **Security groups** are stateful and attach to individual resources, so return traffic is allowed automatically. **Network ACLs** are stateless and attach to a subnet, so you must allow both directions. Most teams filter with security groups and leave network ACLs at their permissive default.
+
+**Elastic Load Balancing**
+Spreads traffic across backends. The Application Load Balancer (ALB) works at Layer 7: HTTP, with host and path routing. The Network Load Balancer (NLB) works at Layer 4: TCP and UDP, very high throughput, static IP addresses. The Classic Load Balancer is the previous generation; do not start new work on it.
+
+**Amazon Route 53**
+Managed DNS: public and private hosted zones, health checks, routing policies (latency, geolocation, weighted) and domain registration.
+
+**Amazon CloudFront**
+A content delivery network (CDN) that caches and serves content from edge locations near users, in front of S3, a load balancer or any origin.
+
+**NAT gateway**
+Lets resources in a private subnet reach the internet outbound (for updates and API calls) without a public IP address of their own. Nothing on the internet can open a connection back in through it.
+
+**AWS Direct Connect**
+A private, dedicated link from your data center into AWS that bypasses the public internet. Use it when a VPN is not fast or stable enough, or compliance requires it.
+
+**AWS Transit Gateway**
+A hub that connects many VPCs, and on-premises networks over Direct Connect or VPN, without a full mesh of peering connections. Use it once more than a handful of VPCs need to reach each other.
+
+**AWS PrivateLink**
+Private access to one specific service, yours or a vendor's, through an endpoint in your VPC, with no traffic on the public internet and no IP range coordination. Use it to reach a service, not to join whole networks.
+
+## Identity and Secrets
+
+IAM itself is explained in How AWS Is Organized above. These services hold the keys and secrets your workloads use. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
+
+**AWS KMS (Key Management Service)**
+Creates and controls encryption keys, protected by hardware security modules. Most storage services (S3, EBS, RDS) take a KMS key ID and encrypt with it transparently.
+
+**AWS Secrets Manager**
+Stores credentials, API keys and tokens, with built-in rotation for RDS and some other services. Use it whenever a secret must be rotated or audited, instead of an environment variable or a config file.
+
+**AWS Systems Manager Parameter Store**
+Stores configuration values and secrets, more cheaply than Secrets Manager and without built-in rotation. Use it for configuration and for secrets that do not rotate.
+
+## Observability
+
+These services tell you what your systems are doing and who changed what. [The Observability manual](/docs/observability/) covers the practice, and [the OpenTelemetry manual](/docs/opentelemetry/) covers instrumentation.
+
+**Amazon CloudWatch Logs**
+Central log storage and search for Lambda, ECS, EC2 (with the CloudWatch agent) and most managed services.
+
+**Amazon CloudWatch metrics and alarms**
+Time-series metrics (CPU, request count, your own application metrics) and alarms that notify a team or trigger scaling.
+
+**AWS X-Ray**
+Distributed tracing: follows one request across Lambda, API Gateway and backend services so you can see where the time went. AWS now recommends instrumenting with OpenTelemetry (through the AWS Distro for OpenTelemetry) rather than the X-Ray SDKs and daemon, which entered maintenance mode on 2026-02-25 and reach end of support on 2027-02-25. The X-Ray service itself stays supported.
+
+**AWS CloudTrail**
+A record of API calls made in your account: who called what, from where and when. CloudWatch Logs carries application and system output; CloudTrail is the audit trail for control-plane actions, and the first place to look when you ask "who did this?".
+
+## Delivery
+
+Delivery services build, test and deploy your code. [The Pipelines manual](/docs/pipelines/) covers CI/CD design and [the Terraform manual](/docs/terraform/) covers infrastructure as code.
+
+**AWS CodePipeline, CodeBuild and CodeDeploy**
+CodePipeline chains build, test and deploy stages; CodeBuild runs the build and test steps; CodeDeploy rolls the result out. Many teams use them with Git hosted elsewhere. **AWS CodeCommit**, AWS's own Git hosting, closed to new customers in July 2024 and returned to full general availability on 2025-11-24, so you will meet both "CodeCommit is deprecated" and current CodeCommit setups.
+
+**AWS CloudFormation**
+AWS's native infrastructure as code: you describe resources in JSON or YAML and CloudFormation creates, updates or deletes them to match. Teams with a multi-cloud footprint usually use Terraform instead, and meet CloudFormation underneath AWS features and tools that generate it.
+
+## Security
+
+These services find threats and filter hostile traffic. [The Linux Hardening manual](/docs/linux_hardening/) covers the hosts themselves.
+
+**Amazon GuardDuty**
+Watches account activity, network flow and DNS logs for threats such as compromised credentials and unusual API calls.
+
+**Amazon Inspector**
+Scans EC2 instances, container images in ECR and Lambda functions for known vulnerabilities.
+
+**AWS Security Hub and Security Hub CSPM**
+The current AWS Security Hub, generally available since 2025-12-02, correlates findings from GuardDuty, Inspector, Macie and posture checks into prioritized risks. The previous product, which aggregates findings and scores accounts against standards such as CIS and PCI DSS, is now named **AWS Security Hub CSPM** (cloud security posture management). Older documentation that says "Security Hub" usually means the CSPM product.
+
+**AWS WAF (Web Application Firewall)**
+Filters malicious HTTP traffic (SQL injection, bots, rate limits) in front of CloudFront, an ALB or API Gateway, using your own rules or managed rule groups.
+
+**AWS Shield**
+Absorbs denial-of-service (DDoS) traffic. Shield Standard is automatic and free for every account; Shield Advanced adds larger-scale protection and access to a response team, for a fee.
+
+## Government and Sovereign Clouds
+
+Some public-sector workloads must run in an environment with extra controls over where data lives and who operates the infrastructure.
+
+**AWS GovCloud (US)**
+Two Regions, AWS GovCloud (US-East) and AWS GovCloud (US-West), that are physically and logically isolated from commercial AWS and operated by US citizens on US soil. Account holders must pass a screening of US person status. AWS positions them for controlled unclassified information and regimes such as FedRAMP High, ITAR and DoD Impact Level 5. GovCloud is a separate partition: it has its own accounts, credentials, endpoints and ARNs (`arn:aws-us-gov:...`), and fewer services than commercial AWS.
 
 ## Billing Gotchas
 
-Two tools catch most of this before the invoice does: **AWS Budgets** sends an alert when spend or forecasted spend crosses a threshold you set, and **Cost Explorer** (the console view behind the `ce` CLI commands above) breaks spend down by service, account, or tag so you can see which of the five gotchas below is actually the culprit.
+Most surprise bills come from a handful of patterns. Two tools catch them early: **AWS Budgets** alerts when actual or forecast spend crosses a threshold you set, and **Cost Explorer** (the console view behind the `ce` CLI commands) breaks spend down by service, account or tag.
 
-**Egress.** Data leaving AWS to the internet is billed per GB; data coming in is free. A public API or media-heavy service that never priced this out bleeds money quietly, every single month. CloudFront in front of the origin usually costs less than serving the same bytes directly from S3 or an ALB, because CDN egress is priced lower than origin egress; it's not just a latency win.
+**Egress.** Data leaving AWS for the internet is billed per GB; data coming in is free. A public API or media service that never priced this out pays for it every month. Data transfer from AWS origins to CloudFront is free, so serving through CloudFront often costs less than serving the same bytes straight from S3 or a load balancer.
 
-**NAT Gateway hours.** Each NAT Gateway bills hourly, in every AZ you deploy one, plus a per-GB processing charge on top. "One NAT Gateway per AZ for high availability" is the right call architecturally and the wrong call for a dev account that never needed the redundancy. VPC endpoints (for S3, DynamoDB, and other AWS services) route traffic to those services without touching a NAT Gateway at all, and are usually cheaper for anything talking only to other AWS services.
+**NAT gateway hours.** Each NAT gateway bills per hour in every AZ where you deploy one, plus a per-GB processing charge. One NAT gateway per AZ is the right design for production and an expensive habit in a development account. Gateway VPC endpoints for S3 and DynamoDB carry that traffic with no NAT gateway and no endpoint charge, and interface endpoints cover other AWS services.
 
-**Inter-AZ traffic.** Data transferred between Availability Zones in the same region costs $0.01/GB in each direction, so a single request-response pair that crosses zones costs about 2 cents per GB combined. Services spread across AZs for availability pay this on every call between them. Same-AZ traffic over private IPs is free, which is why latency-sensitive, chatty services are sometimes deliberately pinned to one AZ and accept the availability trade-off.
+**Inter-AZ traffic.** Data between AZs in the same Region is charged on both sides: once as it leaves one resource and again as it arrives at the other. Services spread across AZs for availability pay this on every call between replicas. Same-AZ traffic over private IP addresses is free, which is why very chatty services are sometimes pinned to one AZ with the availability trade-off accepted.
 
-**Idle load balancers.** An ALB or NLB bills hourly, plus Load Balancer Capacity Units, whether or not it carries any traffic. Decommission the service behind it and forget to delete the load balancer, and it bills forever. A quarterly sweep for load balancers with zero or near-zero request count catches most of this.
+**Idle load balancers.** An ALB or NLB bills per hour plus capacity units, whether or not it carries traffic. Delete the service behind it but not the load balancer, and it bills until someone notices. A regular sweep for load balancers with near-zero request counts catches most of this.
 
-**EBS snapshot sprawl.** Snapshots are incremental, but each one is billed for the blocks it references. An automated snapshot schedule with no lifecycle or retention policy accumulates thousands of old snapshots that nobody ever prunes. Amazon Data Lifecycle Manager automates retention (keep the last N, delete the rest) and is the usual fix once the pile is already large.
+**EBS snapshot sprawl.** Snapshots are incremental, but each is billed for the blocks it still references. A snapshot schedule with no retention policy collects thousands of old snapshots. **Amazon Data Lifecycle Manager** applies retention rules (keep the last N, delete the rest) and is the usual fix.
+
+## The Same Service on Each Cloud
+
+This table maps each AWS service to its closest Google Cloud and Azure counterparts, row for row the same as the tables in the Google Cloud and Azure manuals. Use it when you read a diagram or document written for another cloud. The matches are by job, not by feature: two services in one row can differ a great deal in detail.
+
+| AWS | Google Cloud | Azure | What it does |
+| --- | --- | --- | --- |
+| Account | Project | Subscription | The basic boundary for billing, quotas and blast radius |
+| AWS Organizations and organizational units | Organization and folders | Management groups | Groups those boundaries into a tree for policy and billing |
+| Service control policies (SCPs) | Organization Policy | Azure Policy | Guardrails that block actions whatever access is granted |
+| IAM | IAM | Microsoft Entra ID and Azure RBAC | Who can do what, to which resource |
+| IAM roles for workloads | Service accounts | Managed identities | The identity a workload runs as, with no stored secret |
+| Amazon EC2 | Compute Engine | Azure Virtual Machines | On-demand virtual machines |
+| EC2 Auto Scaling | Managed instance groups (MIGs) | Virtual Machine Scale Sets | Adds and removes VMs to match load |
+| EC2 Spot Instances | Spot VMs | Azure Spot Virtual Machines | Discounted spare capacity that can be reclaimed |
+| EC2 Dedicated Hosts | Sole-tenant nodes | Azure Dedicated Host | Physical hosts reserved for your VMs |
+| AWS Batch | Batch | Azure Batch | Runs queued batch jobs on VMs it provisions |
+| Amazon EKS | Google Kubernetes Engine (GKE) | Azure Kubernetes Service (AKS) | Managed Kubernetes |
+| Amazon ECR | Artifact Registry | Azure Container Registry | Stores container images |
+| AWS Fargate | Cloud Run | Azure Container Apps | Runs containers without you managing nodes |
+| AWS Lambda | Cloud Run functions | Azure Functions | Runs code on a trigger, billed per use |
+| Amazon S3 | Cloud Storage | Azure Blob Storage | Object storage over HTTP |
+| Amazon EBS | Persistent Disk and Hyperdisk | Azure Managed Disks | Block storage for a VM |
+| Amazon EFS | Filestore | Azure Files | Shared network file system |
+| S3 Glacier storage classes | Cloud Storage Archive class | Blob Storage Archive tier | Cheapest storage for data you rarely read |
+| Amazon RDS and Aurora | Cloud SQL and AlloyDB | Azure SQL Database, Azure Database for PostgreSQL and MySQL | Managed relational databases |
+| Amazon DynamoDB | Firestore (Bigtable for wide-column) | Azure Cosmos DB | Managed NoSQL that scales horizontally |
+| Amazon ElastiCache | Memorystore | Azure Managed Redis | Managed in-memory cache |
+| Amazon Redshift | BigQuery | Azure Synapse Analytics and Microsoft Fabric | Data warehouse for SQL analytics |
+| Amazon VPC | VPC network | Virtual Network (VNet) | Your private network |
+| Security groups | Firewall rules (Cloud NGFW) | Network security groups (NSGs) | Stateful traffic filtering for instances |
+| Elastic Load Balancing (ALB, NLB) | Cloud Load Balancing | Azure Load Balancer and Application Gateway | Spreads traffic across backends at Layer 4 and Layer 7 |
+| Amazon Route 53 | Cloud DNS | Azure DNS | Managed DNS |
+| Amazon CloudFront | Cloud CDN | Azure Front Door | Content delivery at the edge |
+| AWS Direct Connect | Cloud Interconnect | Azure ExpressRoute | Private dedicated link from your data center |
+| NAT gateway | Cloud NAT | Azure NAT Gateway | Outbound-only internet access for private resources |
+| AWS Transit Gateway | Network Connectivity Center | Azure Virtual WAN | Hub that connects many networks |
+| AWS PrivateLink | Private Service Connect | Azure Private Link | Private access to one service |
+| AWS KMS | Cloud KMS | Azure Key Vault (keys) | Manages encryption keys |
+| AWS Secrets Manager | Secret Manager | Azure Key Vault (secrets) | Stores and versions secrets |
+| Amazon CloudWatch Logs | Cloud Logging | Azure Monitor Logs (Log Analytics) | Central log storage and search |
+| Amazon CloudWatch metrics and alarms | Cloud Monitoring | Azure Monitor Metrics | Metrics and alerting |
+| AWS X-Ray | Cloud Trace | Application Insights | Distributed tracing |
+| AWS CloudTrail | Cloud Audit Logs | Activity Log | Audit record of control-plane actions |
+| AWS CodePipeline and CodeBuild | Cloud Build and Cloud Deploy | Azure Pipelines | Build, test and deploy pipelines |
+| AWS CloudFormation | Infrastructure Manager (runs Terraform) | ARM templates and Bicep | Provider-native infrastructure as code |
+| GuardDuty, Inspector and Security Hub | Security Command Center | Microsoft Defender for Cloud | Finds threats, vulnerabilities and misconfigurations |
+| AWS WAF | Cloud Armor | Azure Web Application Firewall | Filters malicious HTTP traffic |
+| AWS Shield | Cloud Armor | Azure DDoS Protection | Absorbs denial-of-service traffic |
+| AWS GovCloud (US) | Assured Workloads | Azure Government | Controlled environment for regulated US public-sector work |
 
 ## When It Breaks
 
-### Auth Expired or Invalid
+Most AWS problems announce themselves with an error code. Find yours below.
+
+### Expired Token or No Credentials
 
 Symptom: `An error occurred (ExpiredToken)` or `Unable to locate credentials`.
 
-Re-authenticate an SSO session, since those tokens expire in hours:
+The usual cause is an SSO session that ran out; the next most common is a shell with no profile selected. Sign in again:
 
 ```console
-$ aws sso login --profile myprofile
+$ aws sso login --profile <profile>
 ```
 
-Confirm who you actually are afterward:
-
-```console
-$ aws sts get-caller-identity
-```
-
-### Permission Denied
-
-Symptom: `AccessDenied` or `UnauthorizedOperation` on a call that should work.
-
-Confirm which identity you're actually using; a wrong profile is the single most common cause:
+Then confirm which identity the CLI now uses:
 
 ```console
 $ aws sts get-caller-identity
 ```
 
-If the identity looks right, the usual remaining cause is an explicit Deny somewhere above the account: a Service Control Policy at the OU or Organization level overrides any Allow your own IAM policy grants.
+If you get `Unable to locate credentials`, check that `AWS_PROFILE` is set or pass `--profile`.
 
-### Quota Exceeded
+### Access Denied on a Call That Should Work
 
-Symptom: `LimitExceededException`, `InsufficientInstanceCapacity`, or a creation call fails naming a limit.
+Symptom: `AccessDenied` or `UnauthorizedOperation`.
 
-Check current usage against the limit:
+The most common cause is the wrong identity, from the wrong profile or account. Check it first:
+
+```console
+$ aws sts get-caller-identity
+```
+
+If the identity is right, test whether its policies allow the action. The simulator evaluates the role's identity policies, its permissions boundary and any SCPs that apply, and reports which one decided:
+
+```console
+$ aws iam simulate-principal-policy --policy-source-arn <role-arn> --action-names ec2:RunInstances
+```
+
+If the simulation allows the action and the real call still fails, look at what the simulator does not fetch for you: the resource policy on the target (a bucket policy or a KMS key policy) and resource control policies (RCPs), which the simulator does not support. Recent error messages often name the policy type that denied the request.
+
+### A Limit Was Hit
+
+Symptom: `LimitExceededException`, `VcpuLimitExceeded`, or a create call that names a quota.
+
+Check the applied value of the quota. Quota `L-1216C47A` is the vCPU limit for running On-Demand standard instances (the A, C, D, H, I, M, R, T and Z families):
 
 ```console
 $ aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A
 ```
 
-Most soft limits can be raised without a human in the loop:
+Request an increase. Many requests are approved automatically; larger ones go to AWS Support:
 
 ```console
-$ aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --desired-value 50
+$ aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --desired-value 64
 ```
 
-### S3 Access Denied
+`InsufficientInstanceCapacity` is different: AWS has no spare capacity for that instance type in that AZ right now. Try another AZ or instance type, or retry later.
 
-Symptom: `AccessDenied` reading or writing an S3 object, even though the caller's IAM policy allows `s3:GetObject`.
+### S3 Returns Access Denied
 
-S3 checks the bucket policy and the IAM policy independently; either one denying the action is enough to block it, and an explicit Deny in either one wins outright. Read the bucket policy first, since it's the one most often forgotten about:
+Symptom: `AccessDenied` reading or writing an object, although the caller's IAM policy allows `s3:GetObject`.
+
+S3 evaluates the IAM policy, the bucket policy and the account's guardrails together, and an explicit `Deny` in any of them wins. Read the bucket policy first, because it is the one people forget:
 
 ```console
-$ aws s3api get-bucket-policy --bucket my-bucket
+$ aws s3api get-bucket-policy --bucket <bucket>
 ```
 
-If the bucket has **Block Public Access** settings enabled at the account or bucket level, those override even a bucket policy that explicitly allows public access; check them next:
+If the bucket is meant to be public, check **Block Public Access**, which overrides a bucket policy that grants public access:
 
 ```console
-$ aws s3api get-public-access-block --bucket my-bucket
+$ aws s3api get-public-access-block --bucket <bucket>
 ```
 
-### API Throttling
+If the objects are encrypted with a customer-managed KMS key, the caller also needs `kms:Decrypt` on that key. [The Object Storage manual](/docs/object_storage/) covers bucket policy structure.
 
-Symptom: `ThrottlingException` or `Rate exceeded`, usually from a script making many calls in a tight loop.
+### Calls Fail With Throttling
 
-This is not a quota problem; it's a per-second request rate limit on the API itself, separate from the resource limits above. Retry with exponential backoff, which every AWS SDK does by default; if you're calling the raw CLI in a loop, add your own sleep or batch the calls (`describe-instances` with multiple filters beats one call per instance).
+Symptom: `ThrottlingException`, `Throttling` or `Rate exceeded`, usually from a script that makes many calls in a tight loop.
 
-### CloudFormation Stack Stuck
+This is a per-second request-rate limit on the API, separate from the resource quotas above. AWS SDKs and the CLI retry with exponential backoff by default. If a loop still fails, slow it down, or batch the work: one `describe-instances` call with filters beats one call per instance. The CLI retry behavior is set by `retry_mode` and `max_attempts` in `~/.aws/config`.
 
-Symptom: a stack sits in `UPDATE_ROLLBACK_FAILED` and refuses both further updates and a clean rollback.
+### CloudFormation Stack Stuck in UPDATE_ROLLBACK_FAILED
 
-Read the events to find the resource that actually failed, which is usually a different resource than the one you changed:
+Symptom: a stack sits in `UPDATE_ROLLBACK_FAILED` and refuses both updates and a clean rollback.
+
+Read the recent events to find the resource that failed to roll back, which is often not the one you changed:
 
 ```console
-$ aws cloudformation describe-stack-events --stack-name my-stack --max-items 20
+$ aws cloudformation describe-stack-events --stack-name <stack> --max-items 20
 ```
 
-Skip the resource that can't roll back and let CloudFormation continue past it, which is the standard escape hatch for this state:
+Fix the cause if you can (a resource deleted by hand, a missing permission), then let the rollback continue. If you cannot, skip the failed resource. Warning: CloudFormation marks skipped resources as complete without changing them, so the stack no longer matches reality until you reconcile those resources by hand:
 
 ```console
-$ aws cloudformation continue-update-rollback --stack-name my-stack --resources-to-skip <LogicalResourceId>
+$ aws cloudformation continue-update-rollback --stack-name <stack> --resources-to-skip <logical-resource-id>
 ```
 
-### Checking If It's Not You
+### Checking Whether AWS Is Having a Problem
 
-The AWS Health Dashboard (in the console, scoped to your account) shows events actually affecting your resources. The public AWS Service Health Dashboard shows broader regional and service-wide incidents. If your support plan includes it, open a case through AWS Support; Business and Enterprise plans get faster response times than Basic.
+The AWS Health Dashboard shows two views: events affecting your own account's resources, and the public service health for every Region. Check your account view first. If your support plan includes it, open a case with AWS Support; higher plans get faster response times.
 
-## Cheat Sheet
+## Quick Reference
 
 | Task | Command |
 | --- | --- |
-| Authenticate (SSO) | `aws sso login --profile <profile>` |
+| Check the CLI version | `aws --version` |
+| Set up an SSO profile | `aws configure sso` |
+| Sign in (SSO) | `aws sso login --profile <profile>` |
 | Who am I | `aws sts get-caller-identity` |
-| List regions | `aws ec2 describe-regions --output table` |
-| List instances | `aws ec2 describe-instances --query 'Reservations[].Instances[]' --output table` |
-| Tail logs | `aws logs tail <log-group> --follow` |
-| This month's cost | `aws ce get-cost-and-usage --time-period Start=<date>,End=<date> --granularity MONTHLY --metrics UnblendedCost` |
-| Check a quota | `aws service-quotas get-service-quota --service-code <code> --quota-code <code>` |
+| Use a profile for one command | `aws <command> --profile <profile>` |
+| Use a profile for the shell | `export AWS_PROFILE=<profile>` |
+| List enabled Regions | `aws ec2 describe-regions --output table` |
+| List instances | `aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType]' --output table` |
+| Follow logs | `aws logs tail <log-group> --follow` |
+| Month-to-date cost | `aws ce get-cost-and-usage --time-period Start=<yyyy-mm-01>,End=<tomorrow> --granularity MONTHLY --metrics UnblendedCost` |
 | Simulate a policy | `aws iam simulate-principal-policy --policy-source-arn <arn> --action-names <action>` |
-| Switch profile for one command | `aws <command> --profile <profile>` |
-| Switch profile for the session | `export AWS_PROFILE=<profile>` |
+| Check a quota | `aws service-quotas get-service-quota --service-code <code> --quota-code <code>` |
+| Request a quota increase | `aws service-quotas request-service-quota-increase --service-code <code> --quota-code <code> --desired-value <n>` |
+| Read a bucket policy | `aws s3api get-bucket-policy --bucket <bucket>` |
+| Read stack events | `aws cloudformation describe-stack-events --stack-name <stack> --max-items 20` |
 
 ## Sources
 
-- [https://aws.amazon.com/products/](https://aws.amazon.com/products/) (AWS product listing, checked 2026-12-09)
-- [https://aws.amazon.com/govcloud-us/](https://aws.amazon.com/govcloud-us/) (AWS GovCloud overview)
-- [https://docs.aws.amazon.com/cli/latest/reference/ce/get-cost-and-usage.html](https://docs.aws.amazon.com/cli/latest/reference/ce/get-cost-and-usage.html) (Cost Explorer CLI reference)
-- [https://aws.amazon.com/blogs/architecture/overview-of-data-transfer-costs-for-common-architectures/](https://aws.amazon.com/blogs/architecture/overview-of-data-transfer-costs-for-common-architectures/) (data transfer and cross-AZ pricing)
-- [https://aws.amazon.com/about-aws/whats-new/2026/06/aws-transform-mgn-rebrand/](https://aws.amazon.com/about-aws/whats-new/2026/06/aws-transform-mgn-rebrand/) (AWS Application Migration Service rebrand, example of ongoing renames)
-- [https://docs.aws.amazon.com/IAM/latest/UserGuide/](https://docs.aws.amazon.com/IAM/latest/UserGuide/) (IAM concepts and policy evaluation)
+- [AWS products](https://aws.amazon.com/products/): current service names and categories, checked 2026-12-09.
+- [AWS CLI version 2 changelog](https://github.com/aws/aws-cli/blob/v2/CHANGELOG.rst): CLI release 2.43.6.
+- [AWS CLI command reference](https://docs.aws.amazon.com/cli/latest/reference/): every command and flag in this manual, including the exclusive end date of `ce get-cost-and-usage`.
+- [IAM Identity Center user interactive sessions](https://docs.aws.amazon.com/singlesignon/latest/userguide/user-interactive-sessions.html): 8-hour default sign-in, 15 minutes to 90 days.
+- [Service control policies](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html): SCPs never grant permissions and do not affect the management account.
+- [IAM policy simulator](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html): which policy types the simulator evaluates (SCPs yes, RCPs no).
+- [IAM policy evaluation logic](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html): default deny and explicit deny precedence.
+- [Spot Instance interruption notices](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-instance-termination-notices.html): the two-minute warning.
+- [Amazon FSx](https://aws.amazon.com/fsx/): the four FSx file system types.
+- [Engine versions in ElastiCache](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/engine-versions.html): Valkey, Redis OSS and Memcached support.
+- [Aurora DSQL general availability](https://aws.amazon.com/about-aws/whats-new/2025/05/amazon-aurora-dsql-generally-available): GA in May 2025.
+- [AWS Service Availability Updates](https://aws.amazon.com/about-aws/whats-new/2025/10/aws-service-availability): services closed to new customers, including the standalone Amazon Glacier service.
+- [AWS CodeCommit returns to general availability](https://aws.amazon.com/blogs/devops/aws-codecommit-returns-to-general-availability): the November 2025 reversal.
+- [X-Ray SDK and daemon support timeline](https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-daemon-timeline.html): maintenance mode and end-of-support dates.
+- [Security Hub general availability](https://aws.amazon.com/about-aws/whats-new/2025/12/security-hub-near-real-time-risk-analytics): the new Security Hub and the Security Hub CSPM rename.
+- [AWS Transform MGN rebrand](https://aws.amazon.com/about-aws/whats-new/2026/06/aws-transform-mgn-rebrand/): Application Migration Service renamed in June 2026.
+- [QuickSight evolves to Amazon Quick Suite](https://aws.amazon.com/blogs/business-intelligence/reimagine-business-intelligence-amazon-quicksight-evolves-to-amazon-quick-suite): the October 2025 rename.
+- [Understanding data transfer charges](https://docs.aws.amazon.com/cur/latest/userguide/cur-data-transfers-charges.html): inter-AZ transfer billed for both inbound and outbound traffic.
+- [AWS GovCloud (US)](https://aws.amazon.com/govcloud-us/): Regions, operator and screening requirements, compliance scope.
