@@ -1,6 +1,6 @@
 ---
 title: "Databases Field Manual"
-description: "The storage landscape as decision tables, then operator-grade PostgreSQL: triage, locks, slow queries, vacuum, replication, backup."
+description: "Choose the right database family, then run PostgreSQL like an operator: triage, connections, locks, slow queries, vacuum, replication and pgBackRest, plus safe SQLite backups."
 sidebar:
   label: "Databases"
   order: 53
@@ -8,17 +8,21 @@ sidebar:
 
 ## About This Manual
 
-This manual covers two things. First, the database landscape as decision tables: nine families, what each one is for, the leading open-source pick in each, and when not to reach for it. Second, PostgreSQL as the worked example for operator-grade database triage, because it is the default choice in most of those tables and the one you will run the most.
+This manual covers two things. First, the database landscape as decision tables: nine families, what each one is for, the leading open-source pick in each, and when not to reach for it. Second, PostgreSQL as the worked example for operating a database: triage, connections, locks, slow queries, vacuum, replication and physical backups with pgBackRest, followed by a short section on backing up SQLite safely. It leaves out schema design, SQL tuning beyond `EXPLAIN`, and managed cloud databases ([the AWS manual](/docs/aws/) maps those services). Backup principles such as the 3-2-1 rule, recovery objectives and restore drills belong to [the Backup and Recovery manual](/docs/backup_recovery/). You need a Linux shell ([the Linux and systemd manual](/docs/linux_systemd/)) and `psql` access to a PostgreSQL server.
 
-The landscape tables were checked against each project's own documentation and release notes on 2026-12-09. PostgreSQL's current major release is **PostgreSQL 19**, which went GA on 2026-11-19. PostgreSQL 18 remains fully supported and widely deployed; both are current production choices. PostgreSQL 14 reached end of life on 2026-11-12 and no longer receives fixes; if you operate it, you are already overdue for an upgrade. Five majors are supported at a time, each for five years, so plan one major upgrade a year and you never run end-of-life software.
+Versions, defaults and commands were checked against each project's official documentation on 2026-12-09. The manual was written against **PostgreSQL 19** (19.0, released 2026-11-19) and **PostgreSQL 18** (18.7), **pgBackRest 2.60.1**, **PgBouncer 1.26.1** and **SQLite 3.55.0**. Every `psql` query shown works on PostgreSQL 15 through 19 unless a version is named inline. Placeholders sit in angle brackets: `<db>` is a database name, `<pid>` a backend process ID, `<table>` a table name.
 
-Every `psql` command here is unchanged across PostgreSQL 14 through 19 unless flagged inline. Sample output appears only where it is deterministic; most of these queries return numbers specific to your database, so the shape of the output is shown instead.
+## What It Is
 
-Placeholders sit in angle brackets. `<db>` is a database name, `<pid>` a backend process ID, `<table>` a table name.
+A database is the system of record for state that must survive a crash: orders, accounts, configuration, anything an application cannot recompute. It gives you three guarantees a plain file does not. A **transaction** groups several changes so they all happen or none do; moving money between two accounts never leaves one debited and the other not credited. **Durability** means a committed change survives a power cut. **Concurrency control** means two users editing the same row at once get a defined result instead of a corrupt one.
+
+PostgreSQL delivers durability with a **write-ahead log (WAL)**: every change is written to a sequential log and flushed to disk before the data files change, so after a crash the server replays the log to a consistent state. The same log feeds two other features in this manual. **Streaming replication** ships WAL to **standby** servers that follow the **primary** (the one server that accepts writes). **Point-in-time recovery (PITR)** replays archived WAL on top of a backup to reach any chosen moment.
+
+Two ideas from the backup manual apply throughout. The **recovery point objective (RPO)** is how much recent data you can afford to lose, and the **recovery time objective (RTO)** is how long the restore may take. Replication and backups answer different questions: replication keeps you running when a machine dies, and a backup brings data back after someone deletes it. [The Backup and Recovery manual](/docs/backup_recovery/) explains both in full.
 
 ## The Storage Landscape
 
-Start from the dominant requirement, not the product you already know. Each row names the family, what it actually buys you, the leading open-source system to evaluate first, and the condition under which picking it would be a mistake.
+Start from the dominant requirement, not the product you already know. Each row names the family, what it buys you, the leading open-source system to evaluate first, and the condition under which picking it would be a mistake.
 
 | Family | What It's For | Leading Open-Source Pick | When Not To Use It |
 | --- | --- | --- | --- |
@@ -29,39 +33,51 @@ Start from the dominant requirement, not the product you already know. Each row 
 | Time-series | Timestamped metrics and telemetry, range reads over recent time, retention by dropping old data | Prometheus for operational metrics; TimescaleDB when it must join relational data | You are storing high-cardinality identifiers as labels, or the data is really events and logs, not metrics |
 | Search | Ranked text retrieval, faceted discovery, log and event search at scale | OpenSearch (or Elasticsearch) | You are tempted to make it the system of record; it is a rebuildable index, never the only copy |
 | Graph | Deep or variable-length traversals over relationship-rich data as the primary, recurring workload | Neo4j Community (or Apache AGE inside PostgreSQL) | The traversal is one to three fixed hops; a foreign key and a join already do this |
-| Vector | Nearest-neighbor similarity search over embeddings for RAG, semantic search, deduplication | pgvector inside PostgreSQL | You have not counted your chunks yet; most corpora never leave the range a single Postgres table serves comfortably |
-| Distributed SQL | SQL plus ACID transactions across nodes or regions with zero data loss on a node failure | TiDB or YugabyteDB (Apache 2.0 cores); CockroachDB where its license fits | The real problem is "the database is slow" or "we might grow"; a bigger machine or a better schema fixes that cheaper |
+| Vector | Nearest-neighbor similarity search over embeddings for retrieval-augmented generation (RAG), semantic search, deduplication | pgvector inside PostgreSQL | You have not counted your chunks yet; many corpora fit comfortably in a single PostgreSQL table |
+| Distributed SQL | SQL plus ACID transactions across nodes or regions with no data loss on a node failure | TiDB or YugabyteDB (Apache 2.0 cores); CockroachDB where its license fits | The real problem is "the database is slow" or "we might grow"; a bigger machine or a better schema fixes that cheaper |
 
-Streaming and queueing (Kafka, NATS, MQTT) and object storage (S3-compatible stores) are their own manuals; this table stops at the database boundary.
+ACID in the last row is shorthand for the guarantees in [What It Is](#what-it-is): atomic, consistent, isolated and durable transactions. Streaming and queueing systems have their own manuals ([Kafka](/docs/kafka/), [NATS](/docs/nats/), [MQTT](/docs/mqtt/)), as does [object storage](/docs/object_storage/); this table stops at the database boundary.
 
 ### Current Line and License, at a Glance
 
-Pin these before a design review, because version and license drift faster than the model above.
+Versions and licenses drift faster than the model above, so confirm them before a design review.
 
 | Pick | Current Line (checked 2026-12-09) | License |
 | --- | --- | --- |
-| PostgreSQL | 19 (GA 2026-11-19); 18 supported | PostgreSQL License (permissive) |
-| Valkey | 9.x | BSD-3-Clause (Linux Foundation) |
-| MongoDB | 8.x | SSPL (source-available, not OSI open source) |
+| PostgreSQL | 19 (released 2026-11-19); 18 | PostgreSQL License (permissive) |
+| Valkey | 9.2 | BSD-3-Clause (Linux Foundation) |
+| MongoDB | 9.0 (released 2026-09-28) | SSPL (source-available, not OSI open source) |
 | Apache Cassandra | 5.0.x | Apache 2.0 |
 | Prometheus | 3.x | Apache 2.0 |
-| TimescaleDB | 2.3x extension | Apache 2.0 core; Timescale License for compression and continuous aggregates |
+| TimescaleDB | 2.32 extension | Apache 2.0 core; Timescale License for compression and continuous aggregates |
 | OpenSearch | 3.x | Apache 2.0 (Linux Foundation) |
-| Neo4j Community | CalVer (2026.xx) | GPLv3; clustering is Enterprise-only |
-| pgvector | 0.8.x | PostgreSQL License |
+| Neo4j Community | Calendar versions (2026.x) | GPLv3; clustering is Enterprise-only |
+| pgvector | 1.0 (released 2026-12-08) | PostgreSQL License |
 | TiDB | 8.5 LTS | Apache 2.0 |
-| YugabyteDB | 2025.2 LTS core | Apache 2.0 |
-| CockroachDB | 26.x | CockroachDB Software License (source-available; free under $10M annual revenue) |
+| YugabyteDB | 2025.2 LTS (2026.1 is a short-term release) | Apache 2.0 core |
+| CockroachDB | 26.x | CockroachDB Software License (source-available) |
 
 :::note
-"Open source" and "source-available" are not the same claim. MongoDB (SSPL), Neo4j Enterprise (commercial), and CockroachDB (CockroachDB Software License since v24.3) are source-available, not OSI open source. Say the right word in a procurement conversation.
+"Open source" and "source-available" are different claims. MongoDB (SSPL), Neo4j Enterprise (commercial) and CockroachDB (CockroachDB Software License, for every release from 24.3.0 onward) are source-available, not OSI open source. Use the right word in a procurement conversation.
 :::
+
+## PostgreSQL Versions and Upgrades
+
+PostgreSQL ships one major version a year and supports each for five years, so five majors are supported at any time. PostgreSQL 14 reached end of life on 2026-11-12 and receives no more fixes; PostgreSQL 15 follows on 2027-11-11. Plan one major upgrade a year and you never run unsupported software.
+
+Check which version a server runs:
+
+```console
+$ psql -c "SHOW server_version;"
+```
+
+A major upgrade needs one of three paths: `pg_dumpall` and restore, `pg_upgrade` (which rewrites the catalog in place and is the fast path for large clusters), or logical replication into a new server. Read the "Migration" section of the target release's notes first. PostgreSQL 19, for example, always runs with `standard_conforming_strings` on, so make dumps for it with the PostgreSQL 19 `pg_dump`, not the old server's copy. It also raises the default `max_locks_per_transaction` from 64 to 128 and turns JIT compilation off by default.
 
 ## Triage Order
 
-When a PostgreSQL database is misbehaving and you know nothing yet, run these four in order.
+When a PostgreSQL database misbehaves and you know nothing yet, run these four checks in order. Each one rules out a whole class of problem.
 
-Confirm you can even connect, and to what:
+Confirm you can connect, and to which server:
 
 ```console
 $ psql "host=<host> dbname=<db> user=<user>" -c '\conninfo'
@@ -73,7 +89,7 @@ Check for connection saturation:
 $ psql -c "SELECT count(*), max_conn FROM pg_stat_activity, (SELECT setting::int AS max_conn FROM pg_settings WHERE name = 'max_connections') s GROUP BY max_conn;"
 ```
 
-Check for anything blocked right now:
+Check for anything waiting on a lock right now:
 
 ```console
 $ psql -c "SELECT pid, wait_event_type, wait_event, query FROM pg_stat_activity WHERE wait_event_type = 'Lock';"
@@ -95,9 +111,9 @@ $ psql -c "SELECT application_name, state, write_lag, flush_lag, replay_lag FROM
 
 ## Connections
 
-PostgreSQL forks a backend process per connection, so connections are expensive and `max_connections` is a hard ceiling, not a soft target.
+Connection trouble is the most common first symptom, so start here. PostgreSQL starts one server process per connection, which makes connections expensive and `max_connections` a hard ceiling, not a soft target.
 
-See the ceiling and how close you are to it:
+See the ceiling:
 
 ```console
 $ psql -c "SHOW max_connections;"
@@ -115,22 +131,28 @@ Find the longest-idle connections holding a slot for no reason:
 $ psql -c "SELECT pid, usename, datname, state, now() - state_change AS idle_for FROM pg_stat_activity WHERE state = 'idle' ORDER BY idle_for DESC LIMIT 20;"
 ```
 
-Terminate one connection by PID when it is safe to do so:
+Cancel the running query of one backend and leave its session alive, the gentle option:
+
+```console
+$ psql -c "SELECT pg_cancel_backend(<pid>);"
+```
+
+Terminate the whole session when cancelling is not enough:
 
 ```console
 $ psql -c "SELECT pg_terminate_backend(<pid>);"
 ```
 
 :::caution
-`pg_terminate_backend` kills the backend's current transaction abruptly. Prefer `pg_cancel_backend(<pid>)` first, which cancels only the running query and leaves the session alive.
+`pg_terminate_backend` ends the session and rolls back its open transaction. Try `pg_cancel_backend` first.
 :::
 
-The sizing rule that surprises people: a database does more work with fewer active server connections than client-side intuition expects. Tens of server connections usually beat thousands. Put a pooler in front rather than raising `max_connections` to match client count. PgBouncer is the standard sidecar; in transaction pooling mode it multiplies capacity by assigning a server connection per transaction instead of per client, at the cost of session state (prepared statements, `SET`, and advisory locks need pool-aware handling).
+The sizing rule that surprises people: a database does more work with fewer active server connections than client-side intuition expects. Tens of server connections usually beat thousands. Put a **connection pooler** in front rather than raising `max_connections` to match the client count. PgBouncer is the standard choice. In transaction pooling mode it lends a server connection to a client for one transaction at a time, so a few dozen server connections serve thousands of clients. The cost is session state: `SET`, session-level advisory locks and SQL-level `PREPARE` do not follow the client between transactions. Protocol-level prepared statements, the kind most drivers use, do work, because PgBouncer tracks them (`max_prepared_statements`, default 200).
 
-Check what PgBouncer itself thinks is happening, from its admin console:
+Check what PgBouncer itself sees, from its admin console on its default port, 6432. The user must be listed in `admin_users` or `stats_users`:
 
 ```console
-$ psql -h <pgbouncer-host> -p 6432 pgbouncer -c "SHOW POOLS;"
+$ psql -h <pgbouncer-host> -p 6432 -U <admin-user> pgbouncer -c "SHOW POOLS;"
 ```
 
 ## Locks
@@ -143,21 +165,21 @@ See every lock currently held or waited for:
 $ psql -c "SELECT pid, locktype, relation::regclass, mode, granted FROM pg_locks ORDER BY relation;"
 ```
 
-Find exactly who is blocking whom, the question that actually matters:
+Find exactly who is blocking whom. `pg_blocking_pids()` asks the lock manager directly, which is more reliable than joining `pg_locks` by hand, especially for row locks, which appear as `transactionid` waits with no relation:
 
 ```console
-$ psql -c "SELECT blocked.pid AS blocked_pid, blocked.query AS blocked_query, blocking.pid AS blocking_pid, blocking.query AS blocking_query FROM pg_stat_activity AS blocked JOIN pg_locks AS bl ON bl.pid = blocked.pid AND NOT bl.granted JOIN pg_locks AS kl ON kl.locktype = bl.locktype AND kl.database IS NOT DISTINCT FROM bl.database AND kl.relation IS NOT DISTINCT FROM bl.relation AND kl.granted JOIN pg_stat_activity AS blocking ON blocking.pid = kl.pid;"
+$ psql -c "SELECT pid, pg_blocking_pids(pid) AS blocked_by, wait_event, left(query, 60) AS query FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;"
 ```
 
-Once you have the blocking PID, cancel its query or terminate its session with the commands from [Connections](#connections).
+Each row is a waiting session, and `blocked_by` lists the process IDs holding it up. Cancel or terminate the blocker with the commands from [Connections](#connections).
 
-Protect migrations from queueing forever behind a lock they cannot get:
+Protect a migration from queueing forever behind a lock it cannot get; it fails after five seconds instead, and you retry later:
 
 ```sql
 SET lock_timeout = '5s';
 ```
 
-The usual causes of a long block: an open transaction left idle mid-edit (`idle in transaction` in `pg_stat_activity`), `CREATE INDEX` without `CONCURRENTLY` taking a lock that blocks writes, and an `ALTER TABLE` that rewrites the table. Find idle-in-transaction sessions, the silent lock holder nobody notices:
+The usual causes of a long block are an open transaction left idle mid-edit (`idle in transaction` in `pg_stat_activity`), `CREATE INDEX` without `CONCURRENTLY` taking a lock that blocks writes, and an `ALTER TABLE` that rewrites the table. Find idle-in-transaction sessions, the silent lock holders nobody notices:
 
 ```console
 $ psql -c "SELECT pid, usename, now() - xact_start AS xact_age, query FROM pg_stat_activity WHERE state = 'idle in transaction' ORDER BY xact_age DESC;"
@@ -165,49 +187,55 @@ $ psql -c "SELECT pid, usename, now() - xact_start AS xact_age, query FROM pg_st
 
 ## Slow Queries and EXPLAIN
 
-Find out what is actually slow before guessing. Enable `pg_stat_statements` once per database:
+Find out what is slow before guessing. The `pg_stat_statements` extension records every query's call count and timing. It must be loaded at server start, so add it to `postgresql.conf` and restart PostgreSQL once:
+
+```ini
+shared_preload_libraries = 'pg_stat_statements'
+```
+
+Then create the extension in each database you want to inspect:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 ```
 
-List the queries costing the most total time, the source of truth for where to look first:
+List the queries costing the most total time, the first place to look:
 
 ```console
 $ psql -c "SELECT query, calls, total_exec_time, mean_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10;"
 ```
 
-Ask the planner what it will do, and, with `ANALYZE`, what it actually did:
+Ask the planner what it will do and, with `ANALYZE`, what it did. `ANALYZE` runs the statement for real, so wrap data-changing statements in a transaction you roll back:
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM orders WHERE customer_id = 42 ORDER BY created_at DESC LIMIT 20;
 ```
 
-Read it bottom to top: the innermost node runs first. The two numbers that matter most are the gap between the planner's row estimate and the actual row count (a wide gap means stale statistics), and whether the plan says `Seq Scan` on a table where you expected an index.
+Read the plan from the innermost node outward; the most indented node runs first. Two things matter most: the gap between the planner's estimated rows and the actual rows (a wide gap means stale statistics), and a `Seq Scan` (a read of the whole table) where you expected an index.
 
-Build the index the query is asking for, without blocking writes on the table:
+Build the index the query needs without blocking writes on the table:
 
 ```sql
 CREATE INDEX CONCURRENTLY orders_customer_created_idx ON orders (customer_id, created_at DESC);
 ```
 
-Rerun the `EXPLAIN` and confirm a sequential scan became an index scan. Refresh stale statistics directly when you suspect the planner is working from old numbers:
+Rerun the `EXPLAIN` and confirm the sequential scan became an index scan. Refresh statistics when you suspect the planner is working from old numbers:
 
 ```sql
 ANALYZE orders;
 ```
 
-Check whether an index is ever used before trusting it is worth its write cost:
+Check whether an index is ever used before trusting that it earns its write cost:
 
 ```console
 $ psql -c "SELECT indexrelname, idx_scan FROM pg_stat_user_indexes WHERE relname = 'orders';"
 ```
 
-An index with `idx_scan` near zero on a mature table is a tax with no benefit. Drop it.
+An index with `idx_scan` near zero on a mature table slows every write and helps no read. Confirm it is unused on standbys too, because these counters are per server, then drop it.
 
 ## Vacuum and Bloat
 
-PostgreSQL never overwrites a row in place on `UPDATE` or `DELETE`; it marks the old version dead and writes a new one. `VACUUM` reclaims that space and, critically, prevents transaction ID wraparound, which is a hard outage if it is ever allowed to happen. `autovacuum` runs this automatically and is almost always the right default; the operator's job is watching it keep up, not replacing it.
+PostgreSQL never overwrites a row in place. An `UPDATE` or `DELETE` marks the old row version dead and writes a new one, and the dead versions take up space until `VACUUM` reclaims it. That leftover space is **bloat**. `VACUUM` also **freezes** old rows so their transaction IDs can be reused, which prevents **transaction ID wraparound**: transaction IDs are 32-bit counters, and a database that runs out stops accepting writes. The background `autovacuum` workers do all of this automatically and are almost always the right default; your job is watching them keep up.
 
 Find tables with the most dead rows waiting to be reclaimed:
 
@@ -215,28 +243,38 @@ Find tables with the most dead rows waiting to be reclaimed:
 $ psql -c "SELECT relname, n_live_tup, n_dead_tup, round(n_dead_tup::numeric / GREATEST(n_live_tup, 1) * 100, 1) AS dead_pct, last_autovacuum FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;"
 ```
 
-A `dead_pct` climbing past 20 with a stale or absent `last_autovacuum` means autovacuum is not keeping up, usually because the table is too hot, autovacuum's cost-based throttling is too conservative for its size, or a long-running transaction is holding back the cleanup horizon.
+Autovacuum vacuums a table once dead rows exceed 20 percent of it (`autovacuum_vacuum_scale_factor`, default 0.2) plus a small threshold. A `dead_pct` well past 20 with a stale or empty `last_autovacuum` means autovacuum is not keeping up. The usual causes are a table too hot for the default settings, cost-based throttling that is too conservative for its size, or a long-running transaction holding back the cleanup horizon (vacuum cannot remove rows that any open transaction might still see).
 
-Find the transaction holding back vacuum's cleanup horizon:
+Find the oldest open transactions:
 
 ```console
 $ psql -c "SELECT pid, usename, now() - xact_start AS xact_age, query FROM pg_stat_activity WHERE xact_start IS NOT NULL ORDER BY xact_age DESC LIMIT 5;"
 ```
 
-Check how close the whole database is to transaction ID wraparound, the failure that stops all writes:
+Check how close each database is to wraparound:
 
 ```console
 $ psql -c "SELECT datname, age(datfrozenxid) FROM pg_database ORDER BY age(datfrozenxid) DESC;"
 ```
 
-An `age` climbing into the hundreds of millions deserves attention; PostgreSQL forces a shutdown of writes well before 2 billion. Run a manual vacuum on a specific table when autovacuum is behind and you cannot wait:
+Autovacuum forces a freezing vacuum on any table whose age passes `autovacuum_freeze_max_age` (default 200 million), so ages around that number are normal. Ages climbing well past it mean freezing is failing. The server warns as it nears the limit (40 million transactions before wraparound through PostgreSQL 18, 100 million on PostgreSQL 19) and refuses new transaction IDs once fewer than three million remain.
+
+Run a manual vacuum on one table when autovacuum is behind and you cannot wait:
 
 ```sql
 VACUUM (VERBOSE, ANALYZE) orders;
 ```
 
+Plain `VACUUM` makes dead space reusable but rarely returns it to the operating system. Shrinking a bloated table means rewriting it. `VACUUM FULL` does that but holds an exclusive lock that blocks reads and writes for the whole rewrite. PostgreSQL 19 adds `REPACK`, which replaces `VACUUM FULL` and `CLUSTER` (both still work), and `REPACK (CONCURRENTLY)` rewrites the table while it stays readable and writable. On older versions, the `pg_repack` extension does the same job online.
+
+Rebuild a bloated table on PostgreSQL 19 without blocking the application:
+
+```sql
+REPACK (CONCURRENTLY) orders;
+```
+
 :::caution
-`VACUUM FULL` reclaims bloat completely but rewrites the whole table and takes an exclusive lock for the duration. Do not run it on a live table during business hours. For an online rebuild, use `pg_repack` instead, which rewrites the table into a copy and swaps it with only a brief lock at the end.
+Never use a rewrite to fight wraparound. The PostgreSQL documentation recommends `VACUUM` for that, because a rewrite takes far longer and can fail late on a busy table.
 :::
 
 Tune autovacuum per table when one hot table needs more attention than the database-wide defaults give it:
@@ -247,28 +285,30 @@ ALTER TABLE orders SET (autovacuum_vacuum_scale_factor = 0.05);
 
 ## Replication Status
 
-Streaming replication ships WAL (write-ahead log) bytes to standbys. It is asynchronous by default, which means a failover can lose the last instants of committed writes; that is your RPO question, and synchronous standbys buy zero loss at a latency cost.
+Streaming replication ships WAL from the primary to standbys. It is asynchronous by default, which means a failover can lose the last moments of committed writes; that loss is your RPO. Synchronous standbys (`synchronous_standby_names`) buy zero loss at a latency cost on every commit.
 
-Check every standby's lag from the primary, in both bytes and time:
+Check every standby's lag from the primary, in bytes not yet replayed and in time:
 
 ```console
-$ psql -c "SELECT application_name, client_addr, state, sync_state, write_lag, flush_lag, replay_lag FROM pg_stat_replication;"
+$ psql -c "SELECT application_name, client_addr, state, sync_state, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)) AS replay_bytes, write_lag, flush_lag, replay_lag FROM pg_stat_replication;"
 ```
 
-Check lag from the standby's own point of view:
+The `*_lag` columns are time intervals: how long ago the primary flushed WAL that the standby has written, flushed or applied. Check lag from the standby's own point of view:
 
 ```console
 $ psql -c "SELECT now() - pg_last_xact_replay_timestamp() AS replay_delay;"
 ```
 
-List replication slots and how much WAL each is retaining:
+On an idle primary this number grows even when nothing is wrong, because no new transactions arrive to replay. Read it together with the byte figure.
+
+A **replication slot** makes the primary keep WAL until a named consumer (a standby or a logical replication subscriber) has received it. List slots and how much WAL each is holding:
 
 ```console
 $ psql -c "SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS retained_wal FROM pg_replication_slots;"
 ```
 
 :::caution
-A replication slot holds WAL on the primary until its standby catches up and consumes it. A standby that is stopped, crashed, or disconnected leaves its slot `active = false` while the primary keeps accumulating WAL for it. An abandoned slot has filled more production disks than almost any other single PostgreSQL mistake. If a standby is gone for good, drop its slot.
+A standby that is stopped, crashed or gone leaves its slot `active = false` while the primary keeps accumulating WAL for it until the disk fills. If a consumer is gone for good, drop its slot. Setting `max_slot_wal_keep_size` caps how much WAL any slot may hold, at the cost of breaking a slot that falls too far behind.
 :::
 
 Drop an abandoned slot:
@@ -277,69 +317,115 @@ Drop an abandoned slot:
 $ psql -c "SELECT pg_drop_replication_slot('<slot_name>');"
 ```
 
-Replication is not high availability by itself; something has to manage failover. Patroni (with etcd or Consul underneath) is the standard VM-world answer; CloudNativePG is the Kubernetes operator that owns the whole lifecycle declaratively. Whichever you run, rehearse the failover on purpose before you need it for real; a cluster where reelection has never been tested is a cluster where it has never worked.
+Replication is not high availability by itself; something has to detect a failed primary and promote a standby. Patroni (with etcd or Consul as its consensus store, see [the etcd manual](/docs/etcd/)) is the standard answer on virtual machines, and CloudNativePG is the Kubernetes operator that manages the whole lifecycle declaratively. Whichever you run, rehearse a failover on purpose before you need one.
 
-Replication is also not backup. A standby faithfully replicates a `DROP TABLE` in milliseconds.
+Replication is also not backup. A standby replays a `DROP TABLE` within milliseconds.
 
-## Backup: pg_dump Versus pgBackRest, in Brief
+## Backup: `pg_dump` Versus pgBackRest, in Brief
 
-Two different tools for two different recovery points.
+[The Backup and Recovery manual](/docs/backup_recovery/) owns the principles: keep three copies on two kinds of storage with one offsite and one immutable, set an RPO and RTO, and count a backup only once you have restored from it. It also explains WAL archiving. This section covers the two PostgreSQL tools that put those principles into practice, because they answer different recovery points.
 
-**`pg_dump` / `pg_restore`** export a consistent logical snapshot, one database at a time, portable across PostgreSQL versions and architectures. Your RPO equals your dump interval, and restore time includes rebuilding every index from scratch, so this does not scale to large databases as a primary strategy. Use it for migrations, for a known-good copy of a specific table, and for small databases where a nightly dump is genuinely enough.
+**`pg_dump`** exports a consistent logical copy of one database, portable across PostgreSQL versions and CPU architectures. Your RPO equals your dump interval, and a restore rebuilds every index from scratch, so it does not scale as the main strategy for large databases. Use it for migrations, for a known-good copy of specific tables, and for small databases where a nightly dump is enough.
 
-Take a compressed, restorable dump:
+Take a dump in the compressed custom format:
 
 ```console
 $ pg_dump -Fc -d <db> -f backup.dump
 ```
 
-Restore it into a fresh (empty) database:
+Restore it into an existing database, dropping and recreating every object the dump contains:
 
 ```console
 $ pg_restore -d <db> --clean --if-exists backup.dump
 ```
 
-**pgBackRest** takes physical backups (full, differential, incremental) and continuously archives WAL, which is what buys point-in-time recovery: replay to the exact moment before a bad deploy, not just back to last night's dump. It compresses, encrypts, parallelizes, and writes directly to local disk or an S3-compatible bucket. This is the right tool once a database matters enough to need minutes of RPO instead of a day.
-
-Check backup status and retention across the configured stanza:
+Restore it as a new database instead: `-C` creates the database named in the dump, and `-d postgres` is only the database to connect to first:
 
 ```console
-$ pgbackrest info
+$ pg_restore -C -d postgres backup.dump
+```
+
+**pgBackRest** takes physical backups (full, differential and incremental copies of the data files) and archives WAL continuously, which is what buys point-in-time recovery: replay to the moment before a bad deploy, not back to last night's dump. It compresses, encrypts, runs in parallel, and writes to local disk, SFTP or an S3-compatible bucket. A **stanza** is pgBackRest's name for one PostgreSQL cluster and its backup configuration. pgBackRest runs as the `postgres` operating system user.
+
+Show backups and the archived WAL range for every stanza:
+
+```console
+$ sudo -u postgres pgbackrest info
+```
+
+Confirm that archiving and backups are configured correctly. `check` validates `archive_command` and confirms that WAL segments reach the repository, so it catches the misconfiguration that silently produces incomplete backups:
+
+```console
+$ sudo -u postgres pgbackrest --stanza=<stanza> check
 ```
 
 Take a full backup:
 
 ```console
-$ pgbackrest --stanza=<stanza> --type=full backup
+$ sudo -u postgres pgbackrest --stanza=<stanza> --type=full backup
 ```
 
-Restore to the latest consistent point:
+Verify that the backups and WAL already in the repository are intact, without restoring them:
 
 ```console
-$ pgbackrest --stanza=<stanza> restore
+$ sudo -u postgres pgbackrest --stanza=<stanza> verify
 ```
 
-Restore to an exact timestamp, the point-in-time recovery command that justifies running pgBackRest at all:
+A restore writes into the data directory, so stop PostgreSQL first. By default pgBackRest expects that directory to be empty; `--delta` lets it restore over the existing files, using checksums to keep the ones that already match, which is much faster on a large cluster.
+
+:::caution
+A restore replaces the current contents of the data directory. Restore to a scratch server first unless you are recovering this one on purpose.
+:::
+
+Restore the latest backup and replay all archived WAL:
 
 ```console
-$ pgbackrest --stanza=<stanza> --type=time --target="2026-12-09 14:03:00" restore
+$ sudo -u postgres pgbackrest --stanza=<stanza> --delta restore
 ```
 
-Verify repository integrity without doing a full restore:
+Restore to an exact timestamp, the point-in-time recovery that justifies running pgBackRest. `--target-action=promote` opens the server for writes when it reaches the target; the default, `pause`, waits for you to inspect it first:
 
 ```console
-$ pgbackrest --stanza=<stanza> check
+$ sudo -u postgres pgbackrest --stanza=<stanza> --delta --type=time "--target=2026-12-09 14:03:00+00" --target-action=promote restore
 ```
 
-The rule that makes either tool meaningful: a backup exists when you have restored from it, not before. Schedule a restore to a scratch instance, not just the backup job, and time it.
+Start PostgreSQL afterward and confirm the data is what you expected. Then schedule the same restore to a scratch server and time it, as [the Backup and Recovery manual](/docs/backup_recovery/) describes.
+
+## Backing Up SQLite
+
+SQLite is a database engine in a library: the whole database is one file that the application opens directly, with no server. It is common in edge devices, single-node tools and test setups. Its trap is that the file looks safe to copy and is not. A copy taken while a transaction is writing can contain half old and half new pages, and a database in WAL mode keeps recent commits in a separate `-wal` file beside the main file. Never `cp` a live SQLite database.
+
+Make a consistent copy of a live database with the `sqlite3` shell's `.backup` command, which uses SQLite's backup API:
+
+```console
+$ sqlite3 /var/lib/app/app.db ".backup '/backups/app.db'"
+```
+
+Or write a compacted copy with `VACUUM INTO`. The target file must not exist yet:
+
+```console
+$ sqlite3 /var/lib/app/app.db "VACUUM INTO '/backups/app-compact.db';"
+```
+
+Check the copy before trusting it; a healthy database prints `ok`:
+
+```console
+$ sqlite3 /backups/app.db "PRAGMA integrity_check;"
+```
+
+```text
+ok
+```
+
+For copying a live database to another host over SSH, SQLite 3.47.0 and later include `sqlite3_rsync`, which transfers only the changed pages.
 
 ## When It Breaks
 
 ### Connections Exhausted
 
-Symptom: `FATAL: too many connections for role` or `sorry, too many clients already`.
+Symptom: `FATAL: sorry, too many clients already`, or `FATAL: too many connections for role "<role>"` when a per-role limit is set.
 
-Confirm the ceiling and current usage:
+Confirm current usage against the ceiling:
 
 ```console
 $ psql -c "SELECT count(*) FROM pg_stat_activity;"
@@ -351,85 +437,120 @@ Find what is holding connections open without doing anything:
 $ psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"
 ```
 
-Put PgBouncer in transaction pooling mode in front of the application rather than raising `max_connections` indefinitely; raising the ceiling just moves the exhaustion point later, at the cost of more memory per backend.
+Put PgBouncer in transaction pooling mode in front of the application rather than raising `max_connections` again. Raising the ceiling moves the exhaustion point later and costs memory for every extra backend. `max_connections` also needs a restart to change.
 
 ### Query or Deploy Hangs on a Lock
 
-Symptom: a migration, a single `UPDATE`, or an entire deploy sits with no progress.
+Symptom: a migration, a single `UPDATE` or a whole deploy sits with no progress.
 
-Find the blocking chain with the query from [Locks](#locks), then cancel the blocking query:
+Find the blocker with the `pg_blocking_pids` query from [Locks](#locks), then cancel the blocking query:
 
 ```console
 $ psql -c "SELECT pg_cancel_backend(<blocking_pid>);"
 ```
 
-If the blocker is `idle in transaction`, the application left a transaction open without committing or rolling back; fix the connection handling, and set `idle_in_transaction_session_timeout` so it cannot happen silently again.
+If the blocker is `idle in transaction`, the application opened a transaction and never committed or rolled back. Fix the connection handling, and set a timeout so it cannot happen silently again:
 
-### Replication Slot Filling the Disk
+```console
+$ psql -c "ALTER DATABASE <db> SET idle_in_transaction_session_timeout = '10min';"
+```
 
-Symptom: disk usage on the primary climbs steadily with no matching table growth; `pg_wal` directory is the culprit.
+### `pg_stat_statements` Reports It Must Be Loaded
 
-Confirm with the slot query from [Replication Status](#replication-status); look for `active = false` on a slot with large retained WAL. Drop the slot if its consumer is gone for good, or fix the consumer and let it catch up.
+Symptom: `ERROR: pg_stat_statements must be loaded via shared_preload_libraries`.
+
+The extension exists in the database but the module was not loaded at server start. Add it to `shared_preload_libraries` as shown in [Slow Queries and EXPLAIN](#slow-queries-and-explain) and restart PostgreSQL; a reload is not enough.
+
+### WAL Filling the Primary's Disk
+
+Symptom: disk usage on the primary climbs steadily with no matching table growth, and the `pg_wal` directory is what is growing.
+
+There are two common causes. Check replication slots with the slot query from [Replication Status](#replication-status) and look for `active = false` with large retained WAL; drop the slot if its consumer is gone, or fix the consumer and let it catch up. Then check that WAL archiving is succeeding, because PostgreSQL keeps every segment that `archive_command` fails to copy:
+
+```console
+$ psql -c "SELECT archived_count, last_archived_wal, failed_count, last_failed_time FROM pg_stat_archiver;"
+```
 
 ### Autovacuum Falling Behind, Approaching Wraparound
 
-Symptom: `age(datfrozenxid)` climbing steadily; eventually PostgreSQL logs wraparound warnings and, left unattended, stops accepting writes.
+Symptom: `age(datfrozenxid)` climbing far past 200 million, then log warnings that a database "must be vacuumed within" a number of transactions.
 
-Find the long-running transaction holding the cleanup horizon back with the query from [Vacuum and Bloat](#vacuum-and-bloat); terminate it if it is stuck, and run a manual `VACUUM` on the worst tables while you fix the root cause (usually a forgotten long transaction, a replication slot, or a prepared transaction never committed).
+Find what holds the cleanup horizon back: an old transaction from the query in [Vacuum and Bloat](#vacuum-and-bloat), an inactive replication slot, or a forgotten prepared transaction. List prepared transactions:
+
+```console
+$ psql -c "SELECT gid, prepared, owner, database FROM pg_prepared_xacts ORDER BY prepared;"
+```
+
+End the stuck transaction (`pg_terminate_backend`, or `ROLLBACK PREPARED '<gid>'` for a prepared one), then run `VACUUM` on the oldest tables while you fix the root cause.
 
 ### EXPLAIN Shows a Sequential Scan You Did Not Expect
 
-Symptom: a query that should hit an index instead scans the whole table.
+Symptom: a query that should use an index scans the whole table instead.
 
-Check whether statistics are stale:
+Refresh the statistics first:
 
 ```sql
 ANALYZE <table>;
 ```
 
-Check whether an index exists on the filtered columns at all, and whether the planner thinks the predicate matches too large a fraction of the table to bother with one; a sequential scan on a predicate matching 40 percent of rows is often the correct plan, not a bug.
+Then check whether an index exists on the filtered columns at all, and whether the predicate matches a large share of the table. A sequential scan on a predicate matching 40 percent of rows is often the correct plan, not a bug.
 
-### pgBackRest Backup or Restore Fails
+### pgBackRest Check or Backup Fails
 
-Symptom: `pgbackrest backup` exits nonzero, or `pgbackrest check` reports a repository problem.
+Symptom: `pgbackrest backup` exits nonzero, or `pgbackrest check` reports an error.
 
-Run the check command first; it names the specific failure (archive gap, permission, connectivity to the repository) rather than making you guess:
+Run the check command first; it names the failure (an archive timeout, a permission problem, an unreachable repository) instead of making you guess:
 
 ```console
-$ pgbackrest --stanza=<stanza> check
+$ sudo -u postgres pgbackrest --stanza=<stanza> check
 ```
 
-The most common root cause is a gap in WAL archiving: `archive_command` failed silently for a period, and the archive is missing segments the restore needs. Confirm continuous archiving is actually succeeding, not just configured, before trusting any backup it produced.
+The most common root cause is a gap in WAL archiving: `archive_command` failed for a period and the repository is missing segments that a restore needs. Confirm with `pg_stat_archiver` (query above) that archiving is succeeding, not only configured, and run `pgbackrest verify` before trusting older backups.
 
-## Command Cheat Sheet
+## Quick Reference
 
 | Task | Command |
 | --- | --- |
+| Server version | `SHOW server_version;` |
 | Connection info | `psql -c '\conninfo'` |
 | Connections by state | `SELECT datname, state, count(*) FROM pg_stat_activity GROUP BY datname, state;` |
-| Kill one backend | `SELECT pg_terminate_backend(<pid>);` |
 | Cancel one query | `SELECT pg_cancel_backend(<pid>);` |
-| Blocking chain | query in [Locks](#locks) |
+| End one session | `SELECT pg_terminate_backend(<pid>);` |
+| Who blocks whom | `SELECT pid, pg_blocking_pids(pid) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;` |
 | Top queries by total time | `SELECT query, total_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10;` |
 | Explain with real numbers | `EXPLAIN (ANALYZE, BUFFERS) <query>;` |
-| Build index without locking writes | `CREATE INDEX CONCURRENTLY ...;` |
-| Dead tuples by table | `SELECT relname, n_dead_tup FROM pg_stat_user_tables ORDER BY n_dead_tup DESC;` |
+| Build an index without blocking writes | `CREATE INDEX CONCURRENTLY ...;` |
+| Dead rows by table | `SELECT relname, n_dead_tup FROM pg_stat_user_tables ORDER BY n_dead_tup DESC;` |
 | Wraparound distance | `SELECT datname, age(datfrozenxid) FROM pg_database;` |
 | Manual vacuum | `VACUUM (VERBOSE, ANALYZE) <table>;` |
+| Rewrite a bloated table online (19) | `REPACK (CONCURRENTLY) <table>;` |
 | Replication lag | `SELECT application_name, replay_lag FROM pg_stat_replication;` |
-| Replication slots and retained WAL | `SELECT slot_name, active, restart_lsn FROM pg_replication_slots;` |
+| Slots and retained WAL | `SELECT slot_name, active, restart_lsn FROM pg_replication_slots;` |
 | Drop a slot | `SELECT pg_drop_replication_slot('<slot>');` |
+| Archiving health | `SELECT failed_count, last_archived_wal FROM pg_stat_archiver;` |
 | Logical dump | `pg_dump -Fc -d <db> -f backup.dump` |
-| Logical restore | `pg_restore -d <db> --clean --if-exists backup.dump` |
+| Restore into an existing database | `pg_restore -d <db> --clean --if-exists backup.dump` |
+| Restore as a new database | `pg_restore -C -d postgres backup.dump` |
 | pgBackRest status | `pgbackrest info` |
+| pgBackRest archiving check | `pgbackrest --stanza=<s> check` |
 | pgBackRest full backup | `pgbackrest --stanza=<s> --type=full backup` |
-| pgBackRest point-in-time restore | `pgbackrest --stanza=<s> --type=time --target="<timestamp>" restore` |
+| pgBackRest repository verify | `pgbackrest --stanza=<s> verify` |
+| pgBackRest point-in-time restore | `pgbackrest --stanza=<s> --delta --type=time "--target=<timestamp>" --target-action=promote restore` |
+| SQLite live backup | `sqlite3 <db> ".backup '<file>'"` |
+| SQLite integrity check | `sqlite3 <db> "PRAGMA integrity_check;"` |
 
 ## Sources
 
-- PostgreSQL 19 release and current supported versions: [https://www.postgresql.org/](https://www.postgresql.org/) (checked 2026-12-09)
-- PostgreSQL system views reference (`pg_stat_activity`, `pg_locks`, `pg_stat_replication`, `pg_stat_user_tables`): [https://www.postgresql.org/docs/current/monitoring-stats.html](https://www.postgresql.org/docs/current/monitoring-stats.html)
-- `VACUUM` and transaction ID wraparound: [https://www.postgresql.org/docs/current/routine-vacuuming.html](https://www.postgresql.org/docs/current/routine-vacuuming.html)
-- `pg_dump` / `pg_restore` reference: [https://www.postgresql.org/docs/current/app-pgdump.html](https://www.postgresql.org/docs/current/app-pgdump.html)
-- pgBackRest user guide: [https://pgbackrest.org/user-guide.html](https://pgbackrest.org/user-guide.html)
-- PgBouncer documentation: [https://www.pgbouncer.org/](https://www.pgbouncer.org/)
+- [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/): five-year support, current minor releases and end-of-life dates.
+- [PostgreSQL 19 release notes](https://www.postgresql.org/docs/19/release-19.html): release date, `REPACK`, and the migration incompatibilities.
+- [PostgreSQL cumulative statistics views](https://www.postgresql.org/docs/current/monitoring-stats.html): `pg_stat_activity`, `pg_stat_replication`, `pg_stat_archiver` and the lag columns.
+- [PostgreSQL routine vacuuming](https://www.postgresql.org/docs/current/routine-vacuuming.html): dead rows, freezing and wraparound warnings and limits.
+- [PostgreSQL autovacuum settings](https://www.postgresql.org/docs/current/runtime-config-vacuum.html): `autovacuum_freeze_max_age` and `autovacuum_vacuum_scale_factor` defaults.
+- [PostgreSQL REPACK](https://www.postgresql.org/docs/19/sql-repack.html): online table rewrites in PostgreSQL 19.
+- [pg_stat_statements](https://www.postgresql.org/docs/current/pgstatstatements.html): loading through `shared_preload_libraries` and the statistics columns.
+- [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html) and [pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html): logical dump and restore options.
+- [pgBackRest user guide](https://pgbackrest.org/user-guide.html) and [command reference](https://pgbackrest.org/command.html): stanzas, `check`, `verify`, delta and point-in-time restore.
+- [PgBouncer configuration](https://www.pgbouncer.org/config.html): default port, admin users and `max_prepared_statements`.
+- [SQLite: How To Corrupt An SQLite Database File](https://www.sqlite.org/howtocorrupt.html): why live copies corrupt and which backup methods are safe.
+- [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html) and [the sqlite3 shell](https://www.sqlite.org/cli.html): `.backup` and compacted copies.
+- [YugabyteDB releases](https://docs.yugabyte.com/preview/releases/ybdb-releases/), [MongoDB 9.0 release notes](https://www.mongodb.com/docs/manual/release-notes/9.0/) and [CockroachDB licensing FAQ](https://www.cockroachlabs.com/docs/stable/licensing-faqs): landscape table versions and licenses.
