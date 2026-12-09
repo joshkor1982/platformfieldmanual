@@ -1,174 +1,58 @@
-# Platform Field Manual
+<div align="center">
 
-Source for [platformfieldmanual.com](https://platformfieldmanual.com): the one stop for platform
-engineers who live on the tactical edge. Technology choices, design guidance, field manuals, and
-docs for platforms on constrained hardware, behind intermittent links, often without internet,
-with or without Kubernetes. Built with [Astro](https://astro.build) and
-[Starlight](https://starlight.astro.build).
+<img src=".github/readme/header-dark.svg" width="100%" alt="Platform Field Manual: the site's source, built first for platform engineers at the edge"/>
 
-**Status: local-only.** Not published yet. The `public/CNAME` file and any deploy config are
-dormant until publishing is decided.
+<a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-site-dark.svg"/><img src=".github/readme/chip-site-light.svg" alt="Site"/></picture></a>
+<a href="https://platformfieldmanual.com/manuals/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-library-dark.svg"/><img src=".github/readme/chip-library-light.svg" alt="The Library"/></picture></a>
+<a href="https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-pdf-dark.svg"/><img src=".github/readme/chip-pdf-light.svg" alt="The Complete Field Manual PDF"/></picture></a>
+<a href="https://platformfieldmanual.com/field-manuals/epub/complete.epub"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-epub-dark.svg"/><img src=".github/readme/chip-epub-light.svg" alt="The Complete Field Manual EPUB"/></picture></a>
 
-## Content model
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/library-dark.svg"/><img src=".github/readme/library-light.svg" width="100%" alt="71 field manuals in 11 categories, readable online, as PDFs and as EPUBs, every book built in CI"/></picture>
 
-The site is guidance, not the story of one system. Every page speaks to a platform engineer at
-the tactical edge and is about the choice or task in front of them. Top-level sidebar, in order:
+</div>
 
-1. **Start Here:** the landing page and [How to Use This Site](/start-here/), which routes the
-   reader by need.
-2. **Blog:** dated posts on technology choices: what to pick, when not to pick it, design
-   considerations, and the tactical edge with and without Kubernetes. Scenarios are generic
-   composites.
-3. **Guides:** the evergreen guidance: the five disciplines (platform, systems, data, and
-   software engineering, plus tactical data links), tutorials, the toolkit, field notes, and the
-   long reads (The Edge Platform Guide).
-4. **Field Manuals:** the pocket-PDF download shelf.
-5. **Docs:** the field manuals online, one page per manual.
-6. **About.**
+Source for [platformfieldmanual.com](https://platformfieldmanual.com): one terse,
+version-checked field manual per tool, written for platform engineers who work where
+the network is slow, hostile, or gone.
 
-Editorial voice: Google developer style (active, present tense, second person), dense,
-scannable, offline-first, and failure-mode forward. No em or en dashes. One command per code
-block, each with its own lead-in. Reference pages are marked for maturity
-(🟢 solid, 🟡 in progress, 🔴 outline). Published content follows the sanitization rules: no
-real estates, names, sites, addresses, or hostnames; examples use private or documentation
-ranges and `*.example.test` hosts.
+## How It Builds
 
-## Develop
+- The site is [Astro](https://astro.build). `src/lib/categories.mjs` is the single
+  source of truth: every category, every manual slug, checked at build time.
+- Every push builds every book in CI before the site deploys: 72 PDFs through pandoc
+  and headless Chrome, 72 EPUBs through pandoc EPUB3, each with its brand cover.
+  No binary ships from a laptop.
+- Covers come from one pipeline (`scripts/dark_cover.py`), so the site, the PDFs and
+  the EPUBs carry identical art.
 
-```bash
-npm install        # once
-npm run dev        # local dev server at http://localhost:4321
-npm run build      # production build to ./dist
-npm run preview    # serve the built site locally
+## Run It Locally
+
+Install the dependencies:
+
+```sh
+npm install
 ```
 
-## Structure
+Serve the site with live reload:
 
-```
-src/content/docs/
-  index.mdx                 landing (splash, HUD atmosphere)
-  start-here/index.md       How to Use This Site
-  blog/
-    index.mdx               post list, newest first (rendered by BlogIndex.astro)
-    <post>.md               one post per file, with a `date` in frontmatter
-  guides/
-    index.md                Guides overview
-    edge-platform-guide.md  long read
-  manual/                   the five disciplines
-    index.md
-    platform-engineering/
-    systems-engineering/
-    data-engineering/
-    software-engineering/
-    tactical-data-links/
-  tutorials/                start-to-finish builds with verification per stage
-  toolkit/                  the loadout page
-  field-notes/              terse lessons: symptom, cause, fix (one page per domain)
-  field-manuals.md          pocket-PDF download shelf (PDFs in public/field-manuals/)
-  docs/                     the field manuals online
-  about.md                  about the author
-src/content.config.ts       docs collection schema, extended with an optional `date`
-src/styles/                 hud.css (tokens + Starlight mapping), fonts.css
-src/components/             HudAtmosphere.astro (landing starfield + orbit ring),
-                            BlogIndex.astro (blog post list)
-src/assets/                 brand marks (hex-ring compass, light/dark)
-astro.config.mjs            site + sidebar config
-public/                     static assets (favicon, fonts + OFL licenses, CNAME)
+```sh
+npm run dev
 ```
 
-New pages dropped into an autogenerated directory appear in the sidebar automatically. Give
-each page frontmatter `title` and `description`; use `sidebar.order` to rank and
-`sidebar.badge` for the maturity marker.
+Build one manual's PDF (needs pandoc, Chrome and pypdf):
 
-### Adding a blog post
-
-Create `src/content/docs/blog/<slug>.md` with this frontmatter, where `order` is
-`30000000 - YYYYMMDD` so the sidebar sorts newest first:
-
-```yaml
----
-title: Your Post Title
-description: One-line summary, shown on the blog index.
-date: 2026-10-28
-sidebar:
-  order: 9738972
----
+```sh
+python3 scripts/build_pdfs.py kubernetes
 ```
 
-Open the body with `_Published 28 October 2026_`. The blog index picks the post up from its
-`date` automatically.
+## Layout
 
-## Publishing (when ready)
-
-Not configured yet, by choice. When the decision is made: a GitHub Actions workflow using
-`withastro/action` → `actions/deploy-pages`, with the `CNAME` pointing DNS at GitHub Pages.
-
-## Homepage editorial layout
-
-`src/components/FieldDesk.astro` builds the latest three articles and library counts from
-non-draft entries in the docs collection. Add a dated blog entry to update the homepage
-on the next build; set `draft: true` to keep work in progress out of production.
-The featured learning paths are curated in that component. The book project page is
-`src/content/docs/books/nobody-is-king.md`; it describes a working manuscript, not a release.
-
-The homepage keeps the locally bundled Earth texture and illustrative animated mesh.
-Motion can be paused and respects reduced-motion preferences. Floating technology logos
-are no longer rendered. Asset provenance is recorded in `public/atmosphere/SOURCES.txt`.
-
-The editorial organization draws on topic-led reading at https://increment.com/ and the
-separation of books and resources at https://sre.google/resources/. Copy and visual styling
-are original to this site. Browser visual review is still needed; the current tool runtime
-cannot open a local browser preview.
-
-## Console reading experience
-
-The shared Starlight overrides in `src/components/console/` render a top navigation bar,
-a single reading pane, optional in-log contents, focus/expanded reading controls, and
-scroll progress. `src/styles/console.css` provides the glass surfaces and print overrides.
-`HudAtmosphere` is mounted once by the shared frame, rather than by the homepage.
-The journal index supports progressively enhanced title/description filtering; all entries
-remain navigable without JavaScript. Fonts are self-hosted Chakra Petch, Saira, and IBM Plex Mono.
-
-The immersive treatment is for web reading. Print rules strip the scene and controls.
-Existing PDF files are served unchanged; no console styling enters the PDF build pipeline.
-The book project still has no public manuscript download.
-
-## Interactive workspace
-
-The landing page now mounts `console/Workspace.astro` in place of the editorial desk.
-Getting started opens the short orientation directly. Open panel presents learn/build/reference
-choices, with the five disciplines behind an optional disclosure and archive results shown only
-when searched.
-Up to four same-origin document panels can remain open. Expanding a panel docks the others;
-Tile panels restores all four. Swiping a title grip docks a panel without replacing its
-iframe, preserving reading position. Dock/restore/close buttons provide keyboard alternatives.
-The full-page arrow opens the ordinary reading view for printing. PDF links open separately.
-
-Embedded documents disable their own Earth/star animations and hide the surrounding navigation;
-the parent scene is the only animated background. The visible pause control has been removed;
-system reduced-motion preferences are still honored. Focus reading dims the parent scene.
-
-Workspace transition logic was exercised with a DOM harness (capacity, expansion, docking,
-swipe-up, restoration, frame identity, and focus). Actual mouse/touch animation and responsive
-layout still need browser review on the operator's running preview.
-
-
-## November 2026 review passes
-
-The beginner route is now Start here → Your first platform → a selected reference or lab.
-Top navigation uses Start here, Build, Reference, and Journal. The five disciplines remain
-available through the launcher. Outline/in-progress metadata is explicit on unfinished
-manual indexes. Automatic Git-derived last-updated dates are disabled; publication dates
-and explicit source-review dates remain in content.
-
-`/llms.txt` lists non-draft Markdown sources served under `/knowledge/`. These exports retain
-citations and content maturity; they do not claim every procedure was tested. MDX interface
-pages and drafts are excluded. The console exposes a Plain-text source link where available.
-
-The GOATnet history is an author-review draft at `/blog/building-goatnet-history/` in dev.
-It separates the author's existing account, a proposed ADR, and the later public README.
-The offline-delivery lesson attributes Defense Unicorns' public guidance explicitly.
-
-Verification: production build, all generated HTML/launcher references, text-export targets,
-draft exclusion, PDF hash comparison, and DOM-harness panel tests. These do not substitute
-for a browser visual/touch walkthrough or a complete technical audit of the content corpus.
+```
+src/pages/              home, category shelves, the all manuals page
+src/content/docs/       the 71 manuals, the complete edition, about
+src/lib/categories.mjs  categories and slugs, the single source of truth
+src/styles/             design tokens and page styles
+scripts/                book pipeline: covers, PDFs, EPUBs, these README panels
+public/field-manuals/   cover art; PDFs and EPUBs are CI-built, not tracked
+.github/workflows/      build the books, build the site, deploy Pages
+```
