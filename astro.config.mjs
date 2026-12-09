@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { CATEGORIES } from './src/lib/categories.mjs';
 
 // https://astro.build/config
 export default defineConfig({
@@ -46,69 +47,17 @@ export default defineConfig({
       },
       sidebar: [
         {
-          label: 'Start Here',
+          label: 'The Library',
           items: [
-            { label: 'Home', link: '/' },
-            { slug: 'start-here' },
+            { label: 'Overview', slug: 'docs' },
+            { label: 'The Complete Field Manual', slug: 'docs/complete' },
           ],
         },
-        {
-          label: 'Guides',
+        ...CATEGORIES.map((c) => ({
+          label: c.title,
           collapsed: true,
-          items: [
-            { slug: 'guides' },
-            {
-              label: 'The Five Disciplines',
-              collapsed: true,
-              items: [
-                { label: 'Overview', slug: 'manual' },
-                {
-                  label: 'Platform Engineering',
-                  collapsed: true,
-                  items: [{ autogenerate: { directory: 'manual/platform-engineering' } }],
-                },
-                {
-                  label: 'Systems Engineering',
-                  collapsed: true,
-                  items: [{ autogenerate: { directory: 'manual/systems-engineering' } }],
-                },
-                {
-                  label: 'Data Engineering',
-                  collapsed: true,
-                  items: [{ autogenerate: { directory: 'manual/data-engineering' } }],
-                },
-                {
-                  label: 'Software Engineering',
-                  collapsed: true,
-                  items: [{ autogenerate: { directory: 'manual/software-engineering' } }],
-                },
-                {
-                  label: 'Tactical Data Links',
-                  collapsed: true,
-                  items: [{ autogenerate: { directory: 'manual/tactical-data-links' } }],
-                },
-              ],
-            },
-            {
-              label: 'Tutorials',
-              collapsed: true,
-              items: [{ autogenerate: { directory: 'tutorials' } }],
-            },
-            { slug: 'toolkit' },
-            {
-              label: 'Field Notes',
-              collapsed: true,
-              items: [{ autogenerate: { directory: 'field-notes' } }],
-            },
-            {
-              label: 'Long Reads',
-              collapsed: true,
-              items: [{ slug: 'guides/edge-platform-guide' }],
-            },
-          ],
-        },
-        { label: 'Field Manuals', link: '/field-manuals/' },
-        { label: 'Docs', collapsed: true, items: [{ autogenerate: { directory: 'docs' } }] },
+          items: c.slugs.map((slug) => ({ slug: `docs/${slug}` })),
+        })),
         { slug: 'about' },
       ],
     }),

@@ -267,3 +267,42 @@ body.pfm {
 @media (prefers-reduced-motion: reduce) {
   .pfm * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- Category tiles ---------- */
+.pfm .tiles {
+  display: grid; gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.pfm .tile {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  text-decoration: none;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-l);
+  padding: var(--space-5);
+  transition: border-color var(--speed), background var(--speed), transform var(--speed);
+}
+.pfm .tile:hover { border-color: var(--line-color); background: var(--bg-raised); transform: translateY(-2px); }
+.pfm .tile-covers { display: flex; margin-bottom: var(--space-2); }
+.pfm .tile-covers img {
+  width: 64px; height: auto; aspect-ratio: 19 / 30; object-fit: cover;
+  border-radius: var(--radius-s); border: 1px solid var(--line-color);
+  margin-right: -26px; box-shadow: 4px 0 10px rgb(0 0 0 / .45);
+}
+.pfm .tile-covers img:last-child { margin-right: 0; }
+.pfm .tile h3 { margin: 0; font-size: 17px; color: var(--fg-strong); }
+.pfm .tile p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; flex: 1; }
+.pfm .tile-foot {
+  display: flex; justify-content: space-between; align-items: baseline;
+  margin-top: var(--space-3); padding-top: var(--space-3);
+  border-top: 1px solid var(--line-soft);
+  color: var(--fg-muted); font-size: 13px;
+}
+.pfm .tile-foot b { color: var(--fg-body); font-family: var(--font-mono); }
+.pfm .tile-go { color: var(--accent); font-weight: 600; }
+
+/* ---------- Breadcrumb ---------- */
+.pfm .crumb { padding: var(--space-5) 0 0; color: var(--fg-muted); font-size: 14px; }
+.pfm .crumb a { color: var(--accent); text-decoration: none; }
+.pfm .crumb a:hover { text-decoration: underline; }
+.pfm .crumb span { margin: 0 6px; color: var(--fg-muted); }
