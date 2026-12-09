@@ -1,6 +1,6 @@
 ---
 title: "HAProxy Field Manual"
-description: "Balance traffic, check backends, and drain connections deliberately."
+description: "Run HAProxy as a TCP and HTTP load balancer: backend pools, health checks, TLS, client addresses, rate limits, draining servers through the runtime API, and the failures you meet most."
 sidebar:
   label: "HAProxy"
   order: 21
@@ -12,41 +12,71 @@ Download the [HAProxy PDF](/field-manuals/haproxy.pdf) for offline use, or read 
 
 ## About This Manual
 
-Use HAProxy to select a backend, enforce a transport boundary, and move traffic off a server without confusing a listening socket with a healthy application. You need Linux service access, curl, and a disposable backend. The runtime examples also use `socat`.
+This manual covers open source HAProxy on Linux as a load balancer and reverse proxy: the configuration model, backend pools and health checks, routing, TLS termination and passthrough, client addresses, timeouts, rate limits, the runtime API, draining servers, observability, reloads and the failures you meet most. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), client certificate design (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)), the HAProxy Kubernetes ingress controller and the commercial HAProxy Enterprise product. You need a Linux host where you can use `sudo`, `curl` and `socat`, two test backends, and a basic grasp of [networking](/docs/networking/) and [systemd](/docs/linux_systemd/).
 
-This edition uses the **HAProxy 3.2 documentation series**, checked on 16 November 2026. It is a versioned compatibility baseline, not a claim that 3.2 is the newest release. Check the support status and patched package for your platform before installation. Configuration examples were checked against upstream documentation; no throughput or live failover measurement is claimed.
+It was written against the **HAProxy 3.4 LTS** branch (3.4.9, released 2026-11-26). Everything shown also works on 3.2 LTS, except where a note says otherwise. Keywords, defaults and runtime commands were checked against the HAProxy 3.4 configuration manual and management guide on 2026-12-09, and the configurations were syntax-checked and the lab run on an HAProxy 3.0 container. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
-Commands use `$` as a prompt. Replace `<...>` placeholders. The addresses in `192.0.2.0/24` are documentation examples and must be replaced in a lab. Keep a known-good configuration and an independent administrative path.
+## What It Is
 
-Inspect the binary's features and linked libraries:
+HAProxy is a load balancer: a process that accepts client connections and spreads them across a pool of backend servers, removing servers that fail health checks and adding them back when they recover. It is built for that one job, so it exposes detailed control over queues, timeouts, health checks and connection state, and it can change server state while running without a reload.
+
+It works at two layers. In **HTTP mode** it parses each request, so it can route by host or path, add or remove headers, and log status codes. In **TCP mode** it relays bytes without reading them, which suits databases, message brokers or TLS that must reach the backend unopened.
+
+The configuration names its parts after the path a connection takes. A **frontend** listens on an address and decides where traffic goes. A **backend** is a pool of servers with a balancing algorithm and health checks. Here is a request to `http://app.example.internal/api/orders` through the configuration you build in this manual:
+
+1. The `field_web` frontend accepts the connection on port 8080.
+2. Its rules see the host `app.example.internal` and the path prefix `/api/`, and select the `field_api_pool` backend.
+3. The backend picks a server that passed its last health checks, using the balancing algorithm.
+4. HAProxy forwards the request, waits for the response within its timeouts and relays it to the client.
+5. It writes one log line with the timings of each phase and a code that says how the request ended.
+
+## Install and Choose a Branch
+
+HAProxy publishes two branches a year. Even-numbered branches (3.0, 3.2, 3.4) are **long-term support (LTS)** releases maintained for five years; odd-numbered branches (3.3, 3.5) are **stable** releases maintained for about fifteen months that carry newer features sooner. As of this check, 3.4 is the newest LTS (end of life 2031-Q2), 3.2 and 3.0 are still maintained LTS branches, and 3.5.0 was released on 2026-12-02. The [haproxy.org](https://www.haproxy.org/) home page lists every branch with its latest version and end of life. Run an LTS branch unless you need a feature that only a stable branch has.
+
+Distribution packages often carry an older LTS. The HAProxy project links current packages for Debian and Ubuntu and publishes container images tagged by branch, such as `haproxy:3.4`.
+
+Install the distribution package on Debian or Ubuntu:
+
+```console
+$ sudo apt install haproxy
+```
+
+Install it on RHEL, Fedora or a rebuild:
+
+```console
+$ sudo dnf install haproxy
+```
+
+Show the version, build options and features:
 
 ```console
 $ haproxy -vv
 ```
 
-## Choose the Layer You Intend to Control
+Check this output before you copy a configuration from elsewhere. Features such as the Prometheus exporter or QUIC exist only when the binary was built with them.
 
-In HTTP mode, HAProxy understands requests, headers, and responses. It can route by host or path and apply HTTP policy. In TCP mode it relays a byte stream; application semantics remain with the endpoints.
+## Read the Configuration Sections
 
-TLS passthrough keeps termination at the backend. TLS termination makes HAProxy a cryptographic endpoint and may create a second TLS connection to the backend. Document where client identity is verified in either design.
-
-The configuration's major sections have separate jobs:
+An HAProxy configuration is a list of sections, each starting with a keyword at the left margin. Each section has one job:
 
 | Section | Purpose |
 | --- | --- |
-| global | Process-wide resources, logging, and administrative sockets |
-| defaults | Defaults inherited by subsequent proxy sections |
-| frontend | Accept connections and select handling |
-| backend | Select servers and define their checks |
-| listen | Combine a listener and server pool |
-| resolvers | Configure supported runtime DNS resolution |
-| peers | Exchange supported shared state such as stick tables |
+| `global` | Process-wide settings: logging, the runtime socket, limits, TLS defaults |
+| `defaults` | Settings inherited by every following proxy section |
+| `frontend` | Listening addresses and the rules that pick a backend |
+| `backend` | A server pool, its balancing algorithm and its health checks |
+| `listen` | A frontend and backend combined in one section |
+| `resolvers` | DNS servers used to resolve server names at run time |
+| `peers` | Other HAProxy instances that share stick-table data |
 
-Read inherited defaults before interpreting a backend. A timeout or mode defined earlier can explain behavior not visible beside the server line.
+Read the `defaults` section before you interpret a backend. A `mode`, timeout or log option set there applies to every section below it and often explains behavior that is not visible next to the server line.
 
 ## Validate a Local HTTP Configuration
 
-The following complete lab configuration accepts HTTP only on loopback. It returns a deterministic health response and rejects other requests. Save it as `/tmp/haproxy-field.cfg` on a disposable host.
+A small configuration that answers by itself lets you prove HAProxy runs before any backend is involved. This one listens only on loopback port 8080, answers `/healthz` and returns 404 for everything else.
+
+Save it as `/tmp/haproxy-field.cfg`:
 
 ```haproxy
 global
@@ -66,33 +96,31 @@ frontend field_lab
     http-request return status 404
 ```
 
-Validate the file before opening a listener:
+Check the file. A valid file prints nothing and exits with status 0:
 
 ```console
 $ haproxy -c -f /tmp/haproxy-field.cfg
 ```
 
-:::caution
-The next command starts a foreground server. Confirm the port is unused; this lab must not displace the package-managed service.
-:::
+The next command starts HAProxy in the foreground; it fails if something already listens on port 8080.
 
-Run the lab in a dedicated terminal:
+Run the lab in its own terminal:
 
 ```console
 $ haproxy -db -f /tmp/haproxy-field.cfg
 ```
 
-From a second terminal, request the configured response:
+From a second terminal, request the health endpoint:
 
 ```console
 $ curl --fail --show-error http://127.0.0.1:8080/healthz
 ```
 
-Expect the configured `ready` body. Request another path and confirm a 404. Stop the foreground lab with Ctrl-C when finished. Keep this simple test separate from backend connectivity so failures have a smaller search space.
+The body is `ready`, and the first terminal shows the log line. Request another path and confirm a 404. Stop the lab with Ctrl-C.
 
 ## Add a Backend Pool
 
-Replace the lab's frontend rules with a backend selection only after two disposable application servers are ready. The following fragment assumes both servers provide `/healthz` on port 8080.
+With the process proven, give it real servers. Replace the lab frontend with a frontend that sends traffic to a pool of two servers. This fragment assumes both servers answer `/healthz` on port 8080:
 
 ```haproxy
 frontend field_web
@@ -108,33 +136,29 @@ backend field_apps
     server app2 192.0.2.12:8080 check inter 3s fall 3 rise 2
 ```
 
-The selected interval and thresholds are lab choices. Tune them from the application's startup and failure behavior. A very aggressive check can cause flapping; a slow check prolongs traffic to an unusable instance.
+`check` turns on health checks. Without `option httpchk` a check only opens a TCP connection; with it, HAProxy sends the request that `http-check send` describes. The defaults are a check every 2 seconds (`inter`), 3 failures to mark a server down (`fall`) and 2 successes to bring it back (`rise`). Tune them from how long the application takes to start and to fail; very short intervals make servers flap.
 
-Test the health endpoint directly from the proxy host:
+Test the health endpoint directly from the HAProxy host:
 
 ```console
 $ curl --fail --show-error -H 'Host: app.example.internal' http://192.0.2.11:8080/healthz
 ```
 
-Then test through HAProxy. A direct success does not prove that the proxy's health check uses the same host, protocol, or path.
+Then test through HAProxy. A direct success does not prove the check uses the same host, path and protocol.
 
 ### Pick an Algorithm for the Workload
 
-Round-robin is a reasonable baseline for similar short requests. Least connections can suit workloads with uneven connection duration. Hash-based selection can improve affinity but depends on a stable, appropriate key.
-
-Do not assume a balanced connection count means balanced CPU or database work. Compare actual request cost and queueing before changing algorithms. Make one change at a time and retain the same representative workload.
+`roundrobin`, the default, suits short, similar requests. `leastconn` sends each new connection to the server with the fewest active ones, which suits long sessions such as database or WebSocket connections. Hash-based methods (`source`, `uri`, `hdr(<name>)`) send the same key to the same server, which helps caches but depends on a stable key. Balanced connection counts do not mean balanced CPU or database load, so measure before you change algorithms, and change one thing at a time.
 
 ### Understand What Stickiness Costs
 
-Cookie affinity keeps a browser near one server. It can conceal application state that should have been externalized and can concentrate load after other servers become unavailable.
-
-Test both normal affinity and failover. A user who survives requests to one backend but loses the session on another has an application-state problem, not necessarily a load-balancer defect.
+Cookie or stick-table persistence keeps a client on one server. It can hide session state that belongs in a shared store, and it concentrates load when servers leave the pool. Test both normal requests and failover: a user who loses the session when moved to another server has an application-state problem, not a load-balancer defect.
 
 ## Route by Host and Path
 
-An access control list, or ACL, names a condition. A routing rule uses the condition to select a backend. Order matters: place specific routes before the fallback you intend for everything else.
+Once one pool works, you can split traffic between pools. An **ACL** (access control list) names a condition, and `use_backend` sends matching traffic to a pool. Rules are evaluated in order and the first match wins, so put specific routes before the fallback.
 
-Inside an HTTP frontend, select a dedicated API pool:
+Inside an HTTP frontend, send API requests for one host to a separate pool:
 
 ```haproxy
 acl field_host hdr(host) -i app.example.internal
@@ -143,84 +167,85 @@ use_backend field_api_pool if field_host field_api
 default_backend field_apps
 ```
 
-Define `field_api_pool` separately before validating this fragment. Test the exact host, the host with an explicit port, a nested API path, and an unrelated host. Decide whether normalization is necessary rather than silently assuming every client sends the same authority format.
+Define `field_api_pool` as its own backend before you validate this. `hdr(host)` compares the whole header, so a client that sends `app.example.internal:8080` does not match; test the host with an explicit port, a nested API path and an unrelated host, and decide whether to strip the port with `hdr(host),field(1,:)`.
 
-Inspect the selected application using a controlled request:
+Send a request that should reach the API pool:
 
 ```console
 $ curl --show-error -H 'Host: app.example.internal' http://127.0.0.1:8080/api/healthz
 ```
 
-Use backend logs or a lab-only backend marker to prove selection. Do not expose internal instance identifiers publicly just to make routing easier to debug.
+Confirm which pool answered from the backend logs or the HAProxy log line, which names the backend and server.
 
 ## Make Health Checks Answer the Right Question
 
-A TCP check proves a connection can be established. An HTTP check can prove that the application responds to a particular request. Neither automatically proves every dependency or write path works.
+A health check decides whether real users reach a server, so it must ask the right question. A TCP check proves the port accepts connections. An HTTP check proves the application answers one request. Neither proves every dependency works.
 
-Separate readiness from comprehensive diagnostics. A deep health check that fans out to every dependency on every interval can amplify an outage. Use a bounded readiness contract and monitor deeper dependencies separately.
+Point checks at a **readiness** endpoint: a cheap request that returns success when this instance can serve traffic. A deep check that calls the database and every downstream service on each interval multiplies load during an outage and can mark every server down at once because one shared dependency is slow. Monitor dependencies separately.
 
-Agent checks add application-supplied state, such as an admission limit. Restrict their transport and define what stale or absent agent data means. An unauthenticated agent endpoint must not become an arbitrary traffic control interface for an untrusted network.
+**Agent checks** (`agent-check`) let the server report its own state, such as a weight or a request to drain. Keep the agent port on a trusted network, because anyone who can answer it controls traffic to that server.
 
-For each check, record:
+For each check, write down:
 
-- The exact destination, transport, name, and expected response.
-- The interval and transition thresholds.
-- The maximum acceptable delay before removing a failed server.
-- The conditions for admitting a recovering server.
-- Whether dependencies are checked locally or separately.
+- The destination, protocol, host name, path and expected response.
+- The interval and the `fall` and `rise` thresholds.
+- How long a failed server may keep receiving traffic.
+- What a recovering server must prove before it returns.
+- Which dependencies are checked here and which are monitored elsewhere.
+
+HAProxy 3.4 adds named `healthcheck` sections, so servers in several backends can share one check definition.
 
 ## Terminate TLS at HAProxy
 
-A PEM used by `crt` must provide the material required by your package and deployment layout, including the matching private key and certificate chain. Keep its permissions narrow and stage replacements as complete artifacts.
+When HAProxy terminates TLS, it holds the certificate and decrypts traffic, so HTTP rules work on HTTPS traffic. Certificate files and private CAs are covered in the [TLS and Certificates Field Manual](/docs/tls_certificates/); here you need one PEM file that contains the certificate, its intermediates and the private key, readable only by root and the HAProxy user.
 
-This frontend terminates client TLS and selects the earlier HTTP pool:
+This frontend terminates client TLS and sends requests to the pool from the previous section:
 
 ```haproxy
 frontend field_tls
-    bind :443 ssl crt /etc/haproxy/tls/server.pem alpn h2,http/1.1
+    bind :443 ssl crt /etc/haproxy/tls/server.pem
     mode http
     http-request set-header X-Forwarded-Proto https
     default_backend field_apps
 ```
 
-Use the maintained package's TLS defaults unless a documented compatibility or policy requirement demands an override. Copying a long cipher string from an old deployment can disable newer protections or break clients.
+Without an `alpn` setting, an HTTPS `bind` offers HTTP/2 and HTTP/1.1. Keep the package's default ciphers and protocol versions unless a written policy requires something else; a cipher string copied from an old configuration can disable newer protections.
 
-To encrypt and verify the backend connection, use a server line such as:
+To encrypt the backend connection and verify the backend certificate, replace the server line with:
 
 ```haproxy
-server app1 192.0.2.11:8443 ssl verify required ca-file /etc/haproxy/tls/backend-ca.pem sni str(app.example.internal) verifyhost app.example.internal check check-sni app.example.internal
+server app1 192.0.2.11:8443 ssl verify required ca-file /etc/haproxy/tls/backend-ca.pem verifyhost app.example.internal check check-sni app.example.internal
 ```
 
-This is a replacement server line, not an additional server with the same name. Verify both the live request and health-check TLS behavior. A trusted issuer without the expected server identity is insufficient authentication.
+`verify required` is already the default for servers (`ssl-server-verify required`), but writing it keeps the intent visible. Since 3.3, HAProxy sends the request's `Host` header as SNI and checks the backend certificate against that name; on 3.2 and earlier, add `sni req.hdr(host)` to get the same behavior. `verifyhost` gives the name to check when no SNI is sent, and `check-sni` sets the SNI for health checks, which have no request to copy it from. A certificate from a trusted CA with the wrong name must fail.
 
 ## Require a Client Certificate
 
-For a TLS frontend that requires machine credentials, add a client trust bundle and mandatory verification to the listener:
+Mutual TLS makes the client prove possession of a private key whose certificate chains to a CA you trust. Choosing that CA, the certificate fields and rotation belongs to the [mTLS and X.509 Field Manual](/docs/mtls_x509/). In HAProxy, add the client CA and mandatory verification to the `bind` line:
 
 ```haproxy
-bind :443 ssl crt /etc/haproxy/tls/server.pem ca-file /etc/haproxy/tls/client-ca.pem verify required alpn h2,http/1.1
+bind :443 ssl crt /etc/haproxy/tls/server.pem ca-file /etc/haproxy/tls/client-ca.pem verify required
 ```
 
-Test a valid client and two negative cases: no certificate and a certificate from an untrusted CA. Application authorization must still decide which accepted identity may perform the requested operation.
-
-Probe with a lab client identity:
+Send a request with a lab client identity:
 
 ```console
 $ curl --fail --show-error --cacert lab-root.pem --cert client-chain.pem --key client.key https://app.example.internal/
 ```
 
-If identity is translated into an HTTP header, replace any inbound value and ensure clients cannot bypass the proxy. A downstream application must not mistake a client-supplied header for a verified certificate identity.
+Also test with no certificate and with one from an unrelated CA; both must fail. The application still decides what each accepted identity may do. If you pass the identity to the backend in a header, use `http-request set-header` so any client-sent value is replaced, and block direct access to the backend.
 
 ## Pass TLS Through Instead
 
-TCP passthrough preserves the end-to-end TLS session. HAProxy cannot inspect encrypted HTTP paths in this mode. Routing by the visible TLS ClientHello is a transport decision, not client authentication.
+Sometimes the backend must terminate TLS itself, for example when it requires the client certificate or when HAProxy must never see the plaintext. In TCP mode HAProxy can still route by the **SNI** (Server Name Indication), the host name the client sends unencrypted at the start of the TLS handshake, without decrypting anything.
 
-A lab SNI-routing fragment is:
+A passthrough frontend and pool:
 
 ```haproxy
 frontend field_passthrough
     bind :8443
     mode tcp
+    option tcplog
     timeout client 1m
     tcp-request inspect-delay 5s
     tcp-request content accept if { req.ssl_hello_type 1 }
@@ -233,47 +258,45 @@ backend field_tls_pool
     server app1 192.0.2.11:443 check
 ```
 
-The fallback deliberately goes to the same lab pool. In production, choose an explicit policy for missing or unexpected SNI. Encrypted ClientHello and clients without a usable visible name require a separate design.
+`option tcplog` replaces the `option httplog` inherited from `defaults`, which HAProxy warns about in TCP mode. The inspect delay gives the client time to send its first handshake message before the SNI rule runs. Here a missing or unknown SNI falls through to the same pool; in production, decide explicitly what happens to it. Clients using Encrypted ClientHello do not expose a usable name, so they need another design.
 
-Do not add `ssl` to the passthrough backend server merely because the payload is TLS. That would create another TLS layer rather than terminate the inner one. The backend application must receive the original TLS stream.
+Do not add `ssl` to these server lines. That would wrap the client's TLS stream inside a second TLS session instead of passing it through. SNI routing is a traffic decision, not authentication.
 
 ## Preserve Client Addresses Intentionally
 
-HTTP forwarding headers and the PROXY protocol solve different problems. For HTTP, overwrite or extend headers only within a defined chain of trusted proxies. For TCP, the receiver must explicitly support the PROXY preamble.
+Behind a proxy, a backend sees the proxy's address as the client. Two mechanisms carry the real address forward, and each is a trust decision.
 
-This server option sends PROXY protocol version 2:
+For HTTP, the `X-Forwarded-For` header carries it. `option forwardfor` makes HAProxy add the client address it sees. Any proxy behind HAProxy must trust that header only on connections from HAProxy.
+
+For any TCP protocol, the **PROXY protocol** sends a short preamble with the original addresses before the application data. Both ends must agree to use it: a receiver that does not expect the preamble sees garbage, and a receiver that expects it rejects ordinary clients. This server option sends version 2 of the preamble:
 
 ```haproxy
 server app1 192.0.2.11:443 send-proxy-v2 check
 ```
 
-Do not enable it until the receiver expects it. Conversely, a listener with `accept-proxy` must be reachable only by trusted senders; an ordinary client must not choose the source identity used by policy.
-
-Test the application-visible address and the proxy's own connection logs. If a policy keys on source IP, a change of address handling is also a policy change and needs negative tests.
+Enable it only when the receiver is configured to accept it. In the other direction, a HAProxy `bind ... accept-proxy` listener must be reachable only from trusted senders, or any client can claim any source address. If a policy keys on the client address, a change in address handling is also a policy change; test it with a forged header from an untrusted host.
 
 ## Set Timeouts by Failure Phase
 
-A timeout bounds a particular wait. Increasing all values together can turn a quick failure into an accumulating queue without repairing the cause.
+Each timeout bounds one kind of wait. Raising all of them together turns fast failures into long queues without fixing anything, so change the one that matches the phase that failed.
 
-| Timeout | Wait to Bound |
+| Timeout | What It Bounds |
 | --- | --- |
-| connect | Establish a backend connection |
-| client | Client-side inactivity |
-| server | Server-side inactivity |
-| http-request | Receive an HTTP request within the configured bound |
-| http-keep-alive | Wait for another request on an idle HTTP connection |
-| queue | Wait for a server connection slot |
-| tunnel | Inactivity after the connection becomes a tunnel |
+| `connect` | Opening a connection to a server |
+| `client` | Inactivity on the client side |
+| `server` | Inactivity on the server side, including waiting for response headers |
+| `http-request` | Receiving the complete request headers, however slowly they trickle in; expiry returns 408 |
+| `http-keep-alive` | Waiting for the next request on an idle connection |
+| `queue` | Waiting for a free connection slot on a busy server |
+| `tunnel` | Inactivity after a connection becomes a tunnel, such as a WebSocket |
 
-Align proxy deadlines with application and caller behavior. When a caller gives up first, the application may still complete a write. A retry from the caller can duplicate that write unless the application supports idempotency.
-
-For streaming workloads, test the idle interval as well as continuous data. A chatty test can pass while a quiet but legitimate connection times out.
+Set `timeout http-request` to a few seconds; without it, a client that sends one byte at a time can hold a connection open as long as `timeout client` allows. Align proxy deadlines with the application and its callers. When a caller gives up first, the application may still finish a write, and a retry from the caller can repeat it unless the application is idempotent. For streams, test an idle period as well as continuous data.
 
 ## Use Stick Tables for Bounded Rate State
 
-A stick table stores a bounded set of keys and counters. Select a key that represents the actor you mean to limit; source address can combine many users behind a gateway.
+A **stick table** is an in-memory table of keys, such as client addresses, with counters attached. It lets HAProxy limit request rates without any external store. Pick a key that matches the actor you mean to limit; a source address can stand for many users behind one gateway.
 
-This HTTP frontend fragment tracks request rate by source address:
+This HTTP frontend fragment tracks the request rate per source address over 10 seconds and rejects clients above 100 requests in that window:
 
 ```haproxy
 stick-table type ip size 100k expire 30s store http_req_rate(10s)
@@ -281,71 +304,79 @@ http-request track-sc0 src
 http-request deny deny_status 429 if { sc_http_req_rate(0) gt 100 }
 ```
 
-:::caution
-Enforcing a new limit can reject legitimate traffic. Measure the normal request pattern, test in a lab, and preserve the prior configuration. The numbers above are examples, not a capacity recommendation.
-:::
+A new limit can reject legitimate traffic. Measure normal request patterns first, and treat these numbers as an example, not a recommendation.
 
-Determine whether multiple proxy instances need coordinated counters. A per-instance limit is not a fleet-wide limit. Peer replication introduces its own availability and state-consistency questions; test restart and partition behavior before depending on it for a strict quota.
+Each HAProxy instance keeps its own table, so two instances allow twice the rate. A `peers` section replicates tables between instances, but replication is asynchronous; test restarts and network partitions before you rely on it for a strict quota.
 
 ## Protect and Use the Runtime Socket
 
-The runtime API can inspect and change the running process. An admin-level socket is an administrative capability; keep it off untrusted networks.
-
-In `global`, a local socket can be configured as:
+The **runtime API** lets you read statistics and change server state in the running process without a reload. It listens on a socket that you configure in `global`. A socket at `level admin` can take servers out of service, so keep it local and readable only by root.
 
 ```haproxy
 stats socket /run/haproxy/admin.sock mode 600 level admin
 ```
 
-Create its parent directory through the service package or a controlled runtime-directory mechanism. Do not make the socket world-writable to let a monitoring agent connect. Use a suitably restricted interface instead.
+Most packages create `/run/haproxy` for you. Do not loosen the socket's mode so a monitoring agent can connect; give the agent its own socket at `level user` or use the metrics endpoint described later.
 
-Read process information:
-
-```console
-$ printf 'show info\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
-```
-
-Read server statistics:
+Show process information:
 
 ```console
-$ printf 'show stat\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+$ echo 'show info' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
 ```
 
-Runtime changes and declarative configuration can diverge. Record every operational change and reconcile its intended persistence before a reload.
+Show per-server statistics as CSV:
+
+```console
+$ echo 'show stat' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+```
+
+Runtime changes live only in the running process. A reload or restart reverts them to the configuration file, so record every runtime change and decide whether it belongs in the file.
 
 ## Drain a Server Before Maintenance
 
-Draining avoids sending ordinary new work to a server while established sessions finish. Persistence rules can affect what drain admits; maintenance state is a different control. Read the exact state semantics for your release.
+Draining stops sending new work to a server while its current sessions finish. In `drain` state the server leaves load balancing but still receives health checks and new connections from clients already persisted to it. `maint` state stops all traffic and checks.
 
-Before starting, prove the remaining pool can carry the service and record the target's active sessions. Do not drain the only functioning backend.
+Before you start, confirm the remaining servers can carry the load and note the target's current sessions. Never drain the last healthy server.
 
-:::caution
-The following command changes traffic distribution. Use the lab pool first, then an approved maintenance window with capacity headroom.
-:::
-
-Put the lab server in drain state:
+The next command changes traffic distribution. Put the server in drain state:
 
 ```console
-$ printf 'set server field_apps/app1 state drain\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+$ echo 'set server field_apps/app1 state drain' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
 ```
 
-Watch `show stat` and application activity until the relevant work completes. Do not terminate sessions merely because an arbitrary sleep elapsed.
+Watch `show stat` until the server's current sessions reach zero, rather than waiting a fixed time.
 
-After maintenance and direct health verification, restore admission:
+After maintenance, check the server directly, then return it to service:
 
 ```console
-$ printf 'set server field_apps/app1 state ready\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+$ echo 'set server field_apps/app1 state ready' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
 ```
 
-Recheck the pool and an application transaction. A runtime response without an error is not evidence that the application resumed serving correctly.
+Confirm the health check passes and run a real transaction. An empty response from the socket means the command was accepted, not that the application works.
 
 ## Observe the Service
 
-Use request logs, server state, queue depth, connection counts, and check transitions together. HTTP log timing fields identify phases of a request; interpret the format configured by the installed release rather than guessing positions from a different log template.
+Logs, server state and queue depth together tell you where a request spent its time. With `option httplog`, each request produces a line like this one from the lab:
 
-Termination flags describe where and why a session ended. They are not a complete root-cause diagnosis. Preserve the corresponding backend and network evidence before restarting the proxy.
+```text
+127.0.0.1:39262 [09/Dec/2026:21:28:11.893] field_lab field_lab/<NOSRV> 0/-1/-1/-1/0 404 56 - - LR-- 1/1/0/0/0 0/0 "GET /x HTTP/1.1"
+```
 
-The built-in Prometheus exporter can be exposed on a local listener when the installed binary includes it:
+The five timers `0/-1/-1/-1/0` are, in milliseconds, `TR` (receiving the request), `Tw` (waiting in queues), `Tc` (connecting to the server), `Tr` (waiting for the server's response headers) and `Ta` (the whole request); `-1` means the phase never happened. The four-character **termination state** (`LR--`) says how the session ended: the first character is who or what ended it, the second is the phase it was in. Common codes:
+
+| Code | Meaning |
+| --- | --- |
+| `----` | Normal completion |
+| `LR--` | HAProxy answered locally, as the lab does |
+| `SC--` | The server refused the connection or was unreachable |
+| `sC--` | `timeout connect` expired |
+| `sH--` | `timeout server` expired before response headers arrived |
+| `cD--` | `timeout client` expired during data transfer |
+| `CD--` | The client closed the connection during data transfer |
+
+A termination code points at a phase, not a root cause; collect the backend and network evidence before you restart anything.
+
+If `haproxy -vv` shows `Built with the Prometheus exporter as a service`, expose metrics on a local listener:
 
 ```haproxy
 frontend field_metrics
@@ -355,88 +386,121 @@ frontend field_metrics
     http-request deny
 ```
 
-Keep metrics and any stats page on a management path. They reveal topology and service state; adding authentication does not justify broad exposure without a reason.
-
-Read the local metrics endpoint:
+Read the endpoint:
 
 ```console
 $ curl --fail --show-error http://127.0.0.1:8405/metrics
 ```
 
-## Reload Without Confusing It With a Restart
+Metrics and the stats page reveal topology and server state, so keep them on a management network. The [Prometheus Field Manual](/docs/prometheus/) covers scraping them.
 
-The package service's master-worker and reload integration determines how listeners and old workers transition. Inspect the unit before replacing its reload command with a copied shell snippet.
+## Reload Without Dropping Connections
 
-Read the service definition:
+A reload applies a new configuration without closing the listening sockets. Packaged services run HAProxy in **master-worker mode** (`-Ws`): on reload, the master starts new workers with the new configuration and hands them the listening sockets, while old workers finish their existing connections and exit. Long-lived connections can keep old workers alive for a long time; `hard-stop-after` in `global` sets an upper bound.
+
+Read the service definition to see how your package reloads:
 
 ```console
 $ systemctl cat haproxy
 ```
 
-Validate the prospective configuration:
+Check the new configuration:
 
 ```console
 $ sudo haproxy -c -f /etc/haproxy/haproxy.cfg
 ```
 
-:::caution
-A reload changes routing for new connections. Keep the old complete configuration and test on one redundant instance first. Long-lived sessions and process limits must be part of the acceptance test.
-:::
+A reload applies the change to all new connections. On a redundant pair, change one instance first, and keep the previous configuration.
 
-Use the package-managed reload:
+Reload the service:
 
 ```console
 $ sudo systemctl reload haproxy
 ```
 
-Check new connections and ongoing sessions, process state, and the logs. If the change fails acceptance, restore the old configuration, validate it, and reload. A database or backend migration is not undone by a proxy rollback.
+Then check new connections, existing sessions, the process list and the logs. To roll back, restore the previous file, check it and reload again. A proxy rollback does not undo a database or backend change made at the same time.
 
 ## Kubernetes and Disconnected Sites
 
-An HAProxy ingress controller translates Kubernetes resources into proxy configuration. Its reconciliation and supported resource APIs belong to that controller's version, not the standalone HAProxy CLI. Use the controller's documentation when debugging generated configuration.
+In [Kubernetes](/docs/kubernetes/), HAProxy usually runs as an ingress controller that turns Kubernetes resources into HAProxy configuration. The resources and annotations it accepts belong to the controller's version, not to the HAProxy binary, so debug generated configuration with the controller's documentation.
 
-For isolated sites, carry the binary or image, package dependencies, certificates, trust bundles, configuration, and rollback artifacts. Record DNS dependencies for backend discovery. Test a cold start while disconnected; an already-running proxy may conceal a startup-time dependency.
+On a site without internet access, carry the exact package or image, its dependencies, certificates, trust bundles, the configuration and the rollback set, with checksums. Record every DNS name HAProxy resolves at startup; an unresolvable server name stops it from starting unless the server uses `init-addr` options that allow it. Test a cold start while disconnected, and keep expiry and backend-failure alerts inside the site.
 
-Keep expiry, backend failure, and notification-delivery monitoring local enough to remain useful when the external link is unavailable.
+## When It Breaks
 
-## Troubleshoot by Symptom
+Find the phase and component that failed, using the log line's timers and termination state, before you change any policy.
 
-Find the boundary that produced the failure before changing its policy.
+### 503 Service Unavailable
 
-| Symptom | Inspect | Avoid |
-| --- | --- | --- |
-| 503 | Pool availability, check status, connection limits | Marking every server healthy by force |
-| 504 | Backend timing, queueing, and deadlines | Increasing all timeouts together |
-| TLS handshake failure | Name, chain, key, client certificate | Disabling verification as a permanent fix |
-| Backend flapping | Exact check request and thresholds | Treating a TCP accept as full readiness |
-| CLOSE\_WAIT growth | Endpoint shutdown and application socket handling | Assuming the load balancer owns every leaked socket |
-| Wrong source address | Forwarded-header trust or PROXY contract | Trusting arbitrary client headers |
-| Reload leaves old workers | Long-lived sessions and configured limits | Killing them before checking active work |
+No server in the backend could take the request: all are down, in maintenance or at their connection limit. Run `show stat` and check each server's status and last check result. Fix the failing check or the server; do not force servers up to silence the error.
+
+### 504 Gateway Timeout
+
+The server did not send response headers within `timeout server`; the log shows `sH--`. Compare `Tr` with the application's own timings and its database waits before you raise the timeout. Check `Tw` too: long queue times mean the pool is short of capacity.
+
+### 502 Bad Gateway
+
+The server closed the connection or sent an invalid response. Look for `SH--` or `PH--` in the log, then check the backend's logs and whether it speaks the protocol HAProxy expects, for example TLS when the server line lacks `ssl`.
+
+### TLS Handshake Fails
+
+Test with `openssl s_client` against the frontend and check the name, chain, key and, for mutual TLS, the client certificate, as shown in the [TLS and Certificates Field Manual](/docs/tls_certificates/). For backend TLS, check that the certificate matches the SNI or `verifyhost` name. Do not set `verify none` as a fix.
+
+### Servers Flap Between Up and Down
+
+The check is too strict, too fast or testing the wrong thing. Compare the exact check request with what the application expects, including the Host header, and widen `inter` or `fall` only after you know the cause. A TCP-only check that passes while the application fails is the opposite problem.
+
+### CLOSE_WAIT Connections Grow
+
+A socket in CLOSE_WAIT means the other side closed the connection and the local process has not. Find which process owns the sockets with `sudo ss -tanp state close-wait` before you blame HAProxy; it is often the application.
+
+### Backends See the Wrong Client Address
+
+Either the forwarding header is missing or untrusted, or the PROXY protocol setting differs between sender and receiver. Check what the backend receives and fix the trust configuration on both ends.
+
+### Old Processes Remain After a Reload
+
+Old workers stay until their connections close. Check for long-lived sessions such as WebSockets with `show sess` on the runtime socket, and set `hard-stop-after` rather than killing processes by hand.
+
+## Choosing nginx, HAProxy or Traefik
+
+All three proxies terminate TLS, route by host and path, balance across backends and check backend health, so the choice is rarely about a missing feature. Choose by where your routes come from and what else the proxy must do. nginx suits a host that also serves static files, caches responses or carries many hand-written virtual hosts; see the [nginx Field Manual](/docs/nginx/). HAProxy suits a dedicated load balancer: TCP and HTTP balancing with detailed health checks, connection queues, stick-table rate limits and a runtime API that drains or adds servers without a reload. Traefik suits platforms where services appear and disappear, because it builds routes from container labels or Kubernetes resources and can obtain ACME certificates itself; the price is that routing lives in labels, custom resources and provider state rather than in one file you read top to bottom; see the [Traefik Field Manual](/docs/traefik/). If your team already runs one of them well, staying with it usually beats switching for a single feature.
 
 ## Quick Reference
 
-Use inspection commands first. Runtime changes require the preparation described in their chapters.
-
-| Task | Command or Runtime Request |
+| Task | Command |
 | --- | --- |
-| Version and features | `haproxy -vv` |
-| Validate | `haproxy -c -f /etc/haproxy/haproxy.cfg` |
+| Version, build options and features | `haproxy -vv` |
+| Check a configuration | `haproxy -c -f /etc/haproxy/haproxy.cfg` |
+| Run in the foreground | `haproxy -db -f <file>` |
 | Service definition | `systemctl cat haproxy` |
-| Process statistics | `show info` |
-| Server statistics | `show stat` |
-| Drain | `set server field_apps/app1 state drain` |
-| Restore admission | `set server field_apps/app1 state ready` |
-| Reload after validation | `sudo systemctl reload haproxy` |
+| Reload after a check | `sudo systemctl reload haproxy` |
+| Send a runtime command | `echo '<command>' \| sudo socat stdio unix-connect:/run/haproxy/admin.sock` |
 
-## Sources and Next Reading
+| Runtime Command | Effect |
+| --- | --- |
+| `show info` | Process version, uptime and limits |
+| `show stat` | Per-frontend, backend and server statistics as CSV |
+| `show servers state <backend>` | Server addresses and states |
+| `show sess` | Current sessions |
+| `set server <backend>/<server> state drain` | Stop new load-balanced traffic |
+| `set server <backend>/<server> state maint` | Stop all traffic and checks |
+| `set server <backend>/<server> state ready` | Return to service |
 
-These public sources define the configuration and runtime interfaces used in this edition. Read version notes and context restrictions with each keyword.
+| Setting | Default |
+| --- | --- |
+| `inter` / `fall` / `rise` | 2s / 3 / 2 |
+| `option httpchk` request | `OPTIONS /` over HTTP/1.0 |
+| `balance` | `roundrobin` |
+| `ssl-server-verify` | `required` |
+| HTTPS `bind` ALPN | `h2,http/1.1` |
 
-- [HAProxy 3.2 configuration manual](https://docs.haproxy.org/3.2/configuration.html).
-- [HAProxy 3.2 management guide](https://docs.haproxy.org/3.2/management.html).
-- [Release and support information](https://www.haproxy.org/).
-- [Health-check tasks](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/reliability/health-checks/).
-- [Client certificate authentication](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/security/authentication/client-certificate-authentication/).
-- [Stick-table operations](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/proxying-essentials/custom-rules/stick-tables/).
+## Sources
 
-Continue with *mTLS and X.509* for trust rotation and *Platform Triage* for cross-component diagnosis. The shared edition embeds Saira, Chakra Petch, and IBM Plex Mono under their bundled open font licenses.
+- [HAProxy home page](https://www.haproxy.org/): branches, LTS status, latest versions, release and end-of-life dates.
+- [HAProxy 3.4 configuration manual](https://docs.haproxy.org/3.4/configuration.html): every keyword, default and log field used above, including `sni-auto`, `verifyhost`, `check-sni`, timeouts, stick tables and termination states.
+- [HAProxy 3.4 management guide](https://docs.haproxy.org/3.4/management.html): command-line flags, master-worker reloads and the runtime API commands.
+- [HAProxy 3.2 configuration manual](https://docs.haproxy.org/3.2/configuration.html): behavior on the previous LTS branch.
+- [HAProxy documentation index](https://docs.haproxy.org/): configuration manuals and management guides for every branch.
+- [Prometheus exporter README](https://github.com/haproxy/haproxy/blob/master/addons/promex/README): build option and exported metrics.
+- [The PROXY protocol specification](https://www.haproxy.org/download/3.4/doc/proxy-protocol.txt): versions 1 and 2 of the preamble.
