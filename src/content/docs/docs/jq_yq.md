@@ -1,6 +1,6 @@
 ---
 title: "jq and yq Field Manual"
-description: "jq filters from select to group_by, twenty expressions against kubectl output, and yq for surgical YAML edits."
+description: "Query and reshape JSON with jq and edit YAML in place with yq: the filter language, output modes, twenty expressions for kubectl output, and safe multi-document manifest edits."
 sidebar:
   label: "jq and yq"
   order: 52
@@ -8,247 +8,379 @@ sidebar:
 
 ## About This Manual
 
-This manual covers jq for JSON and yq for YAML: the filters you actually write, raw versus JSON output, slurping and streaming, and editing Kubernetes manifests in place without breaking everything else in the file. It was written against **jq 1.8.2** and **yq v4.54.3**.
+This manual covers jq, the command-line JSON processor, and yq, its YAML counterpart: the filter language, raw and compact output, passing shell variables in safely, slurping and streaming, twenty expressions for `kubectl` output, and editing Kubernetes manifests in place without damaging the rest of the file. It is for an engineer who reads API responses and manifests in a terminal every day. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)); the `kubectl` examples assume [the Kubernetes manual](/docs/kubernetes/).
 
-`yq` means two different tools in the wild, and this manual is about exactly one of them. The yq here is **the Go binary by Mike Farah** (`github.com/mikefarah/yq`), a standalone YAML, JSON, XML, CSV, and properties processor with jq-like syntax. It is not the older Python `yq` (a thin wrapper that converts YAML to JSON and pipes it through a real `jq` binary). The two take different flags and the Python one depends on jq being installed; check `yq --version` before trusting any command you find online, since the output format tells you immediately which one you have: `yq (https://github.com/mikefarah/yq/) version v4.54.3` is the Go one.
+Every filter and flag was checked on 2026-12-09 against the jq 1.8 manual, the yq documentation and both projects' release notes. The manual covers **jq 1.8.2**, released 2026-06-20, and **yq v4.54.3**, the Go program by Mike Farah, released 2026-11-09.
 
-Every expression was checked against the official jq manual and the mikefarah/yq documentation on 2026-12-09.
+## What jq and yq Are
 
-## jq
+Most platform tools speak JSON: the Kubernetes API, cloud CLIs, REST APIs and structured logs. Reading that JSON by eye, or slicing it with `grep` and `cut`, breaks as soon as the structure changes. jq parses the JSON and lets you ask for exactly the part you want.
 
-jq is a filter language for JSON: every expression reads one JSON value from stdin and writes one or more JSON values to stdout, and filters chain with `|` the same way shell commands chain with pipes.
-
-### Filters From select to group_by
-
-The identity filter, which does nothing but is worth knowing as the baseline:
+A jq program is a **filter**: it takes one JSON value in and produces zero or more JSON values out. Filters chain with `|`, the same way shell commands chain with pipes. Here the filter `.replicas` reads one field:
 
 ```console
-$ echo '{"a":1}' | jq '.'
+$ echo '{"name":"web","replicas":3}' | jq '.replicas'
+3
 ```
 
-`select()` keeps a value only if a condition is true, the single most used filter in the language:
+The few ideas the rest of the manual depends on:
+
+- `.` is the **identity** filter: its output is its input. `jq '.'` pretty-prints JSON.
+- `.name` reads a field from an object, and `.items[0]` reads an element from an array.
+- `.items[]` **iterates**: it outputs every element of the array as a separate value, and the next filter in the pipe runs once per element.
+- `[ ... ]` collects every output of the filter inside it back into one array, and `{name: .metadata.name}` builds a new object.
+
+yq applies the same filter language to YAML, the format of Kubernetes manifests, Helm values and CI pipelines. It keeps comments and formatting when it edits a file, which matters when a human maintains that file.
+
+"yq" names two different programs. This manual covers the Go program from `github.com/mikefarah/yq`, a single binary that reads YAML, JSON, XML, TOML and more. The other is a Python wrapper from `github.com/kislyuk/yq` that converts YAML to JSON and runs the real `jq` on it. Their flags differ, and scripts written for one fail on the other. [Install Both Tools](#install-both-tools) shows how to tell them apart.
+
+## Install Both Tools
+
+jq is packaged everywhere. Install it on Debian or Ubuntu:
 
 ```console
-$ kubectl get pods -o json | jq '.items[] | select(.status.phase != "Running")'
+$ sudo apt install jq
 ```
 
-`map()` applies a filter to every element of an array and collects the results, shorthand for `[.[] | f]`:
+Install it on Fedora, RHEL or a derivative:
 
 ```console
-$ echo '[1,2,3]' | jq 'map(. + 1)'
+$ sudo dnf install jq
 ```
 
-`map(select(...))` is the combination you reach for constantly: filter an array down to the elements that match, keeping it an array:
+Distribution packages often carry an older jq with security fixes backported, such as 1.7.1 on Debian 13. Upgrading to 1.8 changes a few behaviors you may meet in old scripts: `ltrimstr` and `rtrimstr` now raise an error on non-string input, `tonumber` rejects leading and trailing whitespace, and `limit` with a negative count is an error. The [jq releases page](https://github.com/jqlang/jq/releases) has signed static binaries when you need the current version.
+
+Install yq with Homebrew on macOS or Linux:
 
 ```console
-$ kubectl get pods -o json | jq '[.items[] | select(.status.phase == "Pending")]'
+$ brew install yq
 ```
 
-`sort_by()` orders an array by the result of a filter applied to each element:
+Install it with Go:
 
 ```console
-$ kubectl get pods -o json | jq '.items | sort_by(.status.startTime)'
+$ go install github.com/mikefarah/yq/v4@latest
 ```
 
-`group_by()` buckets array elements that share the same key, and always sorts by that key as a side effect:
+Do not install yq with `apt` on Debian or Ubuntu. The Debian `yq` package is the Python wrapper, not the Go program this manual covers. Download the Go binary from the [yq releases page](https://github.com/mikefarah/yq/releases) instead.
+
+Check which yq you have. The Go program prints its project URL:
 
 ```console
-$ kubectl get pods -o json | jq '.items | group_by(.spec.nodeName)'
+$ yq --version
+yq (https://github.com/mikefarah/yq/) version v4.54.3
 ```
 
-`unique_by()` keeps one element per distinct key, the first one seen in sorted order:
+The Python wrapper prints `yq` and a version number with no URL.
+
+## Filters From select to group_by
+
+These filters do most of the work in real queries. Each example runs on a short inline document so you can see the output.
+
+`select(condition)` passes a value through only when the condition is true, and drops it otherwise. It is the filter you use most:
 
 ```console
-$ kubectl get pods -o json | jq '.items | unique_by(.spec.nodeName) | map(.spec.nodeName)'
+$ echo '[{"n":"a","up":true},{"n":"b","up":false}]' | jq -c '.[] | select(.up)'
+{"n":"a","up":true}
 ```
 
-`to_entries` turns an object into an array of `{key, value}` pairs, which is how you iterate over an object's keys with the rest of the filter language; `from_entries` reverses it:
+`map(f)` applies a filter to every element of an array and returns an array. It is shorthand for `[.[] | f]`:
 
 ```console
-$ echo '{"a":1,"b":2}' | jq 'to_entries'
+$ echo '[1,2,3]' | jq -c 'map(. + 1)'
+[2,3,4]
 ```
 
-### Raw Versus JSON Output
-
-By default jq prints every result as a JSON value, so a string comes out with quotes around it:
+`map(select(...))` filters an array down to the matching elements and keeps the result an array, which is the form you want before `length` or `sort_by`:
 
 ```console
-$ kubectl get pods -o json | jq '.items[0].metadata.name'
+$ echo '[{"n":"a","up":true},{"n":"b","up":false}]' | jq 'map(select(.up)) | length'
+1
 ```
 
-`-r` (`--raw-output`) prints a string result without the quotes, which is what you want the moment the output is going into a shell variable or another command instead of being read as JSON:
+`sort_by(f)` orders an array by the value of a filter applied to each element. Add `reverse` for descending order:
 
 ```console
-$ kubectl get pods -o json | jq -r '.items[0].metadata.name'
+$ echo '[{"n":"b","t":2},{"n":"a","t":1}]' | jq -c 'sort_by(.t) | map(.n)'
+["a","b"]
 ```
 
-Combine `-r` with `@csv` or `@tsv` to produce actual CSV or tab-separated rows from an array of arrays, for anything downstream that expects a flat table:
+`group_by(f)` splits an array into arrays of elements that share a key, sorted by that key:
 
 ```console
-$ kubectl get pods -o json | jq -r '.items[] | [.metadata.name, .status.phase] | @tsv'
+$ echo '[{"n":"b","v":1},{"n":"a","v":2},{"n":"b","v":3}]' | jq -c 'group_by(.n)'
+[[{"n":"a","v":2}],[{"n":"b","v":1},{"n":"b","v":3}]]
 ```
 
-`-c` (`--compact-output`) prints each result on one line instead of pretty-printed, useful when you are about to pipe into `grep` or count lines:
+`unique_by(f)` keeps one element per key, the first of each group, sorted by key:
 
 ```console
-$ kubectl get pods -o json | jq -c '.items[] | {name: .metadata.name, phase: .status.phase}'
+$ echo '[{"n":"b","v":1},{"n":"a","v":2},{"n":"b","v":3}]' | jq -c 'unique_by(.n)'
+[{"n":"a","v":2},{"n":"b","v":1}]
 ```
 
-### Slurp
-
-Normally jq runs the filter once per JSON value in the input. `-s` (`--slurp`) reads the whole input stream into one array first and runs the filter exactly once against that array, which is what you need when the filter has to see every record at once, such as computing an average or diffing two full documents.
+`any(generator; condition)` is true when at least one output of the generator meets the condition. Use it instead of `select` over an inner array, which emits the outer value once per match:
 
 ```console
-$ cat events-*.json | jq -s 'length'
+$ echo '{"c":[{"lim":null},{"lim":null}]}' | jq 'any(.c[]; .lim == null)'
+true
 ```
 
-Combine `-s` with `-n` (which starts with `null` instead of reading stdin as data) when you want slurped files available by name through `input` or `inputs`, rather than concatenated automatically; this matters once you need to tell two input files apart instead of treating them as one combined array.
-
-### Streaming Big Files
-
-A file too large to parse into memory as one JSON tree needs `--stream`, which emits `[path, leaf-value]` pairs as it reads, instead of building the whole structure first. It is slower per byte and awkward to write filters for, so reach for it only when `-s` or a plain filter already fails or thrashes on a genuinely large file; for anything that fits in memory, which is almost everything you will hit operationally, skip it.
+`to_entries` turns an object into an array of `{key, value}` pairs so you can filter on keys; `from_entries` turns it back:
 
 ```console
-$ jq --stream '.' huge-export.json | head
+$ echo '{"a":1,"b":2}' | jq -c 'to_entries | map(select(.value > 1)) | from_entries'
+{"b":2}
 ```
 
-A practical use is pulling one deeply nested value out of a file too big to parse whole, without ever materializing the rest of the structure:
+`a // b`, the **alternative** operator, outputs `a` unless it is `null` or `false`, and `b` otherwise. Use it for defaults:
 
 ```console
-$ jq --stream 'select(.[0][0] == "items" and .[0][2] == "metadata")' huge-export.json
+$ echo '{"name":"web"}' | jq -r '.owner // "unowned"'
+unowned
 ```
 
-## The Twenty Expressions You Actually Use
+`has(key)` tells a missing key from a key whose value is `null`, which `//` cannot:
 
-Run against `kubectl get <resource> -o json` or any REST API's JSON response. `<ns>` and `<resource>` are placeholders.
+```console
+$ echo '{"a":null}' | jq 'has("a")'
+true
+```
 
-1. Every pod name in a namespace:
+jq also has regular expression functions (`test`, `capture`, `sub`, `gsub`). [The Regex manual](/docs/regex/#jq-regex-functions) covers them and the regex flavor they use.
+
+## Output Modes
+
+By default jq prints every result as pretty-printed JSON, so a string keeps its quotes. Choose the output mode for where the result goes next.
+
+`-r` (`--raw-output`) prints strings without quotes, which is what you want when the result goes into a shell variable or another command:
+
+```console
+$ echo '{"name":"web"}' | jq -r '.name'
+web
+```
+
+`-c` (`--compact-output`) prints each result on one line, ready for `grep`, `wc -l` or a log pipeline:
+
+```console
+$ echo '{"a":{"b":1}}' | jq -c '.'
+{"a":{"b":1}}
+```
+
+`@tsv` and `@csv` turn an array into one tab-separated or comma-separated line. Combine them with `-r`:
+
+```console
+$ echo '[{"n":"web","p":"Running"},{"n":"db","p":"Pending"}]' | jq -r '.[] | [.n, .p] | @tsv'
+web	Running
+db	Pending
+```
+
+`-e` (`--exit-status`) sets the exit code from the last output: 0 when it was neither `false` nor `null`, 1 when it was `false` or `null`, and 4 when there was no output at all. Use it to make a JSON condition gate a script:
+
+```console
+$ echo '{"ready":true}' | jq -e '.ready' > /dev/null && echo deploy
+deploy
+```
+
+## Passing Shell Variables Into a Filter
+
+Never paste a shell variable into a jq filter with string interpolation. A value containing a quote breaks the filter, and a crafted value can change what it does. Pass values in as jq variables instead.
+
+`--arg name value` binds `$name` to a string:
+
+```console
+$ NS=prod; echo '{"items":[{"ns":"prod","n":"a"},{"ns":"dev","n":"b"}]}' | jq -r --arg ns "$NS" '.items[] | select(.ns == $ns) | .n'
+a
+```
+
+`--argjson name value` binds `$name` to a parsed JSON value, so a number stays a number:
+
+```console
+$ echo '{}' | jq -c --argjson n 5 '.replicas = $n'
+{"replicas":5}
+```
+
+`$ENV.NAME` reads an environment variable directly, without a flag.
+
+## Several Inputs, Slurp and Streaming
+
+jq runs your filter once for each JSON value in its input, and it reads files named on the command line one after another. That default handles newline-delimited JSON logs with no extra flags.
+
+`-s` (`--slurp`) reads every input value into one array and runs the filter once on that array. Use it when the answer depends on all records together, such as a count or a total:
+
+```console
+$ printf '{"id":1}\n{"id":2}\n' | jq -s 'length'
+2
+```
+
+`-n` (`--null-input`) runs the filter once with `null` as input and lets you pull input values yourself with `input` and `inputs`. `reduce inputs` totals a large log one record at a time, without holding the whole thing in memory the way `-s` does:
+
+```console
+$ printf '{"ms":3}\n{"ms":41}\n' | jq -n 'reduce inputs as $r (0; . + $r.ms)'
+44
+```
+
+When you need to tell two files apart, for example to compare an old and a new export, bind each to its own variable with `--slurpfile`. Each variable holds an array of every value in that file:
+
+```console
+$ jq -n --slurpfile old old.json --slurpfile new new.json '($new | map(.id)) - ($old | map(.id))'
+```
+
+`input_filename` gives the name of the file the current value came from, for when you read several files in one run.
+
+A file too large to parse into memory needs `--stream`. It emits `[path, leaf-value]` events as it reads instead of building the whole document. `fromstream` reassembles values from those events, and `truncate_stream` strips leading path elements first. This command prints the name of every item in a large `{"items":[...]}` export while holding only one item in memory at a time:
+
+```console
+$ jq -cn --stream 'fromstream(2 | truncate_stream(inputs | select(.[0][0] == "items"))) | .metadata.name' huge-export.json
+```
+
+Streaming filters are slower and harder to write. Reach for `--stream` only when a normal filter runs out of memory.
+
+## Twenty Expressions for kubectl Output
+
+These run against `kubectl get <resource> -o json`, which returns a list object with the results in `.items`. `<ns>` is a namespace and `<name>` an object name.
+
+1\. Every pod name in a namespace:
 
 ```console
 $ kubectl get pods -n <ns> -o json | jq -r '.items[].metadata.name'
 ```
 
-2. Pods not in `Running`, the first thing to check during an incident:
+2\. Pods that are not `Running`, the first question in an incident:
 
 ```console
-$ kubectl get pods -n <ns> -o json | jq '.items[] | select(.status.phase != "Running") | {name: .metadata.name, phase: .status.phase}'
+$ kubectl get pods -n <ns> -o json | jq -c '.items[] | select(.status.phase != "Running") | {name: .metadata.name, phase: .status.phase}'
 ```
 
-3. Every container image actually running, deduplicated:
+3\. Every container image in the cluster, deduplicated:
 
 ```console
 $ kubectl get pods -A -o json | jq -r '[.items[].spec.containers[].image] | unique[]'
 ```
 
-4. Pods with no resource limits set, a common audit question:
+4\. Pods with at least one container that has no resource limits, each pod listed once:
 
 ```console
-$ kubectl get pods -A -o json | jq '.items[] | select(.spec.containers[] | .resources.limits == null) | .metadata.name'
+$ kubectl get pods -A -o json | jq -r '.items[] | select(any(.spec.containers[]; .resources.limits == null)) | "\(.metadata.namespace)/\(.metadata.name)"'
 ```
 
-5. Restart counts above a threshold, across every pod:
+5\. Pods whose containers have restarted more than five times in total:
 
 ```console
-$ kubectl get pods -A -o json | jq '[.items[] | {name: .metadata.name, restarts: (.status.containerStatuses[0].restartCount // 0)}] | map(select(.restarts > 5))'
+$ kubectl get pods -A -o json | jq -c '[.items[] | {name: .metadata.name, restarts: ([.status.containerStatuses[]?.restartCount] | add // 0)}] | map(select(.restarts > 5))'
 ```
 
-6. Nodes grouped by their `Ready` condition:
+6\. Node names with their `Ready` status:
 
 ```console
-$ kubectl get nodes -o json | jq '.items | group_by(.status.conditions[] | select(.type=="Ready") | .status)'
+$ kubectl get nodes -o json | jq -r '.items[] | [.metadata.name, (.status.conditions[] | select(.type == "Ready") | .status)] | @tsv'
 ```
 
-7. The newest N objects by creation time:
+7\. The five newest pods by creation time:
 
 ```console
-$ kubectl get pods -n <ns> -o json | jq '.items | sort_by(.metadata.creationTimestamp) | reverse | .[0:5] | map(.metadata.name)'
+$ kubectl get pods -n <ns> -o json | jq -r '.items | sort_by(.metadata.creationTimestamp) | reverse | .[0:5][] | .metadata.name'
 ```
 
-8. Count of objects per label value, the shape of most inventory questions:
+8\. Pod count per `app` label value:
 
 ```console
 $ kubectl get pods -A -o json | jq -r '.items[] | .metadata.labels.app // "unlabeled"' | sort | uniq -c
 ```
 
-9. All events that are warnings:
+9\. Warning events only:
 
 ```console
-$ kubectl get events -n <ns> -o json | jq '.items[] | select(.type == "Warning")'
+$ kubectl get events -n <ns> -o json | jq -c '.items[] | select(.type == "Warning") | {reason, message}'
 ```
 
-10. Extract one field across every item as a flat list for piping into another command:
+10\. Persistent volume claims stuck in `Pending`:
 
 ```console
-$ kubectl get pvc -A -o json | jq -r '.items[] | select(.status.phase == "Pending") | .metadata.name'
+$ kubectl get pvc -A -o json | jq -r '.items[] | select(.status.phase == "Pending") | "\(.metadata.namespace)/\(.metadata.name)"'
 ```
 
-11. Diff-friendly view of a Deployment's pod spec, stripped of noise, before and after a change:
+11\. A Deployment's pod template on its own, to save before and after a change and compare with `diff`:
 
 ```console
-$ kubectl get deployment <resource> -n <ns> -o json | jq '.spec.template.spec'
+$ kubectl get deployment <name> -n <ns> -o json | jq '.spec.template.spec' > before.json
 ```
 
-12. Secrets referenced by a pod, without printing their values:
+12\. Names of every Secret a pod references, through `envFrom`, `env` or volumes, without printing any secret value:
 
 ```console
-$ kubectl get pod <resource> -n <ns> -o json | jq '[.spec.containers[].envFrom[]?.secretRef.name, .spec.volumes[]?.secret?.secretName] | flatten | unique'
+$ kubectl get pod <name> -n <ns> -o json | jq -c '[(.spec.containers[] | .envFrom[]?.secretRef.name, .env[]?.valueFrom.secretKeyRef.name), .spec.volumes[]?.secret.secretName] | map(values) | unique'
 ```
 
-13. Which service accounts exist and whether auto-mount is on:
+13\. Service accounts and whether each mounts its API token automatically:
 
 ```console
-$ kubectl get serviceaccounts -n <ns> -o json | jq '.items[] | {name: .metadata.name, automount: .automountServiceAccountToken}'
+$ kubectl get serviceaccounts -n <ns> -o json | jq -c '.items[] | {name: .metadata.name, automount: .automountServiceAccountToken}'
 ```
 
-14. Sum a numeric field across every item, here total requested CPU in millicores (strips the `m` suffix; only correct when every value already uses it):
+14\. Total requested CPU in millicores, converting whole-core values such as `"1"` to `1000`:
 
 ```console
-$ kubectl get pods -n <ns> -o json | jq '[.items[].spec.containers[].resources.requests.cpu? | select(. != null) | rtrimstr("m") | tonumber] | add'
+$ kubectl get pods -n <ns> -o json | jq '[.items[].spec.containers[].resources.requests.cpu | values | if endswith("m") then rtrimstr("m") | tonumber else tonumber * 1000 end] | add'
 ```
 
-15. API pagination: follow a `nextToken` or `continue` field until it is null, written as a small loop around jq rather than inside it:
+15\. Labels of one object as `key=value` lines:
 
 ```console
-$ curl -s "https://api.example.org/v1/items" | jq -r '.nextToken // empty'
+$ kubectl get deployment <name> -n <ns> -o json | jq -r '.metadata.labels | to_entries[] | "\(.key)=\(.value)"'
 ```
 
-16. Pretty-print and validate a JSON file's syntax in one step; a parse error aborts with a clear message and nonzero exit:
+16\. Validate a JSON file. jq exits 0 on valid JSON and 5 with a parse error otherwise:
 
 ```console
-$ jq '.' response.json > /dev/null
+$ jq empty response.json
 ```
 
-17. Minify JSON for storage or transport:
+17\. Minify JSON for storage or transport:
 
 ```console
 $ jq -c '.' config.json > config.min.json
 ```
 
-18. Build a new, smaller object from a big API response, keeping only the fields you need:
+18\. Keep only the fields you need from a large API response:
 
 ```console
-$ curl -s https://api.example.org/v1/status | jq '{status: .status, uptime: .uptime_seconds, version: .build.version}'
+$ curl -s https://api.example.com/v1/status | jq '{status, uptime: .uptime_seconds, version: .build.version}'
 ```
 
-19. Check whether a key exists at all, as distinct from existing with a null or empty value:
+19\. Every field path in a document, to discover the structure of an unfamiliar response:
 
 ```console
-$ echo '{"a":null}' | jq 'has("a")'
+$ kubectl get pod <name> -n <ns> -o json | jq -c 'paths(scalars)' | head -40
 ```
 
-20. Exit nonzero from a shell script based on a JSON condition, for use in a health check or CI gate:
+20\. Fail a CI step or health check unless a Deployment has all replicas available:
 
 ```console
-$ kubectl get deployment <resource> -n <ns> -o json | jq -e '.status.availableReplicas == .status.replicas' > /dev/null
+$ kubectl get deployment <name> -n <ns> -o json | jq -e '.status.availableReplicas == .status.replicas' > /dev/null
 ```
 
-`-e` (`--exit-status`) sets jq's exit code from the last output value: 0 if it was true and not null or false, 1 otherwise, which is what makes expression 20 usable directly in `if` or `&&` chains.
+## Following Paginated API Responses
 
-## yq
+Many APIs return results a page at a time with a token for the next page. jq cannot make HTTP requests, so the loop lives in the shell and jq extracts the token. The API URL and field names here are placeholders; check your API's documentation for its own:
 
-yq applies the same filter-language idea to YAML, with native support for comments, anchors, and multi-document files that JSON has no room for. The default command (`yq`, no subcommand needed) reads a filter and one or more files; `-i` writes the result back to the file instead of printing it.
+```sh
+#!/bin/sh
+# Print every item from a paginated API, one JSON object per line.
+token=""
+while :; do
+  page=$(curl -s "https://api.example.com/v1/items?pageToken=${token}")
+  printf '%s\n' "$page" | jq -c '.items[]'
+  token=$(printf '%s\n' "$page" | jq -r '.nextPageToken // empty')
+  [ -z "$token" ] && break
+done
+```
 
-### Reading and Editing in Place
+`// empty` turns a missing or `null` token into no output at all, so `token` is empty on the last page and the loop ends.
+
+## Reading and Editing YAML With yq
+
+yq uses the jq filter language on YAML files. With no subcommand it runs `eval`: it applies your filter to each document of each file in turn and prints the result. `-i` (`--inplace`) writes the result back to the file instead.
 
 Read one field:
 
@@ -256,13 +388,13 @@ Read one field:
 $ yq '.spec.replicas' deployment.yaml
 ```
 
-Edit one field in place, keeping comments and formatting elsewhere in the file intact:
+Set one field in place, keeping comments and formatting elsewhere in the file:
 
 ```console
 $ yq -i '.spec.replicas = 3' deployment.yaml
 ```
 
-Append to a list:
+Append an element to a list:
 
 ```console
 $ yq -i '.spec.template.spec.containers[0].env += [{"name": "LOG_LEVEL", "value": "debug"}]' deployment.yaml
@@ -271,180 +403,221 @@ $ yq -i '.spec.template.spec.containers[0].env += [{"name": "LOG_LEVEL", "value"
 Delete a key:
 
 ```console
-$ yq -i 'del(.spec.template.spec.containers[0].env[0])' deployment.yaml
+$ yq -i 'del(.metadata.annotations)' deployment.yaml
 ```
 
-`select()` works in yq exactly like jq, including as the left-hand side of an update when wrapped in parentheses, which is the form that matters for Kubernetes work: it lets you update one field conditionally instead of unconditionally overwriting it.
+Update only the elements that match a condition. Wrap the left side of the assignment in parentheses so the assignment targets the selected nodes rather than replacing the whole document:
 
 ```console
-$ yq '.[] | select(. == "cat" or . == "dog")' animals.yaml
+$ yq -i '(.spec.template.spec.containers[] | select(.name == "app") | .image) = "registry.example.com/app:2.4.1"' deployment.yaml
 ```
+
+Since v4.54.3, `-i` refuses to edit a read-only file, and when the path is a symbolic link it replaces the link with a regular file instead of editing the file the link points to. Edit the link's target directly when you need the link to stay.
+
+## Editing Multi-Document Manifests Safely
+
+A Kubernetes manifest file often holds several YAML documents separated by `---`, such as a Deployment, a Service and a ConfigMap. yq's default command runs your filter on each document separately, which is what you want for most edits and also the source of the most common mistake.
+
+The mistake: a path assignment creates every missing key on the way. `.spec.template.spec.containers[0].image = "x"` sets the image on the Deployment, and also adds a `spec.template.spec.containers` list to the Service and the ConfigMap in the same file. Guard every document-specific edit with `select` on `kind` and, where several objects share a kind, on name.
+
+Set the image of one container in one Deployment, leaving every other document untouched:
 
 ```console
-$ yq -i '(.items[] | select(.kind == "Pod") | .spec.restartPolicy) = "Always"' manifests.yaml
+$ yq -i '(select(.kind == "Deployment" and .metadata.name == "web") | .spec.template.spec.containers[] | select(.name == "app") | .image) = "registry.example.com:5000/app:2.4.1"' manifests.yaml
 ```
 
-### Converting YAML and JSON
-
-YAML to JSON:
+Change the tag on every container image in every Deployment. The pattern `:[^:/]*$` matches only the final `:tag`, so a registry with a port, such as `registry.example.com:5000/app:2.4.0`, keeps its port:
 
 ```console
-$ yq -o=json '.' config.yaml
+$ yq -i '(select(.kind == "Deployment") | .spec.template.spec.containers[].image) |= sub(":[^:/]*$", ":2.4.1")' manifests.yaml
 ```
 
-Compact, one JSON object per line, useful for feeding NDJSON-expecting tools:
+yq documents `sub` with a comma between its arguments, where jq uses a semicolon.
 
-```console
-$ yq -o=json -I=0 '.' config.yaml
-```
-
-JSON to YAML:
-
-```console
-$ yq -p=json '.' config.json
-```
-
-Round-trip JSON through yq unchanged, when you only need it reformatted rather than converted:
-
-```console
-$ yq -p=json -o=json -I=2 '.' config.json
-```
-
-### Editing Kubernetes Manifests Surgically
-
-A Kubernetes manifest file is often several YAML documents separated by `---`. By default yq evaluates each document independently, so a plain `yq` expression sees one document at a time and cannot compare or combine them; use the `eval-all` subcommand (or its alias `ea`) when the filter needs to see every document in the file together, such as a merge.
-
-Set the image on one container of one Deployment inside a multi-document file, leaving every other document untouched:
-
-```console
-$ yq -i '(select(.kind == "Deployment" and .metadata.name == "web") | .spec.template.spec.containers[] | select(.name == "app") | .image) = "registry.example.org/app:2.4.1"' manifests.yaml
-```
-
-Bump every image tag across every Deployment in a file in one pass:
-
-```console
-$ yq -i '(.. | select(has("image")) | .image) |= sub(":.*$", ":2.4.1")' manifests.yaml
-```
-
-Pull out just the Deployments from a mixed manifest file, as their own multi-document stream:
+Print only the Deployments from a mixed file, as their own multi-document stream:
 
 ```console
 $ yq 'select(.kind == "Deployment")' manifests.yaml
 ```
 
-Merge a base manifest and an overlay into one document, overlay values winning, which is the same mechanism Kustomize-style merging relies on:
-
-```console
-$ yq eval-all '. as $item ireduce ({}; . * $item)' base.yaml overlay.yaml
-```
-
-Add a label to every object in a multi-document file without disturbing anything else:
+Add a label to every object in the file. Every Kubernetes object has `metadata`, so this edit is safe without a `select`:
 
 ```console
 $ yq -i '.metadata.labels.environment = "staging"' manifests.yaml
 ```
 
-That last one, run against a file with several `---`-separated documents, applies to every document because yq without `eval-all` still processes a multi-document file document by document in sequence, writing each one back; it is only cross-document operations (comparing or merging two documents together) that require `eval-all`.
+The `eval-all` subcommand (alias `ea`) loads every document of every file first and runs the filter once over all of them. You need it only when one document's result depends on another, such as merging. Deep-merge a base file and an overlay, with the overlay's values winning:
+
+```console
+$ yq eval-all '. as $item ireduce ({}; . * $item)' base.yaml overlay.yaml
+```
+
+`*` replaces arrays rather than combining them. Use `*+` to append the overlay's array elements instead. This is a plain deep merge, not the strategic merge Kustomize performs, which matches list elements by name.
+
+## Converting Between YAML and JSON
+
+yq detects the input format from the file extension and treats standard input as YAML. Name both formats explicitly in scripts so a renamed file cannot change the result.
+
+YAML to JSON:
+
+```console
+$ yq -p=yaml -o=json '.' config.yaml
+```
+
+YAML to compact JSON, one line per document:
+
+```console
+$ yq -p=yaml -o=json -I=0 '.' config.yaml
+```
+
+JSON to YAML:
+
+```console
+$ yq -p=json -o=yaml '.' config.json
+```
+
+Pipe YAML into jq when you need a jq-only feature, such as `--stream` or `--slurpfile`:
+
+```console
+$ yq -o=json '.' deployment.yaml | jq '.spec.template.spec.containers[].name'
+```
 
 ## When It Breaks
 
-### jq: "Cannot index object with number" or similar type error
+### jq Says Cannot Index Object With Number
 
-Symptom: `jq: error (at <stdin>:0): Cannot index object with number`.
+Symptom: `jq: error (at <stdin>:1): Cannot index object with number (0)`, or `Cannot index array with string ("name")`. jq releases before 1.8 omit the part in parentheses.
 
-The filter assumed an array where the data has an object, or vice versa. Print the type at the point of failure to confirm:
+The filter expected an array where the data has an object, or the reverse. Print the type at the point that fails:
 
 ```console
 $ kubectl get pods -o json | jq '.items[0] | type'
 ```
 
-Add `?` after the operation that might not apply to narrow past the mismatch instead of crashing:
+Fix the path. When some records legitimately lack the structure, add `?` after the step, which suppresses the error for values where it does not apply:
 
 ```console
-$ kubectl get pods -o json | jq '.items[].status.containerStatuses[0]?.restartCount'
+$ kubectl get pods -o json | jq '.items[].status.containerStatuses[]?.restartCount'
 ```
 
-### jq: Output Is Null Instead of Missing
+### jq Prints `null` Instead of a Value
 
-Symptom: a filter runs clean but every result is `null`, not an error.
+Symptom: the filter runs without error, but every result is `null`.
 
-jq returns `null` for a missing key rather than failing, which is convenient until it silently hides a typo in a field name. Check the field actually exists on a known-good record:
+jq returns `null` for a missing key instead of failing, so a typo in a field name looks like missing data. List the keys that do exist on one record:
 
 ```console
-$ kubectl get pod <pod> -n <ns> -o json | jq 'keys'
+$ kubectl get pod <name> -n <ns> -o json | jq '.spec | keys'
 ```
 
-Use `//` to supply a default and make a missing value visible in the output instead of indistinguishable from a real null:
+When a field is genuinely optional, make its absence visible with a default:
 
 ```console
-$ kubectl get pods -o json | jq '.items[] | .spec.nodeName // "UNSCHEDULED"'
+$ kubectl get pods -o json | jq -r '.items[] | .spec.nodeName // "UNSCHEDULED"'
 ```
 
-### yq: Edit Did Not Save
+### jq Says parse error: Invalid numeric literal
 
-Symptom: `yq '.spec.replicas = 3' deployment.yaml` runs and prints the change, but the file on disk is unchanged.
+Symptom: `jq: parse error: Invalid numeric literal at line 1, column 10`.
 
-Without `-i`, yq prints the result to stdout and never touches the file; this is correct behavior, not a bug, and the fix is adding `-i`.
+The input is not JSON. Causes, most likely first:
+
+1. An API returned an HTML error page or plain text, such as a proxy's `Bad Gateway`.
+2. A tool printed a warning on standard output before its JSON.
+3. The file uses single quotes, which JSON forbids. jq 1.8 reports this one as `Invalid string literal; expected ", but got '`.
+
+Look at the start of the raw input:
+
+```console
+$ curl -s https://api.example.com/v1/status | head -c 300
+```
+
+Fix the request or the tool's flags so only JSON reaches jq. Use `curl -f` (`--fail`) so an HTTP error stops the pipeline instead of feeding an error page to jq.
+
+### A Shell Variable Does Not Reach the Filter
+
+Symptom: `select(.ns == "$NS")` matches nothing, or `jq: error: $NS is not defined`.
+
+Single quotes stop the shell from expanding `$NS`, so jq sees the literal text or looks for a jq variable that does not exist. Pass the value with `--arg`, as [Passing Shell Variables Into a Filter](#passing-shell-variables-into-a-filter) shows.
+
+### yq Printed the Change but the File Did Not Change
+
+Symptom: `yq '.spec.replicas = 3' deployment.yaml` prints the edited YAML, but the file on disk is unchanged.
+
+Without `-i`, yq writes to standard output and never touches the file. Add `-i`:
 
 ```console
 $ yq -i '.spec.replicas = 3' deployment.yaml
 ```
 
-### yq: Expression Only Affected the First Document
+### yq Added Fields to the Wrong Documents
 
-Symptom: a multi-document manifest file only has its first `---` section changed.
+Symptom: after an in-place edit, a Service or ConfigMap in the same file has gained a `spec.template` or `containers` block.
 
-Confirm how many documents the file actually has, since a missing leading `---` sometimes merges what you expected to be two documents into one:
+The edit was a plain path assignment, and yq created the missing path in every document. Restore the file from version control, then repeat the edit guarded by `select(.kind == "...")` as [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely) shows. Check how many documents the file has and their kinds before editing:
 
 ```console
-$ yq 'document_index' manifests.yaml
+$ yq '[document_index, .kind] | @tsv' manifests.yaml
 ```
 
-For an update that must reason about more than one document at once (a merge, a cross-document comparison), use `eval-all`; for an update applied independently to every document (a field set on every object, regardless of kind), the plain command without `eval-all` already applies to all documents in sequence and the cause is usually a `select()` filter that matched only one of them.
+### yq Removed Comments After an Edit
 
-### yq: Comments or Formatting Disappeared After an Edit
+Symptom: an in-place edit worked, but a comment above or beside a field is gone.
 
-Symptom: a `-i` edit went through, but a comment that used to sit above a field is gone, or key order shifted.
+yq keeps comments on the nodes it modifies in place. Assigning a whole new map or list replaces those nodes, and the comments attached to them go with the old nodes. Prefer narrow, field-level updates (`.spec.replicas = 3`) to replacing a whole block (`.spec = {...}`) when the file's comments matter. Review the change before committing:
 
-yq preserves comments and most formatting on a direct update, but an operation that replaces a whole block (assigning a new map or array wholesale, rather than one scalar field inside it) replaces the comments attached to that block too, because there is nothing left of the original node to reattach them to. Prefer narrow field-level updates (`.spec.replicas = 3`) over whole-block replacement when preserving the file's authored comments matters.
+```console
+$ git diff deployment.yaml
+```
 
-### Wrong yq Installed
+### yq Rejects Flags or Expressions From This Manual
 
-Symptom: a command from this manual errors with something like `yq: error: unknown flag` or behaves nothing like the examples.
+Symptom: `yq` fails with `unrecognized arguments`, an unknown flag error, or output that looks like JSON when you asked for YAML.
 
-Check which `yq` is actually on the `PATH`; the output format identifies it immediately.
+You have the Python wrapper, not the Go program. Check:
 
 ```console
 $ yq --version
 ```
 
-The Go binary (mikefarah) reports `yq (https://github.com/mikefarah/yq/) version v4.x.x`. The Python wrapper reports a plain version number with no URL, and expects `jq`-style flags like `yq .foo file.yaml` piped internally through a real `jq`. They are not interchangeable; a script written for one errors or silently misbehaves on the other.
+If the output has no `github.com/mikefarah/yq` URL, remove the Python package (on Debian and Ubuntu, `sudo apt remove yq`) and install the Go binary as [Install Both Tools](#install-both-tools) shows.
 
-## Command Reference
+## Quick Reference
 
 | Task | Command |
 | --- | --- |
-| Filter and select | `jq 'select(<cond>)'` |
-| Build an array of matches | `jq '[.items[] \| select(<cond>)]'` |
-| Raw string output | `jq -r '<filter>'` |
-| CSV/TSV output | `jq -r '<filter> \| @csv'` |
-| Group by a field | `jq 'group_by(.field)'` |
-| Sort by a field | `jq 'sort_by(.field)'` |
-| Read every file as one array | `jq -s '<filter>' file1.json file2.json` |
-| Stream a huge file | `jq --stream '<filter>' huge.json` |
-| Exit status from a condition | `jq -e '<filter>'` |
-| Read a YAML field | `yq '<path>' file.yaml` |
-| Edit YAML in place | `yq -i '<path> = <value>' file.yaml` |
-| YAML to JSON | `yq -o=json '.' file.yaml` |
-| JSON to YAML | `yq -p=json '.' file.json` |
-| Operate across every document | `yq eval-all '<filter>' file1.yaml file2.yaml` |
-| Check which yq is installed | `yq --version` |
+| Pretty-print JSON | `jq '.' file.json` |
+| Read a field | `jq '.a.b' file.json` |
+| Iterate an array | `jq '.items[]'` |
+| Keep matching values | `jq '.items[] \| select(<condition>)'` |
+| Keep an array of matches | `jq 'map(select(<condition>))'` |
+| Default for a missing value | `jq '.a // "default"'` |
+| Raw strings, no quotes | `jq -r '<filter>'` |
+| One result per line | `jq -c '<filter>'` |
+| Tab-separated rows | `jq -r '.[] \| [.a, .b] \| @tsv'` |
+| Pass a shell value | `jq --arg name "$VALUE" '... $name ...'` |
+| Pass a JSON value | `jq --argjson n 5 '... $n ...'` |
+| All inputs as one array | `jq -s '<filter>'` |
+| Total over a large stream | `jq -n 'reduce inputs as $r (0; . + $r.x)'` |
+| Compare two files | `jq -n --slurpfile a a.json --slurpfile b b.json '...'` |
+| Huge file, one item at a time | `jq -cn --stream 'fromstream(2 \| truncate_stream(inputs))'` |
+| Exit code from a condition | `jq -e '<condition>'` |
+| Validate JSON | `jq empty file.json` |
+| Read a YAML field | `yq '.a.b' file.yaml` |
+| Edit YAML in place | `yq -i '.a.b = "value"' file.yaml` |
+| Edit one kind in a manifest | `yq -i '(select(.kind == "Deployment") \| .spec.replicas) = 3' file.yaml` |
+| YAML to JSON | `yq -p=yaml -o=json '.' file.yaml` |
+| JSON to YAML | `yq -p=json -o=yaml '.' file.json` |
+| Merge files | `yq ea '. as $i ireduce ({}; . * $i)' base.yaml overlay.yaml` |
+| Identify the installed yq | `yq --version` |
 
 ## Sources
 
-- jq manual: [https://jqlang.org/manual/](https://jqlang.org/manual/)
-- jq releases: [https://github.com/jqlang/jq/releases](https://github.com/jqlang/jq/releases)
-- yq (mikefarah) documentation: [https://mikefarah.gitbook.io/yq/](https://mikefarah.gitbook.io/yq/)
-- yq select operator: [https://mikefarah.gitbook.io/yq/operators/select](https://mikefarah.gitbook.io/yq/operators/select)
-- yq convert usage: [https://mikefarah.gitbook.io/yq/usage/convert](https://mikefarah.gitbook.io/yq/usage/convert)
-- yq releases: [https://github.com/mikefarah/yq/releases](https://github.com/mikefarah/yq/releases)
+- [jq manual](https://jqlang.org/manual/): filters, `select`, `map`, `group_by`, `unique_by`, `any`, `//`, `--arg`, `--argjson`, `--slurp`, `--slurpfile`, `--stream`, `fromstream`, `truncate_stream`, and the `-e` exit codes.
+- [jq releases](https://github.com/jqlang/jq/releases): jq 1.8.2 release date and security fixes, and the 1.8.0 behavior changes to `ltrimstr`, `tonumber` and `limit`.
+- [yq documentation](https://mikefarah.gitbook.io/yq/): the default `eval` command, `-i`, and the filter language.
+- [yq evaluate-all command](https://mikefarah.gitbook.io/yq/commands/evaluate-all): when `eval-all` is needed.
+- [yq multiply (merge) operator](https://mikefarah.gitbook.io/yq/operators/multiply-merge): deep merge, array replacement and `*+`.
+- [yq format conversion](https://mikefarah.gitbook.io/yq/usage/convert): `-p`, `-o` and `-I`.
+- [yq releases](https://github.com/mikefarah/yq/releases): v4.54.3 release date and its `--inplace` changes for read-only files and symbolic links.
+- [Debian yq package](https://packages.debian.org/trixie/yq): the Debian `yq` package is the Python wrapper.

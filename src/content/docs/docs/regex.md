@@ -10,11 +10,15 @@ Download the [Regex PDF](/field-manuals/regex.pdf) for offline use, or read this
 
 ## About This Manual
 
-This is a pure reference: syntax, character classes, anchors, groups, lookarounds, flavor differences, and the performance failure mode that turns a one-line pattern into an outage. Every construct below is checked against a specific engine and version, not against "regex" in the abstract, because that is where the bugs live.
+This manual covers regular expressions as you meet them in platform work: the syntax, character classes, anchors, groups, lookarounds, the differences between engines that make a pattern behave differently when it moves between tools, worked one-liners for `grep`, `sed`, `awk`, ripgrep and jq, and the performance failure that turns a one-line pattern into an outage. How each command-line tool reads files, edits in place and chains in a pipeline belongs to [the Shell and Coreutils manual](/docs/shell_coreutils/); this manual owns the pattern language.
 
-Versions checked on 2026-12-09: BSD grep and sed as shipped with current macOS, GNU grep 3.12 and GNU sed 4.10 (manual reference), PCRE2 10.47 (`pcre2grep`), Perl 5.44, Python 3.14.9, Node.js 24 (the current Maintenance LTS line; Node 26 became the Active LTS line on 2026-10-28, with the same V8 regex engine), Go 1.26 (current stable; the `regexp` package's RE2 syntax and errors are unchanged from 1.25, which is what produced the exact error text quoted below), the Rust `regex` crate 1.13 and ripgrep 14.1.1 (ripgrep's 15.x line changed no regex syntax), and jq 1.7.1. Where a behavior is flavor-specific, the flavor and version are named inline. Sample output is shown only where it is deterministic across a reasonable range of versions.
+It was checked on 2026-12-09 against each engine's own documentation: GNU grep 3.12 and GNU sed 4.10, the BSD `grep` and `sed` in macOS 26, PCRE2 10.49, Perl 5.44.0, Python 3.14 and 3.15, Node.js 24 and 26 (the Maintenance and Active LTS lines), Go 1.27, the Rust `regex` crate 1.13.2, ripgrep 16.0.0 and jq 1.8.2. Where a behavior belongs to one engine, the engine is named inline. Placeholders sit in angle brackets, and every shell example uses the fixture built in [One-Liners by Tool](#one-liners-by-tool) unless it builds its own.
 
-Placeholders sit in angle brackets. Every shell example assumes the fixture built in [One-Liners by Tool](#one-liners-by-tool) unless it builds its own.
+## What Regular Expressions Are
+
+A regular expression, or **regex**, is a small pattern language for describing text. The pattern `status=5[0-9][0-9]` means "the letters `status=`, then a `5`, then any two digits", so it matches `status=500` and `status=503` in a log line and skips `status=200`. Most characters in a pattern match themselves. A few **metacharacters**, such as `.`, `*`, `[` and `(`, have special meanings that let one pattern describe many strings.
+
+You meet regexes all over a platform: searching logs with `grep`, rewriting config with `sed`, matching labels in [Prometheus](/docs/prometheus/) queries and alert routes, matching request paths in [nginx](/docs/nginx/) `location` blocks, and validating input in application code. The program that runs a pattern is a regex **engine**, and the dialect it accepts is its **flavor**. The flavors share a common core and differ at the edges, so a pattern that works in Python can fail to compile in Go or match different text in `grep`. Most regex bugs live in those edges, which is why this manual names the engine for every behavior that is not universal.
 
 ## The Two Engine Families
 
@@ -84,14 +88,16 @@ A character class matches exactly one character from a listed set.
 | `\w` | Letter, digit, or underscore | `\W` |
 | `\s` | Whitespace | `\S` |
 
-None of the three are POSIX. GNU `grep` documents `\w` and `\s` as extensions and rejects `\d` outside `-P`; BSD `grep` on macOS accepts all three. Write `[0-9]` or a POSIX named class instead when the script must run on both.
+None of the three are POSIX. GNU `grep` documents `\w` and `\s` as extensions but not `\d`: since grep 3.8 it prints `warning: stray \ before d` and matches a literal letter `d`, which is never what you meant. The BSD `grep` in macOS accepts all three. Write `[0-9]` or a POSIX named class instead when the script must run on both.
 
 Their meaning also moves with Unicode, and this is not trivia:
 
 | Engine | `\w` on `café` | `\d` on the Arabic-Indic digit `٣` |
 | --- | --- | --- |
-| Python `re`, Rust `regex` | Unicode: matches in full | Matches |
-| JavaScript, Go `regexp`, PCRE2 default | ASCII only: stops at `caf` | No match |
+| Python `re`, Rust `regex`, Perl, `pcre2grep -u` | Unicode: matches in full | Matches |
+| JavaScript, Go `regexp`, PCRE2 library default, GNU `grep -P` | ASCII only: stops at `caf` | No match |
+
+PCRE2 switches to the Unicode reading only when the program enables its UCP option; `pcre2grep -u` does, and GNU `grep -P` deliberately does not.
 
 Validation patterns almost always want the ASCII reading (`[0-9]`, or `re.ASCII` in Python) so a downstream parser cannot be surprised by a non-ASCII digit; text-processing patterns usually want the Unicode reading.
 
@@ -107,7 +113,7 @@ $ echo 'abc123' | grep -oE '[[:digit:]]+'
 123
 ```
 
-Python, JavaScript, and Java all silently misparse `[[:digit:]]` as an ordinary class containing `[`, `:`, `d`, `i`, `g`, `t`, followed by a literal `]`. It compiles and matches the wrong thing with no error, which is worse than a rejection. Never write POSIX named classes in those three.
+Python and JavaScript misparse `[[:digit:]]` as an ordinary class containing `[`, `:`, `d`, `i`, `g`, `t`, followed by a literal `]`. It compiles and matches the wrong thing. JavaScript gives no error at all; Python only prints `FutureWarning: Possible nested set`, which is easy to miss in a log. Never write POSIX named classes in either.
 
 ### Unicode Property Escapes
 
@@ -134,7 +140,7 @@ Anchors match a position, not a character, and cost nothing to add.
 | Syntax | Matches At | Notes |
 | --- | --- | --- |
 | `^` | Start of subject; after each newline with `m`/multiline | In line tools (`grep`, `sed`, `awk`), always start of line |
-| `$` | End of subject; before each newline with `m` | Python, PCRE2, Java also match just before a final newline |
+| `$` | End of subject; before each newline with `m` | Python, PCRE2, Perl and Java also match immediately before a final newline |
 | `\A` | Start of subject, under every flag | Not in JavaScript or POSIX |
 | `\z` | Absolute end of subject | Python 3.14 and later; not in JavaScript or POSIX |
 | `\Z` | Python: absolute end. PCRE2, Perl, Java: end or before a final newline | Rejected by Go and Rust |
@@ -166,18 +172,20 @@ Anchoring is also the cheapest performance fix in the language. The same failing
 ```console
 $ python3 -c "
 import re, time
-s = 'a' * 100000 + '!'
+s = 'a' * 20000 + '!'
 for pat in (r'a+\$', r'^a+\$'):
     t = time.perf_counter(); re.search(pat, s)
     print(pat, round(time.perf_counter() - t, 4), 's')"
 ```
 
+On one laptop with Python 3.14 this printed:
+
 ```text
-a+$ 25.9015 s
-^a+$ 0.0007 s
+a+$ 0.8113 s
+^a+$ 0.0001 s
 ```
 
-Same engine, same input, same answer. The only difference is that `^` pins the attempt to position zero instead of retrying at every position.
+Your timings will differ; the gap will not. Same engine, same input, same answer. The only difference is that `^` pins the attempt to position zero instead of retrying at every position, and without it the work grows with the square of the input length: ten times the input costs about a hundred times the time.
 
 ## Quantifiers and Greed
 
@@ -229,7 +237,7 @@ Read quantifier choice as a statement of intent: `+` over `*` says "this field i
 | Go `regexp` (1.22+) | Both spellings | No backreferences |
 | Rust `regex` | Both spellings | No backreferences |
 
-Python rejects the bare `(?<name>...)` spelling with `unknown extension ?<`. Write `(?P<name>...)` when a pattern might travel to Python; write `(?<name>...)` when it might travel to JavaScript or Java. No single spelling covers both camps.
+Python, through 3.15, rejects the bare `(?<name>...)` spelling with `unknown extension ?<n` (the last character is the first letter of the name). Write `(?P<name>...)` when a pattern might travel to Python; write `(?<name>...)` when it might travel to JavaScript or Java. No single spelling covers both camps.
 
 ### Backreferences
 
@@ -268,14 +276,15 @@ The moment a pattern contains `|`, group it before anchoring or quantifying anyt
 | --- | --- | --- | --- |
 | `sed` | `\1` | none | `&` |
 | `awk` `sub`/`gsub` | none (POSIX) | none | `&` |
-| Perl, PCRE2 tools | `$1` | `${name}` | `$0` or `$&` |
+| Perl `s///` | `$1` | `$+{name}` | `$&` |
+| PCRE2 `pcre2_substitute` | `$1` or `${1}` | `$name` or `${name}` | `$0` or `$&` |
 | Python `re.sub` | `\1` or `\g<1>` | `\g<name>` | `\g<0>` |
 | JavaScript `.replace` | `$1` | `$<name>` | `$&` |
 | Go `ReplaceAllString` | `${1}` | `${name}` | `${0}` |
 | ripgrep `-r` | `$1` or `${1}` | `$name` or `${name}` | `$0` |
 | jq `sub`/`gsub` | none | `\(.name)` | none |
 
-Two traps. In Go, `$1x` is parsed as a group named `1x`, not group 1 plus the letter `x`; always brace Go references: `${1}x`. In Python, `\10` means group 10, not group 1 followed by a zero; write `\g<1>0` to disambiguate. When the replacement text is data rather than a template, escape it for the template language or use the function form of replacement, never hand-interpolate.
+Three traps. In Perl, `$0` is the name of the running script, not the match, and `${name}` is an ordinary Perl variable, not a named group. In Go, `$1x` is parsed as a group named `1x`, not group 1 plus the letter `x`; always brace Go references: `${1}x`. In Python, `\10` means group 10, not group 1 followed by a zero; write `\g<1>0` to disambiguate. When the replacement text is data rather than a template, escape it for the template language or use the function form of replacement, never hand-interpolate.
 
 ## Lookarounds
 
@@ -348,7 +357,7 @@ $ grep ' 500$' access.log | grep -v '/health'
 | Match rule | Leftmost-longest | Leftmost-longest | Leftmost-first | Leftmost-first | Leftmost-first | Leftmost-first | Leftmost-first |
 | Linear-time guarantee | No | No | No | No | No | Yes | Yes |
 
-Two false friends deserve their own line because they compile silently and mean something else. Python, JavaScript, and Java all read `[[:digit:]]` as an ordinary class plus a literal `]`, not a POSIX named class. Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier, so a hardened PCRE2 pattern silently loses its armor when ported.
+Two false friends deserve their own line because they compile and mean something else. Python and JavaScript read `[[:digit:]]` as an ordinary class plus a literal `]`, not a POSIX named class. Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier, so a hardened PCRE2 pattern silently loses its armor when ported.
 
 ### POSIX BRE Versus ERE
 
@@ -373,7 +382,7 @@ In BRE the bare `{2}` is three literal characters, so `grep -o 'a{2}'` finds not
 ### Portability Rules of Thumb
 
 1. Name the pattern's source and target flavor before you copy it anywhere; a pattern that compiles in the target is not thereby correct there.
-2. The safe common core across every non-POSIX flavor is: escaped literals, explicit classes (`[0-9]`, `[A-Za-z]`), `.`, the four quantifier spellings, lazy quantifiers, `(?:...)`, alternation, `^`, `$`, and ASCII-aware `\b`.
+2. The safe common core across every non-POSIX flavor is: escaped literals, explicit classes (`[0-9]`, `[A-Za-z]`), `.`, the four quantifier spellings, lazy quantifiers, `(?:...)`, alternation, `^`, `$`, and `\b` on ASCII text.
 3. Prefer explicit classes to shorthand in validation; `[0-9]` is ASCII everywhere, `\d` is not.
 4. Treat backreferences and lookarounds as engine commitments. They lock the pattern out of Go, Rust, and ripgrep without `-P`.
 5. Do not ship possessive or atomic syntax in a pattern meant to run everywhere; JavaScript and Go reject it, and Rust misreads it.
@@ -445,11 +454,7 @@ $ sed -n -E 's/.*status=([0-9]+).*/\1/p' app.log
 500
 ```
 
-In-place editing is the sharpest GNU-versus-BSD trap: GNU `sed -i` takes an attached suffix or none (`-i`, `-i.bak`); BSD `sed -i` requires a suffix argument (`-i ''`, `-i.bak`). The one spelling both accept is the attached form:
-
-```console
-$ sed -i.bak 's/INFO/info/' app.log
-```
+In-place editing differs between GNU and BSD `sed`; the attached-suffix form `sed -i.bak` works in both. [The Shell and Coreutils manual](/docs/shell_coreutils/#sed--i-works-on-linux-but-fails-on-macos) owns that trap and its error messages.
 
 ### awk
 
@@ -513,9 +518,9 @@ $ rg -N -o -P '(?<=status=)5\d\d' app.log
 500
 ```
 
-### jq test()
+### jq Regex Functions
 
-`jq`'s regex functions run Oniguruma, a backtracking PCRE-family engine, with lookarounds, backreferences, and named groups. Patterns live inside JSON strings, so every backslash is doubled.
+jq's regex functions (`test`, `match`, `capture`, `scan`, `splits`, `sub` and `gsub`) run Oniguruma, a backtracking engine with Perl-style syntax including lookarounds, backreferences and named groups. Patterns live inside jq string literals, so every backslash is doubled. The rest of jq belongs to [the jq and yq manual](/docs/jq_yq/).
 
 ```console
 $ echo '{"name":"web-01.example.test"}' | jq '.name | test("^web-"; "i")'
@@ -546,6 +551,8 @@ A regex on a backtracking engine is a program whose running time depends on the 
 
 `(a+)+$` against a run of `a` characters followed by `!` can never match, because the `!` sits before the end. A human sees that instantly. A backtracking engine proves it by trying every way to split the run of `a`s between the inner and outer quantifier, and a run of n characters splits `2^(n-1)` ways. Every added character doubles the work.
 
+Measured on one laptop; absolute times vary by machine, but each two added characters multiply the time by about four on every machine:
+
 | n | Python 3.14 | Node.js 24 |
 | --- | --- | --- |
 | 20 | 0.064 s | 0.10 s |
@@ -553,7 +560,7 @@ A regex on a backtracking engine is a program whose running time depends on the 
 | 26 | 3.7 s | 0.59 s |
 | 28 | 14.7 s | 2.4 s |
 
-The same pattern on the same shape of input takes Go's RE2-class engine 0.22 milliseconds at n=2,600. RE2-class engines never enumerate splits; the growth rate is the whole story, and it does not change with better hardware.
+The same pattern on the same shape of input takes Go's RE2-class engine about a tenth of a millisecond at n=2,600. RE2-class engines never enumerate splits; the growth rate is the whole story, and it does not change with better hardware.
 
 ### The Dangerous Shapes
 
@@ -561,14 +568,16 @@ Learn to see these in review. Each one means "there is more than one way to matc
 
 * **Nested quantifiers.** `(a+)+`, `(a*)*`, `(\w+\s?)*`. Bounding the inner quantifier does not help: `(a{1,10})+` grows exactly the same way.
 * **Overlapping alternation under a quantifier.** `(a|a)*`, `(\w|\d)+`, `(.|\s)*`. Whenever two branches can match the same text, a quantifier around them multiplies the choices.
-* **Adjacent quantifiers that can trade characters.** `.*(?:.*=.*)` is the shape behind Cloudflare's July 2019 global outage, per their own postmortem: several `.*` could split the same text among themselves.
-* **Unanchored patterns with a long failing scan.** `\s+$` against 20,000 trailing-looking whitespace characters that are not actually at the end was the shape behind Stack Overflow's July 2016 outage.
+* **Adjacent quantifiers that can trade characters.** `.*(?:.*=.*)` is the shape behind Cloudflare's global outage of 2 July 2019, per [their postmortem](https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/): several `.*` could split the same text among themselves.
+* **Unanchored patterns with a long failing scan.** A whitespace-trimming pattern ending in `[\s\u200c]+$`, run against roughly 20,000 consecutive whitespace characters that were not at the end of the string, took Stack Overflow down for 34 minutes on 20 July 2016, per [their postmortem](https://stackstatus.tumblr.com/post/147710624694/outage-postmortem-july-20-2016).
 
 The cure is to give every character exactly one way to be matched: replace `(.|\s)*` with `[\s\S]*`, replace `.*=.*` with `[^=]*=.*`, replace `(\w+\s?)*` with `\w+(?:\s\w+)*`.
 
 ### Defenses
 
 Fix the pattern first. Where the flavor supports it, an atomic group or possessive quantifier collapses the search back toward linear:
+
+Measured with Python 3.14:
 
 | Pattern | n=26 | n=2,600 |
 | --- | --- | --- |
@@ -620,7 +629,7 @@ This is the automata family's structural boundary, not a bug or a missing flag. 
 
 Symptom: the same alternation returns different substrings in `grep -E` versus everything else.
 
-POSIX tools are leftmost-longest; every other engine in this manual is leftmost-first. Order alternatives longest-first for the non-POSIX engines, or accept the POSIX answer when the target really is `grep` or `sed`.
+POSIX tools are leftmost-longest; every other engine in this manual is leftmost-first. Order alternatives longest-first for the non-POSIX engines, or accept the POSIX answer when the target is `grep` or `sed`.
 
 ### Validation Accepts a Trailing Newline or a Multiline Attack String
 
@@ -628,11 +637,15 @@ Symptom: `^\d+$` accepts `"42\n"` in Python, or `(?m)^[a-z]+$` approves `"safe\n
 
 Use `re.fullmatch()` or `\A...\z` instead of `^...$` for validation, and never pair `^...$` validation with multiline mode.
 
-### sed -i Fails With a Cryptic Command Error
+### grep Warns About a Stray Backslash
 
-Symptom: `sed: 1: "file": command c expects \ followed by text` after `sed -i 's/x/y/' file` on macOS.
+Symptom: GNU `grep` prints `grep: warning: stray \ before d` (or before another letter), and the pattern matches the wrong lines.
 
-BSD `sed -i` requires a suffix argument where GNU does not. Use the attached-suffix form, which both accept: `sed -i.bak 's/x/y/' file`.
+GNU `grep` has no `\d`; since 3.8 it warns and treats `\d` as a literal `d`. The same happens for any backslash before a character that is not special. Write the class out, or switch to the PCRE2 engine with `-P` when you need Perl syntax:
+
+```console
+$ grep -E 'status=[0-9]{3}' app.log
+```
 
 ### \d or \w Matches Non-ASCII Text Unexpectedly
 
@@ -652,7 +665,7 @@ Symptom: a hardened PCRE2 pattern with `a*+` behaves correctly under `pcre2grep`
 
 Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier; it is a false friend, not an error. Confine possessive and atomic syntax to code that names its engine explicitly.
 
-## Cheat Sheet
+## Quick Reference
 
 | Metacharacter | Meaning |
 | --- | --- |
@@ -682,7 +695,7 @@ Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a posses
 | `sed` | BRE default, `-E` for ERE | `-E -n`, `p` flag, `-i.bak` |
 | `awk` | ERE | `-F 're'`, `~`, `match()`, `sub()`, `gsub()` |
 | `rg` | Rust RE2-class by default | `-P -U --multiline-dotall -r -F -w -o -N` |
-| `jq` | Oniguruma (PCRE family) | `test() match() capture() scan() splits() sub() gsub()` |
+| `jq` | Oniguruma (Perl-style, backtracking) | `test() match() capture() scan() splits() sub() gsub()` |
 
 | Dangerous shape | Safe rewrite |
 | --- | --- |
@@ -693,11 +706,18 @@ Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a posses
 
 ## Sources
 
-- Each engine's own reference is authoritative over any summary, including this one.
-- [https://www.pcre.org/current/doc/html/](https://www.pcre.org/current/doc/html/) (PCRE2 10.47 syntax reference)
-- [https://docs.python.org/3/library/re.html](https://docs.python.org/3/library/re.html) (Python 3.14 `re` module)
-- [https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions) (JavaScript, including the `v` flag)
-- [https://pkg.go.dev/regexp/syntax](https://pkg.go.dev/regexp/syntax) (Go RE2 syntax)
-- [https://docs.rs/regex/latest/regex/](https://docs.rs/regex/latest/regex/) (Rust `regex` crate)
-- [https://jqlang.org/manual/](https://jqlang.org/manual/) (jq 1.7, Oniguruma regex functions)
-- [https://cwe.mitre.org/data/definitions/1333.html](https://cwe.mitre.org/data/definitions/1333.html) (CWE-1333, ReDoS)
+Each engine's own reference is authoritative over any summary, including this one.
+
+- [POSIX regular expressions (The Open Group Base Specifications, Chapter 9)](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap09.html): BRE and ERE syntax, bracket expressions, named classes and leftmost-longest matching.
+- [GNU grep manual](https://www.gnu.org/software/grep/manual/grep.html): `\w` and `\s` as extensions, backreferences, and `\d` under `-P` versus Perl and `pcre2grep`.
+- [PCRE2 pattern syntax](https://www.pcre.org/current/doc/html/pcre2pattern.html): PCRE2 10.49 lookbehind limits, possessive and atomic syntax, UCP and `\p`.
+- [Perl regular expressions (perlre)](https://perldoc.perl.org/perlre): Perl 5.44 syntax, variable-length lookbehind and `\K`.
+- [Python `re` module](https://docs.python.org/3/library/re.html): `\z` (added in 3.14), possessive quantifiers and atomic groups (3.11), named-group syntax and `fullmatch`.
+- [MDN regular expressions guide](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions): JavaScript syntax, including the `u` and `v` flags.
+- [Go `regexp/syntax`](https://pkg.go.dev/regexp/syntax): Go's RE2 syntax, named groups and what it rejects.
+- [RE2 syntax](https://github.com/google/re2/wiki/Syntax): the linear-time engine family and its unsupported constructs.
+- [Rust `regex` crate](https://docs.rs/regex/latest/regex/): syntax, Unicode defaults and the linear-time guarantee behind ripgrep.
+- [jq manual](https://jqlang.org/manual/): jq 1.8 regex functions and Oniguruma.
+- [CWE-1333](https://cwe.mitre.org/data/definitions/1333.html): inefficient regular expression complexity (ReDoS).
+- [Cloudflare outage postmortem, 2 July 2019](https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/): the `.*(?:.*=.*)` backtracking outage.
+- [Stack Overflow outage postmortem, 20 July 2016](https://stackstatus.tumblr.com/post/147710624694/outage-postmortem-july-20-2016): the whitespace-trimming backtracking outage.
