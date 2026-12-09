@@ -1,6 +1,6 @@
 ---
 title: "Backup and Recovery Field Manual"
-description: "3-2-1 in plain words, RPO and RTO, restic end to end, pg_dump and WAL archiving, volume snapshots, and testing restores on a schedule."
+description: "The rules that make backups real (3-2-1, RPO and RTO, restore drills), with restic, PostgreSQL dumps and WAL archiving, and LVM and ZFS snapshots worked end to end."
 sidebar:
   label: "Backup and Recovery"
   order: 55
@@ -8,108 +8,137 @@ sidebar:
 
 ## About This Manual
 
-This manual covers the rules that make a backup policy mean something, then the tools: restic as the worked example for host-level backup, `pg_dump`/`pg_restore` and WAL archiving in brief for databases, LVM and ZFS snapshots in brief, and where Kubernetes state fits.
+This manual covers the rules that make a backup policy mean something, then the tools: restic as the worked example for host-level backup, `pg_dump`, `pg_restore` and WAL archiving for PostgreSQL, LVM and ZFS snapshots, and where Kubernetes fits. It owns backup principles for the series: the 3-2-1 rule, recovery objectives and restore drills. Kubernetes objects and volumes belong to [the Velero manual](/docs/velero/), Longhorn volume backups to [the Longhorn manual](/docs/longhorn/), etcd snapshots to [the etcd manual](/docs/etcd/), and pgBackRest to [the Databases manual](/docs/databases/). You need a Linux shell ([the Linux and systemd manual](/docs/linux_systemd/)) and, for the object storage examples, an S3-compatible bucket ([the Object Storage manual](/docs/object_storage/)).
 
-It was written against **restic 0.19.1** (released 2026-07-05), the current stable line, with commands checked against the official documentation on 2026-12-09. Everything shown is unchanged behavior across the 0.18 and 0.19 lines unless flagged inline.
+It was written against **restic 0.20.0**, released 2026-11-19, and PostgreSQL 19, released 2026-11-19. Every restic command shown also works on the 0.18 and 0.19 lines. Commands and defaults were checked against the official documentation on 2026-12-09.
 
-One sentence carries the whole manual: a backup exists when you have restored from it, and not before. Everything below either builds toward that restore or measures it.
+## What It Is
 
-## The Rules First
+A backup is an independent copy of data that you can restore after the original is lost, damaged or encrypted by an attacker. Recovery is the process of getting a working service back from that copy, and it is the part that counts. For example, a nightly copy of a database to a bucket in another region is a backup; restoring it onto a clean server, starting the application and confirming last night's orders are present is recovery.
+
+One sentence carries this whole manual: a backup exists when you have restored from it, and not before. Everything below either builds toward that restore or measures it.
+
+## The Rules
+
+These rules apply to every tool in the series. Settle them before you choose software.
 
 ### 3-2-1, in Plain Words
 
-Keep three copies of the data, on two different kinds of storage, with one copy offsite. That is the whole rule, and it encodes three independent failure assumptions: a bad copy, a bad system, and a bad site. It still holds, with one addition the ransomware era forced: at least one copy should be offline or immutable, meaning no credential in normal daily use can modify or delete it before a retention clock expires. Shorthand for the full version: 3-2-1-1-0, three copies, two media types, one offsite, one offline or immutable, zero restore errors, where the zero is earned by actually running the drills later in this manual.
+Keep three copies of the data, on two different kinds of storage, with one copy offsite. The rule encodes three independent failure assumptions: a bad copy, a bad system and a bad site.
+
+Ransomware added one more requirement: keep at least one copy offline or immutable, meaning no credential in normal daily use can change or delete it before a retention date passes. Backup vendors shorten the full version to 3-2-1-1-0: three copies, two media types, one offsite, one offline or immutable, and zero errors when you test a restore. The zero is earned by running the drills later in this manual.
 
 ### Backup Versus Replication Versus Snapshot
 
-These three all produce "another copy," and conflating them is how estates die in the gaps between them.
+All three produce "another copy", and confusing them leaves gaps that lose data.
 
 | | Replication | Snapshot | Backup |
 | --- | --- | --- | --- |
 | What it is | A live second copy, synchronized continuously | A point-in-time image, usually copy-on-write, stored with or near the original | An independent copy on separate infrastructure, with its own retention history |
-| Protects against | Hardware loss, node loss, zone loss | Fat fingers and bad deploys, within the snapshot's lifetime | Everything else: deletion, corruption, ransomware, site loss, account compromise |
-| Does not protect against | Anything you do: a `DELETE` or an attacker's encryption replicates perfectly, in milliseconds | Loss of the system holding it; a snapshot on the same array dies with the array | Nothing, if restores are rehearsed; everything, if they are not |
+| Protects against | Hardware, node or zone loss | Bad changes you notice while the snapshot exists | Deletion, corruption, ransomware, site loss, account compromise |
+| Does not protect against | Your own mistakes: a `DELETE` or an attacker's encryption replicates in milliseconds | Loss of the system holding it; a snapshot on the same array dies with the array | Nothing, if restores are rehearsed; everything, if they are not |
 
-Say the short version out loud in every design review: replication is availability, snapshots are convenience, backups are survival. A database with replication factor three and no backups is one bad `WHERE` clause from extinction, replicated perfectly three times.
+The short version for design reviews: replication is availability, snapshots are convenience, backups are survival. A database with three replicas and no backups is one bad `WHERE` clause from losing everything, three times over.
 
-### RPO and RTO, One Line Each
+### RPO and RTO
 
-**RPO (recovery point objective):** the most data you can afford to lose, measured in time. An RPO of one hour means losing up to the last hour is survivable; a nightly dump cannot deliver that, continuous WAL archiving can.
+The **recovery point objective (RPO)** is the most data you can afford to lose, measured in time. An RPO of one hour means losing up to the last hour is survivable. A nightly dump cannot deliver that; continuous WAL archiving can.
 
-**RTO (recovery time objective):** the most time you can afford to be down before service is restored. Restoring 10 TB from a deep archive tier cannot deliver a four-hour RTO; a warm standby can.
+The **recovery time objective (RTO)** is the longest you can afford to be down before service is restored. Restoring 10 TB from a deep archive tier cannot meet a four-hour RTO; a warm standby can.
 
 Write both numbers per dataset, not per estate. The production database and the build cache do not share an RPO, and pretending they do either overspends on the cache or endangers the database.
 
 ### Restore Is the Product
 
-A schedule that runs, a green dashboard, and a checksummed upload are evidence that a process executed, not that recovery works. The only proof is a rehearsed restore: timed, documented, and repeated on a calendar. Everything in this manual below exists to make that restore possible and fast; nothing in it matters if you have never actually done one.
+A schedule that runs, a green dashboard and a checksummed upload prove that a process executed, not that recovery works. The only proof is a rehearsed restore: timed, documented and repeated on a calendar. [Testing Restores on a Schedule](#testing-restores-on-a-schedule) shows how.
 
 ## restic End to End
 
-restic is a free, open-source backup tool that encrypts and deduplicates every backup into a content-addressed repository. It backs up to local disk, SFTP, its own `rest-server`, or any S3-compatible bucket, and every snapshot is incremental by content, so twenty nightly backups of a mostly static host cost barely more than one.
+With the rules set, you need a tool that makes copies cheap and restores dependable. restic is a free, open-source backup program that encrypts and deduplicates every backup into a content-addressed repository. Content-addressed means data is stored by a hash of its content, so a block already in the repository is never uploaded twice. restic backs up to local disk, SFTP, its own `rest-server`, or any S3-compatible bucket, and twenty nightly backups of a mostly static host cost little more than one.
 
-### Init
+Distribution packages often lag behind the current release. The project publishes static binaries with signed checksums on GitHub, and an official binary updates itself with `restic self-update`. Upgrade to 0.20.0 or later: it fixes two restore security issues, one of which let a crafted snapshot write outside the restore target.
 
-Initialize a repository. The example below targets an S3-compatible bucket; set the endpoint and credentials as environment variables first:
+### Initialize a Repository
+
+restic reads its repository location and credentials from environment variables, which keeps secrets out of your shell history. Keep them in a file that only you can read, such as `~/.config/restic/env`:
+
+```sh
+export RESTIC_REPOSITORY=s3:https://s3.example.com/example-bucket/restic-repo
+export AWS_ACCESS_KEY_ID=<access-key>
+export AWS_SECRET_ACCESS_KEY=<secret-key>
+export RESTIC_PASSWORD_FILE=$HOME/.config/restic/password
+```
+
+`RESTIC_PASSWORD_FILE` points at a file holding the repository password, so the password itself never appears in the environment file.
+
+Load the settings into your shell:
 
 ```console
-$ export RESTIC_REPOSITORY=s3:https://s3.example.test/example-bucket/restic-repo
-$ export AWS_ACCESS_KEY_ID=<access-key>
-$ export AWS_SECRET_ACCESS_KEY=<secret-key>
-$ export RESTIC_PASSWORD=<repository-password>
+$ source ~/.config/restic/env
+```
+
+Create the repository:
+
+```console
 $ restic init
 ```
 
 :::caution
-The repository password encrypts everything in it and is never stored anywhere restic controls. Losing it means losing every backup in the repository. Put it in escrow before you run a single backup; see [Testing Restores on a Schedule](#testing-restores-on-a-schedule) for what escrow means in practice.
+The repository password encrypts everything in the repository, and restic stores no copy of it. Losing it means losing every backup in the repository. Put it in escrow before you run a single backup; [Testing Restores on a Schedule](#testing-restores-on-a-schedule) explains what escrow means in practice.
 :::
 
-### Backup
+### Back Up
 
-Back up a directory tree:
+Back up a set of directories:
 
 ```console
 $ restic backup /etc /home /var/lib/app
 ```
 
-Tag a backup so you can find it by purpose later, not just by date:
+Tag a backup so you can find it by purpose later, not only by date:
 
 ```console
 $ restic backup /var/lib/app --tag pre-upgrade
 ```
 
-### Snapshots
+### List and Compare Snapshots
 
-List every snapshot in the repository:
+Each `restic backup` run creates a snapshot: a record of the backed-up files at that moment. List every snapshot in the repository:
 
 ```console
 $ restic snapshots
 ```
 
-List only the snapshots carrying a tag:
+List only the snapshots that carry a tag:
 
 ```console
 $ restic snapshots --tag pre-upgrade
 ```
 
-See exactly which files changed between two snapshots, the fastest way to answer "did this backup actually capture my change":
+See which files changed between two snapshots, the fastest way to confirm a backup captured your change:
 
 ```console
 $ restic diff <snapshot-id-1> <snapshot-id-2>
 ```
 
-### Check
+### Check Repository Integrity
 
-Verify repository integrity on a schedule, not only when something looks wrong:
+Verify the repository's structure on a schedule, not only when something looks wrong:
 
 ```console
 $ restic check
 ```
 
-Run the slower, thorough pass that reads every data block back from storage, periodically, for the paranoid case where corruption happened silently at the storage layer:
+Read back and verify every data block from storage. This downloads the whole repository, so run it periodically rather than nightly:
 
 ```console
 $ restic check --read-data
+```
+
+Spread that cost over time by reading one fifth of the data per run, with a different fifth each night:
+
+```console
+$ restic check --read-data-subset=1/5
 ```
 
 ### Restore
@@ -120,13 +149,13 @@ Restore an entire snapshot to a target directory:
 $ restic restore latest --target /tmp/restore-test
 ```
 
-Restore a single file from an older snapshot to an alternate path, without touching anything else:
+Restore a single file from an older snapshot, without touching anything else:
 
 ```console
 $ restic restore <snapshot-id> --target /tmp/restore-test --include /etc/app.conf
 ```
 
-Mount the repository as a browsable filesystem when you need to look before you restore (requires FUSE):
+Mount the repository as a browsable file system when you need to look before you restore. This needs FUSE on the host:
 
 ```console
 $ restic mount /mnt/restic-browse
@@ -134,163 +163,204 @@ $ restic mount /mnt/restic-browse
 
 ### Forget and Prune
 
-Apply a retention policy, keeping a sensible ladder of recent and older snapshots:
+A retention policy decides which snapshots to keep. `forget` removes snapshot records according to the policy; this example keeps 14 daily, 8 weekly and 6 monthly snapshots:
 
 ```console
 $ restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 6
 ```
 
-`forget` alone only removes snapshot references; the underlying data blocks they pointed to stay in the repository until you reclaim the space:
+`forget` alone frees no space, because the data blocks those snapshots referenced stay in the repository. `prune` removes the blocks nothing references any more:
 
 ```console
 $ restic prune
 ```
 
-Do both together in normal operation, since `forget` without `prune` never actually shrinks the repository:
+In normal operation, do both in one command:
 
 ```console
 $ restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune
 ```
 
-Put `backup`, `check`, and `forget --prune` on the same schedule. An unpruned repository grows forever; an unchecked one is a backup you are merely hoping still works.
+Put `backup`, `check` and `forget --prune` on the same schedule. An unpruned repository grows forever; an unchecked one is a backup you are hoping still works.
 
-## pg_dump/pg_restore and WAL Archiving, in Brief
+## PostgreSQL Dumps and WAL Archiving
 
-Databases cannot be backed up by copying their live data files; you will capture a torn, mid-write state. Say it plainly in reviews: never copy a live data directory and call it a backup.
+Files are the easy case. Databases cannot be backed up by copying their live data files, because the copy captures a torn, mid-write state. Never copy a live data directory and call it a backup.
 
-**`pg_dump`** exports a consistent logical snapshot of one database, portable across PostgreSQL versions:
+**`pg_dump`** exports a consistent logical copy of one database, portable across PostgreSQL versions. Take a dump in the compressed custom format:
 
 ```console
 $ pg_dump -Fc -d <db> -f backup.dump
 ```
 
+Restore it into an existing database, dropping and recreating every object the dump contains:
+
 ```console
 $ pg_restore -d <db> --clean --if-exists backup.dump
 ```
 
-Logical dumps are right for small databases, migrations, and belt-and-suspenders copies of specific critical tables. They do not scale to large databases as a primary strategy: dump and restore of terabytes takes hours, rebuilding every index takes more, and your RPO equals your dump interval exactly.
+Logical dumps suit small databases, migrations and extra copies of critical tables. They do not scale as the main strategy for large databases: dumping and restoring terabytes takes hours, rebuilding every index takes more, and the RPO equals the dump interval.
 
-**WAL archiving** is the mechanism that turns "last night's dump" into "any moment in the last week." PostgreSQL writes every change to its write-ahead log before applying it; continuously archiving those segments alongside periodic base backups lets you replay to any point inside the archived window, which is point-in-time recovery (PITR). This is what a tool like pgBackRest automates in full: scheduled base backups, continuous WAL archiving to object storage, and a restore command that can target an exact timestamp instead of only "the most recent backup." See the [Databases Field Manual](/docs/databases#backup-pg_dump-versus-pgbackrest-in-brief) for the pgBackRest command set.
+**WAL archiving** turns "last night's dump" into "any moment in the last week". PostgreSQL writes every change to its write-ahead log (WAL) before applying it. Continuous archiving copies each finished WAL segment somewhere safe, and together with periodic base backups (taken with `pg_basebackup` or a backup tool) it lets you replay to any point inside the archived window. That is point-in-time recovery (PITR).
 
-## Volume Snapshots, in Brief
+Archiving needs three settings in `postgresql.conf`: `wal_level` set to `replica` or higher, `archive_mode` set to `on`, and either `archive_command` (a shell command) or `archive_library` (a loadable module) to copy each segment. When the command fails, PostgreSQL keeps the segment and retries, so WAL piles up in `pg_wal/`; if that file system fills, the server shuts down until you free space.
 
-One layer below the database, storage snapshots capture a whole volume at an instant. Two qualifiers decide whether a snapshot is a useful backup ingredient or a trap.
-
-**Crash consistency versus application consistency.** A bare snapshot of a running database's volume is equivalent to pulling the power cord: usually recoverable through WAL replay, never guaranteed. Coordinating with the application first (telling PostgreSQL to enter backup mode, or freezing the filesystem) upgrades a crash-consistent snapshot to an application-consistent one.
-
-**Locality.** A snapshot stored on the same array, pool, or cluster it protects dies with that array, pool, or cluster. A snapshot only becomes a backup once it is sent somewhere independent.
-
-**LVM** snapshots a logical volume as a copy-on-write point in time:
+Check that archiving is succeeding now, not only configured:
 
 ```console
-$ lvcreate --size 10G --snapshot --name app-snap /dev/vg0/app-data
+$ psql -d <db> -c "SELECT archived_count, last_archived_wal, failed_count, last_failed_wal, last_failed_time FROM pg_stat_archiver;"
 ```
 
-Mount the snapshot read-only to back it up without touching the live volume:
+A rising `failed_count` or an old `last_archived_wal` means the archive has stopped advancing. pgBackRest automates base backups, WAL archiving and timestamp-targeted restores; [the Databases manual](/docs/databases/#backup-pg_dump-versus-pgbackrest-in-brief) covers its commands.
+
+## Volume Snapshots
+
+One layer below the database, storage snapshots capture a whole volume at one instant. Two questions decide whether a snapshot is a useful backup ingredient or a trap.
+
+**Is it crash-consistent or application-consistent?** A plain snapshot of a running database's volume is crash-consistent: equivalent to pulling the power cord. Recovery through the database's own log replay usually works but is not guaranteed. Coordinating with the application first (putting PostgreSQL into backup mode, or freezing the file system with `fsfreeze`) makes the snapshot application-consistent.
+
+**Where does it live?** A snapshot stored on the same array, pool or cluster it protects dies with that array, pool or cluster. A snapshot becomes a backup only when you send it somewhere independent.
+
+**LVM** (the Linux Logical Volume Manager) creates a copy-on-write snapshot of a logical volume. The `--size` value reserves space for changes made while the snapshot exists:
 
 ```console
-$ mount -o ro /dev/vg0/app-snap /mnt/snap
+$ sudo lvcreate --size 10G --snapshot --name app-snap /dev/vg0/app-data
 ```
 
-**ZFS** snapshots are native and nearly free to take; `zfs send`/`receive` is what turns one into a real, independent copy:
+Mount the snapshot read-only and back it up with restic, without touching the live volume:
 
 ```console
-$ zfs snapshot tank/app@2026-12-09
+$ sudo mount -o ro /dev/vg0/app-snap /mnt/snap
 ```
 
-Send it to another pool or host over SSH, the step that makes it offsite:
+Remove the snapshot when the backup finishes; an LVM snapshot that fills its reserved space becomes invalid:
 
 ```console
-$ zfs send tank/app@2026-12-09 | ssh backup-host zfs receive backup/app
+$ sudo lvremove /dev/vg0/app-snap
 ```
 
-Send only the incremental change since the last snapshot, for a daily routine that does not resend the whole dataset:
+**ZFS** snapshots are native and nearly free to take. `zfs send` and `zfs receive` turn one into an independent copy. Take a snapshot named for the date:
 
 ```console
-$ zfs send -i tank/app@2026-12-08 tank/app@2026-12-09 | ssh backup-host zfs receive backup/app
+$ sudo zfs snapshot tank/app@2026-12-09
 ```
 
-Snapshots shine as the fast local-rollback tier (a checkpoint before an upgrade, fat-finger recovery in minutes) and as the quiesced source from which a slower, real backup is taken without stopping the service. They are never a substitute for an independent, offsite backup.
+Send it to a pool on another host over SSH, the step that makes it offsite. The remote account needs permission to receive, either as root or through ZFS delegation (`zfs allow`):
+
+```console
+$ sudo zfs send tank/app@2026-12-09 | ssh backup.example.com zfs receive backup/app
+```
+
+Send only the changes since the previous snapshot, for a daily routine that does not resend the whole dataset:
+
+```console
+$ sudo zfs send -i tank/app@2026-12-08 tank/app@2026-12-09 | ssh backup.example.com zfs receive backup/app
+```
+
+Snapshots are the fast local rollback tier (a checkpoint before an upgrade, recovery from a mistake in minutes) and a stable source from which a slower, real backup is taken without stopping the service. They never replace an independent, offsite backup.
 
 ## Kubernetes State
 
-A Kubernetes cluster adds a layer nothing above this section covers: the API objects themselves, Deployments, Services, ConfigMaps, and everything that defines the cluster's configuration reality, not just its data. Velero is the standard tool for backing up and restoring that layer, including triggering volume snapshots and moving their data into object storage so a backup survives the cluster it came from.
+A Kubernetes cluster adds a layer the tools above do not see: the API objects themselves, such as Deployments, Services and ConfigMaps, that define what the cluster runs. Three manuals cover it:
 
-This manual does not duplicate that material. See the [Velero Field Manual](/docs/velero) for the full command set. The division of labor to remember: Velero is excellent for cluster state and ordinary volumes, and your databases still deserve their own database-native backups from this manual, running through their own operator rather than relying on Velero to understand their internals.
+- [The Velero manual](/docs/velero/) backs up API objects and volume data to object storage, so a backup outlives the cluster it came from.
+- [The Longhorn manual](/docs/longhorn/) covers Longhorn volume snapshots and its own backup target.
+- [The etcd manual](/docs/etcd/) covers snapshots of the cluster's datastore for control-plane recovery.
+
+Databases inside Kubernetes still deserve database-native backups from this manual, usually run by their operator, rather than relying on a volume tool to understand their internals.
 
 ## Testing Restores on a Schedule
 
-A restore drill is a scheduled, scoped rehearsal, not an ad hoc check. Pick a dataset, declare a scenario ("the primary host is gone," "someone deleted the reports prefix an hour ago"), and execute the actual runbook on clean infrastructure, timing every step, until the result is verified good. Then write down the timing and whatever the runbook got wrong, while it is still fresh.
+Everything so far produces copies; this section proves they work. A restore drill is a scheduled, scoped rehearsal, not an ad hoc check. Pick a dataset, declare a scenario ("the primary host is gone", "someone deleted the reports prefix an hour ago"), and run the written runbook on clean infrastructure, timing every step, until the result is verified good. Then write down the timing and whatever the runbook got wrong while it is fresh.
 
 Five rules keep drills honest:
 
-**Restore to clean ground.** A restore onto the surviving primary only proves half the path. Use a fresh host, an empty bucket, and escrow keys only, never the live credentials already sitting on the box you are testing against.
+**Restore to clean ground.** A restore onto the surviving primary proves only half the path. Use a fresh host, an empty bucket and escrowed keys only, never the live credentials already sitting on the machine you are testing.
 
-**Verify like a skeptic.** Row counts, checksums against known references, an application smoke test, a PITR landing on the exact pre-incident timestamp. "It mounted" is not verification.
+**Verify like a skeptic.** Use row counts, checksums against known references, an application smoke test, and a PITR that lands on the exact pre-incident timestamp. "It mounted" is not verification.
 
-**Time everything, publish the number.** The measured wall clock is your real RTO. Put it beside the objective you wrote down and reconcile the gap in writing when they disagree.
+**Time everything and publish the number.** The measured wall-clock time is your real RTO. Put it beside the objective you wrote down and explain any gap in writing.
 
-**Rotate scenarios and operators.** Alternate full-loss, point-in-time, single-file, and host-level drills, and have someone other than the usual owner run from the written runbook alone. A procedure only one person can execute is a bus-factor incident report waiting to happen.
+**Rotate scenarios and operators.** Alternate full-loss, point-in-time, single-file and host-level drills, and have someone other than the usual owner run from the written runbook alone. A procedure only one person can run fails when that person is away.
 
-**Calendar it like patching.** Quarterly per critical dataset is a defensible floor; monthly where the data is the business. The drill that gets skipped in a busy quarter is the one that would have caught the broken `archive_command` or the expired bucket credential.
+**Put it on the calendar like patching.** Quarterly per critical dataset is a defensible floor; monthly where the data is the business. The drill that gets skipped in a busy quarter is the one that would have caught the broken `archive_command` or the expired bucket credential.
 
-Key escrow deserves its own drill discipline, because it is the single point of failure hiding inside every encrypted backup: every backup encryption key or repository password needs at least two offline, offsite copies under explicit, recorded custody, and the escrow itself needs testing by performing a restore using only the escrowed materials, on hardware that has never held the key.
+Key escrow needs its own discipline, because it is the single point of failure inside every encrypted backup. Every backup encryption key and repository password needs at least two offline, offsite copies with recorded custody. Test the escrow itself by restoring with only the escrowed material, on hardware that has never held the key.
 
 ## When It Breaks
 
 ### restic Says the Repository Is Locked
 
-Symptom: `unable to create lock` or a stale lock blocking a new operation after a backup job was killed mid-run.
+Symptom: `unable to create lock` or a lock blocking a new operation, usually after a backup job was killed mid-run.
 
-List current locks:
+restic operations can be interrupted at any point without damaging the repository, but they may leave a lock behind. List the current locks:
 
 ```console
 $ restic list locks
 ```
 
-Remove a stale lock once you have confirmed no other process is actually running against the repository:
+Remove stale locks, which restic identifies as old or belonging to a process that no longer runs:
 
 ```console
 $ restic unlock
 ```
 
+If a lock remains and you are certain no other restic process is using the repository, `--remove-all` removes every lock. Never use it while a backup or prune might be running.
+
 ### restic check Reports Errors
 
-Symptom: `restic check` reports pack or index errors instead of a clean pass.
+Symptom: `restic check` ends with `Fatal: repository contains errors` instead of a clean pass.
 
-Run the read-data pass to confirm whether the corruption is in the index or in the actual stored data:
+Stop scheduled `forget` and `prune` runs first; they can remove data you need for repair. Run the full check and keep its output:
 
 ```console
 $ restic check --read-data
 ```
 
-An index-only problem can sometimes be repaired by rebuilding the index; data corruption in the backend means the affected snapshots are compromised and you should restore from an earlier, verified-good snapshot instead of trusting a partial repair.
+Copy at least the repository's `index` and `snapshots` directories before changing anything, so you can roll back a failed repair. Then follow the instructions `check` prints: it names `restic repair packs` for damaged pack files and `restic repair snapshots` for unreadable snapshots. If it names neither, rebuild the index:
+
+```console
+$ restic repair index
+```
+
+`ciphertext verification failed` errors usually point at failing hardware; fix the hardware before repairing, or the damage returns. After any repair, restore from an affected snapshot and verify the files before trusting it.
 
 ### Restore Is Much Slower Than the Backup Was
 
-Symptom: backups complete quickly but a full restore takes far longer than expected, breaking the RTO you wrote down.
+Symptom: backups finish quickly but a full restore takes far longer than expected, breaking the RTO you wrote down.
 
-This is the single most common gap between a written RPO/RTO and reality, because nobody measures restore time until the drill. Time a real restore of the actual dataset size, not a small sample, and update the written RTO (or the restore architecture) to match what you measured, not what you hoped.
+Incremental backups upload only changes; a full restore downloads everything, often from a slower storage tier. This is the most common gap between a written RTO and reality, because nobody measures restore time until the drill. Time a restore of the full dataset, not a small sample, and change the written RTO or the restore architecture (a closer copy, a warmer tier, a standby) to match what you measured.
 
 ### WAL Archiving Gap Breaks Point-in-Time Recovery
 
-Symptom: a PITR restore fails or stops short of the target timestamp with a message about a missing WAL segment.
+Symptom: a PITR restore fails or stops short of the target time with a message about a missing WAL segment.
 
-The `archive_command` on the primary failed silently for some period, leaving a gap in the archive the restore needs to replay through. Confirm continuous archiving is actually succeeding right now, not just configured, before trusting any backup built on top of it; a backup tool that reports success on the base backup says nothing about whether the WAL stream feeding PITR has a hole in it.
+PostgreSQL does not skip segments when `archive_command` fails; it retries. A gap therefore means the command reported success without storing the segment (for example, a script that swallows errors), or segments were deleted from the archive afterwards by a lifecycle rule or a cleanup job. Check `pg_stat_archiver` as shown in [PostgreSQL Dumps and WAL Archiving](#postgresql-dumps-and-wal-archiving), make sure the archive command returns non-zero on any failure, and take a fresh base backup so new restores do not need the missing range. A backup tool that reports a successful base backup says nothing about whether the WAL stream after it is complete; pgBackRest's `check` command tests that path.
 
-### Immutable or Locked Backup Won't Delete (On Purpose)
+### Immutable Backup Will Not Delete
 
-Symptom: an attempt to delete a backup object fails even with credentials that normally have delete permission.
+Symptom: deleting a backup object fails with `403 Forbidden`, even with credentials that normally can delete.
 
-If the object sits under object lock in compliance mode, this is correct behavior, not a bug: compliance mode has no override, not for an administrator, not for the storage provider's own support staff, until the retention date passes. Governance mode can be overridden by a principal explicitly granted bypass permission; check which mode protects the object before assuming something is broken. Test retention settings in governance mode on a throwaway bucket before ever setting compliance mode on real data, because a mistaken ten-year retention is ten years of storage bills nobody can waive.
+If the object version is under S3 Object Lock in compliance mode, this is correct behavior: no user, including the account's root user, can delete it or shorten its retention until the retain-until date passes. Governance mode can be overridden by a principal with the `s3:BypassGovernanceRetention` permission that sends the bypass header. Check which mode protects the object before assuming something is broken. A delete without a version ID does succeed, but it only adds a delete marker; the locked version and its storage cost remain.
+
+Test retention settings in governance mode on a throwaway bucket before setting compliance mode on real data. A mistaken ten-year compliance retention is ten years of storage bills nobody can waive.
 
 ### Snapshot-Based Backup Restores to a Torn State
 
-Symptom: a database restored from a volume snapshot shows corruption or fails to start cleanly, where a logical dump of the same data would not have.
+Symptom: a database restored from a volume snapshot shows corruption or fails to start, where a logical dump of the same data would not.
 
-The snapshot was crash-consistent, not application-consistent: it captured the volume mid-write with no coordination from the database. Recovery through the database's own crash-recovery mechanism (WAL replay on startup) is the expected and often sufficient path; if it is not enough, the snapshot process needs to quiesce the application (freeze writes or enter a backup mode) before the snapshot is taken, not after.
+The snapshot was crash-consistent: it captured the volume mid-write with no coordination from the database. The database's own crash recovery (WAL replay on startup) is the expected and often sufficient path. If it is not enough, quiesce the application (freeze writes or enter backup mode) before the snapshot is taken, not after.
 
-## Command Cheat Sheet
+## Quick Reference
+
+| Policy Check | Target |
+| --- | --- |
+| Copies | Three, on two kinds of storage, one offsite, one offline or immutable |
+| Objectives | RPO and RTO written per dataset |
+| Integrity | `restic check` on every backup run; `--read-data` or a subset periodically |
+| Drills | Quarterly per critical dataset at minimum; restored to clean ground and timed |
+| Keys | Two offline, offsite escrow copies of every key and password, tested by a restore |
+| Databases | Native dumps or WAL archiving, never a copy of the live data directory |
 
 | Task | Command |
 | --- | --- |
@@ -299,24 +369,31 @@ The snapshot was crash-consistent, not application-consistent: it captured the v
 | List snapshots | `restic snapshots` |
 | Diff two snapshots | `restic diff <id1> <id2>` |
 | Verify repository | `restic check` |
-| Deep verify (reads all data) | `restic check --read-data` |
+| Verify all data | `restic check --read-data` |
+| Verify a fifth of the data | `restic check --read-data-subset=1/5` |
 | Restore latest snapshot | `restic restore latest --target <dir>` |
 | Restore one file | `restic restore <id> --target <dir> --include <path>` |
 | Apply retention and reclaim space | `restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune` |
-| List and clear a stale lock | `restic list locks` then `restic unlock` |
-| Postgres logical dump | `pg_dump -Fc -d <db> -f backup.dump` |
-| Postgres logical restore | `pg_restore -d <db> --clean --if-exists backup.dump` |
-| LVM snapshot | `lvcreate --size <size> --snapshot --name <name> <lv-path>` |
-| ZFS snapshot | `zfs snapshot <pool>/<dataset>@<label>` |
-| ZFS send full copy offsite | `zfs send <pool>/<dataset>@<label> \| ssh <host> zfs receive <pool>/<dataset>` |
-| ZFS send incremental | `zfs send -i <prev> <current> \| ssh <host> zfs receive <pool>/<dataset>` |
+| List locks | `restic list locks` |
+| Remove stale locks | `restic unlock` |
+| Rebuild the index | `restic repair index` |
+| PostgreSQL logical dump | `pg_dump -Fc -d <db> -f backup.dump` |
+| PostgreSQL logical restore | `pg_restore -d <db> --clean --if-exists backup.dump` |
+| WAL archiver status | `psql -c "SELECT * FROM pg_stat_archiver;"` |
+| LVM snapshot | `sudo lvcreate --size <size> --snapshot --name <name> <lv-path>` |
+| ZFS snapshot | `sudo zfs snapshot <pool>/<dataset>@<label>` |
+| ZFS send offsite | `sudo zfs send <pool>/<dataset>@<label> \| ssh <host> zfs receive <pool>/<dataset>` |
+| ZFS send incremental | `sudo zfs send -i <previous> <current> \| ssh <host> zfs receive <pool>/<dataset>` |
 
 ## Sources
 
-- restic documentation: [https://restic.readthedocs.io](https://restic.readthedocs.io)
-- restic 0.19.1 release notes: [https://restic.net/blog/2026-07-05/restic-0.19.1-released/](https://restic.net/blog/2026-07-05/restic-0.19.1-released/)
-- PostgreSQL `pg_dump` reference: [https://www.postgresql.org/docs/current/app-pgdump.html](https://www.postgresql.org/docs/current/app-pgdump.html)
-- pgBackRest user guide: [https://pgbackrest.org/user-guide.html](https://pgbackrest.org/user-guide.html)
-- OpenZFS `zfs-send` reference: [https://openzfs.github.io/openzfs-docs/man/master/8/zfs-send.8.html](https://openzfs.github.io/openzfs-docs/man/master/8/zfs-send.8.html)
-- Velero documentation: [https://velero.io/docs/](https://velero.io/docs/)
-- AWS S3 Object Lock: [https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html)
+- [restic documentation](https://restic.readthedocs.io): repository setup, backup, check, restore, forget and prune.
+- [restic 0.20.0 release](https://github.com/restic/restic/releases/tag/v0.20.0): release date and the two restore security fixes.
+- [restic troubleshooting guide](https://restic.readthedocs.io/en/stable/077_troubleshooting.html): interrupted operations, `repair index`, `repair packs` and `repair snapshots`.
+- [PostgreSQL continuous archiving and PITR](https://www.postgresql.org/docs/current/continuous-archiving.html): archive settings, retry behavior, `pg_basebackup`.
+- [PostgreSQL `pg_dump` reference](https://www.postgresql.org/docs/current/app-pgdump.html) and [versioning policy](https://www.postgresql.org/support/versioning/): dump formats and the PostgreSQL 19 release date.
+- [pgBackRest user guide](https://pgbackrest.org/user-guide.html): physical backups and WAL archiving.
+- [LVM `lvcreate` manual page](https://man7.org/linux/man-pages/man8/lvcreate.8.html): snapshot creation and size.
+- [OpenZFS `zfs-send` reference](https://openzfs.github.io/openzfs-docs/man/master/8/zfs-send.8.html): full and incremental sends.
+- [AWS S3 Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html): compliance and governance modes, delete markers.
+- [Velero documentation](https://velero.io/docs/): Kubernetes backup, covered in the Velero manual.
