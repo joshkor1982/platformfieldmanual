@@ -5,13 +5,13 @@ export const CATEGORIES = [
     key: 'orchestration',
     title: 'Orchestration and Management',
     blurb: 'Kubernetes and everything that schedules, routes and connects workloads.',
-    slugs: ['kubernetes', 'kubernetes_security', 'helm', 'istio', 'traefik', 'haproxy', 'nginx', 'nats'],
+    slugs: ['kubernetes', 'kubernetes_security', 'helm', 'istio', 'traefik', 'haproxy', 'nginx', 'etcd', 'coredns'],
   },
   {
     key: 'runtime',
     title: 'Runtime',
     blurb: 'Containers, container networking, and the storage under them.',
-    slugs: ['docker', 'podman', 'cilium', 'longhorn', 'velero'],
+    slugs: ['docker', 'podman', 'cilium', 'longhorn', 'velero', 'containerd'],
   },
   {
     key: 'provisioning',
@@ -23,7 +23,7 @@ export const CATEGORIES = [
     key: 'security',
     title: 'Security and Compliance',
     blurb: 'Identity, certificates, secrets, policy and scanning.',
-    slugs: ['falco', 'kyverno', 'trivy', 'cosign', 'cert_manager', 'spire', 'secrets', 'tls_certificates', 'mtls_x509', 'keycloak', 'ory', 'linux_hardening'],
+    slugs: ['falco', 'kyverno', 'trivy', 'cosign', 'cert_manager', 'spire', 'secrets', 'tls_certificates', 'mtls_x509', 'keycloak', 'ory', 'oauth2_proxy', 'linux_hardening'],
   },
   {
     key: 'delivery',
@@ -32,15 +32,21 @@ export const CATEGORIES = [
     slugs: ['git', 'gitlab', 'pipelines', 'argocd', 'flux'],
   },
   {
+    key: 'messaging',
+    title: 'Streaming and Messaging',
+    blurb: 'Moving events between systems: brokers, protocols and the patterns above them.',
+    slugs: ['kafka', 'nats', 'mqtt', 'zenoh', 'event_driven'],
+  },
+  {
     key: 'observability',
     title: 'Observability and Analysis',
     blurb: 'Seeing what the platform is doing, and triaging it when it breaks.',
-    slugs: ['observability', 'opentelemetry', 'platform_triage'],
+    slugs: ['observability', 'opentelemetry', 'prometheus', 'grafana', 'platform_triage'],
   },
   {
     key: 'general',
     title: 'General Platform Engineering',
     blurb: 'The ground floor: Linux, networking and the connective tissue. Pocket guides land here.',
-    slugs: ['linux_systemd', 'networking', 'netbird'],
+    slugs: ['linux_systemd', 'networking', 'netbird', 'wireguard', 'shell_coreutils', 'ssh', 'tmux', 'jq_yq', 'platform_engineering', 'open_source_repos', 'pr_review'],
   },
 ];
