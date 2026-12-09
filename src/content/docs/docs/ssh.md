@@ -1,6 +1,6 @@
 ---
 title: "SSH Field Manual"
-description: "OpenSSH keys, config, agent forwarding, jump hosts, tunnels, and the hardening and debugging that keep remote access working."
+description: "OpenSSH from first connection to fleet access: keys, host verification, client config, the agent, jump hosts, tunnels, server settings, certificates and debugging."
 sidebar:
   label: "SSH"
   order: 51
@@ -8,38 +8,60 @@ sidebar:
 
 ## About This Manual
 
-This manual covers OpenSSH: the client (`ssh`, `scp`, `sftp`, `ssh-keygen`, `ssh-agent`) and the server (`sshd`, `sshd_config`). It was written against **OpenSSH 10.6p2**, released 2026-11-05, the current stable release. Nearly everything here has worked unchanged since OpenSSH 7.x; version-dependent behavior is flagged inline.
+This manual covers OpenSSH: the client tools (`ssh`, `ssh-keygen`, `ssh-agent`, `ssh-add`, `scp`, `sftp`) and the server (`sshd` and `sshd_config`). It takes you from what SSH is and how a first connection works, through keys, client configuration, jump hosts and tunnels, to the server settings and certificates that run access for a fleet. File transfer gets a summary here; [the Moving Data manual](/docs/moving_data/) owns it. Host hardening beyond the SSH essentials belongs to [the Linux Hardening manual](/docs/linux_hardening/). You need a shell on a Linux or macOS machine and, for the server sections, `sudo` on a Linux host. [The Networking manual](/docs/networking/) covers the addresses, ports and firewalls underneath.
 
-Every command was checked against the OpenSSH manual pages and release notes on 2026-12-09.
+Every command and option was checked against the OpenSSH manual pages and release notes on 2026-12-09. The manual was written against **OpenSSH 10.6p2**, released 2026-11-05 and current on the check date. Distributions ship older versions (Ubuntu 26.04 LTS ships 10.2; RHEL 10 ships 9.9), and most of this manual works unchanged back to OpenSSH 8.x. Where a feature needs a newer release, the text names the version. Placeholders sit in angle brackets: `<host>` is a hostname or an alias from `~/.ssh/config`, `<user>` is a remote username.
 
-Check your installed version before relying on a newer flag:
+Check your installed version before you rely on a newer option:
 
 ```console
 $ ssh -V
 ```
 
-Placeholders sit in angle brackets. `<host>` is a hostname or alias from `~/.ssh/config`, `<user>` is a remote username, `<key>` is a key file path.
+## What SSH Is
+
+SSH (Secure Shell) gives you an encrypted, authenticated connection to another machine. Over that one connection you run a shell, run single commands, copy files and forward network ports. OpenSSH is the implementation almost every Linux distribution, macOS and the BSDs ship; the server, `sshd`, listens on TCP port 22 by default.
+
+Two sets of keys do two different jobs, and most SSH confusion comes from mixing them up:
+
+- **Host keys** prove the server is the machine you meant. Each server has its own key pair in `/etc/ssh/ssh_host_*_key`. Your client records each server's public host key in `~/.ssh/known_hosts` the first time you connect and refuses to connect if it later changes.
+- **User keys** prove you are you. You generate a key pair; the private half stays on your machine, and the public half goes into `~/.ssh/authorized_keys` on every server account you may log in to.
+
+Here is what happens when you run `ssh deploy@db.example.org`:
+
+1. The client opens TCP port 22 and both sides agree on algorithms. Since OpenSSH 10.0 the default key exchange is `mlkem768x25519-sha256`, a hybrid of the post-quantum ML-KEM algorithm and classic X25519, so a recording of the session stays safe even against a future quantum computer. OpenSSH 9.0 to 9.9 default to the older hybrid `sntrup761x25519-sha512`.
+2. The server proves itself with its host key. The client checks it against `known_hosts`, or asks you to confirm the fingerprint on a first connection.
+3. You prove yourself, usually by signing a challenge with your private key. The server checks the signature against `authorized_keys`.
+4. The encrypted session carries your shell, commands, file transfers or tunnels.
+
+An **agent** (`ssh-agent`) holds your unlocked private keys in memory, so you type a passphrase once per login session rather than once per connection.
 
 ## Keys
 
-Ed25519 is the key type to generate today: small, fast, and resistant to the implementation mistakes that affect RSA. Use RSA only when a target genuinely requires it (old network gear, some vendor appliances).
+Your user key is your identity on every server you reach, so generate it once, protect it with a passphrase, and copy only the public half anywhere. Ed25519 is the type to generate: short keys, fast signatures, and `ssh-keygen` has made it the default since OpenSSH 9.5.
 
-Generate a new ed25519 keypair:
+Generate an Ed25519 key pair; `ssh-keygen` asks for a passphrase and writes `~/.ssh/id_ed25519` and `~/.ssh/id_ed25519.pub`:
 
 ```console
 $ ssh-keygen -t ed25519 -C "you@example.org"
 ```
 
-Generate it with a specific file path, so multiple keys do not collide:
+Generate a second key under its own file name, so keys for different purposes do not overwrite each other:
 
 ```console
 $ ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_work -C "work key"
 ```
 
-Generate an RSA key only when you must, at a strength worth having:
+Generate an RSA key only for a target that cannot take Ed25519, such as old network gear. The default RSA size is 3072 bits; 4096 costs little more:
 
 ```console
 $ ssh-keygen -t rsa -b 4096 -C "legacy target"
+```
+
+If you have a FIDO2 hardware security key, generate a key whose private half never leaves the device; every use needs a touch:
+
+```console
+$ ssh-keygen -t ed25519-sk -C "hardware key"
 ```
 
 Change a key's passphrase without regenerating it:
@@ -48,37 +70,63 @@ Change a key's passphrase without regenerating it:
 $ ssh-keygen -p -f ~/.ssh/id_ed25519
 ```
 
-Show a key's fingerprint, to compare against what a server operator published:
+Show a key's fingerprint, to compare against one someone published:
 
 ```console
 $ ssh-keygen -lf ~/.ssh/id_ed25519.pub
 ```
 
-Copy a public key to a remote host's `authorized_keys`, creating the directory and file with correct permissions:
+### Install a Public Key on a Server
+
+The server needs your public key in the target account's `~/.ssh/authorized_keys`. `ssh-copy-id` logs in once (with a password or another key) and appends it, creating the directory and file with the right permissions:
 
 ```console
 $ ssh-copy-id -i ~/.ssh/id_ed25519.pub <user>@<host>
 ```
 
-`authorized_keys` and `.ssh` must not be group- or world-writable, or `sshd` refuses to use them under default `StrictModes`:
+If you set it up by hand, `sshd` ignores the file when `~/.ssh` or `authorized_keys` is writable by group or others (the `StrictModes` check, on by default). On the server, set the directory mode:
 
 ```console
-$ chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys
+$ chmod 700 ~/.ssh
 ```
 
-Restrict what a specific key is allowed to do, directly in `authorized_keys`, ahead of the key itself:
+Then set the file mode:
 
+```console
+$ chmod 600 ~/.ssh/authorized_keys
 ```
-command="/usr/local/bin/backup-only.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... backup-key
+
+Restrict what an automation key may do with options in front of the key in `authorized_keys`. `restrict` turns off port, agent and X11 forwarding and terminal allocation; `command` forces the one command the key may run:
+
+```text
+restrict,command="/usr/local/bin/backup-only.sh" ssh-ed25519 AAAA... backup-key
 ```
 
-## Config File
+## Verify the Server on First Connection
 
-`~/.ssh/config` holds per-host defaults so you stop typing the same flags. Entries are matched top to bottom, first match wins per setting, so put specific hosts above general ones.
+The first time you connect to a server, the client has no record of its host key and shows a fingerprint for you to accept. Accepting blindly defeats the check that stops an attacker posing as the server. Get the real fingerprint through a channel you trust: the server's console, its provisioning output, or the person who built it.
+
+On the server, print the host key fingerprint to compare:
+
+```console
+$ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Look up the entry your client stored for a host:
+
+```console
+$ ssh-keygen -F <host>
+```
+
+`StrictHostKeyChecking` in the client config decides what happens with unknown keys: `ask` (the default) prompts, `accept-new` records new hosts without asking but still refuses a changed key, and `yes` refuses anything not already known. `accept-new` suits freshly built machines on a network you trust. For a fleet, host certificates remove the question entirely; see [Certificates](#certificates).
+
+## Client Configuration
+
+Once you connect to more than a couple of hosts, `~/.ssh/config` stops you retyping users, ports, keys and jump hosts. The client reads the command line first, then `~/.ssh/config`, then `/etc/ssh/ssh_config`, and for each option it keeps **the first value it finds**. Put specific `Host` blocks near the top of the file and general defaults at the bottom.
 
 A typical entry:
 
-```
+```text
 Host prod-db
     HostName 203.0.113.10
     User deploy
@@ -87,47 +135,52 @@ Host prod-db
     IdentitiesOnly yes
 ```
 
-`IdentitiesOnly yes` stops `ssh` from offering every key in the agent before the one you named, which avoids tripping a server's `MaxAuthTries` and getting locked out of an account that is actually reachable.
+With that entry, `ssh prod-db` connects to `203.0.113.10` on port 2222 as `deploy` with the work key. `IdentitiesOnly yes` stops `ssh` from offering every key in the agent before the one you named; without it, a server's `MaxAuthTries` limit (6 by default) can close the connection before your real key is tried.
 
 Match a group of hosts by pattern:
 
-```
+```text
 Host 10.0.1.*
     User admin
     StrictHostKeyChecking accept-new
 ```
 
-Split config across files, so machine-specific overrides stay out of version control:
+Split configuration across files, so machine-specific settings stay out of a shared or version-controlled file:
 
-```
+```text
 Include ~/.ssh/config.d/*
-Include ~/.ssh/config.local
 ```
 
-`Include` lines are processed at the point they appear, so put them first if you want later per-host blocks to override what they bring in.
+`Include` reads the files at the point where the line appears, and the first-value rule still applies. An `Include` at the top of the file therefore wins over every block after it, so put it there only for overrides; put it lower for files that hold defaults. Relative paths resolve from `~/.ssh`, and an `Include` inside a `Host` block applies only to that host.
 
-Set a default identity file for every host that does not override it:
+Set defaults for every host at the bottom of the file:
 
-```
+```text
 Host *
     IdentityFile ~/.ssh/id_ed25519
     ServerAliveInterval 30
     ServerAliveCountMax 3
 ```
 
-`ServerAliveInterval`/`ServerAliveCountMax` send a keepalive and drop the connection after it goes unanswered, which is what actually detects a dead NAT or VPN link; TCP alone can sit open for a long time after the other end vanished.
+`ServerAliveInterval 30` sends a check through the encrypted channel every 30 seconds when the connection is idle, and `ServerAliveCountMax 3` drops the connection after three go unanswered. That detects a dead NAT mapping or VPN path in about 90 seconds; plain TCP can sit open for hours after the other end vanished. Both are off by default.
 
-Check what configuration actually applies to a host, merged from every file and the command line:
+Print the configuration that applies to a host after every file, `Host` block and `Match` block has been evaluated:
 
 ```console
 $ ssh -G <host>
 ```
 
-## Agent and Forwarding
+On OpenSSH 10.5 and later, list the keys the client will offer to a host, in order:
 
-`ssh-agent` holds decrypted private keys in memory so you type a passphrase once per session instead of once per connection.
+```console
+$ ssh -Z <host>
+```
 
-Start an agent and load its environment into the current shell (most desktop sessions already do this):
+## The Agent and Agent Forwarding
+
+`ssh-agent` holds unlocked keys in memory and signs on request, so the private key file is decrypted once. Most desktop sessions, including macOS, start an agent for you; `SSH_AUTH_SOCK` holds the path of its socket. Since OpenSSH 10.1, agent sockets live under `~/.ssh/agent/` rather than `/tmp`.
+
+Start an agent and load its environment into the current shell, on a host that does not start one:
 
 ```console
 $ eval "$(ssh-agent -s)"
@@ -139,16 +192,22 @@ Add a key to the running agent:
 $ ssh-add ~/.ssh/id_ed25519
 ```
 
-List the keys currently loaded:
-
-```console
-$ ssh-add -l
-```
-
 Add a key for a limited time, so it drops out of the agent automatically:
 
 ```console
 $ ssh-add -t 4h ~/.ssh/id_ed25519
+```
+
+Add a key that asks for your confirmation every time something uses it (needs an `ssh-askpass` program on desktops):
+
+```console
+$ ssh-add -c ~/.ssh/id_ed25519
+```
+
+List the keys currently loaded:
+
+```console
+$ ssh-add -l
 ```
 
 Remove all keys from the agent:
@@ -157,34 +216,34 @@ Remove all keys from the agent:
 $ ssh-add -D
 ```
 
-Forward your local agent to a remote host, so that host can use your key to authenticate onward, without the key itself ever leaving your machine:
+**Agent forwarding** lets a remote host use your local agent to authenticate onward, without the key leaving your machine. Forward your agent for one connection:
 
 ```console
 $ ssh -A <host>
 ```
 
 :::caution
-Agent forwarding exposes the agent socket to anyone with root on the host you forward to; they can ask your agent to sign things while you are connected, though they still cannot extract the key material. Prefer `ProxyJump` for hopping through a bastion instead of agent forwarding plus a second manual hop.
+Anyone with root on the host you forward to can use your agent socket while you are connected. They cannot copy the key, but they can log in anywhere your key works for as long as the session lasts. Use `ProxyJump` (next section) to reach hosts behind a bastion instead, and keep forwarding for hosts you trust, with keys added using `-c` or `-t`.
 :::
 
-Make agent forwarding permanent for one host in config, rather than passing `-A` every time:
+Turn on agent forwarding for one host in the config:
 
-```
-Host bastion
+```text
+Host build-box
     ForwardAgent yes
 ```
 
-Confirm which agent socket a session actually sees:
+Check whether a session sees an agent:
 
 ```console
-$ echo $SSH_AUTH_SOCK
+$ echo "$SSH_AUTH_SOCK"
 ```
 
 ## Jump Hosts
 
-`ProxyJump` routes a connection through one or more intermediate hosts without you opening a separate session on each one. It replaced the older `ProxyCommand` with `nc` for this exact case.
+A bastion (or jump host) is the one machine exposed to the outside, through which you reach everything else. `ProxyJump` connects you through it without a shell on the bastion: the client opens an SSH connection to the bastion, asks it to forward a TCP connection to the target, and runs a second, end-to-end encrypted SSH session through that. The bastion never sees your session or your keys.
 
-Jump through one bastion to reach an internal host:
+Jump through one bastion to an internal host:
 
 ```console
 $ ssh -J bastion.example.org deploy@10.0.1.20
@@ -193,13 +252,13 @@ $ ssh -J bastion.example.org deploy@10.0.1.20
 Chain through more than one hop, left to right:
 
 ```console
-$ ssh -J bastion1,bastion2 deploy@10.0.1.20
+$ ssh -J bastion1.example.org,bastion2.example.org deploy@10.0.1.20
 ```
 
-Set it permanently in config, so `ssh prod-db` just works:
+Set it in the config, so `ssh prod-app` goes through the bastion:
 
-```
-Host prod-db
+```text
+Host prod-app
     HostName 10.0.1.20
     User deploy
     ProxyJump bastion.example.org
@@ -209,25 +268,27 @@ Host bastion.example.org
     User jumpuser
 ```
 
-With `ProxyJump` configured, every other feature in this manual (agent, forwarding, `scp`, `sftp`) works through the jump transparently; you do not treat the bastion hop specially in the command you run.
+Each hop uses its own `Host` block, so the bastion gets its own user and key. Every other feature in this manual (tunnels, `scp`, `sftp`, `rsync`) works through a configured `ProxyJump` with no extra flags. `ProxyJump` replaced the older `ProxyCommand ssh -W %h:%p bastion` form, which you still meet in old configs; when both are set, whichever appears first wins.
 
 ## Tunnels
 
-A local, remote, or dynamic forward opens a TCP tunnel through an existing SSH connection.
+SSH can carry other TCP traffic through its encrypted connection, which reaches a service behind a firewall without opening a port. There are three kinds of forward, named for where the listening port opens.
 
 ### Local Forward
 
-A local forward makes a port on your machine reach something on the far side of the connection, as if it were local.
-
-Reach a remote database through a port on localhost:
+A local forward opens a port on your machine that leads to a service on the far side. Reach a database that listens only on the remote host's loopback:
 
 ```console
 $ ssh -L 5432:localhost:5432 deploy@db-bastion
 ```
 
-The syntax is `-L <local_port>:<target_host>:<target_port>`; `<target_host>` is resolved from the remote side, not yours, so `localhost` here means localhost on `db-bastion`, not on your laptop.
+The syntax is `-L <local_port>:<target_host>:<target_port>`. The far side resolves `<target_host>`, so `localhost` here means `db-bastion` itself, not your laptop. Point your client at `localhost:5432` on your machine.
 
-Bind the local side to a specific interface, not just `127.0.0.1`:
+By default the local port listens on loopback only. Naming a bind address opens it to other machines on your network:
+
+:::caution
+Binding to `0.0.0.0` lets anyone who can reach your machine use the tunnel, with the far side's access. Bind to a specific interface address you control, and only when others need it.
+:::
 
 ```console
 $ ssh -L 0.0.0.0:8080:internal-app:80 bastion
@@ -235,15 +296,13 @@ $ ssh -L 0.0.0.0:8080:internal-app:80 bastion
 
 ### Remote Forward
 
-A remote forward makes a port on the far side reach back to something on your machine or network.
-
-Let the remote host reach a service running on your laptop:
+A remote forward opens a port on the far side that leads back to a service on your machine or network. Let the remote host reach a service on your laptop's port 3000:
 
 ```console
 $ ssh -R 9000:localhost:3000 deploy@remote-host
 ```
 
-Allow other hosts on the remote side's network to use that forwarded port, not just the remote host itself (requires `GatewayPorts` enabled server-side):
+The remote port listens on the server's loopback only, unless the server sets `GatewayPorts yes` (every remote forward listens on all addresses) or `GatewayPorts clientspecified` (the client may name a bind address). With `clientspecified` set, open the port to the remote network:
 
 ```console
 $ ssh -R 0.0.0.0:9000:localhost:3000 deploy@remote-host
@@ -251,59 +310,71 @@ $ ssh -R 0.0.0.0:9000:localhost:3000 deploy@remote-host
 
 ### Dynamic Forward (SOCKS)
 
-A dynamic forward turns `ssh` into a SOCKS proxy, so any SOCKS-aware client can route arbitrary destinations through the tunnel, not just one fixed port.
+A dynamic forward turns `ssh` into a SOCKS proxy: any SOCKS-aware client sends arbitrary destinations through the tunnel, not one fixed port. Start the proxy on local port 1080:
 
 ```console
 $ ssh -D 1080 bastion
 ```
 
-Point a browser or `curl` at the SOCKS proxy:
+Point `curl` at the proxy; `socks5h` makes the far side resolve the name, so internal DNS names work:
 
 ```console
-$ curl --socks5 localhost:1080 https://internal.example.org
+$ curl --proxy socks5h://localhost:1080 https://internal.example.org/
 ```
 
-### Background and Persistent Tunnels
+### Background Tunnels
 
-Run a forward in the background without a shell attached, useful for a tunnel you just need open:
+A tunnel often needs no shell. Run a forward in the background, failing at once if the local port is taken:
 
 ```console
-$ ssh -fN -L 5432:localhost:5432 db-bastion
+$ ssh -fN -o ExitOnForwardFailure=yes -L 5432:localhost:5432 db-bastion
 ```
 
-`-f` backgrounds after authentication, `-N` skips running a remote command at all, since the tunnel is the point.
+`-f` moves `ssh` to the background after authentication, and `-N` runs no remote command, because the tunnel is the point. Without `ExitOnForwardFailure`, a forward that cannot bind only prints a warning and the session stays up, useless.
 
-Kill a background tunnel by finding and signaling it:
+Stop a background tunnel by matching its command line:
 
 ```console
-$ pkill -f 'ssh -fN -L 5432'
+$ pkill -f 'ssh -fN -o ExitOnForwardFailure=yes -L 5432'
 ```
 
-Reuse one connection for multiple tunnels and sessions with connection multiplexing:
+### Connection Sharing
 
+Connection sharing (multiplexing) reuses one authenticated connection for every later session to the same host, which makes repeated `ssh`, `scp` and `git` calls start instantly. Create a private directory for the control sockets:
+
+```console
+$ mkdir -m 700 -p ~/.ssh/sockets
 ```
+
+Then turn sharing on in the config:
+
+```text
 Host *
     ControlMaster auto
-    ControlPath ~/.ssh/sockets/%r@%h-%p
+    ControlPath ~/.ssh/sockets/%C
     ControlPersist 10m
 ```
 
-The first connection to a host opens the real TCP session; every subsequent `ssh` to the same host reuses it over the control socket, skipping the TCP and auth handshake entirely. `ControlPersist 10m` keeps that socket open for 10 minutes after the last session closes, so a quick second connection right after the first is instant.
+`%C` is a hash of the local host, remote host, port and user, so each destination gets its own short socket name. `ControlPersist 10m` keeps the shared connection open for ten minutes after the last session closes.
 
-## scp, sftp, and rsync Over SSH
-
-`scp` is being phased out upstream in favor of `sftp`-based transfer because its wire protocol has had real parsing vulnerabilities; prefer `sftp` or `rsync -e ssh` for anything beyond a quick one-off copy.
-
-Copy a file to a remote host:
+Close a shared connection, and every tunnel on it, by asking its control socket:
 
 ```console
-$ scp report.pdf deploy@<host>:/srv/reports/
+$ ssh -O exit <host>
 ```
 
-Copy a directory recursively:
+## File Transfer
+
+File transfer rides the same connection, keys and jump hosts as everything above. [The Moving Data manual](/docs/moving_data/) owns this topic: resuming, verification, bad links and large files. The short version:
+
+- **`rsync` over SSH** is the default for anything you might repeat or resume, because it sends only what changed.
+- **`sftp`** gives an interactive session (`get`, `put`, `ls`, `reget` to resume) and batch mode with `-b`.
+- **`scp`** suits a quick one-off copy. Since OpenSSH 9.0 it uses the SFTP protocol underneath. Use `scp -O` to force the legacy protocol for an old device that lacks SFTP. OpenSSH 10.6 began deprecating `scp -R` (a remote-to-remote copy run from the first remote host).
+
+Copy a file to a remote directory:
 
 ```console
-$ scp -r ./build deploy@<host>:/srv/app/
+$ scp report.pdf <user>@<host>:/srv/reports/
 ```
 
 Copy through a jump host:
@@ -312,331 +383,364 @@ Copy through a jump host:
 $ scp -J bastion.example.org report.pdf deploy@10.0.1.20:/srv/reports/
 ```
 
-Open an interactive SFTP session:
+Sync a directory, sending only what changed:
 
 ```console
-$ sftp deploy@<host>
+$ rsync -av ./build/ <user>@<host>:/srv/app/
 ```
 
-Inside an SFTP session, the commands mirror a local shell: `ls`, `cd`, `get <file>`, `put <file>`, `mkdir`, `rm`.
+## Server Configuration Essentials
 
-Transfer one file non-interactively over SFTP, without a shell session:
+On the server side, `sshd` reads `/etc/ssh/sshd_config`. Debian, Ubuntu and the RHEL family include `/etc/ssh/sshd_config.d/*.conf` at the top of that file, and like the client, `sshd` keeps the first value it reads for each keyword. A drop-in such as `/etc/ssh/sshd_config.d/00-local.conf` therefore overrides the main file and sorts ahead of the `50-cloud-init.conf` that cloud images ship. This section covers the settings every SSH server needs; [the Linux Hardening manual](/docs/linux_hardening/) owns the full hardening procedure, brute-force throttling and two-factor login.
 
-```console
-$ sftp deploy@<host>:/srv/reports/report.pdf ./
+:::caution
+A wrong `sshd_config` can lock you out. Keep a second session open until a new connection succeeds, and know how to reach the console.
+:::
+
+The baseline drop-in, matching the Linux Hardening manual: keys only, no root login, and a named group of people who may connect. Create the `ssh-users` group and add your own account before you reload:
+
+```text
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AllowGroups ssh-users
+MaxAuthTries 3
+LoginGraceTime 30
+X11Forwarding no
 ```
 
-Sync a directory with `rsync` over SSH, transferring only what changed:
+The upstream defaults these lines change: `PermitRootLogin prohibit-password`, `PasswordAuthentication yes`, `KbdInteractiveAuthentication yes`, `MaxAuthTries 6` and `LoginGraceTime 120`. Leave `Ciphers` and `KexAlgorithms` at the defaults unless a compliance document names algorithms; a pinned list misses the better defaults that later releases bring.
 
-```console
-$ rsync -avz --progress ./build/ deploy@<host>:/srv/app/
+OpenSSH 9.8 and later also throttle addresses that keep failing authentication (`PerSourcePenalties`), on by default with no configuration.
+
+Turn off forwarding on hosts that should not relay traffic. `DisableForwarding yes` turns off TCP, agent, X11 and Unix-socket forwarding in one line:
+
+```text
+DisableForwarding yes
 ```
 
-`-a` is archive mode (preserves permissions, times, symlinks, recurses), `-v` is verbose, `-z` compresses in transit. Add `--delete` to remove files on the remote side that no longer exist locally; test with `--dry-run` first.
+Do not set `AllowTcpForwarding no` or `DisableForwarding yes` on a bastion. `ProxyJump` works by asking the bastion to forward a TCP connection, so either setting breaks every jump through it. Use a `Match` block to grant forwarding to one group only:
 
-```console
-$ rsync -avz --delete --dry-run ./build/ deploy@<host>:/srv/app/
+```text
+Match Group bastion-users
+    AllowTcpForwarding yes
 ```
 
-Resume an interrupted transfer of large files:
-
-```console
-$ rsync -avz --partial --progress ./bigfile.tar deploy@<host>:/srv/
-```
-
-## sshd Hardening Basics
-
-These go in `/etc/ssh/sshd_config` (or a drop-in under `/etc/ssh/sshd_config.d/`) on the server. Validate syntax before reloading:
+Check the configuration for errors before you apply it:
 
 ```console
 $ sudo sshd -t
 ```
 
-Disable root login over SSH:
+Print the effective value of every keyword, which shows whether your drop-in won:
 
-```
-PermitRootLogin no
-```
-
-Disable password authentication entirely once keys are deployed, so a guessed or leaked password cannot get in:
-
-```
-PasswordAuthentication no
-KbdInteractiveAuthentication no
+```console
+$ sudo sshd -T | grep -iE 'permitrootlogin|passwordauthentication|allowgroups'
 ```
 
-Confirm public key auth is on (it is the default, but confirm it explicitly):
+Reload `sshd` to apply the change. Existing sessions stay connected. On Debian and Ubuntu the unit is `ssh`:
 
-```
-PubkeyAuthentication yes
-```
-
-Limit which accounts may connect at all:
-
-```
-AllowGroups ssh-users
+```console
+$ sudo systemctl reload ssh
 ```
 
-Limit authentication attempts per connection, which blunts credential-stuffing against any auth method still enabled:
-
-```
-MaxAuthTries 3
-```
-
-Lower the grace period for completing authentication, so a connection that opens and never authenticates does not sit open indefinitely:
-
-```
-LoginGraceTime 20
-```
-
-Drop dead connections instead of letting them hang:
-
-```
-ClientAliveInterval 60
-ClientAliveCountMax 3
-```
-
-Turn off forwarding and tunneling you are not using, per the principle that an unused feature is only ever a liability:
-
-```
-AllowAgentForwarding no
-AllowTcpForwarding no
-X11Forwarding no
-```
-
-Only set `AllowTcpForwarding no` on hosts that are not meant to be jump hosts; it breaks `ProxyJump` and tunneling through that host for everyone.
-
-Apply config.d overrides per host or group, which is cleaner than editing the main file:
-
-```
-Match Group bastion-users
-    AllowTcpForwarding yes
-    X11Forwarding no
-```
-
-Reload after any change, which re-reads config without dropping existing sessions:
+On the RHEL family the unit is `sshd`:
 
 ```console
 $ sudo systemctl reload sshd
 ```
 
-## Certificates in Brief
+Ubuntu 22.10 and later start `sshd` through socket activation (`ssh.socket`), so a `Port` or `ListenAddress` change also needs `sudo systemctl daemon-reload` and a restart of `ssh.socket`; the Linux Hardening manual shows the steps.
 
-SSH certificates let a CA sign a key once, instead of distributing that key's public half to every host or user it needs to be trusted by. They expire, which plain authorized keys and known_hosts entries do not unless you manage that yourself.
+Then, from your second terminal, open a new connection and confirm you get in before you close the first.
 
-Generate a CA keypair once, and keep its private half offline or in a secrets manager, never on a bastion:
+## Certificates
 
-```console
-$ ssh-keygen -t ed25519 -f ca_key -C "internal CA"
-```
+Plain keys scale badly: every new user means editing `authorized_keys` on every server, and every new server means a fingerprint prompt on every client. SSH certificates fix both. A certificate authority (CA) is an SSH key pair you keep safe; it signs a user's or host's public key together with a list of names and an expiry date. Servers trust any user key the CA signed, and clients trust any host key the CA signed. Unlike plain keys, certificates expire on their own.
 
-Sign a user's public key into a certificate, scoped to specific login principals and an expiry:
+Generate the CA key pair once. Keep the private half offline or in a secrets manager, never on a bastion (see [the Secrets manual](/docs/secrets/)):
 
 ```console
-$ ssh-keygen -s ca_key -I "user-cert-2026-12" -n deploy,admin -V +52w ~/.ssh/id_ed25519.pub
+$ ssh-keygen -t ed25519 -f user_ca -C "user CA"
 ```
 
-This produces `id_ed25519-cert.pub` next to the key. `-n` lists the principals (remote usernames) the certificate is valid for; `-V +52w` sets a one-year expiry from signing time.
+### User Certificates
 
-Sign a host key, so clients can trust the host without pinning its raw key in `known_hosts`:
+Sign a user's public key. `-I` is a key ID that appears in server logs, `-n` lists the **principals** (the account names the certificate may log in as), and `-V` sets the validity:
 
 ```console
-$ ssh-keygen -s ca_key -h -I "host-cert-webserver01" -n webserver01.example.org -V +52w host_key.pub
+$ ssh-keygen -s user_ca -I "alice-2026-12-09" -n deploy,admin -V +1d ~/.ssh/id_ed25519.pub
 ```
 
-Tell a server to present its certificate:
+This writes `~/.ssh/id_ed25519-cert.pub` next to the key, and `ssh` offers it automatically. Always pass `-n`: `sshd` rejects a certificate with no principals. Short lifetimes, hours or days, mean a lost laptop's certificate expires before anyone needs to revoke it.
 
+Read a certificate's principals and validity:
+
+```console
+$ ssh-keygen -Lf ~/.ssh/id_ed25519-cert.pub
 ```
-HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
+
+Tell the server to trust user certificates from the CA, in `sshd_config`. By default a certificate logs in only to an account whose name is one of its principals:
+
+```text
+TrustedUserCAKeys /etc/ssh/user_ca.pub
+```
+
+### Host Certificates
+
+Sign a server's host key with a separate host CA. `-h` marks it as a host certificate, and `-n` lists the names clients use to reach it:
+
+```console
+$ ssh-keygen -s host_ca -h -I "web01" -n web01.example.org,10.0.1.21 -V +52w /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Tell the server to present the certificate, in `sshd_config`:
+
+```text
 HostKey /etc/ssh/ssh_host_ed25519_key
+HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
 ```
 
-Tell a server to trust client certificates signed by your CA, instead of (or alongside) a flat `authorized_keys` file:
+Tell clients to trust host certificates from the CA for a whole domain, with one line in `~/.ssh/known_hosts` (or `/etc/ssh/ssh_known_hosts` for every user):
 
-```
-TrustedUserCAKeys /etc/ssh/ca_key.pub
-```
-
-Tell a client to trust host certificates signed by your CA for a whole domain, instead of pinning every host individually:
-
-```
-@cert-authority *.example.org ssh-ed25519 AAAA... internal CA
+```text
+@cert-authority *.example.org ssh-ed25519 AAAA... host CA
 ```
 
-Revoke a certificate before its expiry by adding its key ID to a revocation list the server checks:
+### Revoking Keys and Certificates
 
+A key revocation list (KRL) is a compact file of revoked keys and certificates that `sshd` checks on every login. Create one that revokes a public key:
+
+```console
+$ sudo ssh-keygen -k -f /etc/ssh/revoked_keys.krl lost_key.pub
 ```
+
+Add another key to the existing list (`-u` updates instead of replacing):
+
+```console
+$ sudo ssh-keygen -k -u -f /etc/ssh/revoked_keys.krl another_lost_key.pub
+```
+
+Point `sshd` at the list in `sshd_config`:
+
+```text
 RevokedKeys /etc/ssh/revoked_keys.krl
 ```
 
-## Debugging With -v
+:::caution
+If the `RevokedKeys` file is missing or unreadable, `sshd` refuses public key login for every user. Create the file before you add the line, and copy it with the configuration.
+:::
 
-Each `-v` raises verbosity by one level; three is the practical maximum.
+## Debugging
 
-See the negotiation and authentication steps:
+When a connection fails, the client's verbose output names the step that failed. Each `-v` adds a level, up to three.
+
+Show the algorithm negotiation and each authentication attempt:
 
 ```console
 $ ssh -v <host>
 ```
 
-See key offers and more connection detail:
+Add the server's proposed algorithms and more connection detail:
 
 ```console
 $ ssh -vv <host>
 ```
 
-See everything, including low-level packet and channel activity:
+Show everything, including channel and packet activity:
 
 ```console
 $ ssh -vvv <host>
 ```
 
-Test a specific identity file in isolation, ignoring the agent and config defaults:
+Test one key in isolation, ignoring the agent's other keys:
 
 ```console
-$ ssh -vvv -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519_work <user>@<host>
+$ ssh -v -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519_work <user>@<host>
 ```
 
-Check what the server actually offers before debugging the client at all:
+`ssh -Q` lists what **your client** supports, not what a server offers. List the client's key exchange algorithms:
 
 ```console
 $ ssh -Q kex
+```
+
+List the client's ciphers:
+
+```console
 $ ssh -Q cipher
 ```
 
+To see what a server offers, read the `peer server KEXINIT proposal` lines in `ssh -vv` output, and the `kex: algorithm:` line in `ssh -v` output for what was chosen.
+
+When the client output is not enough, run a second, foreground copy of the server in debug mode on a spare port. It serves one connection and prints its side of the conversation; `sshd` requires its full path for this:
+
+```console
+$ sudo /usr/sbin/sshd -d -p 2222
+```
+
+Then connect to it from another terminal with `ssh -p 2222 <host>`, allowing the port through the firewall if needed.
+
 ## When It Breaks
+
+Each entry starts from what you see. For the network layers under SSH, see [the Networking manual's When It Breaks section](/docs/networking/#when-it-breaks).
 
 ### Permission Denied (publickey)
 
 Symptom: `ssh` offers keys and the server rejects every one.
 
-See exactly which keys were offered and why each was refused:
+See which keys were offered and what the server accepted:
 
 ```console
-$ ssh -vvv <user>@<host> 2>&1 | grep -E 'Offering|Authentications'
+$ ssh -v <user>@<host> 2>&1 | grep -E 'Offering|Authentications that can continue'
 ```
 
-Confirm the server's view of your authorized key, permissions included:
+The usual causes, most likely first: the public key is not in that account's `authorized_keys`; `~/.ssh` or `authorized_keys` is writable by group or others, so `StrictModes` ignores it; the account is not in `AllowGroups` or `AllowUsers`; or the key was pasted with a line break in the middle. The server's log names the reason. On Debian and Ubuntu, read it on the server:
 
 ```console
-$ ssh <user>@<host> 'ls -la ~/.ssh && cat ~/.ssh/authorized_keys'
+$ sudo journalctl -u ssh --since -30m
 ```
 
-The usual causes: wrong key offered because `IdentitiesOnly` is unset and the agent offered a different key first and hit `MaxAuthTries`; `authorized_keys` or `.ssh` writable by group or other, which `StrictModes` refuses silently; or the key was pasted with a line break in the middle.
+On the RHEL family, use `-u sshd`.
 
-### Connection Hangs at Banner Exchange
+### Too Many Authentication Failures
 
-Symptom: `ssh` connects to the port but never gets past `debug1: Local version string`.
+Symptom: the server closes the connection with `Too many authentication failures` before the key you wanted was tried.
 
-Check whether the port is actually open versus merely being swallowed by a firewall:
-
-```console
-$ nc -vz <host> 22
-```
-
-A hang here (versus an immediate refusal) usually means a firewall is dropping packets silently rather than rejecting the connection, or `sshd` is overloaded and not accepting new connections off its listen queue.
-
-### Host Key Verification Failed
-
-Symptom: `ssh` refuses to connect because the key presented does not match `known_hosts`.
-
-See the stored key for comparison:
-
-```console
-$ ssh-keygen -F <host>
-```
-
-If the host was legitimately rebuilt, remove the stale entry rather than blanket-disabling checking:
-
-```console
-$ ssh-keygen -R <host>
-```
-
-Confirm the new key's fingerprint against the host operator out of band before accepting it; `StrictHostKeyChecking accept-new` is fine for a brand new host, never for one that already had an entry.
-
-### ProxyJump Fails but Direct SSH to the Bastion Works
-
-Symptom: `ssh -J bastion target` fails while `ssh bastion` alone succeeds.
-
-Check the bastion's own config for forwarding restrictions:
-
-```console
-$ ssh bastion 'sshd -T 2>/dev/null | grep -i forwarding'
-```
-
-`AllowTcpForwarding no` on the bastion breaks `ProxyJump` for everyone, since it tunnels over a forwarded channel under the hood. Also check that the target host is reachable from the bastion itself, not just from your laptop:
-
-```console
-$ ssh bastion 'nc -vz target 22'
-```
-
-### Agent Forwarding Does Nothing on the Remote Host
-
-Symptom: `ssh -A` connects fine, but a second hop from the remote host back out fails to find any keys.
-
-Confirm the remote `sshd` allows it:
-
-```console
-$ ssh host 'sshd -T 2>/dev/null | grep -i agentforwarding'
-```
-
-Confirm the socket actually exists on the remote side:
-
-```console
-$ ssh -A host 'echo $SSH_AUTH_SOCK && ssh-add -l'
-```
-
-If `SSH_AUTH_SOCK` is empty, forwarding is disabled either client-side (`ForwardAgent no` or missing `-A`) or server-side (`AllowAgentForwarding no`).
-
-### A Tunnel Dies Silently After a While
-
-Symptom: a `-L` or `-D` forward opened hours ago stops passing traffic, with no error.
-
-The usual cause is an idle NAT or firewall timing out the TCP connection underneath SSH. Add keepalives so the session either survives or fails visibly instead of going silently dead:
-
-```
-Host *
-    ServerAliveInterval 30
-    ServerAliveCountMax 3
-```
-
-### "Too Many Authentication Failures"
-
-Symptom: the server closes the connection before you are prompted for a password at all.
-
-The client offered more keys than the server's `MaxAuthTries` allows before trying the one you actually wanted. Tell the client to offer only the key you name:
+The client offered more keys than the server's `MaxAuthTries` allows. Tell the client to offer only the key you name, or set `IdentitiesOnly yes` for that host in the config:
 
 ```console
 $ ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 <user>@<host>
 ```
 
-## Cheat Sheet
+### Connection Refused or Timed Out
 
-| Task | Command |
+Symptom: `ssh` fails before any SSH exchange, or hangs with no output.
+
+Test the port directly:
+
+```console
+$ nc -zv <host> 22
+```
+
+`Connection refused` means the host answered and nothing listens on that port: `sshd` is stopped, or it listens on another port. A timeout means packets are dropped on the way: a firewall, a wrong address or a wrong route. A connection that opens and then hangs before the banner usually means a middlebox, or an `sshd` overloaded and not accepting new connections.
+
+### Host Key Verification Failed
+
+Symptom: `ssh` refuses to connect with `REMOTE HOST IDENTIFICATION HAS CHANGED`.
+
+Find out why the key changed before you do anything. A rebuilt or reinstalled server gets new host keys; an unexplained change can be an attacker in the path. Confirm the new fingerprint through a trusted channel, as in [Verify the Server on First Connection](#verify-the-server-on-first-connection), then remove only the stale entry:
+
+```console
+$ ssh-keygen -R <host>
+```
+
+Never set `StrictHostKeyChecking no` to get past this. `accept-new` does not help either: it still refuses a changed key, by design.
+
+### Warning: Not Using a Post-Quantum Key Exchange
+
+Symptom: OpenSSH 10.1 or later prints `WARNING: connection is not using a post-quantum key exchange algorithm.` on connect.
+
+The server is older than OpenSSH 9.0, is another SSH implementation without the hybrid algorithms, or has a `KexAlgorithms` line that removed them. The fix is on the server: upgrade it, or remove the pinned list. Confirm what was negotiated:
+
+```console
+$ ssh -v <host> 2>&1 | grep 'kex: algorithm'
+```
+
+For a device you cannot upgrade, silence the warning for that host only:
+
+```text
+Match host old-switch.example.org
+    WarnWeakCrypto no-pq-kex
+```
+
+### ProxyJump Fails but SSH to the Bastion Works
+
+Symptom: `ssh -J bastion target` fails while `ssh bastion` succeeds.
+
+Check the bastion's effective forwarding settings (`-t` gives `sudo` a terminal for its password prompt):
+
+```console
+$ ssh -t bastion 'sudo sshd -T | grep -iE "allowtcpforwarding|disableforwarding"'
+```
+
+`allowtcpforwarding no` or `disableforwarding yes` on the bastion breaks every jump. If forwarding is allowed, check that the bastion itself can reach the target:
+
+```console
+$ ssh bastion 'nc -zv 10.0.1.20 22'
+```
+
+### Agent Forwarding Does Nothing on the Remote Host
+
+Symptom: `ssh -A` connects, but a second hop from the remote host finds no keys.
+
+Check that the remote session sees an agent and its keys:
+
+```console
+$ ssh -A <host> 'echo "$SSH_AUTH_SOCK"; ssh-add -l'
+```
+
+An empty `SSH_AUTH_SOCK` means forwarding is off on the client (`ForwardAgent no`, or no `-A`) or on the server (`AllowAgentForwarding no` or `DisableForwarding yes`). `The agent has no identities` means forwarding works and your local agent is empty: run `ssh-add` locally.
+
+### A Tunnel Dies Silently After a While
+
+Symptom: a `-L` or `-D` forward opened hours ago stops passing traffic, with no error.
+
+An idle NAT or firewall timed out the TCP connection underneath SSH. Add client keepalives so the session either stays alive or fails visibly, then restart the tunnel:
+
+```text
+Host *
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+```
+
+For a tunnel that must come back by itself, run it as a systemd service with `Restart=always`; see [the Linux and systemd manual](/docs/linux_systemd/).
+
+### scp Fails Against an Old Device
+
+Symptom: `scp` fails immediately against an old appliance with a protocol error. The device lacks SFTP; force the legacy protocol with `scp -O`. [The Moving Data manual](/docs/moving_data/) covers this case.
+
+## Quick Reference
+
+| Task | Command or Setting |
 | --- | --- |
-| Generate ed25519 key | `ssh-keygen -t ed25519 -C "label"` |
-| Install public key remotely | `ssh-copy-id -i key.pub user@host` |
-| Show merged config for a host | `ssh -G host` |
-| Add key to agent for 4 hours | `ssh-add -t 4h ~/.ssh/id_ed25519` |
+| Show the client version | `ssh -V` |
+| Generate an Ed25519 key | `ssh-keygen -t ed25519 -C "label"` |
+| Install a public key on a server | `ssh-copy-id -i key.pub user@host` |
+| Show a key's fingerprint | `ssh-keygen -lf key.pub` |
+| Show the server's host key fingerprint (on the server) | `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` |
+| Remove a stale host key | `ssh-keygen -R host` |
+| Show the merged config for a host | `ssh -G host` |
+| List keys the client will offer (10.5+) | `ssh -Z host` |
+| Add a key to the agent for 4 hours | `ssh-add -t 4h ~/.ssh/id_ed25519` |
 | Jump through a bastion | `ssh -J bastion user@target` |
 | Local forward | `ssh -L 5432:localhost:5432 host` |
 | Remote forward | `ssh -R 9000:localhost:3000 host` |
 | SOCKS proxy | `ssh -D 1080 host` |
-| Background tunnel, no shell | `ssh -fN -L 5432:localhost:5432 host` |
-| Sync a directory over SSH | `rsync -avz ./dir/ user@host:/path/` |
-| Non-interactive SFTP get | `sftp user@host:/path/file ./` |
-| Sign a user cert | `ssh-keygen -s ca_key -I id -n principal -V +52w key.pub` |
-| Trust a CA for host certs | `@cert-authority *.example.org <ca-pubkey>` |
-| Verbose debug | `ssh -vvv host` |
-| Remove a stale host key | `ssh-keygen -R host` |
-| Validate sshd config | `sudo sshd -t` |
+| Background tunnel | `ssh -fN -o ExitOnForwardFailure=yes -L 5432:localhost:5432 host` |
+| Close a shared connection | `ssh -O exit host` |
+| Sync a directory | `rsync -av ./dir/ user@host:/path/` |
+| Sign a user certificate | `ssh-keygen -s user_ca -I id -n principal -V +1d key.pub` |
+| Sign a host certificate | `ssh-keygen -s host_ca -h -I id -n name -V +52w key.pub` |
+| Trust a host CA (known_hosts) | `@cert-authority *.example.org <ca-public-key>` |
+| Trust a user CA (sshd_config) | `TrustedUserCAKeys /etc/ssh/user_ca.pub` |
+| Verbose client debug | `ssh -vvv host` |
+| Validate the server config | `sudo sshd -t` |
+| Show effective server settings | `sudo sshd -T` |
+| Run a debug server | `sudo /usr/sbin/sshd -d -p 2222` |
+
+Escape sequences, typed at the start of a line in a session: `~.` disconnects a hung session, `~#` lists forwarded connections, `~C` opens a command line for adding a forward, and `~?` lists the rest.
 
 ## Sources
 
-- OpenSSH release notes: [https://www.openssh.org/releasenotes.html](https://www.openssh.org/releasenotes.html)
-- `ssh` manual page: [https://man.openbsd.org/ssh](https://man.openbsd.org/ssh)
-- `ssh_config` manual page: [https://man.openbsd.org/ssh_config](https://man.openbsd.org/ssh_config)
-- `sshd_config` manual page: [https://man.openbsd.org/sshd_config](https://man.openbsd.org/sshd_config)
-- `ssh-keygen` manual page: [https://man.openbsd.org/ssh-keygen](https://man.openbsd.org/ssh-keygen)
-- OpenSSH certificates (PROTOCOL.certkeys): [https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.certkeys](https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.certkeys)
-- `rsync` manual page: [https://download.samba.org/pub/rsync/rsync.1](https://download.samba.org/pub/rsync/rsync.1)
+- [OpenSSH release notes](https://www.openssh.org/releasenotes.html): 10.6p2 release date, the `mlkem768x25519-sha256` default (10.0), the agent socket move and `WarnWeakCrypto` (10.1), `ssh -Z` (10.5), the `scp -R` deprecation (10.6), `scp` over SFTP (9.0), Ed25519 as the `ssh-keygen` default (9.5) and `PerSourcePenalties` (9.8).
+- [OpenSSH post-quantum page](https://www.openssh.org/pq.html): the warning text, the default algorithms by version and per-host suppression.
+- [ssh(1)](https://man.openbsd.org/ssh): `-J`, `-L`, `-R`, `-D`, `-f`, `-N`, `-G`, `-Q`, `-Z`, verbosity levels and escape sequences.
+- [ssh_config(5)](https://man.openbsd.org/ssh_config): the first-value rule, `Include`, `ProxyJump`, `ControlPath`, `ServerAliveInterval`, `StrictHostKeyChecking` and `WarnWeakCrypto`.
+- [sshd_config(5)](https://man.openbsd.org/sshd_config): server keyword defaults, `GatewayPorts`, `DisableForwarding`, `TrustedUserCAKeys`, `RevokedKeys` and `PerSourcePenalties`.
+- [sshd(8)](https://man.openbsd.org/sshd): `-t`, `-T`, `-d`, and the `authorized_keys` options including `restrict`.
+- [ssh-keygen(1)](https://man.openbsd.org/ssh-keygen): key types and defaults, certificate signing, validity syntax and key revocation lists.
+- [ssh-add(1)](https://man.openbsd.org/ssh-add) and [ssh-agent(1)](https://man.openbsd.org/ssh-agent): agent lifetimes, confirmation and sockets.
+- [Ubuntu 26.04 openssh package](https://launchpad.net/ubuntu/resolute/+source/openssh) and [RHEL-60564](https://issues.redhat.com/browse/RHEL-60564): the OpenSSH versions Ubuntu 26.04 LTS (10.2p1) and RHEL 10 (9.9p1) ship.
+- [PROTOCOL.certkeys](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.certkeys): the OpenSSH certificate format.
