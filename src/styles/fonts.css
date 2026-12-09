@@ -1,0 +1,26 @@
+/* Self-hosted typefaces so the site works offline. All three are under the
+   SIL Open Font License 1.1 (public/fonts/OFL-*.txt).
+     Chakra Petch: brand and display accents.
+     Saira: headings, labels, and reading text.
+     IBM Plex Mono: addresses, data, and code. */
+@font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Chakra Petch"; src: url("/fonts/ChakraPetch-Bold.ttf") format("truetype"); font-weight: 700 900; font-display: swap; }
+@font-face { font-family: "Saira"; src: url("/fonts/Saira-Variable.ttf") format("truetype"); font-weight: 100 900; font-stretch: 50% 125%; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/IBMPlexMono-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/IBMPlexMono-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/fonts/IBMPlexMono-SemiBold.ttf") format("truetype"); font-weight: 600 900; font-display: swap; }
+/* The HUD's own voice (OFL, public/fonts/OFL-Rajdhani.txt and OFL-ShareTechMono.txt).
+     Rajdhani: HUD labels, controls and copy on the command deck.
+     Share Tech Mono: readouts, stardates and terminal text on the command deck. */
+@font-face { font-family: "Rajdhani"; src: url("/fonts/Rajdhani-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/fonts/Rajdhani-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/fonts/Rajdhani-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("/fonts/Rajdhani-Bold.ttf") format("truetype"); font-weight: 700 900; font-display: swap; }
+@font-face { font-family: "Share Tech Mono"; src: url("/fonts/ShareTechMono-Regular.ttf") format("truetype"); font-weight: 400 900; font-display: swap; }
+
+:root {
+  --font-display: "Chakra Petch", "Saira", sans-serif;
+  --sl-font: "Saira", sans-serif;
+  --sl-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
