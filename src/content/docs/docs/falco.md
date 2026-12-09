@@ -12,19 +12,21 @@ Download the [Falco PDF](/field-manuals/falco.pdf) for offline use, or read this
 
 ## About This Manual
 
-A terse Falco reference for running runtime threat detection on Linux hosts and Kubernetes nodes, including clusters with no route to the internet. It was written against **Falco 0.45.2**, the newest stable release as of 2026-11-16 (released 2026-10-29), with the `falco-rules` 5.2.0 ruleset (released 2026-09-07), the `falco` Helm chart 9.2.2, and Falcosidekick 2.35.1. Every command, flag, rule key, and configuration key was checked against the official documentation at [https://falco.org/docs/](https://falco.org/docs/) and the project repositories on 2026-11-16. Sample output appears only where it is deterministic, and version-dependent behavior is flagged inline. Falco is pre-1.0 and deprecates options between minor releases, so recheck flags with `falco --help` after any upgrade.
+This manual covers running Falco for runtime threat detection on Linux hosts and Kubernetes nodes: choosing a driver, installing, reading and writing rules, tuning noise, routing alerts, running without internet access, and fixing the failures you meet most. It is for platform and security engineers who run the detector, not for rule authors working on the upstream ruleset. You need a working Linux host or cluster; the [Kubernetes manual](/docs/kubernetes/) and the [Helm manual](/docs/helm/) cover the platform pieces this manual assumes.
 
-Print the version and the engine version your rules must satisfy:
+It was checked against the official documentation and project repositories on 2026-12-09 and written against **Falco 0.45.2** (released 2026-10-29), the `falco-rules` 5.2.0 ruleset (2026-09-07), the `falco` Helm chart 9.2.2 (2026-10-30), and Falcosidekick 2.35.1 (2026-10-26). Falco is pre-1.0 and changes options between minor releases, so recheck flags with `falco --help` after any upgrade.
 
-```console
-$ falco --version
-```
+## What It Is
 
-The shape of every Falco job: load a driver that taps the kernel, load rules that describe behavior you do not expect, and ship the alerts somewhere a person or an automation reads them. Everything else in this manual is detail on one of those three steps.
+Falco is a runtime security detector, a graduated project of the Cloud Native Computing Foundation (CNCF). It watches what processes on a machine actually do (start programs, open files, connect sockets, change privileges) and raises an alert when that behavior matches a rule. A typical rule says "a shell started inside a container with a terminal attached", which is normal on a laptop and suspicious on a production web server.
 
-## What Falco Sees
+Falco answers a different question from the other two security tools in this library. [Trivy](/docs/trivy/) scans images and code before deploy and asks "what known problems does this artifact carry?". [Kyverno](/docs/kyverno/) sits in the Kubernetes API server's admission path and decides "may this object be created?". Falco detects at runtime and asks "is a running workload doing something it should not?". A clean scan and an admitted Pod can still be exploited; Falco is the layer that notices.
 
-Falco is a detector, not a firewall. A kernel driver copies every system call it is told to watch into a ring buffer, Falco evaluates each event against its rules in userspace, and a match emits one alert. Nothing is blocked, delayed, or rewritten; response is plumbing you add later.
+Falco is a detector, not a firewall. A kernel driver copies the system calls (the requests a program makes to the kernel, such as `execve` to start a program or `connect` to open a socket) into a ring buffer, Falco evaluates each event against its rules in userspace, and a match emits one alert. Nothing is blocked, delayed, or rewritten; any response is plumbing you add later.
+
+Every Falco job has the same three steps: load a driver that taps the kernel, load rules that describe behavior you do not expect, and ship the alerts somewhere a person or an automation reads them. The rest of this manual is detail on one of those steps.
+
+### What Falco Sees
 
 Falco sees:
 
@@ -34,22 +36,18 @@ Falco sees:
 - Pod namespace, name, and labels when the runtime exposes them, and richer Kubernetes metadata when the `k8smeta` plugin and `k8s-metacollector` are deployed.
 - Non-kernel event streams through plugins: Kubernetes audit logs, cloud audit trails, identity provider logs.
 
+### What Falco Does Not See
+
 Falco does not see:
 
 - Network payloads. `fd.rip` and `fd.rport` describe the socket; the bytes that flowed through it are invisible. Pair Falco with a network tool if payload inspection is the requirement.
 - Shell built-ins. `echo`, `cd`, and `export` spawn no process, so no `execve` arrives.
 - Anything in a syscall it is not watching. `read` and `write` are ignored by default for performance; `falco -i` prints the ignored set and `falco --list-events` the full one.
-- Events the kernel dropped because a buffer was full. The **Performance and Dropped Events** chapter covers how to notice and fix that.
-
-Print every field you can use in a condition or an output:
-
-```console
-$ falco --list
-```
+- Events the kernel dropped because a buffer was full. [Performance and Dropped Events](#performance-and-dropped-events) covers how to notice and fix that.
 
 ## Drivers
 
-Falco 0.45 ships two drivers. The **modern eBPF probe** is compiled into the Falco binary and loads on any kernel that exposes BTF and supports the BPF ring buffer, which in practice means 5.8 or newer. The **kernel module** (`kmod`) is a loadable `.ko` built for the exact kernel release, works on kernels back to 3.10, and needs full root. The legacy `ebpf` probe was removed in Falco 0.44; configurations that still name it fail to start.
+The driver is the piece that runs in the kernel and hands events to Falco, so it is the first decision. Falco 0.45 ships two drivers. The **modern eBPF probe** (eBPF is the kernel's facility for running small verified programs) is compiled into the Falco binary and loads on any kernel that exposes BTF (BPF Type Format, the kernel's own type information) and supports the BPF ring buffer, which in practice means 5.8 or newer. The **kernel module** (`kmod`) is a loadable `.ko` built for the exact kernel release, works on kernels back to 3.10, and needs full root. The legacy `ebpf` probe was removed in Falco 0.44; configurations that still name it fail to start.
 
 | Driver | Choose It When | Cost |
 | --- | --- | --- |
@@ -79,18 +77,18 @@ The modern probe runs without `--privileged` when the container has `CAP_SYS_BPF
 `falcoctl driver` manages the kernel module. It tries a prebuilt download from `https://download.falco.org/driver` first and falls back to a local DKMS build against the headers for `uname -r`. Record the driver type in the Falco configuration:
 
 ```console
-# falcoctl driver config --type kmod
+$ sudo falcoctl driver config --type kmod
 ```
 
 Download or build the module for the running kernel (`falcoctl driver printenv` shows the version, type, and repositories it uses):
 
 ```console
-# falcoctl driver install
+$ sudo falcoctl driver install
 ```
 
 ## Install on a Host
 
-The Debian and RPM packages install the binary, `falcoctl`, the stable rules, and one systemd unit per driver. Falco requires glibc 2.28 or newer on x86\_64 or aarch64.
+With the driver chosen, install Falco itself. The Debian and RPM packages install the binary, `falcoctl` (the companion tool that manages drivers and rules artifacts), the stable rules, and one systemd unit per driver. Falco requires glibc 2.28 or newer on x86\_64 or aarch64.
 
 Trust the signing key on Debian or Ubuntu:
 
@@ -104,10 +102,16 @@ Add the repository:
 $ echo "deb [signed-by=/usr/share/keyrings/falco-archive-keyring.gpg] https://download.falco.org/packages/deb stable main" | sudo tee -a /etc/apt/sources.list.d/falcosecurity.list
 ```
 
-Refresh the index, then install the build dependencies only if you intend to run the kernel module:
+Refresh the package index:
 
 ```console
-$ sudo apt install -y dkms make linux-headers-$(uname -r)
+$ sudo apt-get update
+```
+
+Install the build dependencies only if you intend to run the kernel module:
+
+```console
+$ sudo apt-get install -y dkms make linux-headers-$(uname -r)
 ```
 
 Install Falco without the interactive dialog and let it pick the driver:
@@ -133,7 +137,7 @@ $ sudo yum install -y falco
 The tarball at `https://download.falco.org/packages/bin/<arch>/falco-0.45.2-<arch>.tar.gz` carries the same files without a package manager and without systemd units. Unpack it and copy the tree onto the root filesystem:
 
 ```console
-# cp -R falco-0.45.2-x86_64/* /
+$ sudo cp -R falco-0.45.2-x86_64/* /
 ```
 
 ### Run Falco as a systemd Unit
@@ -158,6 +162,12 @@ Stop automatic rule updates on a host that must not change without a change tick
 $ sudo systemctl mask falcoctl-artifact-follow.service
 ```
 
+Print the Falco version and the rules engine version your rules files must satisfy:
+
+```console
+$ falco --version
+```
+
 Check liveness through the embedded web server (port 8765 by default):
 
 ```console
@@ -166,7 +176,7 @@ $ curl -s http://127.0.0.1:8765/healthz
 
 ## Install on Kubernetes
 
-The Helm chart runs Falco as a DaemonSet, one pod per node, with an init container that picks the driver, an init container that installs rules, and a sidecar that follows rule updates. The project now recommends the Falco Operator for new clusters, but the chart remains fully supported and is what most clusters run today.
+On Kubernetes, Falco runs on every node, because each node has its own kernel to watch. The Helm chart runs Falco as a DaemonSet, one pod per node, with an init container that picks the driver, an init container that installs rules, and a sidecar that follows rule updates. The chart's `driver.kind` defaults to `auto`, which picks the modern eBPF probe where the kernel supports it. The Falco documentation now names the Falco Operator as the recommended way to deploy on Kubernetes; the Helm chart remains fully supported, and this manual uses it.
 
 Add the chart repository, then run `helm repo update`:
 
@@ -237,14 +247,14 @@ A text alert is one line: time, priority, the rule's output string, then the sug
 
 ```json
 {
-  "hostname": "node-07",                              <1>
+  "hostname": "node-07",
   "output": "A shell was spawned in a container with an attached terminal | ...",
-  "priority": "Notice",                               <2>
+  "priority": "Notice",
   "rule": "Terminal shell in container",
-  "source": "syscall",                                <3>
+  "source": "syscall",
   "tags": ["maturity_stable", "container", "shell", "mitre_execution", "T1059"],
   "time": "2026-11-16T09:14:05.478445995Z",
-  "output_fields": {                                  <4>
+  "output_fields": {
     "container.id": "ee97d9c4186f",
     "container.image.repository": "docker.io/library/nginx",
     "proc.cmdline": "bash",
@@ -255,16 +265,16 @@ A text alert is one line: time, priority, the rule's output string, then the sug
 }
 ```
 
-- `<1>` The node, from `FALCO_HOSTNAME` on Kubernetes or the kernel hostname on a host.
-- `<2>` One of `Emergency`, `Alert`, `Critical`, `Error`, `Warning`, `Notice`, `Informational`, `Debug`.
-- `<3>` `syscall` for kernel events, the plugin name for plugin events, `internal` for Falco's own metrics and drop alerts.
-- `<4>` Every `%field` the output string referenced, typed. This is what Falcosidekick templates and Loki labels read.
+- `hostname`: the node, from `FALCO_HOSTNAME` on Kubernetes or the kernel hostname on a host.
+- `priority`: one of `Emergency`, `Alert`, `Critical`, `Error`, `Warning`, `Notice`, `Informational`, `Debug`.
+- `source`: `syscall` for kernel events, the plugin name for plugin events, `internal` for Falco's own metrics and drop alerts.
+- `output_fields`: every `%field` the output string referenced, typed. This is what Falcosidekick templates and Loki labels read.
 
-Triage order that works: `rule` tells you what fired, `proc.pname` and `proc.cmdline` tell you who, `container.image.repository` tells you where, and `tags` tells you which MITRE technique to open.
+Triage in this order: `rule` tells you what fired, `proc.pname` and `proc.cmdline` tell you who, `container.image.repository` tells you where, and `tags` tells you which MITRE ATT&CK technique (the public catalog of attacker behaviors) to open.
 
 ## Writing Rules
 
-A rules file is a YAML list of three object kinds. A **list** names a set of values. A **macro** names a condition fragment. A **rule** ties a condition to an output and a priority. Lists may reference earlier lists, macros may reference earlier macros and any list, and rules may reference any macro.
+The stable rules cover generic attacks; your own rules cover what is unexpected on your estate. A rules file is a YAML list of three object kinds. A **list** names a set of values. A **macro** names a condition fragment. A **rule** ties a condition to an output and a priority. Lists may reference earlier lists, macros may reference earlier macros and any list, and rules may reference any macro.
 
 ```yaml
 - required_engine_version: 0.57.0                       # <1>
@@ -291,7 +301,7 @@ A rules file is a YAML list of three object kinds. A **list** names a set of val
   tags: [custom, container, process, mitre_execution]     # <4>
 ```
 
-- `<1>` Optional. Since rules 3.0.0 this is a semantic version of the engine (`falco --version` prints yours); without it no check runs and an incompatible rule fails later with a load error.
+- `<1>` Optional. A semantic version of the rules engine (`falco --version` prints yours; Falco 0.45 ships engine 0.63.0); without it no check runs and an incompatible rule fails later with a load error.
 - `<2>` Values with spaces or parentheses need double quotes inside single quotes: `'"(systemd)"'`.
 - `<3>` Case-insensitive. The `priority` key in `falco.yaml` (default `debug`) sets the minimum that is emitted at all.
 - `<4>` Free-form, but the community conventions (`maturity_*`, `host`, `container`, `network`, `filesystem`, `process`, `mitre_*`, `T##`) let you select and route by tag later.
@@ -311,10 +321,16 @@ $ falco -V /etc/falco/rules.d/build_tools.yaml
 Run with one extra rules file for a timed test:
 
 ```console
-# falco -r /etc/falco/falco_rules.yaml -r ./build_tools.yaml -M 60
+$ sudo falco -r /etc/falco/falco_rules.yaml -r ./build_tools.yaml -M 60
 ```
 
-Anything `falco --list` prints works as `%field` in an output string and lands in `output_fields` in JSON. The ones that earn their place in almost every rule:
+Print every field you can use in a condition or an output:
+
+```console
+$ falco --list
+```
+
+Anything it prints works as `%field` in an output string and lands in `output_fields` in JSON. The ones that earn their place in almost every rule:
 
 | Field | Content |
 | --- | --- |
@@ -413,28 +429,28 @@ Turn a rule off, or lower its priority with `priority: INFORMATIONAL` and `overr
 Appending a condition pastes text onto the original. If the original mixes `and` and `or` without parentheses, `and not ...` binds to the last clause only and your exclusion silently applies to a fraction of cases. Read the upstream condition first, and prefer exceptions or macro replacement where they exist.
 :::
 
-A tuning loop that converges: run for a week with `json_output: true` and ship everything to a log store; count alerts by `rule`, then by `container.image.repository` within the top rule; for each top pair decide expected (add an exception or macro value), misconfigured workload (fix the workload), or real finding (route it); reload and repeat until the daily count is something one person reads.
+A tuning loop converges like this: run for a week with `json_output: true` and ship everything to a log store; count alerts by `rule`, then by `container.image.repository` within the top rule; for each top pair decide expected (add an exception or macro value), misconfigured workload (fix the workload), or real finding (route it); reload and repeat until the daily count is something one person reads.
 
 Falco reloads rules when `watch_config_files` is `true` (the default) and a file under `rules_files` changes. Force a reload by hand:
 
 ```console
-# kill -1 $(pidof falco)
+$ sudo kill -HUP "$(pidof falco)"
 ```
 
 Disable or enable rules by name or tag for one run without touching files:
 
 ```console
-# falco -o "rules[].disable.rule=Terminal shell in container" -o "rules[].enable.tag=network"
+$ sudo falco -o "rules[].disable.rule=Terminal shell in container" -o "rules[].enable.tag=network"
 ```
 
 The `rule_matching` key defaults to `first`: the first matching rule wins and later rules never see the event. Set `all` when two rules intentionally overlap and you want both alerts, and measure CPU after you do.
 
 ## Falcosidekick and Routing Alerts
 
-**Falcosidekick** is a small HTTP daemon that receives Falco alerts and fans them out to more than 50 destinations: chat, pagers, log stores, queues, object storage, and a response engine. It listens on port 2801, takes JSON from Falco's `http_output`, and is configured by a YAML file or environment variables where the variable name is the YAML path uppercased with underscores (`slack.webhookurl` is `SLACK_WEBHOOKURL`). Variables override the file.
+An alert nobody reads is not detection, so the next job is getting alerts to people and systems. **Falcosidekick** is a small HTTP daemon that receives Falco alerts and fans them out to more than 50 destinations: chat, pagers, log stores, queues, object storage, and a response engine. It listens on port 2801, takes JSON from Falco's `http_output`, and is configured by a YAML file or environment variables where the variable name is the YAML path uppercased with underscores (`slack.webhookurl` is `SLACK_WEBHOOKURL`). Variables override the file.
 
 :::note
-Falcosidekick 2.35.1 is the stable release this manual follows. A 3.0.0 beta exists with a different configuration schema (snake\_case keys under `outputs:`, `/livez` and `/readyz` endpoints) that is not compatible with 2.x configuration. Check the version before you copy any config block.
+Falcosidekick 2.35.1 is the stable release this manual follows. A 3.0.0 beta (3.0.0-beta.1, published 2026-11-12) has a different configuration schema (snake\_case keys under `outputs:`, `/livez` and `/readyz` endpoints) that is not compatible with 2.x configuration. Check the version before you copy any config block.
 :::
 
 Point Falco at it in `falco.yaml` (JSON output is mandatory):
@@ -481,7 +497,7 @@ webhook:
   minimumpriority: "notice"
 ```
 
-Prometheus needs no output block: Falcosidekick always exposes `/metrics` with counters of events by rule, priority, and source. `prometheus.extralabels` adds output fields as labels, and the chart can create a ServiceMonitor:
+[Prometheus](/docs/prometheus/) needs no output block: Falcosidekick always exposes `/metrics` with counters of events by rule, priority, and source. `prometheus.extralabels` adds output fields as labels, and the chart can create a ServiceMonitor:
 
 ```console
 $ helm upgrade --install falco falcosecurity/falco -n falco --set falcosidekick.enabled=true --set falcosidekick.serviceMonitor.enabled=true --set falcosidekick.config.prometheus.extralabels=k8s.ns.name
@@ -511,7 +527,7 @@ $ curl -s -X POST -H "Content-Type: application/json" http://localhost:2801/test
 
 ## Response Actions With Falco Talon
 
-**Falco Talon** is the response engine in the Falco ecosystem: it receives alerts from Falcosidekick, matches them against its own rules, and runs **actionners** such as `kubernetes:terminate`, `kubernetes:label`, `kubernetes:networkpolicy`, `kubernetes:exec`, and `kubernetes:log`. It is an incubating project; run it in `dry_run` mode first and keep its service account scoped to the namespaces it may touch.
+Some alerts deserve an automatic response, such as isolating a Pod that opened a reverse shell. **Falco Talon** is the response engine in the Falco ecosystem: it receives alerts from Falcosidekick, matches them against its own rules, and runs **actionners** such as `kubernetes:terminate`, `kubernetes:label`, `kubernetes:networkpolicy`, `kubernetes:exec`, and `kubernetes:log`. It is an incubating project (latest release v0.3.0); run it in `dry_run` mode first and keep its service account scoped to the namespaces it may touch.
 
 Install it beside Falco:
 
@@ -565,9 +581,9 @@ A Talon rules file has two block kinds: reusable `action` blocks and `rule` bloc
 
 ## Air-Gapped Clusters
 
-Falco phones home in four places: the package or image pull, the kernel module download, the rules artifact pull by `falcoctl`, and the Falcosidekick outputs. Each has an offline path.
+A cluster with no route to the internet still needs packages, drivers, rules, and somewhere to send alerts. Falco reaches out in four places: the package or image pull, the kernel module download, the rules artifact pull by `falcoctl`, and the Falcosidekick outputs. Each has an offline path.
 
-Download the package or tarball on the connected side from `https://download.falco.org/packages/` and carry it across with its checksum. For Kubernetes, mirror the images `falcosecurity/falco`, `falcosecurity/falco-driver-loader`, `falcosecurity/falcoctl`, and (if enabled) `falcosecurity/falcosidekick` at the chart's `appVersion` and image tags, then point the chart at the mirror:
+Download the package or tarball on the connected side from `https://download.falco.org/packages/` and carry it across with its checksum. For Kubernetes, mirror the images `falcosecurity/falco`, `falcosecurity/falco-driver-loader`, `falcosecurity/falcoctl`, and (if enabled) `falcosecurity/falcosidekick` at the chart's `appVersion` and image tags into an internal registry (the [Harbor manual](/docs/harbor/) covers running one), then point the chart at the mirror:
 
 ```console
 $ helm upgrade --install falco falcosecurity/falco -n falco --set image.registry=registry.example.test --set driver.loader.initContainer.image.registry=registry.example.test --set falcoctl.image.registry=registry.example.test
@@ -576,7 +592,7 @@ $ helm upgrade --install falco falcosecurity/falco -n falco --set image.registry
 Prefer the modern eBPF probe: it is inside the binary and nothing needs to be downloaded. If a node needs the kernel module, download the `.ko` for every kernel release in the fleet from `https://download.falco.org/driver/<driver-version>/<arch>/` on the connected side; the driver version comes from `falco --version`. Serve the files from an internal web server with the same path layout and set `FALCOCTL_DRIVER_REPOS` to it, or copy the module to `~/.falco/` on the node and install with downloads off, then confirm with `lsmod | grep falco`:
 
 ```console
-# falcoctl driver install --download=false --compile=false
+$ sudo falcoctl driver install --download=false --compile=false
 ```
 
 Rules are OCI artifacts. On the connected side, pull the ones you need:
@@ -608,13 +624,13 @@ Write an index that names the internal copies. The format is the same list the p
 Register the index from a local file (the `file://` backend) or an internal HTTPS server:
 
 ```console
-# falcoctl index add internal file:///etc/falcoctl/internal-index.yaml
+$ sudo falcoctl index add internal file:///etc/falcoctl/internal-index.yaml
 ```
 
 Install from it, or `falcoctl artifact follow falco-rules:5 --every 6h` so a new push to the internal registry reaches every host without a redeploy:
 
 ```console
-# falcoctl artifact install falco-rules:5.2.0 --rulesfiles-dir /etc/falco
+$ sudo falcoctl artifact install falco-rules:5.2.0 --rulesfiles-dir /etc/falco
 ```
 
 On Kubernetes, replace the public index and refs in the chart values: `falcoctl.config.indexes` takes the internal index name and URL, and `falcoctl.config.artifact.install.refs` and `falcoctl.config.artifact.follow.refs` take the artifact references. Or turn `falcoctl` off entirely and ship rules as a ConfigMap through `customRules` (a map of file names to YAML content), loading only `rules.d`:
@@ -631,7 +647,7 @@ Falcosidekick needs no internet of its own. Point it at an internal Loki, Alertm
 
 ## Testing Rules
 
-**event-generator** performs the suspicious actions the stable rules detect, so you can prove the pipeline end to end: driver, rules, output, router, destination. It writes under `/bin`, `/etc`, and `/dev` to do so.
+A detector you have never seen fire is a detector you cannot trust. **event-generator** (v0.13.0, which requires Falco 0.44 or newer) performs the suspicious actions the stable rules detect, so you can prove the pipeline end to end: driver, rules, output, router, destination. It writes under `/bin`, `/etc`, and `/dev` to do so.
 
 :::caution
 `event-generator run` changes files on the host it runs on. Run it inside a container or on a disposable node, never on a production host, and never with `--loop` left unattended.
@@ -655,17 +671,17 @@ Run it on a cluster as a one-shot Job, then `helm uninstall` it when the test is
 $ helm install event-generator falcosecurity/event-generator --namespace event-generator --create-namespace --set config.loop=false --set config.actions=""
 ```
 
-The `test` subcommand goes one step further: it runs each action and checks that a running Falco posted the matching alert to an HTTP server the tool hosts on `localhost:8080`. Point Falco's `http_output.url` at `http://localhost:8080/` first, then run:
+The `test` subcommand goes one step further: it runs each action and checks that a running Falco posted the matching alert to an HTTP server the tool hosts on `localhost:8080` (change it with `--http-server-address`). Point Falco's `http_output.url` at `http://localhost:8080/` first, then run:
 
 ```console
-# event-generator test syscall
+$ sudo event-generator test syscall
 ```
 
 Actions you will reach for by name: `syscall.WriteBelowEtc`, `syscall.ReadSensitiveFileUntrusted`, `syscall.RunShellUntrusted`, `syscall.ChangeThreadNamespace`, `syscall.LaunchSuspiciousNetworkToolInContainer`, and `syscall.NonSudoSetuid`. For a custom rule, the cheapest test is the real action in a scratch pod (`kubectl run --rm -it --image=alpine --restart=Never`) while you watch the Falco logs on that node.
 
 ## Performance and Dropped Events
 
-Falco's hot path is single-threaded: one thread drains every ring buffer and evaluates every rule, so Falco cannot use more than one CPU for events, and it falls behind when the event rate per CPU climbs. When the kernel cannot place an event because a buffer is full, the event is dropped and Falco never sees it, which means a missed detection and missing fields on later events.
+Falco's main event stream is single-threaded: one thread drains every ring buffer and evaluates every rule, so Falco cannot use more than one CPU for events, and it falls behind when the event rate per CPU climbs. When the kernel cannot place an event because a buffer is full, the event is dropped and Falco never sees it, which means a missed detection and missing fields on later events.
 
 Falco reports drops two ways. The default `syscall_event_drops` block emits an internal alert whenever drops in the last second exceed a threshold:
 
@@ -718,11 +734,11 @@ On Kubernetes, expose and scrape them through the chart:
 $ helm upgrade --install falco falcosecurity/falco -n falco --set metrics.enabled=true --set falco.webserver.prometheus_metrics_enabled=true --set serviceMonitor.create=true
 ```
 
-Rules of thumb from the project: under about 1,000 events per second per CPU is comfortable, above 3,000 is hard to keep up with, and a steady 1-2 percent drop rate on a busy server is tolerable. Normalize by `falco.host_num_cpus` before you compare nodes.
+The project's troubleshooting guide gives these rules of thumb: under about 1,500 kernel events per second per CPU should not be a problem, above 3,000 is hard to keep up with, and 1 to 2 percent of events dropped on a small subset of busy servers is acceptable. Normalize by `falco.host_num_cpus` before you compare nodes.
 
 Tuning, in the order to try it:
 
-1. Raise the buffer: `engine.modern_ebpf.buf_size_preset` to 5 or 6 (16 MB or 32 MB per buffer) and `cpus_for_each_buffer` to 4 or 6 so fewer, larger buffers absorb bursts. Each step doubles memory per buffer; raise the container memory limit to match. `falco --page-size` prints the page size a preset must exceed twice over.
+1. Raise the buffer: for the modern probe the guide suggests `engine.modern_ebpf.buf_size_preset` of 6 or 7 (32 MB or 64 MB per buffer) with `cpus_for_each_buffer` of 4 or 6, so fewer, larger buffers absorb bursts; for `kmod`, a preset of 5 or 6. Each step doubles memory per buffer; raise the container memory limit to match. `falco --page-size` prints the page size a preset must exceed twice over.
 2. Cut the syscall set. Falco already traces only what loaded rules need; `base_syscalls.repair: true` adds the minimum needed to keep process state consistent and nothing more.
 3. Drop failed exits in the kernel with `drop_failed_exit: true` if your rules never match on failures.
 4. Audit rules. A rule without an `evt.type` filter, a `regex`, or a long `contains` chain on `proc.cmdline` costs on every event.
@@ -731,7 +747,7 @@ Tuning, in the order to try it:
 See which syscalls your current rules make Falco trace:
 
 ```console
-# falco -o "log_level=debug" -o "log_stderr=true" --dry-run 2>&1 | grep -i syscall
+$ sudo falco -o "log_level=debug" -o "log_stderr=true" --dry-run 2>&1 | grep -i syscall
 ```
 
 Set resource limits. The chart defaults to a request of 100m CPU and 512 Mi and a limit of 1000m and 1024 Mi; a node with many CPUs and large buffers needs the memory limit raised or the OOM killer restarts Falco and you lose state and the events during the restart.
@@ -754,7 +770,7 @@ Confirm the kernel supports the modern probe (BTF present):
 $ ls /sys/kernel/btf/vmlinux
 ```
 
-If BTF is missing or `bpf()` is blocked by SELinux or seccomp, switch to the kernel module (`driver.kind=kmod` on the chart, `engine.kind: kmod` on a host) and install headers for the exact `uname -r`. If the module download fails, the kernel release is not in the public driver index; build locally with DKMS or point `FALCOCTL_DRIVER_REPOS` at a mirror that has it. A long dump of eBPF instructions in the log is a verifier failure: record `uname -r` and open an issue, then fall back to `kmod`. Unload a stale module from an earlier version with `rmmod falco` before upgrading or switching drivers.
+If BTF is missing or `bpf()` is blocked by SELinux or seccomp, switch to the kernel module (`driver.kind=kmod` on the chart, `engine.kind: kmod` on a host) and install headers for the exact `uname -r`. If the module download fails, the kernel release is not in the public driver index; build locally with DKMS or point `FALCOCTL_DRIVER_REPOS` at a mirror that has it. A long dump of eBPF instructions in the log is a verifier failure: record `uname -r` and report it to the project, then fall back to `kmod`. Unload a stale module from an earlier version with `sudo rmmod falco` before upgrading or switching drivers.
 
 ### No Events
 
@@ -778,7 +794,7 @@ Count by rule from JSON output:
 $ journalctl -u falco-modern-bpf.service -o cat --since -1h | jq -r '.rule' | sort | uniq -c | sort -rn | head
 ```
 
-Then count by image within the loudest rule by selecting on `.rule` and printing `.output_fields["container.image.repository"]`. Fix with the **Tuning Noise** patterns, most specific first: exception values, then `user_known_*` macros, then a `condition: append`, and `enabled: false` only for rules that do not apply to your estate at all. Raise `minimumpriority` on the Falcosidekick outputs that page people while you tune.
+Then count by image within the loudest rule by selecting on `.rule` and printing `.output_fields["container.image.repository"]`. Fix with the [Tuning Noise](#tuning-noise) patterns, most specific first: exception values, then `user_known_*` macros, then a `condition: append`, and `enabled: false` only for rules that do not apply to your estate at all. Raise `minimumpriority` on the Falcosidekick outputs that page people while you tune.
 
 ### Rule Does Not Fire
 
@@ -796,7 +812,7 @@ Check that the rule is loaded and not shadowed:
 $ falco -l "Build Tool Executed in Production Container"
 ```
 
-Common causes, in order of frequency: the condition has no `evt.type` or matches `execve` but not `execveat`; `rule_matching: first` let an earlier rule claim the event; the file loads before `falco_rules.yaml` so a later definition replaced yours; the priority is below ``falco.yaml's `priority``; the field is empty on this kernel or runtime (compare `falco --list` against what the alert actually contained); or the process never ran `execve` because it was a shell built-in. Test against a known trigger with `falco -r <rules> -r <yours> -o json_output=true -M 120`.
+Common causes, in order of frequency: the condition has no `evt.type` or matches `execve` but not `execveat`; `rule_matching: first` let an earlier rule claim the event; the file loads before `falco_rules.yaml` so a later definition replaced yours; the rule's priority is below the `priority` key in `falco.yaml`; the field is empty on this kernel or runtime (compare `falco --list` against what the alert actually contained); or the process never ran `execve` because it was a shell built-in. Test against a known trigger with `falco -r <rules> -r <yours> -o json_output=true -M 120`.
 
 ### Dropped Syscalls
 
@@ -808,10 +824,10 @@ Measure first:
 $ curl -s http://127.0.0.1:8765/metrics | grep -E "n_drops_total|n_evts_total|host_num_cpus"
 ```
 
-Then apply the **Performance and Dropped Events** ladder: larger buffers, fewer buffers, `base_syscalls.repair`, `drop_failed_exit`, leaner rules, fewer plugins. If the minimal configuration still drops on a given node class, that node is too busy for syscall capture and the honest fix is to accept a documented drop rate or exclude the node. Test your drop handling without real load:
+Then apply the [Performance and Dropped Events](#performance-and-dropped-events) ladder: larger buffers, fewer buffers, `base_syscalls.repair`, `drop_failed_exit`, leaner rules, fewer plugins. If the minimal configuration still drops on a given node class, that node is too busy for syscall capture and the honest fix is to accept a documented drop rate or exclude the node. Test your drop handling without real load:
 
 ```console
-# falco -o syscall_event_drops.simulate_drops=true -M 30
+$ sudo falco -o syscall_event_drops.simulate_drops=true -M 30
 ```
 
 ### Pod CrashLoopBackOff on the DaemonSet
@@ -830,7 +846,7 @@ Read the previous run of the main container (use `-c falcoctl-artifact-install` 
 $ kubectl logs -n falco <pod> -c falco --previous
 ```
 
-The usual causes map to one line in the log each. `OOMKilled`: raise `resources.limits.memory` or lower `buf_size_preset`; the default 1 Gi limit is not enough for large buffers on many-core nodes. A rules load error: a `customRules` file with a YAML or schema fault, or a `falco-rules` artifact newer than the engine; pin `falcoctl.config.artifact.install.refs` to a major that matches. The driver loader failing on a subset of nodes: those nodes run a different kernel; compare `uname -r`. The `falcoctl-artifact-install` init container timing out: no route to `ghcr.io`; see the **Air-Gapped Clusters** chapter. Alerts with `<NA>` in every `container.*` field: the runtime socket is not where the chart expects; set `collectors.containerEngine.engines.cri.sockets` to the path your runtime uses (`/run/k3s/containerd/containerd.sock` on k3s, `/run/crio/crio.sock` on CRI-O).
+The usual causes map to one line in the log each. `OOMKilled`: raise `resources.limits.memory` or lower `buf_size_preset`; the default 1 Gi limit is not enough for large buffers on many-core nodes. A rules load error: a `customRules` file with a YAML or schema fault, or a `falco-rules` artifact newer than the engine; pin `falcoctl.config.artifact.install.refs` to a major that matches. The driver loader failing on a subset of nodes: those nodes run a different kernel; compare `uname -r`. The `falcoctl-artifact-install` init container timing out: no route to `ghcr.io`; see [Air-Gapped Clusters](#air-gapped-clusters). Alerts with `<NA>` in every `container.*` field: the runtime socket is not where the chart expects. The chart's default `collectors.containerEngine.engines.cri.sockets` list covers containerd, CRI-O, and k3s at their standard paths; add the path your runtime actually uses if it differs.
 
 ## Quick Reference
 
@@ -843,7 +859,7 @@ The usual causes map to one line in the log each. `OOMKilled`: raise `resources.
 | Override a config key once | `falco -o key.subkey=value` |
 | Extra rules file, timed run | `falco -r <file> -M <seconds>` |
 | Support bundle; page size | `falco --support`; `falco --page-size` |
-| Reload rules by hand | `kill -1 $(pidof falco)` |
+| Reload rules by hand | `sudo kill -HUP "$(pidof falco)"` |
 | Health; metrics | `curl http://127.0.0.1:8765/healthz`; `/metrics` with `webserver.prometheus_metrics_enabled: true` |
 | Driver config, install, env | `falcoctl driver config --type <kind>`, `falcoctl driver install`, `falcoctl driver printenv` |
 | Rules index and artifacts | `falcoctl index add <name> <url>`, `falcoctl artifact install <ref>`, `falcoctl artifact follow <ref>` |
@@ -863,12 +879,16 @@ The usual causes map to one line in the log each. `OOMKilled`: raise `resources.
 
 ## Sources
 
-- [https://falco.org/docs/](https://falco.org/docs/) (Falco documentation for v0.45, checked 2026-11-16: kernel event source, setup, rules, outputs, metrics, troubleshooting, and CLI reference pages)
+- [https://falco.org/docs/](https://falco.org/docs/) (Falco documentation: setup, rules, outputs, metrics, and CLI reference pages)
+- [https://falco.org/docs/concepts/event-sources/kernel/](https://falco.org/docs/concepts/event-sources/kernel/) (drivers, kernel requirements, capabilities for the modern probe)
+- [https://falco.org/docs/setup/kubernetes/](https://falco.org/docs/setup/kubernetes/) (Helm install, Falco Operator recommendation)
+- [https://falco.org/docs/troubleshooting/dropping/](https://falco.org/docs/troubleshooting/dropping/) (dropped events, event-rate rules of thumb, buffer tuning)
 - [https://github.com/falcosecurity/falco/blob/0.45.2/falco.yaml](https://github.com/falcosecurity/falco/blob/0.45.2/falco.yaml) (configuration keys and defaults)
+- [https://github.com/falcosecurity/falco/blob/0.45.2/CHANGELOG.md](https://github.com/falcosecurity/falco/blob/0.45.2/CHANGELOG.md) (legacy eBPF probe removal in 0.44.0, engine version 0.63.0 in 0.45.0)
 - [https://github.com/falcosecurity/falco/releases](https://github.com/falcosecurity/falco/releases) (0.45.2, 2026-10-29)
 - [https://github.com/falcosecurity/rules](https://github.com/falcosecurity/rules) (falco-rules 5.2.0, 2026-09-07; maturity tiers)
 - [https://github.com/falcosecurity/charts/tree/master/charts/falco](https://github.com/falcosecurity/charts/tree/master/charts/falco) (chart 9.2.2 values)
 - [https://github.com/falcosecurity/falcoctl](https://github.com/falcosecurity/falcoctl) (index backends, artifact and registry commands, driver flags)
 - [https://github.com/falcosecurity/falcosidekick](https://github.com/falcosecurity/falcosidekick) (2.35.1 outputs and configuration)
-- [https://github.com/falcosecurity/falco-talon](https://github.com/falcosecurity/falco-talon) and [https://falco-talon.github.io/docs](https://falco-talon.github.io/docs) (rules and actionners)
-- [https://github.com/falcosecurity/event-generator](https://github.com/falcosecurity/event-generator) (actions, run and test commands)
+- [https://github.com/falcosecurity/falco-talon](https://github.com/falcosecurity/falco-talon) and [https://falco-talon.github.io/docs/](https://falco-talon.github.io/docs/) (rules and actionners)
+- [https://github.com/falcosecurity/event-generator](https://github.com/falcosecurity/event-generator) (actions, run and test commands, v0.13.0 compatibility)
