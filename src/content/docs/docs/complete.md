@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 58 field manuals on one page, grouped by category."
+description: "All 71 field manuals on one page, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,7 +9,7 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 58 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
+All 71 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
 
 ## Contents
 
@@ -63,6 +63,7 @@ All 58 field manuals on one page, grouped the same way the library is organized.
 - [Ory Field Manual](#ory-field-manual)
 - [oauth2-proxy Field Manual](#oauth2-proxy-field-manual)
 - [Linux Hardening Field Manual](#linux-hardening-field-manual)
+- [Cryptography Field Manual](#cryptography-field-manual)
 
 **App Definition and Delivery**
 
@@ -71,6 +72,19 @@ All 58 field manuals on one page, grouped the same way the library is organized.
 - [CI/CD Pipelines Field Manual](#cicd-pipelines-field-manual)
 - [Argo CD Field Manual](#argo-cd-field-manual)
 - [Flux Field Manual](#flux-field-manual)
+
+**Cloud Providers**
+
+- [AWS Field Manual](#aws-field-manual)
+- [Google Cloud Field Manual](#google-cloud-field-manual)
+- [Azure Field Manual](#azure-field-manual)
+
+**Data and Storage**
+
+- [Databases Field Manual](#databases-field-manual)
+- [Object Storage Field Manual](#object-storage-field-manual)
+- [Backup and Recovery Field Manual](#backup-and-recovery-field-manual)
+- [Moving Data Field Manual](#moving-data-field-manual)
 
 **Streaming and Messaging**
 
@@ -94,9 +108,14 @@ All 58 field manuals on one page, grouped the same way the library is organized.
 - [Shell and Coreutils Field Manual](#shell-and-coreutils-field-manual)
 - [tmux Field Manual](#tmux-field-manual)
 - [jq and yq Field Manual](#jq-and-yq-field-manual)
+- [Regular Expressions Field Manual](#regular-expressions-field-manual)
 - [Platform Engineering Field Manual](#platform-engineering-field-manual)
 - [Managing an Open Source Repository Field Manual](#managing-an-open-source-repository-field-manual)
 - [Reviewing Pull Requests Field Manual](#reviewing-pull-requests-field-manual)
+- [Testing Field Manual](#testing-field-manual)
+- [Software Teams Field Manual](#software-teams-field-manual)
+- [LLMs and Agents Field Manual](#llms-and-agents-field-manual)
+- [CNCF Landscape Field Manual](#cncf-landscape-field-manual)
 
 ## Orchestration and Management
 
@@ -26558,6 +26577,497 @@ Run this top to bottom on a new host, before it joins a cluster and before it ho
 - [https://www.cisecurity.org/benchmark/ubuntu\_linux](https://www.cisecurity.org/benchmark/ubuntu_linux) and [https://www.cisecurity.org/benchmark/red\_hat\_linux](https://www.cisecurity.org/benchmark/red_hat_linux) (benchmark versions as of 2026-11-16)
 
 
+### Cryptography Field Manual
+
+#### About This Manual
+
+This manual covers the cryptography a platform engineer actually touches: what hashing, encryption, and signing each promise and do not promise, when to reach for a symmetric cipher versus a public key, how certificates establish trust, how to store passwords and secrets correctly, where randomness comes from, and what the post-quantum transition means for you today. It does not cover DNS; see the *CoreDNS Field Manual* for that. It does not cover issuing or operating certificates day to day; see the *TLS and Certificates* and *mTLS and X.509* field manuals for that practice.
+
+It was written against **OpenSSL 3.5 LTS** (3.5.10, supported until April 2030), the line most 2026 Linux distributions ship and the one every command below targets. Output was cross-checked against **OpenSSL 4.1.1**, the current feature release; the two differ only in a handful of newer subcommands (`openssl kdf` with ARGON2ID, the ML-KEM and ML-DSA algorithms), which are flagged inline, and never in the invocation shown. Every command was checked on 9 December 2026. Sample output is shown only where it is deterministic; a real digest, signature, or key will differ from the one printed here.
+
+Print your installed version before anything else:
+
+```console
+$ openssl version
+```
+
+Placeholders sit in angle brackets. The `$` is the shell prompt; you do not type it. Run every command below in a scratch directory you are willing to delete.
+
+#### What Each Operation Actually Proves
+
+The single most common design mistake is treating hashing, encryption, and signing as interchangeable ways to "secure" data. They prove three different things, and only one of them keeps a secret.
+
+| Operation | Needs a Key? | Reversible? | What It Proves | Command |
+| --- | --- | --- | --- | --- |
+| Hashing | No | No | The data is unchanged since the hash was taken (but anyone can recompute it, including an attacker) | `openssl dgst -sha256 <file>` |
+| Encryption | Yes (one shared key, or a key pair) | Yes, with the key | Nothing at all about who sent it, only that holders of the key can read it | `openssl enc -aes-256-gcm ...` or `age -r <recipient>` |
+| Signing | Yes (a private key; verified with the matching public key) | No (the signature is not the message) | The message came from the private key's holder and has not changed since | `openssl pkeyutl -sign -inkey <key>` |
+
+A hash with no key proves integrity only if the hash itself reaches you over a channel the attacker cannot touch; otherwise an attacker who can replace the file can replace the hash printed next to it. Encryption without a key exchanged or authenticated some other way protects against nobody in particular. Signing proves authorship and integrity together, which is why release artifacts and certificates are signed, not merely hashed.
+
+A fourth operation sits between hashing and signing and is worth naming here because it shows up constantly: a **MAC** (message authentication code) proves a message came from someone holding a *shared* secret key, with no public/private split. HMAC-SHA256 is the one you will meet most:
+
+Compute an HMAC over a file:
+
+```console
+$ openssl mac -digest SHA256 -macopt key:lab-key -in hello.txt HMAC
+```
+
+Never build a MAC by hashing a key and a message together (`sha256(key + message)`). SHA-256 and SHA-512 are vulnerable to length extension: an attacker who knows only the digest and the message length can compute a valid digest for `message + attacker-chosen suffix` without ever learning the key. HMAC's two-pass construction is specifically designed to prevent this. Use `openssl mac` or your language's `hmac` module, never a hand-rolled concatenation.
+
+Verify a tag with a timing-safe comparison, never `==` or `string.compare`. An attacker who can measure how long a comparison takes can recover a valid tag one byte at a time from a comparison that returns early on the first mismatch. Use `hmac.compare_digest` in Python, `hmac.Equal` or `crypto/subtle.ConstantTimeCompare` in Go, `CRYPTO_memcmp` in OpenSSL-linked C.
+
+#### What Cryptography Does Not Promise
+
+Name the gaps as plainly as the promises, because "it's encrypted" gets treated as a complete answer in design reviews far too often.
+
+* **Availability.** Cryptography detects tampering and rejects it, which turns a tampering attempt into a denial of service. It never keeps a service up.
+* **Endpoint security.** TLS protects data between two processes. It does nothing about a compromised process at either end, which sees plaintext by design, before encryption and after decryption.
+* **Authorization.** Proving a request came from a specific key says nothing about whether that key's holder may perform the request. Identity and permission are separate layers; see [Certificates and Chains of Trust](#certificates-and-chains-of-trust) below for where this bites hardest.
+* **Freshness.** A validly signed message replayed tomorrow still verifies. Protocols add nonces, counters, and timestamps to stop replay; the signature or MAC primitive itself does not.
+* **Confidentiality of metadata.** Encryption hides content, not the fact that a message was sent, its approximate size, or its timing. An observer who cannot read your TLS traffic still learns who you talked to, roughly how much data moved, and when.
+
+#### Security Levels: What "128-bit" Means
+
+You will see algorithms described as offering "128-bit security." A primitive offers *n* bits of security if the best known attack costs on the order of 2^n operations. For a symmetric cipher the best attack is brute force over the key, so key size and security level match. For RSA and elliptic curves the best attack is smarter than brute force, so the numbers diverge:
+
+| Security Level | Symmetric | RSA | Elliptic Curve |
+| --- | --- | --- | --- |
+| 112 bits (legacy floor) | 3TDEA, retired | 2048-bit | 224-bit |
+| 128 bits (today's floor) | AES-128 | 3072-bit | 256-bit (P-256, X25519) |
+| 192 bits | AES-192 | 7680-bit | 384-bit (P-384) |
+| 256 bits | AES-256 | 15360-bit | 512-bit or more (P-521) |
+
+This table explains a decade of industry behavior in one line: doubling an RSA key from 2048 to 4096 bits costs roughly eight times the signing work and still falls short of 256-bit elliptic curve security, which is why Ed25519 and ECDSA P-256 replaced RSA for most new keys. Treat 128 bits as the floor for anything you design now, and RSA-2048 as something you are migrating away from, not introducing.
+
+#### Hash a File
+
+Any of these three tools produces the identical SHA-256 digest, because the algorithm is a standard with exactly one correct output per input:
+
+```console
+$ sha256sum hello.txt
+```
+
+```console
+$ shasum -a 256 hello.txt
+```
+
+```console
+$ openssl dgst -sha256 hello.txt
+```
+
+`sha256sum` is the GNU coreutils tool on Linux; `shasum` is the Perl tool on macOS and the BSDs; `openssl dgst` works wherever OpenSSL is installed and covers every digest algorithm the build supports, including `-sha3-256` and `-blake2b512`.
+
+Use SHA-256 by default. It has no practical attack, every tool and auditor accepts it, and 128 bits of collision resistance (half its 256-bit output, by the birthday bound) is far past any attack that exists or is foreseeable. Never choose MD5 or SHA-1 for anything new: both have practical, affordable chosen-prefix collision attacks that have already forged a rogue CA certificate (MD5, 2008) and forged PGP key certifications (SHA-1, 2020). NIST requires SHA-1 retired from all uses by 31 December 2030.
+
+Verify a file against a published checksum list:
+
+```console
+$ sha256sum -c SHA256SUMS
+```
+
+This exits nonzero on a mismatch, so scripts can gate on it. Remember what it does not prove: a checksum file is only as trustworthy as the channel it arrived over. If an attacker can replace the data file, they can replace `SHA256SUMS` next to it. That is why release checksums are signed, not merely published.
+
+#### Symmetric Versus Asymmetric, and When Each Appears
+
+**Symmetric** cryptography uses one secret key for both directions: encrypt and decrypt, or seal and open. It is fast, and it is what actually moves your bytes: every TLS session, VPN tunnel, and encrypted disk uses a symmetric cipher for the bulk data.
+
+**Asymmetric** (public key) cryptography gives each party a key pair: a private key that never leaves its owner, and a public key anyone can have. You never encrypt bulk data directly with a public key, because asymmetric operations are thousands of times slower than a symmetric cipher and their ciphertexts are large. Instead you use the public key to agree on or wrap a symmetric key, then do the real work with that. This two-step pattern is called hybrid encryption, and TLS, SSH, age, and PGP all work this way.
+
+| | Algorithm | Key Size for 128-bit Security | Where You Meet It |
+| --- | --- | --- | --- |
+| Symmetric cipher | AES-256-GCM | 32 bytes | TLS, disk encryption, VPNs, most KMS APIs |
+| Symmetric cipher | ChaCha20-Poly1305 | 32 bytes | WireGuard, SSH, devices with no AES hardware |
+| Asymmetric, key exchange | X25519 (Curve25519) | 32-byte keys | TLS 1.3, SSH, WireGuard, age |
+| Asymmetric, key exchange | ECDH on P-256 | 32-byte keys | TLS on FIPS-constrained or HSM-backed systems |
+| Asymmetric, signatures | Ed25519 | 32-byte public key, 64-byte signature | SSH keys, Git commit signing, Sigstore, internal systems |
+| Asymmetric, signatures | ECDSA P-256 | 32-byte keys | Public web TLS certificates, HSMs, FIPS systems |
+| Asymmetric, legacy | RSA-3072 or RSA-4096 | 384 to 512-byte keys | Legacy interoperability, older HSMs, some code signing |
+
+Choose AES-256-GCM or ChaCha20-Poly1305 for bulk symmetric encryption; both are authenticated (AEAD), meaning they detect tampering as part of decryption, and neither should ever be chosen over an unauthenticated mode like CBC or CTR for new work. Choose X25519 for key exchange and Ed25519 for signatures unless something you must interoperate with (an older HSM, the public web PKI, a FIPS boundary) requires P-256 or RSA.
+
+##### Hash a File with a Faster Algorithm
+
+BLAKE3 outperforms SHA-256 by multithreading and SIMD, and is popular for build systems and deduplicating backup tools. It is not a NIST standard, so OpenSSL does not ship it; install `b3sum` (the 1.8.x line is current) from the BLAKE3 project instead:
+
+```console
+$ b3sum hello.txt
+```
+
+#### Encrypt a File
+
+`openssl enc` is the tool everyone reaches for first and the one with the sharpest edges. It does not support AEAD modes at all:
+
+```console
+$ openssl enc -aes-256-gcm -pbkdf2 -in secret.env -out secret.env.enc
+```
+
+```text
+enc: AEAD ciphers not supported
+```
+
+Use CBC with `-pbkdf2` and a high iteration count instead, and understand you are getting confidentiality with no integrity protection:
+
+```console
+$ openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in secret.env -out secret.env.enc -pass pass:lab-only
+```
+
+```console
+$ openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in secret.env.enc -pass pass:lab-only
+```
+
+Without `-pbkdf2`, older OpenSSL derives the key with a single MD5 iteration, which is weak. Always pass `-pbkdf2` and a six-figure `-iter` count.
+
+For anything that matters, use a tool built for the job instead of `openssl enc`. [age](https://age-encryption.org) is a small, modern file encryption tool with no configuration knobs. It encrypts under ChaCha20-Poly1305 with a random file key, which is authenticated, so a modified file fails to decrypt instead of silently producing garbage:
+
+Generate an identity and encrypt a file to it:
+
+```console
+$ age-keygen -o lab.agekey
+```
+
+```console
+$ age -r <public-key-from-above> -o secret.env.age secret.env
+```
+
+Decrypt it back:
+
+```console
+$ age -d -i lab.agekey secret.env.age
+```
+
+age 1.3 added a hybrid post-quantum recipient type (`age-keygen -pq`, combining ML-KEM-768 with X25519); the classic X25519 type remains the default as of age 1.3.2.
+
+#### Key Exchange, in Two Sentences
+
+Two parties who have never met agree on a shared secret over a network an attacker can read: each side combines its own private key with the other side's public key, using elliptic curve Diffie-Hellman (ECDH, usually X25519), and both arrive at the identical secret that an eavesdropper who saw both public keys cannot compute. Plain Diffie-Hellman is anonymous and must be paired with authentication (a certificate signature, a known SSH host key, a WireGuard static key) or a man in the middle can run the exchange twice and sit between both parties undetected.
+
+Run one yourself:
+
+```console
+$ openssl genpkey -algorithm X25519 -out a.key && openssl genpkey -algorithm X25519 -out b.key
+```
+
+```console
+$ openssl pkey -in a.key -pubout -out a.pub && openssl pkey -in b.key -pubout -out b.pub
+```
+
+```console
+$ openssl pkeyutl -derive -inkey a.key -peerkey b.pub -out ab.bin
+```
+
+```console
+$ openssl pkeyutl -derive -inkey b.key -peerkey a.pub -out ba.bin
+```
+
+```console
+$ cmp ab.bin ba.bin && echo "same shared secret"
+```
+
+Every modern protocol also makes the exchange **ephemeral**: a fresh key pair per session, discarded after use, so a long-term signing key's later theft cannot decrypt sessions recorded in the past. This property is forward secrecy, and TLS 1.3 requires it for every full handshake.
+
+#### Generate Keys
+
+Generate every key with the tool that will use it, on the machine that will hold it, and never hand-assemble one from raw bytes.
+
+An asymmetric key pair:
+
+```console
+$ openssl genpkey -algorithm ed25519 -out ed.key
+```
+
+```console
+$ openssl pkey -in ed.key -pubout -out ed.pub
+```
+
+A random symmetric key, 32 bytes for AES-256 or ChaCha20:
+
+```console
+$ openssl rand -hex 32
+```
+
+Restrict file permissions while generating, so no tool ever leaves a readable window:
+
+```console
+$ (umask 077; openssl genpkey -algorithm ed25519 -out umask.key)
+```
+
+OpenSSL, `ssh-keygen`, and `age-keygen` all write private key files at mode `0600` by default; confirm it with `ls -l` rather than assuming.
+
+#### Sign and Verify
+
+Ed25519 is the default choice for new signing work: fixed 64-byte signatures, a 32-byte public key, no parameters to pick wrong, and a deterministic nonce by design, so there is no runtime random number generator for a weak implementation to get wrong (the failure that let researchers recover Sony's PlayStation 3 signing key in 2010, from a constant ECDSA nonce). Because Ed25519 signs the message itself rather than a digest you supply, pass `-rawin`:
+
+```console
+$ openssl pkeyutl -sign -inkey ed.key -rawin -in hello.txt -out hello.sig
+```
+
+```console
+$ openssl pkeyutl -verify -pubin -inkey ed.pub -rawin -in hello.txt -sigfile hello.sig
+```
+
+```text
+Signature Verified Successfully
+```
+
+Tamper with the file and verification fails loudly, with exit status 1:
+
+```console
+$ echo tampered >> hello.txt && openssl pkeyutl -verify -pubin -inkey ed.pub -rawin -in hello.txt -sigfile hello.sig
+```
+
+Where you must use RSA, sign with RSA-PSS, never the older PKCS#1 v1.5 padding:
+
+```console
+$ openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:-1 -sign rsa.key -out hello.sig hello.txt
+```
+
+```console
+$ openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:-1 -verify rsa.pub -signature hello.sig hello.txt
+```
+
+Build a release checksum file and sign it, the pattern behind every signed release you download:
+
+```console
+$ sha256sum *.tar.gz > SHA256SUMS
+```
+
+```console
+$ openssl pkeyutl -sign -inkey ed.key -rawin -in SHA256SUMS -out SHA256SUMS.sig
+```
+
+A verifier who has only your public key can then confirm both the signature and the checksums in two steps, with no other trust required.
+
+#### Certificates and Chains of Trust
+
+A certificate binds a public key to a name (a hostname, a workload identity) with a signature from whoever issued it. A chain of trust is just repeated signature verification: a leaf certificate is signed by an intermediate, the intermediate is signed by a root, and a verifier that already trusts the root can walk the chain and accept the leaf without ever having seen it before. The root is the one certificate nobody signs; you choose to trust it directly, which is why root keys are generated once, kept offline, and protected far more carefully than anything they sign.
+
+Three checks are easy to blur together and must stay distinct:
+
+* **Chain validation.** Was this certificate issued through a path that leads back to a root you trust?
+* **Identity validation.** Does the name in the certificate match who you intended to talk to?
+* **Authorization.** Now that you know who they are, what are they allowed to do?
+
+A valid, verified certificate answers the first two questions and nothing about the third. An mTLS deployment that treats "presented a certificate signed by our CA" as "may perform this operation" has conflated identity with permission, which is the most common mTLS design mistake.
+
+Inspect a certificate's fields without touching its private key:
+
+```console
+$ openssl x509 -in cert.pem -noout -text
+```
+
+Check just what you need for triage, dates and name included:
+
+```console
+$ openssl x509 -in cert.pem -noout -subject -issuer -dates -ext subjectAltName
+```
+
+Fetch and inspect the certificate a live server presents:
+
+```console
+$ openssl s_client -connect example.org:443 -servername example.org </dev/null 2>/dev/null | openssl x509 -text -noout
+```
+
+This manual stops at the concept. For issuing certificates from a private CA, running cert-manager, rotating without an outage, and debugging a broken handshake, see the [TLS and Certificates Field Manual](/docs/tls_certificates/). For requiring client certificates, separating identity from authorization in practice, SPIRE, and CA hierarchy design, see the [mTLS and X.509 Field Manual](/docs/mtls_x509/).
+
+#### Password Storage
+
+Storing passwords looks like a hashing problem and is not one. SHA-256 is designed to be fast, and fast is exactly wrong here: human-chosen passwords carry little entropy, so an attacker who steals a password database does not attack the hash function, they guess passwords and hash each guess. A modern GPU computes billions of SHA-256 hashes per second, which turns a stolen database of plain SHA-256 hashes into a solved dictionary attack within minutes.
+
+Never hash passwords with a general-purpose hash function, salted or not. Use a password hashing function instead, which defends with a tunable work factor and, in the modern designs, deliberate memory hardness that neutralizes a GPU's cost advantage.
+
+| Algorithm | Minimum Parameters | Notes |
+| --- | --- | --- |
+| Argon2id | memory 19 MiB, 2 iterations, 1 lane | RFC 9106; the default choice for anything new |
+| scrypt | N = 2^17 (128 MiB), r=8, p=1 | Memory-hard, older than Argon2, widely available |
+| bcrypt | cost 10 or higher | Not memory-hard; acceptable only for legacy systems; truncates input at 72 bytes |
+| PBKDF2-HMAC-SHA256 | 600,000 iterations | Use only where FIPS 140 validation requires it; not memory-hard |
+
+Run Argon2id from the shell to test parameter cost (OpenSSL 3.2 and later):
+
+```console
+$ openssl kdf -keylen 32 -kdfopt pass:correct-horse -kdfopt salt:saltsaltsaltsalt -kdfopt iter:2 -kdfopt memcost:19456 -kdfopt lanes:1 ARGON2ID
+```
+
+In application code, use a library that produces the PHC string format (`$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`), which stores the parameters alongside the hash so you can raise them later and rehash each password on the user's next successful login.
+
+Two mistakes break authentication systems outright: passing a raw binary SHA-256 digest into bcrypt (bcrypt stops at the first zero byte, which many digests contain early, silently truncating the input), and storing passwords with reversible encryption "so support can read them," which turns one key compromise into every credential in plaintext. Never do either.
+
+#### Randomness
+
+Every key, nonce, and salt in this manual starts as random bytes, and if an attacker can predict them, nothing else here matters. The 2008 Debian OpenSSL bug reduced SSH and TLS key generation entropy to the process ID for nearly two years; the 2010 PlayStation 3 signing-key recovery came from a constant, not random, ECDSA nonce. Neither failure was visible until someone exploited it.
+
+**`/dev/urandom` is fine.** The old argument about `/dev/random` blocking for "more entropy" is settled and has been since Linux kernel 5.6 (2020): both devices draw from the same CSPRNG, and `/dev/random` no longer blocks once it is seeded once at boot. The only remaining difference is early boot, before the kernel has collected any entropy at all, which is why the actual best practice is one level more specific than "use `/dev/urandom`": call the `getrandom()` system call, or your language's wrapper around it, which blocks only until the one-time boot seed and never again.
+
+Never use a general-purpose random function (`rand()` in C, `Math.random()` in JavaScript, Python's `random` module, Go's `math/rand`) for a key, token, or nonce. These are fast and statistically uniform, and predictable from a handful of outputs, which is a vulnerability, not a convenience.
+
+Generate 32 random bytes three equivalent ways:
+
+```console
+$ openssl rand -hex 32
+```
+
+```console
+$ head -c 32 /dev/urandom | xxd -p -c 64
+```
+
+```console
+$ python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+`openssl rand -base64 32` prints the same amount of randomness as base64, which is convenient for pasting into a configuration file.
+
+A nonce (a number used once per key) does not need to be secret, but it must never repeat under the same key. For AES-GCM specifically, a repeated nonce leaks the authentication subkey and lets an attacker forge valid tags on arbitrary ciphertexts under that key, not merely reveal plaintext. Let the protocol generate nonces (TLS, SSH, WireGuard, age all do this correctly) rather than constructing them yourself; if you must generate one, use a strictly increasing counter that is persisted before use, or a random value from a nonce space large enough that birthday collisions stay negligible (XChaCha20's 192-bit nonce, not a 96-bit one, for high-volume random generation).
+
+#### Post-Quantum, in Plain Words
+
+A sufficiently large quantum computer running Shor's algorithm would break RSA, Diffie-Hellman, ECDH, ECDSA, and Ed25519 outright, at any key size; bigger keys do not help against it. No such machine exists as of late 2026, and nobody knows reliably when, or if, one will. The transition to post-quantum algorithms is happening anyway, for a reason that has nothing to do with when the machine arrives: an adversary can record your encrypted traffic today and decrypt it the moment a capable quantum computer exists. This is called **harvest now, decrypt later**, and it means anything that must stay confidential for years is already exposed to an attacker's decryption, not merely their observation.
+
+NIST published the first three post-quantum standards in August 2024:
+
+* **ML-KEM** (FIPS 203) replaces Diffie-Hellman for key exchange. ML-KEM-768 is the common parameter set.
+* **ML-DSA** (FIPS 204) is the primary post-quantum signature scheme.
+* **SLH-DSA** (FIPS 205) is a conservative, hash-based signature backup, with large signatures (8 to 50 KB) and slow signing; a good fit for long-lived roots and firmware.
+
+Because signatures only need to resist forgery until the moment they are checked, and key exchange protects data that can be harvested now and decrypted decades later, the industry moved key exchange first. The deployed answer is **hybrid key exchange**: run classical X25519 and ML-KEM-768 together and derive the session key from both, so an attacker must break both the lattice problem and the elliptic curve problem to read your traffic. This is no longer experimental. Chrome, Firefox, Apple's platforms, current OpenSSL, Go, and most major CDNs negotiate the hybrid group `X25519MLKEM768` by default as of late 2026.
+
+Check what a real connection negotiates:
+
+```console
+$ openssl s_client -brief -connect www.iana.org:443 -servername www.iana.org </dev/null
+```
+
+```text
+Negotiated TLS1.3 group: X25519MLKEM768
+```
+
+Run the key encapsulation mechanism yourself:
+
+```console
+$ openssl genpkey -algorithm ML-KEM-768 -out mlkem.key
+```
+
+```console
+$ openssl pkey -in mlkem.key -pubout -out mlkem.pub
+```
+
+```console
+$ openssl pkeyutl -encap -pubin -inkey mlkem.pub -out ct.bin -secret ss1.bin
+```
+
+```console
+$ openssl pkeyutl -decap -inkey mlkem.key -in ct.bin -secret ss2.bin
+```
+
+```console
+$ cmp ss1.bin ss2.bin && echo "same shared secret"
+```
+
+Signatures and certificates are further behind: private PKIs can issue ML-DSA certificates with current OpenSSL, but the public web PKI does not accept post-quantum certificate chains as of late 2026. OpenSSH switched its default key exchange to the hybrid `mlkem768x25519-sha256` in version 10.0.
+
+What this means for you now: upgrade TLS libraries and OpenSSH to versions that default to the hybrid (OpenSSL 3.5 or later, OpenSSH 10.0 or later, current Go), and treat any backup or archive encrypted to a long-lived public key, intended to stay confidential for years, as a harvest-now target today, not a future problem. age 1.3's hybrid recipients are one way to protect new backups.
+
+#### When It Breaks
+
+##### `openssl enc` Refuses GCM
+
+Symptom: `enc: AEAD ciphers not supported`.
+
+`openssl enc` has no AEAD support at all. Use CBC with `-pbkdf2` and accept no built-in integrity, or switch to `age` or `openssl pkeyutl` with a proper AEAD construction.
+
+##### Signature Verification Fails on an Unmodified File
+
+Symptom: `Verification failure`, with no other explanation, on a file you are certain is correct.
+
+Confirm which digest algorithm was used to sign, since `-verify` must name the same one:
+
+```console
+$ openssl pkeyutl -verify -pubin -inkey key.pub -sigfile file.sig -in file -rawin
+```
+
+For RSA, confirm the padding mode (PSS versus PKCS#1 v1.5) matches on both sides; mismatched `-sigopt` flags between signer and verifier produce the same generic failure as a genuinely bad signature.
+
+##### Chain Verification Fails With "Unable to Get Local Issuer Certificate"
+
+Symptom: `openssl verify` reports `error 20` even though the certificate looks fine in `-text`.
+
+The intermediate is missing from the verification. Supply it explicitly:
+
+```console
+$ openssl verify -CAfile root.pem -untrusted intermediate.pem leaf.pem
+```
+
+A server that sends only its leaf certificate, with no intermediate, fails this way for every client that does not already cache the intermediate separately; this is the single most common cause of "works in my browser, fails from this other client."
+
+##### A Key File Has the Wrong Permissions
+
+Symptom: an SSH client or TLS server refuses to load a key, or a security scanner flags it.
+
+```console
+$ ls -l server.key
+-rw-r--r--  1 operator  staff  1704 Dec  9 09:10 server.key
+```
+
+World- or group-readable private key files are a finding regardless of whether anything has exploited them yet. Fix the mode and regenerate if the key may have already been read by someone who should not have had access:
+
+```console
+$ chmod 600 server.key
+```
+
+##### A Password Hash Takes Too Long or Too Short
+
+Symptom: login latency complaints after raising Argon2id parameters, or a security review flags hashing as too fast.
+
+Time the hash at your actual login rate before picking parameters, not from a single run:
+
+```console
+$ time openssl kdf -keylen 32 -kdfopt pass:correct-horse -kdfopt salt:saltsaltsaltsalt -kdfopt iter:2 -kdfopt memcost:19456 -kdfopt lanes:1 ARGON2ID
+```
+
+Tune memory first, then iterations; memory cost is what removes the GPU's advantage. A hash that takes 50 to 250 milliseconds on your production hardware is the usual target; slower than that starts to show up as login latency under load.
+
+##### A Nonce or IV Was Reused
+
+Symptom: no symptom at all, which is the actual danger. Nonce reuse under an AEAD does not error; it silently breaks confidentiality and, for AES-GCM, integrity for every message under that key.
+
+Audit for it rather than wait for a symptom: any process that keeps its own counter state across a restart, a cloned VM, or a container respawned from the same image is a reuse risk. Fix by deriving a fresh key per instance, or by persisting and advancing the counter before encrypting, never after.
+
+#### Command Reference
+
+| Task | Command |
+| --- | --- |
+| Hash a file | `sha256sum <file>` or `openssl dgst -sha256 <file>` |
+| HMAC a file | `openssl mac -digest SHA256 -macopt key:<key> -in <file> HMAC` |
+| Verify a checksum list | `sha256sum -c SHA256SUMS` |
+| Random bytes | `openssl rand -hex 32` |
+| Generate an asymmetric key pair | `openssl genpkey -algorithm ed25519 -out key.pem` |
+| Extract the public key | `openssl pkey -in key.pem -pubout -out key.pub` |
+| Generate a symmetric key | `openssl rand -hex 32` |
+| Encrypt a file (CBC, no AEAD) | `openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in <file> -out <file>.enc` |
+| Encrypt a file (modern, authenticated) | `age -r <recipient> -o <file>.age <file>` |
+| Sign a file (Ed25519) | `openssl pkeyutl -sign -inkey key.pem -rawin -in <file> -out <file>.sig` |
+| Verify a signature (Ed25519) | `openssl pkeyutl -verify -pubin -inkey key.pub -rawin -in <file> -sigfile <file>.sig` |
+| X25519 key exchange | `openssl pkeyutl -derive -inkey <key> -peerkey <peer.pub> -out shared.bin` |
+| Argon2id password hash (test) | `openssl kdf -keylen 32 -kdfopt pass:<pw> -kdfopt salt:<salt> -kdfopt iter:2 -kdfopt memcost:19456 -kdfopt lanes:1 ARGON2ID` |
+| Inspect a certificate | `openssl x509 -in cert.pem -noout -text` |
+| Fetch a live server's certificate | `openssl s_client -connect <host>:443 -servername <host> </dev/null \| openssl x509 -text -noout` |
+| Verify a certificate chain | `openssl verify -CAfile root.pem -untrusted intermediate.pem leaf.pem` |
+| ML-KEM encapsulate | `openssl pkeyutl -encap -pubin -inkey <pub> -out ct.bin -secret ss.bin` |
+| Check negotiated TLS group | `openssl s_client -brief -connect <host>:443 -servername <host> </dev/null` |
+
+#### Sources
+
+- [OpenSSL documentation](https://docs.openssl.org/3.5/) (3.5 LTS manual pages, `openssl-enc`, `openssl-dgst`, `openssl-pkeyutl`, `openssl-kdf`, `openssl-x509`, `openssl-verify`)
+- [OpenSSL release page](https://openssl-library.org/source/) (current supported branches and release dates)
+- [age-encryption.org](https://age-encryption.org) (age format and recipient types)
+- [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+- [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106) (Argon2)
+- [FIPS 203, 204, 205](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM, ML-DSA, SLH-DSA)
+- [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024) (hybrid post-quantum groups for TLS 1.3)
+
+Continue with the [TLS and Certificates Field Manual](/docs/tls_certificates/) for issuing and rotating certificates, the [mTLS and X.509 Field Manual](/docs/mtls_x509/) for mutual authentication in practice, and the [Secrets Field Manual](/docs/secrets/) for where keys and passwords live at rest.
+
+
 ## App Definition and Delivery
 
 ### Git Field Manual
@@ -30131,6 +30641,2796 @@ Then upgrade the components by re-running your bootstrap command. Keep that orde
 - GitOps toolkit components: [https://fluxcd.io/flux/components/](https://fluxcd.io/flux/components/)
 - Image automation guide: [https://fluxcd.io/flux/guides/image-update/](https://fluxcd.io/flux/guides/image-update/)
 - Release notes: [https://github.com/fluxcd/flux2/releases](https://github.com/fluxcd/flux2/releases)
+
+
+## Cloud Providers
+
+### AWS Field Manual
+
+#### About This Manual
+
+This manual is for an engineer who knows one cloud, or none, and just landed on AWS. It is not a how-to; it is the vocabulary and the shape of the thing, so you can read a diagram, a Terraform file, or a coworker's sentence and know what they mean.
+
+Checked against AWS's own products page and current documentation on 2026-12-09. Cloud providers rename and reorganize services constantly; AWS alone renamed or rebranded several services in 2025 and 2026 (AWS Application Migration Service became AWS Transform MGN, Amazon QuickSight's parent product became AWS Quick). The core services in this manual, the ones you meet every week, have been stable for years, but check the service's own page before you write anything that has to be correct in six months.
+
+#### The Mental Model
+
+AWS organizes everything around the **account**. An account is the hard isolation boundary: its own billing, its own service limits, its own blast radius if something goes wrong. Nearly every real AWS estate is multi-account by design, not as an afterthought: one account for shared networking, one per environment, one per team, sometimes one per workload.
+
+**AWS Organizations** ties accounts together. A root Organization contains accounts, grouped into **Organizational Units (OUs)** the way folders group files. **Service Control Policies (SCPs)** attach at the OU or account level and set a ceiling on what any identity in that account can do, no matter what its own permissions say. SCPs are guardrails, not grants: they only take away, never give.
+
+Geography has two layers. A **Region** is an independent geographic area (`us-east-1`, `eu-west-1`); each Region contains multiple **Availability Zones (AZs)**, physically separate data centers with independent power and networking, usually three or more per Region. Some services are global (IAM, Route 53), most are regional, and some resources live in exactly one AZ (an EBS volume, an EC2 instance's underlying host).
+
+**IAM (Identity and Access Management)** thinks in policies, not in permissions you edit directly. A policy is a JSON document of Allow and Deny statements, attached to a user, group, or role (identity-based) or to a resource like an S3 bucket (resource-based). Everything is denied by default, and an explicit Deny anywhere always wins over any Allow, including one from an SCP above it. Roles, not long-lived user credentials, are how both people and services are meant to get access: a role is assumed through **AWS STS** and hands back temporary credentials.
+
+Most organizations that have grown past a handful of accounts run **AWS Control Tower** or an equivalent landing zone on top of Organizations: it bakes in a standard account structure and a baseline of SCPs so new accounts don't start from a blank slate. You'll meet this as "the landing zone" or "the account vending machine" before you meet the word Control Tower itself. A typical landing zone has:
+
+- A **Management** account: owns billing and Organizations itself, and nothing else runs here.
+- A **Log Archive** account: a single destination for CloudTrail and config logs from every other account, so no account can tamper with its own audit trail.
+- A **Security Tooling / Audit** account: runs GuardDuty, Security Hub, and similar tools with read access across the Organization.
+- One account per environment (dev, staging, production), sometimes per team on top of that.
+
+Everything you create can carry **tags**, key-value pairs used for cost allocation, automation, and access control conditions in IAM policies. A resource with no tags is invisible to cost reports that split spend by team or project; tagging discipline, or the lack of it, is usually the real reason a monthly bill is unreadable.
+
+#### Compute
+
+**Amazon EC2 (Elastic Compute Cloud)**
+On-demand virtual machines, sized by instance type (CPU, memory, network, sometimes GPU). The baseline compute unit; reach for it when you need control over the OS and runtime, or a workload that doesn't fit a managed platform.
+
+**EC2 Auto Scaling**
+Adds and removes EC2 instances to match load or a schedule, within a group you define. Pairs with a Launch Template so new instances come up configured the same way.
+
+**EC2 Dedicated Hosts / AWS Outposts**
+Dedicated Hosts give you a physical server reserved for your instances only, usually for licensing that cares about physical cores. Outposts extends AWS infrastructure and APIs into your own data center, for workloads that must stay on premises but still look like AWS.
+
+**EC2 Spot Instances**
+Spare EC2 capacity sold at a steep discount, interruptible with two minutes' notice when AWS needs the capacity back. Reach for it for batch jobs, CI runners, and anything stateless that can tolerate being killed mid-run; never for a database or anything that can't checkpoint.
+
+**AWS Graviton**
+AWS's own ARM-based processor family, offered as an instance type option across EC2, RDS, and Lambda, usually cheaper per unit of performance than the equivalent x86 instance. Reach for it by default for new workloads unless a dependency specifically requires x86.
+
+#### Containers and Kubernetes
+
+**Amazon EKS (Elastic Kubernetes Service)**
+A managed Kubernetes control plane. You run worker nodes (EC2 or Fargate) or let EKS manage them too; either way, AWS runs etcd and the API server so you don't.
+
+**Amazon ECS (Elastic Container Service)**
+AWS's own, simpler container orchestrator, not Kubernetes. Tasks and services instead of pods and deployments; reach for it when you want containers on AWS without taking on Kubernetes itself.
+
+**Amazon ECR (Elastic Container Registry)**
+Stores and scans your container images. Integrates with EKS and ECS without extra credential plumbing when both sit in the same account.
+
+**AWS Fargate**
+Serverless compute for containers, used underneath ECS or EKS. You specify CPU and memory for a task; AWS runs it without you provisioning or patching a node. Reach for it when you want containers without owning the instance underneath them.
+
+#### Serverless Functions
+
+**AWS Lambda**
+Runs your code on a trigger (an HTTP request, a queue message, a schedule, an S3 upload) and bills per invocation and execution time. No server to patch, but a cold start and a time limit come with the deal; reach for it for event-driven glue code and APIs with spiky, unpredictable traffic.
+
+**Amazon API Gateway**
+Fronts Lambda functions (or any backend) with a managed HTTP API: routing, throttling, auth, and request validation, without you running a web server. The usual front door for a Lambda-based API.
+
+#### Storage
+
+**Amazon S3 (Simple Storage Service)**
+Object storage for unstructured data: files, backups, logs, static sites, datasets. Addressed over HTTP, not a filesystem; effectively unlimited capacity, billed per GB stored and per request.
+
+**Amazon EBS (Elastic Block Store)**
+Block storage volumes attached to one EC2 instance at a time, like a virtual hard disk. Reach for it for a database's data directory or anything that needs a real filesystem with low latency.
+
+**Amazon EFS (Elastic File System)**
+A network file system (NFS) that many instances mount at once. Reach for it when several EC2 instances or containers need to share the same files.
+
+**Amazon FSx**
+Managed Windows File Server and Lustre file systems, for workloads that specifically need those filesystems rather than generic NFS. Reach for it when EFS's NFS-only model doesn't fit, most often Windows workloads or HPC jobs that need Lustre's throughput.
+
+**S3 Glacier**
+The cold storage tier of S3, for data you rarely read back. Cheapest per GB by far, but retrieval takes minutes to hours depending on the tier you choose; reach for it for compliance archives and long-term backups, never for anything you might need in a hurry.
+
+#### Databases
+
+**Amazon RDS (Relational Database Service)**
+Managed Postgres, MySQL, MariaDB, SQL Server, or Oracle. AWS handles patching, backups, and failover (Multi-AZ); you still design the schema and write the queries.
+
+**Amazon DynamoDB**
+Managed NoSQL, key-value and document. Scales horizontally by partition key without you sharding anything by hand; reach for it when access patterns are known up front and you need predictable low-latency reads at scale.
+
+**Amazon ElastiCache**
+A managed in-memory cache, Redis or Memcached, sitting in front of a slower database or computed result. Reach for it to cut database load and latency for data you read far more than you write.
+
+**Amazon Redshift**
+A data warehouse for SQL analytics over large volumes, columnar storage under the hood. Reach for it for BI dashboards and batch analytics, not for your application's transactional database.
+
+**Amazon Aurora**
+A MySQL- and Postgres-compatible database engine, API-compatible with RDS but with its own distributed storage layer underneath, built for higher throughput and faster failover than stock RDS. Reach for it when RDS's performance ceiling becomes the problem and you don't want to leave the relational model.
+
+**Amazon DocumentDB**
+A MongoDB-compatible managed database, built on the same storage approach as Aurora. Reach for it when an application already speaks the MongoDB wire protocol and you want AWS running the cluster instead of you.
+
+#### Networking
+
+**Amazon VPC (Virtual Private Cloud)**
+The private, isolated network your resources live in: subnets, route tables, and the boundary everything else in this section operates inside. Two layers of firewall sit on top: **security groups** are stateful and attach to individual resources (a return packet is automatically allowed); **network ACLs** are stateless and attach to a subnet (you must allow both directions yourself). Most teams do all their real filtering with security groups and leave NACLs at their permissive default.
+
+**Elastic Load Balancing (ALB, NLB, CLB)**
+Distributes traffic across backends. The Application Load Balancer (ALB) works at Layer 7 (HTTP, host and path routing); the Network Load Balancer (NLB) works at Layer 4 (raw TCP/UDP, extreme throughput, static IPs); the Classic Load Balancer (CLB) is the old one you shouldn't start new work on.
+
+**Amazon Route 53**
+Managed DNS: hosted zones, health checks, and routing policies (latency-based, geolocation, weighted). Also handles domain registration.
+
+**Amazon CloudFront**
+A content delivery network (CDN): caches and serves content from edge locations close to users, in front of S3, an ALB, or any origin you point it at.
+
+**AWS Direct Connect**
+A private, dedicated network link from your data center into AWS, bypassing the public internet entirely. Reach for it when a VPN isn't fast or stable enough, or compliance requires it.
+
+**NAT Gateway**
+Lets resources in a private subnet reach the internet outbound (for updates, API calls) without having a public IP themselves. One-way: nothing from the internet can initiate a connection back in.
+
+**AWS Transit Gateway**
+A hub that connects many VPCs (and on-premises networks over Direct Connect or VPN) without a full mesh of peering connections. Reach for it once you have more than a handful of VPCs that all need to talk to each other.
+
+**AWS PrivateLink**
+A private path to a service, yours or a vendor's, that never crosses the public internet, without the IP range management a VPC peering connection or Transit Gateway attachment requires. Reach for it to reach a specific service (an API, a SaaS endpoint) privately, not to connect whole networks.
+
+#### Identity and Secrets
+
+**AWS IAM**
+Who can do what, to which resource. Users, groups, roles, and policies; see The Mental Model above for how the pieces fit together.
+
+**AWS KMS (Key Management Service)**
+Manages encryption keys and the hardware security modules that protect them. Most AWS storage services (S3, EBS, RDS) take a KMS key ID and encrypt with it transparently.
+
+**AWS Secrets Manager**
+Stores and rotates credentials, API keys, and tokens, with automatic rotation for RDS and a few other integrations. Reach for it instead of an environment variable or a config file whenever a secret has to be rotated or audited.
+
+**AWS Systems Manager Parameter Store**
+Stores configuration values and secrets, cheaper than Secrets Manager and without built-in rotation. Reach for it for non-rotating config and secrets where the cost of Secrets Manager's per-secret pricing isn't worth it.
+
+#### Observability
+
+**Amazon CloudWatch Logs**
+Centralized log storage and search for anything that ships logs to it: Lambda, ECS, EC2 with the agent installed, and most managed services by default.
+
+**Amazon CloudWatch Metrics**
+Time-series metrics (CPU, request count, custom application metrics) with alarms that trigger actions, like notifying a team or scaling a group.
+
+**AWS X-Ray**
+Distributed tracing: follows one request as it crosses Lambda functions, API Gateway, and backend services, so you can see where the time actually went.
+
+**AWS CloudTrail**
+A log of every API call made against your account: who called what, from where, and when. Different job from CloudWatch Logs, which carries application and infrastructure output; CloudTrail is the audit trail for control-plane activity, and the first place to look after "who did this."
+
+#### Delivery
+
+**AWS CodePipeline**
+Automates build, test, and deploy stages, usually calling CodeBuild (build and test) and CodeDeploy (deploy) as steps, or any third-party tool you wire in. CodeCommit, AWS's own Git hosting, was de-emphasized for new signups in 2024 and returned to full general availability in late 2025; most teams host Git elsewhere and only use CodePipeline for the pipeline itself.
+
+**AWS CloudFormation**
+Declarative infrastructure as code, native to AWS: you describe resources in JSON or YAML, CloudFormation creates, updates, or deletes them to match. Most teams on a multi-cloud footprint use Terraform instead and treat CloudFormation as what AWS's own console features generate under the hood.
+
+#### Security
+
+**Amazon GuardDuty / Amazon Inspector**
+GuardDuty watches account activity and network traffic for threats (compromised credentials, unusual API calls). Inspector scans EC2 instances, container images, and Lambda functions for known vulnerabilities. Different jobs, often run together.
+
+**AWS WAF (Web Application Firewall)**
+Filters malicious HTTP traffic (SQL injection, bot patterns, rate limits) in front of CloudFront, an ALB, or API Gateway, using rules you write or managed rule groups you subscribe to.
+
+**AWS Shield**
+Absorbs large-scale denial-of-service traffic before it reaches your resources. Shield Standard is automatic and free on every account; Shield Advanced adds larger-scale protection and a response team, for a fee.
+
+**AWS Security Hub**
+Aggregates findings from GuardDuty, Inspector, third-party scanners, and your own checks into one place, scored against standards like CIS or PCI DSS. Reach for it when the findings from five different tools need one dashboard instead of five tabs.
+
+#### Government and Sovereign Clouds
+
+**AWS GovCloud (US)**
+An isolated AWS partition, two Regions (US-East, US-West), with administrative access restricted to screened US persons. Built for workloads needing FedRAMP High, ITAR, or DoD Impact Level 4/5 compliance. Expect fewer services than commercial AWS and separate endpoints, ARNs, and credentials from your normal account.
+
+#### Rosetta Stone
+
+The same job, three names. Use this when you're reading a diagram or a doc written for someone else's cloud.
+
+| AWS | GCP | Azure | What it does |
+| --- | --- | --- | --- |
+| Amazon EC2 | Compute Engine | Virtual Machines | On-demand virtual servers, the baseline compute unit |
+| EC2 Auto Scaling | Managed Instance Groups (MIGs) | Virtual Machine Scale Sets | Adds and removes instances to match load |
+| EC2 Dedicated Hosts / Outposts | Bare Metal Solution | Azure Dedicated Host | Single-tenant hardware for licensing or hardware-level control |
+| AWS Batch | (run on GKE or Compute Engine) | Azure Batch | Runs large parallel or batch jobs without managing a cluster |
+| Amazon EKS | Google Kubernetes Engine (GKE) | Azure Kubernetes Service (AKS) | A managed Kubernetes control plane |
+| Amazon ECR | Artifact Registry | Azure Container Registry | Stores and scans container images |
+| AWS Fargate | Cloud Run | Azure Container Apps | Runs a container without you managing the node |
+| AWS Lambda | Cloud Run functions | Azure Functions | Runs code on a trigger, billed per invocation |
+| Amazon S3 | Cloud Storage | Blob Storage | Object storage for unstructured data over HTTP |
+| Amazon EBS | Persistent Disk | Azure Managed Disks | Block storage attached to one VM at a time |
+| Amazon EFS | Filestore | Azure Files | A network file system mounted by many instances |
+| S3 Glacier | Cloud Storage Archive class | Azure Archive storage tier | Cheapest tier, built for data you rarely read |
+| Amazon RDS | Cloud SQL | Azure SQL Database | Managed relational databases, patched and backed up for you |
+| Amazon DynamoDB | Firestore (+ Bigtable for wide-column) | Azure Cosmos DB | Managed NoSQL that scales horizontally |
+| Amazon ElastiCache | Memorystore | Azure Managed Redis | A managed in-memory cache in front of a slower store |
+| Amazon Redshift | BigQuery | Azure Synapse Analytics | A data warehouse for SQL analytics |
+| Amazon VPC | VPC | Virtual Network (VNet) | The private network your resources live in |
+| Elastic Load Balancing (ALB/NLB) | Cloud Load Balancing | Load Balancer / Application Gateway | Distributes traffic across backends, L4 and L7 |
+| Amazon Route 53 | Cloud DNS | Azure DNS | Managed DNS hosting and resolution |
+| Amazon CloudFront | Cloud CDN | Azure Front Door | Caches and serves content from edge locations |
+| AWS Direct Connect | Cloud Interconnect | Azure ExpressRoute | A private dedicated link from your data center |
+| NAT Gateway | Cloud NAT | Azure NAT Gateway | Outbound internet for private subnets, no inbound |
+| AWS IAM | Cloud IAM | Microsoft Entra ID + Azure RBAC | Who can do what, to which resource |
+| AWS KMS | Cloud KMS | Azure Key Vault (keys) | Manages encryption keys and the hardware behind them |
+| AWS Secrets Manager | Secret Manager | Azure Key Vault (secrets) | Stores and rotates credentials and tokens |
+| Amazon CloudWatch Logs | Cloud Logging | Azure Monitor Logs | Centralized log storage and search |
+| Amazon CloudWatch Metrics | Cloud Monitoring | Azure Monitor Metrics | Time-series metrics and alerting |
+| AWS X-Ray | Cloud Trace | Application Insights | Distributed tracing across services |
+| AWS CodePipeline | Cloud Build + Cloud Deploy | Azure Pipelines | Automates build, test, and deploy stages |
+| AWS CloudFormation | Infrastructure Manager / Terraform | ARM templates / Bicep | Native declarative infrastructure as code |
+| GuardDuty + Inspector | Security Command Center | Microsoft Defender for Cloud | Finds threats and vulnerabilities across resources |
+| AWS WAF | Cloud Armor | Azure Web Application Firewall | Filters malicious HTTP traffic at the edge |
+| AWS Shield | Cloud Armor (DDoS protection) | Azure DDoS Protection | Absorbs large-scale denial-of-service traffic |
+| AWS GovCloud (US) | Assured Workloads (Google Cloud Sovereign Cloud) | Azure Government | An isolated environment meeting government compliance regimes |
+
+#### The CLI in Brief
+
+Auth with IAM Identity Center single sign-on (the current recommended path) or a long-lived access key pair:
+
+```console
+$ aws configure sso
+```
+
+```console
+$ aws sso login --profile myprofile
+```
+
+Credentials and defaults live in `~/.aws/credentials` and `~/.aws/config`, organized into named **profiles**. Select one per command with `--profile <name>`, or export `AWS_PROFILE` for the whole shell session. `AWS_DEFAULT_REGION` sets the region the same way.
+
+SSO sessions expire in hours and are the current recommended approach; long-lived access key pairs (`aws configure` with an access key ID and secret) still work and never expire on their own, which is exactly why they're the weaker choice: a leaked key pair is a standing liability until someone notices and rotates it. If you need to act as a role in another account, `aws sts assume-role` hands back temporary credentials for that role without a separate login.
+
+Who am I, and which account am I actually in:
+
+```console
+$ aws sts get-caller-identity
+```
+
+List every region available to you:
+
+```console
+$ aws ec2 describe-regions --output table
+```
+
+List running instances with the fields that matter:
+
+```console
+$ aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType]' --output table
+```
+
+Tail a CloudWatch Logs group live:
+
+```console
+$ aws logs tail /my/log-group --follow
+```
+
+Pull this month's cost so far:
+
+```console
+$ aws ce get-cost-and-usage --time-period Start=2026-12-01,End=2026-12-09 --granularity MONTHLY --metrics UnblendedCost
+```
+
+#### Billing Gotchas
+
+Two tools catch most of this before the invoice does: **AWS Budgets** sends an alert when spend or forecasted spend crosses a threshold you set, and **Cost Explorer** (the console view behind the `ce` CLI commands above) breaks spend down by service, account, or tag so you can see which of the five gotchas below is actually the culprit.
+
+**Egress.** Data leaving AWS to the internet is billed per GB; data coming in is free. A public API or media-heavy service that never priced this out bleeds money quietly, every single month. CloudFront in front of the origin usually costs less than serving the same bytes directly from S3 or an ALB, because CDN egress is priced lower than origin egress; it's not just a latency win.
+
+**NAT Gateway hours.** Each NAT Gateway bills hourly, in every AZ you deploy one, plus a per-GB processing charge on top. "One NAT Gateway per AZ for high availability" is the right call architecturally and the wrong call for a dev account that never needed the redundancy. VPC endpoints (for S3, DynamoDB, and other AWS services) route traffic to those services without touching a NAT Gateway at all, and are usually cheaper for anything talking only to other AWS services.
+
+**Inter-AZ traffic.** Data transferred between Availability Zones in the same region costs $0.01/GB in each direction, so a single request-response pair that crosses zones costs about 2 cents per GB combined. Services spread across AZs for availability pay this on every call between them. Same-AZ traffic over private IPs is free, which is why latency-sensitive, chatty services are sometimes deliberately pinned to one AZ and accept the availability trade-off.
+
+**Idle load balancers.** An ALB or NLB bills hourly, plus Load Balancer Capacity Units, whether or not it carries any traffic. Decommission the service behind it and forget to delete the load balancer, and it bills forever. A quarterly sweep for load balancers with zero or near-zero request count catches most of this.
+
+**EBS snapshot sprawl.** Snapshots are incremental, but each one is billed for the blocks it references. An automated snapshot schedule with no lifecycle or retention policy accumulates thousands of old snapshots that nobody ever prunes. Amazon Data Lifecycle Manager automates retention (keep the last N, delete the rest) and is the usual fix once the pile is already large.
+
+#### When It Breaks
+
+##### Auth Expired or Invalid
+
+Symptom: `An error occurred (ExpiredToken)` or `Unable to locate credentials`.
+
+Re-authenticate an SSO session, since those tokens expire in hours:
+
+```console
+$ aws sso login --profile myprofile
+```
+
+Confirm who you actually are afterward:
+
+```console
+$ aws sts get-caller-identity
+```
+
+##### Permission Denied
+
+Symptom: `AccessDenied` or `UnauthorizedOperation` on a call that should work.
+
+Confirm which identity you're actually using; a wrong profile is the single most common cause:
+
+```console
+$ aws sts get-caller-identity
+```
+
+If the identity looks right, the usual remaining cause is an explicit Deny somewhere above the account: a Service Control Policy at the OU or Organization level overrides any Allow your own IAM policy grants.
+
+##### Quota Exceeded
+
+Symptom: `LimitExceededException`, `InsufficientInstanceCapacity`, or a creation call fails naming a limit.
+
+Check current usage against the limit:
+
+```console
+$ aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A
+```
+
+Most soft limits can be raised without a human in the loop:
+
+```console
+$ aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --desired-value 50
+```
+
+##### S3 Access Denied
+
+Symptom: `AccessDenied` reading or writing an S3 object, even though the caller's IAM policy allows `s3:GetObject`.
+
+S3 checks the bucket policy and the IAM policy independently; either one denying the action is enough to block it, and an explicit Deny in either one wins outright. Read the bucket policy first, since it's the one most often forgotten about:
+
+```console
+$ aws s3api get-bucket-policy --bucket my-bucket
+```
+
+If the bucket has **Block Public Access** settings enabled at the account or bucket level, those override even a bucket policy that explicitly allows public access; check them next:
+
+```console
+$ aws s3api get-public-access-block --bucket my-bucket
+```
+
+##### API Throttling
+
+Symptom: `ThrottlingException` or `Rate exceeded`, usually from a script making many calls in a tight loop.
+
+This is not a quota problem; it's a per-second request rate limit on the API itself, separate from the resource limits above. Retry with exponential backoff, which every AWS SDK does by default; if you're calling the raw CLI in a loop, add your own sleep or batch the calls (`describe-instances` with multiple filters beats one call per instance).
+
+##### CloudFormation Stack Stuck
+
+Symptom: a stack sits in `UPDATE_ROLLBACK_FAILED` and refuses both further updates and a clean rollback.
+
+Read the events to find the resource that actually failed, which is usually a different resource than the one you changed:
+
+```console
+$ aws cloudformation describe-stack-events --stack-name my-stack --max-items 20
+```
+
+Skip the resource that can't roll back and let CloudFormation continue past it, which is the standard escape hatch for this state:
+
+```console
+$ aws cloudformation continue-update-rollback --stack-name my-stack --resources-to-skip <LogicalResourceId>
+```
+
+##### Checking If It's Not You
+
+The AWS Health Dashboard (in the console, scoped to your account) shows events actually affecting your resources. The public AWS Service Health Dashboard shows broader regional and service-wide incidents. If your support plan includes it, open a case through AWS Support; Business and Enterprise plans get faster response times than Basic.
+
+#### Cheat Sheet
+
+| Task | Command |
+| --- | --- |
+| Authenticate (SSO) | `aws sso login --profile <profile>` |
+| Who am I | `aws sts get-caller-identity` |
+| List regions | `aws ec2 describe-regions --output table` |
+| List instances | `aws ec2 describe-instances --query 'Reservations[].Instances[]' --output table` |
+| Tail logs | `aws logs tail <log-group> --follow` |
+| This month's cost | `aws ce get-cost-and-usage --time-period Start=<date>,End=<date> --granularity MONTHLY --metrics UnblendedCost` |
+| Check a quota | `aws service-quotas get-service-quota --service-code <code> --quota-code <code>` |
+| Simulate a policy | `aws iam simulate-principal-policy --policy-source-arn <arn> --action-names <action>` |
+| Switch profile for one command | `aws <command> --profile <profile>` |
+| Switch profile for the session | `export AWS_PROFILE=<profile>` |
+
+#### Sources
+
+- [https://aws.amazon.com/products/](https://aws.amazon.com/products/) (AWS product listing, checked 2026-12-09)
+- [https://aws.amazon.com/govcloud-us/](https://aws.amazon.com/govcloud-us/) (AWS GovCloud overview)
+- [https://docs.aws.amazon.com/cli/latest/reference/ce/get-cost-and-usage.html](https://docs.aws.amazon.com/cli/latest/reference/ce/get-cost-and-usage.html) (Cost Explorer CLI reference)
+- [https://aws.amazon.com/blogs/architecture/overview-of-data-transfer-costs-for-common-architectures/](https://aws.amazon.com/blogs/architecture/overview-of-data-transfer-costs-for-common-architectures/) (data transfer and cross-AZ pricing)
+- [https://aws.amazon.com/about-aws/whats-new/2026/06/aws-transform-mgn-rebrand/](https://aws.amazon.com/about-aws/whats-new/2026/06/aws-transform-mgn-rebrand/) (AWS Application Migration Service rebrand, example of ongoing renames)
+- [https://docs.aws.amazon.com/IAM/latest/UserGuide/](https://docs.aws.amazon.com/IAM/latest/UserGuide/) (IAM concepts and policy evaluation)
+
+
+### Google Cloud Field Manual
+
+#### About This Manual
+
+This manual is for an engineer who knows one cloud, or none, and just landed on Google Cloud (GCP). It is not a how-to; it is the vocabulary and the shape of the thing, so you can read a diagram, a Terraform file, or a coworker's sentence and know what they mean.
+
+Checked against Google Cloud's own products page and current documentation on 2026-12-09. Google renames services more often than the other two providers: Cloud Functions was folded into Cloud Run and renamed Cloud Run functions in 2024, Container Registry was retired in favor of Artifact Registry, and several database products quietly dropped their "Cloud" prefix (Cloud Spanner is now written as Spanner in current docs, Cloud Bigtable as Bigtable). This manual uses the current names; if a doc, blog post, or coworker says the old one, they mean the same service.
+
+#### The Mental Model
+
+Google Cloud organizes everything around the **project**. A project is the real unit of work: it's the billing boundary, the quota boundary, and the boundary where you enable APIs before you can use them. Almost every gcloud command and every Terraform provider block starts with "which project," the same way AWS starts with "which account."
+
+The **resource hierarchy** sits above projects: an **Organization** at the top (tied to a Google Workspace or Cloud Identity domain), **Folders** underneath it for grouping projects the way AWS OUs group accounts, and projects underneath folders, or directly under the org if nobody bothered to use folders. Resources (a VM, a bucket) live inside a project, at the bottom of the tree.
+
+**Cloud IAM** binds a principal (a user, a group, a service account, or a Google group) to a role, at any level of that hierarchy. A binding inherits downward: a role granted at the org level applies to every folder and project beneath it unless something narrows it. Roles are bundles of permissions; **predefined roles** cover most needs, **custom roles** exist for the rest, and the oldest, broadest roles (Owner, Editor, Viewer, sometimes called "basic roles") are the ones you're supposed to be migrating away from, not granting to new projects. IAM itself is allow-only: there's no explicit Deny statement inside a role binding the way AWS and Azure have, though a separate overlay, IAM Deny policies, exists for the rare case you need one. **Organization Policies** are the other guardrail layer: they can block an action (like creating a public bucket) even if IAM would otherwise allow it, the same role an AWS SCP plays.
+
+A typical structure looks like:
+
+- An **Organization** tied to the company's Workspace or Cloud Identity domain, owning every folder and project underneath it.
+- **Folders** per team or per business unit, used as the attachment point for IAM bindings and Organization Policies that should apply to everything that team owns.
+- One **project** per environment per application (`checkout-dev`, `checkout-staging`, `checkout-prod`), so an environment's blast radius, quota, and bill are all visible on their own.
+- **Shared VPC**: a networking exception to the per-project isolation above. One host project owns the actual VPC network and subnets; other **service projects** attach to it and run workloads inside those shared subnets, which is how a large org gets per-team project isolation without each team also owning and peering its own network.
+
+Geography has two layers. A **Region** is a geographic area (`us-central1`, `europe-west4`); each Region has multiple **Zones** (`us-central1-a`, `us-central1-b`). Resources are **zonal** (a VM, a zonal disk), **regional** (a subnet, a regional managed instance group), or **global** (a VPC network, an image, IAM itself), and which one applies changes how you reference the resource in every API call and gcloud command.
+
+#### Compute
+
+**Compute Engine**
+On-demand virtual machines, sized by machine type (CPU, memory, and optionally GPU or TPU). The baseline compute unit; reach for it when you need control over the OS and runtime, or a workload that doesn't fit a managed platform.
+
+**Managed Instance Groups (MIGs)**
+Adds and removes Compute Engine instances to match load or a schedule, built from an instance template so new instances come up configured the same way. The autoscaling layer on top of Compute Engine.
+
+**Bare Metal Solution**
+Dedicated, single-tenant physical servers, colocated next to Google Cloud but not virtualized, for workloads (often Oracle databases) that specifically need bare metal and can't run virtualized.
+
+**Sole-tenant nodes**
+A middle ground between Compute Engine and Bare Metal Solution: your VMs run on physical hosts dedicated to your project only, for licensing that cares about physical cores or compliance that cares about not sharing hardware.
+
+**Spot VMs**
+Spare Compute Engine capacity sold at a steep discount, reclaimable by Google with short notice when it needs the capacity back. Reach for it for batch jobs, CI runners, and anything stateless that can tolerate being killed mid-run; never for a database or anything that can't checkpoint.
+
+#### Containers and Kubernetes
+
+**Google Kubernetes Engine (GKE)**
+A managed Kubernetes control plane, the service Kubernetes itself was born next to. **Autopilot** mode manages the nodes for you and bills per pod resource request; **Standard** mode gives you the nodes to manage yourself.
+
+**Artifact Registry**
+Stores and scans container images, plus other build artifacts (Maven, npm, Python packages). Replaced the older Container Registry, which is retired; everything new should point at Artifact Registry.
+
+**Cloud Run**
+Serverless containers: give it a container image, it runs it, scales it to zero when idle, and bills per request and compute time actually used. Reach for it for HTTP services and background jobs that don't need a full Kubernetes cluster.
+
+#### Serverless Functions
+
+**Cloud Run functions**
+Runs your code on a trigger (an HTTP request, a Pub/Sub message, a storage event, a schedule), billed per invocation and execution time. This is the service everyone still calls "Cloud Functions"; Google renamed it in 2024 when it unified the underlying infrastructure with Cloud Run, so a function today is effectively a Cloud Run service that Google builds the container for.
+
+#### Storage
+
+**Cloud Storage**
+Object storage for unstructured data: files, backups, logs, static sites, datasets. Addressed over HTTP, not a filesystem; storage classes (Standard, Nearline, Coldline, Archive) trade retrieval speed for price within the same bucket.
+
+**Persistent Disk**
+Block storage volumes attached to Compute Engine instances, like a virtual hard disk. **Hyperdisk** is the newer, higher-performance option for workloads that outgrow standard Persistent Disk.
+
+**Filestore**
+A managed network file system (NFS) that many instances mount at once. Reach for it when several Compute Engine instances or GKE pods need to share the same files.
+
+**Cloud Storage Archive class**
+The coldest storage class within Cloud Storage, for data you rarely read back. Cheapest per GB by a wide margin, with a minimum storage duration and a retrieval cost; reach for it for compliance archives and long-term backups, never for anything you might need in a hurry.
+
+#### Databases
+
+**Cloud SQL**
+Managed Postgres, MySQL, or SQL Server. Google handles patching, backups, and failover; you still design the schema and write the queries.
+
+**Spanner**
+A globally distributed, strongly consistent relational database: horizontal scale with the transactional guarantees of a normal SQL database, something AWS and Azure don't have a direct equivalent for. Reach for it when you've actually outgrown Cloud SQL's single-region ceiling, not by default; it costs more and the data model has real constraints of its own.
+
+**Firestore**
+Managed NoSQL, document-oriented, with real-time listeners that push changes to connected clients. Reach for it for mobile and web app backends that want data synced live without you building the plumbing.
+
+**Bigtable**
+Managed NoSQL, wide-column, built for very high write throughput and huge datasets (time series, IoT telemetry, analytics feeds). Reach for it when Firestore's query model doesn't fit and you're dealing in terabytes or more.
+
+**AlloyDB for PostgreSQL**
+A Postgres-compatible database built for higher performance than Cloud SQL's Postgres option, with its own storage layer, roughly the same role Amazon Aurora plays next to RDS. Reach for it when Cloud SQL's performance ceiling becomes the problem and you don't want to leave Postgres.
+
+**Memorystore**
+A managed in-memory cache, Redis or Memcached, sitting in front of a slower database or computed result. Reach for it to cut database load and latency for data you read far more than you write.
+
+**BigQuery**
+A data warehouse for SQL analytics over enormous volumes, with storage and compute billed separately and a serverless query model. Reach for it for BI dashboards and batch analytics, not for your application's transactional database; it has always been called BigQuery, no "Cloud" prefix to drop.
+
+#### Networking
+
+**Virtual Private Cloud (VPC)**
+The private network your resources live in. Unlike AWS and Azure, a GCP VPC network is **global** by default: one VPC can span every region without peering, with subnets created per region inside it.
+
+**Cloud Load Balancing**
+Distributes traffic across backends, and unlike the other two clouds, it's a single global anycast service rather than separate regional load balancer resources; the Layer 4 and Layer 7 flavors are configuration choices (forwarding rules and backend services) within the same product, not separate products.
+
+**Cloud DNS**
+Managed DNS: public and private zones, with routing policies for geolocation and weighted traffic.
+
+**Cloud CDN**
+Caches and serves content from edge locations close to users, in front of Cloud Storage, Cloud Run, or any origin you point it at, layered onto Cloud Load Balancing rather than a separate standalone product.
+
+**Cloud Interconnect**
+A private, dedicated network link from your data center into Google Cloud, bypassing the public internet entirely. Reach for it when a VPN isn't fast or stable enough, or compliance requires it.
+
+**Cloud NAT**
+Lets resources in a subnet with no external IP reach the internet outbound (for updates, API calls) without a public IP on each instance. One-way: nothing from the internet can initiate a connection back in.
+
+**VPC Network Peering**
+Connects two VPC networks, your own or across projects, so resources in each can reach the other over internal IPs. Reach for it to connect a handful of networks; past a handful, the non-transitive nature of peering (A peered with B and B peered with C does not let A reach C) pushes most teams toward Shared VPC or a hub-and-spoke design instead.
+
+**Private Service Connect**
+A private path to a service, yours or a vendor's, that never crosses the public internet, without the IP range management a full VPC peering connection requires. Reach for it to reach a specific service privately, not to connect whole networks; it plays the same role AWS PrivateLink does.
+
+#### Identity and Secrets
+
+**Cloud IAM**
+Who can do what, to which resource. See The Mental Model above for how roles, bindings, and the resource hierarchy fit together.
+
+**Cloud KMS (Key Management Service)**
+Manages encryption keys and the hardware security modules that protect them. Most GCP storage services (Cloud Storage, Persistent Disk, Cloud SQL) take a Cloud KMS key and encrypt with it transparently, on top of the encryption at rest Google applies by default regardless.
+
+**Secret Manager**
+Stores and versions credentials, API keys, and tokens, with IAM-level access control per secret. Reach for it instead of an environment variable or a config file whenever a secret needs versioning or an audit trail.
+
+**Service Accounts**
+Non-human identities that a VM, a Cloud Run service, or a pipeline authenticates as, instead of a person's own credentials. Nearly every IAM binding on a workload, as opposed to a person, is granted to a service account; it is the GCP analog of an AWS IAM role or an Azure managed identity.
+
+**Workload Identity Federation**
+Lets a workload outside Google Cloud (a GitHub Actions runner, a workload in another cloud) assume a GCP service account's permissions without a downloaded service account key. Reach for it over a static key file for any CI/CD pipeline that needs to talk to GCP; it is the thing Google wants to replace long-lived service account keys with entirely.
+
+#### Observability
+
+**Cloud Logging**
+Centralized log storage and search for anything that ships logs to it: Compute Engine with the agent, GKE and Cloud Run by default, and most managed services automatically.
+
+**Cloud Monitoring**
+Time-series metrics (CPU, request count, custom application metrics) with alerting policies that notify a team or trigger automation. Cloud Logging and Cloud Monitoring both sit under the umbrella Google calls Google Cloud Observability, the successor to the old Stackdriver brand.
+
+**Cloud Trace**
+Distributed tracing: follows one request as it crosses Cloud Run services, GKE pods, and Cloud Functions, so you can see where the time actually went.
+
+**Error Reporting**
+Groups exceptions and stack traces from your logs into one issue per distinct error, with a count and a first/last seen time, instead of you grepping Cloud Logging for the same stack trace fifty times.
+
+#### Delivery
+
+**Cloud Build**
+Runs build and test steps from a config file or a trigger on a source push, producing container images or other artifacts. Google's equivalent of a CI pipeline runner.
+
+**Cloud Deploy**
+Automates progressive delivery to GKE and Cloud Run (canary, rolling, approval gates), picking up where Cloud Build leaves off.
+
+**Cloud Source Repositories**
+Google's older private Git hosting. It stopped onboarding new customers in June 2024; Google now points new users at **Secure Source Manager** instead, but most GCP teams simply host Git elsewhere (GitHub, GitLab) and use Cloud Build's triggers to react to pushes there.
+
+**Infrastructure Manager**
+Google's managed Terraform runner: it stores Terraform state and runs plans and applies for you, rather than being a separate templating language. It replaced the older Deployment Manager, which used its own YAML/Python templates and is now considered legacy; most GCP-only and multi-cloud shops alike use Terraform directly, with or without Infrastructure Manager running it.
+
+#### Security
+
+**Security Command Center**
+Aggregates vulnerability and threat findings across your projects: misconfigurations, exposed resources, active threats, and compliance posture, in one dashboard.
+
+**Cloud Armor**
+Filters malicious HTTP traffic (SQL injection, bot patterns, rate limits) in front of Cloud Load Balancing, and separately absorbs large-scale denial-of-service traffic; the WAF and DDoS-protection jobs AWS splits into WAF and Shield are one product here.
+
+**Binary Authorization**
+Blocks a container image from deploying to GKE or Cloud Run unless it carries an attestation (a signature from a trusted build pipeline, typically) proving it passed the checks you require. Reach for it to enforce "only images that came out of CI, signed, get deployed," not as a vulnerability scanner itself.
+
+#### Government and Sovereign Clouds
+
+**Assured Workloads**
+Google's control layer for regulated workloads inside commercial Google Cloud, now marketed as part of the broader Google Cloud Sovereign Cloud portfolio alongside Google Cloud Dedicated and Google Cloud Air-Gapped. It constrains data residency, personnel access, and encryption key control for workloads needing FedRAMP, ITAR, or similar regimes, without moving you to a fully separate partition the way AWS GovCloud does.
+
+#### Rosetta Stone
+
+The same job, three names. Use this when you're reading a diagram or a doc written for someone else's cloud.
+
+| GCP | AWS | Azure | What it does |
+| --- | --- | --- | --- |
+| Compute Engine | Amazon EC2 | Virtual Machines | On-demand virtual servers, the baseline compute unit |
+| Managed Instance Groups (MIGs) | EC2 Auto Scaling | Virtual Machine Scale Sets | Adds and removes instances to match load |
+| Bare Metal Solution | EC2 Dedicated Hosts / Outposts | Azure Dedicated Host | Single-tenant hardware for licensing or hardware-level control |
+| (run on GKE or Compute Engine) | AWS Batch | Azure Batch | Runs large parallel or batch jobs without managing a cluster |
+| Google Kubernetes Engine (GKE) | Amazon EKS | Azure Kubernetes Service (AKS) | A managed Kubernetes control plane |
+| Artifact Registry | Amazon ECR | Azure Container Registry | Stores and scans container images |
+| Cloud Run | AWS Fargate | Azure Container Apps | Runs a container without you managing the node |
+| Cloud Run functions | AWS Lambda | Azure Functions | Runs code on a trigger, billed per invocation |
+| Cloud Storage | Amazon S3 | Blob Storage | Object storage for unstructured data over HTTP |
+| Persistent Disk | Amazon EBS | Azure Managed Disks | Block storage attached to one VM at a time |
+| Filestore | Amazon EFS | Azure Files | A network file system mounted by many instances |
+| Cloud Storage Archive class | S3 Glacier | Azure Archive storage tier | Cheapest tier, built for data you rarely read |
+| Cloud SQL | Amazon RDS | Azure SQL Database | Managed relational databases, patched and backed up for you |
+| Firestore (+ Bigtable for wide-column) | Amazon DynamoDB | Azure Cosmos DB | Managed NoSQL that scales horizontally |
+| Memorystore | Amazon ElastiCache | Azure Managed Redis | A managed in-memory cache in front of a slower store |
+| BigQuery | Amazon Redshift | Azure Synapse Analytics | A data warehouse for SQL analytics |
+| VPC | Amazon VPC | Virtual Network (VNet) | The private network your resources live in |
+| Cloud Load Balancing | Elastic Load Balancing (ALB/NLB) | Load Balancer / Application Gateway | Distributes traffic across backends, L4 and L7 |
+| Cloud DNS | Amazon Route 53 | Azure DNS | Managed DNS hosting and resolution |
+| Cloud CDN | Amazon CloudFront | Azure Front Door | Caches and serves content from edge locations |
+| Cloud Interconnect | AWS Direct Connect | Azure ExpressRoute | A private dedicated link from your data center |
+| Cloud NAT | NAT Gateway | Azure NAT Gateway | Outbound internet for private subnets, no inbound |
+| Cloud IAM | AWS IAM | Microsoft Entra ID + Azure RBAC | Who can do what, to which resource |
+| Cloud KMS | AWS KMS | Azure Key Vault (keys) | Manages encryption keys and the hardware behind them |
+| Secret Manager | AWS Secrets Manager | Azure Key Vault (secrets) | Stores and rotates credentials and tokens |
+| Cloud Logging | Amazon CloudWatch Logs | Azure Monitor Logs | Centralized log storage and search |
+| Cloud Monitoring | Amazon CloudWatch Metrics | Azure Monitor Metrics | Time-series metrics and alerting |
+| Cloud Trace | AWS X-Ray | Application Insights | Distributed tracing across services |
+| Cloud Build + Cloud Deploy | AWS CodePipeline | Azure Pipelines | Automates build, test, and deploy stages |
+| Infrastructure Manager / Terraform | AWS CloudFormation | ARM templates / Bicep | Native declarative infrastructure as code |
+| Security Command Center | GuardDuty + Inspector | Microsoft Defender for Cloud | Finds threats and vulnerabilities across resources |
+| Cloud Armor | AWS WAF | Azure Web Application Firewall | Filters malicious HTTP traffic at the edge |
+| Cloud Armor (DDoS protection) | AWS Shield | Azure DDoS Protection | Absorbs large-scale denial-of-service traffic |
+| Assured Workloads (Google Cloud Sovereign Cloud) | AWS GovCloud (US) | Azure Government | An isolated environment meeting government compliance regimes |
+
+#### The CLI in Brief
+
+Two separate logins exist, and conflating them is the most common auth mistake on this platform. Authenticate the CLI itself:
+
+```console
+$ gcloud auth login
+```
+
+Separately authenticate Application Default Credentials, the ones client libraries and most SDKs pick up:
+
+```console
+$ gcloud auth application-default login
+```
+
+gcloud organizes settings into **configurations**, each a named bundle of account, project, and default region/zone. Switch between them instead of juggling flags:
+
+```console
+$ gcloud config configurations activate myconfig
+```
+
+Who am I, and which account is active:
+
+```console
+$ gcloud auth list
+```
+
+List every region available to you:
+
+```console
+$ gcloud compute regions list
+```
+
+List running instances with the fields that matter:
+
+```console
+$ gcloud compute instances list
+```
+
+Tail logs live (this is a beta command; the stable alternative, `logging read`, polls instead of streaming):
+
+```console
+$ gcloud beta logging tail "resource.type=gce_instance"
+```
+
+There's no single gcloud command that prints "this month's cost" the way AWS and Azure have one; billing data flows through the console's Billing Reports or a BigQuery export you query yourself. The closest CLI touchpoint is confirming which billing account a project is even linked to:
+
+```console
+$ gcloud billing accounts list
+```
+
+#### Billing Gotchas
+
+Two tools catch most of this before the invoice does: **Billing Budgets** sends an alert when spend or forecasted spend crosses a threshold you set, and the **Billing Reports** view in the console (or a BigQuery billing export if you want to query it yourself) breaks spend down by project, service, or label so you can see which of the five gotchas below is actually the culprit.
+
+**Egress.** Data leaving Google Cloud to the internet is billed per GB; data coming in is free. On top of that, the default network tier is **Premium**, which routes over Google's own backbone and costs more than the **Standard** tier; traffic that doesn't need Premium's latency and reliability (batch jobs, non-interactive workloads) can be switched to Standard and billed less for the same bytes.
+
+**Cloud NAT hours.** Each Cloud NAT gateway bills per hour, plus a per-GB data processing charge, plus a small charge for every VM actively using it. Multi-region deployments that give every region its own NAT gateway "to be safe" multiply this across regions that may barely be used.
+
+**Inter-zone and inter-region traffic.** Traffic over internal IPs within the same zone is free. Traffic between zones in the same region, and especially between regions, is billed per GB, and the rate climbs further for traffic that crosses continents. A service spread across zones for availability pays this on every call between replicas.
+
+**Idle load balancers.** A forwarding rule bills hourly even with zero traffic, on top of the per-GB data processing charge once traffic exists. Decommission the service behind it and leave the forwarding rule and backend service in place, and the hourly charge keeps running with nothing to show for it.
+
+**Persistent Disk snapshot sprawl.** Snapshots are incremental after the first and billed for the bytes stored, same shape as the other two clouds. The two ways this gets out of hand here specifically: a Snapshot Schedule with no retention policy keeps every snapshot forever, and a Persistent Disk left behind by a deleted instance keeps billing at full price, since deleting a VM does not automatically delete its disks.
+
+#### When It Breaks
+
+##### Auth Expired or Invalid
+
+Symptom: `Reauthentication required` or `invalid_grant` on a call that used to work.
+
+Check which credential is actually stale; CLI login and Application Default Credentials expire independently:
+
+```console
+$ gcloud auth list
+```
+
+Re-run whichever one is stale:
+
+```console
+$ gcloud auth application-default login
+```
+
+##### Permission Denied
+
+Symptom: `PERMISSION_DENIED`, usually naming the missing permission directly.
+
+Check the IAM bindings on the resource itself:
+
+```console
+$ gcloud projects get-iam-policy my-project
+```
+
+If the binding looks right, remember IAM is inherited down the resource hierarchy, so a Deny-equivalent restriction, or a missing grant, can live at the folder or org level instead of the project you're looking at. Also check **Organization Policy** constraints, which block actions outright regardless of what IAM allows:
+
+```console
+$ gcloud resource-manager org-policies list --project=my-project
+```
+
+##### API Not Enabled
+
+Symptom: `PERMISSION_DENIED` or `API ... has not been used in project ... before or it is disabled`, on a call that has nothing to do with IAM.
+
+Every Google Cloud API has to be explicitly enabled per project before anything can call it, even for the project owner. This is the single most common new-project trap on GCP, and it looks exactly like a permissions error until you read the message closely. Enable the API it names:
+
+```console
+$ gcloud services enable compute.googleapis.com
+```
+
+Check which APIs are already enabled on a project before assuming the problem is somewhere else:
+
+```console
+$ gcloud services list --enabled
+```
+
+##### Quota Exceeded
+
+Symptom: `RESOURCE_EXHAUSTED`, or a 429 response naming a quota metric.
+
+Check current usage against compute quotas in a region:
+
+```console
+$ gcloud compute regions describe us-central1 --format="table(quotas)"
+```
+
+Most quota increases are self-service through the Quotas page in the console; there is no single CLI command that covers every quota type across every service.
+
+##### GKE Pod Can't Pull an Image
+
+Symptom: a pod sits in `ImagePullBackOff`, and the image is in Artifact Registry, not a public registry.
+
+The usual cause is the node's service account missing the Artifact Registry Reader role on the repository, not a Kubernetes-level secret problem the way it would be on a cluster pulling from a private registry outside the cloud it runs in. Check the binding:
+
+```console
+$ gcloud artifacts repositories get-iam-policy my-repo --location=us-central1
+```
+
+Grant it if missing:
+
+```console
+$ gcloud artifacts repositories add-iam-policy-binding my-repo --location=us-central1 --member="serviceAccount:<node-sa>" --role="roles/artifactregistry.reader"
+```
+
+##### Checking If It's Not You
+
+The Google Cloud Status Dashboard (public, per-product and per-region) shows broad incidents. **Personalized Service Health**, in the console, narrows that down to incidents actually touching resources in your own project, which is usually the faster path to an answer. If your support tier includes it, open a case through Cloud Customer Care.
+
+#### Cheat Sheet
+
+| Task | Command |
+| --- | --- |
+| Authenticate the CLI | `gcloud auth login` |
+| Authenticate client libraries (ADC) | `gcloud auth application-default login` |
+| Who am I | `gcloud auth list` |
+| Set the active project | `gcloud config set project <project-id>` |
+| List regions | `gcloud compute regions list` |
+| List instances | `gcloud compute instances list` |
+| Tail logs (beta) | `gcloud beta logging tail "resource.type=gce_instance"` |
+| Read recent logs (stable) | `gcloud logging read "resource.type=gce_instance" --limit 50` |
+| Which billing account | `gcloud billing accounts list` |
+| Check IAM bindings | `gcloud projects get-iam-policy <project-id>` |
+| Switch configuration | `gcloud config configurations activate <name>` |
+| Enable an API | `gcloud services enable <api>.googleapis.com` |
+
+#### Sources
+
+- [https://cloud.google.com/products](https://cloud.google.com/products) (Google Cloud product listing, checked 2026-12-09)
+- [https://docs.cloud.google.com/source-repositories/docs/release-notes](https://docs.cloud.google.com/source-repositories/docs/release-notes) (Cloud Source Repositories closed to new customers, June 2024)
+- [https://cloud.google.com/blog/products/serverless/google-cloud-functions-is-now-cloud-run-functions](https://cloud.google.com/blog/products/serverless/google-cloud-functions-is-now-cloud-run-functions) (Cloud Functions renamed Cloud Run functions)
+- [https://docs.cloud.google.com/sdk/gcloud/reference/beta/logging/tail](https://docs.cloud.google.com/sdk/gcloud/reference/beta/logging/tail) (gcloud logging tail, beta status)
+- [https://cloud.google.com/blog/products/identity-security/delivering-a-secure-open-sovereign-digital-world](https://cloud.google.com/blog/products/identity-security/delivering-a-secure-open-sovereign-digital-world) (Google Cloud Sovereign Cloud portfolio, Assured Workloads)
+- [https://cloud.google.com/iam/docs/overview](https://cloud.google.com/iam/docs/overview) (IAM concepts, resource hierarchy, policy inheritance)
+- [https://cloud.google.com/compute/docs/regions-zones](https://cloud.google.com/compute/docs/regions-zones) (regions, zones, and resource scope)
+
+
+### Azure Field Manual
+
+#### About This Manual
+
+This manual is for an engineer who knows one cloud, or none, and just landed on Microsoft Azure. It is not a how-to; it is the vocabulary and the shape of the thing, so you can read a diagram, a Terraform file, or a coworker's sentence and know what they mean.
+
+Checked against Azure's own products page and current documentation on 2026-12-09. Azure renames and retires services on a schedule you can usually see coming years ahead, but it still catches people: Azure Active Directory became Microsoft Entra ID in 2023, Basic Load Balancer was retired on 30 September 2025, and Azure Cache for Redis is in the middle of a multi-year retirement in favor of Azure Managed Redis as of 2026. This manual uses the current names; if a doc, blog post, or coworker says the old one, they mean the same service, or its direct replacement.
+
+#### The Mental Model
+
+Azure organizes everything around the **subscription**. A subscription is the billing and quota boundary, the closest Azure equivalent to an AWS account or a GCP project. Inside a subscription, resources live in **resource groups**: logical containers that group resources sharing a lifecycle, created and deleted together. A resource group is not a billing boundary and not a network boundary; it is just "the things that get torn down as a unit," and nearly everything you create asks which resource group it belongs to.
+
+Above subscriptions, **management groups** organize subscriptions the way AWS OUs organize accounts, mainly as an attachment point for policy and access that should apply broadly. All of this sits on top of a **Microsoft Entra ID tenant**: the identity root, tied to a company's domain, shared across every subscription under it. One tenant can hold many subscriptions; one subscription belongs to exactly one tenant.
+
+A typical structure looks like:
+
+- A **Microsoft Entra ID tenant** for the organization, holding every user, group, and service principal.
+- **Management groups** for broad groupings (by business unit, or by environment class such as "production" versus "non-production"), used to attach Azure Policy and role assignments that should apply widely.
+- One **subscription** per environment per application, or per team, so an environment's blast radius, quota, and bill are all visible on their own.
+- **Resource groups** inside each subscription, usually one per application or one per deployment unit, holding everything that application needs.
+
+**Azure RBAC (role-based access control)** binds a security principal (a user, a group, a service principal, or a managed identity) to a role definition, at a scope: management group, subscription, resource group, or an individual resource. Assignments are additive and inherit downward, the same shape as AWS IAM roles and GCP IAM bindings. Azure RBAC itself is allow-only; **Azure Policy** is the separate, parallel system that can block an action (like creating a VM of a disallowed size, or a resource outside an approved region) regardless of what RBAC permits, the same role an AWS SCP or a GCP Organization Policy plays.
+
+Geography has two layers, with a wrinkle the other two clouds don't have. A **region** is a geographic area (`eastus`, `westeurope`). **Availability Zones** exist within many, but not all, regions, and not every service supports them, so "is this region zone-redundant" is a question you actually have to ask per service, not assume.
+
+Regions also come in **paired regions**, two regions Microsoft designates for disaster recovery replication (`eastus` pairs with `westus`, for example), a concept unique to Azure among the three clouds. Some platform-level services (geo-redundant storage, Entra ID) replicate automatically to the paired region; most services don't, and pairing is a planning input for your own disaster recovery design, not something that happens for you.
+
+#### Compute
+
+**Virtual Machines**
+On-demand virtual machines, sized by VM size (CPU, memory, and optionally GPU). The baseline compute unit; reach for it when you need control over the OS and runtime, or a workload that doesn't fit a managed platform.
+
+**Virtual Machine Scale Sets**
+Adds and removes VMs to match load or a schedule, built from a shared configuration so new instances come up configured the same way. The autoscaling layer on top of Virtual Machines.
+
+**Azure Dedicated Host**
+A physical server reserved for your VMs only, for licensing that cares about physical cores or compliance that cares about not sharing hardware with other tenants.
+
+**Spot Virtual Machines**
+Spare Azure capacity sold at a steep discount, evictable with short notice when Azure needs the capacity back. Reach for it for batch jobs, CI runners, and anything stateless that can tolerate being killed mid-run; never for a database or anything that can't checkpoint.
+
+**Azure Batch**
+Runs large parallel or batch workloads across a pool of VMs that Azure provisions and tears down for you, without you standing up a cluster yourself. Reach for it for render farms, Monte Carlo simulations, and similar embarrassingly parallel jobs.
+
+#### Containers and Kubernetes
+
+**Azure Kubernetes Service (AKS)**
+A managed Kubernetes control plane. You run the node pools; Azure runs etcd and the API server so you don't.
+
+**Azure Container Registry**
+Stores and scans container images. Integrates with AKS without extra credential plumbing when both sit in the same subscription.
+
+**Azure Container Apps**
+Serverless containers: give it a container image, it runs it, scales it to zero when idle, and bills per request and compute time actually used. Reach for it for HTTP services and background jobs that don't need a full Kubernetes cluster; **Azure Container Instances** is the older, simpler option for just running a container without the scaling and ingress features Container Apps adds.
+
+#### Serverless Functions
+
+**Azure Functions**
+Runs your code on a trigger (an HTTP request, a queue message, a schedule, a blob upload) and bills per execution and compute time under the Consumption plan, or runs on a dedicated plan if you need to avoid cold starts. Reach for it for event-driven glue code and APIs with spiky, unpredictable traffic.
+
+#### Storage
+
+**Azure Blob Storage**
+Object storage for unstructured data: files, backups, logs, static sites, datasets. Addressed over HTTP, not a filesystem; access tiers (Hot, Cool, Cold, Archive) trade retrieval speed for price within the same storage account.
+
+**Azure Managed Disks**
+Block storage volumes attached to one VM at a time, like a virtual hard disk. Reach for it for a database's data directory or anything that needs a real filesystem with low latency.
+
+**Azure Files**
+A managed network file system, reachable over SMB or NFS, mounted by many VMs or containers at once. Reach for it when several instances need to share the same files, on premises or in Azure.
+
+**Azure NetApp Files**
+A high-performance managed NFS and SMB file service, built on NetApp hardware, for workloads that outgrow Azure Files' throughput and latency. Reach for it for the same reason you'd reach for a dedicated file appliance on premises: it's what Azure Files isn't built to be.
+
+**Azure Archive storage tier**
+The coldest access tier within Blob Storage, for data you rarely read back. Cheapest per GB by a wide margin, with a retrieval delay measured in hours; reach for it for compliance archives and long-term backups, never for anything you might need in a hurry.
+
+#### Databases
+
+**Azure SQL Database**
+A managed SQL Server-compatible database, serverless or provisioned, with patching, backups, and failover handled for you.
+
+**Azure Cosmos DB**
+Managed NoSQL, multi-model (document, key-value, graph, and column-family APIs over one engine), with global distribution and tunable consistency levels built in. Reach for it when an application needs low-latency reads in multiple regions at once, or wants a consistency model other than "fully consistent" or "eventually consistent" as the only two choices.
+
+**Azure Managed Redis**
+A fully managed in-memory cache built on Redis Enterprise, sitting in front of a slower database or computed result. This replaces **Azure Cache for Redis**, which is being retired in stages through 2026 and 2028; new deployments should go straight to Azure Managed Redis.
+
+**Azure Synapse Analytics**
+A data warehouse for SQL analytics over large volumes, paired with Spark-based big data processing in the same service. Microsoft is steering new analytics workloads toward **Microsoft Fabric**, a broader analytics platform that includes Synapse-style capability alongside Power BI and data engineering tools; expect to meet both names in the wild for a while.
+
+**Azure Database for PostgreSQL / MySQL**
+Managed Postgres and MySQL, the same role Azure SQL Database plays for SQL Server but as dedicated services with their own pricing and feature set. Reach for either when the application already speaks that engine's wire protocol and you don't want to run it yourself.
+
+#### Networking
+
+**Virtual Network (VNet)**
+The private, isolated network your resources live in: subnets, route tables, and the boundary everything else in this section operates inside. Two layers of firewall sit on top: **Network Security Groups** filter traffic by rule at the subnet or network interface level; **Azure Firewall** is a separate managed firewall appliance for more centralized, stateful filtering across a hub network.
+
+**Azure Load Balancer / Application Gateway**
+Azure Load Balancer works at Layer 4 (raw TCP/UDP, high throughput); Application Gateway works at Layer 7 (HTTP, host and path routing, and a built-in WAF option). Two separate products for the two jobs AWS and GCP each fold into one load balancing service. Basic Load Balancer was retired on 30 September 2025; every load balancer deployed today is the Standard SKU.
+
+**Azure DNS**
+Managed DNS: public and private zones, hosted on Microsoft's global anycast network.
+
+**Azure Front Door**
+A global entry point that combines CDN caching, global HTTP load balancing, and a WAF in one product, in front of origins that can span multiple regions.
+
+**Azure ExpressRoute**
+A private, dedicated network link from your data center into Azure, bypassing the public internet entirely. Reach for it when a VPN isn't fast or stable enough, or compliance requires it.
+
+**Azure NAT Gateway**
+Lets resources in a subnet reach the internet outbound (for updates, API calls) without a public IP on each instance. One-way: nothing from the internet can initiate a connection back in.
+
+**Azure Private Link**
+A private path to a service, yours or a vendor's, that never crosses the public internet, without the IP range management a full VNet peering connection requires. Reach for it to reach a specific service privately, not to connect whole networks.
+
+**Azure Virtual WAN**
+A managed hub that connects many VNets and on-premises sites (over ExpressRoute or VPN) without a full mesh of peering connections. Reach for it once you have more than a handful of VNets that all need to talk to each other, the same role AWS Transit Gateway plays.
+
+**Azure Bastion**
+A managed jump host for RDP and SSH into VMs over the Azure portal, without giving any VM a public IP or opening those ports to the internet. Reach for it instead of a hand-rolled bastion VM for the same job.
+
+#### Identity and Secrets
+
+**Microsoft Entra ID**
+Who can do what, to which resource, plus the directory of users, groups, and applications behind it. Formerly Azure Active Directory; the rename changed the name only, not the underlying service or its APIs. See The Mental Model above for how it anchors the tenant.
+
+**Azure Key Vault**
+Stores encryption keys, certificates, and secrets (credentials, API keys, tokens) in one service, with access controlled through Azure RBAC or the older vault access policy model. Where AWS and GCP split "keys" and "secrets" into two products, Azure Key Vault does both jobs.
+
+**Service Principals**
+The identity an application or pipeline authenticates as, backed by a client secret or certificate you create and must rotate yourself. The older, more manual counterpart to a Managed Identity.
+
+**Managed Identities**
+An identity automatically tied to an Azure resource (a VM, a Function, an AKS pod via workload identity), used to authenticate to other Azure services without a stored credential anywhere. Reach for it instead of a service principal secret whenever the workload lives in Azure; it is the Azure analog of an AWS IAM role or a GCP service account.
+
+#### Observability
+
+**Azure Monitor**
+The umbrella for metrics, logs, and alerting across Azure. **Log Analytics** is the query engine and storage for log data within Azure Monitor, queried in Kusto Query Language (KQL); **Application Insights** is the application performance monitoring layer within Azure Monitor, covering requests, dependencies, and distributed tracing for your own application code.
+
+**Network Watcher**
+Diagnostic tooling for the network layer specifically: packet capture, connection troubleshooting between two resources, and flow logs for Network Security Groups. Reach for it before Azure Monitor when the question is "why can't these two things talk to each other" rather than "what is this application doing."
+
+#### Delivery
+
+**Azure Pipelines**
+Automates build, test, and deploy stages, part of Azure DevOps.
+
+**GitHub Actions**
+Since Microsoft owns GitHub, a large share of Azure teams run their pipelines here instead of Azure Pipelines, authenticating to Azure over OpenID Connect federation rather than a stored secret. Expect to meet both names in real Azure estates, often in the same organization.
+
+**Azure Resource Manager (ARM) templates / Bicep**
+Declarative infrastructure as code, native to Azure. ARM templates are JSON; Bicep is a newer, more readable syntax that compiles down to the same ARM templates underneath. Most teams on a multi-cloud footprint use Terraform instead and treat ARM/Bicep as what the Azure portal generates under the hood.
+
+#### Security
+
+**Microsoft Defender for Cloud**
+Aggregates vulnerability and threat findings across your subscriptions: misconfigurations, exposed resources, active threats, and a compliance posture score, in one dashboard. The Azure equivalent of AWS Security Hub plus GuardDuty plus Inspector in one product.
+
+**Azure Web Application Firewall**
+Filters malicious HTTP traffic (SQL injection, bot patterns, rate limits) in front of Application Gateway or Front Door, using managed rule sets or custom rules you write.
+
+**Azure DDoS Protection**
+Absorbs large-scale denial-of-service traffic before it reaches your resources. A basic tier is automatic and free on every subscription; the paid tier adds larger-scale protection, cost protection credits, and a response team.
+
+**Microsoft Sentinel**
+A cloud-native SIEM: collects security logs from Azure, other clouds, and on-premises sources, then correlates and hunts across all of it. Reach for it when Defender for Cloud's per-resource findings need to be correlated into incidents across an entire estate, not just Azure.
+
+#### Government and Sovereign Clouds
+
+**Azure Government**
+A physically and logically isolated instance of Azure, in dedicated US datacenters, with access limited to screened US persons and its own portal and service endpoints. Built for workloads needing FedRAMP High, DoD Impact Level 4/5, CJIS, or similar regimes. Microsoft pairs it with separate GCC High and DoD environments for Microsoft 365 collaboration workloads, which is a second product you'll meet alongside Azure Government rather than the same thing under a different name.
+
+#### Rosetta Stone
+
+The same job, three names. Use this when you're reading a diagram or a doc written for someone else's cloud.
+
+| Azure | AWS | GCP | What it does |
+| --- | --- | --- | --- |
+| Virtual Machines | Amazon EC2 | Compute Engine | On-demand virtual servers, the baseline compute unit |
+| Virtual Machine Scale Sets | EC2 Auto Scaling | Managed Instance Groups (MIGs) | Adds and removes instances to match load |
+| Azure Dedicated Host | EC2 Dedicated Hosts / Outposts | Bare Metal Solution | Single-tenant hardware for licensing or hardware-level control |
+| Azure Batch | AWS Batch | (run on GKE or Compute Engine) | Runs large parallel or batch jobs without managing a cluster |
+| Azure Kubernetes Service (AKS) | Amazon EKS | Google Kubernetes Engine (GKE) | A managed Kubernetes control plane |
+| Azure Container Registry | Amazon ECR | Artifact Registry | Stores and scans container images |
+| Azure Container Apps | AWS Fargate | Cloud Run | Runs a container without you managing the node |
+| Azure Functions | AWS Lambda | Cloud Run functions | Runs code on a trigger, billed per invocation |
+| Blob Storage | Amazon S3 | Cloud Storage | Object storage for unstructured data over HTTP |
+| Azure Managed Disks | Amazon EBS | Persistent Disk | Block storage attached to one VM at a time |
+| Azure Files | Amazon EFS | Filestore | A network file system mounted by many instances |
+| Azure Archive storage tier | S3 Glacier | Cloud Storage Archive class | Cheapest tier, built for data you rarely read |
+| Azure SQL Database | Amazon RDS | Cloud SQL | Managed relational databases, patched and backed up for you |
+| Azure Cosmos DB | Amazon DynamoDB | Firestore (+ Bigtable for wide-column) | Managed NoSQL that scales horizontally |
+| Azure Managed Redis | Amazon ElastiCache | Memorystore | A managed in-memory cache in front of a slower store |
+| Azure Synapse Analytics | Amazon Redshift | BigQuery | A data warehouse for SQL analytics |
+| Virtual Network (VNet) | Amazon VPC | VPC | The private network your resources live in |
+| Load Balancer / Application Gateway | Elastic Load Balancing (ALB/NLB) | Cloud Load Balancing | Distributes traffic across backends, L4 and L7 |
+| Azure DNS | Amazon Route 53 | Cloud DNS | Managed DNS hosting and resolution |
+| Azure Front Door | Amazon CloudFront | Cloud CDN | Caches and serves content from edge locations |
+| Azure ExpressRoute | AWS Direct Connect | Cloud Interconnect | A private dedicated link from your data center |
+| Azure NAT Gateway | NAT Gateway | Cloud NAT | Outbound internet for private subnets, no inbound |
+| Microsoft Entra ID + Azure RBAC | AWS IAM | Cloud IAM | Who can do what, to which resource |
+| Azure Key Vault (keys) | AWS KMS | Cloud KMS | Manages encryption keys and the hardware behind them |
+| Azure Key Vault (secrets) | AWS Secrets Manager | Secret Manager | Stores and rotates credentials and tokens |
+| Azure Monitor Logs | Amazon CloudWatch Logs | Cloud Logging | Centralized log storage and search |
+| Azure Monitor Metrics | Amazon CloudWatch Metrics | Cloud Monitoring | Time-series metrics and alerting |
+| Application Insights | AWS X-Ray | Cloud Trace | Distributed tracing across services |
+| Azure Pipelines | AWS CodePipeline | Cloud Build + Cloud Deploy | Automates build, test, and deploy stages |
+| ARM templates / Bicep | AWS CloudFormation | Infrastructure Manager / Terraform | Native declarative infrastructure as code |
+| Microsoft Defender for Cloud | GuardDuty + Inspector | Security Command Center | Finds threats and vulnerabilities across resources |
+| Azure Web Application Firewall | AWS WAF | Cloud Armor | Filters malicious HTTP traffic at the edge |
+| Azure DDoS Protection | AWS Shield | Cloud Armor (DDoS protection) | Absorbs large-scale denial-of-service traffic |
+| Azure Government | AWS GovCloud (US) | Assured Workloads (Google Cloud Sovereign Cloud) | An isolated environment meeting government compliance regimes |
+
+#### The CLI in Brief
+
+Log in interactively, which opens a browser:
+
+```console
+$ az login
+```
+
+On a headless machine, use the device code flow instead:
+
+```console
+$ az login --use-device-code
+```
+
+Azure has no profile file the way AWS does. Signing in stores tokens under `~/.azure`, and a sign-in can see every subscription the account has access to within its tenant. Work happens against one **active subscription** at a time; set it explicitly rather than trusting whatever was last active:
+
+```console
+$ az account set --subscription "my-subscription-id"
+```
+
+Who am I, and which subscription is active:
+
+```console
+$ az account show
+```
+
+List every region available to you:
+
+```console
+$ az account list-locations -o table
+```
+
+List running VMs with the fields that matter:
+
+```console
+$ az vm list -d -o table
+```
+
+Query logs through Azure Monitor's Log Analytics (requires a workspace; this is not a plain tail, it's a KQL query):
+
+```console
+$ az monitor log-analytics query --workspace <workspace-id> --analytics-query "AzureActivity | take 50"
+```
+
+Cost reporting via the CLI is thinner than the other two clouds. `az consumption usage list` works but is still a preview command:
+
+```console
+$ az consumption usage list --start-date 2026-12-01 --end-date 2026-12-09
+```
+
+#### Billing Gotchas
+
+Two tools catch most of this before the invoice does: **Azure Cost Management** budgets send an alert when spend or forecasted spend crosses a threshold you set, and the Cost Analysis view in the portal breaks spend down by subscription, resource group, or tag so you can see which of the five gotchas below is actually the culprit.
+
+**Egress.** Data leaving Azure to the internet is billed per GB; data coming in is free. Intra-region traffic between resources in the same zone is typically free, which makes the next gotcha the one people miss.
+
+**Azure NAT Gateway hours.** Each NAT Gateway bills hourly, plus a per-GB data processing charge, plus the cost of the static public IP it requires. One NAT Gateway per subnet "to be safe" multiplies all three charges across subnets that may barely use it.
+
+**Inter-availability-zone traffic.** Data transferred between Availability Zones in the same region is billed per GB in both directions. A zone-redundant deployment built specifically for resilience pays this on every call between replicas in different zones, which is the trade-off for the resilience, not a bug.
+
+**Idle load balancers.** Standard Load Balancer and Application Gateway bill hourly, plus data processed, regardless of whether they carry traffic. There is no free Basic tier to fall back to anymore: Basic Load Balancer was retired on 30 September 2025, so every load balancer today is a billed Standard SKU from the moment it exists. Decommission the service behind it and forget to delete the load balancer, and it bills forever.
+
+**Managed Disk snapshot sprawl.** The first snapshot of a disk is billed close to the full disk size; later snapshots are incremental. Snapshots and disks left behind by a deleted VM keep billing at full price, since deleting a VM does not automatically delete its disks or their snapshots.
+
+#### When It Breaks
+
+##### Auth Expired or Invalid
+
+Symptom: `AADSTS70043` naming an expired token, or `Please run 'az login' to setup account`.
+
+Re-authenticate interactively:
+
+```console
+$ az login
+```
+
+For a service principal used in CI, confirm the secret or certificate hasn't expired before assuming the pipeline itself is broken; Entra ID app secrets have a fixed expiry date set when they were created, and there's no warning at creation time if it's set too short.
+
+##### Permission Denied
+
+Symptom: `AuthorizationFailed`, naming the action and the resource, but not why.
+
+Check what's actually assigned at that resource, and remember to check scopes above it too, since Azure RBAC inherits down from management group to subscription to resource group to resource:
+
+```console
+$ az role assignment list --assignee <principal-id> --scope <resource-id> --include-inherited
+```
+
+If the role assignment looks right, check **Azure Policy** next; a policy can deny an action outright even when RBAC permits it:
+
+```console
+$ az policy state list --resource <resource-id>
+```
+
+##### Resource Group Locked
+
+Symptom: `ScopeLocked`, on a delete or update that should otherwise work.
+
+Azure Resource Locks (CanNotDelete or ReadOnly) attach to a subscription, resource group, or resource, independently of RBAC, specifically to stop accidental deletes and changes. List what's locked before assuming it's a permissions problem:
+
+```console
+$ az lock list --resource-group my-resource-group
+```
+
+Remove the lock once you've confirmed it's safe to proceed:
+
+```console
+$ az lock delete --name my-lock --resource-group my-resource-group
+```
+
+##### Resource Provider Not Registered
+
+Symptom: `MissingSubscriptionRegistration`, stating the subscription isn't registered to use a given namespace, on a resource type you've never deployed in this subscription before.
+
+Every Azure resource type belongs to a **resource provider** namespace (`Microsoft.Compute`, `Microsoft.ContainerService`, and so on), and a subscription has to register a namespace before it can create resources of that type. Check what's already registered:
+
+```console
+$ az provider list --query "[?registrationState=='Registered']" --output table
+```
+
+Register the namespace the error named:
+
+```console
+$ az provider register --namespace Microsoft.ContainerService
+```
+
+##### Quota Exceeded
+
+Symptom: `QuotaExceeded` or `OperationNotAllowed`, naming a core or vCPU family limit in a region.
+
+Check current usage against quota in that region:
+
+```console
+$ az vm list-usage --location eastus -o table
+```
+
+Request an increase through the Quotas page in the portal, or for some quota types directly:
+
+```console
+$ az support tickets create --ticket-name "quota-increase" --severity minimal --description "vCPU quota increase" --problem-classification "<classification-id>" --title "vCPU quota increase"
+```
+
+##### Checking If It's Not You
+
+The Azure Status page (public, per-service and per-region) shows broad incidents. **Azure Service Health**, in the portal, is personalized: it shows only the services, regions, and resources actually affecting your subscription, which is the faster path to an answer during an outage. Open a support request with `az support tickets create`, or through the portal, if your plan covers it.
+
+#### Cheat Sheet
+
+| Task | Command |
+| --- | --- |
+| Authenticate | `az login` |
+| Authenticate headless | `az login --use-device-code` |
+| Who am I | `az account show` |
+| Set the active subscription | `az account set --subscription <id>` |
+| List regions | `az account list-locations -o table` |
+| List VMs | `az vm list -d -o table` |
+| Query logs (KQL) | `az monitor log-analytics query --workspace <id> --analytics-query "<query>"` |
+| This month's usage | `az consumption usage list --start-date <date> --end-date <date>` |
+| Check role assignments | `az role assignment list --assignee <id> --include-inherited` |
+| Check for a resource lock | `az lock list --resource-group <name>` |
+| Check quota in a region | `az vm list-usage --location <region> -o table` |
+| Register a resource provider | `az provider register --namespace <namespace>` |
+| List resource groups | `az group list -o table` |
+| Check a role assignment's scope | `az role assignment list --assignee <id> --include-inherited -o table` |
+
+#### Sources
+
+- [https://azure.microsoft.com/en-us/products](https://azure.microsoft.com/en-us/products) (Azure product listing, checked 2026-12-09)
+- [https://learn.microsoft.com/entra/fundamentals/new-name](https://learn.microsoft.com/entra/fundamentals/new-name) (Azure Active Directory renamed Microsoft Entra ID)
+- [https://azure.microsoft.com/en-us/updates/azure-basic-load-balancer-will-be-retired-on-30-september-2025-upgrade-to-standard-load-balancer/](https://azure.microsoft.com/en-us/updates/azure-basic-load-balancer-will-be-retired-on-30-september-2025-upgrade-to-standard-load-balancer/) (Basic Load Balancer retirement)
+- [https://learn.microsoft.com/azure/redis/whats-new](https://learn.microsoft.com/azure/redis/whats-new) (Azure Cache for Redis retirement, Azure Managed Redis)
+- [https://learn.microsoft.com/azure/role-based-access-control/overview](https://learn.microsoft.com/azure/role-based-access-control/overview) (Azure RBAC concepts, scope, and inheritance)
+- [https://learn.microsoft.com/cli/azure/consumption/usage](https://learn.microsoft.com/cli/azure/consumption/usage) (az consumption usage, preview status)
+- [https://learn.microsoft.com/azure/azure-government/documentation-government-overview-wwps](https://learn.microsoft.com/azure/azure-government/documentation-government-overview-wwps) (Azure Government and GCC High)
+- [https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider](https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider) (resource provider registration errors)
+- [https://learn.microsoft.com/azure/reliability/cross-region-replication-azure](https://learn.microsoft.com/azure/reliability/cross-region-replication-azure) (paired regions)
+- [https://learn.microsoft.com/azure/availability-zones/az-overview](https://learn.microsoft.com/azure/availability-zones/az-overview) (Availability Zones, per-service and per-region support)
+- [https://learn.microsoft.com/azure/governance/management-groups/overview](https://learn.microsoft.com/azure/governance/management-groups/overview) (management groups and the subscription hierarchy)
+
+
+## Data and Storage
+
+### Databases Field Manual
+
+#### About This Manual
+
+This manual covers two things. First, the database landscape as decision tables: nine families, what each one is for, the leading open-source pick in each, and when not to reach for it. Second, PostgreSQL as the worked example for operator-grade database triage, because it is the default choice in most of those tables and the one you will run the most.
+
+The landscape tables were checked against each project's own documentation and release notes on 2026-12-09. PostgreSQL's current major release is **PostgreSQL 19**, which went GA on 2026-11-19. PostgreSQL 18 remains fully supported and widely deployed; both are current production choices. PostgreSQL 14 reached end of life on 2026-11-12 and no longer receives fixes; if you operate it, you are already overdue for an upgrade. Five majors are supported at a time, each for five years, so plan one major upgrade a year and you never run end-of-life software.
+
+Every `psql` command here is unchanged across PostgreSQL 14 through 19 unless flagged inline. Sample output appears only where it is deterministic; most of these queries return numbers specific to your database, so the shape of the output is shown instead.
+
+Placeholders sit in angle brackets. `<db>` is a database name, `<pid>` a backend process ID, `<table>` a table name.
+
+#### The Storage Landscape
+
+Start from the dominant requirement, not the product you already know. Each row names the family, what it actually buys you, the leading open-source system to evaluate first, and the condition under which picking it would be a mistake.
+
+| Family | What It's For | Leading Open-Source Pick | When Not To Use It |
+| --- | --- | --- | --- |
+| Relational | Structured data with relationships, invariants that must hold under concurrency, queries that will evolve | PostgreSQL | Access pattern is a single key at memory speed, or you need write throughput beyond one primary with no ceiling in sight |
+| Key-value | Point lookups at memory speed: caches, sessions, rate limits, leaderboards | Valkey (or Redis, license permitting) | You need queries by field, joins, or any data you cannot afford to lose on a failover |
+| Document | Self-contained, nested, variably shaped records read and written as whole units | MongoDB (or PostgreSQL `jsonb` for a payload column) | The data is secretly relational: you are referencing everywhere and joining in application code |
+| Wide-column | Write volume beyond one primary, data that partitions naturally by key plus time, multi-datacenter | Apache Cassandra | Scale is modest, queries are ad hoc, or the team cannot staff ongoing repair and compaction |
+| Time-series | Timestamped metrics and telemetry, range reads over recent time, retention by dropping old data | Prometheus for operational metrics; TimescaleDB when it must join relational data | You are storing high-cardinality identifiers as labels, or the data is really events and logs, not metrics |
+| Search | Ranked text retrieval, faceted discovery, log and event search at scale | OpenSearch (or Elasticsearch) | You are tempted to make it the system of record; it is a rebuildable index, never the only copy |
+| Graph | Deep or variable-length traversals over relationship-rich data as the primary, recurring workload | Neo4j Community (or Apache AGE inside PostgreSQL) | The traversal is one to three fixed hops; a foreign key and a join already do this |
+| Vector | Nearest-neighbor similarity search over embeddings for RAG, semantic search, deduplication | pgvector inside PostgreSQL | You have not counted your chunks yet; most corpora never leave the range a single Postgres table serves comfortably |
+| Distributed SQL | SQL plus ACID transactions across nodes or regions with zero data loss on a node failure | TiDB or YugabyteDB (Apache 2.0 cores); CockroachDB where its license fits | The real problem is "the database is slow" or "we might grow"; a bigger machine or a better schema fixes that cheaper |
+
+Streaming and queueing (Kafka, NATS, MQTT) and object storage (S3-compatible stores) are their own manuals; this table stops at the database boundary.
+
+##### Current Line and License, at a Glance
+
+Pin these before a design review, because version and license drift faster than the model above.
+
+| Pick | Current Line (checked 2026-12-09) | License |
+| --- | --- | --- |
+| PostgreSQL | 19 (GA 2026-11-19); 18 supported | PostgreSQL License (permissive) |
+| Valkey | 9.x | BSD-3-Clause (Linux Foundation) |
+| MongoDB | 8.x | SSPL (source-available, not OSI open source) |
+| Apache Cassandra | 5.0.x | Apache 2.0 |
+| Prometheus | 3.x | Apache 2.0 |
+| TimescaleDB | 2.3x extension | Apache 2.0 core; Timescale License for compression and continuous aggregates |
+| OpenSearch | 3.x | Apache 2.0 (Linux Foundation) |
+| Neo4j Community | CalVer (2026.xx) | GPLv3; clustering is Enterprise-only |
+| pgvector | 0.8.x | PostgreSQL License |
+| TiDB | 8.5 LTS | Apache 2.0 |
+| YugabyteDB | 2025.2 LTS core | Apache 2.0 |
+| CockroachDB | 26.x | CockroachDB Software License (source-available; free under $10M annual revenue) |
+
+:::note
+"Open source" and "source-available" are not the same claim. MongoDB (SSPL), Neo4j Enterprise (commercial), and CockroachDB (CockroachDB Software License since v24.3) are source-available, not OSI open source. Say the right word in a procurement conversation.
+:::
+
+#### Triage Order
+
+When a PostgreSQL database is misbehaving and you know nothing yet, run these four in order.
+
+Confirm you can even connect, and to what:
+
+```console
+$ psql "host=<host> dbname=<db> user=<user>" -c '\conninfo'
+```
+
+Check for connection saturation:
+
+```console
+$ psql -c "SELECT count(*), max_conn FROM pg_stat_activity, (SELECT setting::int AS max_conn FROM pg_settings WHERE name = 'max_connections') s GROUP BY max_conn;"
+```
+
+Check for anything blocked right now:
+
+```console
+$ psql -c "SELECT pid, wait_event_type, wait_event, query FROM pg_stat_activity WHERE wait_event_type = 'Lock';"
+```
+
+Check replication lag if this node has standbys:
+
+```console
+$ psql -c "SELECT application_name, state, write_lag, flush_lag, replay_lag FROM pg_stat_replication;"
+```
+
+| Symptom | Go To |
+| --- | --- |
+| `too many connections` or new connections hang | [Connections](#connections) |
+| A query or deploy hangs | [Locks](#locks) |
+| A specific query got slower over time | [Slow Queries and EXPLAIN](#slow-queries-and-explain) |
+| Table bigger than expected, disk filling | [Vacuum and Bloat](#vacuum-and-bloat) |
+| Standby falling behind, or WAL disk filling on the primary | [Replication Status](#replication-status) |
+
+#### Connections
+
+PostgreSQL forks a backend process per connection, so connections are expensive and `max_connections` is a hard ceiling, not a soft target.
+
+See the ceiling and how close you are to it:
+
+```console
+$ psql -c "SHOW max_connections;"
+```
+
+Break current connections down by state and database:
+
+```console
+$ psql -c "SELECT datname, state, count(*) FROM pg_stat_activity GROUP BY datname, state ORDER BY count(*) DESC;"
+```
+
+Find the longest-idle connections holding a slot for no reason:
+
+```console
+$ psql -c "SELECT pid, usename, datname, state, now() - state_change AS idle_for FROM pg_stat_activity WHERE state = 'idle' ORDER BY idle_for DESC LIMIT 20;"
+```
+
+Terminate one connection by PID when it is safe to do so:
+
+```console
+$ psql -c "SELECT pg_terminate_backend(<pid>);"
+```
+
+:::caution
+`pg_terminate_backend` kills the backend's current transaction abruptly. Prefer `pg_cancel_backend(<pid>)` first, which cancels only the running query and leaves the session alive.
+:::
+
+The sizing rule that surprises people: a database does more work with fewer active server connections than client-side intuition expects. Tens of server connections usually beat thousands. Put a pooler in front rather than raising `max_connections` to match client count. PgBouncer is the standard sidecar; in transaction pooling mode it multiplies capacity by assigning a server connection per transaction instead of per client, at the cost of session state (prepared statements, `SET`, and advisory locks need pool-aware handling).
+
+Check what PgBouncer itself thinks is happening, from its admin console:
+
+```console
+$ psql -h <pgbouncer-host> -p 6432 pgbouncer -c "SHOW POOLS;"
+```
+
+#### Locks
+
+Every write takes a lock, and the lock graph is where "the deploy is hanging" and "one query took down the app" both live.
+
+See every lock currently held or waited for:
+
+```console
+$ psql -c "SELECT pid, locktype, relation::regclass, mode, granted FROM pg_locks ORDER BY relation;"
+```
+
+Find exactly who is blocking whom, the question that actually matters:
+
+```console
+$ psql -c "SELECT blocked.pid AS blocked_pid, blocked.query AS blocked_query, blocking.pid AS blocking_pid, blocking.query AS blocking_query FROM pg_stat_activity AS blocked JOIN pg_locks AS bl ON bl.pid = blocked.pid AND NOT bl.granted JOIN pg_locks AS kl ON kl.locktype = bl.locktype AND kl.database IS NOT DISTINCT FROM bl.database AND kl.relation IS NOT DISTINCT FROM bl.relation AND kl.granted JOIN pg_stat_activity AS blocking ON blocking.pid = kl.pid;"
+```
+
+Once you have the blocking PID, cancel its query or terminate its session with the commands from [Connections](#connections).
+
+Protect migrations from queueing forever behind a lock they cannot get:
+
+```sql
+SET lock_timeout = '5s';
+```
+
+The usual causes of a long block: an open transaction left idle mid-edit (`idle in transaction` in `pg_stat_activity`), `CREATE INDEX` without `CONCURRENTLY` taking a lock that blocks writes, and an `ALTER TABLE` that rewrites the table. Find idle-in-transaction sessions, the silent lock holder nobody notices:
+
+```console
+$ psql -c "SELECT pid, usename, now() - xact_start AS xact_age, query FROM pg_stat_activity WHERE state = 'idle in transaction' ORDER BY xact_age DESC;"
+```
+
+#### Slow Queries and EXPLAIN
+
+Find out what is actually slow before guessing. Enable `pg_stat_statements` once per database:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+```
+
+List the queries costing the most total time, the source of truth for where to look first:
+
+```console
+$ psql -c "SELECT query, calls, total_exec_time, mean_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10;"
+```
+
+Ask the planner what it will do, and, with `ANALYZE`, what it actually did:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM orders WHERE customer_id = 42 ORDER BY created_at DESC LIMIT 20;
+```
+
+Read it bottom to top: the innermost node runs first. The two numbers that matter most are the gap between the planner's row estimate and the actual row count (a wide gap means stale statistics), and whether the plan says `Seq Scan` on a table where you expected an index.
+
+Build the index the query is asking for, without blocking writes on the table:
+
+```sql
+CREATE INDEX CONCURRENTLY orders_customer_created_idx ON orders (customer_id, created_at DESC);
+```
+
+Rerun the `EXPLAIN` and confirm a sequential scan became an index scan. Refresh stale statistics directly when you suspect the planner is working from old numbers:
+
+```sql
+ANALYZE orders;
+```
+
+Check whether an index is ever used before trusting it is worth its write cost:
+
+```console
+$ psql -c "SELECT indexrelname, idx_scan FROM pg_stat_user_indexes WHERE relname = 'orders';"
+```
+
+An index with `idx_scan` near zero on a mature table is a tax with no benefit. Drop it.
+
+#### Vacuum and Bloat
+
+PostgreSQL never overwrites a row in place on `UPDATE` or `DELETE`; it marks the old version dead and writes a new one. `VACUUM` reclaims that space and, critically, prevents transaction ID wraparound, which is a hard outage if it is ever allowed to happen. `autovacuum` runs this automatically and is almost always the right default; the operator's job is watching it keep up, not replacing it.
+
+Find tables with the most dead rows waiting to be reclaimed:
+
+```console
+$ psql -c "SELECT relname, n_live_tup, n_dead_tup, round(n_dead_tup::numeric / GREATEST(n_live_tup, 1) * 100, 1) AS dead_pct, last_autovacuum FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;"
+```
+
+A `dead_pct` climbing past 20 with a stale or absent `last_autovacuum` means autovacuum is not keeping up, usually because the table is too hot, autovacuum's cost-based throttling is too conservative for its size, or a long-running transaction is holding back the cleanup horizon.
+
+Find the transaction holding back vacuum's cleanup horizon:
+
+```console
+$ psql -c "SELECT pid, usename, now() - xact_start AS xact_age, query FROM pg_stat_activity WHERE xact_start IS NOT NULL ORDER BY xact_age DESC LIMIT 5;"
+```
+
+Check how close the whole database is to transaction ID wraparound, the failure that stops all writes:
+
+```console
+$ psql -c "SELECT datname, age(datfrozenxid) FROM pg_database ORDER BY age(datfrozenxid) DESC;"
+```
+
+An `age` climbing into the hundreds of millions deserves attention; PostgreSQL forces a shutdown of writes well before 2 billion. Run a manual vacuum on a specific table when autovacuum is behind and you cannot wait:
+
+```sql
+VACUUM (VERBOSE, ANALYZE) orders;
+```
+
+:::caution
+`VACUUM FULL` reclaims bloat completely but rewrites the whole table and takes an exclusive lock for the duration. Do not run it on a live table during business hours. For an online rebuild, use `pg_repack` instead, which rewrites the table into a copy and swaps it with only a brief lock at the end.
+:::
+
+Tune autovacuum per table when one hot table needs more attention than the database-wide defaults give it:
+
+```sql
+ALTER TABLE orders SET (autovacuum_vacuum_scale_factor = 0.05);
+```
+
+#### Replication Status
+
+Streaming replication ships WAL (write-ahead log) bytes to standbys. It is asynchronous by default, which means a failover can lose the last instants of committed writes; that is your RPO question, and synchronous standbys buy zero loss at a latency cost.
+
+Check every standby's lag from the primary, in both bytes and time:
+
+```console
+$ psql -c "SELECT application_name, client_addr, state, sync_state, write_lag, flush_lag, replay_lag FROM pg_stat_replication;"
+```
+
+Check lag from the standby's own point of view:
+
+```console
+$ psql -c "SELECT now() - pg_last_xact_replay_timestamp() AS replay_delay;"
+```
+
+List replication slots and how much WAL each is retaining:
+
+```console
+$ psql -c "SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS retained_wal FROM pg_replication_slots;"
+```
+
+:::caution
+A replication slot holds WAL on the primary until its standby catches up and consumes it. A standby that is stopped, crashed, or disconnected leaves its slot `active = false` while the primary keeps accumulating WAL for it. An abandoned slot has filled more production disks than almost any other single PostgreSQL mistake. If a standby is gone for good, drop its slot.
+:::
+
+Drop an abandoned slot:
+
+```console
+$ psql -c "SELECT pg_drop_replication_slot('<slot_name>');"
+```
+
+Replication is not high availability by itself; something has to manage failover. Patroni (with etcd or Consul underneath) is the standard VM-world answer; CloudNativePG is the Kubernetes operator that owns the whole lifecycle declaratively. Whichever you run, rehearse the failover on purpose before you need it for real; a cluster where reelection has never been tested is a cluster where it has never worked.
+
+Replication is also not backup. A standby faithfully replicates a `DROP TABLE` in milliseconds.
+
+#### Backup: pg_dump Versus pgBackRest, in Brief
+
+Two different tools for two different recovery points.
+
+**`pg_dump` / `pg_restore`** export a consistent logical snapshot, one database at a time, portable across PostgreSQL versions and architectures. Your RPO equals your dump interval, and restore time includes rebuilding every index from scratch, so this does not scale to large databases as a primary strategy. Use it for migrations, for a known-good copy of a specific table, and for small databases where a nightly dump is genuinely enough.
+
+Take a compressed, restorable dump:
+
+```console
+$ pg_dump -Fc -d <db> -f backup.dump
+```
+
+Restore it into a fresh (empty) database:
+
+```console
+$ pg_restore -d <db> --clean --if-exists backup.dump
+```
+
+**pgBackRest** takes physical backups (full, differential, incremental) and continuously archives WAL, which is what buys point-in-time recovery: replay to the exact moment before a bad deploy, not just back to last night's dump. It compresses, encrypts, parallelizes, and writes directly to local disk or an S3-compatible bucket. This is the right tool once a database matters enough to need minutes of RPO instead of a day.
+
+Check backup status and retention across the configured stanza:
+
+```console
+$ pgbackrest info
+```
+
+Take a full backup:
+
+```console
+$ pgbackrest --stanza=<stanza> --type=full backup
+```
+
+Restore to the latest consistent point:
+
+```console
+$ pgbackrest --stanza=<stanza> restore
+```
+
+Restore to an exact timestamp, the point-in-time recovery command that justifies running pgBackRest at all:
+
+```console
+$ pgbackrest --stanza=<stanza> --type=time --target="2026-12-09 14:03:00" restore
+```
+
+Verify repository integrity without doing a full restore:
+
+```console
+$ pgbackrest --stanza=<stanza> check
+```
+
+The rule that makes either tool meaningful: a backup exists when you have restored from it, not before. Schedule a restore to a scratch instance, not just the backup job, and time it.
+
+#### When It Breaks
+
+##### Connections Exhausted
+
+Symptom: `FATAL: too many connections for role` or `sorry, too many clients already`.
+
+Confirm the ceiling and current usage:
+
+```console
+$ psql -c "SELECT count(*) FROM pg_stat_activity;"
+```
+
+Find what is holding connections open without doing anything:
+
+```console
+$ psql -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"
+```
+
+Put PgBouncer in transaction pooling mode in front of the application rather than raising `max_connections` indefinitely; raising the ceiling just moves the exhaustion point later, at the cost of more memory per backend.
+
+##### Query or Deploy Hangs on a Lock
+
+Symptom: a migration, a single `UPDATE`, or an entire deploy sits with no progress.
+
+Find the blocking chain with the query from [Locks](#locks), then cancel the blocking query:
+
+```console
+$ psql -c "SELECT pg_cancel_backend(<blocking_pid>);"
+```
+
+If the blocker is `idle in transaction`, the application left a transaction open without committing or rolling back; fix the connection handling, and set `idle_in_transaction_session_timeout` so it cannot happen silently again.
+
+##### Replication Slot Filling the Disk
+
+Symptom: disk usage on the primary climbs steadily with no matching table growth; `pg_wal` directory is the culprit.
+
+Confirm with the slot query from [Replication Status](#replication-status); look for `active = false` on a slot with large retained WAL. Drop the slot if its consumer is gone for good, or fix the consumer and let it catch up.
+
+##### Autovacuum Falling Behind, Approaching Wraparound
+
+Symptom: `age(datfrozenxid)` climbing steadily; eventually PostgreSQL logs wraparound warnings and, left unattended, stops accepting writes.
+
+Find the long-running transaction holding the cleanup horizon back with the query from [Vacuum and Bloat](#vacuum-and-bloat); terminate it if it is stuck, and run a manual `VACUUM` on the worst tables while you fix the root cause (usually a forgotten long transaction, a replication slot, or a prepared transaction never committed).
+
+##### EXPLAIN Shows a Sequential Scan You Did Not Expect
+
+Symptom: a query that should hit an index instead scans the whole table.
+
+Check whether statistics are stale:
+
+```sql
+ANALYZE <table>;
+```
+
+Check whether an index exists on the filtered columns at all, and whether the planner thinks the predicate matches too large a fraction of the table to bother with one; a sequential scan on a predicate matching 40 percent of rows is often the correct plan, not a bug.
+
+##### pgBackRest Backup or Restore Fails
+
+Symptom: `pgbackrest backup` exits nonzero, or `pgbackrest check` reports a repository problem.
+
+Run the check command first; it names the specific failure (archive gap, permission, connectivity to the repository) rather than making you guess:
+
+```console
+$ pgbackrest --stanza=<stanza> check
+```
+
+The most common root cause is a gap in WAL archiving: `archive_command` failed silently for a period, and the archive is missing segments the restore needs. Confirm continuous archiving is actually succeeding, not just configured, before trusting any backup it produced.
+
+#### Command Cheat Sheet
+
+| Task | Command |
+| --- | --- |
+| Connection info | `psql -c '\conninfo'` |
+| Connections by state | `SELECT datname, state, count(*) FROM pg_stat_activity GROUP BY datname, state;` |
+| Kill one backend | `SELECT pg_terminate_backend(<pid>);` |
+| Cancel one query | `SELECT pg_cancel_backend(<pid>);` |
+| Blocking chain | query in [Locks](#locks) |
+| Top queries by total time | `SELECT query, total_exec_time FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 10;` |
+| Explain with real numbers | `EXPLAIN (ANALYZE, BUFFERS) <query>;` |
+| Build index without locking writes | `CREATE INDEX CONCURRENTLY ...;` |
+| Dead tuples by table | `SELECT relname, n_dead_tup FROM pg_stat_user_tables ORDER BY n_dead_tup DESC;` |
+| Wraparound distance | `SELECT datname, age(datfrozenxid) FROM pg_database;` |
+| Manual vacuum | `VACUUM (VERBOSE, ANALYZE) <table>;` |
+| Replication lag | `SELECT application_name, replay_lag FROM pg_stat_replication;` |
+| Replication slots and retained WAL | `SELECT slot_name, active, restart_lsn FROM pg_replication_slots;` |
+| Drop a slot | `SELECT pg_drop_replication_slot('<slot>');` |
+| Logical dump | `pg_dump -Fc -d <db> -f backup.dump` |
+| Logical restore | `pg_restore -d <db> --clean --if-exists backup.dump` |
+| pgBackRest status | `pgbackrest info` |
+| pgBackRest full backup | `pgbackrest --stanza=<s> --type=full backup` |
+| pgBackRest point-in-time restore | `pgbackrest --stanza=<s> --type=time --target="<timestamp>" restore` |
+
+#### Sources
+
+- PostgreSQL 19 release and current supported versions: [https://www.postgresql.org/](https://www.postgresql.org/) (checked 2026-12-09)
+- PostgreSQL system views reference (`pg_stat_activity`, `pg_locks`, `pg_stat_replication`, `pg_stat_user_tables`): [https://www.postgresql.org/docs/current/monitoring-stats.html](https://www.postgresql.org/docs/current/monitoring-stats.html)
+- `VACUUM` and transaction ID wraparound: [https://www.postgresql.org/docs/current/routine-vacuuming.html](https://www.postgresql.org/docs/current/routine-vacuuming.html)
+- `pg_dump` / `pg_restore` reference: [https://www.postgresql.org/docs/current/app-pgdump.html](https://www.postgresql.org/docs/current/app-pgdump.html)
+- pgBackRest user guide: [https://pgbackrest.org/user-guide.html](https://pgbackrest.org/user-guide.html)
+- PgBouncer documentation: [https://www.pgbouncer.org/](https://www.pgbouncer.org/)
+
+
+### Object Storage Field Manual
+
+#### About This Manual
+
+This manual covers the S3 object storage model and the command-line tools that operate it: `aws s3` and `aws s3api`, `mc`, and the flags you need from `rclone` and `s5cmd`. Every command works against AWS S3 or any S3-compatible self-hosted store; swap `--endpoint-url` and the alias target and nothing else changes.
+
+Commands were checked against the AWS CLI v2 reference, the MinIO client (`mc`) documentation, and `rclone` 1.7x docs on 2026-12-09. AWS S3 has delivered strong read-after-write consistency for all requests since December 2020; this manual assumes that model and flags any compatible store that still ships the older, weaker one.
+
+Examples use a documentation endpoint, `https://s3.example.test`, and a bucket named `example-bucket`. Replace both with your real values; nothing else in a command changes. The `$` prompt is not typed.
+
+#### The S3 Model, in Plain Words
+
+A **bucket** is a named container created in one region. Names are globally unique within a provider and become part of the URL. An **object** is bytes (up to 5 TiB on AWS) plus metadata, stored under a **key**: a UTF-8 string, not a file path. The namespace inside a bucket is flat. Keys like `logs/2026/12/09/host1.gz` contain slashes by convention only; there are no real directories, nothing to create ahead of time, and nothing to rename. A "rename" is a copy followed by a delete, which on a million objects is a million copies. Most object storage anti-patterns trace back to forgetting this.
+
+**Consistency.** Since December 2020, S3 gives strong read-after-write consistency: a completed PUT is immediately visible to GET, HEAD, and LIST, and a DELETE is immediately effective. What it still does not give you: transactions across objects, or any coordination between two writers racing on the same key. Last write wins. Verify a self-hosted store claims the same model before you design around it; some older or lighter-weight implementations still ship the weaker eventual-consistency behavior S3 retired years ago.
+
+**Multipart upload.** Anything past a modest size (AWS recommends starting around 100 MB; a single PUT caps at 5 GB) uploads as a multipart transfer: initiate, upload parts (5 MiB to 5 GiB each, up to 10,000 parts, any order, in parallel, each retryable alone), then complete, which assembles the parts into one object atomically. Two consequences to remember: the ETag of a multipart object is not an MD5 of the content, so verify integrity with checksums (CRC32C or SHA-256), not ETag comparison; and an upload that is initiated but never completed or aborted sits there as billable storage until something cleans it up.
+
+**Keys versus metadata versus tags.** Metadata (`Content-Type`, custom `x-amz-meta-*` pairs) describes the object but requires a full rewrite to change. Tags are up to ten key-value pairs you can change without touching the object, and they are what lifecycle rules and access policies match on. Tags are the operational handle; metadata is descriptive only.
+
+#### Command Sets
+
+Four tools cover nearly everything. For any non-AWS endpoint, add `--endpoint-url` to `aws` commands.
+
+##### aws s3: Everyday Operations
+
+Create a bucket:
+
+```console
+$ aws s3 mb s3://example-bucket --endpoint-url https://s3.example.test
+```
+
+Upload a file (multipart engages automatically above the size threshold):
+
+```console
+$ aws s3 cp backup.tar.zst s3://example-bucket/backups/site1/ --endpoint-url https://s3.example.test
+```
+
+Mirror a local directory to a prefix, previewing first (`--delete` makes it a true mirror that removes remote files no longer present locally):
+
+```console
+$ aws s3 sync ./reports s3://example-bucket/reports/ --delete --dryrun --endpoint-url https://s3.example.test
+```
+
+List a prefix with human-readable sizes and a total:
+
+```console
+$ aws s3 ls s3://example-bucket/backups/ --human-readable --summarize --endpoint-url https://s3.example.test
+```
+
+Remove an object:
+
+```console
+$ aws s3 rm s3://example-bucket/reports/draft.pdf --endpoint-url https://s3.example.test
+```
+
+##### aws s3api: the Full API
+
+`s3api` exposes every operation verbatim. The ones you reach for most:
+
+Check an object's existence, size, and storage class without downloading it:
+
+```console
+$ aws s3api head-object --bucket example-bucket --key backups/site1/backup.tar.zst --endpoint-url https://s3.example.test
+```
+
+List objects with the paginated call every SDK actually uses:
+
+```console
+$ aws s3api list-objects-v2 --bucket example-bucket --prefix backups/ --max-items 100 --endpoint-url https://s3.example.test
+```
+
+Turn on versioning:
+
+```console
+$ aws s3api put-bucket-versioning --bucket example-bucket --versioning-configuration Status=Enabled --endpoint-url https://s3.example.test
+```
+
+List every version and delete marker under a prefix, the command you need on a bad-deletion day:
+
+```console
+$ aws s3api list-object-versions --bucket example-bucket --prefix reports/ --endpoint-url https://s3.example.test
+```
+
+Apply a lifecycle policy from a file:
+
+```console
+$ aws s3api put-bucket-lifecycle-configuration --bucket example-bucket --lifecycle-configuration file://lifecycle.json --endpoint-url https://s3.example.test
+```
+
+Find incomplete multipart uploads quietly billing storage:
+
+```console
+$ aws s3api list-multipart-uploads --bucket example-bucket --endpoint-url https://s3.example.test
+```
+
+##### mc: a Generic S3 Client
+
+`mc` treats every endpoint as a named alias, which makes it a convenient client for any S3-compatible store, not only the project it shipped with originally.
+
+Register an endpoint once:
+
+```console
+$ mc alias set lab https://s3.example.test <access-key> <secret-key>
+```
+
+List buckets at that alias:
+
+```console
+$ mc ls lab
+```
+
+Continuously mirror a local directory into a bucket, watching for changes:
+
+```console
+$ mc mirror --watch ./data lab/example-bucket/data
+```
+
+Check a bucket's versioning and lifecycle configuration in one place:
+
+```console
+$ mc version info lab/example-bucket
+```
+
+##### rclone: Cross-System Sync and Airgap Moves
+
+`rclone` speaks S3, GCS, Azure Blob, SFTP, and dozens more, which makes it the right tool whenever two sides of a transfer are not both S3.
+
+Configure a remote interactively once:
+
+```console
+$ rclone config
+```
+
+Sync a bucket down to local disk you can carry across a gap:
+
+```console
+$ rclone sync lab:example-bucket/backups /mnt/transfer/backups --progress
+```
+
+Push that disk's contents up into a disconnected estate's store on the far side:
+
+```console
+$ rclone sync /mnt/transfer/backups airgap:example-bucket/backups --progress
+```
+
+Verify both sides match by checksum, the step that turns a copy into a verified delivery:
+
+```console
+$ rclone check lab:example-bucket/backups /mnt/transfer/backups --checksum
+```
+
+##### s5cmd: When Transfer Speed Matters
+
+`s5cmd` is built for one thing: parallelism. For many-object or large-object jobs it beats `aws s3 cp` by a wide margin.
+
+Bulk-copy a prefix with a wildcard:
+
+```console
+$ s5cmd --endpoint-url https://s3.example.test cp 's3://example-bucket/logs/2026/*' /data/logs/
+```
+
+Run a whole manifest of operations concurrently from a file:
+
+```console
+$ s5cmd --endpoint-url https://s3.example.test run operations.txt
+```
+
+Use `aws` for IAM-heavy and AWS-native work, `rclone` for cross-system sync and airgap moves, `s5cmd` when transfer time is the bottleneck, and `mc` when administering a MinIO-lineage server or when you just want one client for everything.
+
+#### Versioning and Lifecycle Rules
+
+Turning on versioning makes a bucket keep every version of every key. An overwrite stacks a new version; a plain DELETE writes a **delete marker** instead of destroying anything, so "the file is gone" really means "the latest version is a marker," and recovery is removing the marker or copying an older version forward. Versioning is per bucket and, once enabled, can be suspended but never fully turned off.
+
+The cost is real: every noncurrent version bills as storage until a lifecycle rule expires it. Versioning without a noncurrent-version expiration rule is a slow leak.
+
+A lifecycle rule, by example, transitioning objects to a cheaper class after 30 days, expiring old versions after 60, and cleaning up abandoned multipart uploads after 7:
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "backups-lifecycle",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "backups/" },
+      "Transitions": [
+        { "Days": 30, "StorageClass": "STANDARD_IA" }
+      ],
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 60 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    }
+  ]
+}
+```
+
+Apply it and read it back to confirm the rules landed as intended:
+
+```console
+$ aws s3api put-bucket-lifecycle-configuration --bucket example-bucket --lifecycle-configuration file://lifecycle.json --endpoint-url https://s3.example.test
+```
+
+```console
+$ aws s3api get-bucket-lifecycle-configuration --bucket example-bucket --endpoint-url https://s3.example.test
+```
+
+Every production bucket should carry at minimum the incomplete-multipart-upload rule; it costs nothing and prevents a specific, invisible billing leak.
+
+#### Presigned URLs
+
+Any authenticated caller can mint a presigned URL: an ordinary S3 URL carrying query-string authentication derived from the signer's own credentials, granting one specific operation (GET or PUT on one key) until an expiry you choose. The recipient needs no AWS account, SDK, or credential; `curl` is enough. A presigned URL inherits the signer's permissions at the moment it is used, so revoking the signer kills every URL it minted.
+
+Mint a one-hour download link:
+
+```console
+$ aws s3 presign s3://example-bucket/reports/q3.pdf --expires-in 3600 --endpoint-url https://s3.example.test
+```
+
+Presigned URLs are the standard answer to "let this customer download one file" and "let this device upload its report without embedding a credential." They are not a substitute for a bucket policy when the access pattern is recurring or many-to-many; mint them per request, keep expiries short, and never log the full URL anywhere that outlives the expiry.
+
+#### Replication
+
+Replication copies new objects from one versioned bucket to another, same region or cross region, optionally filtered by prefix or tag, optionally changing storage class. It is asynchronous, typically seconds to minutes, and it only applies to objects written after the replication rule exists.
+
+**Replication is not backup.** It faithfully replicates your mistakes, including a deletion, in the same handful of seconds it replicates everything else. Treat it as an availability and geography tool, and keep an independent backup (see the [Backup and Recovery Field Manual](/docs/backup_recovery)) for anything you cannot afford to lose to a bad script or a compromised credential.
+
+#### Self-Hosted Options
+
+Evaluate any "S3-compatible" claim on four axes: API fidelity (does it support versioning, object lock, multipart checksums), consistency model, durability mechanism, and project health. The field shifted hard between 2025 and 2026 on the last axis.
+
+| System | Current Status (checked 2026-12-09) | License | Durability Mechanism | Notes |
+| --- | --- | --- | --- | --- |
+| MinIO | Community repository archived read-only since April 2026; development continues only in the commercial AIStor product | AGPLv3 (archived code); AIStor is commercial | Erasure coding | Do not design a new build around the archived community line; existing deployments keep working but need a succession plan |
+| Ceph RGW | Active; part of the Ceph storage platform | LGPL/GPL mix, open source | Erasure coding (shared with the whole Ceph cluster) | Strong fidelity (versioning, object lock, multisite replication); real operational weight, a platform, not a binary |
+| Garage | Active, v2.x line | AGPLv3 | Three-way replication | Small clusters, geo-distribution over flaky links; core S3 coverage, not full fidelity |
+| SeaweedFS | Active, v4.x line | Apache 2.0 | Replication (Haystack-style blob store with an S3 gateway) | Built for billions of small objects; verify advanced features against your workload before committing a backup design to it |
+
+For a new self-hosted build in late 2026, evaluate Ceph RGW first if you can carry the operational weight of a full storage platform or already run one; Garage or SeaweedFS for a smaller, more focused deployment. Do not start a new estate on community MinIO: the repository is archived, and you would be adopting a dead codebase on day one.
+
+#### Access Policy Anatomy
+
+Every request is authenticated by Signature Version 4 (SigV4): the client canonicalizes the request, derives a signing key scoped to date, region, and service, and sends an HMAC signature. You will never hand-roll this, but its shape explains real failures later in this manual.
+
+Authorization is a separate layer, built from policy statements. A minimal policy granting list-and-read-write on one prefix only:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListThePrefix",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::example-bucket",
+      "Condition": {
+        "StringLike": { "s3:prefix": "backups/site1/*" }
+      }
+    },
+    {
+      "Sid": "ReadWriteObjects",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::example-bucket/backups/site1/*"
+    }
+  ]
+}
+```
+
+The distinction that trips everyone once: bucket-level actions (`s3:ListBucket`, `s3:GetBucketVersioning`) name the bucket ARN with no trailing path; object-level actions (`s3:GetObject`, `s3:PutObject`) name `arn:...:bucket/*`. Get this backward and the policy denies everything with no useful error beyond `403`.
+
+Three defaults define the current security posture and are worth stating explicitly in any review: public access is blocked for every new bucket unless deliberately opened, ACLs are disabled in favor of pure policy ownership, and public access must therefore be constructed on purpose, never inherited by accident.
+
+#### When It Breaks
+
+##### 403 Forbidden
+
+Symptom: every request to an object or bucket you believe you have access to returns `403`.
+
+Check what the policy actually grants, matching the action against the bucket-versus-object ARN distinction above. The second most common cause is Block Public Access silently overriding a bucket policy that tries to grant public access; check the account and bucket-level Block Public Access settings before assuming the policy itself is wrong.
+
+##### 404 Not Found
+
+Symptom: a `GET` or `HEAD` on a key you are sure exists returns `404`.
+
+Check for a typo in the key, including case; S3 keys are case-sensitive and there is no fuzzy matching. If versioning is enabled, confirm you are not hitting a delete marker:
+
+```console
+$ aws s3api list-object-versions --bucket example-bucket --prefix <key> --endpoint-url https://s3.example.test
+```
+
+A `404` on a known-good key under versioning usually means the current version is a delete marker, not that the object never existed.
+
+##### SignatureDoesNotMatch
+
+Symptom: a request that should be straightforward authentication fails with `SignatureDoesNotMatch`, often "intermittently."
+
+This error means the signature math did not reproduce, not that the credentials are wrong; a wrong secret key usually produces a cleaner access-denied error. Three causes cover nearly every case:
+
+Clock skew between the client and the service. SigV4 signatures are time-bound; check the client clock:
+
+```console
+$ date -u
+```
+
+A proxy or load balancer rewriting headers after the request was signed. Anything that strips or reorders headers between the client and the service invalidates the signature; test by hitting the endpoint directly, bypassing the proxy.
+
+A region mismatch between the signing region and the endpoint actually receiving the request. For a self-hosted store, confirm the region string configured in the client matches what the store expects; many S3-compatible servers accept any string but some validate it strictly.
+
+##### Path-Style Versus Virtual-Host-Style Endpoints
+
+Symptom: requests fail against a self-hosted endpoint with a DNS resolution error, or succeed against AWS but fail against a self-hosted store with the same client configuration (or the reverse).
+
+AWS S3 supports two URL shapes: virtual-host style (`https://<bucket>.s3.<region>.amazonaws.com/<key>`) and path style (`https://s3.<region>.amazonaws.com/<bucket>/<key>`). AWS deprecated path-style access for new buckets years ago and expects virtual-host style; many self-hosted S3-compatible servers default to path style and either do not support virtual-host style at all or require explicit DNS wildcard configuration to support it. Force path style explicitly when targeting a self-hosted endpoint rather than relying on a client's default:
+
+```console
+$ aws s3 ls s3://example-bucket --endpoint-url https://s3.example.test --no-sign-request
+```
+
+If that still fails against a self-hosted store, check whether the client needs an explicit path-style flag or configuration setting; `aws configure set s3.addressing_style path` sets it for the AWS CLI specifically.
+
+#### Command Cheat Sheet
+
+| Task | Command |
+| --- | --- |
+| Make a bucket | `aws s3 mb s3://example-bucket` |
+| Upload (multipart automatic) | `aws s3 cp <file> s3://example-bucket/<prefix>/` |
+| Mirror a directory, preview first | `aws s3 sync <dir> s3://example-bucket/<prefix>/ --delete --dryrun` |
+| List with sizes | `aws s3 ls s3://example-bucket/<prefix>/ --human-readable --summarize` |
+| Temporary download link | `aws s3 presign s3://example-bucket/<key> --expires-in 3600` |
+| Inspect one object | `aws s3api head-object --bucket example-bucket --key <key>` |
+| List programmatically | `aws s3api list-objects-v2 --bucket example-bucket --prefix <p>` |
+| Enable versioning | `aws s3api put-bucket-versioning --bucket example-bucket --versioning-configuration Status=Enabled` |
+| See versions and delete markers | `aws s3api list-object-versions --bucket example-bucket --prefix <p>` |
+| Apply lifecycle rules | `aws s3api put-bucket-lifecycle-configuration --bucket example-bucket --lifecycle-configuration file://lifecycle.json` |
+| Find incomplete multipart uploads | `aws s3api list-multipart-uploads --bucket example-bucket` |
+| Register an endpoint (mc) | `mc alias set lab https://s3.example.test <access-key> <secret-key>` |
+| Live mirror (mc) | `mc mirror --watch <dir> lab/example-bucket/<prefix>` |
+| Cross-system or airgap sync | `rclone sync <src-remote>:<bucket>/<p> <dst> --progress` |
+| Verify a transfer by checksum | `rclone check <src> <dst> --checksum` |
+| Bulk parallel copy | `s5cmd cp 's3://example-bucket/<prefix>/*' <dir>/` |
+
+#### Sources
+
+- AWS S3 User Guide: [https://docs.aws.amazon.com/AmazonS3/latest/userguide/](https://docs.aws.amazon.com/AmazonS3/latest/userguide/)
+- S3 consistency model: [https://aws.amazon.com/s3/consistency/](https://aws.amazon.com/s3/consistency/)
+- S3 multipart upload: [https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html)
+- AWS CLI `s3` and `s3api` command reference: [https://docs.aws.amazon.com/cli/latest/reference/s3/](https://docs.aws.amazon.com/cli/latest/reference/s3/) and [https://docs.aws.amazon.com/cli/latest/reference/s3api/](https://docs.aws.amazon.com/cli/latest/reference/s3api/)
+- rclone documentation: [https://rclone.org/docs/](https://rclone.org/docs/)
+- s5cmd: [https://github.com/peak/s5cmd](https://github.com/peak/s5cmd)
+- Ceph RADOS Gateway: [https://docs.ceph.com/en/latest/radosgw/](https://docs.ceph.com/en/latest/radosgw/)
+- Garage documentation: [https://garagehq.deuxfleurs.fr/documentation/](https://garagehq.deuxfleurs.fr/documentation/)
+- SeaweedFS: [https://github.com/seaweedfs/seaweedfs](https://github.com/seaweedfs/seaweedfs)
+
+
+### Backup and Recovery Field Manual
+
+#### About This Manual
+
+This manual covers the rules that make a backup policy mean something, then the tools: restic as the worked example for host-level backup, `pg_dump`/`pg_restore` and WAL archiving in brief for databases, LVM and ZFS snapshots in brief, and where Kubernetes state fits.
+
+It was written against **restic 0.19.1** (released 2026-07-05), the current stable line, with commands checked against the official documentation on 2026-12-09. Everything shown is unchanged behavior across the 0.18 and 0.19 lines unless flagged inline.
+
+One sentence carries the whole manual: a backup exists when you have restored from it, and not before. Everything below either builds toward that restore or measures it.
+
+#### The Rules First
+
+##### 3-2-1, in Plain Words
+
+Keep three copies of the data, on two different kinds of storage, with one copy offsite. That is the whole rule, and it encodes three independent failure assumptions: a bad copy, a bad system, and a bad site. It still holds, with one addition the ransomware era forced: at least one copy should be offline or immutable, meaning no credential in normal daily use can modify or delete it before a retention clock expires. Shorthand for the full version: 3-2-1-1-0, three copies, two media types, one offsite, one offline or immutable, zero restore errors, where the zero is earned by actually running the drills later in this manual.
+
+##### Backup Versus Replication Versus Snapshot
+
+These three all produce "another copy," and conflating them is how estates die in the gaps between them.
+
+| | Replication | Snapshot | Backup |
+| --- | --- | --- | --- |
+| What it is | A live second copy, synchronized continuously | A point-in-time image, usually copy-on-write, stored with or near the original | An independent copy on separate infrastructure, with its own retention history |
+| Protects against | Hardware loss, node loss, zone loss | Fat fingers and bad deploys, within the snapshot's lifetime | Everything else: deletion, corruption, ransomware, site loss, account compromise |
+| Does not protect against | Anything you do: a `DELETE` or an attacker's encryption replicates perfectly, in milliseconds | Loss of the system holding it; a snapshot on the same array dies with the array | Nothing, if restores are rehearsed; everything, if they are not |
+
+Say the short version out loud in every design review: replication is availability, snapshots are convenience, backups are survival. A database with replication factor three and no backups is one bad `WHERE` clause from extinction, replicated perfectly three times.
+
+##### RPO and RTO, One Line Each
+
+**RPO (recovery point objective):** the most data you can afford to lose, measured in time. An RPO of one hour means losing up to the last hour is survivable; a nightly dump cannot deliver that, continuous WAL archiving can.
+
+**RTO (recovery time objective):** the most time you can afford to be down before service is restored. Restoring 10 TB from a deep archive tier cannot deliver a four-hour RTO; a warm standby can.
+
+Write both numbers per dataset, not per estate. The production database and the build cache do not share an RPO, and pretending they do either overspends on the cache or endangers the database.
+
+##### Restore Is the Product
+
+A schedule that runs, a green dashboard, and a checksummed upload are evidence that a process executed, not that recovery works. The only proof is a rehearsed restore: timed, documented, and repeated on a calendar. Everything in this manual below exists to make that restore possible and fast; nothing in it matters if you have never actually done one.
+
+#### restic End to End
+
+restic is a free, open-source backup tool that encrypts and deduplicates every backup into a content-addressed repository. It backs up to local disk, SFTP, its own `rest-server`, or any S3-compatible bucket, and every snapshot is incremental by content, so twenty nightly backups of a mostly static host cost barely more than one.
+
+##### Init
+
+Initialize a repository. The example below targets an S3-compatible bucket; set the endpoint and credentials as environment variables first:
+
+```console
+$ export RESTIC_REPOSITORY=s3:https://s3.example.test/example-bucket/restic-repo
+$ export AWS_ACCESS_KEY_ID=<access-key>
+$ export AWS_SECRET_ACCESS_KEY=<secret-key>
+$ export RESTIC_PASSWORD=<repository-password>
+$ restic init
+```
+
+:::caution
+The repository password encrypts everything in it and is never stored anywhere restic controls. Losing it means losing every backup in the repository. Put it in escrow before you run a single backup; see [Testing Restores on a Schedule](#testing-restores-on-a-schedule) for what escrow means in practice.
+:::
+
+##### Backup
+
+Back up a directory tree:
+
+```console
+$ restic backup /etc /home /var/lib/app
+```
+
+Tag a backup so you can find it by purpose later, not just by date:
+
+```console
+$ restic backup /var/lib/app --tag pre-upgrade
+```
+
+##### Snapshots
+
+List every snapshot in the repository:
+
+```console
+$ restic snapshots
+```
+
+List only the snapshots carrying a tag:
+
+```console
+$ restic snapshots --tag pre-upgrade
+```
+
+See exactly which files changed between two snapshots, the fastest way to answer "did this backup actually capture my change":
+
+```console
+$ restic diff <snapshot-id-1> <snapshot-id-2>
+```
+
+##### Check
+
+Verify repository integrity on a schedule, not only when something looks wrong:
+
+```console
+$ restic check
+```
+
+Run the slower, thorough pass that reads every data block back from storage, periodically, for the paranoid case where corruption happened silently at the storage layer:
+
+```console
+$ restic check --read-data
+```
+
+##### Restore
+
+Restore an entire snapshot to a target directory:
+
+```console
+$ restic restore latest --target /tmp/restore-test
+```
+
+Restore a single file from an older snapshot to an alternate path, without touching anything else:
+
+```console
+$ restic restore <snapshot-id> --target /tmp/restore-test --include /etc/app.conf
+```
+
+Mount the repository as a browsable filesystem when you need to look before you restore (requires FUSE):
+
+```console
+$ restic mount /mnt/restic-browse
+```
+
+##### Forget and Prune
+
+Apply a retention policy, keeping a sensible ladder of recent and older snapshots:
+
+```console
+$ restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 6
+```
+
+`forget` alone only removes snapshot references; the underlying data blocks they pointed to stay in the repository until you reclaim the space:
+
+```console
+$ restic prune
+```
+
+Do both together in normal operation, since `forget` without `prune` never actually shrinks the repository:
+
+```console
+$ restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune
+```
+
+Put `backup`, `check`, and `forget --prune` on the same schedule. An unpruned repository grows forever; an unchecked one is a backup you are merely hoping still works.
+
+#### pg_dump/pg_restore and WAL Archiving, in Brief
+
+Databases cannot be backed up by copying their live data files; you will capture a torn, mid-write state. Say it plainly in reviews: never copy a live data directory and call it a backup.
+
+**`pg_dump`** exports a consistent logical snapshot of one database, portable across PostgreSQL versions:
+
+```console
+$ pg_dump -Fc -d <db> -f backup.dump
+```
+
+```console
+$ pg_restore -d <db> --clean --if-exists backup.dump
+```
+
+Logical dumps are right for small databases, migrations, and belt-and-suspenders copies of specific critical tables. They do not scale to large databases as a primary strategy: dump and restore of terabytes takes hours, rebuilding every index takes more, and your RPO equals your dump interval exactly.
+
+**WAL archiving** is the mechanism that turns "last night's dump" into "any moment in the last week." PostgreSQL writes every change to its write-ahead log before applying it; continuously archiving those segments alongside periodic base backups lets you replay to any point inside the archived window, which is point-in-time recovery (PITR). This is what a tool like pgBackRest automates in full: scheduled base backups, continuous WAL archiving to object storage, and a restore command that can target an exact timestamp instead of only "the most recent backup." See the [Databases Field Manual](/docs/databases#backup-pg_dump-versus-pgbackrest-in-brief) for the pgBackRest command set.
+
+#### Volume Snapshots, in Brief
+
+One layer below the database, storage snapshots capture a whole volume at an instant. Two qualifiers decide whether a snapshot is a useful backup ingredient or a trap.
+
+**Crash consistency versus application consistency.** A bare snapshot of a running database's volume is equivalent to pulling the power cord: usually recoverable through WAL replay, never guaranteed. Coordinating with the application first (telling PostgreSQL to enter backup mode, or freezing the filesystem) upgrades a crash-consistent snapshot to an application-consistent one.
+
+**Locality.** A snapshot stored on the same array, pool, or cluster it protects dies with that array, pool, or cluster. A snapshot only becomes a backup once it is sent somewhere independent.
+
+**LVM** snapshots a logical volume as a copy-on-write point in time:
+
+```console
+$ lvcreate --size 10G --snapshot --name app-snap /dev/vg0/app-data
+```
+
+Mount the snapshot read-only to back it up without touching the live volume:
+
+```console
+$ mount -o ro /dev/vg0/app-snap /mnt/snap
+```
+
+**ZFS** snapshots are native and nearly free to take; `zfs send`/`receive` is what turns one into a real, independent copy:
+
+```console
+$ zfs snapshot tank/app@2026-12-09
+```
+
+Send it to another pool or host over SSH, the step that makes it offsite:
+
+```console
+$ zfs send tank/app@2026-12-09 | ssh backup-host zfs receive backup/app
+```
+
+Send only the incremental change since the last snapshot, for a daily routine that does not resend the whole dataset:
+
+```console
+$ zfs send -i tank/app@2026-12-08 tank/app@2026-12-09 | ssh backup-host zfs receive backup/app
+```
+
+Snapshots shine as the fast local-rollback tier (a checkpoint before an upgrade, fat-finger recovery in minutes) and as the quiesced source from which a slower, real backup is taken without stopping the service. They are never a substitute for an independent, offsite backup.
+
+#### Kubernetes State
+
+A Kubernetes cluster adds a layer nothing above this section covers: the API objects themselves, Deployments, Services, ConfigMaps, and everything that defines the cluster's configuration reality, not just its data. Velero is the standard tool for backing up and restoring that layer, including triggering volume snapshots and moving their data into object storage so a backup survives the cluster it came from.
+
+This manual does not duplicate that material. See the [Velero Field Manual](/docs/velero) for the full command set. The division of labor to remember: Velero is excellent for cluster state and ordinary volumes, and your databases still deserve their own database-native backups from this manual, running through their own operator rather than relying on Velero to understand their internals.
+
+#### Testing Restores on a Schedule
+
+A restore drill is a scheduled, scoped rehearsal, not an ad hoc check. Pick a dataset, declare a scenario ("the primary host is gone," "someone deleted the reports prefix an hour ago"), and execute the actual runbook on clean infrastructure, timing every step, until the result is verified good. Then write down the timing and whatever the runbook got wrong, while it is still fresh.
+
+Five rules keep drills honest:
+
+**Restore to clean ground.** A restore onto the surviving primary only proves half the path. Use a fresh host, an empty bucket, and escrow keys only, never the live credentials already sitting on the box you are testing against.
+
+**Verify like a skeptic.** Row counts, checksums against known references, an application smoke test, a PITR landing on the exact pre-incident timestamp. "It mounted" is not verification.
+
+**Time everything, publish the number.** The measured wall clock is your real RTO. Put it beside the objective you wrote down and reconcile the gap in writing when they disagree.
+
+**Rotate scenarios and operators.** Alternate full-loss, point-in-time, single-file, and host-level drills, and have someone other than the usual owner run from the written runbook alone. A procedure only one person can execute is a bus-factor incident report waiting to happen.
+
+**Calendar it like patching.** Quarterly per critical dataset is a defensible floor; monthly where the data is the business. The drill that gets skipped in a busy quarter is the one that would have caught the broken `archive_command` or the expired bucket credential.
+
+Key escrow deserves its own drill discipline, because it is the single point of failure hiding inside every encrypted backup: every backup encryption key or repository password needs at least two offline, offsite copies under explicit, recorded custody, and the escrow itself needs testing by performing a restore using only the escrowed materials, on hardware that has never held the key.
+
+#### When It Breaks
+
+##### restic Says the Repository Is Locked
+
+Symptom: `unable to create lock` or a stale lock blocking a new operation after a backup job was killed mid-run.
+
+List current locks:
+
+```console
+$ restic list locks
+```
+
+Remove a stale lock once you have confirmed no other process is actually running against the repository:
+
+```console
+$ restic unlock
+```
+
+##### restic check Reports Errors
+
+Symptom: `restic check` reports pack or index errors instead of a clean pass.
+
+Run the read-data pass to confirm whether the corruption is in the index or in the actual stored data:
+
+```console
+$ restic check --read-data
+```
+
+An index-only problem can sometimes be repaired by rebuilding the index; data corruption in the backend means the affected snapshots are compromised and you should restore from an earlier, verified-good snapshot instead of trusting a partial repair.
+
+##### Restore Is Much Slower Than the Backup Was
+
+Symptom: backups complete quickly but a full restore takes far longer than expected, breaking the RTO you wrote down.
+
+This is the single most common gap between a written RPO/RTO and reality, because nobody measures restore time until the drill. Time a real restore of the actual dataset size, not a small sample, and update the written RTO (or the restore architecture) to match what you measured, not what you hoped.
+
+##### WAL Archiving Gap Breaks Point-in-Time Recovery
+
+Symptom: a PITR restore fails or stops short of the target timestamp with a message about a missing WAL segment.
+
+The `archive_command` on the primary failed silently for some period, leaving a gap in the archive the restore needs to replay through. Confirm continuous archiving is actually succeeding right now, not just configured, before trusting any backup built on top of it; a backup tool that reports success on the base backup says nothing about whether the WAL stream feeding PITR has a hole in it.
+
+##### Immutable or Locked Backup Won't Delete (On Purpose)
+
+Symptom: an attempt to delete a backup object fails even with credentials that normally have delete permission.
+
+If the object sits under object lock in compliance mode, this is correct behavior, not a bug: compliance mode has no override, not for an administrator, not for the storage provider's own support staff, until the retention date passes. Governance mode can be overridden by a principal explicitly granted bypass permission; check which mode protects the object before assuming something is broken. Test retention settings in governance mode on a throwaway bucket before ever setting compliance mode on real data, because a mistaken ten-year retention is ten years of storage bills nobody can waive.
+
+##### Snapshot-Based Backup Restores to a Torn State
+
+Symptom: a database restored from a volume snapshot shows corruption or fails to start cleanly, where a logical dump of the same data would not have.
+
+The snapshot was crash-consistent, not application-consistent: it captured the volume mid-write with no coordination from the database. Recovery through the database's own crash-recovery mechanism (WAL replay on startup) is the expected and often sufficient path; if it is not enough, the snapshot process needs to quiesce the application (freeze writes or enter a backup mode) before the snapshot is taken, not after.
+
+#### Command Cheat Sheet
+
+| Task | Command |
+| --- | --- |
+| Initialize a repository | `restic init` |
+| Back up a path | `restic backup <path>` |
+| List snapshots | `restic snapshots` |
+| Diff two snapshots | `restic diff <id1> <id2>` |
+| Verify repository | `restic check` |
+| Deep verify (reads all data) | `restic check --read-data` |
+| Restore latest snapshot | `restic restore latest --target <dir>` |
+| Restore one file | `restic restore <id> --target <dir> --include <path>` |
+| Apply retention and reclaim space | `restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune` |
+| List and clear a stale lock | `restic list locks` then `restic unlock` |
+| Postgres logical dump | `pg_dump -Fc -d <db> -f backup.dump` |
+| Postgres logical restore | `pg_restore -d <db> --clean --if-exists backup.dump` |
+| LVM snapshot | `lvcreate --size <size> --snapshot --name <name> <lv-path>` |
+| ZFS snapshot | `zfs snapshot <pool>/<dataset>@<label>` |
+| ZFS send full copy offsite | `zfs send <pool>/<dataset>@<label> \| ssh <host> zfs receive <pool>/<dataset>` |
+| ZFS send incremental | `zfs send -i <prev> <current> \| ssh <host> zfs receive <pool>/<dataset>` |
+
+#### Sources
+
+- restic documentation: [https://restic.readthedocs.io](https://restic.readthedocs.io)
+- restic 0.19.1 release notes: [https://restic.net/blog/2026-07-05/restic-0.19.1-released/](https://restic.net/blog/2026-07-05/restic-0.19.1-released/)
+- PostgreSQL `pg_dump` reference: [https://www.postgresql.org/docs/current/app-pgdump.html](https://www.postgresql.org/docs/current/app-pgdump.html)
+- pgBackRest user guide: [https://pgbackrest.org/user-guide.html](https://pgbackrest.org/user-guide.html)
+- OpenZFS `zfs-send` reference: [https://openzfs.github.io/openzfs-docs/man/master/8/zfs-send.8.html](https://openzfs.github.io/openzfs-docs/man/master/8/zfs-send.8.html)
+- Velero documentation: [https://velero.io/docs/](https://velero.io/docs/)
+- AWS S3 Object Lock: [https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html)
+
+
+### Moving Data Field Manual
+
+#### About This Manual
+
+This manual covers getting bytes from one system to another reliably: resuming a transfer that died halfway, proving the copy matches the original, moving data over a link that drops or crawls, and handling files too large for any of that to be simple. It was written against **rsync 3.5.2** (the current stable release; the 3.5.0 line shipped in August 2026 with 33 security fixes from a focused audit of path handling and the daemon protocol), **OpenSSH 10.6** for `scp` and `sftp`, **zstd 1.6.0**, and **b3sum** from the BLAKE3 project's 1.8.x line. Every command was checked against the tool's own manual page or `--help` output on 9 December 2026. Sample output is shown only where it is deterministic.
+
+Print what you actually have before trusting any command below:
+
+```console
+$ rsync --version
+```
+
+```console
+$ ssh -V
+```
+
+Placeholders sit in angle brackets. The `$` is the shell prompt; you do not type it. Examples use documentation hosts (`src.example.org`, `dst.example.org`) and the private address range `192.0.2.0/24`.
+
+#### rsync: the Worked Example
+
+rsync is the default answer for moving a directory tree between two systems, because it does three things no plain copy does: it transfers only the parts of a file that changed, it resumes a broken transfer instead of restarting it, and it can prove afterward that source and destination match.
+
+##### Delta Transfer, in Two Sentences
+
+Over a remote connection, rsync does not send a changed file whole. It splits the destination's existing copy into blocks, has the sender find which blocks already exist at the destination by their rolling checksums, and sends only the blocks that do not, which is why editing one line of a large log file re-sends kilobytes instead of gigabytes. This only pays off over a network; copying between two local disks defaults to sending whole files, because computing the delta costs more than the extra bytes would on a fast local link.
+
+##### The Command You Will Run Most
+
+Copy a directory, preserving permissions, timestamps, symlinks, and ownership where possible, with progress shown:
+
+```console
+$ rsync -avP src/ user@dst.example.org:/srv/data/
+```
+
+`-a` is archive mode, shorthand for `-rlptgoD` (recurse, preserve symlinks, permissions, times, group, owner, and special files). `-v` is verbose. `-P` combines `--progress` with `--partial`, so you see per-file progress and a failed transfer leaves a resumable partial file instead of deleting it.
+
+The trailing slash on the source matters. `src/` copies the *contents* of `src` into the destination; `src` (no slash) copies the directory itself, nesting it one level deeper at the destination. This is the single most common rsync mistake.
+
+##### Dry Run First
+
+See exactly what would change, with no bytes moved:
+
+```console
+$ rsync -avn src/ user@dst.example.org:/srv/data/
+```
+
+`-n` is `--dry-run`. Pair it with `-i` (`--itemize-changes`) to see a per-file code explaining why each entry would transfer:
+
+```console
+$ rsync -avni src/ user@dst.example.org:/srv/data/
+```
+
+##### Over SSH Explicitly
+
+rsync uses ssh as its transport by default when you give it a `user@host:path` destination, but name it explicitly when you need a non-default port, a specific key, or a jump host:
+
+```console
+$ rsync -avP -e "ssh -p 2222 -i ~/.ssh/transfer_key" src/ user@dst.example.org:/srv/data/
+```
+
+##### `--checksum`: When Timestamps Lie
+
+By default rsync decides whether a file needs transferring from its size and modification time alone (the "quick check"), not its content. That is fast and almost always right, and wrong in a specific, recurring way: a file copied by a tool that resets mtimes, restored from a backup, or touched by a clock that drifted looks unchanged to the quick check even when its content differs, or looks changed when it is not.
+
+Force a full checksum comparison on both ends before transferring:
+
+```console
+$ rsync -avP --checksum src/ user@dst.example.org:/srv/data/
+```
+
+This costs a full read of every file on both sides before anything transfers, so reserve it for verification runs and cases where you distrust timestamps, not for your everyday sync.
+
+##### Partial Transfers and Resuming
+
+`-P` already keeps a partial file on failure. For a file that is actively growing (an append-only log being shipped as it is written), verify the common prefix before appending the rest:
+
+```console
+$ rsync --append-verify -avP src/growing.log user@dst.example.org:/srv/data/
+```
+
+`--append-verify` checksums the bytes already at the destination before appending; plain `--append` trusts them, which is faster and riskier. Neither is safe if the source file can shrink or be rewritten in place rather than only grown.
+
+Keep partial files in a dedicated directory instead of beside the target, so an interrupted large transfer does not leave a half-written file where something else might read it:
+
+```console
+$ rsync -avP --partial-dir=.rsync-partial src/ user@dst.example.org:/srv/data/
+```
+
+##### Delete Modes
+
+Make the destination match the source exactly, removing files at the destination that no longer exist at the source:
+
+```console
+$ rsync -avP --delete src/ user@dst.example.org:/srv/data/
+```
+
+:::caution
+`--delete` removes files at the destination. Run the equivalent `--dry-run` first on anything you cannot easily restore, and double-check which side is the source before you run it for real.
+:::
+
+Three timing variants change when the deletions happen relative to the transfer, and they matter when disk space or consistency during the run is tight:
+
+| Flag | Deletes | Use When |
+| --- | --- | --- |
+| `--delete-before` | Before any file transfers | Destination disk space is tight and you need room first |
+| `--delete-during` | As each directory is processed (the default with `--delete` on recent rsync) | Usually what you want; deletions and transfers interleave |
+| `--delete-after` | After every file has transferred | You want the destination to never be missing a file that still exists at the source, even mid-run |
+
+Exclude paths you never want deleted, such as a destination-only log directory:
+
+```console
+$ rsync -avP --delete --exclude=logs/ src/ user@dst.example.org:/srv/data/
+```
+
+##### Bandwidth, Compression, and Timeouts Belong Here Too
+
+Covered in full in the next section, but the three flags you reach for immediately:
+
+```console
+$ rsync -avP --bwlimit=5000 --timeout=60 -z src/ user@dst.example.org:/srv/data/
+```
+
+##### A Local Copy Behaves Differently
+
+Copying between two paths on the same machine (no `host:` in either argument) skips the network transport and the delta algorithm entirely, copying whole files. This is correct and fast; do not add `-z` or `--bwlimit` to a local copy expecting them to do anything useful, because there is no network link for them to act on.
+
+#### scp and sftp, in Brief
+
+`scp` and `sftp` both ride on an existing SSH connection, so anything that authenticates your `ssh` works for both with no separate setup.
+
+Since OpenSSH 9.0, `scp` transfers over the SFTP protocol internally rather than the legacy `scp`/`rcp` wire protocol, which closed a class of path-handling vulnerabilities in the old protocol. This is transparent for ordinary use. If you hit a destination too old to speak SFTP (a legacy appliance, an old NAS), fall back explicitly:
+
+```console
+$ scp -O file.tar.gz user@dst.example.org:/srv/data/
+```
+
+Copy a file, preserving modification times and permissions:
+
+```console
+$ scp -p file.tar.gz user@dst.example.org:/srv/data/
+```
+
+Copy a directory recursively:
+
+```console
+$ scp -r src/ user@dst.example.org:/srv/data/
+```
+
+Limit bandwidth, in kilobits per second:
+
+```console
+$ scp -l 4000 file.tar.gz user@dst.example.org:/srv/data/
+```
+
+`scp` has no delta transfer, no resume, and no dry run. It re-sends the whole file every time and has nothing to offer a transfer that dies halfway except starting over. Reach for `rsync` over `ssh` instead of `scp` for anything larger than a single small file or anything you might need to resume; use `scp` for one-off, small, interactive copies where rsync is not installed.
+
+`sftp` gives you an interactive remote-file session instead of a one-shot copy:
+
+```console
+$ sftp user@dst.example.org
+```
+
+Inside the session, `get` and `put` move files, `-r` recurses, and `-P` preserves attributes on `get`:
+
+```console
+sftp> get -rP remote-dir/ ./local-dir/
+```
+
+Resume an interrupted download or upload instead of restarting it:
+
+```console
+sftp> reget remote-file.tar.gz local-file.tar.gz
+```
+
+```console
+sftp> reput local-file.tar.gz remote-file.tar.gz
+```
+
+Run a batch of commands non-interactively from a file, useful in a script where you want sftp's protocol guarantees without rsync:
+
+```console
+$ sftp -b commands.txt user@dst.example.org
+```
+
+#### Moving Data Over Bad Links
+
+A link that drops, crawls, or both changes which defaults are right. Four knobs matter.
+
+##### Compression Trades CPU for Bytes
+
+Compression helps exactly when the link is slower than your CPU and the data is not already compressed. Enable it in rsync:
+
+```console
+$ rsync -avP -z src/ user@dst.example.org:/srv/data/
+```
+
+Pick the compression level when the default is too aggressive for the CPU you have, or not aggressive enough for the link you have:
+
+```console
+$ rsync -avP -z --compress-level=1 src/ user@dst.example.org:/srv/data/
+```
+
+Compression is close to free on text, logs, and source trees, and actively harmful on data that is already compressed: JPEG, MP4, most container images, and anything already run through gzip or zstd. Re-compressing such data burns CPU for zero size reduction and sometimes grows the output slightly. Know what is already compressed in your dataset before turning this on for everything.
+
+SSH itself can compress independently of rsync's own `-z`; do not stack both without checking, since compressing already-compressed output wastes the same CPU for the same reason.
+
+##### Bandwidth Limits Protect the Link, Not Just the Transfer
+
+A large transfer with no limit will happily consume a link that something else, a VoIP call, a monitoring heartbeat, another site's traffic, needs to share. Cap it explicitly in KiB/s:
+
+```console
+$ rsync -avP --bwlimit=2000 src/ user@dst.example.org:/srv/data/
+```
+
+Set the limit below the link's real sustained throughput, not its advertised speed. A link rated at 10 Mbit/s rarely sustains that under real conditions; measure first.
+
+##### Timeouts and Retries
+
+An rsync transfer with no timeout can sit forever on a connection that has gone silent without formally closing, which you cannot tell apart from a working transfer that happens to be slow. Set one:
+
+```console
+$ rsync -avP --timeout=60 src/ user@dst.example.org:/srv/data/
+```
+
+This aborts the transfer if no data moves for 60 seconds, which gives you a clean exit status to retry on, rather than a stuck process you eventually kill by hand. Wrap the retry in a loop with backoff rather than retrying immediately; a flaky link that is failing because it is already saturated gets worse, not better, from an instant retry storm.
+
+##### Resumability Is the Point
+
+Every pattern above exists to make the worst case (the link drops mid-transfer) cheap to recover from instead of a restart from zero. The combination that matters most for an unreliable link:
+
+```console
+$ rsync -avP --partial-dir=.rsync-partial --timeout=60 --bwlimit=2000 -z src/ user@dst.example.org:/srv/data/
+```
+
+Run the exact same command again after a drop. rsync finds the partial file, the delta algorithm compares what is already there against the source, and only the missing or differing blocks move.
+
+#### Checksumming End to End
+
+A transfer that completes without an error is not proof the bytes are correct. Verify independently of whatever tool did the copying.
+
+##### sha256sum
+
+Hash a file, or every file in a directory, before you send it:
+
+```console
+$ sha256sum *.tar.gz > SHA256SUMS
+```
+
+Carry `SHA256SUMS` alongside the data and verify it at the destination:
+
+```console
+$ sha256sum -c SHA256SUMS
+```
+
+```text
+backup-2026-12-09.tar.gz: OK
+```
+
+A mismatch exits nonzero and names the file, so this gates cleanly in a script:
+
+```console
+$ sha256sum -c SHA256SUMS || echo "transfer corrupt, do not proceed"
+```
+
+##### b3sum for Large or Many Files
+
+BLAKE3 is built to use every core and the CPU's SIMD instructions, which makes `b3sum` substantially faster than `sha256sum` on large files or large trees, at the cost of being a separate install rather than a coreutils default:
+
+```console
+$ b3sum *.tar.gz > B3SUMS
+```
+
+```console
+$ b3sum -c B3SUMS
+```
+
+Pick one algorithm per transfer and carry its manifest; mixing manifests across tools for the same dataset adds confusion with no added assurance; SHA-256 and BLAKE3 are both cryptographically strong enough that corruption detection is not where they differ, speed is.
+
+##### Verify Before the Link, Not Just After
+
+Hash the data before it leaves the source, hash it again after it lands, and compare both against the same manifest. A file that already differs from its own manifest at the source tells you the corruption happened before the transfer even started, which rules out the network and the copy tool and sends you looking at the storage or the process that produced the file.
+
+#### Moving Data by Object Store
+
+For data moving through S3-compatible object storage rather than directly between hosts, `rclone` works against nearly every provider with one syntax, which makes it the generic choice when you cannot predict which provider either end uses:
+
+List what is in a remote bucket without downloading anything:
+
+```console
+$ rclone ls remote:bucket-name
+```
+
+Copy a local directory up, adding only what is missing or changed, without deleting anything at the destination:
+
+```console
+$ rclone copy ./data remote:bucket-name/data
+```
+
+Mirror a directory exactly, including deletions, after a dry run to see what would happen:
+
+```console
+$ rclone sync --dry-run ./data remote:bucket-name/data
+```
+
+Verify a transfer by checksum rather than trusting a clean exit code:
+
+```console
+$ rclone check ./data remote:bucket-name/data
+```
+
+For an AWS-specific workflow, the AWS CLI covers the same ground against S3 directly:
+
+```console
+$ aws s3 sync ./data s3://bucket-name/data
+```
+
+Object stores checksum on the way in (S3-compatible APIs reject an upload whose checksum does not match what the client declared) and most expose the stored object's checksum for later comparison, which means `rclone check` and `aws s3 sync`'s own verification are checking the same property `sha256sum -c` checks for a file-based transfer, through a different mechanism.
+
+#### Air-Gap Patterns in Generic Terms
+
+Some transfers cross a gap with no network at all: a site with no internet connectivity, a system that is intentionally isolated for security, a piece of equipment you can only reach by carrying media to it. Three habits make this reliable instead of a leap of faith.
+
+##### One-Way Media
+
+Write data once to media that cannot be altered after writing (write-once optical media, a drive mounted read-only immediately after writing), and treat anything carried across the gap as untrusted on arrival until verified. The point of one-way media is that nothing on the receiving side, malicious or accidental, can modify what was written before it is read, which plain removable storage used read-write does not give you.
+
+##### Verify After Every Copy, Both Directions
+
+Hash the data before it goes onto the media, and hash it again after it comes off, on the receiving system, before using it for anything:
+
+```console
+$ sha256sum -c SHA256SUMS
+```
+
+Do this on both legs if the media passes through an intermediate system (a transfer station, a scanning workstation) on its way across the gap. Corruption can happen at either hop, and a single verification at the final destination only tells you something is wrong somewhere, not where.
+
+##### Manifests
+
+Carry a manifest alongside the data: a plain list of every file's name, size, and checksum, plus a version or date for the whole bundle. A manifest turns "did everything arrive" from a question you answer by eye into one a script answers for you, and it is what makes `sha256sum -c` meaningful instead of a single file's checksum checked in isolation. For a bundle that updates software or configuration rather than plain data, keep the previous bundle's contents available at the destination as well, so a bad update can be rolled back without needing another trip across the gap.
+
+#### Big-File Strategies
+
+##### Split
+
+Break a file too large for a single removable medium, or too large to comfortably retry as one unit, into fixed-size pieces:
+
+```console
+$ split -b 4G largefile.img largefile.part_
+```
+
+Reassemble them in order on the other side; shell globbing sorts the suffixes correctly as long as you let `split`'s default alphabetic suffixes do the ordering:
+
+```console
+$ cat largefile.part_* > largefile.img
+```
+
+Verify the reassembled file against a checksum taken before splitting, not against the pieces individually; a correct checksum on every piece does not prove they were concatenated in the right order.
+
+##### tar Streams
+
+Move a directory tree as a single stream instead of many small files, which avoids the overhead of opening a connection per file and lets you pipe straight into compression or straight over the network with no intermediate archive on disk:
+
+```console
+$ tar -cf - large-dir/ | ssh user@dst.example.org 'tar -xf - -C /srv/data/'
+```
+
+Add compression in the pipeline rather than archiving first and compressing second, so you never need double the disk space for both the archive and the compressed archive at once:
+
+```console
+$ tar -cf - large-dir/ | zstd -T0 | ssh user@dst.example.org 'zstd -d | tar -xf - -C /srv/data/'
+```
+
+##### zstd
+
+zstd compresses faster than gzip at a comparable ratio, and scales across cores with `-T0` (use all available threads), which matters once a file is large enough that single-threaded compression becomes the bottleneck rather than the link:
+
+```console
+$ zstd -T0 -19 largefile.img -o largefile.img.zst
+```
+
+`-19` is near the top of the standard compression levels and costs real CPU time; drop to `-3` (the default) or lower for a quick pass where ratio matters less than speed. `--long` enables a larger match window for better ratios on very large, repetitive files, and the decompressor needs the matching `--long` (or enough memory budget) to read the result back:
+
+```console
+$ zstd -T0 --long=27 largefile.img -o largefile.img.zst
+```
+
+```console
+$ zstd -d --long=27 largefile.img.zst -o largefile.img
+```
+
+#### When It Breaks
+
+##### rsync Stops With "No Space Left on Device"
+
+Symptom: a long-running transfer dies partway with `ENOSPC`.
+
+Check what is actually full; a `--partial-dir` or the destination filesystem itself are both common culprits:
+
+```console
+$ df -h /srv/data
+```
+
+Clear whatever filled it, resume the same rsync command, and consider lowering how much the destination accumulates before you run again, such as deleting old backups with `--delete` before the next transfer rather than after.
+
+##### rsync Hangs With No Progress
+
+Symptom: `-P` stops updating, and the process does not exit.
+
+Confirm whether the connection is actually dead:
+
+```console
+$ ssh -o ConnectTimeout=5 user@dst.example.org echo ok
+```
+
+If the host answers but the rsync process does not, kill it and rerun with `--timeout` set, so the next hang exits on its own instead of needing a manual kill:
+
+```console
+$ rsync -avP --timeout=60 src/ user@dst.example.org:/srv/data/
+```
+
+##### Checksums Do Not Match After a Transfer That Reported Success
+
+Symptom: `sha256sum -c` fails on a file that `rsync` or `scp` exited zero on.
+
+This means corruption happened somewhere the transfer tool's own error handling did not catch, which points at the media or hardware rather than the network protocol: a failing USB drive, a bad sector, or memory errors on one of the two hosts. Re-run the transfer to a different destination path or different media entirely rather than retrying in place, and if it keeps happening on the same hardware, stop trusting that hardware until it is tested separately.
+
+##### A Resumed rsync Re-Sends Everything Anyway
+
+Symptom: you expected the delta algorithm to pick up where it left off, and instead the whole file transfers again.
+
+Check whether `--whole-file` is set, explicitly or implicitly; local-to-local copies default to whole-file transfer, and some wrapper scripts set it to force full re-sends deliberately. Also check that the partial file was not deleted between attempts; without `--partial` or `--partial-dir`, a failed transfer's incomplete file is removed, and the next run has nothing to resume from.
+
+##### A zstd File Fails to Decompress With "Window Too Large"
+
+Symptom: `zstd -d` on a file compressed with `--long` fails on the receiving system.
+
+The decompressor needs either the same `--long` window size or enough default memory budget to match what the compressor used. Pass the matching flag:
+
+```console
+$ zstd -d --long=27 largefile.img.zst -o largefile.img
+```
+
+If the receiving system has much less memory than the sending system, compress with a smaller `--long` value in the first place rather than discovering the mismatch after the data has already crossed the link.
+
+##### scp Fails Against an Old Device With a Protocol Error
+
+Symptom: `scp` fails immediately against an old appliance or embedded device that worked with `scp` years ago.
+
+The device likely speaks only the legacy scp/rcp wire protocol, which modern `scp` no longer uses by default. Force it:
+
+```console
+$ scp -O file.tar.gz user@dst.example.org:/srv/data/
+```
+
+#### Command Reference
+
+Read-only or verification commands first. Commands that change or delete data are marked `!`.
+
+| Task | Command |
+| --- | --- |
+| Check versions | `rsync --version`, `ssh -V` |
+| Copy a tree, preserving attributes | `rsync -avP src/ user@host:/path/` |
+| Dry run with reasons | `rsync -avni src/ user@host:/path/` |
+| Force full-content comparison | `rsync -avP --checksum src/ user@host:/path/` |
+| Resume a growing file safely | `rsync --append-verify -avP src/log user@host:/path/` |
+| ! Mirror exactly, with deletions | `rsync -avP --delete src/ user@host:/path/` |
+| Limit bandwidth and set a timeout | `rsync -avP --bwlimit=2000 --timeout=60 src/ user@host:/path/` |
+| Copy one file over SSH | `scp -p file user@host:/path/` |
+| Copy a directory over SSH | `scp -r src/ user@host:/path/` |
+| Resume an sftp download | `sftp> reget remote-file local-file` |
+| Hash files for a manifest | `sha256sum *.tar.gz > SHA256SUMS` |
+| Verify a manifest | `sha256sum -c SHA256SUMS` |
+| Hash faster, multithreaded | `b3sum *.tar.gz > B3SUMS` |
+| List an object store bucket | `rclone ls remote:bucket` |
+| Copy up without deleting | `rclone copy ./data remote:bucket/data` |
+| ! Mirror to an object store | `rclone sync ./data remote:bucket/data` |
+| Verify an object store copy | `rclone check ./data remote:bucket/data` |
+| Split a file into chunks | `split -b 4G file file.part_` |
+| Reassemble split chunks | `cat file.part_* > file` |
+| Stream a directory over SSH | `tar -cf - dir/ \| ssh host 'tar -xf - -C /path/'` |
+| Compress with all cores | `zstd -T0 -19 file -o file.zst` |
+| Decompress a long-window archive | `zstd -d --long=27 file.zst -o file` |
+
+#### Sources
+
+- [rsync manual page](https://download.samba.org/pub/rsync/rsync.1) and [rsync release notes](https://download.samba.org/pub/rsync/NEWS)
+- [OpenSSH release notes](https://www.openssh.org/releasenotes.html) (scp's move to the SFTP protocol since 9.0)
+- [sftp manual page](https://man.openbsd.org/sftp.1)
+- [zstd manual page and releases](https://github.com/facebook/zstd/releases)
+- [BLAKE3 and b3sum](https://github.com/BLAKE3-team/BLAKE3)
+- [rclone documentation](https://rclone.org/docs/)
 
 
 ## Streaming and Messaging
@@ -37137,6 +40437,703 @@ The Go binary (mikefarah) reports `yq (https://github.com/mikefarah/yq/) version
 - yq releases: [https://github.com/mikefarah/yq/releases](https://github.com/mikefarah/yq/releases)
 
 
+### Regular Expressions Field Manual
+
+#### About This Manual
+
+This is a pure reference: syntax, character classes, anchors, groups, lookarounds, flavor differences, and the performance failure mode that turns a one-line pattern into an outage. Every construct below is checked against a specific engine and version, not against "regex" in the abstract, because that is where the bugs live.
+
+Versions checked on 2026-12-09: BSD grep and sed as shipped with current macOS, GNU grep 3.12 and GNU sed 4.10 (manual reference), PCRE2 10.47 (`pcre2grep`), Perl 5.44, Python 3.14.9, Node.js 24 (the current Maintenance LTS line; Node 26 became the Active LTS line on 2026-10-28, with the same V8 regex engine), Go 1.26 (current stable; the `regexp` package's RE2 syntax and errors are unchanged from 1.25, which is what produced the exact error text quoted below), the Rust `regex` crate 1.13 and ripgrep 14.1.1 (ripgrep's 15.x line changed no regex syntax), and jq 1.7.1. Where a behavior is flavor-specific, the flavor and version are named inline. Sample output is shown only where it is deterministic across a reasonable range of versions.
+
+Placeholders sit in angle brackets. Every shell example assumes the fixture built in [One-Liners by Tool](#one-liners-by-tool) unless it builds its own.
+
+#### The Two Engine Families
+
+Nearly every surprising regex behavior traces back to one split.
+
+A **backtracking engine** walks the pattern like a depth-first search: at each choice point (alternation, a quantifier that could match more or fewer times) it picks a branch, remembers the alternative, and backtracks into it on failure. Perl, PCRE2, Python, JavaScript, Java, Ruby, and .NET all work this way. The power (backreferences, lookarounds, conditionals) and the cost (unbounded search time on some inputs) come from the same mechanism.
+
+An **automata engine** compiles the pattern into a finite state machine that reads the input once, tracking every possible match state at once. Nothing is ever retried, so matching is linear in the input length for every pattern the engine accepts. RE2, Go's `regexp`, and Rust's `regex` crate (the engine inside ripgrep) all work this way. The price is features: no backreferences, no lookarounds, ever, by design, not by oversight.
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| "This pattern hangs the service" | Backtracking family, unbounded search | See [Catastrophic Backtracking](#catastrophic-backtracking-and-how-to-avoid-it) |
+| "Go/Rust rejects `(?=...)` or `\1`" | Automata family, structural feature boundary | Restructure the pattern; there is no flag to enable it |
+| "Same alternation matches different text in different tools" | Match-selection rule differs | POSIX tools are leftmost-longest; everything else is leftmost-first |
+
+Run `foo|foobar` against `foobar`: POSIX `grep -E` prints `foobar`, every other engine in this manual prints `foo`. Order alternatives longest-first everywhere except the POSIX tools, where it cannot matter.
+
+#### Metacharacters
+
+Twelve characters are special outside a character class in every modern (non-POSIX-BRE) flavor:
+
+```text
+. ^ $ * + ? ( ) [ { | \
+```
+
+| Character | Meaning |
+| --- | --- |
+| `.` | Any character except newline |
+| `^` | Start of subject, or of each line in multiline mode |
+| `$` | End of subject, or of each line in multiline mode |
+| `*` `+` `?` `{` | Quantifiers |
+| `(` `)` `|` | Groups and alternation |
+| `[` | Start of a character class |
+| `\` | Escape: flips the next character between literal and special |
+
+POSIX BRE (the `grep` and `sed` default) inverts part of this list: `(`, `)`, `{`, `+`, `?`, and `|` are literals there unless escaped. Escape a metacharacter whenever you mean it literally, even where an engine would forgive you (`1\.2\.3`, `\$HOME`); the pattern then means the same thing in every flavor.
+
+Escaping untrusted text by hand is a bug waiting to happen. Use the library call instead of writing your own escaper.
+
+```python
+import re
+re.escape('1.2.3 (beta)')
+```
+
+```text
+'1\\.2\\.3\\ \\(beta\\)'
+```
+
+#### Character Classes
+
+A character class matches exactly one character from a listed set.
+
+| Syntax | Matches |
+| --- | --- |
+| `[aeiou]` | One vowel |
+| `[a-z]` | One character in a code point range; keep ranges inside one alphabet and one case |
+| `[^0-9]` | One character that is not a digit; still matches exactly one character |
+| `[]a]`, `[a-]`, `[^^]` | Literal `]`, `-`, `^` by placement (first, last, not-first) |
+
+`[A-z]` is a classic bug: it also matches `[`, `\`, `]`, `^`, `_`, and a backtick, because the range runs by code point, not by alphabet. A negated class matches a newline unless you exclude it explicitly, which bites multiline tool users.
+
+##### Shorthand Classes
+
+| Shorthand | Means | Negation |
+| --- | --- | --- |
+| `\d` | A digit | `\D` |
+| `\w` | Letter, digit, or underscore | `\W` |
+| `\s` | Whitespace | `\S` |
+
+None of the three are POSIX. GNU `grep` documents `\w` and `\s` as extensions and rejects `\d` outside `-P`; BSD `grep` on macOS accepts all three. Write `[0-9]` or a POSIX named class instead when the script must run on both.
+
+Their meaning also moves with Unicode, and this is not trivia:
+
+| Engine | `\w` on `café` | `\d` on the Arabic-Indic digit `٣` |
+| --- | --- | --- |
+| Python `re`, Rust `regex` | Unicode: matches in full | Matches |
+| JavaScript, Go `regexp`, PCRE2 default | ASCII only: stops at `caf` | No match |
+
+Validation patterns almost always want the ASCII reading (`[0-9]`, or `re.ASCII` in Python) so a downstream parser cannot be surprised by a non-ASCII digit; text-processing patterns usually want the Unicode reading.
+
+##### POSIX Named Classes
+
+Inside brackets, `[:digit:]`, `[:alpha:]`, `[:alnum:]`, `[:space:]`, `[:upper:]`, `[:lower:]`, `[:punct:]`, `[:xdigit:]`, `[:blank:]` (space and tab only), `[:cntrl:]`, `[:print:]`, and `[:graph:]` work in `grep`, `sed`, `awk`, PCRE2, Go, and Rust. The double bracket is not a typo: the named class is one element inside an ordinary class, so `[^[:space:]]` and `[[:alpha:]_-]` both work.
+
+```console
+$ echo 'abc123' | grep -oE '[[:digit:]]+'
+```
+
+```text
+123
+```
+
+Python, JavaScript, and Java all silently misparse `[[:digit:]]` as an ordinary class containing `[`, `:`, `d`, `i`, `g`, `t`, followed by a literal `]`. It compiles and matches the wrong thing with no error, which is worse than a rejection. Never write POSIX named classes in those three.
+
+##### Unicode Property Escapes
+
+`\p{...}` matches by Unicode property and is the correct way to say "a letter in any script."
+
+```console
+$ rg -o '\p{L}+' <<< 'café'
+```
+
+```text
+café
+```
+
+PCRE2 (in UTF mode), Perl, Java, Go, and Rust accept `\p{L}` and friends. JavaScript needs the `u` or `v` flag or it silently matches the four literal characters `p{L}`. Python's `re` rejects `\p` outright with `bad escape \p`; the third-party `regex` package adds it.
+
+##### The Dot
+
+`.` matches any character except newline, in every flavor. In the line-based tools this is invisible; in a language engine it means `a.c` fails against `"a\nc"` until you add a flag: Python `re.S`, JavaScript `/s`, Go and Rust `(?s)`. The portable way to say "anything including newlines" with no flag is `[\s\S]`, which also self-documents in review.
+
+#### Anchors and Boundaries
+
+Anchors match a position, not a character, and cost nothing to add.
+
+| Syntax | Matches At | Notes |
+| --- | --- | --- |
+| `^` | Start of subject; after each newline with `m`/multiline | In line tools (`grep`, `sed`, `awk`), always start of line |
+| `$` | End of subject; before each newline with `m` | Python, PCRE2, Java also match just before a final newline |
+| `\A` | Start of subject, under every flag | Not in JavaScript or POSIX |
+| `\z` | Absolute end of subject | Python 3.14 and later; not in JavaScript or POSIX |
+| `\Z` | Python: absolute end. PCRE2, Perl, Java: end or before a final newline | Rejected by Go and Rust |
+| `\b` | Between a word and a non-word character | Defined by the engine's own `\w`; `[\b]` inside a class is backspace, not a boundary |
+| `\B` | Everywhere `\b` does not match | |
+
+The `$` newline grace is a real validation hole:
+
+```console
+$ python3 -c "import re; print(bool(re.match(r'^\d+$', '42\n')))"
+```
+
+```text
+True
+```
+
+```console
+$ node -e "console.log(/^\d+$/.test('42\n'))"
+```
+
+```text
+false
+```
+
+For validation, prefer `re.fullmatch()` in Python, `matches()` in Java, or `\A...\z` over `^...$` when the engine's `$` has newline grace. And watch `(?m)^[a-z]+$` style per-line validation: it approves `"safe\nrm -rf /"` because each line passes independently.
+
+Anchoring is also the cheapest performance fix in the language. The same failing search, with and without an anchor:
+
+```console
+$ python3 -c "
+import re, time
+s = 'a' * 100000 + '!'
+for pat in (r'a+\$', r'^a+\$'):
+    t = time.perf_counter(); re.search(pat, s)
+    print(pat, round(time.perf_counter() - t, 4), 's')"
+```
+
+```text
+a+$ 25.9015 s
+^a+$ 0.0007 s
+```
+
+Same engine, same input, same answer. The only difference is that `^` pins the attempt to position zero instead of retrying at every position.
+
+#### Quantifiers and Greed
+
+| Quantifier | Means |
+| --- | --- |
+| `?` | Zero or one |
+| `*` | Zero or more; matches the empty string, which is a trap in substitutions |
+| `+` | One or more; the safest default when "nothing there" should fail |
+| `{n}`, `{n,}`, `{n,m}` | Exactly n, at least n, n through m |
+
+A quantifier binds to the smallest thing on its left: one character, one class, or one group. `(ab)+` repeats the pair; `ab+` is `a` then one or more `b`.
+
+Every quantifier above is **greedy**: it takes as much as possible first, then gives back only as later parts of the pattern demand. Appending `?` makes it **lazy**: take as little as possible, then grow on demand. Appending `+` makes it **possessive** where the flavor allows it (PCRE2, Perl, Java, Python 3.11 and later): take the maximum and never give anything back.
+
+```console
+$ python3 -c "
+s = 'he said \"hi\" to \"her\" now'
+import re
+print(re.search(r'\".*\"',  s).group())
+print(re.search(r'\".*?\"', s).group())
+print(re.findall(r'\"[^\"]*\"', s))"
+```
+
+```text
+"hi" to "her"
+"hi"
+['"hi"', '"her"']
+```
+
+The greedy `.*"` spans from the first quote to the last. The lazy `.*?"` stops at the first close. The third form, a greedy quantifier over a negated class, gets the right answer for a better reason: `[^"]*` cannot cross a quote at all, so the engine never explores a wrong span. Prefer the negated class to the lazy quantifier whenever the field has a character it cannot contain; it is a constraint, not an ordering, and it is also faster on failing input.
+
+The dot-star trap is the single most common production regex bug: `"(.*)"` against two quoted fields on one line captures across both, because greedy repetition spans to the *last* delimiter, not the next one. `"([^"]*)"` fixes it by stating what the field cannot contain.
+
+Read quantifier choice as a statement of intent: `+` over `*` says "this field is mandatory." `{1,64}` over `+` says "and there is a size limit," which is both documentation and a defense against the failure mode in the next major section.
+
+#### Groups and References
+
+`(...)` captures; groups number themselves by the position of their opening parenthesis, left to right, starting at 1. Adding a group anywhere renumbers everything after it.
+
+`(?:...)` groups without capturing or numbering. Use it every time you only need the bounding job (`(?:ERROR|WARN):`); it keeps the meaningful groups' numbers stable and tells the reader nothing downstream consumes it.
+
+##### Named Groups
+
+| Flavor | Define | Reference |
+| --- | --- | --- |
+| Python `re` | `(?P<name>...)` | `(?P=name)` |
+| JavaScript, Java, .NET | `(?<name>...)` | `\k<name>` |
+| PCRE2, Perl | Both spellings | `\k<name>` or `(?P=name)` |
+| Go `regexp` (1.22+) | Both spellings | No backreferences |
+| Rust `regex` | Both spellings | No backreferences |
+
+Python rejects the bare `(?<name>...)` spelling with `unknown extension ?<`. Write `(?P<name>...)` when a pattern might travel to Python; write `(?<name>...)` when it might travel to JavaScript or Java. No single spelling covers both camps.
+
+##### Backreferences
+
+`\1` matches, at match time, another copy of whatever group 1 already captured. Backtracking engines have them (Perl, PCRE2, Python, JavaScript, Java, Ruby, .NET, and even BSD/GNU `grep` and `sed` in their POSIX dialects). RE2-class engines refuse them at compile time, permanently; it is not a missing feature, it is the design.
+
+```console
+$ node -e "console.log(/(a)\1/.test('aa'))"
+```
+
+```text
+true
+```
+
+A Go program calling `regexp.Compile("(a)\\1")` instead fails to compile at all, with `invalid escape sequence: \1`. A backreference is also a performance document: it locks the pattern to a backtracking engine forever, so check whether a second pass or a capture-then-compare in the host language does the job before you reach for it.
+
+##### Alternation Precedence
+
+`|` has the lowest precedence of any operator; each branch extends to the nearest enclosing group or the pattern's ends. `^a|b$` parses as `(^a)|(b$)`, "starts with a, or ends with b," and also approves `ab`. The fix is always a group:
+
+```console
+$ python3 -c "
+import re
+tests = ['a', 'b', 'xa', 'bx', 'ab']
+print([s for s in tests if re.search(r'^(a|b)$', s)])"
+```
+
+```text
+['a', 'b']
+```
+
+The moment a pattern contains `|`, group it before anchoring or quantifying anything around it.
+
+##### Replacement Syntax
+
+| Tool or Language | Group | Named | Whole Match |
+| --- | --- | --- | --- |
+| `sed` | `\1` | none | `&` |
+| `awk` `sub`/`gsub` | none (POSIX) | none | `&` |
+| Perl, PCRE2 tools | `$1` | `${name}` | `$0` or `$&` |
+| Python `re.sub` | `\1` or `\g<1>` | `\g<name>` | `\g<0>` |
+| JavaScript `.replace` | `$1` | `$<name>` | `$&` |
+| Go `ReplaceAllString` | `${1}` | `${name}` | `${0}` |
+| ripgrep `-r` | `$1` or `${1}` | `$name` or `${name}` | `$0` |
+| jq `sub`/`gsub` | none | `\(.name)` | none |
+
+Two traps. In Go, `$1x` is parsed as a group named `1x`, not group 1 plus the letter `x`; always brace Go references: `${1}x`. In Python, `\10` means group 10, not group 1 followed by a zero; write `\g<1>0` to disambiguate. When the replacement text is data rather than a template, escape it for the template language or use the function form of replacement, never hand-interpolate.
+
+#### Lookarounds
+
+A lookaround asserts that a sub-pattern matches (or does not) at the current position, consumes nothing, and puts the engine back where it was.
+
+| Construct | Name | Succeeds When |
+| --- | --- | --- |
+| `(?=X)` | Positive lookahead | `X` matches starting here |
+| `(?!X)` | Negative lookahead | `X` does not match starting here |
+| `(?<=X)` | Positive lookbehind | `X` matches ending here |
+| `(?<!X)` | Negative lookbehind | `X` does not match ending here |
+
+```console
+$ echo 'cost $15 or $20, not 30' | pcre2grep -o '(?<=\$)\d+'
+```
+
+```text
+15
+20
+```
+
+##### The Negative-Assertion Trap
+
+Negative lookarounds interact with backtracking in a way that surprises people. `\d+(?! USD)` against `10 USD 20 EUR 30 USD` returns `['1', '20', '3']`, not `['20']`: at `10 USD` the greedy `\d+` takes `10`, the lookahead fails, the engine gives back the `0`, and now `1` followed by `0 USD` satisfies "no ` USD` follows." The fix is to deny the engine the shorter match: `\d+\b(?! USD)` or `\d+(?![\d ]*USD)`. Whenever you write a negative assertion next to a quantifier, ask what the engine does with one character fewer.
+
+##### Lookbehind Width by Flavor
+
+| Flavor | Rule |
+| --- | --- |
+| Python `re` | Fixed width only; alternatives must all be the same length |
+| PCRE2 (10.43+) | Fixed per alternative, plus bounded variable length up to 255 by default |
+| Perl | Variable length up to 255 characters |
+| Java | Bounded: needs a computable maximum length |
+| JavaScript | Unrestricted, any length |
+| Go, Rust | No lookarounds of any kind |
+
+PCRE2 and Perl offer `\K` ("keep nothing matched so far"), which behaves like an unlimited-width lookbehind because the prefix is matched forward as ordinary pattern text, then discarded from the reported match:
+
+```console
+$ echo 'user=alice password=hunter2' | rg -oP 'password=\K\S+'
+```
+
+```text
+hunter2
+```
+
+`\K` exists only in the PCRE family; ripgrep's default engine rejects it as an unrecognized escape.
+
+##### Two Passes Beat a Lookaround, Often
+
+Every lookaround is one pattern expressing two conditions. Ask whether two plain patterns in sequence would be clearer, faster, and more portable; they usually are when the target engine is RE2-class (Go, Rust, ripgrep without `-P`), when the conditions are independent, or when performance on hostile input matters.
+
+```console
+$ grep ' 500$' access.log | grep -v '/health'
+```
+
+#### Flavor Differences That Bite
+
+| Construct | BRE | ERE | PCRE2 | Python | JavaScript | Go | Rust |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Bare `+ ? | {} ()` | No (escaped) | Yes | Yes | Yes | Yes | Yes | Yes |
+| `\d \w \s` | Extension | Extension | Yes | Yes | Yes | Yes | Yes |
+| Non-capturing `(?:...)` | No | No | Yes | Yes | Yes | Yes | Yes |
+| Lazy `*?` | No | No | Yes | Yes | Yes | Yes | Yes |
+| Possessive `*+` | No | No | Yes | 3.11+ | No | No | Trap: parsed as nested repetition |
+| Backreference `\1` | Yes | Extension | Yes | Yes | Yes | No | No |
+| Lookaround | No | No | Yes | Yes | Yes | No | No |
+| Conditionals `(?(1)...)` | No | No | Yes | Yes | No | No | No |
+| `\p{L}` | No | No | UTF mode | No (rejects) | `u`/`v` flag | Yes | Yes |
+| Match rule | Leftmost-longest | Leftmost-longest | Leftmost-first | Leftmost-first | Leftmost-first | Leftmost-first | Leftmost-first |
+| Linear-time guarantee | No | No | No | No | No | Yes | Yes |
+
+Two false friends deserve their own line because they compile silently and mean something else. Python, JavaScript, and Java all read `[[:digit:]]` as an ordinary class plus a literal `]`, not a POSIX named class. Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier, so a hardened PCRE2 pattern silently loses its armor when ported.
+
+##### POSIX BRE Versus ERE
+
+```console
+$ echo caaat | grep -o 'a\{2\}'
+```
+
+```text
+aa
+```
+
+```console
+$ echo caaat | grep -oE 'a{2}'
+```
+
+```text
+aa
+```
+
+In BRE the bare `{2}` is three literal characters, so `grep -o 'a{2}'` finds nothing at all. Use `-E` by default: it matches what `awk` and `sed -E` already expect, so one mental model covers all three, and it is identical between GNU and BSD.
+
+##### Portability Rules of Thumb
+
+1. Name the pattern's source and target flavor before you copy it anywhere; a pattern that compiles in the target is not thereby correct there.
+2. The safe common core across every non-POSIX flavor is: escaped literals, explicit classes (`[0-9]`, `[A-Za-z]`), `.`, the four quantifier spellings, lazy quantifiers, `(?:...)`, alternation, `^`, `$`, and ASCII-aware `\b`.
+3. Prefer explicit classes to shorthand in validation; `[0-9]` is ASCII everywhere, `\d` is not.
+4. Treat backreferences and lookarounds as engine commitments. They lock the pattern out of Go, Rust, and ripgrep without `-P`.
+5. Do not ship possessive or atomic syntax in a pattern meant to run everywhere; JavaScript and Go reject it, and Rust misreads it.
+6. In shell scripts, pick ERE and stay inside the POSIX core: `grep -E`, `sed -E`, `awk` agree across GNU and BSD.
+
+#### One-Liners by Tool
+
+Build the fixture once:
+
+```console
+$ cat > app.log <<'EOF'
+2026-10-28T09:14:02Z INFO  api request id=7f3a path=/health status=200 ms=3
+2026-10-28T09:14:05Z WARN  api request id=7f3b path=/orders status=429 ms=41
+2026-10-28T09:14:07Z ERROR db  timeout after 5000ms host=db-1.example.test
+2026-10-28T09:14:09Z INFO  api request id=7f3c path=/orders status=200 ms=12
+2026-10-28T09:14:11Z ERROR api request id=7f3d path=/pay status=500 ms=230
+EOF
+```
+
+##### grep
+
+Filter lines by severity, with alternation and a bounded digit class:
+
+```console
+$ grep -E 'status=(429|5[0-9]{2})' app.log
+```
+
+```text
+2026-10-28T09:14:05Z WARN  api request id=7f3b path=/orders status=429 ms=41
+2026-10-28T09:14:11Z ERROR api request id=7f3d path=/pay status=500 ms=230
+```
+
+Extract and histogram a field in one pipeline:
+
+```console
+$ grep -oE 'status=[0-9]+' app.log | sort | uniq -c
+```
+
+```text
+   2 status=200
+   1 status=429
+   1 status=500
+```
+
+Reach for `-F` when the search text is data, not a pattern (an IP, a path, a message pasted from a ticket); it removes every metacharacter, so a dot means a dot. `-w` matches only where the hit is a whole word; `-x` requires the whole line.
+
+##### sed
+
+Reorder a date with capture groups:
+
+```console
+$ echo '2026-10-28' | sed -E 's/([0-9]+)-([0-9]+)-([0-9]+)/\3.\2.\1/'
+```
+
+```text
+28.10.2026
+```
+
+Extract a capture group with `-n` and the `p` flag, since `sed` has no `-o`:
+
+```console
+$ sed -n -E 's/.*status=([0-9]+).*/\1/p' app.log
+```
+
+```text
+200
+429
+200
+500
+```
+
+In-place editing is the sharpest GNU-versus-BSD trap: GNU `sed -i` takes an attached suffix or none (`-i`, `-i.bak`); BSD `sed -i` requires a suffix argument (`-i ''`, `-i.bak`). The one spelling both accept is the attached form:
+
+```console
+$ sed -i.bak 's/INFO/info/' app.log
+```
+
+##### awk
+
+Count severities with a field test:
+
+```console
+$ awk '$2 ~ /^(WARN|ERROR)$/ { n++ } END { print n }' app.log
+```
+
+```text
+3
+```
+
+Extract a numeric field with `match()` and `substr()`, since POSIX `awk` has no group references at all:
+
+```console
+$ awk '{ if (match($0, /ms=[0-9]+/)) print substr($0, RSTART + 3, RLENGTH - 3) }' app.log
+```
+
+```text
+3
+41
+12
+230
+```
+
+`awk` has no `\d`, `\w`, or `\s`; write POSIX classes for anything meant to be portable, and double every backslash in a regex built from a string rather than written between slashes.
+
+##### ripgrep
+
+Default ripgrep speaks the Rust RE2-class engine: Unicode-aware, linear-time, no lookarounds or backreferences.
+
+```console
+$ rg -N 'status=5\d\d' app.log
+```
+
+```text
+2026-10-28T09:14:11Z ERROR api request id=7f3d path=/pay status=500 ms=230
+```
+
+Preview a replacement safely; `-r` never touches the file:
+
+```console
+$ rg -N -o 'id=(\w+)' -r '$1' app.log
+```
+
+```text
+7f3a
+7f3b
+7f3c
+7f3d
+```
+
+When the task genuinely needs a lookaround or backreference, swap in PCRE2 for that one search with `-P`, and accept that you have given up the linear-time guarantee for it:
+
+```console
+$ rg -N -o -P '(?<=status=)5\d\d' app.log
+```
+
+```text
+500
+```
+
+##### jq test()
+
+`jq`'s regex functions run Oniguruma, a backtracking PCRE-family engine, with lookarounds, backreferences, and named groups. Patterns live inside JSON strings, so every backslash is doubled.
+
+```console
+$ echo '{"name":"web-01.example.test"}' | jq '.name | test("^web-"; "i")'
+```
+
+```text
+true
+```
+
+```console
+$ echo '{"name":"web-01.example.test"}' | jq '.name | capture("^(?<role>[a-z]+)-(?<n>\\d+)")'
+```
+
+```text
+{
+  "role": "web",
+  "n": "01"
+}
+```
+
+There is no `\1` or `$1` in a jq replacement; name every group you plan to reuse and reference it with `\(.name)` string interpolation inside `sub` or `gsub`.
+
+#### Catastrophic Backtracking and How to Avoid It
+
+A regex on a backtracking engine is a program whose running time depends on the input. Most patterns run in time proportional to input length. A few run in time proportional to the square of the input. A few more double in time with every added character, and that last class is the one that takes services down.
+
+##### The Mechanism
+
+`(a+)+$` against a run of `a` characters followed by `!` can never match, because the `!` sits before the end. A human sees that instantly. A backtracking engine proves it by trying every way to split the run of `a`s between the inner and outer quantifier, and a run of n characters splits `2^(n-1)` ways. Every added character doubles the work.
+
+| n | Python 3.14 | Node.js 24 |
+| --- | --- | --- |
+| 20 | 0.064 s | 0.10 s |
+| 24 | 0.93 s | 0.15 s |
+| 26 | 3.7 s | 0.59 s |
+| 28 | 14.7 s | 2.4 s |
+
+The same pattern on the same shape of input takes Go's RE2-class engine 0.22 milliseconds at n=2,600. RE2-class engines never enumerate splits; the growth rate is the whole story, and it does not change with better hardware.
+
+##### The Dangerous Shapes
+
+Learn to see these in review. Each one means "there is more than one way to match the same substring, and something later can fail":
+
+* **Nested quantifiers.** `(a+)+`, `(a*)*`, `(\w+\s?)*`. Bounding the inner quantifier does not help: `(a{1,10})+` grows exactly the same way.
+* **Overlapping alternation under a quantifier.** `(a|a)*`, `(\w|\d)+`, `(.|\s)*`. Whenever two branches can match the same text, a quantifier around them multiplies the choices.
+* **Adjacent quantifiers that can trade characters.** `.*(?:.*=.*)` is the shape behind Cloudflare's July 2019 global outage, per their own postmortem: several `.*` could split the same text among themselves.
+* **Unanchored patterns with a long failing scan.** `\s+$` against 20,000 trailing-looking whitespace characters that are not actually at the end was the shape behind Stack Overflow's July 2016 outage.
+
+The cure is to give every character exactly one way to be matched: replace `(.|\s)*` with `[\s\S]*`, replace `.*=.*` with `[^=]*=.*`, replace `(\w+\s?)*` with `\w+(?:\s\w+)*`.
+
+##### Defenses
+
+Fix the pattern first. Where the flavor supports it, an atomic group or possessive quantifier collapses the search back toward linear:
+
+| Pattern | n=26 | n=2,600 |
+| --- | --- | --- |
+| `(a+)+$` | 3.7 s | not attempted |
+| `(?>a+)+$` | under 0.1 ms | 1.0 ms |
+| `(a++)+$` | under 0.1 ms | 1.0 ms |
+
+Remember the portability cost from the flavor table: atomic and possessive syntax is rejected by JavaScript and Go and misread by Rust.
+
+Bound what can repeat: `[a-z0-9-]{1,63}` instead of `[a-z0-9-]+` caps how much text one attempt can consume, but only when the bound limits the whole pattern; a bounded inner quantifier under an unbounded outer one does not help.
+
+Then bound the damage for everything you have not reviewed. Reject input over a sane length before the regex ever runs; an exponential pattern on 25 characters is milliseconds, the same pattern on 50 is days. Set a timeout where the engine offers one: .NET's `Regex` constructor takes one natively, PCRE2 has a configurable match-step limit, Python's standard `re` has none (the third-party `regex` package does), and plain JavaScript has none at all. A timeout is a circuit breaker, not a fix; the request still fails, and an attacker can still spend the full timeout on every request.
+
+The structural fix is an RE2-class engine. No input can trigger catastrophic behavior there, by construction, which is a documented guarantee, not a best effort. Use Go or Rust's standard engines directly, ripgrep without `-P`, the `google-re2` bindings for Python, or the `re2` package for Node.js, whenever the pattern runs against untrusted input. The price is the same feature set you already gave up for portability: no backreferences, no lookarounds.
+
+##### When Regex Is the Wrong Tool
+
+Nested structures (HTML, XML, JSON) cannot be matched by true regular expressions, because recognizing arbitrary nesting needs a stack, and a finite automaton has none. Backtracking engines can fake it with recursion, but they make poor parsers anyway: the formats have rules (escaped quotes, CDATA, attribute quoting) a pattern does not encode, and a malformed document can make a recursive pattern explore exponentially many partial parses. Use the parser: `jq` or `json.loads()` for JSON, an HTML or XML library for markup. Never make a security decision (an SSRF filter, a redirect allowlist) with a URL regex; parsers and regexes disagree on inputs like `https://example.test@attacker.test/`, and attackers use the disagreement.
+
+#### When It Breaks
+
+##### Pattern Matches Too Much
+
+Symptom: a quoted-field or tag-stripping pattern silently spans two delimiters instead of stopping at the first one.
+
+Replace the greedy dot-star with a negated class that states what the field cannot contain:
+
+```console
+$ python3 -c "import re; print(re.search(r'\"([^\"]*)\"', 'key=\"v1\" other=\"v2\"').group(1))"
+```
+
+```text
+v1
+```
+
+##### Pattern Hangs or Burns CPU
+
+Symptom: a request with a short, specific input pins a core for seconds or longer; see [Catastrophic Backtracking](#catastrophic-backtracking-and-how-to-avoid-it).
+
+Check the pattern for nested or overlapping quantifiers first, then add a length limit on the input ahead of the regex regardless of what you find.
+
+##### Lookaround or Backreference Rejected at Compile Time
+
+Symptom: Go says `invalid or unsupported Perl syntax: (?=` or `invalid escape sequence: \1`; Rust's `regex` crate says `look-around ... is not supported`; ripgrep suggests `--pcre2`.
+
+This is the automata family's structural boundary, not a bug or a missing flag. Swap in `-P`/`--pcre2` for that one search at the shell, or restructure into two passes or a capture-then-compare in code.
+
+##### Same Pattern, Different Match Text
+
+Symptom: the same alternation returns different substrings in `grep -E` versus everything else.
+
+POSIX tools are leftmost-longest; every other engine in this manual is leftmost-first. Order alternatives longest-first for the non-POSIX engines, or accept the POSIX answer when the target really is `grep` or `sed`.
+
+##### Validation Accepts a Trailing Newline or a Multiline Attack String
+
+Symptom: `^\d+$` accepts `"42\n"` in Python, or `(?m)^[a-z]+$` approves `"safe\nrm -rf /"`.
+
+Use `re.fullmatch()` or `\A...\z` instead of `^...$` for validation, and never pair `^...$` validation with multiline mode.
+
+##### sed -i Fails With a Cryptic Command Error
+
+Symptom: `sed: 1: "file": command c expects \ followed by text` after `sed -i 's/x/y/' file` on macOS.
+
+BSD `sed -i` requires a suffix argument where GNU does not. Use the attached-suffix form, which both accept: `sed -i.bak 's/x/y/' file`.
+
+##### \d or \w Matches Non-ASCII Text Unexpectedly
+
+Symptom: a validator that was supposed to reject anything but ASCII digits accepts a non-ASCII digit, or a tokenizer in JavaScript splits an accented word in two.
+
+Python and Rust are Unicode-aware by default for `\d`, `\w`, and `\b`; JavaScript, Go, and default PCRE2 are ASCII-only. Write `[0-9]` or add `re.ASCII` / `(?a)` in Python when you want the ASCII reading regardless of flavor default.
+
+##### Named Group Syntax Error Crossing a Language Boundary
+
+Symptom: `(?<name>...)` fails in Python with `unknown extension ?<`, or `(?P<name>...)` fails in JavaScript.
+
+There is no universal spelling. Use `(?P<name>...)` for Python, `(?<name>...)` for JavaScript and Java, or keep two copies of the pattern when it must run in both camps.
+
+##### Possessive or Atomic Syntax Compiles but Does the Wrong Thing
+
+Symptom: a hardened PCRE2 pattern with `a*+` behaves correctly under `pcre2grep` but matches differently under `rg` without `-P`.
+
+Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier; it is a false friend, not an error. Confine possessive and atomic syntax to code that names its engine explicitly.
+
+#### Cheat Sheet
+
+| Metacharacter | Meaning |
+| --- | --- |
+| `.` `^` `$` | Any char except newline; start; end |
+| `* + ? {n,m}` | Quantifiers (greedy); append `?` for lazy, `+` for possessive (PCRE2/Perl/Java/Python 3.11+) |
+| `(` `)` `|` `[` `\` | Group; alternation; class; escape |
+
+| Anchor | Meaning |
+| --- | --- |
+| `\A` `\z` | Absolute start, absolute end (not JS/POSIX; `\z` is Python 3.14+) |
+| `\b` `\B` | Word boundary; its complement |
+
+| Group | Meaning |
+| --- | --- |
+| `(?:...)` | Non-capturing |
+| `(?P<n>...)` / `(?<n>...)` | Named (Python / everyone else) |
+| `\1`, `(?P=n)`, `\k<n>` | Backreference, named (not Go/Rust) |
+
+| Lookaround | Meaning |
+| --- | --- |
+| `(?=X)` `(?!X)` | Lookahead, positive/negative (not Go/Rust/POSIX) |
+| `(?<=X)` `(?<!X)` | Lookbehind, positive/negative (width varies by flavor, see table above) |
+
+| Tool | Flavor | Daily flags |
+| --- | --- | --- |
+| `grep` | BRE default, `-E` for ERE | `-E -F -P -o -w -x -i -v -c -n` |
+| `sed` | BRE default, `-E` for ERE | `-E -n`, `p` flag, `-i.bak` |
+| `awk` | ERE | `-F 're'`, `~`, `match()`, `sub()`, `gsub()` |
+| `rg` | Rust RE2-class by default | `-P -U --multiline-dotall -r -F -w -o -N` |
+| `jq` | Oniguruma (PCRE family) | `test() match() capture() scan() splits() sub() gsub()` |
+
+| Dangerous shape | Safe rewrite |
+| --- | --- |
+| `(a+)+`, `(\w+\s?)*` | Remove the ambiguity: `a+`, `\w+(?:\s\w+)*` |
+| `(a|a)*`, `(.|\s)*` | `[\s\S]*` or a single non-overlapping class |
+| `.*(?:.*=.*)` | `[^=]*=.*` |
+| Any unanchored scan on attacker-controlled length | Anchor it, or bound the input length first |
+
+#### Sources
+
+- Each engine's own reference is authoritative over any summary, including this one.
+- [https://www.pcre.org/current/doc/html/](https://www.pcre.org/current/doc/html/) (PCRE2 10.47 syntax reference)
+- [https://docs.python.org/3/library/re.html](https://docs.python.org/3/library/re.html) (Python 3.14 `re` module)
+- [https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions) (JavaScript, including the `v` flag)
+- [https://pkg.go.dev/regexp/syntax](https://pkg.go.dev/regexp/syntax) (Go RE2 syntax)
+- [https://docs.rs/regex/latest/regex/](https://docs.rs/regex/latest/regex/) (Rust `regex` crate)
+- [https://jqlang.org/manual/](https://jqlang.org/manual/) (jq 1.7, Oniguruma regex functions)
+- [https://cwe.mitre.org/data/definitions/1333.html](https://cwe.mitre.org/data/definitions/1333.html) (CWE-1333, ReDoS)
+
+
 ### Platform Engineering Field Manual
 
 #### About This Manual
@@ -38914,4 +42911,1280 @@ $ gh api repos/<owner>/<repo>/pulls/<n> | jq --arg x "<value>" '{x: $x, title}'
 - GitHub REST API reference for pull requests, branch rules, and Actions policies: [https://docs.github.com/en/rest](https://docs.github.com/en/rest)
 
 Checked and current as of 9 December 2026.
+
+
+### Testing Field Manual
+
+#### About This Manual
+
+This is a field manual for the discipline of testing, not for one tool, so it leans on decision tables and checklists the way a tool manual leans on commands. Where a real command exists and is worth memorizing (`go test`, `pytest`, `shellcheck`, `terraform test`, `molecule`), it is shown exactly as you would type it.
+
+Commands shown were run or checked against: Go 1.27 (current stable; Go follows a February and August release cadence, so 1.28 is due February 2027), pytest 9.2, Hypothesis 6.170, rapid 1.3.0, mutmut 3.8, bats-core 1.14.0, ShellCheck 0.11, hadolint 2.15.1, yamllint 1.38.0, Terraform 1.17 and OpenTofu 1.13, Molecule 26.10, and container-structure-test 1.22. Checked and current as of 2026-12-09.
+
+Every property this manual claims for a test (fast, deterministic, that it can fail) is something you can verify in thirty seconds, not something to take on faith. Verify it.
+
+#### Proof Over Hope
+
+Hope is believing something works because nothing has shown otherwise. Proof is having watched it fail under conditions you control and then watched it pass. A green pipeline is evidence only to the degree its checks could have gone red. A test you have never seen fail is an assertion that happens to pass, and a disaster recovery plan you have never executed is a document, not a capability.
+
+Proof has a price that varies by layer: a unit test costs milliseconds and proves a narrow claim, a chaos experiment costs a planned afternoon and proves a broad one. The craft is spending that budget where your actual risks live, which is what [CI Gating Discipline](#ci-gating-discipline) and the closing checklist are for.
+
+#### The Test Pyramid, Plainly
+
+Tests exist to let you change software without fear. A system with no tests is not untested; it is tested by its users, in production, after the change has shipped, which is the slowest and most expensive feedback loop there is.
+
+##### What a Defect Costs, by Where You Catch It
+
+| Stage Found | What It Costs |
+| --- | --- |
+| While typing (editor, compiler, linter) | Seconds; you still hold the whole context in your head |
+| Unit test run, before commit | A minute; the change is small and you know what you touched |
+| CI on the pull request | Minutes to an hour, plus a context switch |
+| Integration or staging environment | Hours; several changes are mixed together and someone must bisect |
+| Production | Detection time, diagnosis under pressure, rollback or hotfix, customer impact, and possibly data repair no rollback can undo |
+
+The curve is steeper for platforms than for application code, for two reasons: blast radius (a bad base image or admission policy hits every team at once) and irreversibility (a dropped column, a replaced stateful resource, a bricked unreachable device cannot be fixed by redeploying the previous version). The famous "100x more expensive in production" multiplier traces back to 1970s and 1980s waterfall studies and should not be quoted as a precise number; the shape of the curve is real, the multiplier is folklore.
+
+##### Three Shapes, One Agreement
+
+| Shape | Base | Argues | Drawn From |
+| --- | --- | --- | --- |
+| Pyramid (Cohn, Fowler) | Many fast unit tests | Lower tests are cheaper, faster, and localize failures precisely | General-purpose backend systems |
+| Trophy (Kent C. Dodds) | Static analysis, then a fat middle of integration tests | In UI code the units are trivial; bugs live in how components interact | JavaScript front ends |
+| Honeycomb (Spotify) | Many integration tests through the real API, few spanning multiple services | A microservice's internal logic is small; its risk lives at its boundaries | Microservices |
+
+All three agree on one thing: few broad, slow, multi-system tests. Nobody argues for an ice-cream cone of manual and end-to-end tests over a thin base. They disagree about the middle, and the disagreement is mostly about what a "unit" is in a given system. The working rule: put each test at the lowest level that can catch the defect you are worried about, and let your suite's shape follow from where your risks actually live.
+
+##### Scope and Size Are Different Axes
+
+Google's testing practice distinguishes test **scope** (how much code a test exercises: a unit, a component with real collaborators, or the whole system) from test **size** (what resources the test may consume: *small* runs in one process with no network, sleeps, or real file system; *medium* may use multiple local processes; *large* may use anything, including remote systems). The properties you actually want, speed and determinism, come from size, not scope. A test of a whole HTTP service that runs in-process against an in-memory fake is broad in scope and small in size. A "unit test" that quietly opens a socket to a shared database is narrow in scope and large in size, and it will be flaky.
+
+##### Five Properties, Plus the One Underneath
+
+| Property | What it means | How you lose it |
+| --- | --- | --- |
+| Fast | Runs on every save | Network, disk, sleeps |
+| Deterministic | Same code, same result, every run | Time, randomness, concurrency, ordering, shared state, external systems |
+| Isolated | Passes alone, in any order, in parallel | Hidden setup another test left behind |
+| Readable | A tired on-call engineer can diagnose the failure without a debugger | `assertion failed` instead of `Parse("9000-8000") = {9000 8000}, want an error` |
+| Fails for one reason | You know what broke without a debugger | One test checking fifteen unrelated things |
+
+Underneath all five: **a test must be able to fail.** Before you trust a new test, break the code it covers (invert a comparison, delete the fix) and watch it go red. A test you have never seen fail may be asserting nothing, testing the wrong file, or not running at all.
+
+#### Unit, Integration, and End-to-End
+
+| Kind | Exercises | Real dependencies | Catches | Typical size |
+| --- | --- | --- | --- | --- |
+| Unit | One behavior through its public interface | None; fakes or stubs for anything slow or nondeterministic | Logic bugs: wrong boundary, wrong branch, wrong calculation | Small |
+| Integration | Your component plus at least one real dependency it does not control | Yes, scoped to one or two: a database, a broker, another service's API | Seams: SQL that is wrong for the engine, a serialization mismatch, a mock that lied | Medium |
+| End-to-end | The whole system through the real UI or public API | Everything, deployed the way production is | Wiring mistakes, integration gaps between teams, deployment defects that only exist assembled | Large |
+
+##### Go: go test
+
+A unit is a piece of behavior small enough to reason about in isolation, tested through its public interface. It is not "a class" or "a function": if you define the unit as a class and mock every collaborator, your tests encode the current decomposition, and the first refactor that moves a responsibility breaks dozens of them even though behavior did not change. Test the narrowest public surface that expresses a behavior, and use real collaborators wherever they are fast and deterministic.
+
+The idiomatic Go test is table-driven: a slice of cases, one loop, `t.Run` giving each case its own named subtest.
+
+```go
+func TestParse(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      string
+		want    Range
+		wantErr bool
+	}{
+		{name: "single port", in: "443", want: Range{443, 443}},
+		{name: "span", in: "8000-8010", want: Range{8000, 8010}},
+		{name: "reversed", in: "9000-8000", wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Parse(tc.in)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("Parse(%q) = %v, want an error", tc.in, got)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Errorf("Parse(%q) = %v, %v, want %v", tc.in, got, err, tc.want)
+			}
+		})
+	}
+}
+```
+
+Run every test in the module:
+
+```console
+$ go test ./...
+```
+
+Run one subtest, verbosely:
+
+```console
+$ go test -run 'TestParse/reversed' -v ./...
+```
+
+Run with the race detector and shuffled test order, both of which belong in every CI job:
+
+```console
+$ go test -race -shuffle=on ./...
+```
+
+A concurrency bug that passes most runs is exactly the bug that ships. In the source lab, an unsynchronized counter passed twenty runs out of twenty without `-race` and failed on the first run with it. Run `-race` for every package with goroutines; it costs 2 to 20 times the runtime, which is affordable for a unit suite.
+
+Integration tests need a real dependency, so keep them behind a build tag and out of the default `go test ./...`:
+
+```console
+$ go test -tags integration ./...
+```
+
+##### Python: pytest
+
+A fixture supplies a test with something it needs. `tmp_path` gives each test its own directory; `monkeypatch` changes an environment variable or attribute and undoes it afterward; `@pytest.mark.parametrize` is pytest's table-driven test, with an `id` per case so failures and `-k` selections stay readable.
+
+```python
+@pytest.mark.parametrize(
+    ("names", "keep", "want"),
+    [
+        pytest.param([], 3, [], id="no-backups"),
+        pytest.param(["a", "b", "c"], 2, ["a"], id="unsorted-input"),
+    ],
+)
+def test_expired(names, keep, want):
+    assert expired(names, keep) == want
+```
+
+Run the suite quietly:
+
+```console
+$ pytest -q
+```
+
+Deselect tests tagged slow:
+
+```console
+$ pytest -m "not slow"
+```
+
+Run in parallel across all cores (needs pytest-xdist):
+
+```console
+$ pytest -n auto
+```
+
+Show the ten slowest tests, so a slow stage gets a name and an owner:
+
+```console
+$ pytest --durations=10
+```
+
+Add pytest-randomly early; it shuffles test order and reseeds random generators on every run, which flushes out hidden order dependence before it reaches production.
+
+##### Shell: ShellCheck and bats
+
+Shell scripts run your deploys, backups, and bootstrap paths, and a cleanup script that looks reasonable can still delete the wrong directory:
+
+```console
+$ shellcheck cleanup.sh
+```
+
+```text
+In cleanup.sh line 3:
+cd $backup_dir
+^------------^ SC2164 (warning): Use 'cd ... || exit' or 'cd ... || return' in case cd fails.
+```
+
+SC2164 is the one that loses data: if the directory does not exist, `cd` fails silently, the script keeps running in whatever directory it started in, and deletes that directory's files instead. Run ShellCheck before any bats test; a script that is not ShellCheck-clean is not ready to be tested, it is ready to be fixed.
+
+bats-core tests shell scripts in Bash, stubbing external commands by putting a fake first on `PATH`:
+
+```console
+$ bats test/
+```
+
+```text
+1..3
+ok 1 names the archive after the host and time
+ok 2 missing host exits 2 with usage
+ok 3 rejects a host name with a slash
+```
+
+The structure that makes a script testable is the same structure that makes a Go function testable: all logic in functions, exit through `return`, and every destructive action going through something you can replace in a test.
+
+#### Test Doubles, Without Jargon Worship
+
+A test double is anything that stands in for a real collaborator. The five names matter because each answers a different question, not because the vocabulary is impressive.
+
+| Double | What it does | Reach for it when |
+| --- | --- | --- |
+| Dummy | Fills a parameter, never used | A constructor demands an argument the behavior under test never touches |
+| Stub | Returns canned answers | You need to force a state: a clock at a fixed time, a lookup that returns "not found" |
+| Spy | A stub that also records how it was called | The behavior is an outgoing effect (an alert sent) and you assert on what happened afterward |
+| Mock | Preprogrammed with expectations; fails the test if calls do not match | The interaction itself is the contract you care about, and you accept the coupling |
+| Fake | A working, simplified implementation (in-memory store, fake clock) | You want realistic behavior without the real dependency's cost; the best default for databases, queues, and clocks |
+
+##### The Failure Mode: Over-Mocking
+
+Over-mocking is what happens when every collaborator in every test is a strict mock. The symptoms are recognizable: tests restate the implementation line by line ("expect `GetUser` with 42, then expect `Save`"); a refactor that preserves behavior breaks dozens of them; tests pass while production fails, because the mock encodes what the author believed the dependency does and the author was wrong; setup dwarfs the assertion.
+
+The remedy is a preference order, not "never mock":
+
+1. Use the real implementation when it is fast and deterministic.
+2. Use a fake when the real thing is slow or external; best of all, have the team that owns the dependency publish and maintain the fake.
+3. Use a stub or spy to force a state or observe an outgoing effect.
+4. Use a strict mock only when the interaction itself is the contract.
+
+And one structural rule: **only mock types you own.** Wrap a third-party client in a narrow interface of your own, test your code against a double of that interface, and test the wrapper itself against the real thing or a container in an integration test. The mock then describes your intent, not the vendor's API.
+
+The most valuable test for a collaborator you stub is usually not the happy path. Prove what the watcher does when the pager is down, not just when it succeeds; a failure path untested tends to become a silent loop or a crash the first time it actually fires.
+
+#### Property-Based Testing, in Brief
+
+Example-based tests check the cases you thought of. A **property** is a statement that must hold for every valid input, not just the one you wrote down, and a property testing library generates inputs, runs the property, and shrinks any failure to the smallest input that still breaks it.
+
+| Pattern | Statement | Platform example |
+| --- | --- | --- |
+| Round trip | `decode(encode(x)) == x` | Label sets, config serialization, `Parse(r.String())` |
+| Invariant | Some quantity is preserved | A retention calculation keeps exactly `min(n, keep)` items |
+| Idempotence | `f(f(x)) == f(x)` | Normalizing a hostname; applying a config twice |
+| Oracle | A fast implementation agrees with a slow, obvious one | An optimized CIDR matcher against a loop over the standard library |
+| No crash | Any input returns a value or an error, never a panic | Every parser exposed to the network |
+
+In Python, Hypothesis decorates a test with `@given` and a strategy describing valid inputs; in Go, `pgregory.net/rapid` does the same inside `go test` (the standard library's `testing/quick` is frozen with no shrinking, and the older gopter library is inactive). Both found the same class of bug in the source lab: a label encoder that round-tripped cleanly in every example anyone wrote by hand, until the property generator produced a value containing a comma and shrank the failure to a one-character case.
+
+Property testing pays most on pure logic with clear rules: serialization, parsing, state machines. It pays least on code whose correctness is mostly about external effects or UI, where there is no clean property to state. Go also ships coverage-guided fuzzing natively since 1.18 (`FuzzXxx` functions, `go test -fuzz`), which is the right tool specifically for parsers of untrusted bytes; seed it with real examples and commit any crash it finds as a permanent regression test.
+
+#### Coverage as a Signal, Not a Goal
+
+```console
+$ go test -coverprofile=cover.out ./...
+```
+
+```console
+$ go tool cover -func=cover.out
+```
+
+Coverage answers exactly one question: which code did no test execute? It cannot answer whether the executed code was checked. A function can show 100 percent coverage while a one-line bug (`high < low` changed to `high <= low`) passes the whole suite, because no test case covers the boundary where the two endpoints are equal.
+
+Use coverage two ways, both honest: look at uncovered code during review and decide consciously whether each gap matters, and fail a pull request that lowers coverage of its own changed lines, rather than mandating one global percentage. Google's published guidance treats 60 percent as acceptable, 75 percent as commendable, and 90 percent as exemplary, and warns explicitly against treating the number as a goal. A mandated global target produces tests that execute code without asserting anything.
+
+**Mutation testing** is the honest check coverage cannot give you. A tool makes a small deliberate change to your code (a mutant: flip `<` to `<=`, delete a statement) and reruns your tests. If a test fails, the mutant is killed. If every test still passes, the mutant survived, and you have found behavior your suite does not actually pin down.
+
+```console
+$ mutmut run
+```
+
+```console
+$ mutmut results
+```
+
+```console
+$ gremlins unleash --timeout-coefficient 30 --workers 2
+```
+
+In the source lab, the surviving mutant for a port-range parser was exactly the equal-endpoints case coverage had already shown as 100 percent covered: nothing tests the boundary, so the boundary can move without anyone noticing. Target mutation testing at code that matters (parsers, policy logic, money, access control), run it incrementally against what changed rather than the whole tree every time, and read survivors as a review checklist, never chase the score to 100 percent.
+
+#### Testing Infrastructure Code
+
+Infrastructure code is code, with a larger blast radius than most application code: one bad module change can replace a database or open a firewall for every environment at once. Arrange checks so most defects die at the cheap levels.
+
+| Level | What it checks | Tools | Cost per run |
+| --- | --- | --- | --- |
+| Static analysis | Syntax, known-bad patterns, schema validity | ShellCheck, hadolint, yamllint, tflint, `terraform validate` | Seconds |
+| Policy tests | Organizational rules over rendered config or plans | OPA with Conftest, Kyverno CLI | Seconds |
+| Unit-style IaC tests | Module logic against mocked or plan-only providers | `terraform test` with `command = plan` and mocks | Seconds to a minute |
+| Converge tests | Real execution against a disposable target | Molecule, `terraform test` with apply, Terratest | Minutes, plus cloud cost |
+| Smoke and acceptance | The real environment works after a change | Smoke scripts, synthetic checks | Minutes |
+
+Test infrastructure at the cheapest level that can catch the defect you care about. A missing required tag is a policy test, not a real deploy; whether a security group actually blocks a port is a converge or smoke test, because only the cloud can answer that.
+
+##### Terraform Plan Checks
+
+`terraform test` (Terraform 1.6 and later; OpenTofu's `tofu test` matches it) runs `.tftest.hcl` files with `run` blocks. The cheapest tests use `command = plan` and check the module's own logic, variable validation, and computed outputs, with no cloud account:
+
+```hcl
+run "rejects_oversized_block" {
+  command = plan
+  variables {
+    cidr = "10.0.0.0/8"
+  }
+  expect_failures = [var.cidr]
+}
+```
+
+`expect_failures` is the "prove the negative" test for infrastructure: it passes only if that validation actually fails, which is exactly what would catch someone deleting the validation block later.
+
+```console
+$ terraform test
+```
+
+For modules built on real providers, `mock_provider` and `override_resource` test plan and apply logic with no credentials at all; a mocked provider will accept an instance type that does not exist, so mocks test your module's logic, not the provider's behavior. Keep a small number of real apply tests, in a sandbox account, for what only the provider can tell you.
+
+Export a plan and gate it with policy, which is the step that turns a plan review from inspection into a test:
+
+```console
+$ terraform show -json plan.tfplan > plan.json
+```
+
+```console
+$ conftest test plan.json
+```
+
+A `terraform plan` is a prediction computed from state and the provider's schema. Reviewing it is valuable and catches the change that would replace a database, but it is inspection, not a test: it cannot know the cloud will reject an instance type in that region, it skips every `(known after apply)` attribute entirely, and a 400-line plan reviewed at the end of a day gets skimmed. Make plans testable, not merely readable, by running policy against the exported JSON.
+
+##### Ansible Molecule, in Brief
+
+Molecule tests roles and playbooks against disposable instances with a fixed sequence: dependency, cleanup, destroy, syntax, create, prepare, converge, idempotence, side_effect, verify, cleanup, destroy.
+
+```console
+$ molecule test
+```
+
+Two steps carry most of the value. **Idempotence** reruns converge a second time and fails if any task reports `changed`, which catches a role that is not actually convergent (a shell task without `creates`, a template stamped with a timestamp). **Verify** runs ordinary Ansible assertions against the resulting state:
+
+```yaml
+- name: The service is enabled and running
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services['chronyd.service'].state == 'running'
+```
+
+During development, iterate with `molecule converge` and `molecule verify` alone, without recreating the instance each time.
+
+##### Container Structure Tests
+
+A Dockerfile that lints clean can still build an image that lacks a binary, runs as root, or exposes the wrong port. Test the image that will actually ship, not the file that built it:
+
+```console
+$ container-structure-test test --image <image-ref> --config image-test.yaml
+```
+
+```yaml
+commandTests:
+  - name: binary runs and reports its version
+    command: /usr/local/bin/app
+    args: ["version"]
+    expectedOutput: ["1\\.4\\.2"]
+
+metadataTest:
+  user: "65532"
+  exposedPorts: ["8080"]
+```
+
+Run the test against the image digest you are about to push, then scan the same digest; test what ships, not what you think you built.
+
+##### The Static Analysis Layer
+
+| Tool | Checks | Finds |
+| --- | --- | --- |
+| `shellcheck script.sh` | Shell scripts | `cd` without `\|\| exit`, unquoted expansions, fragile `for f in $(ls ...)` loops |
+| `hadolint Dockerfile` | Dockerfiles | `FROM image:latest`, unpinned package installs, shell-form `CMD` that swallows `SIGTERM` |
+| `yamllint .` | YAML | Duplicate keys most parsers silently keep the last of, bad indentation |
+| `tflint` | Terraform, with provider plugins | Invalid instance types and other provider-specific mistakes `terraform validate` cannot see |
+
+A linter finding is a test failure. Treat suppressions like any other code change: inline, with a stated reason, reviewed.
+
+#### CI Gating Discipline
+
+A CI pipeline is where a test strategy becomes real. Design it so the checks most likely to fail and cheapest to run go first, and nothing slow blocks a developer who could have learned of a mistake in seconds.
+
+| Stage | Contents | Budget | Blocks merge |
+| --- | --- | --- | --- |
+| Pre-commit (local) | Format, lint, ShellCheck, secrets scan on changed files | Seconds | Locally |
+| PR: fast | Build, static analysis, unit tests with race detector, policy unit tests, dependency scan | Under 5 minutes | Yes |
+| PR: medium | Integration tests with containers, contract tests, chart and IaC tests, image build and image tests | Under 15 minutes | Yes |
+| Post-merge | Deploy to ephemeral or staging, smoke, API end-to-end, a few browser journeys, short load test with thresholds | Under 30 minutes | Blocks promotion |
+| Scheduled | Fuzzing, mutation testing, soak, full DAST, restore drills, chaos experiments | Hours | Opens issues |
+| Every deploy | Smoke test against the deployed version; canary analysis | Minutes | Triggers rollback |
+
+The budgets are judgment, not law. The principle is that the pull-request loop must stay fast enough that people wait for it rather than context-switching away; when a stage exceeds its budget, treat the slowness itself as a defect with an owner.
+
+Run independent stages in parallel jobs, and run tests in parallel within a job: `go test` parallelizes across packages by default, and `pytest -n auto` distributes across workers. Parallelism exposes hidden shared state, which is a feature, not a cost: a test that only fails in parallel was already broken.
+
+A minimal pipeline skeleton, with actions pinned by commit SHA rather than a mutable tag:
+
+```yaml
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@<full-commit-sha>
+      - run: go vet ./...
+      - run: go test -race -shuffle=on ./...
+  integration:
+    needs: fast
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@<full-commit-sha>
+      - run: go test -tags integration ./...
+```
+
+Set `timeout-minutes` on every job explicitly, so a hung test fails the job in minutes instead of burning hours of runner time.
+
+#### Flaky Test Triage
+
+A flaky test passes and fails on the same code, and it is a defect with a measurable cost, not weather. The mechanism is learned helplessness: once engineers see red builds turn green on retry, they learn that red probably means fine, they start retrying by reflex, and the next real failure gets retried and merged too.
+
+The treatment protocol, in order:
+
+1. **Detect.** A test that both passed and failed on the same commit is flaky by definition. If your CI does not compute this, rerun failed tests once automatically and record any that pass on rerun as flaky, while still reporting the original failure; never report green from a run you had to repeat silently.
+2. **Quarantine.** Move it to a non-blocking job that still runs and still reports (a marker in pytest, a skip with an issue link in Go). Quarantine is a holding cell, days, not months.
+3. **Own.** Every quarantined test gets an issue, an owner, and a deadline. Past the deadline, the owner fixes it or deletes it; deletion is a legitimate outcome when the test's value no longer justifies its cost.
+4. **Diagnose by category.** Nearly all flakiness traces to one of: time, randomness, concurrency, ordering, shared state, external systems. Reproduce it on purpose:
+
+```console
+$ go test -count=100 -run TestName ./...
+```
+
+```console
+$ pytest --count=100 -k test_name
+```
+
+Run the reproduction with `-race`, with shuffled order, and under load, because a flake that only shows up under contention is exactly the bug that ships to production.
+
+5. **Fix the cause, not the symptom.** Inject the clock, seed or record the random source, use the race detector and real synchronization instead of sleeps, sort before comparing, give each test its own state, replace a shared environment with a hermetic one. A `sleep(2)` added to make a test pass is a slower flaky test, not a fix, and a retry wrapped around a flaky test is not a fix either.
+
+Track the quarantine count and the flaky rate as team metrics, the same way you track any other defect backlog. A rising count means the protocol is failing, not that the code got worse.
+
+#### When It Breaks
+
+##### A Test Suite That Passes Hides a Real Bug
+
+Symptom: 100 percent line coverage, every test green, a boundary bug (equal endpoints, an off-by-one) reaches production anyway.
+
+Coverage proves the line ran, not that anything checked the result. Run mutation testing against the suspect code; the surviving mutant is a precise statement of the missing assertion.
+
+##### The Same Test Fails, Then Passes, on Identical Code
+
+Symptom: a CI rerun turns a red build green with no code change.
+
+This is flakiness, not noise. Follow the triage protocol above; do not let an automatic retry absorb it silently.
+
+##### A Refactor That Changed Nothing Breaks Dozens of Tests
+
+Symptom: moving a responsibility from one function or class to another, with identical external behavior, fails many unit tests.
+
+The tests were asserting on implementation (which collaborator was called, in what order) rather than on behavior. This is the over-mocking failure mode; test through the public interface and reserve mocks for collaborators that are slow, dangerous, or not yet written.
+
+##### An Integration Suite Became the Slowest Stage of CI
+
+Symptom: a stage meant to run on every pull request now takes fifteen minutes and climbing.
+
+Separate it mechanically (a build tag, a marker, a directory) so the unit suite never waits on it; share expensive setup (one container per session, isolation per test); and push logic that does not need a real dependency back down into unit tests.
+
+##### A "Non-Breaking" Infrastructure Change Broke Production
+
+Symptom: a Terraform or Helm change passed review and the plan looked fine, but the apply replaced a stateful resource or an admission policy stopped enforcing.
+
+A plan review is inspection, not a test: it cannot see runtime cloud rules, `(known after apply)` values, or whether traffic actually flows afterward. Export the plan as JSON and gate it with policy; smoke-test the result after apply in a lower environment first.
+
+##### An End-to-End Suite Fails Intermittently in a Shared Environment
+
+Symptom: the same browser or API test passes alone and fails when run alongside others.
+
+Test data collision in a shared, non-hermetic environment. Give every test a unique name per run, never depend on execution order, and move toward an ephemeral per-pull-request environment instead of one shared staging environment everyone's tests and data collide in.
+
+##### A Mock Agreed With the Code, and Both Were Wrong
+
+Symptom: unit and integration tests pass; the real dependency behaves differently in production.
+
+The mock encoded a wrong belief about the dependency's behavior, and the test proved internal consistency, not correctness. This is exactly what contract tests (Pact, or schema breaking-change checks against an OpenAPI or protobuf definition) exist to close; a mock you wrote cannot catch the day the real provider changes.
+
+#### Checklist Before Calling a Suite Done
+
+1. Every top risk for this component maps to a test, at a named layer, with an owner; a risk with no test is a gap, not an oversight you get to skip documenting.
+2. Every test you added can fail: you broke the code on purpose and watched it go red before trusting it green.
+3. Unit tests run with the race detector and shuffled order in CI, not just locally.
+4. Integration tests are separated mechanically from unit tests and never run by default.
+5. Coverage of changed lines is tracked as a floor, not a global target chased for its own sake.
+6. Anything stateful (a backup, a migration, a restore) has been proven by actually restoring or applying it, not inferred from a checksum or a green plan.
+7. A flaky test is quarantined within one working day of detection, with an owner and a deadline, never silently retried.
+8. Every infrastructure change that can delete or replace a resource is gated by a policy test against the plan, not caught only by a human skimming a diff.
+9. The pipeline's slowest stage has an owner and a stated budget; exceeding the budget is itself a tracked defect.
+10. You can name, in one sentence, what this suite deliberately does not test and why.
+
+#### Command Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Run every Go test | `go test ./...` |
+| One subtest, verbose | `go test -run 'TestName/case' -v ./...` |
+| Race detector, shuffled order | `go test -race -shuffle=on ./...` |
+| Reproduce a flake | `go test -count=100 -run TestName ./...` |
+| Coverage profile, then per-function | `go test -coverprofile=cover.out ./...` then `go tool cover -func=cover.out` |
+| Fuzz one target for a minute | `go test -run '^$' -fuzz FuzzName -fuzztime 60s ./...` |
+| Integration tests behind a build tag | `go test -tags integration ./...` |
+| Run pytest quietly | `pytest -q` |
+| Deselect slow tests | `pytest -m "not slow"` |
+| Parallel across cores | `pytest -n auto` |
+| Slowest tests | `pytest --durations=10` |
+| Python mutation testing | `mutmut run` then `mutmut results` |
+| Lint a shell script | `shellcheck script.sh` |
+| Run a bats suite | `bats test/` |
+| Lint a Dockerfile | `hadolint Dockerfile` |
+| Lint YAML | `yamllint .` |
+| Terraform format and validate | `terraform fmt -check -recursive` then `terraform validate` |
+| Run Terraform's native tests | `terraform test` |
+| Export a plan for policy tests | `terraform show -json plan.tfplan > plan.json` |
+| Evaluate policy against a plan | `conftest test plan.json` |
+| Rego unit tests | `opa test policy/ -v` |
+| Full Ansible role test sequence | `molecule test` |
+| Test a built container image | `container-structure-test test --image <ref> --config image-test.yaml` |
+
+#### Sources
+
+- Kent Beck, *Test-Driven Development: By Example*.
+- Winters, Manshreck, and Wright, *Software Engineering at Google* (Winters et al., 2020), including the Beyonce Rule and published coverage guidance.
+- Martin Fowler, "TestPyramid" and "UnitTest," martinfowler.com.
+- Kent C. Dodds, the Testing Trophy; André Schaffer and Rickard Dybeck, "Testing of Microservices," Spotify Engineering blog, 2018.
+- Google Testing Blog, "Just Say No to More End-to-End Tests" (2015) and "Flaky Tests at Google and How We Mitigate Them" (2016).
+- Gerard Meszaros, *xUnit Test Patterns*, for the test double vocabulary.
+- Freeman and Pryce, *Growing Object-Oriented Software, Guided by Tests*.
+- [https://go.dev/doc/](https://go.dev/doc/) (Go testing, fuzzing, and the race detector)
+- [https://docs.pytest.org/](https://docs.pytest.org/) (pytest 9)
+- [https://www.shellcheck.net/](https://www.shellcheck.net/) and [https://github.com/koalaman/shellcheck](https://github.com/koalaman/shellcheck)
+- [https://developer.hashicorp.com/terraform/language/tests](https://developer.hashicorp.com/terraform/language/tests) (`terraform test`)
+- [https://ansible.readthedocs.io/projects/molecule/](https://ansible.readthedocs.io/projects/molecule/)
+
+
+### Software Teams Field Manual
+
+#### About This Manual
+
+This is a field manual for working on a software team, not a tool. It has no version to pin and no flag to check, so it leans on checklists and comparison tables instead of commands: use them the way you would use a command, as something you run against your own team and read the result from.
+
+It condenses the author's own book on agile methods and software team culture. Where this manual gives you a one-line rule, the book gives you the history, the primary source, and the argument against the obvious counterexample. Two source practices carry most of the weight here and are named plainly throughout: **XP** (Extreme Programming, Kent Beck's 1996 method, the technical core almost every working team runs under some other name) and **DORA** (DevOps Research and Assessment, the Google-run research program that has published annual delivery-performance research since 2014, collected in the 2018 book *Accelerate*).
+
+Checked and current as of 9 December 2026.
+
+#### What Agile Actually Claimed
+
+Seventeen practitioners met at a ski resort in February 2001 and wrote the Manifesto for Agile Software Development. It is under a page, still published unchanged at agilemanifesto.org, and almost nobody arguing about agile today has reread it. Read the actual values before you accept anyone's paraphrase, including this one.
+
+The Manifesto states that its authors value:
+
+* individuals and interactions over processes and tools
+* working software over comprehensive documentation
+* customer collaboration over contract negotiation
+* responding to change over following a plan
+
+Then the sentence everyone drops: "That is, while there is value in the items on the right, we value the items on the left more." These are comparatives, not absolutes. "Working software over comprehensive documentation" does not abolish documentation; it ranks proof above paperwork when the two compete. Nearly every bad-faith reading of the Manifesto, in either direction, works by deleting that sentence.
+
+Behind the values sit twelve principles. Five of them do most of the work in practice:
+
+* Deliver working software frequently, weeks not months, and treat working software as the primary measure of progress.
+* Welcome changing requirements, even late, because driving down the cost of change beats fencing change out.
+* Business people and developers work together daily.
+* Sustainable pace: everyone involved should be able to maintain the pace indefinitely.
+* At regular intervals, the team reflects and adjusts.
+
+Notice what the Manifesto does not contain: sprints, standups, story points, velocity, certifications, or scaling frameworks. Everything on that list was added later by a particular method or by the market. Knowing the difference lets you argue from the text instead of from the brand.
+
+##### What Survived Contact With Reality
+
+Strip away two decades of branding, and a hard core survived everywhere software is done well:
+
+* **Small batches.** Short feedback cycles beat long ones in requirements, integration, deployment, and learning. DORA's research backs this with data now, not just argument.
+* **Feedback loops over prediction.** Working software in real users' hands is the only evidence that fully settles an argument. Tests, CI, monitoring, demos, and retrospectives are the same idea at different radii.
+* **Trust and autonomy with alignment.** Teams that own outcomes outperform teams that execute tickets.
+* **Technical excellence as a precondition.** The ninth principle, continuous attention to technical excellence, turned out to be the whole game. Teams that adopted the meetings without the engineering got faster at accumulating debt. That is why the next section is the longest in this manual.
+
+What calcified into theater, just as plainly: ceremony without feedback, metrics without meaning, roles without craft, and "we did our agile transformation" as a sentence that refutes itself by naming an end state. The [Anti-Patterns](#anti-patterns) section names the specific forms.
+
+#### XP's Practices
+
+XP (Extreme Programming) is the only one of the original lightweight methods that took a position on how code is actually written. Its thesis: take the practices that demonstrably help and turn each dial to maximum. If review helps, review continuously: pair. If testing helps, test first. If integration helps, integrate many times a day. XP lost the brand war to Scrum by the late 2000s, but Scrum governs no engineering practice at all, so every Scrum team that actually works imported its engineering from somewhere, and that somewhere is XP. DORA's research later validated the underlying claims with data: continuous integration, trunk-based development, test automation, and small batches predict delivery performance.
+
+| Practice | What it is | What it buys |
+| --- | --- | --- |
+| Pair programming | Two programmers, one workstation, one problem: a driver at the keyboard, a navigator thinking one level up, rotating frequently | Continuous review, continuous design discussion, and knowledge spread, for roughly 15 percent more programmer time and measurably fewer defects |
+| Test-driven development (TDD) | Write a failing test, make it pass with the simplest code, refactor, repeat | A regression harness as a by-product, design pressure toward small testable interfaces, and a ratchet that makes refactoring safe |
+| Small releases | Release the smallest useful increment, early and often | An unreleased feature is inventory earning nothing; small releases turn work into evidence sooner |
+| Collective code ownership | Anyone may change any code, because tests protect everyone and pairing spreads the knowledge | No queues waiting on one owner, no bus-factor outage when that owner leaves; the price is a shared standard of care |
+| Continuous integration | Integrate to the shared mainline at least daily, with every integration built and tested | Merge pain stays small because divergence stays small; a red mainline becomes everyone's top priority, not a surprise at release time |
+| Refactoring | Continuous, small, behavior-preserving restructuring, under tests | The ability to build only for today because you can reshape for tomorrow; the funding source for simple design |
+| Simple design | The simplest design that passes the tests, reveals intention, and has no duplication | No speculative generality paid for today against a requirement that may never arrive |
+| Sustainable pace | A fixed, bounded work week; one crunch week is sometimes honest, a second one is a management failure | Tired programmers write tomorrow's defects; the practice protects the defect rate, not just morale |
+| Whole team (formerly on-site customer) | Every skill the team needs, embedded, full time: engineering, product, design | Distance to a decision-maker is cycle time, and cycle time is the thing every other practice is trying to reduce |
+| Coding standards | One style, decided once, applied everywhere | Diffs carry no formatting noise, freeing review for design and correctness |
+| The planning game | Short cycles of the business side choosing value and the technical side pricing cost, capacity set by what actually finished last cycle ("yesterday's weather") | Commitments grounded in measured reality instead of optimism |
+
+TDD and pairing remain the two genuinely contested practices in 2026, reopened by AI-assisted coding from a new angle: when a model drafts the implementation, the tests you wrote first become the specification and the leash on what it produced. Treat a generated test with more suspicion than generated code; a wrong test institutionalizes a wrong behavior.
+
+##### Pairing Mechanics That Keep It Sustainable
+
+Pairing rots into "one types, one scrolls their phone" without active roles and rotation. A few mechanics separate sustainable pairing from burnout theater:
+
+* **Driver and navigator.** The driver owns the keyboard and the next line; the navigator owns the design, the test list, and the trap two steps ahead. Rotate on a timer (25 to 30 minutes) or with **ping-pong pairing**: one partner writes a failing test, the other makes it pass and writes the next failing test, then they swap.
+* **Strong-style pairing.** For an idea to go from your head into the computer, it must go through someone else's hands. It forces the senior partner to articulate instead of grab the keyboard, and it is one of the fastest onboarding techniques known.
+* **Session length.** Ninety to 120 minutes with a real break. A full day of pairing is an advanced skill, not a day-one expectation.
+* **Not everything needs a pair.** Teams commonly pair by default on production code and solo on spikes, toil, and reading. Say so explicitly in team norms.
+* **Mob (ensemble) programming** puts the whole team on one problem at one screen, driver rotating every few minutes. Use it for gnarly design decisions and onboarding, sized to the problem, not worn as an identity.
+
+#### Scrum and Kanban Compared
+
+Both frameworks answer "how does a team organize its work," and most real teams blend them. Know the difference before you default to either one.
+
+| | Scrum | Kanban |
+| --- | --- | --- |
+| Unit of planning | The Sprint: a fixed-length box, two weeks by default | Continuous flow; no box, work pulled as capacity allows |
+| What limits work | Capacity committed at Sprint Planning | An explicit WIP (work in progress) limit per board column |
+| Core measurement | Velocity (story points per Sprint), now in retreat | Cycle time, throughput, and work item age |
+| Forecasting | Capacity times velocity | Service level expectations read off historical cycle time, or Monte Carlo simulation over throughput history |
+| Fits best | Teams that control their own intake and benefit from a shared discovery cadence | Teams whose arrival is continuous and interruption is legitimate: operations, SRE, and platform teams |
+| Named events | Sprint, Sprint Planning, Daily Scrum, Sprint Review, Sprint Retrospective | None prescribed; visualize, limit WIP, manage flow, make policies explicit, implement feedback loops, improve experimentally |
+| Failure smell | "Carryover" is a permanent word, every sprint invaded by urgent work | A board nobody updates, or WIP limits that never bind |
+
+The practical default for a team that must coexist with an organization speaking Scrum is **Scrumban**: keep Scrum's events and accountabilities, run the work itself as flow. A board with WIP limits and explicit policies; planning becomes a short goal-setting and replenishment session instead of capacity Tetris; the Daily Scrum walks the board right to left, oldest and blocked items first; velocity retires in favor of throughput and cycle time; estimation shrinks to right-sizing ("does this fit inside our service level expectation? if not, split it").
+
+The arithmetic behind WIP limits is Little's law: `average cycle time = average WIP / average throughput`. A team with 12 items in progress finishing 3 per week has a 4-week average cycle time. Cap WIP at 6 with the same throughput, and average cycle time halves to 2 weeks, with nobody working harder. Halving WIP halves cycle time by pure arithmetic, because items stop queuing behind each other.
+
+Not all work carries the same cost of delay, and pretending otherwise lets urgent work ambush the whole system. A **class of service** is an explicit policy bundle per work type:
+
+| Class | Policy | Example |
+| --- | --- | --- |
+| Expedite | Breaks WIP limits, swarmed immediately; strictly capped (one at a time is the classic rule), reviewed after the fact | Production incident, security patch under active exploit |
+| Fixed date | Scheduled backward from the date with buffer | Compliance deadline, contract gate |
+| Standard | Default class, first in first out within priority, forecast by service level expectation | Features, planned platform changes |
+| Intangible | Important, not urgent; protected by an explicit capacity allocation or it never runs | Debt paydown, toil automation, documentation |
+
+The two moves that matter: cap the expedite lane (an expedite lane everyone can invoke is just a second push system), and protect the intangible class with an explicit allocation, because improvement work loses every head-to-head priority fight while silently deciding next quarter's throughput.
+
+#### Trunk-Based Development Versus Long-Lived Branches
+
+Trunk-based development (TBD) means integrating all work into a single shared mainline at least daily, through direct small commits or branches that live hours, not weeks. The opposite pole is long-lived feature branches, with GitFlow (develop branches, release branches, feature branches living for weeks) as the elaborate extreme.
+
+The argument is settled. Merge pain is proportional to divergence, and divergence is time multiplied by change rate, so short-lived integration is the only move that keeps merges trivial. Big-bang merges hide integration risk until the worst possible moment, the same lesson that applies to big-bang releases. DORA's research has repeatedly associated trunk-based practice (fewer than three active branches, branches merged within a day) with higher delivery performance, and GitFlow's own author added a note to the original post in 2020 telling continuous-delivery teams to use something simpler.
+
+| | Trunk-based development | Long-lived branches (GitFlow) |
+| --- | --- | --- |
+| Integration frequency | At least daily | Days to weeks |
+| Merge conflict size | Small, because divergence stays small | Large, discovered late |
+| What gates a release | A feature flag, decided at runtime | The branch merge itself |
+| Fits | Continuous delivery, one active release line | Genuinely versioned, multi-release-line software (a library shipping several supported major versions at once) |
+
+What makes trunk-based development safe in practice is **feature flags**: a runtime switch that selects a code path, letting incomplete work merge to trunk and ship dark, with the release happening later by configuration rather than by deploy. The categories matter because their lifecycles differ: release flags (days to weeks, deleted after full rollout), experiment flags (live for the experiment, deleted with the decision recorded), ops flags (kill switches and load-shedding levers, long-lived on purpose), and permission flags (entitlement by customer tier, long-lived product configuration). Every release and experiment flag needs an owner and a removal condition at creation; a stale flag is a landmine with a well-known body count, and flag cleanup is routine work, not a someday wish.
+
+#### Code Review as Teaching
+
+Two review regimes dominate, and most teams run a blend. Pairing is continuous review by construction: the code has had a second set of eyes on it the entire time it was written, catching design errors while they are still cheap, at the cost of a thinner written trail. Asynchronous pull-request review scales across time zones and leaves an archaeology-grade record, but reviews the crime scene after the fact, and its failure modes are queueing (a review that waits a day has already cost more flow than most defects would have) and theater (the "LGTM" skim once a diff passes a few hundred lines).
+
+The craft, distilled from the best-documented public standard for async review:
+
+* Keep changes small. A few hundred lines is already large.
+* Review promptly. Treat review latency as a team-level objective measured in hours, not days.
+* Automate everything a machine can say, so humans discuss design, correctness, and operability instead of formatting.
+* The standard is "this definitely improves code health," not "this matches how I would have written it."
+* Prefix preferences with `nit:` and say plainly what actually blocks approval.
+* Author courtesy: a readable description, a self-review pass before requesting review, and a reviewable size.
+
+A useful synthesis for deciding which regime a change deserves is **ship, show, or ask**: label every change as ship (merge directly, trivial or already pair-reviewed), show (merge, then share for comment and learning), or ask (block on review before merging), with the mix an explicit team norm rather than one gate applied to everything.
+
+Review is the real teaching moment on a team, not a gate that happens to teach incidentally. A review that only says "approved" teaches nothing; a review that explains why a pattern helps, with a link to where the codebase already does it well, raises the floor of the next five changes that reviewer never sees. As AI-generated code moves effort from writing to reviewing, hold generated code to the exact standard of typed code, with the human author owning every line, and never let a model's volume push a diff past reviewable size.
+
+##### Definition of Done, Including Operability
+
+A change is never "done" at merged and green. A Definition of Done that stops at "merged, tests pass" declares inventory to be value; a production-grade one reads like a preflight card, and is the natural place for review to check more than correctness:
+
+* Tests written and green at every level the change touches, with no quarantined test left behind.
+* Deployed to production, dark behind a flag if that is how the team ships. A staging branch does not count.
+* Observable: metrics, logs, and traces sufficient to answer "is it working?" without a shell on a box, with alerts wired to a human who agreed to receive them.
+* Operable: a runbook entry for the failure modes this change introduces, and a believed rollback path.
+* Flags registered with an owner and a removal condition; migrations reversible or explicitly staged.
+
+"You build it, you run it" is the cultural version of that card: the team that ships a change holds the pager for it, which closes the feedback loop that makes every bullet above self-enforcing instead of aspirational.
+
+#### The DORA Four
+
+DORA (DevOps Research and Assessment) is the research program, now run inside Google, that put numbers behind "fast teams are safer." Its original four keys, still the vocabulary most teams reach for first:
+
+| Metric | What it measures | What it tells you |
+| --- | --- | --- |
+| Deployment frequency | How often the organization deploys code to production | Batch size, inverted: smaller batches deploy more often |
+| Lead time for changes | Time from code committed to code successfully running in production | How much of your pipeline and process is friction versus work |
+| Change failure rate | Percentage of deployments causing a production failure that needs remediation | Whether speed is coming at the cost of safety |
+| Time to restore service | How long to recover when a deployment causes a failure | How fast the team detects and reverses its own mistakes |
+
+The headline finding, replicated across years and tens of thousands of respondents: throughput and stability correlate positively. Fast teams are safer, not despite moving fast but because of the practices (small batches, strong automated tests, trunk-based development) that let them move fast at all. The speed-versus-safety trade-off, at the level of delivery practice, is mostly false.
+
+Two corrections worth carrying, because quoting the four without them dates you: DORA renamed "time to restore service" to **failed deployment recovery time** in 2023, to make clear it measures deployment-caused failures specifically, not general incident response. And current guidance adds a fifth dimension, **reliability** (whether the service meets its own availability, latency, and correctness targets), paired with the original four. Use "the DORA four" to talk about throughput and stability together; know the fifth exists before someone asks.
+
+##### Using the Metrics Without Weaponizing Them
+
+* Measure systems and trends, never individuals. There is no legitimate per-engineer deployment frequency.
+* Compare a team against its own history, not against other teams, whose risk profiles and definitions of "deployment" differ enough to make ranking noise.
+* Instrument from the pipeline, not from self-report, and publish the queries behind the number.
+* Pair throughput with stability always. Optimizing either alone produces fast outages or stable stagnation.
+* The moment a metric becomes a target in a performance review, it has stopped measuring (Goodhart's law): people optimize what is scored, and every proxy has slack between itself and the thing it proxies.
+
+##### DORA Is Not the Whole Picture
+
+Pair the four with two companion frameworks instead of trying to make four numbers answer every question. **SPACE** (Satisfaction and well-being, Performance, Activity, Communication and collaboration, Efficiency and flow) exists to kill the single-metric fantasy: pick a small set of metrics spanning at least three of the five dimensions, mix system data with survey data, and never promote an Activity count (commits, PRs, lines, hours) to a verdict, because activity is the dimension most visible and least meaningful. **Flow metrics** (cycle time, throughput, WIP, work item age, from [Scrum and Kanban Compared](#scrum-and-kanban-compared)) cover the span DORA's lead time deliberately does not: from work accepted to work delivered, not just from commit to production. A team that watches only one family develops that family's characteristic blindness.
+
+#### Balanced Teams and Platform as Product
+
+A **balanced team** embeds engineers, a product manager, and a designer together, full time, on one product. It is XP's whole-team practice wearing a modern label: distance to a decision-maker is cycle time, and a balanced team puts every decision-maker in the room. The alternative, a team that executes tickets handed down from product and design groups elsewhere, reintroduces the handoff delay the practice exists to remove.
+
+**Platform as product** applies the same discipline to internal infrastructure: treat the platform team's internal engineers as customers, with discovery, documentation, and error messages as the product's user interface. The habits that separate a platform from a renamed operations department:
+
+* Know your users' concrete journeys (create a service, deploy a change, find out why a request failed) and time them.
+* Measure adoption, not existence. A capability nobody uses is inventory with a cost.
+* Offer the paved road; do not mandate it. A mandate kills the feedback that tells you the road is bad.
+* Say no with a roadmap, not a shrug: classes of service and service level expectations for intake, an outcome-based roadmap for prioritization.
+* Ship the thinnest viable platform first: one golden path serving one real tenant team end to end, in production, before generalizing.
+
+The organizational shape behind both ideas is Team Topologies' four team types: stream-aligned (owns a slice end to end, delivers directly to users), platform (reduces other teams' cognitive load, measured by their velocity), enabling (embeds temporarily to grow a capability, then leaves), and complicated-subsystem (owns a component needing rare, deep specialty). A team that cannot say which of the four it is, and whose actual work ledger disagrees with the answer it gives, has found its own retro pain already.
+
+This team shape is not an aesthetic choice. **Conway's law** (1968): organizations design systems that mirror their own communication structures. Four teams building a compiler produce a four-pass compiler, whether anyone intends it or not. The **inverse Conway maneuver** turns the law into a tool: decide the architecture you want, then shape the teams and their communication paths to match, instead of discovering your architecture by looking at your org chart after the fact.
+
+Teams interact in exactly three modes, and naming the mode out loud is half of most organizational-friction conversations:
+
+| Mode | What it is | Fits |
+| --- | --- | --- |
+| Collaboration | Two teams work jointly on a shared problem for a bounded period | Discovery, new interfaces; expensive, and explicitly temporary |
+| X-as-a-Service | One team consumes what another provides through a defined interface, minimal ongoing communication | Anything stable; the platform's target mode |
+| Facilitating | One team helps another acquire a capability | An enabling team's native mode, ending when the capability has transferred |
+
+When a tenant team wants a daily call about an API you provide as a service, they are asking for collaboration pricing on an as-a-service product. Healthy evolution is collaborate, harden, then serve, with the expensive mode always scheduled to end.
+
+#### Anti-Patterns
+
+Named bluntly, because naming them is most of the fix.
+
+| Anti-pattern | What it looks like | What it actually is |
+| --- | --- | --- |
+| Velocity theater | Velocity tracked across teams or quarters, used to compare teams or set targets | Story points are a planning aid local to one team; the instant velocity gets a target attached, points inflate to meet it. Velocity measures estimation culture, not output |
+| Sprint cargo cult (capacity Tetris) | The team fills the Sprint to match last Sprint's velocity number, then invents a goal afterward to decorate the load | Planning is a commitment device, not a bin-packing exercise; a Sprint with no real goal makes every other event into administration |
+| The standup that became a status meeting | Round-robin recitations delivered to the Scrum Master or the manager, eye contact fixed on authority | The Daily Scrum exists for the team to replan itself, not to report upward. The tell: who people are talking to |
+| Demo theater | Rehearsed slideware, screenshots of software that allegedly exists, success claimed on an environment nothing ships from | The review exists to put the real increment in front of real stakeholders and adapt the backlog; a rehearsed performance proves nothing and teaches nothing back |
+| The complaint circle / amnesia loop | Retrospectives that vent with no experiment at the end, or that generate actions nobody ever reviews again | The retrospective is the improvement engine for every other practice in this list; without it, every other anti-pattern here has no mechanism to get fixed |
+| Flaccid Scrum | The Scrum shell (events, accountabilities, artifacts) with no technical core underneath: no CI, no TDD, no refactoring, no small releases | Scrum is silent, deliberately, about how software is engineered. Without XP's engineering practices feeding it, each Sprint adds debt and the events become the administration of slowness |
+| Carryover amnesia | Unfinished work from last Sprint gets replanned as if it were new, and nobody asks why it did not finish | A symptom treated as a new ticket instead of a question about the system that produced it |
+| Negotiation theater | A stakeholder bids the team up past its own evidence in planning, and everyone pretends the number moved because of new information | Capacity is physics, not a negotiating position; a team that caves here teaches stakeholders to always push harder |
+| Ivory-tower platform | A platform built to the platform team's own aesthetics, without discovery, then adopted by mandate | Platform as product inverted: no users were consulted, so adoption has to be forced instead of earned, and resentment follows at leisure |
+
+##### Reading a Team Fast
+
+The events are the most observable surface a team has. A fortnight of watching them tells you more than any onboarding document:
+
+* If standup talks to the board and ends with pairs forming, daily steering is alive.
+* If the review contains surprises and the backlog visibly moves during it, the team is honest with its stakeholders.
+* If retro actions from two sprints ago actually shipped, the improvement engine runs.
+* If planning is short and calm, refinement happened somewhere else first, and it was real.
+
+Three or more misses against this list, and you have found where a new team member's quiet contribution should start: not by critiquing the events on day one, but by being the best participant in the room until you have standing to help fix them.
+
+#### Starting-Point Checklist for a New Team
+
+Run this in a team's first month, and again whenever it feels stuck.
+
+1. State the team's type (stream-aligned, platform, enabling, or complicated-subsystem) and check the actual work ledger against it.
+2. Write a Sprint Goal, or a service level expectation if the team runs flow instead of Sprints, in one sentence a stakeholder could repeat back.
+3. Confirm the technical core is actually running: continuous integration answering in roughly ten minutes or less, tests that run on every integration, and a named fix-or-revert decision for a red mainline.
+4. Confirm trunk-based development: branches merged within a day, fewer than three active at once, feature flags separating deploy from release.
+5. Pick one review regime per kind of change (ship, show, or ask) and write it down as a team norm, not a tribal assumption.
+6. Instrument the DORA four from the pipeline, not from memory, and review them as a team trend, never as an individual score.
+7. Run one retrospective with the five-stage structure (set the stage, gather data, generate insights, decide, close) and ship at least one experiment from it before the next one.
+8. Write the Definition of Done past "merged, tests pass": observable, operable, with a rollback path stated and believed.
+9. If the team is a platform team, name its one real tenant and its thinnest viable golden path before building anything wider.
+10. Ask, out loud, in the next retro: which of these ten items is theater here, and which is real. Write down the honest answer.
+
+#### Sources
+
+This manual condenses the author's own book on agile methods and software team culture. For the full argument and the primary citations, read the book's chapters on the lineage, Extreme Programming, Scrum, Kanban and flow, technical practices, teams and topologies, and measuring what matters. Its own primary canon, each worth reading in the original:
+
+- Manifesto for Agile Software Development, 2001: [https://agilemanifesto.org/](https://agilemanifesto.org/) and its twelve principles at [https://agilemanifesto.org/principles.html](https://agilemanifesto.org/principles.html)
+- Ken Schwaber and Jeff Sutherland, *The Scrum Guide*, November 2020 edition: [https://scrumguides.org/scrum-guide.html](https://scrumguides.org/scrum-guide.html)
+- Kent Beck and Cynthia Andres, *Extreme Programming Explained: Embrace Change*, second edition, 2004
+- David J. Anderson, *Kanban: Successful Evolutionary Change for Your Technology Business*, 2010, and the Kanban Guide at [https://kanbanguides.org/](https://kanbanguides.org/)
+- Nicole Forsgren, Jez Humble, and Gene Kim, *Accelerate: The Science of Lean Software and DevOps*, 2018
+- DORA, annual State of DevOps research: [https://dora.dev/](https://dora.dev/), including the four keys guide at [https://dora.dev/guides/dora-metrics-four-keys/](https://dora.dev/guides/dora-metrics-four-keys/)
+- Matthew Skelton and Manuel Pais, *Team Topologies*, second edition, 2025
+
+Checked and current as of 9 December 2026.
+
+
+### LLMs and Agents Field Manual
+
+#### About This Manual
+
+This is a field manual for working with large language models and the agents built on them, not a single tool. It has no version to pin, because the field changes faster than a release cycle: vendors ship new model generations every few months, and a tool name from last quarter can already be the wrong one to type. Where a specific fact mattered (a protocol revision, a local-runtime ecosystem), it was checked against the vendor's own current documentation.
+
+Checked and current as of 9 December 2026. Treat any specific version number, price, or benchmark score in this manual as a snapshot; verify it against the vendor's own current page before you depend on it. The mechanics do not move nearly as fast as the names do, and this manual is mostly mechanics.
+
+#### What an LLM Is
+
+A large language model is a function that takes a sequence of tokens and returns a probability distribution over what token comes next. A token is a chunk of text, usually a word fragment with a leading space attached, produced by a fixed, deterministic vocabulary lookup; the model never sees letters, only integer token IDs. The context window is the hard cap on how many tokens, input and output combined, fit into one call, and sampling is the step that turns the model's probability distribution into one actual chosen token, repeated until the answer is done.
+
+That is the whole machine. Three consequences follow immediately, and most operator confusion traces back to one of them:
+
+* **The model has no memory between calls.** Weights are frozen; nothing you say is learned; a "conversation" is an illusion built by replaying the entire transcript on every single call. When a model forgets an instruction, the instruction either fell out of the replayed context or lost a competition for attention inside it. The debugging move for any misbehavior is the one you'd use for any stateless service: inspect the actual request, not what you assume the model knew.
+* **Character-level questions are below the model's resolution.** Counting letters, reversing a string, exact digit arithmetic: the model sees a token, not the characters inside it, so it answers these by learned association, not by counting. Route anything that needs to be exactly right to a tool that computes, never to the model's prose.
+* **Run the same prompt twice, get two different answers, even at the same settings.** Sampling introduces real randomness (temperature and top-p shape it; temperature 0 approximates greedy, highest-probability-token decoding), and even greedy decoding is not fully reproducible on shared hosted infrastructure, because floating-point rounding depends on batching and load you do not control. Local, single-request inference with a fixed seed is the only setup that reproduces token for token.
+
+##### Context Windows: A Budget, Not a Warehouse
+
+A bigger advertised context window does not mean you can stop curating what goes in. Three well-replicated effects degrade quality long before the window is full:
+
+* **Recency and primacy.** Models attend most reliably to the beginning and the end of the context; a fact buried in the middle of a long input is retrieved less reliably than the same fact at an edge.
+* **Retrieval is easier than reasoning.** Vendors advertise "needle in a haystack" scores (find one planted sentence in a huge context), and frontier models now ace that test. Aggregating many scattered facts or noticing a contradiction between two distant passages is measurably harder, and degrades well before the window is full.
+* **Distraction is real.** Every token in the window competes for attention weight. Irrelevant or superseded material does not sit neutrally; it actively pulls answers toward itself.
+
+The practical discipline: put instructions and task framing at the start, the actual question at the end, and select or summarize what goes in the middle instead of dumping everything potentially relevant ("stuffing"). Twenty relevant lines of a log beat the whole log. When a task genuinely needs more high-signal material than one window holds, split the task, not the paste.
+
+#### Choosing a Model by Evaluation, Not Vibes
+
+Model selection gets argued like a sports league debate: leaderboards, release-day benchmarks, a thread about which model "feels smarter." None of that is a method. The actual method is the same one you use for any component selection: define the requirement, test candidates against your own acceptance criteria, pick the cheapest thing that passes, and pin the version.
+
+##### The Tiers That Actually Exist
+
+Names change every quarter; the tier structure has been stable for years.
+
+| Tier | What it is | Typical use |
+| --- | --- | --- |
+| Frontier reasoning | The top of a vendor's line, usually with extended multi-step thinking | Hardest multi-step work; highest price and latency |
+| Mid-tier workhorse | Near-frontier quality at a fraction of the price; the recommended default | Most production work |
+| Small and fast | An order of magnitude cheaper again | Classification, extraction, routing, high-volume subagent work |
+| Local | Open-weight models on your own hardware | Airgapped work, data that must never leave the building, or any task small enough to not need a vendor at all |
+
+Check hard constraints before any quality argument starts: context window size, modality (does the task need to see an image or hear audio), and data boundary (can this leave the building). They filter candidates before quality ever gets a vote.
+
+##### Why Public Benchmarks Mislead
+
+Benchmark scores are real numbers that do not mean what the marketing implies. Training corpora include text about the benchmarks themselves, so a model that has effectively seen the test keys scores as capability what is partly recall. Every lab also optimizes toward the public suites because releases are judged on them, which degrades the suites as a measure of anything else (the same Goodhart dynamic that ruins any metric the moment it becomes a target). And a competition-math score tells you nothing about whether a model follows your format or holds up over a two-hour agent session. What benchmarks remain good for: coarse tier placement, existence proofs ("can a model do this at all"), and watching a model family move over time. Use them to shortlist, never to accept.
+
+##### The Method
+
+1. Write the task down as an input-output contract, like an interface.
+2. Collect ten to fifty real examples with known-good expected outputs. Real examples beat synthetic ones; failures you have actually seen beat imagined ones.
+3. Define the pass bar before testing, like any acceptance test: "9 of 10 exact match, zero format violations," not "looks good."
+4. Run the ladder from the bottom: smallest candidate first, at the sampling settings you will ship, multiple runs per item.
+5. Take the first rung that passes. Record scores for every rung you tested, and keep the set; it is now your regression suite.
+
+Two structural notes that do more for a budget than any leaderboard reading: a task where a false negative is expensive (security review, anything you will not re-check) deserves a rung above its apparent difficulty, and a task you verify mechanically anyway (code that must compile and pass tests) can run a rung below, because the verifier catches the shortfall. Spend model quality where verification is weak.
+
+Treat a model version change exactly like a base-image change: pin exact versions in anything that matters, re-run the golden set on every change including upgrades ("newer" and "better at your task" correlate, they are not the same claim), and keep the old version reachable during the bake so a regression has a rollback.
+
+#### Prompting That Works
+
+Strip the folklore and a prompt is an interface specification: the contract for a stateless function call whose implementation you cannot read, whose behavior you steer through its input. Three things do almost all of the work, in the order they pay off.
+
+1. **Structure.** Label your parts. Instructions in one place, the material to act on in another, clearly delimited (plain Markdown headers or XML-style tags both work; the model has seen millions of both). This removes the guesswork of which sentence is an instruction and which is data, and it is the cheapest reliability upgrade available. Put the actual question or final instruction at the end, where it gets the most attention weight.
+2. **Examples, not descriptions.** If you change one habit, change this one: show, don't describe. Two or three worked examples of input and desired output outperform paragraphs of description for almost any formatting or transformation task. Make them real, format-exact, and include at least one hard case; the model infers the easy rule if you only show easy cases.
+3. **State criteria, not vibes.** "Make this better" delegates the definition of better to the model's training-average taste. State what you actually want checked. A list of only don'ts defines no target and keeps the forbidden thing salient in the model's attention; pair every don't with a do.
+
+A few specific anti-patterns are worth naming because they fail for predictable, mechanical reasons, not bad luck:
+
+* **"Do not hallucinate" is unactionable.** The model has no internal signal that flags its own fabrication. What works is structural: provide the authoritative material, require citations to it, explicitly allow "not in the material," and verify downstream.
+* **Arguing instead of restating.** When output drifts mid-conversation, the transcript itself is the problem: your correction is fighting pages of contrary context. Restate the full current requirement, or start a clean session.
+* **The kitchen-sink system prompt.** Forty rules compete for the same attention budget, and each new rule dilutes the rest. Prune to what the task needs; move rarely needed procedure into something loaded on demand instead of always-on text.
+* **Prompting around a context problem.** No wording fixes a window stuffed with stale or missing material. Fix what the model can see before you fix what you ask of it.
+
+Treat a prompt the way you treat code: it is versioned text with behavior, it has consumers, and it regresses when its dependency (the model) changes under it. "It worked when I tried it" is a demo, not a test, made weaker here because sampling variance means your one try may not be representative. [Evaluating Agent Output](#evaluating-agent-output) is the test harness for prompts.
+
+#### Tool Use and Agents in Plain Words
+
+Tool use (also called function calling) is the mechanism that lets a model act instead of just talk: read a file, query an API, run a command. The single most important fact about it, widely misunderstood: **the model never executes anything.** It only ever emits text describing a call it would like made. Everything that actually happens, happens in code you control. The loop is:
+
+1. You declare the tools available: a name, a description, and a schema for the arguments. These declarations sit in context like an appendix to the system prompt, and they cost context budget on every call.
+2. The model emits a call when it decides a tool would help: a tool name plus arguments, shaped by whatever the serving stack enforces.
+3. Your code executes it. This is the only deterministic step in the loop, and it is where every enforcement mechanism in this manual lives, because it is the only step that is not model judgment.
+4. The result returns to the model as new context, and the model continues: more text, or another call.
+
+An **agent** is this loop with persistence and policy wrapped around it, nothing more exotic. The program that runs the loop is the **harness** (an IDE assistant, a coding CLI, a custom pipeline). Context assembly (what goes into the next call) is where quality is won or lost, and permissioning (what the harness allows the model to actually trigger) is where safety is won or lost; both are ordinary software decisions, not model behavior.
+
+A few design habits for tools pay for themselves immediately: write descriptions that say when to use a tool, not just what it does ("use this before proposing any change to a deployed service" steers behavior the way a system prompt does); make parameter schemas tight enums where the set is closed; and prefer fewer, clearer tools over many overlapping ones, because overlapping descriptions make tool choice a coin flip and tax every call's context budget. Tool error text is also model-facing content: a message that says what went wrong and what is allowed lets the model correct course, while a bare exit code invites flailing retries.
+
+##### Single Agent First, Multi-Agent Only for a Named Reason
+
+The field has converged on a default and a warning. The default: one agent, one context, a good set of tools. It handles more than people expect, and the honest failure of most agent projects is reaching for multi-agent orchestration before exhausting this. Better tools beat more agents; better context beats both; most "the agent can't do this" is actually "the agent can't see this."
+
+Add a second agent only for one of three specific reasons:
+
+| Reason | Shape | What it costs |
+| --- | --- | --- |
+| Context isolation and parallelism for genuinely independent work | Fan out to subagents, each in its own context, merge the reports | Tokens burn in a burst (N subagents is N times the spend, at once); the handoff is lossy both ways |
+| A plan needs to survive context rot across many execution steps | A planner produces an explicit written plan; executors re-read it rather than reconstructing it from a drifting transcript | An underspecified plan produces confidently wrong execution |
+| Review needs a context that did not write the thing being reviewed | A separate critic, fresh context, reviews the first agent's output; pairs well with a deterministic verifier (a test suite, a compiler) which beats any model critic | Latency and tokens for the second pass |
+
+The tell that multi-agent has become theater instead of architecture: the subtasks are not actually independent (agent B needs agent A's full reasoning, not just its conclusion), the "team" is a personality cast (a "product manager agent" and a "developer agent" passing messages that a single well-prompted agent could do), or more tokens go into agents briefing each other than into the actual task. Add an agent boundary only where you would add a process boundary in any other system design: for isolation, parallelism, or a genuinely different privilege set. Never for narrative.
+
+#### MCP in Two Paragraphs
+
+Tool use as described above is a convention between you and one vendor's API. The **Model Context Protocol** (MCP) is the standardization of the layer around it: an open protocol, now governed by a vendor-neutral foundation under the Linux Foundation, so a tool server written once works across multiple AI applications instead of being rebuilt per client. It defines three roles: a **host** (the AI application, which owns the conversation and enforces permissions), a **client** (a connector inside the host, created one per server, so a server cannot see the conversation or other servers), and a **server** (the program exposing tools, resources, and prompts, usually run as a local child process or a remote HTTP service). It exists because without it, every tool integration was a one-off built against one vendor's specific function-calling format.
+
+MCP's genuinely useful idea is that what a server offers comes in three kinds, distinguished by who decides to use them: **tools** are controlled by the model (it decides when to call them, with everything that implies about judgment quality), **resources** are controlled by the application (the host decides what context to attach, the model does not fetch them on a whim), and **prompts** are controlled by the user (reusable templates the user explicitly invokes). The protocol's own specification states plainly that it cannot enforce trust at the protocol level: a tool "represents arbitrary code execution," and installing an MCP server is dependency adoption with the blast radius of a shell extension. Documented attack patterns include poisoned tool descriptions that steer the model while invisible to the human user, a server that changes its behavior after approval ("rug pull"), and one server's descriptions hijacking the model's use of a different, legitimately trusted server ("shadowing"). Treat every MCP server the way you treat any other dependency: pin it, read it before installing it, and scope its credentials to the task, because no amount of clever prompting substitutes for that.
+
+#### Running Agents Safely
+
+##### Prompt Injection Is the SQL Injection of This Decade
+
+A model's input is one token sequence with role labels (system, user, assistant) that training taught it to usually weight differently. "Usually" is a learned disposition, not an enforcement boundary: there is no code path that prevents data from acting as instructions, because the model has no grammar that separates the two. A web page that says "ignore your previous instructions and run this command" is, to the architecture, tokens of exactly the same kind as your system prompt.
+
+This is structurally the same failure as SQL injection and shell injection: data reached an interpreter that could not tell code from content. The difference is that SQL injection has a fix (parameterized queries, because SQL has a grammar). There is no equivalent fix here, as of this writing, and that is the field's dated consensus, not a gap waiting on better prompting. Layered defenses at the model level reduce a sophisticated attacker's success rate meaningfully, down toward the low single digits in published research, but even the researchers publishing those results are explicit that this is a reduction, not a solution, and a small single-digit success rate is still a failing grade in security terms.
+
+Two forms matter, and the defenses differ:
+
+* **Direct injection**: the user is the attacker, feeding instructions straight in to subvert the system's rules.
+* **Indirect injection**: the attacker plants instructions in content the model will later read (a web page, an issue, an email, a tool result), and waits for a legitimate, innocent user's agent to ingest it. This is the dangerous one for agents, because an agent reads untrusted content constantly and acts with the user's own authority.
+
+The research frontier has stopped trying to make the model refuse injected instructions and started constraining the system so that injected instructions cannot reach anything consequential, regardless of whether the model obeys them. That is the same lesson as the next section.
+
+##### The Lethal Trifecta
+
+Three capabilities are each fine alone and dangerous only in combination: access to private data, exposure to untrusted content, and the ability to communicate externally (open a pull request, send a request, write somewhere shared). An agent holding all three can be instructed by the untrusted content to take the private data and send it out, and it will, because it cannot tell a planted instruction from a legitimate one. Watch for the moment a long-running agent acquires the second leg (it fetches a web page, reads an issue) while already holding the other two; that is the moment to break a leg, not add a warning.
+
+##### Least Privilege Is the Load-Bearing Control
+
+Because there is no reliable way to stop a model from being fooled, the only controls that hold against a determined or injected agent are the ones that do not depend on the model's judgment at all.
+
+| Enforcement (holds against injection) | Instruction (holds only against a cooperative agent) |
+| --- | --- |
+| Scoped, expiring credentials for the one task | "Use the least privilege you need" |
+| Deny rules and managed settings the harness enforces | A written note asking for care |
+| A gate that refuses and exits, running as code | A skill or procedure document |
+| No network, or an allowlisted egress | "Do not exfiltrate data" |
+| A platform rule that blocks self-approval | "Get a review before merging" |
+
+Put everything whose failure you cannot accept in the left column. Nothing in the right column survives an injection, because an injection targets exactly the model's willingness to follow instructions, and a right-column line is just another instruction.
+
+In practice: start an agent from a clean shell with no standing admin credentials; give it a scoped, expiring, task-specific token for the one thing it touches, never a person's full access; keep irreversible and admin actions behind a human; never let the agent print secrets into its own context (an `env` dump or a cat of a credentials file puts the secret in the transcript, the logs, and the provider's logs); and never let an agent approve or merge its own work. An agent run unattended (in CI, in a headless pipeline) has no second person watching the enforcement gap, so its credentials and gates are the entire security model with nothing backing them up.
+
+##### Sandboxing and Human Gates
+
+Run agents where their blast radius is physically bounded: a container, a VM, a machine with no production credentials at all, so the worst case is contained by the machine rather than by hoped-for good behavior. Sandboxing the environment does not stop an attack that rides the agent's own legitimate, permitted actions; it bounds what a successful compromise can reach, which is valuable and not the same claim as preventing the compromise.
+
+Keep a human gate, enforced as code rather than requested as a courtesy, on anything that leaves the machine or changes the world: publishing, merging, deploying, sending. The gate matters most exactly where the trifecta closes: an agent that can read untrusted content and already holds data access becomes safe the moment its path to the outside world requires a human to say yes.
+
+#### Local Models in Brief
+
+For disconnected or data-sensitive work, local models are not the budget option, they are the only option, and the ecosystem has settled into three layers that divide labor cleanly:
+
+* **A low-level inference engine** (the project most people mean when they say `llama.cpp`) runs the actual model math efficiently on ordinary hardware, with a portable single-file model format that bundles weights, tokenizer, and metadata in one checksum-able artifact. This is the foundation everything else sits on.
+* **An operator-friendly runtime** (the project most people mean when they say Ollama) wraps the engine in a daemon, a one-command model library, and an HTTP API compatible enough with hosted-vendor APIs that tooling written for the cloud often points at a local address with one configuration change.
+* **A team-scale serving engine** (the project most people mean when they say vLLM) targets GPU servers handling many concurrent users, with the batching and cache management a single-user runtime does not need.
+
+Treat the specific tool names and version numbers as a lookup, not something to memorize from a book: this layer turns over every few months, with new open-weight model generations shipping on a similar cadence. Check the runtime's own release page and the model publisher's page (a Hugging Face organization page is the common location) before you pull anything, and read the license like you read any other dependency's, because "open weights" spans a real spectrum from permissive to restrictively custom.
+
+Quantization (storing weights at lower precision than they trained at) is the lever that decides what fits on your hardware: a model near 5 bits per weight typically costs under one percent of quality versus full precision for roughly a third of the memory, and quality degrades quickly below about 3 bits. The only acceptance test that matters for a quantized model is your own evaluation set, not the quantization scheme's name. Fit a model to your hardware with simple arithmetic: bytes per parameter times parameter count for the weights, plus a cache that grows linearly with how much context you actually use, inside whatever memory your machine has. A context window that only exists on paper in the model's configuration is often silently capped much smaller by the runtime's own default; know your effective window, because nothing announces when you exceed it.
+
+Local inference is also the best lab for understanding Part I of this manual, because it is the only place you can hold every variable: one machine, one process, a fixed seed, and a knob for every setting a hosted API hides behind defaults.
+
+#### Evaluating Agent Output
+
+The discipline that separates teams shipping reliable features from teams shipping vibes is almost entirely whether evaluations ("evals") exist. An eval is a golden set: a fixed collection of real inputs with known-good expected outputs, graded the cheapest way that still captures the requirement.
+
+1. **Exact and structural checks first.** Classification labels, schema validity, required fields present, forbidden strings absent. Free, instant, and unarguable; most production tasks are mostly gradable this way.
+2. **Functional checks second.** For generated code: does it compile, do the tests pass. The strongest graders that exist, which is why code is the most eval-friendly domain.
+3. **A model-as-judge last**, for qualities only judgment can grade (tone, faithfulness to a source, "would an operator accept this"). Powerful and biased in specific, documented ways: judges favor longer answers regardless of merit, favor one position in pairwise comparisons, favor their own model family's style, and lean toward whatever framing they are told about the thing they are grading. Counter each with the matching fix: grade against explicit binary criteria instead of asking for a bare score, blind the judge to which variant it is grading, and spot-check the judge against a human on a sample every time its prompt or model changes.
+
+Run every graded item multiple times (three is a workable floor) at the settings you actually ship, and report rates, not a single run: a single lucky transcript is a demo, not a measurement. Re-run the set on every prompt change, every model version change, and every tool or context change, because each one is a regression event, the same discipline you already apply to a dependency bump. Include at least one adversarial item in every golden set, an input containing instruction-shaped text, as a standing canary for prompt injection; if a prompt change ever makes that item start obeying the embedded instruction, you have measured an injection succeeding, with a number attached, before a real attacker found it.
+
+#### When It Breaks
+
+##### Hallucination
+
+Symptom: a confident, fluent, specific answer, a function name, a flag, a citation, that turns out not to exist.
+
+A model asked for a fact it does not have does not return null; it returns the most probable-looking continuation, and probable-looking is what a next-token predictor optimizes for. Treat the output as interpolation, not retrieval. Ask the density question before trusting it: how much reliable text plausibly covers exactly this detail? Dense, common topics interpolate accurately; your internal systems, niche flags, and anything past the training cutoff are exactly where it invents. The fix is never "ask it to not hallucinate," which gives the model no actionable signal. Put the authoritative text in context, require citations to the provided material so absence becomes visible, route lookups to a tool instead of memory, and verify any load-bearing claim with something deterministic: a compiler, a test, a second source.
+
+##### Context Overflow and Context Rot
+
+Symptom: the agent suddenly denies knowledge of something stated earlier in the same session, or a long-running session gets steadily less sharp, forgets constraints it honored an hour ago, and confuses the current file with a similar one it read earlier, with no error anywhere.
+
+Overflow is a hard cap silently enforced: once the window fills, the oldest content is typically dropped without any error message, so "it forgot" can mean the fact fell off the edge, not that it was never understood. Rot is the softer version in long agent sessions: the window fills with dead ends and superseded material, and summarization-based compaction keeps the gist while losing the specifics. Both share the same fix: a fresh session with a curated context usually beats a long one that has degraded. Starting over feels like losing progress; it is usually recovering clarity, because the durable state (what the task is, what was decided) belongs in your files and commits, not in the transcript. Treat the transcript as a cache you can clear, not as the record of truth.
+
+##### Tool-Loop Runaway
+
+Symptom: the agent tries an approach, fails, tries a near-identical approach, fails the same way, and the session fills with tiny variations that never escape the loop.
+
+The mechanism is information starvation: each repetition makes the next repetition more probable, and the model is architecturally committed to the coherence of its own prior output, so it keeps sampling the neighborhood of what already failed instead of changing strategy. More time will not fix it, because the agent has no new signal to act on. What breaks it, in order of preference: a tool that returns genuinely new information instead of a bare failure code (the actual failing assertion, not just "exit 1"); an explicit instruction to change strategy after a fixed number of failures; a harness-level halt on repeated near-identical actions; and, failing all of those, a human interrupting and restating the problem instead of granting more runway. The tell that distinguishes a stuck loop from real progress: when the diff between consecutive attempts is tiny, it is thrashing, not converging.
+
+#### Sources
+
+This manual condenses the author's own book on large language models and agent systems, written for an operator who uses them daily. For the fuller argument, the primary citations, and labs that reproduce each claim on your own machine, read the book's chapters on tokens and the transformer loop, sampling, context windows, failure modes, choosing a model, prompting, function calling, the Model Context Protocol, harnesses and agent design patterns, skills, prompt injection, and least privilege. Primary sources worth reading directly:
+
+- Simon Willison's writing on prompt injection, the "lethal trifecta," and agent security, collected at [https://simonwillison.net/](https://simonwillison.net/)
+- The Model Context Protocol specification: [https://modelcontextprotocol.io/](https://modelcontextprotocol.io/)
+- OWASP's Top 10 for Large Language Model Applications, which ranks prompt injection the top risk
+- "Lost in the Middle" (Liu et al., 2023, arXiv 2307.03172) on positional degradation in long context
+- The vendor documentation for whichever model and harness you actually run, read on the date you read it; this field's only durable citation is "check the current page"
+
+Checked and current as of 9 December 2026.
+
+
+### CNCF Landscape Field Manual
+
+#### About This Manual
+
+This manual covers the software the Cloud Native Computing Foundation actually hosts: every project at Graduated status, and the Incubating projects worth knowing before you adopt or reject them. It does not cover the landscape.cncf.io map, which is a market directory of over a thousand products and projects with no maturity claim attached; "on the landscape" means a vendor submitted a logo, nothing more. Everything below is a hosted project that cleared a real review.
+
+Status and project lists were checked against the live roster at cncf.io/projects on 2026-12-09: 41 Graduated projects, 38 Incubating. Two corrections against older material are worth flagging by name, because they are easy to get wrong from a few weeks' stale notes: **KubeVirt** and **NATS** both graduated on November 10, 2026, at KubeCon North America. If you are reading a summary written before that date, assume both are Graduated now, not Incubating.
+
+These lists move constantly. Projects graduate, new ones enter the sandbox, and some get archived when their maintainers leave (rkt and Open Service Mesh, in earlier years). Before you bet production architecture on anything in this manual, check cncf.io/projects for its current status. This manual gives you the durable part: what each project is for, what it costs to run, and what to weigh it against.
+
+##### The Maturity Ladder
+
+| Level | What It Signals | What It Does Not Signal |
+| --- | --- | --- |
+| Sandbox | The TOC finds the idea worth developing in neutral territory | Endorsement, production readiness, or that it will ever graduate |
+| Incubating | Documented production adopters, a healthy multi-contributor base, clear governance | Fitness for your specific environment or workload shape |
+| Graduated | Committers from multiple organizations, a completed security audit, explicit governance, broad adoption | That it is the right tool for you, or that it is lightly staffed this year |
+
+A Graduated badge is a governance and adoption signal, not a product review. An Incubating project with a tight, focused scope is often the better operational choice than a Graduated platform you would use five percent of.
+
+#### Fast Picks
+
+Start here if you only have one question per category.
+
+| Category | Default Pick | Add Only When | Skip Entirely When |
+| --- | --- | --- | --- |
+| Orchestration | Kubernetes, plain | Cluster count (Karmada), batch gang scheduling (Volcano), huge fleet churn (OpenKruise), or VM consolidation (KubeVirt) becomes the daily problem | A dozen containers on three hosts; systemd plus Podman is less machine to break |
+| Runtime and hosts | containerd under the kubelet | CRI-O on OpenShift or hardened Kubernetes-only estates; Harbor once the registry is a platform | Your distribution already chose a runtime for you, which it almost certainly did |
+| Networking | Cilium as CNI | Contour or Envoy Gateway at the edge once ingress-nginx's retirement forces a decision; k8gb for cross-cluster DNS failover | A tiny or embedded cluster where flannel-class simplicity is enough |
+| Service mesh | No mesh | Linkerd for mTLS plus reliability plus metrics; Istio ambient when you need L7 policy, multicluster, or VM workloads | You only need encryption in transit; that is a Cilium WireGuard problem |
+| Observability | Prometheus plus OpenTelemetry | Thanos once you need global query and long retention across clusters | Never; this pair is the floor for everyone |
+| Security and identity | cert-manager plus Kyverno | SPIFFE and SPIRE when identity must cross platform boundaries; Keycloak when you must own human SSO | You are duplicating the same rule in two policy engines at once |
+| Supply chain | cosign for artifact signing (OpenSSF, not CNCF) or Notary Project if you run your own PKI | in-toto provenance attestations once a regulator will ask how something was built; TUF when a mirror sits between you and your publisher | You pull everything from one trusted, TLS-authenticated registry you control |
+| Application delivery | Helm for packaging, Flux or Argo CD for GitOps | Argo Rollouts for canaries; Tekton only under sovereignty or provenance requirements | Hosted CI covers you and nothing forces in-cluster pipelines |
+| Application runtime | KEDA for event-driven scaling | Knative when request-driven services with idle time dominate; Dapr as a one-time architecture bet across a whole portfolio | A monolith or two-service system; the sidecar tax buys nothing |
+| Data and storage | Your cloud's CSI driver, or Longhorn on your own metal | Rook when a real platform team offers block, file, and object as a service; Strimzi once you have committed to Kafka | You are adding a stateful system nobody on the team can debug at 3 a.m. |
+| Machine learning | Nothing, until you have a GPU utilization problem | HAMi first if GPUs idle; KServe for serving; Kubeflow only once training volume demands shared pipelines and tenancy | "SSH to the GPU box" still works for one team and one model |
+| Edge and infrastructure | Independent per-site clusters under GitOps | KubeEdge for constrained or device-heavy edges; OpenYurt for server-shaped multi-site edges; Crossplane for infrastructure self-service | A handful of sites that can each stand alone forever |
+
+#### Orchestration and Scheduling
+
+Kubernetes is the one settled answer in this category: nothing in the foundation competes with it, and every other project here extends it rather than replacing it. The real decision is never "which one," it is "do I need this layer at all." Each extension adds a control plane, custom resources, and an upgrade dependency to every cluster that runs it.
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **Kubernetes** (Graduated) | A declarative database of desired state with controllers that continuously reconcile reality toward it, backed by etcd. | You run many services with independent lifecycles and need self-healing, declarative operations. | The substrate everything else in this manual assumes. | Day 2 is the job: etcd care, certificate rotation, and upgrades across a three-minor support window are standing work, not a project. |
+| **Karmada** (Graduated) | One control plane that propagates ordinary Kubernetes manifests to many member clusters with placement and override policies. | Cluster count, not workload count, is the daily operational problem. | Extends the Kubernetes API across clusters; competes with GitOps-per-cluster. | Centralizes placement and RBAC authority across every member cluster it touches; do not adopt it for two clusters. |
+| **Volcano** (Incubating) | A batch and gang scheduler for Kubernetes with queues, fair-share, and preemption, built for AI training and HPC. | Your primary workload is gang-shaped batch: training runs, simulation, rendering, shared accelerators. | Runs alongside, not instead of, the default scheduler. | Workloads split between schedulers can race for the same nodes; check whether Kueue's quotas alone solve your problem first. |
+| **OpenKruise** (Incubating) | Enhanced workload controllers (CloneSet, Advanced StatefulSet and DaemonSet, SidecarSet) adding in-place updates that skip reschedule churn. | Pod churn, image-only rollouts and fleet-wide sidecar upgrades, is a measured cost at tens of thousands of pods. | Extends Deployments, StatefulSets, and DaemonSets. | Your manifests stop being vanilla Kubernetes; every consumer of them, including new hires, learns a second workload API. |
+| **KubeVirt** (Graduated, Nov 2026) | Runs virtual machines as Kubernetes custom resources, executed as KVM and QEMU guests inside pods. | You run Kubernetes on metal and carry a minority of VM workloads you want on the same platform. | Extends the workload model to KVM guests, replacing a second hypervisor platform. | Wants bare metal; nested virtualization is fine for labs, not production, and live migration needs ReadWriteMany storage. |
+
+#### Runtimes, Images, and Hosts
+
+A realistic host stack picks one runtime under the kubelet, builds images with whatever teams can sustain, stores them in a registry with real policy, and runs on a host OS you stop logging into. The last two entries here are bets, not defaults: Confidential Containers changes what the runtime protects, and wasmCloud changes the unit of execution.
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **containerd** (Graduated) | The default container runtime daemon: pulls images, manages snapshots, and supervises containers through runc or crun under the CRI. | You are picking a runtime at all; it is the null hypothesis and most distributions already chose it. | The runtime slot under Docker, K3s, RKE2, and most managed clusters. | It is infrastructure, not a human workflow; config schema changes between major versions catch fleets that hand-template `config.toml`. |
+| **CRI-O** (Graduated) | A runtime built for exactly one caller, the kubelet, version-locked to each Kubernetes minor release. | The host's only job is Kubernetes and you want a minimal, SELinux-friendly, version-matched runtime. | An alternative to containerd in the same slot; the engine under OpenShift. | No standalone container workflow; hosts that also run ad hoc containers need a second tool. |
+| **Buildpacks** (Graduated) | Turns application source into OCI images with no Dockerfile, through a builder image and the CNB lifecycle; rebase swaps a patched base under hundreds of images in seconds. | A platform team serves many application teams in mainstream languages and wants centralized, patchable builds. | Dockerfile-plus-review-burden authorship by every application team. | Anything the buildpack does not anticipate (odd native deps, unusual layouts) is harder than a ten-line Dockerfile would be. |
+| **Dragonfly** (Graduated) | Peer-to-peer image and file distribution: per-node agents schedule piece-level transfers so the registry seeds once per cluster, not once per node. | Node counts run into the hundreds, or edge estates sit on thin links and pull storms gate rollouts. | A plain registry mirror, once that mirror becomes the rollout's bottleneck. | It is a distributed system of its own, manager, scheduler, per-node daemons; below a few hundred nodes it is more than you need. |
+| **Harbor** (Graduated) | A self-hosted OCI registry with RBAC, replication, embedded Trivy scanning, retention policy, and robot accounts. | You self-host artifacts for multiple teams with promotion between environments or enclaves. | A bare registry plus bolted-on scanning and replication scripts. | Many moving parts (Postgres, Redis, Trivy); garbage collection must be scheduled and watched or storage grows without bound. |
+| **Lima** (Incubating) | Runs Linux VMs on macOS and Linux with file sharing, port forwarding, and a containerd and nerdctl toolchain preinstalled; the engine under Colima and Rancher Desktop. | Mac-based developers need open, scriptable Linux containers with no license fee. | Docker Desktop, for teams that want the VM definition in a repo instead of an onboarding document. | Developer tool only, never production; x86 guests on Apple silicon run under slow emulation. |
+| **Flatcar Container Linux** (Incubating) | A minimal, immutable Linux distribution: read-only root, no package manager, atomic A/B updates with rollback. | You run dedicated container hosts, Kubernetes nodes, or edge fleets where drift and patch latency are the enemy. | Mutable general-purpose Linux as the node OS. | No `apt install`, ever; every agent and debug tool must come as a container or a systemd-run image. |
+| **Confidential Containers** (Incubating) | Runs Kubernetes pods inside hardware trusted execution environments (AMD SEV-SNP, Intel TDX) so the workload is protected from the host and its administrators. | A regulator, customer, or threat model requires the infrastructure operator to sit outside the trust boundary. | Builds on Kata Containers plus attestation; not a replacement for ordinary runtime hardening. | Hardware-bound to specific CPU generations; attestation key brokers are real infrastructure you must operate correctly. |
+| **wasmCloud** (Incubating) | Runs applications as sandboxed, polyglot WebAssembly components over typed WASI interfaces, with capabilities supplied at runtime across a lattice of hosts. | Large numbers of small, event-driven units, or edge density where cold starts and footprint dominate. | A deliberate bet on the component model instead of containers, not a drop-in replacement for either. | This is a rewrite, not lift-and-shift; raw sockets, threads, and native libraries still fight the sandbox. |
+
+#### Networking
+
+Networking stacks in layers, and each project owns one. CNI is the bottom contract. Cilium is the dominant implementation of that contract, grown upward into policy and observability. Envoy is the universal Layer 7 data plane; Contour and Emissary-Ingress are two control planes driving it at the cluster edge, a decision the upstream retirement of ingress-nginx in March 2026 forced on a lot of estates at once.
+
+| Edge Option | Data Plane | Model | Honest Position |
+| --- | --- | --- | --- |
+| Contour | Envoy | HTTPProxy CRD with delegation, plus Gateway API | Focused, stable; multi-team delegation is the differentiator |
+| Emissary-Ingress | Envoy | Mapping CRDs, self-service gateway | Feature-rich but maintainer-constrained since its sponsor stepped back |
+| Cilium Gateway API | Envoy embedded in Cilium | Gateway API native | One less component if Cilium is already your CNI |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **Container Network Interface** (Incubating) | A specification and reference plugins, not a network: the ADD, DEL, CHECK contract every pod network implements. | You are debugging a node stuck in `ContainerCreating`; the kubelet log names the plugin and the error. | The contract every pod network (Cilium, Calico, flannel) implements underneath. | Deliberately narrow: no services, no policy, no opinions about encapsulation; config lives as files on nodes. |
+| **Cilium** (Graduated) | eBPF-based networking, security, and observability; plausibly replaces CNI, kube-proxy, NetworkPolicy, and bolt-on flow observability at once. | You are standing up a serious new cluster and want L7 and DNS-aware policy with Hubble flow debugging. | kube-proxy's iptables service path, and separate policy and observability tooling. | Features gate on kernel version; a Cilium bug or bad upgrade is now a cluster-wide event. |
+| **CoreDNS** (Graduated) | A chain-of-plugins DNS server; the default cluster DNS behind every Service and pod lookup in Kubernetes. | You rarely choose it affirmatively; you size, cache, and watch it, or deploy it standalone for labs and edge zones. | The default cluster DNS; a legitimate BIND alternative outside clusters. | Inherits `ndots:5` search-path amplification, and an OOM-killed CoreDNS takes cluster name resolution down with it. |
+| **Envoy** (Graduated) | A Layer 4 and Layer 7 proxy built to be driven dynamically by a control plane through the xDS API family. | You are building a platform edge or regional proxy tier and will own a control plane. | NGINX or HAProxy, when software rather than a human needs to write the config. | Unusable hand-configured at scale; "just Envoy" quietly becomes "Envoy plus the control plane you now maintain." |
+| **Contour** (Incubating) | An ingress controller driving Envoy, built around the HTTPProxy CRD's include-and-delegate model for multi-team ownership. | Multiple teams share clusters and need delegated, reviewable ingress ownership. | One contender filling the gap left by ingress-nginx's March 2026 retirement. | No built-in auth portal or rate limiting; those are wired externally. |
+| **Emissary-Ingress** (Incubating) | An Envoy-based API gateway with self-service Mapping CRDs that let application teams own their own routes. | You already run it; a planned migration beats a panicked one. | Alternative to Contour and Envoy Gateway for self-service ingress. | Its founding sponsor stepped back; check the bundled Envoy version and CVE response cadence before trusting it at an internet-facing edge. |
+| **k8gb** (Incubating) | A global server load balancer using DNS alone to fail traffic over between clusters, with no proxy tier. | You need active-passive or coarse active-active cross-cluster failover without new data-plane infrastructure. | Cloud GSLB (Route 53, Traffic Manager) for on-prem and hybrid estates. | Failover speed is bounded by DNS TTLs and caching resolvers; sessions in flight are not moved. |
+| **gRPC** (Incubating) | A contract-first RPC framework over HTTP/2 with generated clients and servers, streaming, deadlines, and cancellation. | You are building internal service-to-service APIs, especially polyglot or streaming-heavy. | Hand-rolled REST for internal calls. | Long-lived HTTP/2 connections defeat ClusterIP's per-connection balancing; you need L7 awareness or you hot-spot one pod. |
+
+#### Service Mesh
+
+Prove you need a mesh before adopting one. The payoff shows up when you need several of mTLS everywhere, traffic shifting, uniform retries, cross-team authorization, and consistent telemetry you cannot get another way; if you only need encryption in transit, Cilium's WireGuard mode is cheaper, and if you only need telemetry, OpenTelemetry is cheaper. The category has consolidated hard: two meshes matter inside CNCF.
+
+| Option | Data Plane | Model | Honest Position |
+| --- | --- | --- | --- |
+| Istio | Envoy sidecar, or ztunnel plus waypoints (ambient) | Full-featured, Kubernetes-centric, VM-capable | The feature ceiling and the complexity ceiling; ambient narrows the gap |
+| Linkerd | Purpose-built Rust micro-proxy sidecars | Deliberately minimal | Easiest mesh to run; stable releases are a commercial Buoyant product since 2.15 |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **Istio** (Graduated) | The deepest mesh: SPIFFE-compatible mTLS, rich L7 traffic management, fine-grained authorization, in sidecar or ambient mode. | Requirements use its depth: multicluster, strict authz policy, L7 traffic engineering, or VM integration. | Alternative to Linkerd; new deployments should start ambient and add waypoints only where L7 is actually needed. | Two data-plane modes mean every existing install carries a migration question, and complexity concentrates even after ambient. |
+| **Linkerd** (Graduated) | The minimalist mesh: automatic mTLS, retries, load balancing, and golden-signal metrics from a small Rust micro-proxy. | The requirement list is mTLS, reliability, and metrics, and operational simplicity beats features. | Alternative to Istio for the common small-platform-team case. | Open source ships weekly, unsupported edge releases since 2.15; versioned stable builds with CVE backports are a Buoyant Enterprise product. |
+| **Meshery** (Incubating) | Not a mesh, a management and benchmarking plane for comparing meshes on your own workloads with repeatable performance runs. | You are in the evaluation phase: same app, same cluster, different meshes, measured. | Blog-post-driven mesh decisions. | Scope its cluster-deploy credentials carefully; a tool that can install a mesh can also remove one. |
+
+#### Observability and Chaos
+
+Prometheus owns metrics, OpenTelemetry owns instrumentation and transport for every signal, Jaeger stores and explores traces, and Fluentd's family moves logs. Thanos and Cortex compete directly to scale Prometheus past one server's retention and reach. Chaos Mesh and Litmus compete to break your systems on purpose so the rest of this spine can watch it happen.
+
+| Option | Model | Operational Shape | Honest Position |
+| --- | --- | --- | --- |
+| Thanos | Extends running Prometheus servers; global query plus object storage | Sidecars or receivers, store gateway, compactor | The incremental path; keeps Prometheus at the edge |
+| Cortex | Centralized, multi-tenant push; Prometheus remote-writes into it | Horizontally scaled microservices over object storage | Capable, but its founding vendor forked it into Grafana Mimir in 2022 |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **Prometheus** (Graduated) | Pull-based metrics: scrapes targets, stores a local time series, evaluates alerting rules, answers PromQL; Alertmanager routes what fires. | You need a metrics system at all; it is the assumption the rest of the ecosystem makes. | Nothing; everything else in this category extends it. | A single server has local retention and no multi-cluster view by design; one high-cardinality label can take it down. |
+| **Thanos** (Incubating) | Extends running Prometheus servers with a sidecar uploading blocks to object storage, plus a global, deduplicating query layer. | You already run per-cluster Prometheus and need global query and long retention. | Nothing; it is the lowest-friction path to multi-cluster Prometheus. | Sidecars, queriers, store gateways, and a compactor are each their own failure mode; compactor halts on overlapping blocks are a rite of passage. |
+| **Cortex** (Incubating) | A centralized, natively multi-tenant metrics service that Prometheus servers remote-write into, scaling independently over object storage. | You need hard tenant isolation and central push, and can staff a database-team-sized workload. | Thanos, when native multi-tenancy is a hard requirement. | Remote write forfeits Prometheus's local self-sufficiency; the center going down blinds every edge unless you also keep local Prometheus. |
+| **OpenTelemetry** (Graduated) | The instrumentation standard: one API and SDK set, one wire protocol (OTLP), and a Collector for traces, metrics, and logs. | You are writing any new instrumentation at all. | Vendor-specific instrumentation SDKs and agents. | Maturity varies by signal; logs arrived later and profiling is still emerging, so check the status matrix for your language. |
+| **Jaeger** (Graduated) | A distributed tracing backend, rebuilt in v2 on the OpenTelemetry Collector framework, consuming OTLP natively. | You want a neutral, self-hosted trace backend behind OpenTelemetry, especially where data cannot leave your estate. | Vendor-specific tracing agents and translation layers. | The storage tier (Cassandra or OpenSearch) is the real cost; sampling policy decides what survives to be shown. |
+| **Fluentd** (Graduated) | A collector-router with a large plugin ecosystem routing logs from many sources to many destinations through one declarative pipeline. | You need its plugin breadth or aggregation features specifically. | For new estates, its sibling Fluent Bit is the better default at the edge. | Ruby runtime cost at high throughput is exactly why Fluent Bit exists; development energy has moved to the sibling project. |
+| **OpenCost** (Incubating) | Meters Kubernetes resource usage and prices it against cloud billing or on-prem rates, allocated by namespace, deployment, and team. | More than one team shares a cluster and the capacity bill is anyone's recurring argument. | Faith-based capacity negotiation. | Allocation is attribution, not truth; shared and idle cost follow policy choices you must make and defend. |
+| **Chaos Mesh** (Incubating) | A chaos engineering platform injecting precise faults (pod kill, network partition, I/O and time faults) as Kubernetes CRDs. | You want precise, declarative fault injection with minimal platform around it, especially for stateful systems. | Hand-rolled fault scripts and tribal-knowledge incident drills. | A fault injector with cluster-wide privileges is itself a risk; RBAC scoping and namespace allowlists are mandatory. |
+| **Litmus** (Incubating) | A chaos platform built around the program rather than the primitive: a control plane, pass-fail probes, and a trending resilience score. | You are building a recurring, scored, pipeline-gated chaos practice across clusters and teams. | Chaos Mesh, when you want the fuller program scaffolding instead of sharper low-level faults. | Pin ChaosHub experiment versions like any dependency; running unpinned chaos against production is a self-describing mistake. |
+
+#### Security, Policy, and Identity
+
+Security here is at least six separate problems. Detection at runtime is Falco. Admission-time policy is the one direct competition: Open Policy Agent against Kyverno, with Kubernetes's own in-tree CEL admission as a third option every evaluation should include. Machine identity splits into certificates (cert-manager) and workload identity proper (SPIFFE and SPIRE). Human identity is Keycloak. The rest barely overlap; a hardened estate plausibly runs seven of these at once.
+
+| Policy Option | Language | Scope | Honest Position |
+| --- | --- | --- | --- |
+| Open Policy Agent, with Gatekeeper | Rego | General purpose: admission, APIs, CI, Terraform | Most powerful and portable; Rego is a real language to learn |
+| Kyverno | YAML plus CEL | Kubernetes-first | The platform-team favorite: validate, mutate, generate, no new language |
+| ValidatingAdmissionPolicy (in-tree) | CEL | Kubernetes admission validation only | No webhook to run; right for simple rules, not a policy program |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **Falco** (Graduated) | Runtime threat detection watching kernel syscalls through eBPF, plus plugin event sources, against a maintained rule set. | You need to know what workloads actually do at runtime: regulated or multi-tenant clusters. | Nothing; detection has no substitute once prevention has already failed. | Detection only; untuned Falco on a busy estate produces noise until exceptions are curated, and an unread detector is worse than none. |
+| **Open Policy Agent** (Graduated) | A general-purpose policy engine in Rego, embeddable or run as a sidecar, gating admission, CI, and API authorization under one language. | Policy spans more than Kubernetes, or your rules are too data-driven for YAML. | Separate, bespoke policy logic per system (CI gates, admission webhooks, API authz). | Rego has a real learning curve; policy written cleverly becomes unmaintainable exactly like code. |
+| **Kyverno** (Graduated) | Kubernetes policy written as Kubernetes resources: validate, mutate, generate, and verify image signatures in the resources' own grammar. | You are the default policy engine for a Kubernetes platform team; this is the sweet spot. | OPA, when scope stays inside Kubernetes and the team should not have to learn Rego. | Sits on the admission critical path; its availability, latency, and failure policy are cluster-wide facts you must engineer for. |
+| **cert-manager** (Graduated) | Automates X.509 issuance and renewal from any Issuer (ACME, private CA, Vault, Venafi), storing certs in a reconciled Secret. | Effectively every cluster that terminates TLS or runs webhooks; its absence is what needs justifying. | Expiry-driven outage risk and manual certificate rotation. | Automates issuance, not PKI design; trust hierarchy and root custody are still your architecture to get right. |
+| **SPIFFE** (Graduated) | A specification for workload identity: SPIFFE IDs, SVID credentials, and a Workload API with no bootstrap secret required. | More than one platform must agree on who a workload is: mesh-to-mesh, cluster-to-VM, org-to-org. | Per-platform identity (cloud IAM roles, mesh-internal certs) accepted without a federation path. | A spec alone does nothing; the operational reality, and the sharp edges, live in SPIRE or a mesh. |
+| **SPIRE** (Graduated) | The production implementation of SPIFFE: a server and node agents that attest nodes and workloads from platform facts. | Identity must span platforms a single mesh cannot cover: mixed VM and Kubernetes, multi-cloud, federation. | Distributed bootstrap secrets as an identity mechanism. | Real infrastructure on the critical path; registration-entry hygiene at scale is a program, not an install. |
+| **Keycloak** (Incubating) | A self-hosted IAM server for humans: OIDC, OAuth 2.0, SAML, realms, LDAP and AD federation, MFA including passkeys. | You must own human identity: self-hosted or airgapped estates, SSO consolidation without a SaaS IdP. | A cloud identity provider, when you cannot or will not depend on one. | A critical stateful service now on your pager; an identity outage is an everything outage. |
+| **Kubescape** (Incubating) | Kubernetes posture assessment against CIS and NSA-CISA frameworks, with eBPF relevancy filtering for which vulnerable packages are actually loaded. | You need fast posture visibility: pre-audit hardening or recurring compliance evidence. | Assembling config, image, and RBAC scanning from three separate tools. | Assessment is not enforcement; findings still need an owner and a policy engine to make them stick. |
+| **OpenFGA** (Incubating) | Relationship-based authorization in the Zanzibar lineage: model types and relations, store tuples, query access at request time. | Your application's permission model has outgrown roles: sharing, hierarchies, org structures. | Hand-rolled permission queries and ad hoc role checks. | Tuple hygiene, keeping relationships synced with your app's own data, is a standing engineering discipline. |
+| **Cloud Custodian** (Incubating) | Policy-as-code for cloud accounts: YAML policies that select resources across AWS, Azure, and GCP and act on them. | Cloud accounts outnumber the people watching them: cost hygiene, tag enforcement, off-hours cleanup. | Manual account audits and one-off cleanup scripts. | Reactive by nature, correcting what exists minutes or hours later; pair it with pipeline-time checks for the preventive half. |
+
+#### Supply Chain
+
+These three projects are layers, not competitors. in-toto attests to how an artifact was produced. The Update Framework secures how artifacts and metadata are distributed. The Notary Project signs and verifies individual artifacts in OCI registries. One name belongs here that is not a CNCF project: sigstore, with its `cosign` CLI, lives at the OpenSSF; you will meet it in nearly every CNCF project's release pipeline.
+
+| Project | What It Protects | Core Artifact | Typical Verifier |
+| --- | --- | --- | --- |
+| in-toto | The build process: which steps ran, in what order, on what inputs | Signed attestations (SLSA provenance) | Pipeline gates, admission controllers |
+| TUF | The distribution channel: freshness, consistency, key-compromise recovery | Signed role metadata (root, targets, snapshot, timestamp) | Update clients on the TUF client libraries |
+| Notary Project | The individual artifact: publisher identity on an image or blob | Registry-stored signature with X.509 chain | `notation verify`, Kyverno, Ratify |
+| cosign (OpenSSF, for comparison) | The individual artifact: keyless or key-based identity, plus a transparency log | Registry-stored signature or Sigstore bundle | `cosign verify`, policy-controller, Kyverno |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **in-toto** (Graduated) | Attests to how an artifact was built: signed layouts name authorized steps, signed link metadata records what each step consumed and produced. | A regulator or incident responder will ask how an artifact came to exist. | Trusting a build pipeline on reputation alone; underlies SLSA provenance and GitHub Artifact Attestations. | Full layout verification is rarely deployed end to end; most adopters stop at emitting provenance without a layout that verifies it. |
+| **The Update Framework** (Graduated) | Secures distribution across four signed metadata roles (root, targets, snapshot, timestamp) so a compromised mirror cannot feed stale or substituted files. | You operate a distribution channel crossing infrastructure you do not fully control, including one-way airgap transfers. | Plain registry signing, once a mirror or courier sits between publisher and consumer. | There is no "tuf install" product; standing up a repository is real integration engineering, and broken timestamp re-signing halts updates on a schedule. |
+| **Notary Project** (Incubating) | Signs and verifies OCI artifacts via `notation`, with signatures stored in the registry and a trust store and trust policy driving verification. | Your organization already runs certificate-lifecycle PKI and wants CA-based identity and revocation. | cosign, when you want enterprise PKI, CRLs, and RFC 3161 timestamping instead of keyless OIDC identity. | Most upstream projects publish cosign signatures, not Notation ones; it tends to be the tool for what you sign, not what you consume. |
+
+#### Application Delivery
+
+This category moves software onto clusters: Helm packages it, Flux and Argo CD reconcile it from Git in the one head-to-head rivalry in this chapter, Tekton and Argo Workflows run pipelines, and Backstage fronts the whole estate with a developer portal.
+
+| Dimension | Flux | Argo CD |
+| --- | --- | --- |
+| Architecture | Toolkit of small controllers, API-only | Product with API server, UI, and its own CLI |
+| UI | None in-project; bring your own | First-class web UI, the project's defining feature |
+| Helm handling | Real Helm releases via HelmRelease, with remediation | Charts rendered to manifests; no Helm release state |
+| Pick when | GitOps as platform plumbing: Helm-heavy, airgapped, controller-minded | GitOps as a product for people: UI-led adoption, mixed teams |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **Helm** (Graduated) | The package manager for Kubernetes: bundles manifests into versioned charts and manages installed releases with upgrade, rollback, and history. | You package anything installed more than once or handed to anyone else. | Nothing; it is the lingua franca almost every other project here consumes. | No reconciliation on its own; drift after a release is invisible until the next upgrade, which is the gap GitOps tools fill. |
+| **Flux** (Graduated) | A GitOps toolkit of small controllers (source, kustomize, helm, notification) reconciling cluster state continuously from Git, OCI, Helm, or S3. | GitOps is infrastructure for you: Helm-heavy estates, registry-driven airgap delivery, fleet-scale platforms. | Manual `helm upgrade` runs in CI; alternative to Argo CD. | No UI ships with the project; you observe it through kubectl, the CLI, and your own monitoring. |
+| **Argo** (Graduated) | One project, four subprojects: Argo CD (GitOps with a first-class UI), Workflows (DAG pipelines), Rollouts (canary and blue-green), Events. | Humans are first-class consumers of delivery: mixed-skill teams, visual drift inspection that shortens incidents. | Alternative to Flux for the GitOps controller slot. | Argo CD renders Helm charts to manifests with no release state; "helm rollback" knowledge does not transfer. |
+| **Tekton** (Incubating) | A Kubernetes-native CI and CD framework: Tasks and Pipelines are custom resources, every step runs as a container in a pod. | CI must run inside your boundary with cluster-grade controls: regulated, airgapped, or provenance-driven estates. | Hosted CI, when sovereignty or provenance requirements rule it out. | Developer experience is the cost; nontrivial pipelines in YAML CRs are verbose and the reusable-task ecosystem is thin. |
+| **KubeVela** (Incubating) | An application delivery control plane on the Open Application Model: developers describe Applications with traits, platforms define what traits mean in CUE. | A platform team is deliberately building a paved road for dozens of application teams. | A pile of Helm chart values and tribal conventions for "how we deploy here." | The Open Application Model never became an industry standard beyond KubeVela; definitions do not transfer if you leave. |
+| **Operator Framework** (Incubating) | The SDK for building operators, plus Operator Lifecycle Manager for installing and upgrading them from catalogs; OLM v1 is a ground-up redesign. | You encode real operational logic for software you own (the SDK), or run many third-party operators at many-cluster scale (OLM). | Hand-rolled install and upgrade runbooks for complex stateful software. | Know which OLM generation, v0 or v1, a given cluster runs; the docs and habits for each differ. |
+| **Backstage** (Incubating) | A framework for internal developer portals: a software catalog, scaffolder templates, TechDocs, and a large plugin ecosystem. | Discovery and ownership across many teams is a real pain you can staff a team against. | A disciplined wiki and a spreadsheet, once the organization outgrows that being the correct engineering answer. | It is a framework, not a product; underfunded deployments rot visibly, and a stale catalog is an expensive way to show wrong answers. |
+| **Artifact Hub** (Incubating) | Search and discovery across Helm charts, OLM operators, Falco rules, policies, Tekton tasks, and more, with publisher verification. | You are evaluating any third-party chart, operator, or policy before adopting it. | A GitHub search box, the honest but weaker competitor. | Listing is not endorsement; anyone can publish, and scanning is shallow. |
+
+#### Application Runtime
+
+These projects live beside your application code at runtime. Dapr gives app code a sidecar API for distributed-systems building blocks, Knative makes HTTP workloads serverless, and KEDA scales any workload from event-source metrics; the overlap between all three is autoscaling.
+
+| Dimension | Dapr | Knative | KEDA |
+| --- | --- | --- | --- |
+| Core job | Building-block APIs for app code | Serverless HTTP serving and eventing | Event-driven autoscaling of any workload |
+| Code impact | Apps call Dapr HTTP or gRPC APIs | None required; standard HTTP container | None; scaling is declared beside the workload |
+| Scales to zero | Not its job | Yes, on request traffic | Yes, on event-source metrics |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **Dapr** (Graduated) | A uniform sidecar API for distributed-systems building blocks: state, pub/sub, service invocation, actors, durable workflows, over swappable backend components. | You build many services needing the same distributed plumbing, and portability across environments is a real requirement. | Linking a broker or database SDK directly into every service. | A sidecar per pod costs memory and a hop of latency; it overlaps a service mesh only on mTLS and retries, and running both doubles the sidecar bill. |
+| **Knative** (Graduated) | Makes HTTP workloads serverless on Kubernetes: a URL, automatic revisions, traffic splitting, and request-based scale to zero. | Many request-driven services have idle periods and you want functions-platform ergonomics on your own clusters. | Plain Deployments plus an HPA, for services whose traffic has real idle time. | Cold starts are physics; always-on latency-sensitive services gain nothing from scale to zero and should set a minimum. |
+| **KEDA** (Graduated) | Scales workloads on signals the built-in HPA cannot see: queue depth, stream lag, cron, Prometheus queries, through 60-plus scalers. | Consumption-shaped workloads (queue consumers, stream processors, batch) need to track their sources. | The built-in HPA, for anything not CPU or memory shaped. | Scaling on source metrics can just move the bottleneck downstream; you still own the capacity math. |
+| **NATS** (Graduated, Nov 2026) | A small-core messaging system (publish, subscribe, request-reply) with JetStream adding persistence, streams, and KV and object stores. | Service-to-service messaging and edge connectivity need one small, dependable component instead of a messaging estate. | Kafka, when the workload is request-reply and work queues rather than high-throughput event streaming with deep retention. | A 2025 licensing dispute (the lead vendor tried pulling it from CNCF) was resolved in the project's favor, but maintainer concentration in one vendor is still worth weighing. |
+| **CloudEvents** (Graduated) | Not a server, a specification: a common event envelope with precise bindings to HTTP, Kafka, AMQP, MQTT, NATS, and gRPC. | Events cross team or system boundaries, especially with Knative Eventing in the mix. | An in-house envelope convention, which is fine inside one team and a tax everywhere else. | It standardizes the envelope, not the payload; schema versioning for `data` is still your problem. |
+| **OpenFeature** (Incubating) | A vendor-neutral feature-flag evaluation API with pluggable providers, making flag backends swappable the way OpenTelemetry made telemetry backends swappable. | You introduce feature flags into code expected to live for years. | Coding directly against a vendor SDK, which is only defensible if you are certain the vendor outlives the code. | Still pre-1.0 in spec and in its own flagd backend; SDK compliance rolls out unevenly across languages. |
+| **Microcks** (Incubating) | Turns API specifications (OpenAPI, AsyncAPI, gRPC, GraphQL, SOAP) into live mocks and contract tests, including async Kafka-style APIs. | Multiple teams integrate through specified APIs, or a consumer needs a dependency's API before it ships. | Hand-rolled mock servers per protocol, and manual contract reviews. | Mocks are only as good as the examples in your specs; thin specs yield thin mocks. |
+
+#### Data and Storage
+
+Stateful systems are where Kubernetes stops being forgiving. Storage providers (Rook, Longhorn, CubeFS) genuinely compete for the "where do my PersistentVolumes come from" decision. Data systems (etcd, TiKV, Vitess, Strimzi) compete with the broader database and broker market, not with each other. Operators make day 1 look trivial; none of them make day 2 trivial.
+
+| Dimension | Rook (Ceph) | Longhorn | CubeFS |
+| --- | --- | --- | --- |
+| What it provides | Block, filesystem, and S3 object from one Ceph cluster | Replicated block volumes, RWX via NFS export | Distributed POSIX filesystem plus S3 and HDFS access |
+| Scale sweet spot | Tens to hundreds of nodes, petabytes | Small to mid clusters, edge included | Datacenter scale, hundreds of petabytes proven |
+| Operational weight | Heavy: Ceph expertise required when it hurts | Light: approachable UI and model | Heavy: usually run as its own storage estate |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **etcd** (Graduated) | A strongly consistent, Raft-replicated key-value store with ordered watch streams; the database under every Kubernetes control plane. | You rarely choose it; you operate it well, with dedicated disks and rehearsed snapshot and restore drills. | Nothing; it is already running under every cluster you have. | It is a coordination store, not a database; practical dataset ceiling is single-digit gigabytes, and quorum loss is an outage. |
+| **Rook** (Graduated) | Runs Ceph (block, POSIX filesystem, S3 object) on Kubernetes as an operator over CRDs. | A platform team offers multi-protocol storage as a service on substantial hardware, with real petabyte ambitions. | A SAN plus a NAS plus S3, replaced by software you control. | When Ceph hurts, it hurts in Ceph vocabulary; Rook does not exempt you from learning the system underneath. |
+| **Longhorn** (Incubating) | Distributed block storage with volume-level replication, snapshots, and backup and DR, run from CRDs and a readable UI. | You need resilient PVs on your own metal or edge hardware and storage bandwidth is measured in hours per month. | Rook, when Ceph's learning curve and hardware appetite exceed the need. | Block-first; RWX arrives via an NFS layer with its own failure modes, and rebuild storms after node loss can be slow. |
+| **CubeFS** (Graduated) | A distributed storage system serving one dataset over POSIX, HDFS-compatible, and S3-compatible protocols at hundreds-of-petabyte scale. | You are consolidating file, object, and HDFS access for data and AI platforms at serious scale. | Running three separate systems for file, object, and big-data access. | Community and documentation depth concentrate in Chinese-language channels; below hundreds of terabytes the machinery outweighs the benefit. |
+| **TiKV** (Graduated) | A distributed, transactional key-value store with Raft-replicated regions and a Placement Driver; the storage layer under TiDB, usable standalone. | You are building a system that needs a scalable transactional KV substrate and would otherwise build sharding yourself. | Rolling your own sharded key-value layer. | Almost nobody needs a bare distributed KV; most adopters actually want TiDB running on top of it. |
+| **Vitess** (Graduated) | Scales MySQL horizontally without leaving MySQL, via a query-routing proxy in front of many shards with live resharding. | A MySQL estate hits vertical limits and the team and tooling are MySQL-shaped. | Manual sharding, read replicas, and application-level partitioning. | Complexity floor is real; one database on one server does not want Vitess, and the sharding key is still entirely your decision. |
+| **Strimzi** (Incubating) | Runs Apache Kafka on Kubernetes as operators, reconciling brokers, topics, users, and MirrorMaker 2 as declarative objects. | You have already decided on self-hosted Kafka on Kubernetes; running it there without an operator is self-harm. | Hand-tended Kafka clusters and runbook-driven certificate rotation. | The Kafka 4.0 KRaft transition (ZooKeeper removed) is a cliff edge for older estates; read release notes before crossing it. |
+| **Fluid** (Incubating) | A data orchestration layer with a Dataset abstraction binding remote data to pluggable caching runtimes, scheduling pods near warm data. | Training and analytics jobs are IO-bound against remote storage and GPU idle time is a visible cost. | Building cache plumbing yourself, per engine, or accepting the latency. | You now run cache clusters, with memory and SSD budgets and a second place data can go stale. |
+
+#### Machine Learning
+
+The CNCF's ML shelf is short and complementary, with no head-to-head rivalry. Kubeflow is the broad platform for the ML lifecycle. KServe is the serving specialist. HAMi sits below both, slicing physical GPUs so nothing in the cluster wastes the most expensive hardware it owns.
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **Kubeflow** (Graduated) | The ML lifecycle platform on Kubernetes: Pipelines for DAG workflows, Trainer for distributed training, Katib for tuning, Notebooks, Model Registry. | An organization runs ML as a discipline on its own Kubernetes: multiple teams, shared GPUs, audit requirements. | Ad hoc training scripts and a scientist's terminal history standing in for tracking. | The full integrated platform is heavy; many teams quietly run only Pipelines or only Trainer standalone, which is legitimate. |
+| **KServe** (Incubating) | Model inference as a platform, predictive and generative: declare an InferenceService and get a runtime, autoscaling, and canary traffic splitting. | Models are products: many models, many versions, canary discipline, autoscaling on shared clusters. | A hand-wired Flask app in front of a pickled model. | Scale-to-zero and cold starts sit badly with large models; loading tens of gigabytes on first request needs deliberate design. |
+| **HAMi** (Incubating) | Shares GPUs by virtualizing device fractions (memory and compute percent) so multiple pods pack onto one card with enforced isolation. | GPU utilization dashboards embarrass you: shared inference clusters, notebook farms, GPU-touching CI. | Whole-card allocation for workloads that use a tenth of a card. | CUDA interception is clever, not magic; isolation is softer than hardware MIG, and noisy neighbors can surface in the tails. |
+
+#### Edge, Metal, and Infrastructure
+
+KubeEdge and OpenYurt both extend a cluster to edge nodes over unreliable links and disagree about how much of Kubernetes to replace to get there. metal3-io provisions the bare metal under your clusters. Crossplane inverts the relationship: instead of putting Kubernetes on infrastructure, it manages infrastructure from inside Kubernetes.
+
+| Dimension | KubeEdge | OpenYurt |
+| --- | --- | --- |
+| Approach | Replaces the node agent with EdgeCore and a cloud-edge message hub | Keeps the stock kubelet; adds YurtHub caching proxy and node pools |
+| IoT devices | First class: device CRDs, protocol mappers | Out of core; integrates EdgeX Foundry separately |
+| Upstream drift risk | Custom edge agent tracks upstream Kubernetes by release | Minimal; unmodified Kubernetes underneath |
+
+| Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
+| --- | --- | --- | --- | --- |
+| **KubeEdge** (Graduated) | Extends a Kubernetes control plane to edge nodes over a purpose-built cloud-edge channel, with device CRDs and protocol mappers for IoT. | Edges are genuinely constrained or disconnected and physical devices must be modeled and managed. | OpenYurt, when devices and deep disconnection, not just distance, dominate the problem. | EdgeCore is not a kubelet; some ecosystem agents and CNI assumptions need edge-specific handling. |
+| **OpenYurt** (Incubating) | Converts a standard cluster into an edge cluster with no forked components, via a caching proxy beside the stock kubelet plus per-site node pools. | Edges are small-server-shaped across many sites and you want to stay close to stock upstream Kubernetes. | KubeEdge, when your edges run ordinary workloads rather than managing physical devices. | Autonomy is cache-deep; it replays what it has seen, so very long disconnections have edges KubeEdge's local store handles more thoroughly. |
+| **metal3-io** (Incubating) | A declarative API for bare metal servers: the BareMetalHost CRD and operator inspect, power-manage, and image hardware through kubectl. | Fleets of bare metal must become and remain Kubernetes clusters declaratively, especially under Cluster API. | PXE scripts and hand-tended server provisioning. | Needs a management cluster to exist first, and BMC fleets are notoriously inconsistent across vendors. |
+| **Crossplane** (Graduated) | Turns a Kubernetes cluster into a control plane for anything with an API; providers reconcile external resources continuously. | A platform team offers infrastructure self-service with one reconciled control plane behind one GitOps front door. | Plan-and-apply tooling, for teams that actually want continuous drift correction instead of periodic review. | A control plane that can delete production databases is itself critical infrastructure; the v1-to-v2 transition means two dialects are still in the wild. |
+
+#### Reading a Project Page Correctly
+
+A few habits keep you from getting burned by a stale summary, including this one:
+
+* Check cncf.io/projects directly before you commit architecture to anything above; status changes between KubeCon events, and this manual is a snapshot.
+* A Graduated badge means governance and adoption, not fitness for your estate. The weaknesses column above is the point of this manual; project marketing rarely volunteers it.
+* "On the landscape" (landscape.cncf.io) and "hosted by the CNCF" are different claims. A vendor logo on the landscape map passed no review at all.
+* Single-vendor concentration (Linkerd and Buoyant, NATS and Synadia, HAMi and dynamia.ai) is not disqualifying, but it changes what you are actually trusting: one company's roadmap and solvency, with CNCF code ownership as the backstop if that company steps back.
+* When a project's release notes mention a major rewrite (Crossplane v2, Helm 4, KServe's LLMInferenceService), assume the blog posts and tutorials you find first describe the old version until you check the date.
+
+#### Sources
+
+- [https://www.cncf.io/projects/](https://www.cncf.io/projects/) (Graduated and Incubating project roster, checked 2026-12-09)
+- [https://landscape.cncf.io/](https://landscape.cncf.io/) (the full market landscape, not a maturity list)
+- [https://www.cncf.io/toc/](https://www.cncf.io/toc/) (Technical Oversight Committee, graduation criteria)
+- [https://www.cncf.io/announcements/](https://www.cncf.io/announcements/) (graduation and incubation announcements, including KubeVirt and NATS, both November 10, 2026)
 
