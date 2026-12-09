@@ -1,6 +1,6 @@
 ---
 title: "Keycloak Field Manual"
-description: "Realms, clients, users, OIDC flows, and kcadm.sh administration offline."
+description: "OAuth 2.0 and OpenID Connect from zero, then running Keycloak: realms, clients, users, tokens, kcadm.sh administration and the failures you meet in production."
 sidebar:
   label: "Keycloak"
   order: 25
@@ -12,48 +12,117 @@ Download the [Keycloak PDF](/field-manuals/keycloak.pdf) for offline use, or rea
 
 ## About This Manual
 
-Commands for running and administering Keycloak: the server, `kcadm.sh`, realms, clients, users, tokens, and the failures you meet in production. Written against **Keycloak 26.8** (26.8.1, the current release as of 2026-10-27), the Quarkus-based distribution driven by `kc.sh`. Keycloak has no LTS line; only the newest version gets fixes, so stay current. Every command was checked against the official Keycloak documentation on 2026-10-27. Sample output appears only where it is deterministic; version-dependent behavior is flagged inline.
+This manual teaches OAuth 2.0 and OpenID Connect once, from zero, and then shows you how to run and administer Keycloak: the server, the `kcadm.sh` command line, realms, clients, users, roles, tokens, sessions, events and the failures you meet in production. The [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/) build on the OAuth and OIDC section here. It leaves out SAML, user federation with LDAP, custom extensions and the Kubernetes operator. You need a Linux host, `curl`, `jq`, a reverse proxy such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) for production, and a PostgreSQL database (see the [Databases Field Manual](/docs/databases/)).
 
-Paths assume the server runs at `https://sso.example.test` with a realm named `demo`. `kc.sh` and `kcadm.sh` live in the distribution's `bin/` directory. Placeholders such as `<client-uuid>` are the object's internal id, not its human name.
+Every command, option and endpoint was checked against the official Keycloak documentation and the OAuth and OIDC specifications on 2026-12-09, for **Keycloak 26.8.2** (released 2026-11-05), the Quarkus-based distribution driven by `kc.sh`. The community project publishes no long-term support line: patch releases go to the current minor version, so plan to follow minor releases. Examples use a server at `https://auth.example.org`, a realm named `demo` and an application at `https://app.example.org`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders; `<client-uuid>` and `<user-id>` are internal ids, not human names.
 
-## Run the Server
+## What It Is
 
-Start in development mode (HTTP on 8080, no hostname checks, throwaway dev database):
+Keycloak is an open source identity provider (IdP): a server that signs people and machines in and hands applications signed proof of who they are. Instead of every application storing passwords and building its own login page, each one sends the user to Keycloak, and Keycloak sends the user back with tokens the application can check. Keycloak is a Cloud Native Computing Foundation incubating project.
+
+For example, an internal dashboard at `https://app.example.org` sends an unauthenticated visitor to Keycloak. Keycloak shows the login page, checks the password and a one-time code, and redirects the browser back to the dashboard with a short code. The dashboard trades that code for tokens and now knows the visitor is `alice`, a member of the `operators` group.
+
+Keycloak organizes everything into a few objects:
+
+| Object | What It Is |
+| --- | --- |
+| Realm | An isolated tenant with its own users, clients, roles, login settings and signing keys. The `master` realm administers the server; put applications in their own realms. |
+| Client | An application or service registered with a realm, identified by a client ID. |
+| User | A person, or the service account behind a machine client. |
+| Group | A set of users that shares roles and attributes. |
+| Role | A named permission, either realm-wide (realm role) or owned by one client (client role). |
+| Client scope | A named bundle of claims and settings that a client can request, such as `email` or `profile`. |
+| Protocol mapper | A rule that copies data, such as group membership, into a token claim. |
+
+## How OAuth 2.0 and OpenID Connect Work
+
+Keycloak speaks two related standards, and every manual in this series that deals with login uses the terms defined here. OAuth 2.0 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) lets an application get limited access to an API on a user's behalf without seeing the user's password. OpenID Connect (OIDC) adds a standard way to learn who the user is on top of OAuth 2.0.
+
+### The Parties
+
+| Term | Meaning | In This Manual |
+| --- | --- | --- |
+| Issuer | The URL that names the identity provider. It appears in every token's `iss` claim and must match exactly, character for character. OAuth calls this party the authorization server; OIDC calls it the OpenID provider. | `https://auth.example.org/realms/demo` |
+| Client | An application registered with the issuer. It has a client ID, and a confidential client also has a client secret. | `webapp` |
+| Confidential client | A client that runs on a server and can keep a secret. | A web backend |
+| Public client | A client that cannot keep a secret, such as a single-page app or a command-line tool. | A browser app |
+| Resource server | The API that accepts access tokens. | `https://api.example.org` |
+| Redirect URI | The URL on the client that the issuer sends the browser back to after login. It must be registered in advance. | `https://app.example.org/callback` |
+
+### Scopes and Tokens
+
+A scope is a name the client puts in its request to say what it wants. The `openid` scope turns an OAuth request into an OIDC request; `email` and `profile` ask for those claims; `offline_access` asks for a long-lived refresh token. A claim is one field inside a token, such as `sub` (the stable user id) or `email`.
+
+The issuer returns up to three tokens:
+
+| Token | Who Reads It | What It Is For |
+| --- | --- | --- |
+| Access token | The resource server | Proof that the bearer may call the API. Short-lived, typically minutes. Keycloak issues it as a signed JWT (JSON Web Token). |
+| ID token | The client only | Proof of who signed in, with `aud` (audience) set to the client ID. Never send it to an API as an access token. |
+| Refresh token | The issuer only | Trades for a fresh access token without another login. Keep it secret. |
+
+A client validates a token by checking its signature against the issuer's public keys, then `iss`, `aud`, `exp` (expiry) and `iat` (issued at). The public keys live at the JWKS (JSON Web Key Set) URL, and the issuer advertises every endpoint in a discovery document at `<issuer>/.well-known/openid-configuration`. Point client libraries at the discovery URL and let them resolve the rest.
+
+### The Flows
+
+A flow (OAuth calls it a grant) is the sequence a client follows to get tokens. The OAuth 2.0 Security Best Current Practice, [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700), published in January 2025, narrows the choice:
+
+| Flow | Use It For | Status Under RFC 9700 |
+| --- | --- | --- |
+| Authorization code with PKCE | Any user login: web apps, single-page apps, native and CLI apps | Use it. PKCE (Proof Key for Code Exchange, [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)) is required for public clients and recommended for confidential ones. |
+| Client credentials | A machine calling an API as itself, with no user | Use it, with a confidential client. |
+| Refresh token | Renewing access without a new login | Use it. Public clients must use rotation or sender-constrained tokens. |
+| Implicit | Old single-page apps | Do not use. |
+| Resource owner password credentials | Apps that collect the user's password themselves | Must not be used. Keycloak calls it "direct access grants"; keep it off except for test clients. |
+
+In the authorization code flow, the client redirects the browser to the issuer with its client ID, redirect URI, scopes, a random `state` value and a PKCE challenge. After login, the issuer redirects back with a one-time code. The client sends the code, its PKCE verifier and, if confidential, its secret to the token endpoint and receives tokens. RFC 9700 also requires the issuer to compare redirect URIs by exact string match, which is why most redirect failures are a single character.
+
+## Install and Run the Server
+
+You need either a container runtime or a Java runtime. The distribution supports OpenJDK 21 and, since 26.6.0, OpenJDK 25; the official container image runs on OpenJDK 21. Download `keycloak-26.8.2.zip` from the project's GitHub releases, unpack it, and work from its directory, or use the image `quay.io/keycloak/keycloak:26.8.2`.
+
+Start a throwaway server on the container image (HTTP on port 8080, an embedded development database, and a first admin account):
+
+```console
+$ docker run --rm -p 127.0.0.1:8080:8080 -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD='<password>' quay.io/keycloak/keycloak:26.8.2 start-dev
+```
+
+From the unpacked distribution, start the same development server:
 
 ```console
 $ bin/kc.sh start-dev
 ```
 
-Create the first admin by exporting credentials before first start:
-
-```console
-$ KC_BOOTSTRAP_ADMIN_USERNAME=admin KC_BOOTSTRAP_ADMIN_PASSWORD='<password>' bin/kc.sh start-dev
-```
-
-The variables only act on first startup; after that they are ignored and the logs note the failed creation.
+Keycloak has no default admin. Set `KC_BOOTSTRAP_ADMIN_USERNAME` and `KC_BOOTSTRAP_ADMIN_PASSWORD` before the first start, or open `http://localhost:8080/` from the same host and fill in the form. The variables act only when the `master` realm is created; later starts ignore them. The account they create is marked temporary: sign in, create a permanent admin, and delete the temporary one.
 
 :::caution
-`start-dev` disables production safeguards and caches. Never expose it beyond localhost.
+`start-dev` disables production safeguards, uses a throwaway database and serves plain HTTP. Never expose it beyond localhost.
 :::
 
-For production, bake the build-time options once:
+### Run in Production
+
+Production mode separates build-time options, baked into the server once, from runtime options. Bake the database vendor, health checks and metrics:
 
 ```console
 $ bin/kc.sh build --db=postgres --health-enabled=true --metrics-enabled=true
 ```
 
-Then start with the runtime options that matter:
+Start with the runtime options that matter behind a reverse proxy that terminates TLS:
 
 ```console
-$ bin/kc.sh start --optimized --hostname https://sso.example.test \
+$ bin/kc.sh start --optimized --hostname https://auth.example.org \
     --proxy-headers xforwarded --http-enabled=true \
-    --db-url=jdbc:postgresql://10.0.0.12/keycloak \
+    --db-url=jdbc:postgresql://db.example.org/keycloak \
     --db-username=keycloak --db-password='<password>'
 ```
 
-`--optimized` skips the build step and trusts the baked image; a changed build option then errors until you rebuild. `--hostname` pins the public URL, `--proxy-headers` trusts `X-Forwarded-*` from your reverse proxy, and `--http-enabled=true` allows plain HTTP behind edge TLS termination. Every option also exists as a `KC_` environment variable (`--db-url` is `KC_DB_URL`).
+`--optimized` skips the build step and trusts the baked server; a changed build option then fails until you rebuild. `--hostname` pins the public URL, which becomes the issuer prefix. `--proxy-headers xforwarded` trusts `X-Forwarded-*` headers from your proxy (use `forwarded` for the standard `Forwarded` header); accept them only from the proxy, never directly from clients. `--http-enabled=true` allows plain HTTP between the proxy and Keycloak. `--hostname-strict` defaults to `true`, so Keycloak never derives its URL from request headers.
 
-Health and metrics live on the management interface, port 9000 by default. Check readiness:
+Every option also exists as an environment variable: `--db-url` is `KC_DB_URL`. Keycloak evaluates expressions in `KC_` values, so a `$` in a password can be silently altered. Since 26.6.0, a `KCRAW_` prefix (for example, `KCRAW_DB_PASSWORD`) passes the value through exactly as written.
+
+### Check Health and Configuration
+
+Health checks and metrics live on the management interface, port 9000 by default, not on the public port. Check readiness:
 
 ```console
 $ curl -s http://127.0.0.1:9000/health/ready
@@ -65,16 +134,10 @@ Check liveness:
 $ curl -s http://127.0.0.1:9000/health/live
 ```
 
-Read the metrics:
+Read the Prometheus metrics (see the [Prometheus Field Manual](/docs/prometheus/) to scrape them):
 
 ```console
 $ curl -s http://127.0.0.1:9000/metrics
-```
-
-Raise the log level while you debug (category syntax narrows it):
-
-```console
-$ bin/kc.sh start-dev --log-level=org.keycloak.events:debug,info
 ```
 
 Print the configuration the server would run with, and where each value came from:
@@ -83,40 +146,40 @@ Print the configuration the server would run with, and where each value came fro
 $ bin/kc.sh show-config
 ```
 
-Locked out of the admin console? Create a temporary recovery admin:
+Raise the log level for one category while you debug. The first entry is the root level, and each `category:level` pair follows:
 
 ```console
-$ bin/kc.sh bootstrap-admin user
+$ bin/kc.sh start-dev --log-level="info,org.keycloak.events:debug"
 ```
 
-The command prompts for a username and password; `--username` and `--password:env <VAR>` make it scriptable. A service account variant exists for API-only recovery: `bootstrap-admin service`. Delete the temporary account once real access is restored.
+## Administer From the Command Line With kcadm.sh
 
-## kcadm.sh Fundamentals
+The admin console covers everything, but scripts and recovery work go through `kcadm.sh`, which wraps the Admin REST API. `create` sends POST, `get` sends GET, `update` sends PUT and `delete` sends DELETE, against paths relative to `/admin/realms/<realm>`. Any endpoint without a dedicated subcommand works through this pattern, so the REST API reference doubles as the `kcadm.sh` reference. The examples below assume the distribution's `bin/` directory is on your `PATH`.
 
-`kcadm.sh` wraps the Admin REST API: `create` is POST, `get` is GET, `update` is PUT, `delete` is DELETE, against endpoint paths relative to `/admin/realms/<realm>`.
-
-Start an authenticated session (prompts for the password, caches tokens in `~/.keycloak/kcadm.config`):
+Start an authenticated session as an admin of the `master` realm (it prompts for the password and caches tokens in `~/.keycloak/kcadm.config`):
 
 ```console
-$ bin/kcadm.sh config credentials --server https://sso.example.test --realm master --user admin
+$ kcadm.sh config credentials --server https://auth.example.org --realm master --user admin
 ```
 
-Trust a private CA for TLS:
+If the server uses a private CA, point `kcadm.sh` at a truststore that holds it (the [TLS and Certificates Field Manual](/docs/tls_certificates/) covers private CAs):
 
 ```console
-$ bin/kcadm.sh config truststore --trustpass '<password>' ~/.keycloak/truststore.jks
+$ kcadm.sh config truststore --trustpass '<password>' ~/.keycloak/truststore.jks
 ```
 
 The flags you use constantly:
 
 | Flag | Meaning |
 | --- | --- |
-| `-r <realm>` | Target realm for the operation (not the realm you logged into). |
+| `-r <realm>` | Target realm for the operation (not the realm you logged in to). |
 | `-s key=value` | Set a field on create or update. JSON values go in single quotes. |
-| `-q key=value` | Query parameter on get. |
+| `-q key=value` | Add a query parameter to a get. |
 | `-i` | Print only the created object's id. |
-| `-o` | Print the full response body. |
+| `-o` | Print the created object. |
 | `--fields a,b` | Limit output to the named fields. |
+| `--offset`, `--limit` | Page through long lists. |
+| `-n` | Send the body as given, without first fetching and merging the current object. |
 
 Fetch an object to learn its field names before you update it:
 
@@ -124,17 +187,9 @@ Fetch an object to learn its field names before you update it:
 $ kcadm.sh get realms/demo
 ```
 
-Delete follows the same shape; remove a user by id:
-
-```console
-$ kcadm.sh delete users/<user-id> -r demo
-```
-
-Any Admin REST endpoint without a dedicated subcommand works through this pattern, so the REST API reference doubles as the `kcadm.sh` reference.
-
 ## Realms
 
-List the realms this server holds:
+A realm is the first thing you create for an application, because clients and users live inside it. List the realms this server holds:
 
 ```console
 $ kcadm.sh get realms --fields realm,enabled
@@ -152,9 +207,9 @@ Change a realm setting:
 $ kcadm.sh update realms/demo -s registrationAllowed=false
 ```
 
-Export and import run offline. The server must be stopped first, because they open the database directly.
+### Export and Import
 
-Export one realm, users in separate files:
+Full export and import run offline: stop every Keycloak node first, because the commands open the database directly. Export one realm with users in separate files (the default `--users different_files`, 50 users per file):
 
 ```console
 $ bin/kc.sh export --dir /tmp/export --realm demo
@@ -166,14 +221,14 @@ Export one realm into a single file, users included:
 $ bin/kc.sh export --file /tmp/demo.json --realm demo --users same_file
 ```
 
-Import from a directory (realm files must be named `<realm>-realm.json`):
+Import from a directory. Realm files must be named `<realm>-realm.json` and user files `<realm>-users-<n>.json`, or users are skipped:
 
 ```console
 $ bin/kc.sh import --dir /tmp/export
 ```
 
 :::caution
-Import overrides an existing realm of the same name by default, replacing its configuration. Pass `--override false` to keep existing realms untouched.
+Import replaces an existing realm of the same name by default (`--override true`). Pass `--override false` to keep existing realms untouched.
 :::
 
 Import without replacing existing realms:
@@ -182,32 +237,29 @@ Import without replacing existing realms:
 $ bin/kc.sh import --file /tmp/demo.json --override false
 ```
 
-Partial export runs online through the Admin API and never includes users:
-
-```console
-$ curl -s -X POST "https://sso.example.test/admin/realms/demo/partial-export?exportClients=true&exportGroupsAndRoles=true" \
-    -H "Authorization: Bearer <admin-token>" -o demo-partial.json
-```
+To seed a new server, place realm files in `data/import` and start with `--import-realm`; realms that already exist are skipped. The admin console's partial export (Realm settings, Action, Partial export) runs online but never includes users and masks secrets, so it is not a backup. Back up the database itself, as the [Backup and Recovery Field Manual](/docs/backup_recovery/) describes.
 
 ## Clients
 
-Create a confidential OIDC client and capture its id:
+A client is how an application identifies itself to the issuer, so each application gets its own. Create a confidential OIDC client and capture its internal id:
 
 ```console
 $ CID=$(kcadm.sh create clients -r demo -s clientId=webapp -s publicClient=false \
-    -s 'redirectUris=["https://app.example.test/callback"]' \
-    -s 'webOrigins=["https://app.example.test"]' -i)
+    -s 'redirectUris=["https://app.example.org/callback"]' \
+    -s 'webOrigins=["https://app.example.org"]' -i)
 ```
 
-Redirect URIs match exactly, or by one trailing `*` wildcard segment. Prefer exact URIs.
-
-List the realm's clients:
+Create a public client for a browser or CLI app, with PKCE required:
 
 ```console
-$ kcadm.sh get clients -r demo --fields clientId,enabled
+$ kcadm.sh create clients -r demo -s clientId=spa -s publicClient=true \
+    -s 'redirectUris=["https://app.example.org/spa/callback"]' \
+    -s 'attributes={"pkce.code.challenge.method":"S256"}' -i
 ```
 
-Find an existing client's id:
+Keycloak matches redirect URIs exactly, or by a single trailing `*` wildcard. Register exact URIs in production; a wildcard lets an attacker choose where the code lands.
+
+Find an existing client's internal id from its client ID:
 
 ```console
 $ kcadm.sh get clients -r demo -q clientId=webapp --fields id,clientId
@@ -219,20 +271,20 @@ Read the client secret:
 $ kcadm.sh get clients/$CID/client-secret -r demo
 ```
 
-Rotate the secret (the old one stops working immediately):
+Generate a new secret (the old one stops working at once, so deploy the new value immediately):
 
 ```console
 $ kcadm.sh create clients/$CID/client-secret -r demo
 ```
 
-Create a machine-to-machine client with a service account:
+Create a machine-to-machine client that uses the client credentials flow:
 
 ```console
 $ kcadm.sh create clients -r demo -s clientId=ci-bot -s publicClient=false \
-    -s serviceAccountsEnabled=true -i
+    -s serviceAccountsEnabled=true -s standardFlowEnabled=false -i
 ```
 
-Show the user that backs the service account (roles are assigned to this user):
+Show the service account user behind it; you grant the machine's roles to this user:
 
 ```console
 $ kcadm.sh get clients/<client-uuid>/service-account-user -r demo
@@ -240,26 +292,24 @@ $ kcadm.sh get clients/<client-uuid>/service-account-user -r demo
 
 ## Users
 
-Create a user:
+Users sign in to a realm. Create one:
 
 ```console
 $ kcadm.sh create users -r demo -s username=alice -s enabled=true \
-    -s email=alice@example.test -s firstName=Alice -s lastName=Example
+    -s email=alice@example.org -s firstName=Alice -s lastName=Example
 ```
 
-Set a password, forced to change at next login:
+Set a password the user must change at next login:
 
 ```console
 $ kcadm.sh set-password -r demo --username alice --new-password '<password>' --temporary
 ```
 
-Queue required actions for the next login:
+Queue required actions for the next login (`UPDATE_PASSWORD`, `VERIFY_EMAIL`, `CONFIGURE_TOTP` and `UPDATE_PROFILE` are the common ones):
 
 ```console
 $ kcadm.sh update users/<user-id> -r demo -s 'requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
 ```
-
-Common actions: `UPDATE_PASSWORD`, `VERIFY_EMAIL`, `CONFIGURE_TOTP`, `UPDATE_PROFILE`.
 
 Find a user by username:
 
@@ -267,10 +317,10 @@ Find a user by username:
 $ kcadm.sh get users -r demo -q username=alice
 ```
 
-Search across fields:
+Filter users by email (the match is not exact):
 
 ```console
-$ kcadm.sh get users -r demo -q q=email:example.test
+$ kcadm.sh get users -r demo -q q=email:example.org
 ```
 
 Count the realm's users:
@@ -285,20 +335,19 @@ Disable an account without deleting it:
 $ kcadm.sh update users/<user-id> -r demo -s enabled=false
 ```
 
-Add a user to a group (both ids appear in the path and the body):
+Delete a user by id:
 
 ```console
-$ kcadm.sh update users/<user-id>/groups/<group-id> -r demo \
-    -s realm=demo -s userId=<user-id> -s groupId=<group-id> -n
-```
-
-List a user's groups:
-
-```console
-$ kcadm.sh get users/<user-id>/groups -r demo
+$ kcadm.sh delete users/<user-id> -r demo
 ```
 
 ## Groups and Roles
+
+Roles carry permissions and groups carry people, so you usually grant roles to groups and put users in groups. Create a group:
+
+```console
+$ kcadm.sh create groups -r demo -s name=operators
+```
 
 List the realm's groups with their ids:
 
@@ -306,10 +355,11 @@ List the realm's groups with their ids:
 $ kcadm.sh get groups -r demo
 ```
 
-Create a group:
+Add a user to a group (both ids appear in the path and the body):
 
 ```console
-$ kcadm.sh create groups -r demo -s name=operators
+$ kcadm.sh update users/<user-id>/groups/<group-id> -r demo \
+    -s realm=demo -s userId=<user-id> -s groupId=<group-id> -n
 ```
 
 Create a realm role:
@@ -343,47 +393,76 @@ List what a user holds:
 $ kcadm.sh get users/<user-id>/role-mappings -r demo
 ```
 
-## Identity Flows
+### Put Groups in the Token
 
-The OIDC endpoints worth memorizing, all under `/realms/<realm>`:
+Keycloak does not put group membership in tokens by default, and applications that gate on groups, such as [oauth2-proxy](/docs/oauth2_proxy/), need it. Create a client scope named `groups`, then give it a Group Membership mapper. Keycloak rejects a login request that asks for a scope the client does not have (`Invalid scopes`), so the name matters to clients that request `groups`.
+
+Create the client scope and capture its id:
+
+```console
+$ SID=$(kcadm.sh create client-scopes -r demo -s name=groups -s protocol=openid-connect -i)
+```
+
+Add a mapper that writes group names into a `groups` claim. `full.path` defaults to `true`, which writes `/operators` instead of `operators`:
+
+```console
+$ kcadm.sh create client-scopes/$SID/protocol-mappers/models -r demo \
+    -s name=groups -s protocol=openid-connect -s protocolMapper=oidc-group-membership-mapper \
+    -s 'config={"claim.name":"groups","full.path":"false","id.token.claim":"true","access.token.claim":"true","userinfo.token.claim":"true"}'
+```
+
+Attach the scope to the client as a default scope, so every token for that client carries the claim:
+
+```console
+$ kcadm.sh update clients/$CID/default-client-scopes/$SID -r demo
+```
+
+## Get and Inspect Tokens
+
+With a realm, a client and a user in place, you can test every flow from the shell. The OIDC endpoints all sit under `/realms/<realm>`:
 
 | Endpoint | Path |
 | --- | --- |
 | Discovery | `/.well-known/openid-configuration` |
 | Authorization | `/protocol/openid-connect/auth` |
 | Token | `/protocol/openid-connect/token` |
+| Introspection | `/protocol/openid-connect/token/introspect` |
 | Userinfo | `/protocol/openid-connect/userinfo` |
-| Logout | `/protocol/openid-connect/logout` |
+| Logout (end session) | `/protocol/openid-connect/logout` |
 | Revocation | `/protocol/openid-connect/revoke` |
 | JWKS | `/protocol/openid-connect/certs` |
 
-Read the discovery document (the `issuer` field must match what your apps validate):
+Read the issuer from the discovery document. Keycloak's issuer has no trailing slash, and every client must use this exact string:
 
 ```console
-$ curl -s https://sso.example.test/realms/demo/.well-known/openid-configuration | jq .issuer
+$ curl -s https://auth.example.org/realms/demo/.well-known/openid-configuration | jq -r .issuer
 ```
 
 List the grant types the realm offers:
 
 ```console
-$ curl -s https://sso.example.test/realms/demo/.well-known/openid-configuration | jq .grant_types_supported
+$ curl -s https://auth.example.org/realms/demo/.well-known/openid-configuration | jq .grant_types_supported
 ```
 
-Point client libraries at the discovery URL and let them resolve the rest; hardcode endpoint paths only in tests.
+Get a token as a service account with the client credentials flow, and keep the access token in a variable:
 
-Get a token with the password grant (direct access grants must be enabled on the client; use it for testing, not apps):
+```console
+$ ACCESS_TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=ci-bot -d client_secret='<secret>' \
+    https://auth.example.org/realms/demo/protocol/openid-connect/token | jq -r .access_token)
+```
+
+Decode the token's claims to see what an API will see (this reads the payload; it does not verify the signature):
+
+```console
+$ echo "$ACCESS_TOKEN" | jq -R 'split(".") | .[1] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson'
+```
+
+For a quick user token on a test client, the password grant works when direct access grants are enabled on that client. RFC 9700 forbids it for real applications, so turn it off afterwards:
 
 ```console
 $ curl -s -d grant_type=password -d client_id=webapp -d client_secret='<secret>' \
-    -d username=alice -d password='<password>' \
-    https://sso.example.test/realms/demo/protocol/openid-connect/token
-```
-
-Get a token as a service account:
-
-```console
-$ curl -s -d grant_type=client_credentials -d client_id=ci-bot -d client_secret='<secret>' \
-    https://sso.example.test/realms/demo/protocol/openid-connect/token
+    -d username=alice -d password='<password>' -d scope=openid \
+    https://auth.example.org/realms/demo/protocol/openid-connect/token
 ```
 
 Trade a refresh token for a fresh pair:
@@ -391,41 +470,34 @@ Trade a refresh token for a fresh pair:
 ```console
 $ curl -s -d grant_type=refresh_token -d client_id=webapp -d client_secret='<secret>' \
     -d refresh_token='<refresh-token>' \
-    https://sso.example.test/realms/demo/protocol/openid-connect/token
+    https://auth.example.org/realms/demo/protocol/openid-connect/token
 ```
 
-Call userinfo with the access token:
+Call userinfo with an access token from a user login:
 
 ```console
 $ curl -s -H "Authorization: Bearer <access-token>" \
-    https://sso.example.test/realms/demo/protocol/openid-connect/userinfo
+    https://auth.example.org/realms/demo/protocol/openid-connect/userinfo
 ```
 
-Ask the server whether a token is still active (introspection, confidential clients only):
+Ask the server whether a token is still active (introspection needs a confidential client's credentials):
 
 ```console
 $ curl -s -u webapp:'<secret>' -d token='<access-token>' \
-    https://sso.example.test/realms/demo/protocol/openid-connect/token/introspect
-```
-
-End a session from the client side with its refresh token:
-
-```console
-$ curl -s -d client_id=webapp -d client_secret='<secret>' -d refresh_token='<refresh-token>' \
-    https://sso.example.test/realms/demo/protocol/openid-connect/logout
+    https://auth.example.org/realms/demo/protocol/openid-connect/token/introspect
 ```
 
 ## Sessions and Tokens
 
-Lifespans live on the realm (Realm Settings, Sessions and Tokens tabs in the console):
+Every login creates an SSO session on the server, and token lifetimes bound how long a stolen token stays useful. Lifespans live on the realm (Realm settings, Sessions and Tokens tabs in the console), in seconds:
 
 | Field | Controls |
 | --- | --- |
-| `accessTokenLifespan` | How long an access token is valid (seconds). |
-| `ssoSessionIdleTimeout` | SSO session idle expiry. |
+| `accessTokenLifespan` | How long an access token is valid. |
+| `ssoSessionIdleTimeout` | SSO session expiry after inactivity. |
 | `ssoSessionMaxLifespan` | SSO session absolute cap. |
-| `offlineSessionIdleTimeout` | Offline token idle expiry. |
-| `clientSessionIdleTimeout` | Per-client session idle expiry (0 inherits SSO). |
+| `offlineSessionIdleTimeout` | Offline token expiry after inactivity. |
+| `clientSessionIdleTimeout` | Per-client session idle expiry (0 inherits the SSO value). |
 
 Read the current values:
 
@@ -451,7 +523,7 @@ List a user's live sessions:
 $ kcadm.sh get users/<user-id>/sessions -r demo
 ```
 
-Log out one user everywhere (kills their refresh tokens):
+Log out one user everywhere (this ends their sessions and invalidates their refresh tokens):
 
 ```console
 $ kcadm.sh create users/<user-id>/logout -r demo
@@ -467,16 +539,18 @@ Log out every session in the realm:
 $ kcadm.sh create logout-all -r demo
 ```
 
-Revoke a single token pair server-side:
+Revoke a single refresh token from the client side:
 
 ```console
 $ curl -s -d client_id=webapp -d client_secret='<secret>' -d token='<refresh-token>' \
-    https://sso.example.test/realms/demo/protocol/openid-connect/revoke
+    https://auth.example.org/realms/demo/protocol/openid-connect/revoke
 ```
+
+Access tokens that are already issued stay valid until they expire, because APIs validate them locally against the JWKS. Short access token lifetimes are what make logout and revocation take effect quickly.
 
 ## Events
 
-Store login events for two days and keep the log listener on:
+Events are Keycloak's audit trail: login events answer "who failed to sign in, from where, against which client," and admin events answer "who changed this client and when." Store login events for two days and keep the log listener on:
 
 ```console
 $ kcadm.sh update events/config -r demo -s eventsEnabled=true -s eventsExpiration=172800 \
@@ -489,7 +563,7 @@ Record admin changes too, with full representations:
 $ kcadm.sh update events/config -r demo -s adminEventsEnabled=true -s adminEventsDetailsEnabled=true
 ```
 
-Read the latest events:
+Read the latest 100 events, newest first:
 
 ```console
 $ kcadm.sh get events -r demo --offset 0 --limit 100
@@ -507,7 +581,7 @@ Read the admin change log:
 $ kcadm.sh get admin-events -r demo
 ```
 
-Login events answer "who failed to sign in, from where, against which client." Admin events answer "who changed this client and when." Both expire on `eventsExpiration`; ship them to a log pipeline if you need them longer.
+Stored events expire on `eventsExpiration`; ship the `jboss-logging` output to your log pipeline (see the [Observability Field Manual](/docs/observability/)) if you need them longer.
 
 :::caution
 Deleting events erases the realm's audit trail; export first if you need it.
@@ -521,69 +595,97 @@ $ kcadm.sh delete events -r demo
 
 ## Themes and Email
 
-Set a realm's login theme (custom themes go under `<keycloak-home>/themes/` or in a JAR in `providers/`):
+Users see Keycloak's pages during login, and recovery and verification depend on email, so set both before launch. Set a realm's login theme (custom themes go under `themes/` in the distribution or in a JAR in `providers/`):
 
 ```console
 $ kcadm.sh update realms/demo -s loginTheme=mytheme
 ```
 
-Point the realm at an SMTP relay, then use Realm Settings, Email, Test connection in the console to prove it:
+Point the realm at an SMTP relay, then use Realm settings, Email, Test connection in the console to prove it:
 
 ```console
-$ kcadm.sh update realms/demo -s 'smtpServer={"host":"mail.example.test","port":"587","from":"sso@example.test","starttls":"true"}'
+$ kcadm.sh update realms/demo -s 'smtpServer={"host":"mail.example.org","port":"587","from":"sso@example.org","starttls":"true"}'
 ```
+
+## Upgrade and Recover
+
+Keycloak migrates its database schema automatically the first time a new version starts, and it cannot roll those changes back: the way back is the old installation plus a database backup. Before a minor upgrade, back up the database, read the upgrading guide for every version you cross, and upgrade a staging copy first. Since 26.6.0, patch releases within the same minor version (for example, 26.8.1 to 26.8.2) support rolling updates without downtime.
+
+If nobody can reach the admin console, because the only admin was deleted, disabled or its password lost, create a temporary recovery admin. Stop every Keycloak node first, and pass the same options you start the server with (at least the `--db` options), so the command reaches the real database:
+
+```console
+$ bin/kc.sh bootstrap-admin user --db-url=jdbc:postgresql://db.example.org/keycloak --db-username=keycloak --db-password='<password>'
+```
+
+The command prompts for a password; `--username <name>` and `--password:env <VARIABLE>` make it scriptable, and the username defaults to `temp-admin`. `bootstrap-admin service` creates a temporary service account instead, for API-only recovery. Start the server, sign in, repair the real admin, and delete the temporary account; it is a standing credential until you do.
 
 ## When It Breaks
 
-### Invalid Redirect URI
+### Login Page Says Invalid Redirect URI
 
-The login page shows "Invalid parameter: redirect\_uri" and the event log records `LOGIN_ERROR`. Read what the client allows:
+The login page shows "Invalid parameter: redirect_uri" and the event log records `LOGIN_ERROR`. The application sends a URI the client does not allow. Read what the client allows:
 
 ```console
 $ kcadm.sh get clients/<client-uuid> -r demo --fields clientId,redirectUris
 ```
 
-Add the exact URI the app sends:
+Compare it with the `redirect_uri` parameter in the browser's address bar on the failed request, then register the exact URI the app sends:
 
 ```console
-$ kcadm.sh update clients/<client-uuid> -r demo -s 'redirectUris=["https://app.example.test/callback"]'
+$ kcadm.sh update clients/<client-uuid> -r demo -s 'redirectUris=["https://app.example.org/callback"]'
 ```
 
-The match is character-exact apart from a trailing `*`; scheme, host, port, and path must all agree.
+Scheme, host, port and path must all agree; `http` versus `https` behind a proxy is the most common difference.
 
-### Wrong Issuer or Audience Behind a Reverse Proxy
+### Apps Reject Tokens With an Issuer Mismatch
 
-Apps reject tokens with issuer mismatch errors, or links in emails point at an internal address. The usual cause: Keycloak does not know its public URL. See what Keycloak resolves:
+Apps reject tokens with issuer errors, or links in emails point at an internal address. Keycloak does not know its public URL, usually because `--hostname` or `--proxy-headers` is missing. See what Keycloak resolves:
 
 ```console
-$ curl -s https://sso.example.test/realms/demo/.well-known/openid-configuration | jq .issuer
+$ curl -s https://auth.example.org/realms/demo/.well-known/openid-configuration | jq -r .issuer
 ```
 
 Fix the hostname and proxy options and restart:
 
 ```console
-$ bin/kc.sh start --optimized --hostname https://sso.example.test --proxy-headers xforwarded --http-enabled=true
+$ bin/kc.sh start --optimized --hostname https://auth.example.org --proxy-headers xforwarded --http-enabled=true
 ```
 
-While debugging, start once with `--hostname-debug=true` and read `/realms/demo/hostname-debug` to see exactly which headers and options resolved to which URLs. `--hostname-strict=false` (dynamic hostnames) is for labs, not production.
+To see which headers and options resolved to which URLs, start once with `--hostname-debug=true` and open `/realms/master/hostname-debug`. Do not turn `--hostname-strict` off in production to make the error go away.
 
-### Client Secret Rejected
+### Token Calls Fail Because the Client Is Rejected
 
-Token calls fail with `invalid_client` or `unauthorized_client`. Compare the secret the app sends with the one Keycloak holds:
+Token calls fail with `invalid_client` or `unauthorized_client`. The secret is wrong or stale, or the flow is disabled on the client. Read the secret Keycloak holds and compare it with the one the app sends:
 
 ```console
 $ kcadm.sh get clients/<client-uuid>/client-secret -r demo
 ```
 
-Rotate it and redeploy the app with the new value:
+Check that the flow the app uses is enabled on the client:
+
+```console
+$ kcadm.sh get clients/<client-uuid> -r demo --fields standardFlowEnabled,serviceAccountsEnabled,directAccessGrantsEnabled,publicClient
+```
+
+If the secret leaked or is unknown, generate a new one and redeploy the app with it:
 
 ```console
 $ kcadm.sh create clients/<client-uuid>/client-secret -r demo
 ```
 
-### User Locked by Brute Force Protection
+### Login Fails With Invalid Scopes
 
-The user sees "Invalid username or password" forever while the admin console shows the account temporarily disabled. Read the lock state:
+The login fails before the login page appears, and the event log records a `LOGIN_ERROR` whose reason reads `Invalid scopes: ...`. The client requested a scope, such as `groups`, that is not a client scope assigned to that client. List the scopes the client has:
+
+```console
+$ kcadm.sh get clients/<client-uuid>/default-client-scopes -r demo
+```
+
+Create and assign the missing scope, as Put Groups in the Token shows, or stop the application from requesting it.
+
+### User Locked Out by Brute Force Protection
+
+The user sees "Invalid username or password" with the right password, while the admin console shows the account temporarily locked. Read the lock state:
 
 ```console
 $ kcadm.sh get attack-detection/brute-force/users/<user-id> -r demo
@@ -595,31 +697,31 @@ Clear the failures and release the lock:
 $ kcadm.sh delete attack-detection/brute-force/users/<user-id> -r demo
 ```
 
-Tuning lives on the realm: `bruteForceProtected`, `failureFactor`, `waitIncrementSeconds`, and `maxFailureWaitSeconds`.
+Tuning lives on the realm: `bruteForceProtected`, `failureFactor`, `waitIncrementSeconds` and `maxFailureWaitSeconds`.
 
-### Realm Import Conflicts
+### Realm Import Skipped or Replaced a Realm
 
-`kc.sh import` logs that a realm was skipped, or replaces one you meant to keep. Default behavior is `--override true`, which replaces the existing realm wholesale. Re-run preserving what exists:
+`kc.sh import` replaced a realm you meant to keep, or `--import-realm` logged that a realm was skipped. The command defaults to `--override true`, and startup import always skips existing realms. Re-run the command, preserving what exists:
 
 ```console
 $ bin/kc.sh import --dir /tmp/export --override false
 ```
 
-Remember the file naming rule: `<realm>-realm.json`, with user files beside it. Partial exports contain no users, so importing one never restores accounts.
+Check the file names too: `<realm>-realm.json`, with user files beside it. Partial exports contain no users, so importing one never restores accounts.
 
-### Token Rejected for Clock Skew
+### Fresh Tokens Rejected as Not Yet Valid or Expired
 
-Apps report "Token is not active" or `invalid_grant` on fresh tokens. Compare clocks between the app host and the Keycloak host:
+Apps report "Token is not active" or reject tokens that were issued seconds ago. The clocks on the app host and the Keycloak host disagree. Compare them on each host:
 
 ```console
 $ date -u
 ```
 
-Fix time sync (chrony or ntpd) on whichever host drifts. Tokens carry `iat` and `exp` in seconds; even one minute of drift breaks short-lived tokens.
+Fix time sync (chrony or ntpd) on whichever host drifts. Tokens carry `iat` and `exp` in seconds, and one minute of drift breaks short-lived tokens.
 
-### Database Connection Pool Exhausted
+### Logins Hang Under Load
 
-Logins hang and the log shows acquisition timeouts such as "Unable to acquire JDBC Connection". Check the pool from the readiness probe (the database check needs metrics enabled at build time):
+Logins hang and the log shows acquisition timeouts such as "Unable to acquire JDBC Connection". The database connection pool (100 connections by default) is exhausted, or the database is slow. Check the readiness probe, which includes the database check when metrics are enabled at build time:
 
 ```console
 $ curl -s http://127.0.0.1:9000/health/ready
@@ -633,22 +735,47 @@ $ bin/kc.sh start --optimized --db-pool-max-size=200
 
 If the pool refills and drains again, the database itself is slow; look at the database before raising the cap further.
 
-### Admin Account Lost
+## Quick Reference
 
-Nobody can reach the admin console: the only admin was deleted, disabled, or its password forgotten. Create a temporary admin on the running server:
+| Task | Command |
+| --- | --- |
+| Development server | `bin/kc.sh start-dev` |
+| Bake build options | `bin/kc.sh build --db=postgres --health-enabled=true --metrics-enabled=true` |
+| Production start | `bin/kc.sh start --optimized --hostname https://auth.example.org --proxy-headers xforwarded` |
+| Effective configuration | `bin/kc.sh show-config` |
+| Readiness | `curl -s http://127.0.0.1:9000/health/ready` |
+| Log in with kcadm.sh | `kcadm.sh config credentials --server <url> --realm master --user admin` |
+| Export a realm (server stopped) | `bin/kc.sh export --dir <dir> --realm demo` |
+| Import without overwrite | `bin/kc.sh import --dir <dir> --override false` |
+| Find a client's id | `kcadm.sh get clients -r demo -q clientId=<client-id> --fields id` |
+| Read a client secret | `kcadm.sh get clients/<client-uuid>/client-secret -r demo` |
+| Temporary password | `kcadm.sh set-password -r demo --username <user> --new-password '<password>' --temporary` |
+| Grant a realm role | `kcadm.sh add-roles -r demo --uusername <user> --rolename <role>` |
+| Log a user out everywhere | `kcadm.sh create users/<user-id>/logout -r demo` |
+| Release a brute force lock | `kcadm.sh delete attack-detection/brute-force/users/<user-id> -r demo` |
+| Failed logins | `kcadm.sh get events -r demo -q type=LOGIN_ERROR` |
+| Issuer string | `curl -s <issuer>/.well-known/openid-configuration \| jq -r .issuer` |
+| Recovery admin (nodes stopped) | `bin/kc.sh bootstrap-admin user` plus the server's `--db` options |
 
-```console
-$ bin/kc.sh bootstrap-admin user
-```
-
-Sign in with it, repair or recreate the real admin account, and then delete the temporary one; it is a standing credential until you do.
+| Term | One-Line Meaning |
+| --- | --- |
+| Issuer | The IdP's URL; the exact `iss` value every client checks. |
+| Client | An application registered with the issuer, with a client ID and, if confidential, a secret. |
+| Scope | A name the client requests, such as `openid`, `email` or `groups`. |
+| Access token | Sent to APIs; short-lived. |
+| ID token | Read by the client only; says who signed in. |
+| Refresh token | Sent back to the issuer only; renews access. |
 
 ## Sources
 
-- [https://www.keycloak.org/server/configuration](https://www.keycloak.org/server/configuration)
-- [https://www.keycloak.org/server/hostname](https://www.keycloak.org/server/hostname)
-- [https://www.keycloak.org/observability/health](https://www.keycloak.org/observability/health)
-- [https://www.keycloak.org/server/importExport](https://www.keycloak.org/server/importExport)
-- [https://www.keycloak.org/server/bootstrap-admin-recovery](https://www.keycloak.org/server/bootstrap-admin-recovery)
-- [https://www.keycloak.org/docs/latest/server\_admin/](https://www.keycloak.org/docs/latest/server_admin/) (Admin CLI chapter)
-- [https://www.keycloak.org/docs-api/latest/rest-api/](https://www.keycloak.org/docs-api/latest/rest-api/)
+- [Keycloak server configuration](https://www.keycloak.org/server/configuration) and [all configuration options](https://www.keycloak.org/server/all-config): build and runtime options, `KC_` variables, defaults for `db-pool-max-size`, `hostname-strict` and the management port.
+- [Configuring the hostname](https://www.keycloak.org/server/hostname): `--hostname`, `--proxy-headers`, `--hostname-strict` and the hostname debug page.
+- [Health checks](https://www.keycloak.org/observability/health): `/health/ready`, `/health/live`, port 9000 and the database check's dependency on metrics.
+- [Importing and exporting realms](https://www.keycloak.org/server/importExport): offline export and import, `--users`, `--override`, file naming and `--import-realm`.
+- [Admin bootstrap and recovery](https://www.keycloak.org/server/bootstrap-admin-recovery): bootstrap variables, `bootstrap-admin user` and `service`, and the stopped-nodes requirement.
+- [Server administration guide](https://www.keycloak.org/docs/latest/server_admin/): the Admin CLI chapter, events, sessions and brute force detection.
+- [Admin REST API](https://www.keycloak.org/docs-api/latest/rest-api/): every endpoint `kcadm.sh` calls.
+- [Keycloak release notes](https://www.keycloak.org/docs/latest/release_notes/index.html) and [GitHub releases](https://github.com/keycloak/keycloak/releases): 26.8.2, OpenJDK 25 support, `KCRAW_` and zero-downtime patch updates in 26.6.0.
+- [Keycloak OIDC endpoints](https://www.keycloak.org/securing-apps/oidc-layers): endpoint paths under `/realms/<realm>/protocol/openid-connect`.
+- [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) and [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700): OAuth 2.0 roles and grants, PKCE, and the current security rules for flows and redirect matching.
+- [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) and [Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html): ID token claims, validation rules and the discovery document.

@@ -1,6 +1,6 @@
 ---
 title: "Ory Field Manual"
-description: "Operate identity, OAuth, access decisions, and recovery as separate services."
+description: "Run the open source Ory stack (Kratos, Hydra, Keto and Oathkeeper) as separate services: identities, OAuth 2.0 and OIDC, permissions, migrations, backup and recovery."
 sidebar:
   label: "Ory"
   order: 39
@@ -12,73 +12,69 @@ Download the [Ory PDF](/field-manuals/ory.pdf) for offline use, or read this man
 
 ## About This Manual
 
-Use this manual to operate an identity system assembled from Ory components. It explains which service owns a decision, how to inspect a failed login, and how to preserve identities during upgrades and recovery. You need HTTP, TLS, SQL backup, and reverse-proxy fundamentals.
+This manual shows you how to operate an identity system built from the self-hosted, open source Ory components: which service owns which decision, how to inspect a failed login, how to register OAuth clients and check permissions, and how to keep identities safe through migrations, backups and outages. It leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, plus HTTP, TLS, SQL backup and reverse proxy basics (see the [nginx Field Manual](/docs/nginx/) and the [Backup and Recovery Field Manual](/docs/backup_recovery/)).
 
-Kratos and Hydra release metadata listed **v26.2.0** when checked on 16 November 2026. The public documentation separates Ory Network, open-source, and enterprise deployment models. This manual focuses on self-hosted operating boundaries and identifies where a release-specific configuration is required. It does not treat hosted examples as drop-in self-hosted configuration.
+Every command, port and API path was checked on 2026-12-09 against the official Ory documentation and the source of the **v26.2.0** release of Kratos, Hydra, Keto and Oathkeeper (all four released 2026-03-20, still the current release on the check date). Examples use `https://identity.example.org` for Kratos and `https://login.example.org` as the Hydra issuer, with administrative ports on loopback. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders, and keep secret-bearing files and API responses private.
 
-Commands and API paths were checked against official references. Examples are not a record of a deployed identity platform or a tested database migration. Use the exact binary's help and matching configuration schema before applying a change. Never use a production identity database as a lab.
+## What It Is
 
-The `$` prompt is not typed. Replace `<...>` placeholders. Example URLs use `example.internal`; local administrative URLs assume explicitly restricted loopback listeners. Keep secret-bearing files and API responses private.
+Ory is a family of open source identity services written in Go. Where a single product such as [Keycloak](/docs/keycloak/) does login, OAuth, permissions and admin in one server, Ory splits those jobs into separate services that you deploy and combine as needed. Each one is a single binary with its own database schema, its own configuration and two listeners: a public API for browsers and applications, and an administrative API that must never face the internet.
 
-## Give Each Component One Responsibility
+For example, a document-sharing product might use Kratos for sign-up, login and password recovery; Hydra so that a partner's mobile app can get OAuth tokens to call the product's API; and Keto to answer "may alice edit document 42?" on every request. A web app that only needs its own users to log in can run Kratos alone.
 
-An identity platform contains several kinds of state and several decisions. Do not use the word authentication for all of them.
+| Component | Responsibility | Public Port | Admin Port |
+| --- | --- | --- | --- |
+| Kratos | Identities, credentials, self-service flows (registration, login, recovery, verification) and sessions | 4433 | 4434 |
+| Hydra | OAuth 2.0 authorization server and OpenID provider: the issuer that hands out tokens | 4444 | 4445 |
+| Keto | Relationship-based permission checks | 4466 (read) | 4467 (write) |
+| Oathkeeper | Identity and access proxy: authenticates and authorizes requests before they reach a backend | 4455 (proxy) | 4456 (API) |
+| Login and consent app | Your application: shows login and consent screens and connects Hydra to Kratos or another user store | Yours | None |
 
-| Component | Responsibility |
-| --- | --- |
-| Kratos | Identities, credentials, self-service flows, and sessions |
-| Hydra | OAuth 2.0 and OpenID Connect authorization-server behavior |
-| Keto | Relationship-based permission decisions |
-| Oathkeeper | Request authentication, authorization integration, and identity transformation at a proxy boundary |
-| Login and consent application | User interaction and the integration between identity and OAuth flows |
+Hydra has no user database and no login screen of its own. When a client asks Hydra for tokens, Hydra redirects the browser to your login and consent app, which authenticates the user (often through Kratos) and tells Hydra's admin API whom to issue tokens for. Ory also sells a hosted service, Ory Network, and enterprise builds; their documentation shares a site with the open source projects, so check the deployment-model banner before you copy an example.
 
-You do not need every component for every application. A web application using a Kratos session directly has different requirements from an OAuth client obtaining access tokens from Hydra. Decide the protocol contract before deploying services merely because they belong to the same family.
+## Draw the Request and Administrative Paths
 
-### Draw the Request and Administrative Paths
+Before you deploy anything, write down who talks to which listener, because exposing an admin port is the most damaging Ory mistake. For each component, record the public URL, the admin listener, the database, the secrets, the callers and the backup owner. Mark which paths browsers, application servers, automation and operators use.
 
-For each component, record the public URL, administrative listener, database, secrets, caller identities, and backup owner. Mark which paths are accessible to browsers, application servers, automation, and operators.
+Administrative APIs create identities, issue tokens on a user's behalf and grant permissions, and they have no built-in authentication. Keep them on loopback or a private network, and put any remote admin access behind authentication you control, such as client certificates (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)). A reverse proxy must not publish every port of a container.
 
-Administrative APIs are not ordinary public application endpoints. Protect them through network placement and authenticated administrative access as required by the deployment. A reverse proxy must not accidentally publish every port from the same container.
-
-Inspect listening sockets on the service host:
+Inspect the listening sockets on the service host:
 
 ```console
 $ sudo ss -ltnp
 ```
 
-Then test from outside the management boundary that administrative listeners are unreachable. A firewall declaration is not the same as a refusal test.
+Then test from outside the management network that the admin ports refuse connections. A firewall rule on paper is not the same as a refused connection.
 
 ## Establish a Reproducible Baseline
 
-Record image digests, component versions, configuration hashes, database versions, schema migration state, and the identity schema revision. Include the login UI and proxy, which can break a flow without changing Kratos or Hydra.
+You can only recover or upgrade what you can reproduce. Record image digests, component versions, configuration hashes, database versions, schema migration state and the identity schema revision. Include the login UI and the reverse proxy, which can break a flow without any change to Kratos or Hydra.
 
-Inspect the Kratos binary:
+Print the Kratos version:
 
 ```console
 $ kratos version
 ```
 
-Inspect the Hydra binary:
+Print the Hydra version:
 
 ```console
 $ hydra version
 ```
 
-Keep exact configuration and CLI references with an offline release bundle. Avoid `latest` tags in the recovery plan. Reproducing the database with a different binary can create an unintended migration during an outage.
+Keep the matching configuration reference and CLI with an offline copy of each release. Pin exact versions in the recovery plan, never `latest`: starting a different binary against a restored database can run an unintended migration in the middle of an outage.
 
 ### Prepare a Disposable Lab
 
-Use a separate database and namespace or Compose project. Create test users with synthetic addresses and no production credentials. Provide a local mail sink if recovery or verification flows are in scope.
+Use a separate database and a separate Compose project or Kubernetes namespace. Create test users with synthetic addresses and no real credentials, and run a local mail sink if recovery or verification flows are in scope. Set stable public URLs and TLS trust before you open a login screen; changing host names midway changes cookies, redirects and issuer comparisons and muddies every result.
 
-Before exposing a login screen, establish stable public URLs and TLS trust. Changing hostnames midway through a test changes cookies, redirects, and issuer comparisons, making failures harder to interpret.
-
-For a prepared Compose lab, inspect service state:
+For a Compose lab, check service state:
 
 ```console
 $ docker compose ps
 ```
 
-Validate its structure without printing substituted secrets:
+Validate the Compose file without printing substituted secrets:
 
 ```console
 $ docker compose config --quiet
@@ -86,137 +82,141 @@ $ docker compose config --quiet
 
 ## Model Identity Traits Without Granting Privilege
 
-A Kratos identity schema describes the data an identity carries and which fields participate in supported credential and recovery behavior. The application must still decide which fields the user may modify.
+Kratos stores each user as an identity whose fields, called traits, follow a JSON Schema you supply: the identity schema. The schema also marks which traits act as login identifiers and which receive recovery and verification messages. Users can edit their own traits through the settings flow, so the schema is user-editable data, not an authorization source.
 
-Do not make a self-service profile field the authoritative source of an administrative role. A user-supplied label such as a department or preferred display name is not a permission grant.
+Never make a self-service trait the authoritative source of an administrative role. A user-supplied department or display name is not a permission grant; keep grants in Keto or in Kratos metadata that only the admin API can write.
 
-Treat schema evolution as a data migration. Test old identities against a new required field before rollout. Decide how incomplete records become valid without deleting them or silently changing their login identifiers.
+Treat every schema change as a data migration. Keep test cases for:
 
-For every schema revision, keep test cases for:
-
-- A new identity with only the required fields.
+- A new identity with only the required traits.
 - An existing identity created under the previous schema.
 - An invalid identifier and an unexpected property.
 - A user attempting to change an administratively owned property.
 - A recovery flow after the change.
 
-### Separate Identifier Normalization From Uniqueness
-
-An email address used for login needs consistent application handling. Do not assume that two concurrent requests through different service nodes are safe merely because an individual node rejects duplicates.
-
-Test the identity system with the actual database topology. Create the same identifier concurrently, then verify that the documented winner or rejection behavior preserves login and recovery. A local uniqueness rule cannot by itself define conflict handling across independently writable databases.
+Test the identity system on the real database topology too. Create the same email address from two requests at once and confirm that exactly one succeeds and that login and recovery still work for it.
 
 ## Inspect Browser Flows Without Reimplementing Them
 
-Kratos browser flows use cookies and anti-CSRF protections. Native/API flows have a different credential-delivery model. Use the flow type designed for the client; do not put a native session token into a browser application to avoid understanding cookie behavior.
+Kratos runs each self-service action (login, registration, recovery, settings) as a flow: a server-side object with an id, an expiry and a set of form fields for the UI to render. Browser flows use cookies and anti-CSRF tokens; API flows, for native apps, return a session token instead. Use the flow type designed for the client, and never put a native session token into a browser app to avoid cookie handling.
 
-Inspect the start of a browser login flow without automatically following every redirect:
+Inspect the start of a browser login flow without following redirects:
 
 ```console
-$ curl --silent --show-error --dump-header - --output /dev/null https://identity.example.internal/self-service/login/browser
+$ curl --silent --show-error --dump-header - --output /dev/null https://identity.example.org/self-service/login/browser
 ```
 
-Check the redirect destination and cookie attributes locally. Do not paste cookies or flow URLs containing sensitive parameters into a public issue. Use a browser developer tool to follow the complete flow with a disposable identity and a clean cookie jar.
+Check the redirect destination and the cookie attributes in the output. Do not paste cookies or flow URLs into a public issue. Use a browser's developer tools to follow a complete flow with a disposable identity and a clean cookie jar.
 
-The UI should submit the action, method, and form nodes provided by the flow rather than hard-coding a previous response shape. Handle expired flows by starting a fresh flow, not by disabling CSRF validation.
+The UI should render the action, method and form nodes the flow provides rather than hard-coding a previous response. Handle an expired flow by starting a new one, never by disabling CSRF protection.
 
 ### Verify a Session
 
-For a lab session stored in a protected curl cookie jar, inspect who the session represents:
+A session is Kratos's record that an identity has authenticated. For a lab session stored in a protected curl cookie jar, ask Kratos who it represents:
 
 ```console
-$ curl --fail --silent --show-error --cookie /run/field-session.cookies https://identity.example.internal/sessions/whoami
+$ curl --fail --silent --show-error --cookie /run/lab-session.cookies https://identity.example.org/sessions/whoami
 ```
 
-Treat the response as personal data. Verify the stable identity identifier and authentication state required by the application, not only a display name. Test an expired or absent session and confirm the application refuses the protected operation.
-
-Logging out of one application is not automatically revocation of every session and token associated with the identity. Define the intended logout and emergency-revocation scope explicitly.
+Treat the response as personal data. Check the stable identity id and the authentication level your application needs, not only a display name, and confirm that an expired or missing session is refused. Logging out of one application does not revoke every session and token for that identity; decide the scope of logout and of emergency revocation explicitly.
 
 ## Make Recovery an Operable Service
 
-Recovery and address verification depend on delivery infrastructure and the configured flow. A running courier process does not prove that a user receives a message or that its link works through the public proxy.
+Account recovery and email verification depend on Kratos's courier, the component that sends email and SMS, and on a working delivery path. A running courier process does not prove that a user receives a message or that its link works through the public proxy.
 
-Test with a disposable identity and a local mail sink. Verify the destination, expiry, single-use behavior, and the public URL embedded in the message. Never log the full recovery token as routine operational evidence.
+Test with a disposable identity and a local mail sink. Check the destination, the expiry, single use and the public URL inside the message. Never log the full recovery code or link as routine evidence.
 
-Inspect the courier command available in the installed release:
+Show the courier options for the installed release:
 
 ```console
 $ kratos courier watch --help
 ```
 
-If the site has no working mail path while isolated, document an approved alternative recovery procedure. Do not promise normal self-service recovery under a dependency outage that makes delivery impossible.
+List messages the courier gave up on, through the Kratos admin API:
 
-Monitor queue age and failed delivery separately from login success. A healthy population of already-authenticated users can hide broken recovery until the next credential incident.
+```console
+$ curl --fail --silent --show-error "http://127.0.0.1:4434/admin/courier/messages?status=abandoned"
+```
+
+Monitor queue age and failed delivery separately from login success. A healthy population of signed-in users can hide broken recovery until the next password reset wave. If a site has no mail path while disconnected, document an approved manual recovery procedure rather than promising self-service recovery.
 
 ## Connect Hydra to Login and Consent
 
-Hydra implements authorization-server protocol behavior. A self-hosted integration supplies the login and consent application that authenticates the user and decides the permitted grant.
+Hydra implements the OAuth 2.0 and OIDC protocol but delegates every human decision to your login and consent app. Each authorization request carries a login challenge, and then a consent challenge. The app fetches the challenge from Hydra's admin API (`/admin/oauth2/auth/requests/login` and `/admin/oauth2/auth/requests/consent`), checks the user's real session, and accepts or rejects it. It must never accept an identity because the browser supplied an identifier.
 
-The login challenge and consent challenge belong to a specific flow. The integration retrieves the challenge from the administrative API, validates the actual user session, and accepts or rejects the request. It must not accept a user identity merely because a browser supplied that identifier.
-
-Use a stable subject identifier. Changing it unexpectedly can make an existing user appear to an OAuth client as a different account.
+Use a stable subject, the user id Hydra puts in the `sub` claim. Changing it makes an existing user appear to every OAuth client as a new account.
 
 Inspect discovery through the public issuer URL:
 
 ```console
-$ curl --fail --silent --show-error https://login.example.internal/.well-known/openid-configuration
+$ curl --fail --silent --show-error https://login.example.org/.well-known/openid-configuration
 ```
 
-Check issuer, authorization, token, and key endpoints. The issuer must match what clients validate, including scheme, host, and any intended path. Internal container names must not escape into browser-facing redirects.
+Check the issuer and the authorization, token and JWKS endpoints. The issuer must match what clients validate, including scheme, host and any path, and internal container names must never appear in browser-facing redirects.
 
 ### Register Clients With Narrow Redirects
 
-Each client has a protocol role, redirect URIs, grant types, scopes, and authentication method. A public browser or native client cannot keep a shared secret confidential in the same way as a server-side client.
+Each client has a type, redirect URIs, grant types, scopes and a token endpoint authentication method. A public client, such as a single-page or native app, cannot keep a secret, so it uses the authorization code flow with PKCE and no secret.
 
-Use authorization code with the appropriate PKCE protection for public clients. Register exact redirect URIs and reject unexpected return targets. Do not use broad redirect wildcards to make preview environments convenient.
-
-Test an unregistered redirect URI and a mismatched state value as negative cases. A successful happy-path login is not sufficient protocol acceptance.
-
-## Distinguish Sessions, Access Tokens, and ID Tokens
-
-A session represents an authentication relationship with the identity service. An access token is presented to a resource server for an authorized operation. An ID token communicates authentication claims to its intended OpenID Connect client.
-
-Do not substitute an ID token for an access token because both happen to be JWTs. Validate the intended issuer, audience, expiry, signature policy, and token type using a maintained protocol library.
-
-Opaque access tokens require the supported introspection path. A JWT access token can support local signature validation, but local validation has different revocation and key-distribution properties. Record those tradeoffs before claiming the API works independently of the identity service.
-
-Inspect the published key set without handling a user's token:
+Register a confidential web client against the admin API:
 
 ```console
-$ curl --fail --silent --show-error https://login.example.internal/.well-known/jwks.json
+$ hydra create oauth2-client --endpoint http://127.0.0.1:4445 --name webapp --grant-type authorization_code,refresh_token --response-type code --scope openid,offline_access --redirect-uri https://app.example.org/callback
 ```
 
-Use the URI supplied by discovery if it differs in your deployment. Cached keys need a refresh and failure policy; blindly trusting a new key from an unverified endpoint defeats signature verification.
+Register a public client for a browser app (no secret; PKCE required by your app):
+
+```console
+$ hydra create oauth2-client --endpoint http://127.0.0.1:4445 --name spa --grant-type authorization_code,refresh_token --response-type code --scope openid --redirect-uri https://app.example.org/spa/callback --token-endpoint-auth-method none
+```
+
+Register exact redirect URIs and reject unexpected return targets; do not use broad wildcards to make preview environments convenient. Test an unregistered redirect URI and a mismatched `state` value as negative cases, because a successful happy-path login does not prove the protocol is safe.
+
+## Validate Tokens the Way Hydra Issues Them
+
+The [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) explains access, ID and refresh tokens and how to validate them; the rules apply unchanged here. What differs is Hydra's default: access tokens are opaque strings, not JWTs (`strategies.access_token` defaults to `opaque`). An API must call introspection on Hydra's admin API to check one, which keeps revocation immediate but makes every API call depend on Hydra. Setting `strategies.access_token` to `jwt` lets APIs validate locally against the JWKS, at the cost of tokens that stay valid until they expire.
+
+Introspect a token from the admin side:
+
+```console
+$ hydra introspect token --endpoint http://127.0.0.1:4445 <access-token>
+```
+
+Inspect the published signing keys without handling any user's token:
+
+```console
+$ curl --fail --silent --show-error https://login.example.org/.well-known/jwks.json
+```
+
+Use the `jwks_uri` from discovery if it differs in your deployment. APIs that cache keys need a refresh and failure policy, and must fetch new keys only from the issuer's own HTTPS endpoint; accepting a key from anywhere else defeats signature verification.
 
 ### Define Machine Authentication Separately
 
-A client-credentials grant authenticates a client, not an interactive human. Give it a narrow scope and an identifiable owner. Avoid reusing a privileged human session in unattended jobs.
-
-Rotate the client credential with overlap if supported by the chosen registration model. Prove the replacement works, remove the old credential, and then prove the old one fails. Keep tokens and secrets out of process arguments and command transcripts where possible.
+The client credentials flow authenticates a client, not a person. Give each machine client a narrow scope and a named owner, and never reuse a person's session in an unattended job. Rotate a client secret with overlap where the registration allows it: prove the new secret works, remove the old one, then prove the old one fails. Keep tokens and secrets out of process arguments and shell history; see the [Secrets Field Manual](/docs/secrets/) for delivery patterns.
 
 ## Add Authorization at the Resource Boundary
 
-Keto models relationships and evaluates permission questions. The application must ask the correct question for the resource being operated on. A successful login is not a relationship grant.
+A successful login says who someone is, not what they may do; Keto answers the second question. Keto stores relationships as tuples, such as "user alice is an editor of document readme", and evaluates permission questions against them using a namespace model written in the Ory Permission Language.
 
-Keep the permission model small enough to explain with concrete cases. For a document, distinguish reader, editor, owner, and administrator. Test direct membership, inherited membership, removal, and unrelated subjects.
+Ask Keto whether a subject holds a relation on an object, through the read API:
 
-Treat writes to the permission graph as administrative operations. A public client must not create the relationship that authorizes its own request. Record the actor and the intended resource when granting or revoking access.
+```console
+$ keto check User:alice view Document:readme --read-remote 127.0.0.1:4466 --insecure-disable-transport-security
+```
 
-### Test Revocation and Failure Semantics
+The `--insecure-disable-transport-security` flag is for a loopback lab only; use TLS for the read API anywhere else. Keep the permission model small enough to explain with concrete cases: for a document, distinguish reader, editor, owner and administrator, and test direct membership, inherited membership, removal and unrelated subjects.
 
-Measure what happens after a grant is removed. Include caches in the application, proxy, and client. A correct permission service cannot undo an application that continues to reuse an old allow decision indefinitely.
+Treat writes to the relationship graph as administrative operations on the write API. A public client must never create the relationship that authorizes its own request. Record the actor and the resource whenever you grant or revoke access.
 
-If the permission service is unavailable, define which operations fail closed and whether any explicitly bounded read-only behavior is allowed. Do not turn every service failure into an allow to improve apparent uptime.
+### Test Revocation and Failure Behavior
 
-For replicated storage, test the documented consistency model rather than assuming that every node immediately sees the same relationship changes.
+Measure what happens after a grant is removed, including caches in the application, the proxy and the client. A correct permission service cannot undo an application that keeps reusing an old allow decision. Decide which operations fail closed when Keto is unreachable, and never turn a permission-service outage into an allow. For replicated storage, test the documented consistency model rather than assuming every node sees a change at once.
 
 ## Put Oathkeeper at a Deliberate Boundary
 
-Oathkeeper can authenticate a request, invoke authorization, and transform identity information for a backend. Its access-rule pipeline has separate stages; a successful authenticator does not imply a restrictive authorizer.
+Oathkeeper sits in front of backends and runs each request through access rules. Each rule matches a method and URL and runs a pipeline of separate stages: authenticators (who is this?), an authorizer (may they?) and mutators (rewrite identity into headers or a token for the backend). A successful authenticator says nothing about authorization, so an `allow` authorizer is a decision, not a default.
 
-Keep rules narrow by method and URL. Review every permissive fallback and test an unmatched request. The backend must not be directly reachable by clients who can forge the identity information the proxy normally supplies.
-
-When using a decision-API integration with another proxy, verify what that proxy sends to Oathkeeper and which response headers it trusts. Configuration that works in Oathkeeper's proxy mode may need different wiring in decision mode.
+Keep rules narrow by method and URL, review every permissive fallback, and make sure clients cannot reach the backend directly and forge the identity headers Oathkeeper would set. When another proxy calls Oathkeeper's decision API instead of routing through it, check what that proxy sends and which response headers it copies; wiring that works in proxy mode can differ in decision mode.
 
 Test these requests before exposure:
 
@@ -227,117 +227,175 @@ Test these requests before exposure:
 5. A request for a path outside the rule set.
 6. A request while the authorization dependency is unavailable.
 
-## Keep Public URLs, Cookies, and Proxies Consistent
+## Keep Public URLs, Cookies and Proxies Consistent
 
-Many login loops are disagreements between the public URL, the application's idea of its URL, and the cookie's scope. Fix that contract rather than weakening cookie security or trusting every forwarded header.
+Most login loops are a disagreement between the public URL, the application's idea of its own URL, and the cookie's scope. Fix that contract rather than weakening cookie security or trusting every forwarded header.
 
-Record the external origin of each browser-facing component. Confirm that TLS termination preserves the intended scheme and that the proxy only accepts forwarded metadata from an authorized upstream.
-
-Inspect response headers for the expected URL:
+Record the external origin of each browser-facing component. Confirm that TLS termination preserves the scheme and that each service accepts forwarded headers only from the proxy in front of it. Inspect response headers for the expected URL and cookie attributes:
 
 ```console
-$ curl --silent --show-error --dump-header - --output /dev/null https://identity.example.internal/
+$ curl --silent --show-error --dump-header - --output /dev/null https://identity.example.org/
 ```
 
-Check cookie domain, path, Secure, HttpOnly, and SameSite behavior against the application's actual browser flow. Cross-origin and same-site are different concepts; do not diagnose them only from a hostname's appearance.
-
-Use browser traces for cookie acceptance decisions. A command-line request can reach an endpoint while a browser correctly refuses to attach a cookie.
+Check the cookie's `Domain`, `Path`, `Secure`, `HttpOnly` and `SameSite` attributes against the application's real browser flow. Cross-origin and same-site are different tests; do not judge them from how host names look. Use browser traces for cookie decisions, because `curl` can reach an endpoint while a browser correctly refuses to attach a cookie.
 
 ## Migrate Databases as a Separate Operation
 
-Keep database credentials in protected configuration or a secret mechanism. Do not paste a DSN containing a password into a terminal transcript.
+Each Ory service creates and upgrades its own schema with a `migrate sql` command, and an upgrade usually needs one. Keep the connection string (DSN) in a protected file or secret store and pass it through the `DSN` environment variable with `-e`, so the password never lands in shell history.
 
-Inspect the Kratos migration interface for the installed release:
+Show which Kratos migrations are applied and pending:
 
 ```console
-$ kratos migrate sql --help
+$ kratos migrate sql status -e
 ```
 
-Inspect Hydra's interface independently:
+Show the same for Hydra:
 
 ```console
-$ hydra migrate sql --help
+$ hydra migrate sql status -e
 ```
 
 :::caution
-Schema migrations change persistent identity state. Before executing a migration, restore a recent backup into an isolated test database, verify the migration there, and establish a supported recovery path. Never infer reversibility from the ability to restart an older container image.
+Migrations change persistent identity state. Before you run one, restore a recent backup into an isolated database, run the migration there, and keep that backup as your way back. Restarting an older image does not reverse a migration.
 :::
 
-Serialize migration execution through the release process. Do not let every replica race to perform a schema change at startup unless the documented deployment design explicitly supports that pattern.
+Apply pending Kratos migrations (repeat with `hydra` for Hydra):
 
-After the migration, verify existing login, new registration, recovery, session validation, token issuance, and permission checks. Count identities and inspect application behavior; a migration exit code is not proof that users retained access.
+```console
+$ kratos migrate sql up -e --yes
+```
+
+The older form `migrate sql <dsn>`, which you will still see in guides, is deprecated in favor of `migrate sql up`. Run migrations once, from the release process, rather than letting every replica race to migrate at startup. Afterwards, verify existing login, new registration, recovery, session checks, token issuance and permission checks, and count identities; a migration exit code does not prove that users kept access.
 
 ## Back Up More Than the Database
 
-Recovery requires database state, identity schemas, configuration, signing and encryption material, client registrations, permission models, and the integration application. Preserve compatible versions and ownership records.
+Recovery needs the database plus everything that gives it meaning: identity schemas, configuration, signing and encryption secrets, client registrations, permission models and the login and consent app. Keep compatible versions of each together.
 
-Protect backups as credential-bearing assets. Encryption at rest does not remove the need to restrict access to the decryption keys and restore path. Keep recovery material accessible when the normal identity service is down.
+Protect backups as credential-bearing assets: anyone with the backup and its keys holds every password hash and signing secret. Keep the recovery material reachable when the identity service itself is down. Restore into isolation with synthetic or protected identities, and block mail delivery, callbacks and replication from the restored copy.
 
-Restore into isolation and test with synthetic or appropriately protected identities. Prevent mail delivery, callbacks, or replication from the restored copy from interacting with production systems.
-
-Document what restoring an older point can resurrect: old sessions, removed clients, revoked permissions, or earlier identity values. Reconcile changes after the recovery point before reopening access.
+Write down what restoring an older point can bring back: old sessions, removed clients, revoked permissions or earlier trait values. Reconcile changes made after the recovery point before you reopen access.
 
 ## Plan for Disconnection
 
-Separate already-issued credentials from operations that need a reachable authority. Local token signature validation does not make registration, recovery, refresh, introspection, or permission changes independent of services.
+When a site loses its link, tokens already issued keep working only as long as their checks are local. Local JWT signature validation does not make registration, recovery, refresh, introspection or permission changes work without the services.
 
-For each site, record which components remain local: identity, database, authorization, key distribution, DNS, time, and message delivery. Test a cold start as well as an already-running process with warm caches.
+For each site, record which components stay local: identity, database, authorization, key distribution, DNS, time and message delivery. Test a cold start as well as a running system with warm caches. Choose token and session lifetimes from your risk and recovery needs; stretching every credential to outlast a long outage also stretches the life of a stolen one. Rehearse by cutting one dependency at a time and recording what was accepted, refused and cached, and how the system converged when the link returned.
 
-Choose token and session lifetimes from the risk and recovery requirements. Extending every credential to survive a long outage also extends the period in which a lost credential may remain useful to someone else.
+## When It Breaks
 
-Run an isolated lab exercise that interrupts one dependency at a time. Record accepted and refused operations, cached behavior, expiry behavior, and convergence after the link returns. Do not infer indefinite offline operation from one successful request during a brief outage.
+Capture one failing flow with a disposable identity before you change anything, and avoid collecting unbounded logs that contain real sessions and personal data.
 
-## Troubleshoot by Symptom
+### Login Loops Back to the Login Page
 
-Capture one failing flow with a disposable identity. Avoid collecting unbounded logs containing real sessions and personal data.
+The user submits the form and lands on the login page again. The browser did not store the session cookie, or the cookie is scoped to a different host than the app. Read the cookie attributes and redirect target:
 
-| Symptom | First Boundary | Useful Distinction |
-| --- | --- | --- |
-| Login loop | Browser cookie and public URL | Cookie not stored versus session rejected |
-| Recovery mail missing | Courier and delivery path | Message not queued versus delivery failed |
-| OAuth redirect rejected | Client registration | Exact URI mismatch versus wrong client |
-| Invalid issuer | Discovery and token validation | Public issuer versus internal service URL |
-| Authentication succeeds, access denied | Resource authorization | Identity accepted versus missing relationship |
-| All flows slow | Database and connection pools | Query wait versus exhausted application pool |
-| One node differs | Configuration and database topology | Stale state versus different policy revision |
-| Users lost after restore | Recovery point and identity mapping | Missing state versus changed subject IDs |
+```console
+$ curl --silent --show-error --dump-header - --output /dev/null https://identity.example.org/self-service/login/browser
+```
 
-### Do Not Repair Login by Deleting Identities
+Make the public URLs in the Kratos configuration match the browser's address bar, serve HTTPS end to end, and set the cookie domain to cover both the UI and Kratos. Confirm the fix in browser developer tools, not only with `curl`.
 
-An identity record can be referenced by application data, sessions, grants, and audit history. Deleting and recreating it may create a different subject even if the email address looks unchanged.
+### Recovery or Verification Email Never Arrives
 
-Preserve the record and reproduce the failure in an isolated environment. Use supported administrative recovery or migration procedures, with an audit trail, rather than editing credential tables by hand.
+The flow says a message was sent and nothing arrives. The message was never queued, the courier is not running, or delivery failed. List abandoned messages:
+
+```console
+$ curl --fail --silent --show-error "http://127.0.0.1:4434/admin/courier/messages?status=abandoned"
+```
+
+An empty list with no queued message points at the flow or schema (no trait marked for recovery). Abandoned messages point at SMTP settings or the relay. If messages sit in `queued`, nothing is sending them: run `kratos courier watch` as its own process, or start Kratos with `kratos serve --watch-courier` on a single-instance setup.
+
+### OAuth Client Gets a Redirect URI Error
+
+Hydra refuses the authorization request with a redirect URI mismatch. The URI the client sends is not registered character for character, or the request names the wrong client. Read the client's registration:
+
+```console
+$ hydra get oauth2-client <client-id> --endpoint http://127.0.0.1:4445
+```
+
+Register the exact URI the client sends; do not add a wildcard.
+
+### Clients Reject Tokens With an Invalid Issuer
+
+Clients report an issuer mismatch, or redirects point at an internal container name. Hydra's public URL setting does not match the URL clients use. Read the issuer Hydra advertises:
+
+```console
+$ curl --fail --silent --show-error https://login.example.org/.well-known/openid-configuration
+```
+
+Set Hydra's issuer and public URLs (`urls.self.issuer` and `urls.self.public`) to the public HTTPS origin and restart.
+
+### Login Works but Access Is Denied
+
+Authentication succeeds and the resource refuses the request. The identity is fine; the relationship is missing, or the application asks Keto the wrong question. Ask Keto the same question the application asks:
+
+```console
+$ keto check User:alice view Document:readme --read-remote 127.0.0.1:4466 --insecure-disable-transport-security
+```
+
+If Keto answers `Denied`, write the missing tuple through the write API as an audited admin change. If it answers `Allowed`, the application, a cache or Oathkeeper's authorizer is making a different decision.
+
+### Every Flow Is Slow
+
+Logins, token calls and checks all slow down together. The shared factor is the database: slow queries or an exhausted connection pool. Count database connections by state on PostgreSQL (see the [Databases Field Manual](/docs/databases/)):
+
+```console
+$ sudo -u postgres psql -c "select state, count(*) from pg_stat_activity group by state;"
+```
+
+Many `idle in transaction` or a count at the server's limit points at the pool; few connections with slow responses points at queries or the disk.
+
+### One Node Behaves Differently
+
+One replica accepts what the others refuse. Its configuration, image or schema state differs. Compare versions and migration state on each node:
+
+```console
+$ kratos migrate sql status -e
+```
+
+Redeploy the odd node from the same pinned image and configuration hash as the rest.
+
+### Users Missing or Changed After a Restore
+
+Users cannot sign in, or OAuth clients see them as new accounts, after a restore or migration. The restore point predates their changes, or the subject identifiers changed. Do not repair login by deleting and recreating identities: a new identity gets a new id, which every client treats as a different user. Preserve the records, reproduce the failure in an isolated copy, and use supported admin APIs or migrations, with an audit trail, rather than editing credential tables by hand.
 
 ## Quick Reference
-
-These checks identify the next boundary. Administrative actions require the backup and access controls described earlier.
 
 | Task | Command or Endpoint |
 | --- | --- |
 | Kratos version | `kratos version` |
 | Hydra version | `hydra version` |
-| Kratos migration options | `kratos migrate sql --help` |
-| Hydra migration options | `hydra migrate sql --help` |
+| Migration state | `kratos migrate sql status -e`, `hydra migrate sql status -e` |
+| Apply migrations | `kratos migrate sql up -e --yes`, `hydra migrate sql up -e --yes` |
 | Courier options | `kratos courier watch --help` |
-| Session identity | `/sessions/whoami` |
-| OpenID discovery | `/.well-known/openid-configuration` |
-| Published signing keys | Use the discovery document's `jwks_uri` |
+| Abandoned messages | `GET http://127.0.0.1:4434/admin/courier/messages?status=abandoned` |
+| Session identity | `GET <kratos-public>/sessions/whoami` |
+| Start a browser login | `GET <kratos-public>/self-service/login/browser` |
+| OpenID discovery | `GET <issuer>/.well-known/openid-configuration` |
+| Signing keys | The discovery document's `jwks_uri` (default `/.well-known/jwks.json`) |
+| Register a client | `hydra create oauth2-client --endpoint http://127.0.0.1:4445 ...` |
+| Read a client | `hydra get oauth2-client <client-id> --endpoint http://127.0.0.1:4445` |
+| Introspect a token | `hydra introspect token --endpoint http://127.0.0.1:4445 <token>` |
+| Permission check | `keto check <ns>:<subject> <relation> <ns>:<object> --read-remote 127.0.0.1:4466` |
 | Host listeners | `sudo ss -ltnp` |
 
-## Sources and Next Reading
+| Component | Public | Admin |
+| --- | --- | --- |
+| Kratos | 4433 | 4434 |
+| Hydra | 4444 | 4445 |
+| Keto | 4466 (read) | 4467 (write) |
+| Oathkeeper | 4455 (proxy) | 4456 (API) |
 
-The Ory documentation redirects older `ory.sh` links to `ory.com`. Check the deployment-model banner before applying an example.
+## Sources
 
-- [Kratos release metadata](https://github.com/ory/kratos/releases).
-- [Hydra release metadata](https://github.com/ory/hydra/releases).
-- [Kratos configuration](https://www.ory.com/docs/kratos/reference/configuration).
-- [Identity schemas](https://www.ory.com/docs/kratos/manage-identities/identity-schema).
-- [Sessions](https://www.ory.com/docs/kratos/session-management/overview).
-- [Kratos migrations](https://www.ory.com/docs/kratos/cli/kratos-migrate-sql).
-- [Hydra migrations](https://www.ory.com/docs/hydra/cli/hydra-migrate-sql).
-- [Hydra production preparation](https://www.ory.com/docs/hydra/self-hosted/production).
-- [Login and consent integration](https://www.ory.com/docs/oauth2-oidc/custom-login-consent/flow).
-- [Oathkeeper rule pipeline](https://www.ory.com/docs/oathkeeper/pipeline).
-- [Keto concepts; distinguish hosted API examples](https://www.ory.com/docs/network/keto).
-
-Continue with *Secrets Management* for credential delivery and *mTLS and X.509* for service-to-service authentication. Saira, Chakra Petch, and IBM Plex Mono are embedded under the collection's bundled open font licenses.
+- [Kratos](https://github.com/ory/kratos/releases), [Hydra](https://github.com/ory/hydra/releases), [Keto](https://github.com/ory/keto/releases) and [Oathkeeper](https://github.com/ory/oathkeeper/releases) releases: v26.2.0 release dates and notes; the configuration schemas at that tag give the default ports and `strategies.access_token`.
+- [Kratos configuration reference](https://www.ory.com/docs/kratos/reference/configuration): public and admin URLs, cookies and courier settings.
+- [Identity schemas](https://www.ory.com/docs/kratos/manage-identities/identity-schema) and [self-service flows](https://www.ory.com/docs/kratos/self-service): traits, identifiers, browser and API flows.
+- [Session management](https://www.ory.com/docs/kratos/session-management/overview): `/sessions/whoami` and session lifetimes.
+- [Mail courier for self-hosted Kratos](https://www.ory.com/docs/kratos/self-hosted/mail-courier-selfhosted) and [`kratos courier watch`](https://www.ory.com/docs/kratos/cli/kratos-courier-watch): message delivery and the courier process.
+- [`kratos migrate sql`](https://www.ory.com/docs/kratos/cli/kratos-migrate-sql) and [`hydra migrate sql`](https://www.ory.com/docs/hydra/cli/hydra-migrate-sql): `-e`, `--yes`, subcommands and the backup warning.
+- [Hydra production preparation](https://www.ory.com/docs/hydra/self-hosted/production) and [custom login and consent flow](https://www.ory.com/docs/oauth2-oidc/custom-login-consent/flow): admin API exposure and the challenge flow.
+- [`hydra create oauth2-client`](https://www.ory.com/docs/hydra/cli/hydra-create-oauth2-client) and [`hydra introspect token`](https://www.ory.com/docs/hydra/cli/hydra-introspect-token): client registration and introspection flags.
+- [Keto relation tuples](https://www.ory.com/docs/keto/concepts/relation-tuples) and [`keto check`](https://www.ory.com/docs/keto/cli/keto-check): the relationship model and the check command.
+- [Oathkeeper access rules](https://www.ory.com/docs/oathkeeper/api-access-rules) and [rule pipeline](https://www.ory.com/docs/oathkeeper/pipeline): authenticators, authorizers and mutators.
+- [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) and [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700): token validation and current OAuth 2.0 security practice.
