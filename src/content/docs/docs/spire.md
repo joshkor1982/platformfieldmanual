@@ -1,6 +1,6 @@
 ---
 title: "SPIFFE and SPIRE Field Manual"
-description: "Attest nodes, register workloads, issue and rotate SVIDs, and federate trust domains."
+description: "Give every workload a short-lived, attested identity: run SPIRE servers and agents, register workloads, rotate SVIDs, and federate trust domains."
 sidebar:
   label: "SPIRE"
   order: 43
@@ -12,79 +12,73 @@ Download the [SPIRE PDF](/field-manuals/spire.pdf) for offline use, or read this
 
 ## About This Manual
 
-A terse reference for giving workloads a cryptographic identity with SPIFFE and SPIRE: standing up a server and agents, attesting nodes, registering workloads, fetching and rotating SVIDs, federating trust domains, and feeding identities to Envoy and a service mesh. It was written against **SPIRE 1.16.0**, the newest stable release as of 2026-11-16 (released 2026-11-05), the SPIFFE standards in the `spiffe/spiffe` repository, the `spire` Helm chart from `spiffe/helm-charts-hardened` (chart 0.31.0, pinning SPIRE 1.16.0), and `spire-controller-manager` 0.8.1. Every command, flag, and configuration key was checked against the official documentation at [https://spiffe.io/docs/](https://spiffe.io/docs/) and the SPIRE repository documentation on 2026-11-16. Sample output appears only where it is deterministic. Version-dependent behavior is flagged inline.
+This manual covers giving workloads a cryptographic identity with SPIFFE and SPIRE: standing up a server and agents on Linux hosts and on Kubernetes, attesting nodes, registering workloads, fetching and rotating identities, federating trust domains, feeding identities to Envoy and Istio, and running SPIRE in production. It assumes you can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)); the [mTLS and X.509 Field Manual](/docs/mtls_x509/) owns CA hierarchy design and mutual TLS enforcement, and this manual links to it rather than repeating it. For Kubernetes installs you need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/).
 
-Print the server and agent versions:
+It was written against **SPIRE 1.16.0** (released 2026-11-05), the `spire` Helm chart **0.31.1** from `spiffe/helm-charts-hardened` (released 2026-11-27, which deploys SPIRE 1.16.0), and **spire-controller-manager 0.8.1** (released 2026-10-31). Every command, flag and configuration key was checked against the SPIRE 1.16.0 repository documentation, the chart's values and spiffe.io on 2026-12-09. Example trust domains are `example.org` and `partner.example`. The `$` is the shell prompt; do not type it.
 
-```console
-$ spire-server --version
-```
+## What It Is
 
-Example trust domains use `example.org` and `partner.example`, addresses come from private ranges only, and the shell prompt (`$` or `#`) is not typed.
+SPIFFE answers one question: which piece of software is on the other end of this connection? Passwords, API keys and long-lived client certificates answer it badly. They must be placed on the machine before the software starts, so something has to hold them, copy them and rotate them, and whoever can read the file can be the service. A leaked key stays valid until a person notices.
 
-The shape of every SPIRE job: a server holds the trust domain's signing keys and registration entries, an agent on each node proves what the node is and hands identities to the processes on it, and a workload asks a local Unix socket for its identity without holding any secret of its own.
+SPIFFE (Secure Production Identity Framework for Everyone) is a set of open standards that replaces the placed secret with an **attested** identity. The platform already knows facts about a workload: which node it runs on, which Kubernetes service account it uses, which Unix user owns the process. SPIRE (the SPIFFE Runtime Environment) checks those facts at runtime, matches them against a registration you wrote in advance, and issues a short-lived credential that names the workload. Nothing is pre-placed in the workload, the credential expires in an hour by default, and renewal is automatic.
 
-## Why Workload Identity
+For example, a payments API pod starts on any node. The SPIRE agent on that node sees that the caller runs in namespace `payments` under service account `api`, finds the matching registration, and hands the pod a certificate naming `spiffe://example.org/ns/payments/sa/api`. A database proxy that allows only that name keeps working when the pod moves between clusters, changes IP address or scales to 40 replicas. Policy follows the name, not the network.
 
-SPIFFE answers one question: which piece of software is on the other end of this connection. Passwords, API keys, and long-lived client certificates answer it badly. They have to be placed on the machine before the software starts, so something has to hold them, copy them, and rotate them, and whoever can read the file can be the service. A leaked key stays valid until a person notices.
-
-SPIFFE replaces the placed secret with an **attested** identity. The platform already knows facts about a workload: which node it runs on, which Kubernetes service account it uses, which Unix user owns the process, which container image it came from. SPIRE checks those facts at runtime, matches them against a registration you wrote in advance, and issues a short-lived credential that names the workload. Nothing is pre-placed in the workload, the credential expires in an hour by default, and the renewal is automatic.
-
-The payoff shows up in authorization. An Envoy policy that allows `spiffe://example.org/ns/payments/sa/api` keeps working when the service moves between clusters, changes IP address, or scales to 40 replicas. Policy follows the name, not the network.
-
-SPIFFE is the specification; SPIRE is its production implementation and the subject of this manual. Istio, Cilium, cert-manager, and the major cloud meshes issue or accept SPIFFE identities, so a decision to use SPIFFE IDs does not lock you to SPIRE.
+SPIFFE is the specification; SPIRE is its production implementation and the subject of this manual. [Istio](/docs/istio/), [Cilium](/docs/cilium/) and cert-manager's `csi-driver-spiffe` also issue or accept SPIFFE identities, so choosing SPIFFE IDs does not lock you to SPIRE.
 
 ## SPIFFE IDs, Trust Domains, and SVIDs
 
+Everything in SPIRE is built from four ideas: a name, the domain that issues it, the credential that carries it, and the local API that delivers it.
+
 A **SPIFFE ID** is a URI that names one workload:
 
-```
+```text
 spiffe://example.org/ns/payments/sa/api
 ```
 
 The host part, `example.org`, is the **trust domain**: one root of trust, run by one operator, with its own signing keys. The path, `/ns/payments/sa/api`, is your naming scheme. SPIRE does not interpret it, but everything downstream matches on it, so choose a scheme once and keep it. The Kubernetes convention `/ns/<namespace>/sa/<service-account>` is the one most tooling expects.
 
-The rules that break deployments when ignored: the trust domain must be lowercase and no more than 255 bytes, the whole ID must stay at or under 2048 bytes, the path must not end in `/`, and the path must not contain empty segments, `.`, or `..`. The trust domain name is case-insensitive; the path is case-sensitive.
+The rules from the SPIFFE ID standard that break deployments when ignored: the trust domain must be lowercase and use only letters, numbers, dots, dashes and underscores; the whole ID should stay at or under 2048 bytes; path segments use the same characters (uppercase allowed) and must not be empty, `.` or `..`; and the path must not end in `/`. The path is case-sensitive.
 
 An **SVID** (SPIFFE Verifiable Identity Document) is the credential that carries a SPIFFE ID. It comes in two forms:
 
 | Form | Where the ID Lives | Use It For |
 | --- | --- | --- |
-| X509-SVID | Exactly one URI SAN, `CA:FALSE`, `digitalSignature` set | Mutual TLS between workloads; the default choice |
+| X509-SVID | Exactly one URI subject alternative name (SAN) in a leaf certificate | Mutual TLS between workloads; the default choice |
 | JWT-SVID | The `sub` claim; `aud` and `exp` are required | Hops through a layer 7 proxy or a load balancer that terminates TLS |
 
-An X509-SVID with more than one URI SAN is invalid and every conforming validator rejects it. A JWT-SVID is a bearer token: anyone who captures it can replay it until `exp`, so keep its lifetime short (the SPIRE default is 5 minutes), mint it for exactly one audience, and never send it over a channel without confidentiality.
+An X509-SVID is an ordinary leaf certificate with the SPIFFE ID in its URI SAN; a certificate with more than one URI SAN is not a valid SVID. The [mTLS and X.509 Field Manual](/docs/mtls_x509/) explains the fields, the difference between checking the chain, the identity and the permission, and how a verifier uses each one. A JWT-SVID is a bearer token: anyone who captures it can replay it until `exp`, so keep its lifetime short (the SPIRE default is 5 minutes), mint it for exactly one audience, and send it only over an encrypted channel.
 
-A **trust bundle** is the set of CA certificates and JWT signing keys a workload should trust for a trust domain. SPIRE delivers the bundle alongside every SVID, so a workload never configures a CA file by hand.
+A **trust bundle** is the set of CA certificates and JWT signing keys a workload should trust for a trust domain. SPIRE delivers the bundle beside every SVID, so a workload never configures a CA file by hand.
 
-The **Workload API** is the local gRPC service, on a Unix domain socket, from which a workload fetches its SVID and bundle. The caller presents nothing: no token, no password. The agent on the other side of the socket works out who is calling from the kernel's view of the process.
+The **Workload API** is a local gRPC service, on a Unix domain socket, from which a workload fetches its SVID and bundle. The caller presents nothing: no token, no password. The agent on the other side of the socket works out who is calling from the kernel's view of the process.
 
 ## How SPIRE Fits Together
 
-SPIRE is two binaries. `spire-server` is one per trust domain (run several replicas behind a load balancer against one shared database for availability). It owns the CA keys, the datastore of registration entries, and the record of attested agents. `spire-agent` runs on every node. It attests the node to the server, caches the SVIDs for the workloads registered on that node, and serves the Workload API socket.
+SPIRE is two binaries. `spire-server` runs once per trust domain; for availability, run several replicas against one shared database. It owns the CA keys, the datastore of registration entries and the record of attested agents. `spire-agent` runs on every node. It attests the node to the server, caches the SVIDs for the workloads registered on that node, and serves the Workload API socket.
 
 The flow for a new workload:
 
 1. **Node attestation.** The agent proves what its node is (a join token, a Kubernetes projected service account token, a cloud instance document, a TPM). The server issues the agent its own SVID and records node **selectors**, facts such as `k8s_psat:cluster:prod`.
-2. **Registration.** You create a **registration entry**: a SPIFFE ID, a **parent ID** (the agent or a group of agents that may issue it), and a set of workload selectors that must all be true.
+2. **Registration.** You create a **registration entry**: a SPIFFE ID, a **parent ID** (the agent or group of agents that may issue it), and a set of workload selectors that must all be true.
 3. **Sync.** The agent fetches every entry whose parent is itself or a node alias it matches, and pre-fetches the SVIDs.
 4. **Workload attestation.** A process connects to the socket. The agent asks its workload attestors about the caller (`unix:uid:1000`, `k8s:ns:payments`, `k8s:sa:api`) and returns the SVIDs of every entry whose selectors are a subset of what it observed.
 
 Two sockets matter. The server's private API socket, default `/tmp/spire-server/private/api.sock`, is where the `spire-server` CLI talks to the server; keep it root-only. The agent's public Workload API socket, default `/tmp/spire-agent/public/api.sock`, is what workloads call; the Helm chart puts it at `/run/spire/agent-sockets/spire-agent.sock` on the node. Every CLI subcommand takes `-socketPath` when you move either one.
 
-Agents have SPIFFE IDs too, under a reserved path: `spiffe://example.org/spire/agent/<attestor>/<...>`. A join-token agent is `spiffe://example.org/spire/agent/join_token/<token>`; a Kubernetes agent is `spiffe://example.org/spire/agent/k8s_psat/<cluster>/<node-uid>`. The server itself is `spiffe://example.org/spire/server`.
+Agents have SPIFFE IDs too, under the reserved path `spiffe://example.org/spire/agent/<attestor>/<...>`. A join-token agent is `spiffe://example.org/spire/agent/join_token/<token>`; a Kubernetes agent is `spiffe://example.org/spire/agent/k8s_psat/<cluster>/<node-uid>`. The server itself is `spiffe://example.org/spire/server`. Since 1.16.0, attestation fails for any agent ID outside `/spire/agent`, which matters only if you run external node attestor plugins or a custom `agent_path_template`.
 
 ## Install on a Single Host
 
-This layout runs the server and one agent on one Linux host with systemd, which is enough for a lab, a jump box that needs its own identity, or the first node of a VM fleet. SPIRE ships no unit files; the two below are the minimum. Run the server as an unprivileged user. Run the agent as root unless you have verified that the workload attestors you use work without it; the `unix` attestor's `discover_workload_path` option, for example, reads other users' process paths from `/proc`.
+This layout runs the server and one agent on one Linux host with systemd, which is enough for a lab, a jump box that needs its own identity, or the first node of a VM fleet. SPIRE ships no unit files; the two below are the minimum (the [Linux and systemd Field Manual](/docs/linux_systemd/) covers units in depth). Run the server as an unprivileged user. Run the agent as root unless you have verified that your workload attestors work without it; the `unix` attestor's `discover_workload_path` option, for example, reads other users' process paths from `/proc`.
 
-Download the release tarball and its checksum (both files are published with the release):
+Download the release tarball:
 
 ```console
 $ curl -sLO https://github.com/spiffe/spire/releases/download/v1.16.0/spire-1.16.0-linux-amd64-musl.tar.gz
 ```
 
-Fetch the checksum file:
+Fetch the checksum file published with it:
 
 ```console
 $ curl -sLO https://github.com/spiffe/spire/releases/download/v1.16.0/spire-1.16.0-linux-amd64-musl_sha256sum.txt
@@ -96,16 +90,28 @@ Verify before unpacking:
 $ sha256sum -c spire-1.16.0-linux-amd64-musl_sha256sum.txt
 ```
 
-Unpack into `/opt/spire`; the tarball contains `bin/`, `conf/server/`, and `conf/agent/`:
+Unpack into `/opt`; the tarball contains `bin/`, `conf/server/` and `conf/agent/` under `spire-1.16.0/`:
 
 ```console
-# tar -xzf spire-1.16.0-linux-amd64-musl.tar.gz -C /opt && mv /opt/spire-1.16.0 /opt/spire
+$ sudo tar -xzf spire-1.16.0-linux-amd64-musl.tar.gz -C /opt
 ```
 
-Create the service user and data directories:
+Give the install a version-independent path:
 
 ```console
-# useradd --system --home /opt/spire --shell /usr/sbin/nologin spire && install -d -o spire -g spire -m 0750 /opt/spire/data/server
+$ sudo mv /opt/spire-1.16.0 /opt/spire
+```
+
+Create the service user:
+
+```console
+$ sudo useradd --system --home /opt/spire --shell /usr/sbin/nologin spire
+```
+
+Create the server's data directory, owned by that user:
+
+```console
+$ sudo install -d -o spire -g spire -m 0750 /opt/spire/data/server
 ```
 
 The minimal server configuration, `/opt/spire/conf/server/server.conf`:
@@ -141,17 +147,17 @@ plugins {
 }
 ```
 
-- `<1>` Agents connect to this address and port over TLS; the server's own certificate is self-signed from the trust domain CA.
-- `<2>` Lowercase, under 255 bytes, never changed after the first entry is created. Every SPIFFE ID embeds it.
-- `<3>` These are the defaults, written out so a reader can see them. Rotation and TTLs covers the ratio you must keep.
+- `<1>` Agents connect to this address and port over TLS.
+- `<2>` Lowercase, and never changed after the first entry is created. Every SPIFFE ID embeds it.
+- `<3>` These three are the defaults, written out so you can see them. Rotation and TTLs covers the ratio to keep.
 - `<4>` SQLite is for a single server. Two servers sharing one trust domain need `postgres` or `mysql`.
 - `<5>` Join tokens attest the first agents by hand; add a platform attestor later without removing this one.
-- `<6>` `disk` survives restarts. `memory` does not and forces every agent to re-attest after a server restart.
+- `<6>` `disk` survives restarts. `memory` does not, and forces every agent to re-attest after a server restart.
 
 Validate the file before starting anything:
 
 ```console
-# /opt/spire/bin/spire-server validate -config /opt/spire/conf/server/server.conf
+$ sudo /opt/spire/bin/spire-server validate -config /opt/spire/conf/server/server.conf
 ```
 
 The server unit, `/etc/systemd/system/spire-server.service`:
@@ -177,25 +183,25 @@ WantedBy=multi-user.target
 Enable and start it:
 
 ```console
-# systemctl enable --now spire-server.service
+$ sudo systemctl enable --now spire-server.service
 ```
 
-Confirm the server is serving:
+Confirm the server is serving; a healthy server prints `Server is healthy.`:
 
 ```console
-# /opt/spire/bin/spire-server healthcheck
+$ sudo /opt/spire/bin/spire-server healthcheck
 ```
 
-The deterministic answer is `Server is healthy.` Anything else is in the journal:
+Anything else is in the journal:
 
 ```console
-# journalctl -u spire-server.service -n 50 --no-pager
+$ sudo journalctl -u spire-server.service -n 50 --no-pager
 ```
 
 Export the trust bundle the agent uses to authenticate the server on first contact:
 
 ```console
-# /opt/spire/bin/spire-server bundle show > /opt/spire/conf/agent/bootstrap.crt
+$ sudo /opt/spire/bin/spire-server bundle show | sudo tee /opt/spire/conf/agent/bootstrap.crt > /dev/null
 ```
 
 The minimal agent configuration, `/opt/spire/conf/agent/agent.conf`:
@@ -227,10 +233,10 @@ plugins {
 ```
 
 - `<1>` On any other host, the server's reachable address. Agents dial the server; the server never dials agents.
-- `<2>` The bootstrap bundle. Only one of `trust_bundle_path`, `trust_bundle_url`, `trust_bundle_spiffe_workload_api`, or `insecure_bootstrap` may be set. `insecure_bootstrap = true` skips server authentication and belongs in a throwaway lab only.
-- `<3>` Produces `unix:uid`, `unix:user`, `unix:gid`, and `unix:group` selectors for every caller.
+- `<2>` The bootstrap bundle. Set only one of `trust_bundle_path`, `trust_bundle_url`, `trust_bundle_spiffe_workload_api` or `insecure_bootstrap`. `insecure_bootstrap = true` skips server authentication and belongs in a throwaway lab only.
+- `<3>` Produces `unix:uid`, `unix:user`, `unix:gid` and `unix:group` selectors for every caller.
 
-The agent unit, `/etc/systemd/system/spire-agent.service`. The join token is read from a root-only environment file so it never appears in the unit or the process list:
+The agent unit, `/etc/systemd/system/spire-agent.service`. The join token is read from a root-only file so it never appears in the unit or the process list:
 
 ```ini
 [Unit]
@@ -239,7 +245,6 @@ After=network-online.target spire-server.service
 Wants=network-online.target
 
 [Service]
-EnvironmentFile=-/etc/spire/agent.env
 ExecStart=/opt/spire/bin/spire-agent run -config /opt/spire/conf/agent/agent.conf -joinTokenFile /etc/spire/join_token
 Restart=on-failure
 RestartSec=5s
@@ -249,46 +254,54 @@ WantedBy=multi-user.target
 ```
 
 :::caution
-A join token is single use and expires 600 seconds after generation by default. Generate it immediately before the first start, and delete `/etc/spire/join_token` after the agent has attested. Once the agent holds its own SVID it renews without the token; a restart with a stale token file still succeeds because the agent uses its cached identity first.
+A join token is single use and expires 600 seconds after generation by default. Generate it immediately before the first start, and delete `/etc/spire/join_token` after the agent has attested. Once the agent holds its own SVID in its data directory, it renews without the token.
 :::
 
-Generate the token with a readable agent name:
+Generate the token. `-spiffeID` also creates a readable alias, `spiffe://example.org/node/host01`, for the agent the token will attest:
 
 ```console
-# /opt/spire/bin/spire-server token generate -spiffeID spiffe://example.org/node/host01
+$ sudo /opt/spire/bin/spire-server token generate -spiffeID spiffe://example.org/node/host01
 ```
 
-The output is one line, `Token: <token>`. Write it to the file the unit reads:
+The output is one line, `Token: <token>`. Create the token directory, readable by root only:
 
 ```console
-# install -d -m 0700 /etc/spire && umask 077 && echo "<token>" > /etc/spire/join_token
+$ sudo install -d -m 0700 /etc/spire
+```
+
+Write the token to the file the unit reads:
+
+```console
+$ echo "<token>" | sudo tee /etc/spire/join_token > /dev/null
 ```
 
 Enable and start the agent:
 
 ```console
-# systemctl enable --now spire-agent.service
+$ sudo systemctl enable --now spire-agent.service
 ```
 
-Confirm the agent attested and is serving the Workload API:
+Confirm the agent attested and is serving the Workload API; a healthy agent prints `Agent is healthy.`:
 
 ```console
-# /opt/spire/bin/spire-agent healthcheck
+$ sudo /opt/spire/bin/spire-agent healthcheck
 ```
 
-The deterministic answer is `Agent is healthy.` Confirm from the server's side that the node is attested:
+Confirm from the server's side that the node is attested:
 
 ```console
-# /opt/spire/bin/spire-server agent list
+$ sudo /opt/spire/bin/spire-server agent list
 ```
 
-Agent SPIFFE IDs are stable, so the `-spiffeID` you gave the token appears as the parent ID in every workload entry you create for this host.
+The agent's own ID contains the token, which changes if the node ever re-joins. The alias `spiffe://example.org/node/host01` stays the same, so use it as the parent ID of every workload entry you create for this host.
 
 ## Install on Kubernetes
 
-The supported path is the `spire` umbrella chart from `spiffe/helm-charts-hardened`. It deploys the server as a StatefulSet, the agent as a DaemonSet (one agent per node), the SPIFFE CSI driver, the controller manager that turns custom resources into registration entries, and an OIDC discovery provider for JWT-SVIDs. Node attestation is `k8s_psat` and workload attestation is `k8s` out of the box, so no join tokens are needed.
+The supported path on Kubernetes is the `spire` umbrella chart from `spiffe/helm-charts-hardened`. It deploys the server as a StatefulSet, the agent as a DaemonSet (one agent per node), the SPIFFE CSI driver that mounts the agent socket into pods, the controller manager that turns custom resources into registration entries, and an OIDC discovery provider for JWT-SVIDs. Node attestation is `k8s_psat` and workload attestation is `k8s` out of the box, so no join tokens are needed.
 
-Install the CRDs first; they are a separate chart so the umbrella chart can be upgraded without touching them:
+With the chart's production recommendations turned on, the Helm release lives in one namespace and the components in two others: the server in `spire-server`, and the agents and CSI driver in `spire-system`. The commands below follow that layout.
+
+Install the CRDs first; they are a separate chart so the main chart can be upgraded without touching them:
 
 ```console
 $ helm upgrade --install -n spire-mgmt spire-crds spire-crds --repo https://spiffe.github.io/helm-charts-hardened/ --create-namespace
@@ -303,6 +316,8 @@ global:
     trustDomain: example.org
     recommendations:
       enabled: true                                # <2>
+    namespaces:
+      create: true                                 # <3>
     caSubject:
       country: US
       organization: Example
@@ -310,7 +325,7 @@ global:
 spire-server:
   dataStore:
     sql:
-      databaseType: postgres                       # <3>
+      databaseType: postgres                       # <4>
       databaseName: spire
       host: postgres.example.test
       port: 5432
@@ -319,8 +334,9 @@ spire-server:
 ```
 
 - `<1>` The cluster name is written into every agent's SPIFFE ID and into the `k8s_psat:cluster` selector. Pick a final value before the first install.
-- `<2>` Turns on the chart's production recommendations, including a strict check that `trustDomain` is no longer the sample value.
-- `<3>` SQLite on a PersistentVolume is the default and is fine for one replica. Two or more server replicas share one external database.
+- `<2>` Turns on the production recommendations: the split namespace layout, Pod Security Standard labels, security contexts, Prometheus exporters, and a strict check that `trustDomain` is no longer the sample value.
+- `<3>` Creates the `spire-server` and `spire-system` namespaces.
+- `<4>` SQLite on a PersistentVolume is the default and is fine for one replica. Two or more server replicas share one external database; the [Databases Field Manual](/docs/databases/) covers running it. Supply the password from a Secret rather than a values file in git, as the [Secrets Management Field Manual](/docs/secrets/) explains.
 
 Install or upgrade the stack:
 
@@ -328,22 +344,22 @@ Install or upgrade the stack:
 $ helm upgrade --install -n spire-mgmt spire spire --repo https://spiffe.github.io/helm-charts-hardened/ -f values.yaml
 ```
 
-Watch the pods come up; the server pod is `spire-server-0` and the agents carry the `spire-agent` DaemonSet name:
+Watch the server come up; its pod is `spire-server-0`:
 
 ```console
-$ kubectl get pods -n spire-mgmt -w
+$ kubectl get pods -n spire-server -w
 ```
 
 Run server commands by exec into the server container. Every `spire-server` command in this manual works this way on Kubernetes:
 
 ```console
-$ kubectl exec -n spire-mgmt spire-server-0 -c spire-server -- ./bin/spire-server healthcheck
+$ kubectl exec -n spire-server spire-server-0 -c spire-server -- ./bin/spire-server healthcheck
 ```
 
 List the attested agents; there is one per node, with a `k8s_psat` attestation type:
 
 ```console
-$ kubectl exec -n spire-mgmt spire-server-0 -c spire-server -- ./bin/spire-server agent list
+$ kubectl exec -n spire-server spire-server-0 -c spire-server -- ./bin/spire-server agent list
 ```
 
 Workloads reach the agent socket through the CSI driver rather than a `hostPath` volume, which most admission policies forbid. Add this to any pod that needs an identity:
@@ -376,7 +392,7 @@ The driver mounts the directory, not the socket file, so a pod that starts befor
 
 ## Node Attestation
 
-Node attestation decides which agents the server trusts and what the server knows about them. Pick the attestor that matches where the node runs; the server can run several at once and each agent uses one.
+With a server running, decide how it trusts new nodes. Node attestation decides which agents the server accepts and what the server knows about them. Pick the attestor that matches where the node runs; the server can run several at once, and each agent uses one.
 
 | Attestor | Proves | Where |
 | --- | --- | --- |
@@ -386,9 +402,9 @@ Node attestation decides which agents the server trusts and what the server know
 | `tpm_devid` | A DevID certificate whose key lives in the node's TPM 2.0 | Bare metal and edge hardware with a TPM |
 | `x509pop`, `sshpop` | Possession of a key behind an existing X.509 or SSH host certificate | Fleets that already have host certificates |
 
-Join tokens were covered in the single-host install. They are a bootstrap mechanism, not a platform fact: an agent attested by join token carries no selectors beyond its own ID, so give each token a `-spiffeID` and parent entries to that ID.
+Join tokens were covered in the single-host install. They are a bootstrap mechanism, not a platform fact: an agent attested by join token carries no selectors beyond its own ID, so give each token a `-spiffeID` and parent entries to that alias.
 
-Kubernetes PSAT (projected service account token) is the default in the Helm chart and needs three things to line up. The agent mounts a projected token with audience `spire-server`:
+Kubernetes PSAT (projected service account token) is the default in the Helm chart and needs three things to line up. First, the agent mounts a projected token with audience `spire-server`:
 
 ```yaml
 volumes:
@@ -401,7 +417,7 @@ volumes:
             audience: spire-server
 ```
 
-The agent names its cluster:
+Second, the agent names its cluster:
 
 ```hcl
 NodeAttestor "k8s_psat" {
@@ -412,28 +428,28 @@ NodeAttestor "k8s_psat" {
 }
 ```
 
-The server lists every cluster it accepts and which service accounts may attest from each:
+Third, the server lists every cluster it accepts and which service accounts may attest from each:
 
 ```hcl
 NodeAttestor "k8s_psat" {
     plugin_data {
         clusters = {
             "prod-east" = {
-                service_account_allow_list = ["spire-mgmt:spire-agent"]   # <1>
+                service_account_allow_list = ["spire-system:spire-agent"]   # <1>
                 audience = ["spire-server"]
-                allowed_node_label_keys = ["topology.kubernetes.io/zone"] # <2>
+                allowed_node_label_keys = ["topology.kubernetes.io/zone"]   # <2>
             }
         }
     }
 }
 ```
 
-- `<1>` `<namespace>:<service-account>`. Any other pod presenting a token is refused even if the token is valid.
-- `<2>` Node and pod labels become selectors only for the keys you list here, so unlisted labels cannot be used to broaden an entry.
+- `<1>` `<namespace>:<service-account>`. Any other pod presenting a token is refused, even if the token is valid. With `clusters` empty, no cluster may attest.
+- `<2>` Node and pod labels become selectors only for the keys you list here (`allowed_pod_label_keys` is the pod equivalent), so unlisted labels cannot broaden an entry.
 
-The server validates the token through the TokenReview API, so its service account needs `create` on `tokenreviews` and `get` on `pods` and `nodes`. The chart creates that RBAC. The resulting selectors are `k8s_psat:cluster`, `k8s_psat:agent_ns`, `k8s_psat:agent_sa`, `k8s_psat:agent_node_name`, `k8s_psat:agent_node_uid`, `k8s_psat:agent_node_label:<key>:<value>`, and the pod equivalents.
+The server validates the token through the TokenReview API, so its service account needs `create` on `tokenreviews` and `get` on `pods` and `nodes`; the chart creates that RBAC. Since 1.16.0 the server also rejects a token whose pod UID does not match the pod it fetches. The resulting selectors include `k8s_psat:cluster`, `k8s_psat:agent_ns`, `k8s_psat:agent_sa`, `k8s_psat:agent_pod_name`, `k8s_psat:agent_node_name`, `k8s_psat:agent_node_uid`, `k8s_psat:agent_node_label:<key>:<value>` and `k8s_psat:agent_pod_label:<key>:<value>`.
 
-TPM attestation (`tpm_devid`) is the right answer for hardware you ship somewhere you cannot visit. The agent points at a DevID certificate and the TPM key blobs behind it; the server holds the CA that issued the DevIDs (`devid_ca_path`) and the manufacturer endorsement CA (`endorsement_ca_path`). Provisioning DevIDs is a separate workflow outside SPIRE; budget for it before choosing this attestor.
+TPM attestation (`tpm_devid`) suits hardware you ship somewhere you cannot visit. The agent points at a DevID certificate and the TPM key blobs behind it; the server holds the CA that issued the DevIDs (`devid_ca_path`) and the manufacturer endorsement CA (`endorsement_ca_path`). Provisioning DevIDs is a separate workflow outside SPIRE; budget for it before choosing this attestor.
 
 Inspect what the server recorded for one agent, including its node selectors:
 
@@ -442,7 +458,7 @@ $ spire-server agent show -spiffeID spiffe://example.org/spire/agent/k8s_psat/pr
 ```
 
 :::caution
-Evicting an agent deletes its attestation record. The agent's cached SVID keeps working until it expires, then every workload on that node loses identity until the agent re-attests, which a join-token agent cannot do without a new token.
+Evicting an agent deletes its attestation record. Every workload on that node loses identity when the agent's cached SVIDs expire, unless the agent re-attests first, which a join-token agent cannot do without a new token.
 :::
 
 Remove an agent you have decommissioned:
@@ -459,24 +475,24 @@ $ spire-server agent ban -spiffeID spiffe://example.org/spire/agent/k8s_psat/pro
 
 ## Workload Registration
 
-A registration entry is the policy statement "a process that looks like this, on a node like that, is this SPIFFE ID." Nothing gets an SVID without one. Every selector on an entry must match; a workload with more selectors than the entry names still matches, so write the fewest selectors that are unambiguous and never fewer than that.
+Attested nodes are only half the picture; nothing gets an SVID until a registration entry says it may. An entry is the policy statement "a process that looks like this, on a node like that, is this SPIFFE ID." Every selector on an entry must match; a workload with more selectors than the entry names still matches, so write the fewest selectors that are unambiguous and never fewer than that.
 
-The selectors each attestor produces:
+The selectors each workload attestor produces:
 
 | Attestor | Selectors |
 | --- | --- |
 | `unix` | `unix:uid`, `unix:user`, `unix:gid`, `unix:group`, `unix:supplementary_gid`, `unix:supplementary_group`; with `discover_workload_path = true` also `unix:path` and `unix:sha256` |
 | `k8s` | `k8s:ns`, `k8s:sa`, `k8s:pod-name`, `k8s:pod-uid`, `k8s:pod-label:<key>:<value>`, `k8s:pod-owner:<kind>:<name>`, `k8s:pod-owner-uid`, `k8s:container-name`, `k8s:container-image`, `k8s:pod-image`, `k8s:pod-image-count`, `k8s:pod-init-image`, `k8s:node-name`, `k8s:ns-label:<key>:<value>` |
-| `docker` | Container labels, image ID, and environment variables of a Docker container |
+| `docker` | Container labels, image ID and environment variables of a Docker container (rootless Podman needs `use_rootless_podman` since 1.16.0) |
 | `systemd` | The unit name and fragment path of a systemd service |
 
-Create an entry for a Unix process on the single host, parented to the agent you named when generating its token:
+Create an entry for a Unix process on the single host, parented to the alias you gave its join token:
 
 ```console
 $ spire-server entry create -parentID spiffe://example.org/node/host01 -spiffeID spiffe://example.org/host01/api -selector unix:user:api
 ```
 
-The output echoes the entry with an `Entry ID` (a generated UUID unless you pass `-entryID`), the SPIFFE ID, the parent ID, the TTLs, and the selectors.
+The output echoes the entry with an `Entry ID` (a generated UUID unless you pass `-entryID`), the SPIFFE ID, the parent ID, the TTLs and the selectors.
 
 A **node alias** lets one entry cover many agents. It is an entry with the `-node` flag whose selectors are node selectors; every agent that matches gains the alias as a second identity, and workload entries can name the alias as their parent. Create an alias for every agent in the production cluster:
 
@@ -496,23 +512,13 @@ Add a DNS SAN for software that validates hostnames instead of SPIFFE IDs:
 $ spire-server entry create -parentID spiffe://example.org/cluster/prod-east -spiffeID spiffe://example.org/ns/payments/sa/db -selector k8s:ns:payments -selector k8s:sa:db -dns db.payments.svc.cluster.local
 ```
 
-List every entry, or narrow by what you know:
+Show the entries for one SPIFFE ID:
 
 ```console
 $ spire-server entry show -spiffeID spiffe://example.org/ns/payments/sa/api
 ```
 
-Find every entry a given agent or alias can issue:
-
-```console
-$ spire-server entry show -parentID spiffe://example.org/cluster/prod-east
-```
-
-Find entries by selector, which is how you discover an accidental overlap:
-
-```console
-$ spire-server entry show -selector k8s:ns:payments
-```
+`entry show` also filters by `-parentID` (every entry an agent or alias can issue) and by `-selector` (how you discover an accidental overlap), as When It Breaks shows.
 
 Update an entry; `entry update` takes the same flags as `entry create` plus the `-entryID` to change:
 
@@ -526,7 +532,9 @@ Delete an entry; the agent drops the SVID at its next sync and the workload stop
 $ spire-server entry delete -entryID <entry-id>
 ```
 
-Hand-written entries do not scale past a few dozen workloads. On Kubernetes the chart runs `spire-controller-manager`, which watches pods and renders entries from a `ClusterSPIFFEID` template. One resource covers every workload in a labeled namespace:
+### Registering Pods With the Controller Manager
+
+Hand-written entries do not scale past a few dozen workloads. On Kubernetes the chart runs `spire-controller-manager`, which watches pods and renders entries from a `ClusterSPIFFEID` template. The chart already installs a default `ClusterSPIFFEID` that gives every pod `spiffe://<trust-domain>/ns/<namespace>/sa/<service-account>` as a fallback. Add your own when a group of workloads needs a different ID, a DNS name or federation. One resource covers every pod in a labeled namespace:
 
 ```yaml
 apiVersion: spire.spiffe.io/v1alpha1
@@ -534,28 +542,30 @@ kind: ClusterSPIFFEID
 metadata:
   name: payments
 spec:
-  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"  # <1>
+  className: spire-mgmt-spire                      # <1>
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"  # <2>
   namespaceSelector:
     matchLabels:
-      spiffe.io/identity: "true"                   # <2>
-  autoPopulateDNSNames: true                       # <3>
+      spiffe.io/identity: "true"                   # <3>
+  autoPopulateDNSNames: true                       # <4>
 ```
 
-- `<1>` A Go template over `.TrustDomain`, `.ClusterName`, `.ClusterDomain`, `.PodMeta`, `.PodSpec`, `.NodeMeta`, and `.NodeSpec`.
-- `<2>` `namespaceSelector` and `podSelector` are ordinary label selectors. A `ClusterSPIFFEID` with neither matches every pod, which is rarely what you want.
-- `<3>` Adds the DNS names of the Services that select the pod, for clients that verify hostnames.
+- `<1>` The chart's controller manager processes only resources carrying its class name, which defaults to `<release-namespace>-<release-name>`. A `ClusterSPIFFEID` without it is silently ignored.
+- `<2>` A Go template over `.TrustDomain`, `.ClusterName`, `.ClusterDomain`, `.PodMeta`, `.PodSpec`, `.NodeMeta` and `.NodeSpec`.
+- `<3>` `namespaceSelector` and `podSelector` are ordinary label selectors. A `ClusterSPIFFEID` with neither matches every pod.
+- `<4>` Adds the DNS names of the Services that select the pod, for clients that verify hostnames.
 
-The controller manager also handles node aliases for you and exposes `ClusterStaticEntry` for workloads that are not pods (a VM reached through an agent in the same trust domain, for example) and `ClusterFederatedTrustDomain` for federation. Check what a `ClusterSPIFFEID` produced:
+The controller manager also handles node aliases for you, and offers `ClusterStaticEntry` for workloads that are not pods and `ClusterFederatedTrustDomain` for federation. Check what a `ClusterSPIFFEID` produced:
 
 ```console
 $ kubectl get clusterspiffeid payments -o jsonpath='{.status.stats}'
 ```
 
-The `entriesToSet`, `podsSelected`, and `entryFailures` counters tell you whether the template rendered and the server accepted the result.
+The `podsSelected`, `entriesToSet` and `entryFailures` counters tell you whether the template rendered and the server accepted the result.
 
 ## Fetching an SVID From a Workload
 
-The fastest diagnostic in SPIRE is to ask the Workload API the same question your workload would, from the same place. `spire-agent api fetch x509` connects to the socket and prints the SVIDs the agent would hand to the calling process; because the agent attests the caller, run it as the user (or inside the pod) whose identity you are debugging.
+Once an entry exists, check it from the workload's side. The fastest diagnostic in SPIRE is to ask the Workload API the same question your workload would, from the same place. `spire-agent api fetch x509` connects to the socket and prints the SVIDs the agent would hand to the calling process. Because the agent attests the caller, run it as the user, or inside the pod, whose identity you are debugging.
 
 Fetch the X509-SVID for the current process:
 
@@ -563,15 +573,15 @@ Fetch the X509-SVID for the current process:
 $ spire-agent api fetch x509 -socketPath /tmp/spire-agent/public/api.sock
 ```
 
-The first line reads `Received 1 svid after <duration>`, then the SPIFFE ID, validity window, and the chain. If the entry grants several identities the count is higher; if none match, the command returns a `PermissionDenied` error whose message is `no identity issued`.
+The first line reads `Received 1 svid after <duration>`, then the SPIFFE ID, validity window and chain. If several entries match, the count is higher; if none match, the command fails with a `PermissionDenied` error whose message is `no identity issued`.
 
-Write the SVID, key, and bundle to files for inspection with OpenSSL:
+Write the SVID, key and bundle to files for inspection with OpenSSL:
 
 ```console
 $ spire-agent api fetch x509 -write /tmp/svid
 ```
 
-The files are `svid.0.pem`, `svid.0.key`, and `bundle.0.pem`, plus `federated_bundle.0.<n>.pem` for each federated trust domain the entry names. Read the URI SAN and lifetime:
+The files are `svid.0.pem`, `svid.0.key` and `bundle.0.pem`, plus `federated_bundle.0.<n>.pem` for each federated trust domain the entry names. Read the URI SAN and lifetime:
 
 ```console
 $ openssl x509 -in /tmp/svid/svid.0.pem -noout -subject -dates -ext subjectAltName
@@ -583,19 +593,15 @@ Fetch a JWT-SVID for one audience:
 $ spire-agent api fetch jwt -audience payments-gateway
 ```
 
-Validate a JWT-SVID a peer presented, which also proves the agent holds the signing keys for that trust domain:
+`spire-agent api validate jwt -audience <aud> -svid <token>` checks a JWT-SVID a peer presented against the agent's keys for that trust domain.
 
-```console
-$ spire-agent api validate jwt -audience payments-gateway -svid <token>
-```
-
-Inside a pod that mounts the CSI volume, the agent binary is usually absent, so test with the socket path the pod sees and a copy of `spire-agent` in a debug image:
+Inside a pod that mounts the CSI volume, the agent binary is usually absent, so test from a debug image that carries a copy of `spire-agent`, using the socket path the pod sees:
 
 ```console
 $ kubectl exec -n payments deploy/api -- /opt/spire/bin/spire-agent api fetch x509 -socketPath /spiffe-workload-api/spire-agent.sock
 ```
 
-In application code, use the `go-spiffe` v2 library rather than parsing files. The library watches the socket, rotates the certificate in memory, and gives you a `tls.Config` that authorizes by SPIFFE ID. A mutual TLS server that accepts exactly one client identity:
+In application code, use a SPIFFE library such as `go-spiffe` v2 rather than parsing files. The library watches the socket, rotates the certificate in memory, and gives you a `tls.Config` that authorizes by SPIFFE ID. A mutual TLS server that accepts exactly one client identity:
 
 ```go
 import (
@@ -614,10 +620,10 @@ listener, err := spiffetls.ListenWithMode(ctx, "tcp", ":8443",
     ))
 ```
 
-- `<1>` The authorizer runs after chain validation. `tlsconfig.AuthorizeMemberOf(td)` accepts any ID in a trust domain; `AuthorizeAny()` accepts any valid SVID.
-- `<2>` `socketPath` is `unix:///spiffe-workload-api/spire-agent.sock` or similar. Omit the option and use `spiffetls.Listen` to read `SPIFFE_ENDPOINT_SOCKET` instead.
+- `<1>` The authorizer runs after chain validation. `tlsconfig.AuthorizeMemberOf(td)` accepts any ID in a trust domain; `AuthorizeAny()` accepts any valid SVID and leaves authorization entirely to your code.
+- `<2>` `socketPath` is `unix:///spiffe-workload-api/spire-agent.sock` or similar. Omit the option to read `SPIFFE_ENDPOINT_SOCKET` instead.
 
-The client side mirrors it with `spiffetls.DialWithMode` and `spiffetls.MTLSClientWithSourceOptions(tlsconfig.AuthorizeID(serverID), ...)`. The same package layout exists for gRPC (`spiffegrpc`) and for building an `*http.Server` from a `workloadapi.X509Source`.
+The client side mirrors it with `spiffetls.DialWithMode` and `spiffetls.MTLSClientWithSourceOptions(tlsconfig.AuthorizeID(serverID), ...)`. The same library builds gRPC credentials and an `*http.Server` from a `workloadapi.X509Source`.
 
 Software you cannot change gets its certificates from `spiffe-helper`, a sidecar that fetches SVIDs, writes them as PEM files, and signals the process to reload before expiry. A minimal `helper.conf`:
 
@@ -640,27 +646,23 @@ $ spiffe-helper -config helper.conf
 
 ## Rotation and TTLs
 
-SPIRE rotates everything, and the only tuning you do is choosing lifetimes that leave room for the rotation to happen. The defaults are a 24-hour CA (`ca_ttl`), 1-hour X509-SVIDs (`default_x509_svid_ttl`), and 5-minute JWT-SVIDs (`default_jwt_svid_ttl`). Agents renew their own SVID and every cached workload SVID at half of its lifetime by default; the server prepares the next CA when the current one has one sixth of its lifetime left, capped at seven days, and publishes both in the bundle during the overlap.
+SPIRE rotates everything, and the only tuning you do is choosing lifetimes that leave room for rotation to happen. The defaults are a 24-hour CA (`ca_ttl`), 1-hour X509-SVIDs (`default_x509_svid_ttl`) and 5-minute JWT-SVIDs (`default_jwt_svid_ttl`). Agents renew their own SVID and every cached workload X509-SVID at about half of its lifetime. The server prepares the next CA when half of the current CA's lifetime remains (capped at 30 days before expiry) and publishes it in the bundle, then switches signing to it when one sixth remains (capped at 7 days). The overlap gives every consumer time to learn the new CA before anything chains to it.
 
-The rule the server enforces by shortening: an issued SVID never outlives the CA that signed it. To avoid shortened SVIDs during normal rotation, keep:
+The server never issues an SVID that outlives the CA that signs it; it shortens the SVID instead. To avoid shortened SVIDs during normal rotation, keep:
 
-```
+```text
 SVID TTL <= min(ca_ttl / 6, 7 days)
 ```
 
-A 1-hour SVID under a 24-hour CA has a 4-hour margin. A 6-hour SVID under a 24-hour CA does not, and the server logs warnings tagged `alert_type=shortened_lifetime` every time it clips one. Watch for that string in the server log:
+A 1-hour SVID under a 24-hour CA has a 4-hour margin. A 6-hour SVID under a 24-hour CA does not, and the server logs warnings tagged `alert_type=shortened_lifetime` each time it clips one. Watch for that string in the server log:
 
 ```console
-$ journalctl -u spire-server.service --no-pager | grep shortened_lifetime
+$ sudo journalctl -u spire-server.service --no-pager | grep shortened_lifetime
 ```
 
-Shorter SVIDs limit the damage of a stolen key but raise the cost of an outage: a workload can only renew while its agent can reach a server. The `availability_target` agent setting (minimum 24 h) makes the agent rotate once an SVID's remaining lifetime falls to that target, so a long server outage costs you nothing until the target is exhausted. The grace period (SVID lifetime minus the target) must be at least 12 h or the agent falls back to half-life rotation.
+Shorter SVIDs limit the damage of a stolen key but raise the cost of an outage: a workload can renew only while its agent can reach a server. The `availability_target` agent setting (at least 24h when set) makes the agent rotate an X509-SVID once its remaining lifetime falls to the target, so a server outage shorter than the target costs nothing. The grace period (SVID lifetime minus the target) must be at least 12h for the target to hold.
 
-Override the TTL for one entry when the default is wrong for one workload, in seconds:
-
-```console
-$ spire-server entry update -entryID <entry-id> -parentID <parent-id> -spiffeID <spiffe-id> -selector <type:value> -x509SVIDTTL 300
-```
+When the default is wrong for one workload, set `-x509SVIDTTL` (in seconds) on its entry, as in the `entry update` example in Workload Registration.
 
 Show the X.509 authorities the server currently holds, with their state (active, prepared, old):
 
@@ -684,7 +686,7 @@ Activate the prepared authority once `show` lists it:
 $ spire-server localauthority x509 activate -authorityID <authority-id>
 ```
 
-Taint the old authority so agents proactively rotate every SVID signed by it, then revoke it after the rotation completes:
+Taint the old authority so agents rotate every SVID it signed ahead of schedule; revoke it with `localauthority x509 revoke` after the rotation completes:
 
 ```console
 $ spire-server localauthority x509 taint -authorityID <old-authority-id>
@@ -692,9 +694,9 @@ $ spire-server localauthority x509 taint -authorityID <old-authority-id>
 
 ## Federation Between Trust Domains
 
-Two trust domains federate when each server fetches the other's bundle and keeps it fresh, so a workload in `example.org` can validate an SVID from `partner.example`. The use cases are two organizations, two clusters run by two teams with separate roots, or production and a partner's staging environment. Federation exchanges only CA public material; neither side can issue identities in the other's domain.
+Rotation keeps one trust domain healthy; federation connects two of them. Two trust domains federate when each server fetches the other's bundle and keeps it fresh, so a workload in `example.org` can validate an SVID from `partner.example`. The use cases are two organizations, two clusters run by two teams with separate roots, or production and a partner's staging environment. Federation exchanges only CA public material; neither side can issue identities in the other's domain, and accepting a peer's bundle authorizes nothing by itself.
 
-Each server exposes a **bundle endpoint**, an HTTPS listener on its own port. The `https_spiffe` profile serves the endpoint with the server's own SVID, so the peer must already hold a bootstrap bundle to verify it. The `https_web` profile serves it with a public web certificate (through ACME or a file) and needs no bootstrap. Configure both the endpoint and the peers in `server.conf`:
+Each server exposes a **bundle endpoint**, an HTTPS listener on its own port. The `https_spiffe` profile serves the endpoint with the server's own SVID, so the peer needs a bootstrap bundle to verify the first connection. The `https_web` profile serves it with a web certificate trusted by the system store, and needs no bootstrap. Configure the endpoint and the peers in `server.conf`:
 
 ```hcl
 server {
@@ -710,20 +712,23 @@ server {
             bundle_endpoint_profile "https_spiffe" {
                 endpoint_spiffe_id = "spiffe://partner.example/spire/server"
             }
+            bootstrap_bundle_path = "/opt/spire/conf/server/partner.example.bundle"  # <2>
+            bootstrap_bundle_format = "spiffe"
         }
     }
 }
 ```
 
 - `<1>` How often peers should re-fetch. Keep it well under your `ca_ttl` so a prepared CA reaches peers before it activates.
+- `<2>` New in 1.16.0: authenticates the first `https_spiffe` fetch from a file, replacing the manual `bundle set` step below.
 
-Bootstrap the `https_spiffe` relationship by exchanging bundles out of band once. Export yours in the SPIFFE bundle format (JWKS with `x5c` entries), which carries JWT keys as well as X.509 roots:
+Exchange bundles out of band once. Export yours in the SPIFFE bundle format (a JSON Web Key Set that carries JWT keys as well as X.509 roots):
 
 ```console
 $ spire-server bundle show -format spiffe > example.org.bundle
 ```
 
-On the partner's server, import it under your trust domain's ID:
+On a partner server older than 1.16.0, import it under your trust domain's ID:
 
 ```console
 $ spire-server bundle set -format spiffe -id spiffe://example.org -path example.org.bundle
@@ -735,7 +740,7 @@ Relationships can also be created at runtime instead of in the file, which is wh
 $ spire-server federation create -trustDomain partner.example -bundleEndpointURL https://spire.partner.example:8443 -bundleEndpointProfile https_spiffe -endpointSpiffeID spiffe://partner.example/spire/server -trustDomainBundlePath partner.example.bundle -trustDomainBundleFormat spiffe
 ```
 
-List the relationships and confirm the peer bundle has been fetched:
+List the relationships:
 
 ```console
 $ spire-server federation list
@@ -747,7 +752,7 @@ List the federated bundles the server holds, which is the proof that the fetch s
 $ spire-server bundle list
 ```
 
-Federation at the server level does not change what workloads receive. A workload gets a peer's bundle only when its entry says so, which keeps the blast radius of a partner compromise to the workloads that talk to that partner:
+Federation at the server level does not change what workloads receive. A workload gets a peer's bundle only when its entry says so, which limits a partner compromise to the workloads that talk to that partner:
 
 ```console
 $ spire-server entry create -parentID spiffe://example.org/cluster/prod-east -spiffeID spiffe://example.org/ns/payments/sa/gateway -selector k8s:ns:payments -selector k8s:sa:gateway -federatesWith spiffe://partner.example
@@ -761,6 +766,7 @@ kind: ClusterFederatedTrustDomain
 metadata:
   name: partner
 spec:
+  className: spire-mgmt-spire
   trustDomain: partner.example
   bundleEndpointURL: https://spire.partner.example:8443
   bundleEndpointProfile:
@@ -782,7 +788,7 @@ $ spire-server federation refresh -id spiffe://partner.example
 
 ## SVIDs With Envoy and Service Meshes
 
-The SPIRE agent speaks Envoy's Secret Discovery Service (SDS) on the same socket as the Workload API. Envoy connects, is attested like any workload, and receives its certificate and the validation context as SDS resources that the agent rotates in place. No files, no restarts.
+Proxies are the most common consumer of SVIDs. The SPIRE agent speaks Envoy's Secret Discovery Service (SDS) on the same socket as the Workload API. Envoy connects, is attested like any workload, and receives its certificate and validation context as SDS resources that the agent rotates in place, with no files and no restarts.
 
 Point Envoy at the agent socket as a cluster:
 
@@ -833,13 +839,13 @@ common_tls_context:
               cluster_name: spire_agent
 ```
 
-- `<1>` The name is the SPIFFE ID Envoy is registered as, or `default` for whatever single identity its entry grants.
+- `<1>` The SPIFFE ID Envoy is registered as, or `default` for the single identity its entry grants.
 - `<2>` Peer authorization by exact URI SAN. This is where SPIFFE policy lives in an Envoy deployment.
-- `<3>` The bundle for one trust domain. `ROOTCA` is an alias for the agent's own domain; `ALL` returns the local bundle plus every federated bundle the Envoy entry names and needs Envoy 1.18 or later.
+- `<3>` The bundle for one trust domain. `ROOTCA` names the agent's own domain; `ALL` returns the local bundle plus every federated bundle the Envoy entry names, and needs Envoy 1.18 or later.
 
-The agent returns the validation context with the SPIFFE certificate validator extension, so Envoy performs SPIFFE validation (per-trust-domain roots) rather than a flat CA list. Set `disable_spiffe_cert_validation = true` in the agent's `sds` block only if you need plain X.509 chain validation.
+The agent returns the validation context with Envoy's SPIFFE certificate validator, so Envoy checks each peer against the roots of that peer's own trust domain rather than one flat CA list. Set `disable_spiffe_cert_validation = true` in the agent's `sds` block only if you need plain X.509 chain validation.
 
-Istio accepts SPIRE as its identity source through the same SDS mechanism. The current Istio integration guide installs the `spire` chart, lets the controller manager register pods carrying the label `spiffe.io/spire-managed-identity: "true"`, and patches the sidecar and gateway templates to mount the CSI volume at the path the proxy watches:
+Istio accepts SPIRE as its identity source through the same SDS mechanism. The current Istio integration guide installs the `spire` chart, registers pods that carry the label `spiffe.io/spire-managed-identity: "true"` through a `ClusterSPIFFEID`, and patches the sidecar template to mount the CSI volume where the proxy looks for it:
 
 ```yaml
 spec:
@@ -866,7 +872,7 @@ spec:
 ```
 
 - `<1>` Must equal the SPIRE trust domain, or the proxy rejects every SVID it is handed.
-- `<2>` Istio injects `istio-proxy` as a native sidecar (an init container) on Kubernetes 1.33 and later. Patch `containers` instead if you disabled native sidecars.
+- `<2>` Istio injects `istio-proxy` as a native sidecar (an init container) by default on Kubernetes 1.33 and later. Patch `containers` instead if you disabled native sidecars; gateway templates always use `containers`.
 
 Workloads opt in with the annotation `inject.istio.io/templates: "sidecar,spire"`. Check the certificate the proxy actually loaded:
 
@@ -874,13 +880,13 @@ Workloads opt in with the annotation `inject.istio.io/templates: "sidecar,spire"
 $ istioctl proxy-config secret deploy/api -n payments -o json
 ```
 
-The SPIRE profile in this guide applies to sidecar mode. Consult the current Istio release notes for ambient mode support before planning on it.
+The Istio guide covers sidecar mode only; it does not describe ambient mode with SPIRE.
 
 ## Upstream Authorities
 
-By default the SPIRE server is a self-signed root. An **upstream authority** plugin makes it an intermediate under a CA you already run, so SPIRE-issued SVIDs chain to a root your other systems trust, and a server rebuild does not change the root every workload pins. The built-in plugins are `disk`, `cert-manager`, `vault`, `aws_pca`, `awssecret`, `gcp_cas`, and `spire` (a parent SPIRE server, for nested deployments).
+By default the SPIRE server is a self-signed root. An **upstream authority** plugin makes it an intermediate under a CA you already run, so SPIRE-issued SVIDs chain to a root your other systems trust, and rebuilding the server does not change the root every consumer pins. Designing that root and intermediate hierarchy is covered in the [mTLS and X.509 Field Manual](/docs/mtls_x509/). The built-in plugins include `disk`, `cert-manager`, `vault`, `aws_pca`, `awssecret`, `gcp_cas` and `spire` (a parent SPIRE server, for nested deployments).
 
-Chain under a CA whose key is on disk; the file must hold a single PEM key, and for an intermediate the certificate file must hold the chain up to the root:
+Chain under a CA whose key is on disk; the key file holds a single PEM key:
 
 ```hcl
 UpstreamAuthority "disk" {
@@ -895,12 +901,12 @@ UpstreamAuthority "disk" {
 - `<1>` Self-signed root: exactly one certificate. Intermediate: the intermediate followed by every certificate up to, but not including, the trusted root.
 - `<2>` Required when `cert_file_path` is an intermediate; it is the set of roots that becomes the trust bundle.
 
-On Kubernetes, ask cert-manager to sign the SPIRE intermediate instead of handling keys yourself. The server creates `CertificateRequest` objects against the issuer you name on each CA rotation:
+On Kubernetes, ask [cert-manager](/docs/cert_manager/) to sign the SPIRE intermediate instead of handling keys yourself. The server creates a `CertificateRequest` against the issuer you name on each CA rotation:
 
 ```hcl
 UpstreamAuthority "cert-manager" {
     plugin_data {
-        namespace = "spire-mgmt"                   # <1>
+        namespace = "spire-server"                 # <1>
         issuer_name = "spire-ca"
         issuer_kind = "ClusterIssuer"              # <2>
         issuer_group = "cert-manager.io"
@@ -908,52 +914,51 @@ UpstreamAuthority "cert-manager" {
 }
 ```
 
-- `<1>` The namespace in which ``CertificateRequest`s are created; the server's service account needs `create`` on them there.
+- `<1>` The namespace in which `CertificateRequest` objects are created; the server's service account needs `create` on them there.
 - `<2>` `Issuer` (the default) or `ClusterIssuer`. The issuer must be able to sign CA certificates, so a CA or Vault issuer works and an ACME issuer does not.
 
-In the Helm chart the same plugin is `spire-server.upstreamAuthority.certManager.enabled: true` with `issuerName`, `issuerKind`, and `issuerGroup` beneath it, and the chart creates the RBAC.
+In the Helm chart the same plugin is `spire-server.upstreamAuthority.certManager.enabled: true`, and the chart creates the RBAC.
 
-Because `ca_ttl` becomes a request to the upstream, confirm the upstream is willing to issue CAs for that lifetime on every renewal; a cert-manager issuer with a shorter maximum silently clips it, and the server then logs `shortened_lifetime` warnings for every SVID. Read what the server actually got:
+Because `ca_ttl` becomes a request to the upstream, confirm the upstream is willing to issue CAs for that lifetime on every renewal. An issuer with a shorter maximum clips it, and the server then logs `shortened_lifetime` warnings for SVIDs. Read what the server actually holds:
 
 ```console
 $ spire-server bundle show | openssl crl2pkcs7 -nocrl -certfile /dev/stdin | openssl pkcs7 -print_certs -noout
 ```
 
 :::caution
-Taint or revoke an upstream-issued authority only in coordination with whoever runs the upstream CA. `spire-server upstreamauthority taint` and `revoke` act on the upstream's certificate as seen by SPIRE; they do not revoke anything in the upstream CA itself.
+Taint or revoke an upstream-issued authority only in coordination with whoever runs the upstream CA. `spire-server upstreamauthority taint` and `revoke` act on the upstream's certificate as SPIRE sees it; they do not revoke anything in the upstream CA itself.
 :::
+
+## Upgrading SPIRE
+
+SPIRE publishes a strict compatibility policy, and upgrades that ignore it break attestation. Servers within one cluster may differ by at most one minor version. Agents must not be newer than the oldest server they talk to, and may be up to one minor version older. So upgrade every server first, then the agents, one minor version at a time: 1.15.x to 1.16.0 is supported, 1.14.x to 1.16.0 is not. Both can be rolled one instance at a time.
+
+Read the release notes for the version you are moving to before you start. SPIRE 1.16.0, for example, requires agent IDs under `/spire/agent`, requires `use_rootless_podman` for rootless Podman workload attestation, and removes the `use_sync_authorized_entries` agent option. A built-in plugin that changes behavior logs a warning tagged `alert_type=deprecated_config` for one minor version first, so search the logs for that string on the version you run today.
+
+Back up the datastore and the server's key file before upgrading a server; Air-Gapped Operation explains why both matter.
 
 ## Air-Gapped Operation
 
-Nothing in SPIRE needs the internet: no telemetry call-home, no update check, no external validation. The disconnected work is in getting the artifacts across and choosing options that do not assume a public CA or a public clock.
+Nothing in SPIRE needs the internet: there is no telemetry call-home, no update check and no external validation. The disconnected work is getting the artifacts across and choosing options that do not assume a public CA or a public clock.
 
-Carry the release tarball and its checksum file, verified on the connected side with `sha256sum -c` as shown in the single-host install, and the `spire-extras` tarball if you need the OIDC discovery provider or `spiffe-helper`. For Kubernetes, mirror the images the chart pulls:
-
-```
-ghcr.io/spiffe/spire-server:1.16.0
-ghcr.io/spiffe/spire-agent:1.16.0
-ghcr.io/spiffe/spiffe-csi-driver
-ghcr.io/spiffe/spire-controller-manager:0.8.1
-```
-
-Render the chart's exact image list rather than trusting this one, since subcharts and tags change:
+Carry the release tarball and its checksum file, verified on the connected side with `sha256sum -c` as shown in the single-host install, and the `spire-extras` tarball if you need the OIDC discovery provider. For Kubernetes, list the exact images the chart pulls:
 
 ```console
-$ helm template spire spire --repo https://spiffe.github.io/helm-charts-hardened/ -f values.yaml | grep 'image:' | sort -u
+$ helm template spire spire --repo https://spiffe.github.io/helm-charts-hardened/ --version 0.31.1 -f values.yaml | grep 'image:' | sort -u
 ```
 
-Then override every `image.registry` in values to your internal registry and install the chart from a downloaded `.tgz` instead of `--repo`.
+Mirror those images, set `global.spire.image.registry` in your values to your internal registry, and install the chart from a downloaded `.tgz` instead of `--repo`. The [Harbor Field Manual](/docs/harbor/) and the [Zarf Field Manual](/docs/zarf/) cover moving images across the gap.
 
 Choices that fail offline and what to use instead:
 
 | Avoid | Use Instead |
 | --- | --- |
-| `https_web` bundle endpoint with `acme` | `https_spiffe` with a manual bundle exchange, or `https_web` with `serving_cert_file` from your internal PKI |
+| `https_web` bundle endpoint with `acme` | `https_spiffe` with a bootstrap bundle, or `https_web` with `serving_cert_file` from your internal PKI |
 | `trust_bundle_url` pointing at a public host | `trust_bundle_path` with the bundle placed by configuration management, or an internal HTTPS host |
-| An SVID TTL tuned for a reliable clock source | A disciplined internal NTP or PTP source; SVIDs tolerate no meaningful skew |
+| Hosts without a disciplined time source | An internal NTP or PTP source; SVID validity windows tolerate little skew |
 | SQLite on a single server with no backup | PostgreSQL or MySQL with scheduled backups; the datastore is the trust domain |
 
-The datastore holds every registration entry, every attested agent, and the federated bundles. The KeyManager `disk` file holds the CA keys. Back up both, and rehearse the restore on a scratch host: a lost datastore means every agent must re-attest and every entry must be recreated, and a lost key file means a new root that every pinned consumer must learn.
+The datastore holds every registration entry, every attested agent and the federated bundles. The `disk` KeyManager file holds the CA keys. Back up both, and rehearse the restore on a scratch host: a lost datastore means every agent must re-attest and every entry must be recreated, and a lost key file means a new root that every pinned consumer must learn. The [Backup and Recovery Field Manual](/docs/backup_recovery/) covers rehearsing restores.
 
 Join tokens are the simplest bootstrap for an air-gapped VM fleet because they need no cloud metadata service. Generate them on the server host and carry them with the agent configuration; each is valid for 600 seconds by default, so raise `-ttl` when the carry takes longer:
 
@@ -963,9 +968,9 @@ $ spire-server token generate -spiffeID spiffe://example.org/node/edge07 -ttl 36
 
 ## Observability
 
-SPIRE exposes health endpoints, Prometheus metrics, structured logs, and an audit log. The alerting that matters is about expiry and sync, because the failure mode of an identity system is slow: nothing breaks when the server dies, and then everything breaks together an hour later.
+An identity system fails slowly: nothing breaks when the server dies, then everything breaks together an hour later. SPIRE exposes health endpoints, Prometheus metrics, structured logs and an audit log, and the alerts that matter are about expiry and sync. The [Prometheus Field Manual](/docs/prometheus/) covers scraping and alert rules.
 
-Turn on the HTTP health listener on both server and agent; the CLI `healthcheck` is for a human at a shell, the listener is for probes:
+Turn on the HTTP health listener on both server and agent; the CLI `healthcheck` is for a human at a shell, the listener is for probes (it listens on `localhost:80` unless you set the address and port):
 
 ```hcl
 health_checks {
@@ -983,7 +988,7 @@ The chart configures these as Kubernetes probes for you. Probe the agent on a no
 $ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/ready
 ```
 
-Turn on Prometheus metrics, optionally protected by the server's own SVID so only your Prometheus can scrape:
+Turn on Prometheus metrics, optionally served with the process's own SVID so only your Prometheus can scrape:
 
 ```hcl
 telemetry {
@@ -1004,21 +1009,21 @@ List what your build exposes, since the rendered metric names depend on the expo
 $ curl -s http://127.0.0.1:9988/metrics | grep -v '^#' | cut -d'{' -f1 | sort -u
 ```
 
-Every SPIRE call counter carries a `status` label holding the gRPC status code, so one rule shape covers most failures: alert when the rate of a counter with `status` other than `OK` is non-zero. The signals worth a page, by their documented metric keys:
+SPIRE's call counters carry a `status` label holding the gRPC status code, so one rule shape covers most failures: alert when the rate of a counter with `status` other than `OK` is above zero. The signals worth a page, by their documented metric keys:
 
 | Metric Key | Alert When |
 | --- | --- |
 | `manager.x509_ca.rotate.ttl` (server) | The remaining CA lifetime falls below twice your longest SVID TTL; rotation is not completing |
-| `ca.manager.x509_ca.prepare` and `activate` (server) | Any call with `status` not `OK`; the next CA is not being prepared |
+| `ca.manager.x509_ca.prepare` (server) | Any call with `status` not `OK`; the next CA is not being prepared |
 | `rpc.agent.v1.agent.attest_agent` (server) | A sustained non-`OK` rate; nodes cannot join or re-attest |
 | `datastore.*` call counters (server) | Any non-`OK` status; the database is the trust domain |
-| `cache_manager.expiring_svids` (agent) | Non-zero for longer than one rotation interval; the agent cannot reach a server |
+| `cache_manager.expiring_svids` (agent) | Above zero for longer than one rotation interval; the agent cannot reach a server |
 | `manager.sync.fetch_entries_updates` (agent) | Non-`OK` status for several minutes; entries are stale |
 | `workload_api.workload_attestation` (agent) | A rising non-`OK` rate; a workload attestor is failing on that node |
 
-Add the two external checks SPIRE cannot do for itself: the server's gRPC port answers a TLS handshake from each node network, and the bundle endpoint (when federating) is reachable from each partner.
+Add the two external checks SPIRE cannot do for itself: the server's port answers a TLS handshake from each node network, and the bundle endpoint (when federating) is reachable from each partner.
 
-Logs are structured text by default; set `log_format = "json"` for a log pipeline. The two strings to index are `alert_type=shortened_lifetime` (TTL misconfiguration or an upstream clipping the CA) and `No identity issued` (a workload called the socket and matched nothing). To see which selectors the agent observed for a rejected caller, allow their prefixes in the agent configuration, since selector values can carry sensitive data:
+Logs are text by default; set `log_format = "json"` for a log pipeline. Index two strings: `alert_type=shortened_lifetime` (TTL misconfiguration, or an upstream clipping the CA) and `No identity issued` (a workload called the socket and matched nothing, logged at error level). To include the selectors the agent observed for a rejected caller, allow their prefixes in the agent configuration; selector values can carry sensitive data, so list only prefixes you are willing to log:
 
 ```hcl
 agent {
@@ -1026,7 +1031,7 @@ agent {
 }
 ```
 
-Turn on the server audit log, which records every API call with the caller's identity, when a compliance regime requires it:
+Turn on the server audit log, which records every API call with the caller's identity, when a compliance regime requires it (`audit_log_exclude_agent_sync` drops the high-volume agent sync records):
 
 ```hcl
 server {
@@ -1050,39 +1055,41 @@ $ spire-agent logger reset
 
 ### Agent Cannot Attest
 
-Symptom: the agent starts, logs an attestation failure, and never becomes healthy; `spire-server agent list` does not show it.
+Symptom: the agent starts, logs an attestation failure and never becomes healthy; `spire-server agent list` does not show it.
 
-Confirm the agent can reach the server port at all:
+Confirm the agent can reach the server port and see which server answers:
 
 ```console
 $ openssl s_client -connect spire.example.test:8081 </dev/null 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName
 ```
 
-The SAN must contain `spiffe://example.org/spire/server` with your trust domain. A different trust domain here means the agent points at the wrong server, or `trust_domain` differs between the two configuration files.
+The SAN must contain `spiffe://example.org/spire/server` with your trust domain. A different trust domain means the agent points at the wrong server, or `trust_domain` differs between the two configuration files.
 
-For a join-token agent, the usual causes are a token already consumed (they are single use), a token older than its TTL (600 seconds by default), or a token generated against a different server. Generate a fresh one and restart the agent with it. For a token agent that attested once and now fails after a restart, check whether its data directory survived; the agent's SVID lives there and without it a consumed token cannot re-attest. Evict the old record and re-join:
+For a join-token agent, the usual causes are a token already used (tokens are single use), a token older than its TTL (600 seconds by default), or a token generated on a different server. Generate a fresh one and restart the agent with it. If a join-token agent attested once and now fails after a restart, check whether its data directory survived; the agent's SVID lives there, and without it a used token cannot re-attest. Evict the old record and re-join:
 
 ```console
 $ spire-server agent evict -spiffeID spiffe://example.org/spire/agent/join_token/<token>
 ```
 
-For PSAT, the three names must agree: the `cluster` in the agent config, the key under `clusters` in the server config, and the `k8s_psat:cluster:<name>` selector in any node alias. Then check the server can review tokens:
+For PSAT, three names must agree: the `cluster` in the agent configuration, the key under `clusters` in the server configuration, and the `k8s_psat:cluster:<name>` selector in any node alias. Then find the server's service account:
 
 ```console
-$ kubectl auth can-i create tokenreviews.authentication.k8s.io --as=system:serviceaccount:spire-mgmt:spire-server
+$ kubectl get pod -n spire-server spire-server-0 -o jsonpath='{.spec.serviceAccountName}'
 ```
 
-A `no` here means the chart's RBAC was not applied or the server's service account name changed. Also confirm the agent's service account is in `service_account_allow_list` and that the projected token audience is `spire-server` on both sides.
+Check that it can review tokens:
+
+```console
+$ kubectl auth can-i create tokenreviews.authentication.k8s.io --as=system:serviceaccount:spire-server:<service-account>
+```
+
+A `no` means the chart's RBAC was not applied. Also confirm the agent's service account is in `service_account_allow_list` and that the projected token audience is `spire-server` on both sides.
 
 ### Workload Gets No SVID
 
 Symptom: the workload's SDK reports `PermissionDenied: no identity issued`, or `spire-agent api fetch x509` run as that workload returns the same.
 
-The agent found no entry whose selectors are all present on the caller, parented to this agent or an alias it matches. Work from the agent's view. Raise its log level and allow the selector prefixes you use in `log_selectors`, then provoke the fetch again and read the `No identity issued` line, which prints the observed selectors:
-
-```console
-$ spire-agent logger set -level debug
-```
+The agent found no entry whose selectors are all present on the caller and whose parent is this agent or an alias it matches. Work from the agent's view. Add the selector prefixes you use to `log_selectors`, provoke the fetch again, and read the `No identity issued` line in the agent log, which then lists the observed selectors.
 
 Compare them with the entry you expected to match:
 
@@ -1096,18 +1103,18 @@ Then check that this agent is entitled to that entry. The entry's parent ID must
 $ spire-server agent show -spiffeID <agent-spiffe-id>
 ```
 
-An entry that lists a selector the agent's attestors cannot produce (a `k8s:` selector on a host running only the `unix` attestor, for example) can never match. An entry created a moment ago may not have synced yet; the agent polls the server for entry updates, so wait a few seconds before concluding the selectors are wrong.
+An entry that lists a selector the agent's attestors cannot produce (a `k8s:` selector on a host running only the `unix` attestor, for example) can never match. An entry created a moment ago may not have synced yet; the agent polls the server for entry updates, so wait a few seconds before concluding the selectors are wrong. On Kubernetes, a `ClusterSPIFFEID` without the chart's `className` produces no entries at all.
 
-### Selectors Do Not Match
+### Workload Gets the Wrong Identity
 
-Symptom: the entry exists, the parent is right, the attestor is loaded, and the fetch still fails or returns the wrong identity.
+Symptom: the entry exists, the parent is right, the attestor is loaded, and the fetch returns an identity you did not expect, or several.
 
 The common mistakes, each visible by comparing observed selectors with the entry:
 
-- `k8s:sa` is the pod's service account, which defaults to `default`. A deployment that never set `serviceAccountName` matches `k8s:sa:default`, and so does every other such pod in the namespace.
+- `k8s:sa` is the pod's service account, which defaults to `default`. A Deployment that never set `serviceAccountName` matches `k8s:sa:default`, and so does every other such pod in the namespace.
 - `k8s:container-image` carries the image ID the runtime reports, which may be a digest rather than the tag you deployed. Match on `k8s:pod-label` or `k8s:sa` instead, or use the digest form deliberately.
-- `unix:user` is the name the agent resolves for the caller's uid on the agent's host. A process in a container with its own `/etc/passwd` has a different name there; the agent sees the host's view.
-- Two entries whose selectors are both subsets of the caller's both match, and the workload receives both SVIDs. Narrow the broader one, or use the `-hint` field in `ClusterStaticEntry` and the SDK's hint selection.
+- `unix:user` is the name the agent resolves for the caller's UID on the agent's host. A process in a container with its own `/etc/passwd` has a different name there; the agent sees the host's view.
+- Two entries whose selectors are both subsets of the caller's both match, and the workload receives both SVIDs. Narrow the broader one, or set the `hint` field (available on `ClusterStaticEntry` and through the server API, not the `entry create` CLI) and select by hint in the SDK.
 
 List every entry that would match a given set of selectors, from the server's side:
 
@@ -1115,23 +1122,23 @@ List every entry that would match a given set of selectors, from the server's si
 $ spire-server entry show -selector k8s:ns:payments -selector k8s:sa:default
 ```
 
-### Bundle Out of Date
+### Peers Reject a Fresh SVID
 
 Symptom: peers reject a workload's SVID with an unknown-authority error even though the SVID is fresh; or an agent that was offline for days now logs that it cannot verify the server.
 
-Between workloads in one trust domain, the cause is a consumer that copied `bundle.0.pem` to a file and never refreshed it, and the server rotated its CA. Consumers must read the bundle from the Workload API continuously. Confirm the live bundle holds the authority the SVID chains to:
+Within one trust domain, the usual cause is a consumer that copied `bundle.0.pem` to a file and never refreshed it, and the server then rotated its CA. Consumers must read the bundle from the Workload API continuously. Confirm the live bundle holds the authority the SVID chains to:
 
 ```console
 $ spire-server bundle show | openssl crl2pkcs7 -nocrl -certfile /dev/stdin | openssl pkcs7 -print_certs -noout
 ```
 
-For an agent whose bootstrap bundle is too old, refresh the file and restart it; with `rebootstrap_mode = "always"` or `"auto"` the agent re-reads its configured bundle source itself after `rebootstrap_delay` (10 minutes by default):
+For an agent whose bootstrap bundle is too old, refresh the file and restart the agent. With `rebootstrap_mode = "always"` or `"auto"` the agent re-reads its configured bundle source itself, `rebootstrap_delay` (10 minutes by default) after it first sees a server it does not trust. Refresh the file by hand on a single host:
 
 ```console
-# /opt/spire/bin/spire-server bundle show > /opt/spire/conf/agent/bootstrap.crt
+$ sudo /opt/spire/bin/spire-server bundle show | sudo tee /opt/spire/conf/agent/bootstrap.crt > /dev/null
 ```
 
-For a federated peer, check when the relationship last refreshed and force one:
+For a federated peer, force a refresh:
 
 ```console
 $ spire-server federation refresh -id spiffe://partner.example
@@ -1139,9 +1146,9 @@ $ spire-server federation refresh -id spiffe://partner.example
 
 ### Clock Skew
 
-Symptom: a freshly issued SVID is rejected as not yet valid, or expires immediately; the agent logs certificate validity errors seconds after a successful fetch.
+Symptom: a freshly issued SVID is rejected as not yet valid, or as expired; the agent logs certificate validity errors seconds after a successful fetch.
 
-X.509 validity is checked against the verifier's clock. With 1-hour SVIDs that rotate at 30 minutes, a node 20 minutes ahead rejects every certificate the server mints. Compare the host clock with the server's:
+X.509 validity is checked against the verifier's clock. With 1-hour SVIDs that rotate at about 30 minutes, a node 20 minutes ahead rejects certificates the server just minted. Check that the host clock is synchronized:
 
 ```console
 $ timedatectl show -p NTPSynchronized -p TimeUSec
@@ -1153,7 +1160,7 @@ Read the SVID's validity window and compare it with `date -u`:
 $ openssl x509 -in /tmp/svid/svid.0.pem -noout -dates
 ```
 
-Fix the time source; do not lengthen the TTL to paper over skew. The server's `shortened_lifetime` warnings also appear when skew makes a requested TTL exceed the CA's remaining lifetime.
+Fix the time source; do not lengthen the TTL to paper over skew.
 
 ### Socket Permission Denied
 
@@ -1165,19 +1172,19 @@ Check the socket exists and what owns it:
 $ ls -l /tmp/spire-agent/public/api.sock
 ```
 
-The agent creates the socket world-accessible on purpose; attestation, not file permissions, decides who gets an identity. `permission denied` therefore points at the directory, not the socket: every parent directory must be traversable by the caller's user. `no such file or directory` means the agent is not running, is bound to a different `socket_path`, or (in a pod) the CSI volume is missing or the pod started on a node whose agent is not ready.
+The agent creates the socket world-accessible on purpose; attestation, not file permissions, decides who gets an identity. `permission denied` therefore points at a parent directory: every one must be traversable by the caller's user. `no such file or directory` means the agent is not running, is bound to a different `socket_path`, or (in a pod) the CSI volume is missing or the pod started on a node whose agent is not ready.
 
-In a pod, confirm the mount landed and the socket name matches what the agent on that node creates:
+In a pod, confirm the mount landed and the socket name matches what the agent creates:
 
 ```console
 $ kubectl exec -n payments deploy/api -- ls -l /spiffe-workload-api/
 ```
 
-The chart's agent socket is `spire-agent.sock`; a workload configured for `api.sock` or `agent.sock` looks for a file that is never created. The chart's `socketAlternate.names` list adds extra names for workloads you cannot reconfigure.
+The chart's agent socket is `spire-agent.sock`, and the chart's `socketAlternate.names` list adds `socket` as a second name for workloads you cannot reconfigure. A workload configured for `api.sock` looks for a file that is never created.
 
 ## Quick Reference
 
-Server, from the server host or `kubectl exec -n spire-mgmt spire-server-0 -c spire-server -- ./bin/spire-server <subcommand>`:
+Server, from the server host or `kubectl exec -n spire-server spire-server-0 -c spire-server -- ./bin/spire-server <subcommand>`:
 
 | Command | Purpose |
 | --- | --- |
@@ -1190,18 +1197,19 @@ Server, from the server host or `kubectl exec -n spire-mgmt spire-server-0 -c sp
 | `spire-server agent ban -spiffeID <id>` | Forget an agent; it may not re-attest |
 | `spire-server entry create -parentID <id> -spiffeID <id> -selector <t:v>` | Register a workload |
 | `spire-server entry create -spiffeID <id> -selector <node-selector> -node` | Node alias for a group of agents |
-| `spire-server entry show -spiffeID <id>` | Entries by ID, `-parentID`, or `-selector` |
+| `spire-server entry show -spiffeID <id>` | Entries by ID, `-parentID` or `-selector` |
 | `spire-server entry update -entryID <id> ...` | Change an entry in place |
 | `spire-server entry delete -entryID <id>` | Remove an entry |
 | `spire-server bundle show -format spiffe` | Export this trust domain's bundle |
 | `spire-server bundle set -format spiffe -id spiffe://<td> -path <file>` | Import a peer bundle |
 | `spire-server bundle list` | Federated bundles held |
 | `spire-server federation create -trustDomain <td> -bundleEndpointURL <url> -bundleEndpointProfile <p>` | Add a peer at runtime |
-| `spire-server federation list` | Peers and their status |
+| `spire-server federation list` | Peers |
 | `spire-server federation refresh -id spiffe://<td>` | Fetch a peer bundle now |
 | `spire-server localauthority x509 show` | CA authorities and their state |
 | `spire-server localauthority x509 prepare` | Stage a new CA |
 | `spire-server localauthority x509 activate -authorityID <id>` | Switch signing to it |
+| `spire-server localauthority x509 taint -authorityID <id>` | Force early rotation off an old CA |
 | `spire-server x509 mint -spiffeID <id> -ttl <seconds>` | Mint an SVID by hand for a test |
 | `spire-server debug getinfo` | Uptime, counts, server SVID chain |
 
@@ -1215,22 +1223,35 @@ Agent, from the node or inside a pod that mounts the socket:
 | `spire-agent api fetch jwt -audience <aud>` | A JWT-SVID for one audience |
 | `spire-agent api validate jwt -audience <aud> -svid <token>` | Verify a peer's JWT-SVID |
 | `spire-agent api watch` | Stream updates as SVIDs rotate |
-| `spire-agent logger set -level debug` | Raise log level without a restart |
+| `spire-agent logger set -level debug` | Raise the log level without a restart |
 | `spire-agent logger reset` | Back to the configured level |
 
-Defaults to remember: server port 8081, server socket `/tmp/spire-server/private/api.sock`, agent socket `/tmp/spire-agent/public/api.sock` (chart: `/run/spire/agent-sockets/spire-agent.sock`, in pods `/spiffe-workload-api/spire-agent.sock`), `ca_ttl` 24h, X509-SVID 1h, JWT-SVID 5m, join token 600 s, CA rotation at one sixth of `ca_ttl` remaining, SVID rotation at one half.
+Defaults to remember:
+
+| Setting | Default |
+| --- | --- |
+| Server port | 8081 |
+| Server API socket | `/tmp/spire-server/private/api.sock` |
+| Agent socket | `/tmp/spire-agent/public/api.sock`; chart: `/run/spire/agent-sockets/spire-agent.sock`; in pods: `/spiffe-workload-api/spire-agent.sock` |
+| `ca_ttl` | 24h |
+| X509-SVID TTL | 1h, renewed at about half |
+| JWT-SVID TTL | 5m |
+| Join token TTL | 600 seconds |
+| Next CA prepared, activated | At 1/2 and 1/6 of the CA lifetime remaining |
 
 ## Sources
 
-- [https://spiffe.io/docs/](https://spiffe.io/docs/) (SPIFFE and SPIRE documentation, latest as of 2026-11-16)
-- [https://github.com/spiffe/spiffe/tree/main/standards](https://github.com/spiffe/spiffe/tree/main/standards) (SPIFFE-ID, X509-SVID, JWT-SVID, Trust Domain and Bundle, Workload API, and Federation standards)
-- [https://github.com/spiffe/spire/blob/main/doc/spire\_server.md](https://github.com/spiffe/spire/blob/main/doc/spire_server.md) (server configuration, CA and SVID lifetimes, federation, CLI reference)
-- [https://github.com/spiffe/spire/blob/main/doc/spire\_agent.md](https://github.com/spiffe/spire/blob/main/doc/spire_agent.md) (agent configuration, server attestation and rebootstrapping, SDS, CLI reference)
-- [https://github.com/spiffe/spire/tree/main/doc](https://github.com/spiffe/spire/tree/main/doc) (plugin references: `k8s_psat`, `join_token`, `tpm_devid`, `unix`, `k8s`, `sql`, `disk`, `cert-manager`; telemetry configuration and metric keys)
-- [https://github.com/spiffe/spire/releases/tag/v1.16.0](https://github.com/spiffe/spire/releases/tag/v1.16.0) (release 1.16.0, 2026-11-05)
-- [https://github.com/spiffe/helm-charts-hardened](https://github.com/spiffe/helm-charts-hardened) (the `spire` and `spire-crds` charts, chart 0.31.0)
-- [https://github.com/spiffe/spire-controller-manager/tree/main/docs](https://github.com/spiffe/spire-controller-manager/tree/main/docs) (`ClusterSPIFFEID`, `ClusterStaticEntry`, and `ClusterFederatedTrustDomain` references)
-- [https://github.com/spiffe/spiffe-csi](https://github.com/spiffe/spiffe-csi) (the SPIFFE CSI driver and example workload)
-- [https://github.com/spiffe/go-spiffe](https://github.com/spiffe/go-spiffe) (the `go-spiffe` v2 library and `spiffe-tls` example)
-- [https://github.com/spiffe/spiffe-helper](https://github.com/spiffe/spiffe-helper) (the `spiffe-helper` sidecar and `helper.conf` reference)
-- [https://istio.io/latest/docs/ops/integrations/spire/](https://istio.io/latest/docs/ops/integrations/spire/) (Istio integration with SPIRE through SDS)
+- [SPIFFE and SPIRE documentation](https://spiffe.io/docs/latest/) (concepts, deployment and integration guides)
+- [SPIFFE standards](https://github.com/spiffe/spiffe/tree/main/standards) (SPIFFE ID, X509-SVID, JWT-SVID, Trust Domain and Bundle, Workload API and Federation)
+- [SPIRE server reference at v1.16.0](https://github.com/spiffe/spire/blob/v1.16.0/doc/spire_server.md) (configuration defaults, federation, CLI)
+- [SPIRE agent reference at v1.16.0](https://github.com/spiffe/spire/blob/v1.16.0/doc/spire_agent.md) (bootstrap and rebootstrapping, availability target, SDS, CLI)
+- [SPIRE plugin and telemetry references](https://github.com/spiffe/spire/tree/v1.16.0/doc) (`k8s_psat`, `join_token`, `tpm_devid`, `unix`, `k8s`, `disk`, `cert-manager`; metric keys and Prometheus TLS)
+- [SPIRE CA manager source](https://github.com/spiffe/spire/blob/v1.16.0/pkg/server/ca/manager/manager.go) (CA preparation and activation thresholds)
+- [SPIRE upgrade and compatibility policy](https://github.com/spiffe/spire/blob/v1.16.0/doc/upgrading.md) (version skew and upgrade order)
+- [SPIRE 1.16.0 release notes](https://github.com/spiffe/spire/releases/tag/v1.16.0) (released 2026-11-05; agent ID path, `bootstrap_bundle_path`, `k8s_psat` UID check)
+- [helm-charts-hardened `spire` chart](https://github.com/spiffe/helm-charts-hardened/tree/spire-0.31.1/charts/spire) (chart 0.31.1, production values, namespace layout, controller manager class name)
+- [spire-controller-manager documentation](https://github.com/spiffe/spire-controller-manager/tree/v0.8.1/docs) (`ClusterSPIFFEID`, `ClusterStaticEntry` and `ClusterFederatedTrustDomain`)
+- [SPIFFE CSI driver](https://github.com/spiffe/spiffe-csi) (ephemeral inline socket volume)
+- [go-spiffe](https://github.com/spiffe/go-spiffe) (the v2 library and its mTLS examples)
+- [spiffe-helper](https://github.com/spiffe/spiffe-helper) (sidecar and `helper.conf` reference)
+- [Istio SPIRE integration](https://istio.io/latest/docs/ops/integrations/spire/) (SDS, the `spire` injection template, native sidecars)
