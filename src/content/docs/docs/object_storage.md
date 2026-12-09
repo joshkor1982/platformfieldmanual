@@ -3,8 +3,10 @@ title: "Object Storage Field Manual"
 description: "The S3 object model, the aws and mc command sets against any S3-compatible store, access policies, versioning, lifecycle, presigned URLs, replication, and the state of self-hosted S3."
 sidebar:
   label: "Object Storage"
-  order: 54
+  order: 48
 ---
+
+Download the [Object Storage PDF](/field-manuals/object_storage.pdf) for offline use, the [EPUB](/field-manuals/epub/object_storage.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#object-storage-field-manual).
 
 ## About This Manual
 

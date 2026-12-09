@@ -3,10 +3,10 @@ title: "Regular Expressions Field Manual"
 description: "Syntax, flavor traps, catastrophic backtracking, and worked one-liners for grep, sed, awk, ripgrep, and jq."
 sidebar:
   label: "Regex"
-  order: 16
+  order: 65
 ---
 
-Download the [Regex PDF](/field-manuals/regex.pdf) for offline use, or read this manual alongside the others in [The Complete Field Manual](/docs/complete/#regular-expressions-field-manual).
+Download the [Regex PDF](/field-manuals/regex.pdf) for offline use, the [EPUB](/field-manuals/epub/regex.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#regular-expressions-field-manual).
 
 ## About This Manual
 

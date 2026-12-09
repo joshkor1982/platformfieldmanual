@@ -3,14 +3,16 @@ title: "MQTT Field Manual"
 description: "Run an authenticated Mosquitto 2.1 broker: TLS, passwords and ACLs, QoS and retained messages, bridging a site to a hub, and the failures that cost the most hours."
 sidebar:
   label: "MQTT"
-  order: 51
+  order: 53
 ---
+
+Download the [MQTT PDF](/field-manuals/mqtt.pdf) for offline use, the [EPUB](/field-manuals/epub/mqtt.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#mqtt-field-manual).
 
 ## About This Manual
 
 This manual covers MQTT from the broker operator's side: installing Mosquitto, a minimal authenticated setup, the few protocol ideas behind almost every design decision, access control, bridging, monitoring, and the failures you meet most. It is for an engineer who runs the broker that devices connect to, not for firmware developers. You need a Debian or Ubuntu host and a CA, server certificate and key for TLS; [the TLS Certificates manual](/docs/tls_certificates/) shows how to make them, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service.
 
-**Mosquitto** is the reference broker throughout: a single small binary with no clustering to operate, which makes it the common choice for one broker per site. The manual was written against **Mosquitto 2.1.4**, released 17 November 2026, and checked against the official Mosquitto documentation and the OASIS MQTT specifications on 9 December 2026. Distribution packages often carry an older 2.0 release; where 2.0 behaves differently, the text says so.
+**Mosquitto** is the reference broker throughout: a single small binary with no clustering to operate, which makes it the common choice for one broker per site. The manual was written against **Mosquitto 2.1.4**, released 2026-11-17, and checked against the official Mosquitto documentation and the OASIS MQTT specifications on 2026-12-09. Distribution packages often carry an older 2.0 release; where 2.0 behaves differently, the text says so.
 
 ## What It Is
 

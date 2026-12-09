@@ -3,8 +3,10 @@ title: "containerd Field Manual"
 description: "containerd on a Kubernetes or Docker node: ctr, crictl and nerdctl, namespaces, config.toml version 3, registry hosts.toml, image garbage collection, and ImagePullBackOff from the inside."
 sidebar:
   label: "containerd"
-  order: 51
+  order: 11
 ---
+
+Download the [containerd PDF](/field-manuals/containerd.pdf) for offline use, the [EPUB](/field-manuals/epub/containerd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#containerd-field-manual).
 
 ## About This Manual
 

@@ -1,48 +1,71 @@
 # Scripts
 
-## sync-field-manuals.py
+The Markdown pages in `src/content/docs/docs/<slug>.md` are the single source for every
+manual. Edit them directly. Everything else (the complete edition, the overview page, the
+PDFs and the EPUBs) is generated from them. Read `EDITORIAL_STANDARD.md` in the repo root
+before writing or editing a manual.
 
-Regenerates the online field manual docs and the complete edition from the AsciiDoc source in
-`00-books/personal/field_manuals/`, so the website never drifts from the PDFs. It writes:
+## Check a Manual
 
-- `src/content/docs/docs/<slug>.md`: one page per manual.
-- `src/content/docs/docs/index.md`: the Docs landing page.
-- `src/content/docs/docs/complete.md`: The Complete Field Manual, all 18 manuals on one page.
-- `src/content/docs/field-manuals.md`: the Field Manuals hub.
-- `public/field-manuals/<slug>.pdf`: copied from `00-books/built/personal/field_manuals/`.
-- `public/field-manuals/complete-field-manual.pdf`: the 18 PDFs merged, with a bookmark per manual.
-
-The route is asciidoctor (HTML5, embedded) to Markdown through BeautifulSoup. The script
-needs `asciidoctor` on your `PATH`; it runs itself under the house venv
-(`00-books/house_style/.venv`) for BeautifulSoup and pypdf. Each run checks that every source
-code block appears byte for byte in the generated pages and that the pages are plain ASCII,
-and fails if not. Files are written only when their content changes, so a second run with
-unchanged sources writes nothing. Do not edit the generated files by hand; edit the AsciiDoc
-and rerun.
-
-Rebuild the PDFs first when the AsciiDoc changed. From `00-books/personal/field_manuals/<slug>/`:
+Audit structure and style across the library (missing sections, dashes, filler words,
+bundled commands, check dates). The second argument is where the JSON report goes:
 
 ```console
-$ ../../house_style/.venv/bin/python ../../house_style/tools/housebook.py book.toml
+$ python3 scripts/audit_manuals.py src/content/docs/docs /dev/null
 ```
 
-Regenerate the docs, from the site root:
+Check that every internal link and in-page anchor resolves; the exit status is 1 when one
+does not:
 
 ```console
-$ python3 -I scripts/sync-field-manuals.py
+$ python3 scripts/check_links.py
 ```
 
-Check for drift without writing anything; the exit status is 1 when a page is out of date:
+## Regenerate the Shared Pages
+
+Rebuild the overview page (`index.md`) from `src/lib/categories.mjs` and each manual's
+frontmatter:
 
 ```console
-$ python3 -I scripts/sync-field-manuals.py --check
+$ python3 scripts/build_overview.py
 ```
 
-Build the site to confirm the pages render:
+Rebuild the complete edition (`complete.md`), every manual in category order:
+
+```console
+$ python3 scripts/build_complete.py
+```
+
+## Build the Books
+
+CI builds the PDFs and EPUBs on every push, before the site deploys. To build one
+locally, you need pandoc, Chrome and pypdf.
+
+Build one manual's PDF:
+
+```console
+$ python3 scripts/build_pdfs.py kubernetes
+```
+
+Build one manual's EPUB:
+
+```console
+$ python3 scripts/build_epubs.py kubernetes
+```
+
+The book builders strip each page's "Download the ... PDF" line, so it never prints
+inside a book. Keep that line's wording when you edit a manual's opening.
+
+## Build the Site
+
+Confirm the pages render:
 
 ```console
 $ npm run build
 ```
 
-Set `PFM_BOOKS_DIR` when `00-books` is not three levels above the site root, and `PFM_PYTHON`
-to use an interpreter other than the house venv.
+## Retired
+
+`sync-field-manuals.py` generated these pages from AsciiDoc sources until the site took
+over its own pipeline. It is gone from the tree; the Markdown is the source now. Its
+history is in git.

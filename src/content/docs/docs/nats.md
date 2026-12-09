@@ -3,14 +3,16 @@ title: "NATS Field Manual"
 description: "Run NATS Server 2.15 with JetStream: core and durable delivery, streams and consumers, restart and backup, sites that keep working while disconnected, and the failures you will meet."
 sidebar:
   label: "NATS"
-  order: 33
+  order: 52
 ---
+
+Download the [NATS PDF](/field-manuals/nats.pdf) for offline use, the [EPUB](/field-manuals/epub/nats.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#nats-field-manual).
 
 ## About This Manual
 
 This manual covers operating NATS from a shell: the difference between Core NATS delivery and durable JetStream acceptance, a single-server lab with a stream and a consumer, restart and backup, designing a site that keeps working while its uplink is down, subject permissions, and the failures you meet most. It is for an engineer who runs NATS servers, not for client library development. The lab needs two terminals, a writable scratch directory and free loopback ports 4222 and 8222; no Kubernetes cluster is required. [The Networking manual](/docs/networking/) and [the TLS Certificates manual](/docs/tls_certificates/) cover the connection paths and trust stores this manual assumes.
 
-The manual was written against **NATS Server 2.15.3**, released 11 November 2026, and **NATS CLI 0.5.2**, released 18 November 2026, and checked against the official NATS documentation on 9 December 2026. The server (`nats-server`) and the command-line tool (`nats`) are separate programs with separate version numbers; pin both.
+The manual was written against **NATS Server 2.15.3**, released 2026-11-11, and **NATS CLI 0.5.2**, released 2026-11-18, and checked against the official NATS documentation on 2026-12-09. The server (`nats-server`) and the command-line tool (`nats`) are separate programs with separate version numbers; pin both.
 
 ## What It Is
 

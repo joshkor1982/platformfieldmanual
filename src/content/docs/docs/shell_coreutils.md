@@ -3,8 +3,10 @@ title: "Shell and Coreutils Field Manual"
 description: "Bash and the GNU text tools: exit codes, pipes, quoting, find, grep, sed, awk, xargs, and the one-liners you type every day."
 sidebar:
   label: "Shell and Coreutils"
-  order: 50
+  order: 62
 ---
+
+Download the [Shell and Coreutils PDF](/field-manuals/shell_coreutils.pdf) for offline use, the [EPUB](/field-manuals/epub/shell_coreutils.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#shell-and-coreutils-field-manual).
 
 ## About This Manual
 

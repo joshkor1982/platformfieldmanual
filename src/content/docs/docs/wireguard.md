@@ -3,8 +3,10 @@ title: "WireGuard Field Manual"
 description: "Build and debug WireGuard tunnels by hand: keys, wg-quick, AllowedIPs, MTU and keepalive, a three-node mesh, and when to move to a coordinator such as Tailscale, Headscale, NetBird, Nebula or ZeroTier."
 sidebar:
   label: "WireGuard"
-  order: 51
+  order: 14
 ---
+
+Download the [WireGuard PDF](/field-manuals/wireguard.pdf) for offline use, the [EPUB](/field-manuals/epub/wireguard.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#wireguard-field-manual).
 
 ## About This Manual
 

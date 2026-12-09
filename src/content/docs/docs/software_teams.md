@@ -3,8 +3,10 @@ title: "Software Teams Field Manual"
 description: "Agile and XP without the ceremony: what each practice buys, Scrum versus Kanban, trunk-based development, review as teaching, the five DORA metrics, team topologies, and how team practice fails."
 sidebar:
   label: "Software Teams"
-  order: 53
+  order: 70
 ---
+
+Download the [Software Teams PDF](/field-manuals/software_teams.pdf) for offline use, the [EPUB](/field-manuals/epub/software_teams.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#software-teams-field-manual).
 
 ## About This Manual
 
