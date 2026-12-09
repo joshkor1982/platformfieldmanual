@@ -43,7 +43,7 @@ const title = `${category.title} | Platform Field Manual`;
   </head>
   <body class="pfm">
     <SiteNav />
-    <main>
+    <main id="main">
       <div class="page">
         <nav class="crumb" aria-label="Breadcrumb"><a href="/#categories">Library</a> <span>/</span> {category.title}</nav>
         <section class="band" aria-labelledby="catHeading" style="padding-top: 8px">
@@ -61,8 +61,8 @@ const title = `${category.title} | Platform Field Manual`;
                 </a>
                 <h3>{b.short}</h3>
                 <div class="vol-actions">
-                  <a href={b.url}>Read</a>
-                  {b.pdf && <a href={b.pdf} download>PDF</a>}
+                  <a href={b.url} aria-label={`Read the ${b.short} Field Manual`}>Read</a>
+                  {b.pdf && <a href={b.pdf} download aria-label={`Download the ${b.short} Field Manual PDF`}>PDF</a>}
                 </div>
               </article>
             ))}

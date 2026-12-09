@@ -74,10 +74,21 @@ def load_frontmatter(md_text: str) -> tuple[dict, str]:
     return meta, body
 
 
-def clean_body(body: str) -> str:
+def clean_body(body: str, title: str, description: str) -> str:
     body = GENERATED_COMMENT_RE.sub("", body, count=1)
     body = DOWNLOAD_LINE_RE.sub("", body, count=1)
-    return body.strip() + "\n"
+    body = body.strip() + "\n"
+
+    # Pandoc's EPUB writer always gives the document its own top-level
+    # heading matching the title metadata, as its own page, for EPUB
+    # accessibility (the first heading in reading order should match
+    # dc:title). Write that heading ourselves with the manual's real
+    # description under it, so that page carries content instead of
+    # landing blank between the title page and "About This Manual."
+    front = f"# {title}\n"
+    if description:
+        front += f"\n*{description}*\n"
+    return front + "\n" + body
 
 
 def resolve_paths(slug: str) -> dict[str, Path]:
@@ -106,7 +117,7 @@ def build_one(slug: str, run_epubcheck: bool) -> bool:
     meta, body = load_frontmatter(md_path.read_text(encoding="utf-8"))
     title = str(meta.get("title") or slug).strip().strip('"')
     description = str(meta.get("description") or "").strip().strip('"')
-    cleaned = clean_body(body)
+    cleaned = clean_body(body, title, description)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -122,7 +133,7 @@ def build_one(slug: str, run_epubcheck: bool) -> bool:
             "--standalone",
             "--toc",
             "--toc-depth=2",
-            "--epub-chapter-level=2",
+            "--split-level=2",
             f"--epub-cover-image={cover_path}",
             f"--css={CSS_PATH}",
             f"--metadata=title:{title}",
