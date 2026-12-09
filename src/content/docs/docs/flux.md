@@ -1,6 +1,6 @@
 ---
 title: "Flux Field Manual"
-description: "Bootstrap, reconcile, suspend, trace, and debug GitOps delivery from the CLI."
+description: "Bootstrap Flux, then reconcile, suspend, trace, upgrade, and debug GitOps delivery from the flux CLI."
 sidebar:
   label: "Flux"
   order: 18
@@ -12,19 +12,49 @@ Download the [Flux PDF](/field-manuals/flux.pdf) for offline use, or read this m
 
 ## About This Manual
 
-This manual covers Flux 2, the GitOps toolkit that pulls Kubernetes manifests and Helm charts from Git, OCI registries, and S3 buckets and keeps the cluster converged on them. It is written against **Flux v2.10.0** (CLI and distribution, released 2026-10-26). Two baseline facts matter when you land on an older cluster: Flux 2.9 removed the `image.toolkit.fluxcd.io/v1beta2` and `notification.toolkit.fluxcd.io/v1beta2` APIs from the CRDs, and Flux 2.10 promoted the notification APIs (`Alert`, `Provider`, and `Event`) to `v1`, dropping deprecated `v1beta3` fields such as `Alert.spec.summary`. Manifests that still pin a removed beta version fail to apply; see [When It Breaks](#when-it-breaks).
+This manual covers Flux 2 from the `flux` CLI: bootstrapping a cluster from Git, defining sources, Kustomizations and Helm releases, day-to-day reconcile and suspend, image automation, upgrades, and diagnosing the failures you meet most. It does not cover multi-tenancy lockdown, sharding or the Flux Operator in depth. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/).
 
-Every command here was checked against the official Flux CLI reference on 2026-10-27. Sample output appears only where it is deterministic, and version-dependent behavior is flagged inline. Commands marked preview in the upstream docs (`events`, `logs`, `trace`, `stats`, `get all`, `check`, `diff`) can change between minor releases.
+It was checked against the official Flux documentation on 2026-12-09 and written against **Flux 2.10**. Version 2.10.0 shipped on 2026-10-26, and the newest patch on the check date was 2.10.1 (2026-11-20). Flux 2.10 supports Kubernetes 1.35 (1.35.2 or later), 1.36 (1.36.1 or later) and 1.37; the project supports only the three newest Kubernetes minors. Upgrade warnings for 2.9 and 2.10 are in [Upgrading Flux](#upgrading-flux).
 
-Print the CLI version you are holding:
+## What Flux Is
+
+Flux is a GitOps toolkit for Kubernetes. GitOps is a way of running systems in which the desired state lives as declarative files in a version-controlled source such as Git, and a software agent running beside the system pulls that state and continuously reconciles the live system toward it. The OpenGitOps project states this as four principles: declarative, versioned and immutable, pulled automatically, and continuously reconciled. A change to production is a commit; undoing it is a revert.
+
+Flux is the agent, built as a set of Kubernetes controllers. Each controller watches its own custom resources and does one job. You describe what you want with those resources, commit them to Git, and the controllers make the cluster match. Every Flux object carries an `interval`: how often the controller rechecks its source and reapplies, so drift is corrected on a timer even when nothing changed in Git.
+
+The objects the rest of this manual uses:
+
+- A **source** fetches an artifact on an interval: a `GitRepository` (a branch, tag or commit), an `OCIRepository` (an artifact in a container registry), a `HelmRepository` (a chart index) or a `Bucket` (S3-compatible storage). The source-controller runs them.
+- A **Kustomization** (the Flux object, `kustomize.toolkit.fluxcd.io`) applies one path from a source to the cluster, prunes what you remove from Git, and checks health. It is not the same thing as the `kustomization.yaml` file of the Kustomize tool, although the controller runs Kustomize on the path. The kustomize-controller runs them.
+- A **HelmRelease** installs and upgrades a [Helm](/docs/helm/) chart with values you supply. The helm-controller runs them.
+- **Alerts** and **Providers** send events to chat and incident tools, and **Receivers** accept webhooks that trigger an immediate reconcile. The notification-controller runs them.
+- **Reconcile** is one pass of a controller: fetch, build, apply, check health, record status.
+
+A concrete example: a `GitRepository` named `fleet` tracks `main` every minute, and a Kustomization named `apps` applies `./apps/production` from it every ten minutes. You merge a change to `main`; within a minute the source has the new commit, and the Kustomization applies it on its next pass, or at once if you run `flux reconcile`.
+
+[Argo CD](/docs/argocd/) implements the same GitOps principles. Pick Flux when you want lightweight per-cluster controllers configured only through Kubernetes objects, with no UI or API server to run; pick Argo CD when teams want a web UI, SSO-backed RBAC and one control plane that deploys to many clusters.
+
+## Install and Bootstrap
+
+You need the `flux` CLI on your machine, then a cluster with the controllers running. Bootstrap does both cluster steps at once: it installs the controllers, commits the Flux manifests to a Git repository, and points the cluster at that repository so Flux manages its own upgrades from Git. Running it again is safe; it upgrades the controllers when the CLI is newer.
+
+Install the CLI with Homebrew:
+
+```console
+$ brew install fluxcd/tap/flux
+```
+
+Or install it with the project's script on Linux:
+
+```console
+$ curl -s https://fluxcd.io/install.sh | sudo bash
+```
+
+Print the CLI version:
 
 ```console
 $ flux --version
 ```
-
-## Install and Bootstrap
-
-Bootstrap installs the controllers, commits the Flux manifests to a Git repository, and points the cluster at that repository. Plain install skips the Git side.
 
 Check cluster prerequisites before touching anything:
 
@@ -92,6 +122,8 @@ Verify a finished installation:
 $ flux check
 ```
 
+The Flux Operator is a supported alternative to `flux bootstrap`: it manages the Flux installation declaratively and can upgrade the controllers on its own. This manual uses the CLI bootstrap path.
+
 :::caution
 `flux uninstall` deletes the Flux components, CRDs, and every Flux custom resource on the cluster. Workloads already deployed keep running, but nothing reconciles them afterward.
 :::
@@ -104,7 +136,7 @@ $ flux uninstall --namespace=flux-system
 
 ## Source Objects
 
-A source object fetches an artifact (Git tree, Helm index, OCI artifact, or bucket contents) on an interval. Everything else in Flux consumes sources.
+Every other Flux object consumes a source, so you define sources first. A source fetches an artifact (Git tree, Helm index, OCI artifact, or bucket contents) on an interval and stores it inside the cluster for the other controllers.
 
 Create a Git source tracking a branch:
 
@@ -118,34 +150,10 @@ Create a Git source pinned to a semver tag range:
 $ flux create source git podinfo --url=https://git.example.test/org/podinfo --tag-semver=">=6.0.0 <7.0.0"
 ```
 
-Create a Git source over SSH; Flux generates the deploy key and known hosts secret for you:
+Create a Git source over SSH; Flux generates the deploy key and known hosts Secret for you:
 
 ```console
 $ flux create source git fleet --url=ssh://git@git.example.test/org/fleet --branch=main
-```
-
-Create an HTTPS Helm repository source:
-
-```console
-$ flux create source helm charts --url=https://charts.example.test --interval=10m
-```
-
-Create an OCI Helm repository source:
-
-```console
-$ flux create source helm charts --url=oci://registry.example.test/charts --secret-ref=registry-creds
-```
-
-Create an OCI artifact source for plain manifests:
-
-```console
-$ flux create source oci apps --url=oci://registry.example.test/manifests/apps --tag=latest --interval=5m
-```
-
-Create an OCI source that enforces a cosign keyless signature before the artifact is used:
-
-```console
-$ flux create source oci apps --url=oci://registry.example.test/manifests/apps --tag=latest --verify-provider=cosign --verify-issuer="^https://token.actions.githubusercontent.com$" --verify-subject="^https://git.example.test/org/apps/" --interval=5m
 ```
 
 Git ref selection, one flag at a time; the most specific wins:
@@ -157,10 +165,28 @@ Git ref selection, one flag at a time; the most specific wins:
 | `--tag-semver` | The highest tag inside a semver range. |
 | `--commit` | One exact SHA; fully frozen. |
 
+Create an HTTPS Helm repository source:
+
+```console
+$ flux create source helm charts --url=https://charts.example.test --interval=10m
+```
+
+Create an OCI artifact source for plain manifests:
+
+```console
+$ flux create source oci apps --url=oci://registry.example.test/manifests/apps --tag=latest --interval=5m
+```
+
+Create an OCI source that refuses any artifact without a valid [Cosign](/docs/cosign/) keyless signature from the expected CI identity:
+
+```console
+$ flux create source oci apps --url=oci://registry.example.test/manifests/apps --tag=latest --verify-provider=cosign --verify-issuer="^https://token.actions.githubusercontent.com$" --verify-subject="^https://github.com/<org>/<repo>/" --interval=5m
+```
+
 Create an S3-compatible bucket source:
 
 ```console
-$ flux create source bucket cfg --bucket-name=cfg --endpoint=minio.example.test:9000 --access-key=<key> --secret-key=<secret> --interval=10m
+$ flux create source bucket cfg --bucket-name=cfg --endpoint=s3.example.test:9000 --access-key=<key> --secret-key=<secret> --interval=10m
 ```
 
 List every source of every kind, cluster-wide:
@@ -181,9 +207,11 @@ Store Git credentials for an existing source:
 $ flux create secret git fleet-auth --url=https://git.example.test/org/fleet --username=<user> --password=<token>
 ```
 
+Credentials end up as Kubernetes Secrets in the source's namespace. Keep them out of plain Git; [the Secrets manual](/docs/secrets/) covers the options.
+
 ## Kustomizations
 
-A Kustomization applies a path from a source to the cluster, prunes what you remove from Git, and reports health.
+With a source in place, a Kustomization says which path from it to apply, how often, and what must be healthy before it counts as done.
 
 Create a Kustomization from a Git source:
 
@@ -200,7 +228,7 @@ $ flux create kustomization apps --source=GitRepository/fleet --path="./apps/pro
 Create one with explicit health checks on named workloads:
 
 ```console
-$ flux create kustomization infra --source=GitRepository/fleet --path="./infra" --prune --health-check="Deployment/ingress.ingress-nginx" --health-check-timeout=2m
+$ flux create kustomization infra --source=GitRepository/fleet --path="./infra" --prune --health-check="Deployment/ingress-nginx-controller.ingress-nginx" --health-check-timeout=2m
 ```
 
 Chain Kustomizations so apps apply only after infra is ready:
@@ -221,7 +249,7 @@ Force every object into one namespace regardless of what the manifests say:
 $ flux create kustomization apps --source=GitRepository/fleet --path="./apps" --target-namespace=apps --prune --interval=10m
 ```
 
-Decrypt SOPS-encrypted secrets at apply time:
+Decrypt SOPS-encrypted Secrets at apply time, with the decryption key held in a cluster Secret:
 
 ```console
 $ flux create kustomization apps --source=GitRepository/fleet --path="./apps/production" --prune --decryption-provider=sops --decryption-secret=sops-age --interval=10m
@@ -241,7 +269,7 @@ $ flux tree kustomization apps -n flux-system
 
 ## Helm Releases
 
-A HelmRelease installs and upgrades a chart from a HelmRepository, a GitRepository path, or an OCI reference, with values composed from files, ConfigMaps, and Secrets.
+A HelmRelease is Flux's version of `helm upgrade --install`: the helm-controller installs and upgrades a chart from a source, with values composed from files, ConfigMaps, and Secrets. Do not run `helm upgrade` by hand against a release Flux owns; the next reconcile undoes it.
 
 Create a release from a Helm repository with a version range:
 
@@ -253,6 +281,20 @@ Create a release from a chart directory in Git:
 
 ```console
 $ flux create hr podinfo --source=GitRepository/fleet --chart=./charts/podinfo --interval=10m
+```
+
+For a chart in an OCI registry, define an `OCIRepository` for the chart and point the release at it with `--chart-ref`. The source-controller selects the Helm chart layer of the artifact by default.
+
+Create the OCI source for the chart:
+
+```console
+$ flux create source oci podinfo-chart --url=oci://registry.example.test/charts/podinfo --tag=<x.y.z> --interval=10m
+```
+
+Create the release from that source:
+
+```console
+$ flux create hr podinfo --chart-ref=OCIRepository/podinfo-chart.flux-system --interval=10m
 ```
 
 Create a release with values from local YAML files:
@@ -289,9 +331,11 @@ $ flux debug hr podinfo --show-values
 `flux debug hr --show-values` prints secret values referenced by `valuesFrom` in clear text. Keep the output off shared terminals and out of tickets.
 :::
 
+By default a failed install or upgrade is not retried (`retries: 0` under `spec.install.remediation` and `spec.upgrade.remediation`); the release stays failed until the next change or a manual reset. Set a retry count in the HelmRelease when you want Flux to roll back and try again.
+
 ## Day to Day
 
-The commands you run between incidents: see everything, nudge a reconcile, pause an object, and preview a change.
+Between incidents, you see everything, nudge a reconcile, pause an object, and preview a change before you push it.
 
 Print the status of every Flux resource on the cluster:
 
@@ -311,7 +355,7 @@ Apply a Kustomization now, without waiting for its interval:
 $ flux reconcile kustomization apps
 ```
 
-Refresh the source first, then apply, when the change just merged:
+Refresh the source first, then apply, when the change has just merged:
 
 ```console
 $ flux reconcile kustomization apps --with-source
@@ -323,13 +367,13 @@ Refresh a source by itself:
 $ flux reconcile source git fleet
 ```
 
-Trigger a Helm release apply:
+Trigger a Helm release reconcile:
 
 ```console
 $ flux reconcile hr podinfo
 ```
 
-Suspend a Kustomization during manual surgery so Flux stops fighting you:
+Suspend a Kustomization during manual surgery so Flux stops reverting your changes:
 
 ```console
 $ flux suspend kustomization apps
@@ -359,13 +403,13 @@ Diff using a local copy of the Kustomization definition too:
 $ flux diff kustomization apps --path ./apps/production --kustomization-file ./apps.yaml
 ```
 
-Render the manifests exactly as the cluster would build them, without applying anything:
+Render the manifests the way the controller builds them, without applying anything:
 
 ```console
 $ flux build kustomization apps --path ./apps/production
 ```
 
-Watch Kustomization status change in real time during a rollout:
+Watch Kustomization status change during a rollout:
 
 ```console
 $ flux get kustomizations -A --watch
@@ -373,7 +417,9 @@ $ flux get kustomizations -A --watch
 
 ## Image Automation
 
-Three objects: an ImageRepository scans a registry for tags, an ImagePolicy picks the newest tag that matches a rule, and an ImageUpdateAutomation commits the result back to Git where marker comments point at the policy.
+Image automation closes the loop from a container registry back to Git: when a new image tag appears, Flux commits the new tag to your manifests, and the normal reconcile deploys it. It needs the two extra controllers from bootstrap and a deploy key with write access.
+
+Three objects do the work. An ImageRepository scans a registry for tags, an ImagePolicy picks the newest tag that matches a rule, and an ImageUpdateAutomation commits the result back to Git wherever a marker comment points at the policy.
 
 Create a repository scanner:
 
@@ -390,8 +436,10 @@ $ flux create image policy podinfo --image-ref=podinfo --select-semver=">=6.0.0"
 Create the automation that writes commits:
 
 ```console
-$ flux create image update flux-system --git-repo-ref=flux-system --git-repo-path="./clusters/production" --checkout-branch=main --author-name=fluxbot --author-email=fluxbot@example.test --commit-template="{{range .Updated.Images}}{{println .}}{{end}}"
+$ flux create image update flux-system --git-repo-ref=flux-system --git-repo-path="./clusters/production" --checkout-branch=main --author-name=fluxbot --author-email=fluxbot@example.test
 ```
+
+Without `--commit-template`, Flux writes a default commit message. Custom templates read the `.Changed` data (for example `{{ .Changed.Summary }}`, one line per image update). Older examples use `.Updated`, which is deprecated.
 
 List every image automation object and the tag each policy resolved:
 
@@ -405,11 +453,11 @@ Force a registry rescan:
 $ flux reconcile image repository podinfo
 ```
 
-The automation only rewrites fields tagged with a marker comment in Git, for example `{"$imagepolicy": "flux-system:podinfo"}` after an image field.
+The automation only rewrites fields tagged with a marker comment in Git, for example `# {"$imagepolicy": "flux-system:podinfo"}` after an image field. Append `:tag` or `:name` to the policy reference to rewrite only that part of the image.
 
 ## Debugging
 
-Work the chain in order: source fetched, artifact built, applied, healthy. Each command below answers one link.
+When something is not ready, work the chain in order: source fetched, artifact built, applied, healthy. Each command below answers one link. `flux events` and `flux logs` are marked preview upstream, so their output format can change between minor releases.
 
 Show Kubernetes events from all Flux objects:
 
@@ -453,9 +501,9 @@ Check controller health after an incident:
 $ flux check
 ```
 
-## Exporting and Migrating
+## Exporting Live Objects
 
-Export turns live objects into YAML you can commit, which is how you GitOps-ify a cluster that was built by hand. Migrate rewrites stored objects and manifests to the current API versions before an upgrade.
+Export turns live Flux objects into YAML you can commit, which is how you bring a cluster that was set up by hand under GitOps.
 
 Export every Git source as YAML:
 
@@ -481,22 +529,37 @@ Generate YAML at create time instead of applying it, for any `flux create` comma
 $ flux create kustomization apps --source=GitRepository/fleet --path="./apps/production" --prune --interval=10m --export > apps.yaml
 ```
 
-Migrate every Flux object stored in etcd to the latest API version; run this before each minor upgrade:
+## Upgrading Flux
+
+Flux removes old API versions on a schedule, so an upgrade has an order: move the objects stored in the cluster to the current API versions, move the manifests in Git, then upgrade the controllers. `flux migrate` does the first two steps and must run before each minor upgrade.
+
+Two recent releases break things you may meet:
+
+- Flux 2.9 removed the `image.toolkit.fluxcd.io/v1beta2` and `notification.toolkit.fluxcd.io/v1beta2` APIs from the CRDs. Manifests that still use them fail to apply.
+- Flux 2.10 promoted `Alert`, `Provider` and `Event` to `notification.toolkit.fluxcd.io/v1`. Converting a `v1beta3` object drops deprecated fields such as `Alert.spec.summary` and `Provider.spec.interval`; use `eventMetadata.summary` instead. The default Flux RBAC also stopped granting `create` on `serviceaccounts/token`, and the image tag database moved to Flux's artifact storage, so the first reconcile after the upgrade rescans every ImageRepository. Read the 2.10 release notes before you upgrade if you rely on workload identity.
+
+Migrate every Flux object stored in the cluster to the latest API versions:
 
 ```console
 $ flux migrate
 ```
 
-Migrate the manifests in a checked-out repository, then review and commit the diff:
+Preview a migration of the manifests in a checked-out repository, without changing files:
+
+```console
+$ flux migrate -f . --dry-run
+```
+
+Migrate the manifests, then review and commit the diff:
 
 ```console
 $ flux migrate -f .
 ```
 
-Preview a manifest migration without changing files:
+Then upgrade the controllers by running your original bootstrap command with the new CLI, and confirm:
 
 ```console
-$ flux migrate -f . --dry-run
+$ flux check
 ```
 
 ## When It Breaks
@@ -523,9 +586,9 @@ Fix the failing workload or dependency it names, then force the chain:
 $ flux reconcile kustomization apps --with-source
 ```
 
-### Source Artifact Fetch Failures
+### Source Fetch Fails
 
-Symptom: a GitRepository shows `READY False` with `failed to checkout and determine revision`, `authentication required`, or `ssh: handshake failed: knownhosts: key mismatch` after a Git server rehost or key rotation.
+Symptom: a GitRepository shows `READY False` with `failed to checkout and determine revision`, `authentication required`, or `ssh: handshake failed: knownhosts: key mismatch` after a Git server move or key rotation.
 
 Find the failing sources:
 
@@ -533,7 +596,7 @@ Find the failing sources:
 $ flux get sources all -A --status-selector ready=false
 ```
 
-Recreate the Git secret; for SSH URLs this regenerates the known hosts entry alongside the key:
+Recreate the Git Secret; for SSH URLs this also refreshes the known hosts entry:
 
 ```console
 $ flux create secret git flux-system --url=ssh://git@git.example.test/org/fleet.git --private-key-file=./identity
@@ -569,7 +632,7 @@ $ flux reconcile hr podinfo --force
 
 ### Drift That Will Not Correct
 
-Symptom: a field you set in Git keeps reverting seconds after each reconcile, or a hand edit keeps coming back. Another field manager owns the field; the kustomize-controller applies server-side and wins conflicts against users, but a controller (HPA, VPA, an operator) rewrites the field right back.
+Symptom: a field you set in Git keeps reverting seconds after each reconcile. The kustomize-controller applies server-side and takes fields back from people editing with `kubectl`, but another controller (a HorizontalPodAutoscaler, a VerticalPodAutoscaler, an operator) writes the field right back.
 
 See who owns the contested field:
 
@@ -577,7 +640,7 @@ See who owns the contested field:
 $ kubectl get deployment podinfo -n apps --show-managed-fields -o yaml
 ```
 
-If the other manager is a controller doing its job, remove the field from Git (for example, drop `replicas` when an HPA scales the workload). If it was a hand edit, reapply ownership:
+If the other manager is a controller doing its job, remove the field from Git (for example, drop `replicas` when an autoscaler scales the workload). If it was a hand edit, reconcile to take ownership back:
 
 ```console
 $ flux reconcile kustomization apps --with-source
@@ -585,7 +648,7 @@ $ flux reconcile kustomization apps --with-source
 
 ### Suspended and Forgotten
 
-Symptom: an object silently never updates, events show nothing recent, and the `SUSPENDED` column reads `True`. Someone paused it during an incident and never resumed it.
+Symptom: an object never updates, events show nothing recent, and the `SUSPENDED` column reads `True`. Someone paused it during an incident and never resumed it.
 
 Find suspended Kustomizations cluster-wide:
 
@@ -599,7 +662,7 @@ Resume the object; this also triggers an immediate reconcile:
 $ flux resume kustomization apps
 ```
 
-Repeat the jsonpath check for `helmreleases`, `gitrepositories`, and `imageupdateautomations`; each kind suspends independently.
+Repeat the check for `helmreleases`, `gitrepositories`, and `imageupdateautomations`; each kind suspends independently.
 
 ### Image Automation Not Committing
 
@@ -623,9 +686,9 @@ A `push` or `permission` error means the deploy key is read-only; bootstrap agai
 $ flux bootstrap github --owner=<org> --repository=<repo> --path=clusters/<cluster> --read-write-key
 ```
 
-If events show a clean run but no file changes, the marker comments are missing: every image field the automation should rewrite needs `{"$imagepolicy": "<namespace>:<policy>"}` on the same line in Git.
+If events show a clean run but no file changes, the marker comments are missing: every image field the automation should rewrite needs `# {"$imagepolicy": "<namespace>:<policy>"}` on the same line in Git.
 
-### Kustomize Build Failing From Git
+### Kustomize Build Failed
 
 Symptom: the Kustomization reports `kustomize build failed` with an error such as `accumulating resources` or a missing file, usually right after a repository reorganization.
 
@@ -641,11 +704,11 @@ The local build prints the same error with the offending file. Fix the `kustomiz
 $ flux reconcile kustomization apps --with-source
 ```
 
-### CRD Upgrade Ordering
+### No Matches for Kind After an Upgrade
 
-Symptom: after upgrading the CLI or re-running bootstrap, applies fail with `no matches for kind "ImagePolicy" in version "image.toolkit.fluxcd.io/v1beta2"` or a CRD refuses to drop a stored version. Flux 2.9 removed the `v1beta2` image and notification APIs; anything still pinned to them breaks.
+Symptom: after upgrading the CLI or running bootstrap again, applies fail with `no matches for kind "ImagePolicy" in version "image.toolkit.fluxcd.io/v1beta2"`, or a CRD refuses to drop a stored version. Something still uses an API version that the new release removed.
 
-Migrate the objects stored in etcd first:
+Migrate the objects stored in the cluster first:
 
 ```console
 $ flux migrate
@@ -657,12 +720,43 @@ Then migrate the manifests in Git and commit the result:
 $ flux migrate -f .
 ```
 
-Then upgrade the components by re-running your bootstrap command. Keep that order: stored versions, manifests, controllers.
+Then upgrade the controllers by running your bootstrap command again. Keep that order: stored versions, manifests, controllers.
+
+## Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Check prerequisites | `flux check --pre` |
+| Bootstrap | `flux bootstrap github --owner=<org> --repository=<repo> --path=clusters/<cluster>` |
+| Everything not ready | `flux get all -A --status-selector ready=false` |
+| Reconcile now | `flux reconcile kustomization <name> --with-source` |
+| Pause and resume | `flux suspend kustomization <name>`, `flux resume kustomization <name>` |
+| Preview a change | `flux diff kustomization <name> --path <dir>` (exit 1 means differences) |
+| Render locally | `flux build kustomization <name> --path <dir>` |
+| Events for an object | `flux events --for <Kind>/<name>` |
+| Who manages a workload | `flux trace -n <ns> <kind> <name>` |
+| Helm release values | `flux debug hr <name> --show-values` |
+| Unstick a Helm release | `flux reconcile hr <name> --reset` |
+| Before a minor upgrade | `flux migrate`, then `flux migrate -f .` |
+| Export live objects | `flux export <kind> --all` |
+
+| Setting | Default |
+| --- | --- |
+| Namespace | `flux-system` |
+| Default components | source-controller, kustomize-controller, helm-controller, notification-controller |
+| Extra components | image-reflector-controller, image-automation-controller, source-watcher |
+| Source interval from `flux create source git` | 1 minute |
+| Health check timeout | 2 minutes |
+| Helm install and upgrade retries | 0 (no retry) |
 
 ## Sources
 
-- Flux CLI reference: [https://fluxcd.io/flux/cmd/](https://fluxcd.io/flux/cmd/)
-- Installation and bootstrap: [https://fluxcd.io/flux/installation/](https://fluxcd.io/flux/installation/)
-- GitOps toolkit components: [https://fluxcd.io/flux/components/](https://fluxcd.io/flux/components/)
-- Image automation guide: [https://fluxcd.io/flux/guides/image-update/](https://fluxcd.io/flux/guides/image-update/)
-- Release notes: [https://github.com/fluxcd/flux2/releases](https://github.com/fluxcd/flux2/releases)
+- [Flux CLI reference](https://fluxcd.io/flux/cmd/) (every `flux` command and flag used here, including `migrate`, `events` and `logs`)
+- [Installation](https://fluxcd.io/flux/installation/) (CLI install, bootstrap, idempotent upgrades, Flux Operator as an alternative)
+- [Flux components](https://fluxcd.io/flux/components/) (source, kustomize, helm, notification and image controllers and their APIs)
+- [HelmRelease API](https://fluxcd.io/flux/components/helm/helmreleases/) (`chartRef` with OCIRepository, remediation retry defaults)
+- [ImageUpdateAutomation API](https://fluxcd.io/flux/components/image/imageupdateautomations/) (commit template data and marker comments)
+- [Flux 2.10.0 release notes](https://github.com/fluxcd/flux2/releases/tag/v2.10.0) (Kubernetes compatibility, notification v1, RBAC and image storage breaking changes)
+- [Flux 2.9.0 release notes](https://github.com/fluxcd/flux2/releases/tag/v2.9.0) (removal of `v1beta2` image and notification APIs)
+- [Flux releases](https://github.com/fluxcd/flux2/releases) (2.10.0 and 2.10.1 release dates)
+- [OpenGitOps principles](https://opengitops.dev/) (the four GitOps principles)

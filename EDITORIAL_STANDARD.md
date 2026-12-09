@@ -105,8 +105,9 @@ Reference when the decision is a real one for the reader.
   and followed by its output when the output is shown; the real language for files
   (`yaml`, `ini`, `toml`, `json`, `hcl`); `text` for plain output.
 - Commands that need root are shown with `sudo`, not a `#` prompt.
-- Placeholders are obvious and consistent: `<cluster-name>`, `example.com`,
-  `example.org`, and documentation addresses (`192.0.2.0/24`, `198.51.100.0/24`,
+- Placeholders are obvious and consistent: `<cluster-name>`, reserved names
+  (`example.com`, `example.org`, or a `.test` name such as `registry.example.test`),
+  and documentation addresses (`192.0.2.0/24`, `198.51.100.0/24`,
   `203.0.113.0/24`, `2001:db8::/32`). Private ranges are fine for lab networks.
 - Destructive commands carry a one-line warning before the block saying what they
   destroy.
