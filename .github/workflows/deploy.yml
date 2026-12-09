@@ -21,6 +21,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the book toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q pandoc
+          pip install --quiet pypdf img2pdf pyyaml
+      - name: Build every EPUB
+        run: ls src/content/docs/docs/*.md | xargs -n1 basename | sed 's/.md$//' | grep -v '^index$' | xargs python3 scripts/build_epubs.py
+      - name: Build every PDF
+        run: ls src/content/docs/docs/*.md | xargs -n1 basename | sed 's/.md$//' | grep -v '^index$' | grep -v '^complete$' | xargs python3 scripts/build_pdfs.py && python3 scripts/build_pdfs.py complete
       - name: Build with Astro
         uses: withastro/action@v4
 
