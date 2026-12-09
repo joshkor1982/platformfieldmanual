@@ -15,8 +15,8 @@
   --c-white: #ffffff;
   --c-red-600: #9d3a35;
   --c-red-500: #b8453f;
-  --c-red-300: #e2847c;
-  --c-red-200: #efa29b;
+  --c-red-400: #e05549;
+  --c-red-350: #ea6f62;
 
   --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
   --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 72px;
@@ -32,9 +32,9 @@
   --fg-muted: var(--c-slate-400);
   --line-color: var(--c-slate-600);
   --line-soft: color-mix(in srgb, var(--c-slate-600) 55%, transparent);
-  --accent: var(--c-red-300);
+  --accent: var(--c-red-400);
   --accent-strong: var(--c-red-500);
-  --accent-hover: var(--c-red-200);
+  --accent-hover: var(--c-red-350);
   --accent-fill-hover: var(--c-red-600);
   --accent-ink: var(--c-white);
 
@@ -49,7 +49,7 @@
 :root[data-theme='dark'] {
   --sl-color-accent-low: #3a1613;
   --sl-color-accent: var(--c-red-500);
-  --sl-color-accent-high: var(--c-red-200);
+  --sl-color-accent-high: var(--c-red-400);
   --sl-color-white: var(--fg-strong);
   --sl-color-gray-1: var(--fg-body);
   --sl-color-gray-2: #c3ccd4;
@@ -324,4 +324,4 @@ body.pfm {
 }
 
 /* Starlight docs pages: match the landing focus ring */
-[data-theme='dark'] :focus-visible { outline: 2px solid var(--sl-color-accent-high, #efa29b); outline-offset: 2px; }
+[data-theme='dark'] :focus-visible { outline: 2px solid var(--sl-color-accent-high, #e05549); outline-offset: 2px; }
