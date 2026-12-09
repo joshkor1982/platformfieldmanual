@@ -1,6 +1,6 @@
 ---
 title: "Longhorn Field Manual"
-description: "Operate persistent storage and prove that backups restore."
+description: "Run Longhorn block storage on Kubernetes: prepare nodes, provision replicated volumes, back up to an external target, and prove the restore."
 sidebar:
   label: "Longhorn"
   order: 31
@@ -12,61 +12,146 @@ Download the [Longhorn PDF](/field-manuals/longhorn.pdf) for offline use, or rea
 
 ## About This Manual
 
-Longhorn supplies distributed block storage for Kubernetes. Use this manual to provision a disposable volume, distinguish replication from backup, and prove recovery with application data. Read *Kubernetes*, *Linux and systemd*, and *Velero* before planning production storage recovery.
+This manual covers Longhorn with its default V1 data engine: preparing nodes, installing with Helm, provisioning a volume, taking snapshots, sending backups to an external backup target, scheduling them, restoring into a new volume, and testing node failure, upgrades and air-gapped installs. It leaves out V2 data engine tuning and the internals of ReadWriteMany volumes. It is for engineers who run stateful workloads on clusters they operate. You need working knowledge of [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/) and Linux hosts ([the Linux and systemd manual](/docs/linux_systemd/)). Backup principles (the 3-2-1 rule, recovery objectives, restore drills) belong to [the Backup and Recovery manual](/docs/backup_recovery/), and backing up Kubernetes objects belongs to [the Velero manual](/docs/velero/).
 
-The documentation baseline is Longhorn 1.13.0, checked on 16 November 2026. This manual targets the V1 data engine. V2 has different prerequisites and operational behavior; do not apply V1 assumptions to it. Choose an exact supported patch release and Kubernetes combination before installation. The cluster, node-failure, and restore exercises remain runtime-unverified.
+Commands, settings and defaults were checked on 2026-12-09 against the documentation and Helm chart for **Longhorn v1.13.0**, the current release, published 2026-09-29. It requires Kubernetes v1.34 or later. Patch releases for older lines shipped since then: v1.12.2 on 2026-11-09 and v1.10.5 on 2026-11-27.
 
-You need a disposable Linux cluster with three eligible storage nodes, independent node access, cached images, and a separate backup target for restore testing. The examples use synthetic data only. Commands use zsh; omit the `$` prompt and substitute angle-bracketed image placeholders.
+## What It Is
 
-Edition note: Saira, Chakra Petch, and IBM Plex Mono are used under the SIL Open Font License.
+Longhorn is distributed block storage for Kubernetes, built from the local disks of your own nodes. It is a Cloud Native Computing Foundation (CNCF) project. Kubernetes asks for storage with a PersistentVolumeClaim (PVC), a StorageClass picks the provisioner, and the Container Storage Interface (CSI) driver `driver.longhorn.io` turns that request into a Longhorn volume.
 
-## Separate Storage Responsibilities
+Each volume has one **engine** and several **replicas**. The engine runs on the node where the pod uses the volume and presents a block device. Every write goes synchronously to every replica, and each replica lives on a different node. For example, a 10 GiB PVC with three replicas runs one engine next to the pod and keeps three 10 GiB replica directories on three nodes under `/var/lib/longhorn`. Lose one node and the volume keeps serving from the other two, then rebuilds a third replica elsewhere.
 
-Kubernetes expresses a request through a PersistentVolumeClaim (PVC). A StorageClass selects provisioning behavior. The Container Storage Interface (CSI) connects Kubernetes volume operations to Longhorn. Longhorn manages the volume engine and replicas on eligible storage nodes.
+Longhorn runs as several workloads in the `longhorn-system` namespace: the `longhorn-manager` DaemonSet that owns volumes on each node, instance manager pods that run engines and replicas, the CSI plugin and its sidecars, the UI, and, new in v1.13.0, a `longhorn-global-manager` Deployment that runs cluster-wide controllers.
 
-A replica is another copy participating in volume service. A snapshot is a point-in-time volume state retained within the storage system. A backup is copied to a configured backup target. They protect against different failures. Replicating an accidental deletion does not restore the deleted data.
+Three kinds of copy appear in this manual, and each covers a different failure:
 
-The application still owns transaction consistency. A block-level snapshot of a running database can be crash-consistent without being the application's preferred backup format. Use database-native backup or a coordinated quiesce where the recovery requirement demands it.
+| Copy | Where It Lives | Survives |
+| --- | --- | --- |
+| Replica | A live copy on another node, written synchronously | A node or disk failure |
+| Snapshot | A point in time stored inside the volume's own replicas | A bad write or deploy you notice in time |
+| Backup | A snapshot copied to a backup target outside the cluster (S3-compatible, NFS, SMB/CIFS or Azure Blob) | Loss of the volume, the nodes or the whole cluster |
 
-Source: [Architecture and concepts](https://longhorn.io/docs/1.13.0/concepts/).
+A replica copies an accidental `DELETE` in milliseconds, and a snapshot dies with the replicas that hold it. Only a backup is independent of the cluster. [The Backup and Recovery manual](/docs/backup_recovery/#backup-versus-replication-versus-snapshot) explains the general rule.
 
-## Prepare Nodes Before Installation
+Longhorn has two data engines. **V1**, the default, serves volumes over iSCSI from file-system disks. **V2** is built on the Storage Performance Development Kit (SPDK); it became generally available in v1.12.0 and needs Linux kernel 6.7 or later, huge pages, a dedicated CPU core per node and block-type disks. The two have different prerequisites and failure behavior, so do not apply V1 advice from this manual to V2 volumes.
 
-Check the chosen release's node requirements, storage prerequisites, mount propagation, and V1 iSCSI dependencies. A container that runs successfully on one node does not prove every candidate storage node is eligible.
+A block-level snapshot of a running database is crash-consistent: equivalent to pulling the power cord. The database usually recovers through its own log replay, but that is not guaranteed. Use the database's native backup or quiesce it first when the data matters; [the Databases manual](/docs/databases/#backup-pg_dump-versus-pgbackrest-in-brief) covers the PostgreSQL tools.
 
-Keep storage on deliberate filesystems and disks. Record device identity, mount persistence, available capacity, filesystem health, and replacement procedure. A directory that silently falls back onto the root filesystem after a mount failure can fill the operating system disk.
+## Prepare the Nodes
 
-Use three actual failure domains when the design calls for three independent copies. Three virtual machines backed by the same physical disk do not protect against that disk's failure. Power, switch, hypervisor, and controller boundaries also matter.
+Most Longhorn installation failures are node failures: a missing package, a stopped daemon, or a disk that is not what you think it is. Prepare and check every node that will hold replicas before you install.
 
-Before installation, record the cluster context:
+Each V1 storage node needs:
+
+- `open-iscsi` installed with the `iscsid` daemon running and the `iscsi_tcp` kernel module loaded. Avoid `open-iscsi` 2.1.12; a breaking upstream change makes volume attachment fail. Versions 2.1.11 and earlier, and 2.1.13 and later, work.
+- An NFSv4 client, needed for ReadWriteMany volumes and NFS backup targets.
+- `bash`, `curl`, `findmnt`, `grep`, `awk`, `blkid` and `lsblk`.
+- Mount propagation enabled in the container runtime and kubelet (the default on current distributions).
+- An ext4 or XFS file system under the data path, `/var/lib/longhorn` by default.
+- `cryptsetup` and `dmsetup` if you plan to use volume encryption.
+
+Longhorn pods run as root with privileged access, because they manage block devices, iSCSI sessions and mounts on the host.
+
+On Debian and Ubuntu, install the iSCSI initiator:
+
+```console
+$ sudo apt-get install open-iscsi
+```
+
+Install the NFSv4 client:
+
+```console
+$ sudo apt-get install nfs-common
+```
+
+Load the iSCSI transport module:
+
+```console
+$ sudo modprobe iscsi_tcp
+```
+
+Confirm the daemon is running:
+
+```console
+$ systemctl status iscsid
+```
+
+Other distributions use different package names (`iscsi-initiator-utils` and `nfs-utils` on RHEL-family systems); the installation requirements page lists each.
+
+Keep replica data on a dedicated, deliberately mounted disk. A data path that silently falls back to the root file system after a failed mount fills the operating system disk. Use real failure domains: three virtual machines on the same physical disk give you three replicas and one point of failure.
+
+### Check Nodes With longhornctl
+
+`longhornctl` is Longhorn's command-line tool. Its preflight check runs a short-lived DaemonSet that inspects every node and reports missing packages and services.
+
+Download the v1.13.0 binary for an AMD64 workstation:
+
+```console
+$ curl -sSfL -o longhornctl https://github.com/longhorn/cli/releases/download/v1.13.0/longhornctl-linux-amd64
+```
+
+Make it executable:
+
+```console
+$ chmod +x longhornctl
+```
+
+Check every node against the V1 requirements, using your current kubeconfig context:
+
+```console
+$ ./longhornctl check preflight
+```
+
+Each node reports `info` lines for what passed and `warn` or `error` lines for what did not. Fix every error before you install. A warning that `multipathd.service is running` matters: see [Volume Attaches but the Pod Cannot Mount It](#volume-attaches-but-the-pod-cannot-mount-it).
+
+## Install With Helm
+
+With the nodes ready, install Longhorn from its Helm chart. Pin the chart version so every cluster gets the same release.
+
+Confirm which cluster you are about to change:
 
 ```console
 $ kubectl config current-context
 ```
 
-Install the pinned chart through the versioned installation procedure after its prerequisites pass. Do not combine a storage rollout with unrelated node upgrades. Preserve independent node access and a tested recovery path.
-
-Source: [Installation requirements](https://longhorn.io/docs/1.13.0/deploy/install/).
-
-### Prepare an Offline Installation
-
-An air-gap bundle needs more than the manager image. Include the complete release image inventory, CSI sidecars, engine images, instance-manager images, chart, manifests, and required host packages. Use the versioned image list rather than a list copied from a different release.
-
-Verify the bundle by provisioning onto a node without a warm image cache. Confirm every image pulls from the approved local source and that registry trust survives a node reboot. Test the rollback inventory as well as the forward upgrade inventory.
-
-A local registry is a dependency, not magic. It needs durable storage, valid certificates, usable DNS, and an access method that remains available during the outage being planned. Keep enough recovery material to restore the registry without depending on the broken storage it is supposed to fix.
-
-Source: [Air-gap installation](https://longhorn.io/docs/1.13.0/deploy/install/airgap/).
-
-## Provision a Disposable Volume
-
-Before you begin, all three lab storage nodes must be eligible and have capacity. Longhorn must be healthy in `longhorn-system`. Inspect its pods:
+Add the chart repository:
 
 ```console
-$ kubectl get pods -n longhorn-system
+$ helm repo add longhorn https://charts.longhorn.io
 ```
 
-Save this manifest as `storage.yaml`. The custom StorageClass avoids changing the cluster's default class. Retain protects the backing volume from automatic reclamation when its claim is deleted; it also requires deliberate cleanup.
+Refresh the local chart index:
+
+```console
+$ helm repo update
+```
+
+Install v1.13.0 into its own namespace:
+
+```console
+$ helm install longhorn longhorn/longhorn --namespace longhorn-system --create-namespace --version 1.13.0
+```
+
+Watch the pods come up; every pod should reach `Running`:
+
+```console
+$ kubectl -n longhorn-system get pods
+```
+
+List the Longhorn nodes and check that each storage node is schedulable:
+
+```console
+$ kubectl -n longhorn-system get nodes.longhorn.io
+```
+
+The chart creates a StorageClass named `longhorn`. To change defaults such as the data path or the replica count for the default class, pass a values file at install time; the chart's `defaultSettings` and `persistence` keys hold them.
+
+## Provision a Volume
+
+A StorageClass of your own lets you set replica count and reclaim behavior per workload without changing the cluster default. The example creates a lab namespace, a class and a 1 GiB claim.
+
+Save this as `storage.yaml`. `reclaimPolicy: Retain` keeps the Longhorn volume when its PVC is deleted, so a mistaken delete does not destroy data; it also means you clean up volumes deliberately.
 
 ```yaml
 apiVersion: v1
@@ -84,7 +169,6 @@ reclaimPolicy: Retain
 volumeBindingMode: Immediate
 parameters:
   numberOfReplicas: "3"
-  staleReplicaTimeout: "30"
   fsType: "ext4"
 ---
 apiVersion: v1
@@ -101,25 +185,33 @@ spec:
       storage: 1Gi
 ```
 
-This creates cluster-scoped provisioning configuration and a lab claim:
+`numberOfReplicas` is the number of copies on separate nodes. `staleReplicaTimeout` is left at its default of 2880 minutes (48 hours): how long a failed replica is kept for reuse before Longhorn deletes it.
+
+Create the namespace, class and claim:
 
 ```console
 $ kubectl apply -f storage.yaml
 ```
 
-Inspect binding:
+Check that the claim is `Bound`:
 
 ```console
 $ kubectl get pvc evidence -n pfm-storage
 ```
 
-Result: the claim binds to a PersistentVolume. If it remains Pending, inspect claim events and storage eligibility. Do not reduce replicas as the first response without explaining which resilience guarantee would be lost.
+See the Longhorn volume behind it, with its state and robustness (`healthy`, `degraded` or `faulted`):
 
-Source: [Create volumes](https://longhorn.io/docs/1.13.0/nodes-and-volumes/volumes/create-volumes/).
+```console
+$ kubectl -n longhorn-system get volumes.longhorn.io
+```
 
-## Write and Verify Synthetic Data
+If the claim stays `Pending`, see [PVC Stays Pending](#pvc-stays-pending). Do not lower the replica count as a first response; that trades away the redundancy you asked for.
 
-Before you begin, substitute a pinned, cached image that supplies `sh`, `sleep`, `sync`, and `sha256sum`. Save the following as `writer.yaml`:
+## Write and Verify Test Data
+
+To prove anything about storage you need data with a known checksum. The writer pod mounts the claim and stays running so you can write into it.
+
+Save this as `writer.yaml`, substituting a small image you trust that provides `sh`, `sleep`, `sync` and `sha256sum`:
 
 ```yaml
 apiVersion: v1
@@ -131,7 +223,7 @@ spec:
   restartPolicy: Never
   containers:
     - name: writer
-      image: <utility-image-by-digest>
+      image: <utility-image>
       command: ["sh", "-c", "sleep 86400"]
       volumeMounts:
         - name: data
@@ -142,144 +234,513 @@ spec:
         claimName: evidence
 ```
 
-Create the disposable writer:
+Create the pod:
 
 ```console
 $ kubectl apply -f writer.yaml
 ```
 
-Wait for readiness:
+Wait for it to be ready:
 
 ```console
-$ kubectl wait -n pfm-storage --for=condition=Ready pod/writer \
-  --timeout=180s
+$ kubectl wait -n pfm-storage --for=condition=Ready pod/writer --timeout=180s
 ```
 
-Write a small fixture and flush its filesystem buffers:
+Write a test file and flush it to disk:
 
 ```console
-$ kubectl exec -n pfm-storage writer -- sh -c \
-  'printf "pfm-storage-001\n" > /data/evidence.txt && sync'
+$ kubectl exec -n pfm-storage writer -- sh -c 'printf "pfm-storage-001\n" > /data/evidence.txt && sync'
 ```
 
-Record the file checksum outside the volume:
+Record its checksum somewhere outside the volume:
 
 ```console
 $ kubectl exec -n pfm-storage writer -- sha256sum /data/evidence.txt
 ```
 
-Result: the file is readable and has a recorded digest. This is a lab fixture, not a benchmark or proof of database consistency. Keep the digest with the claim name, PV name, Longhorn volume ID, and snapshot or backup identifier.
+Keep the digest with the PVC name, the PersistentVolume (PV) name and the Longhorn volume name. Every later test compares against it.
 
-## Prove Reattachment
+### Prove Reattachment
 
-Before you begin, the fixture checksum must be saved outside the volume. The next action stops only the disposable writer, not its PVC:
+A pod restart should detach and reattach the volume with the data intact. Deleting the pod leaves the PVC and its data in place.
+
+Delete the writer:
 
 ```console
 $ kubectl delete pod writer -n pfm-storage
 ```
 
-Recreate it from the same manifest:
+Create it again from the same manifest:
 
 ```console
 $ kubectl apply -f writer.yaml
 ```
 
-Wait for readiness and run the same checksum command. Result: it matches the saved digest. Record the node used before and after. Recreating a pod on the same node is useful, but does not prove cross-node failover.
+Wait for readiness, then run the same `sha256sum` command; the digest must match. If the new pod landed on the same node, you have proved reattachment, not failover. For a cross-node test, cordon the original node before you recreate the pod.
 
-For a cross-node trial, use the lab scheduler controls to place the replacement on another eligible node after the original writer has stopped. Confirm the volume detaches and reattaches through the normal path. Do not manually force an attachment while an old writer might still be alive.
+ReadWriteOnce is a Kubernetes access mode, not a lock the application can rely on. Never force an attachment while an old writer might still be alive on another node.
 
-ReadWriteOnce describes a Kubernetes access mode; it is not an application transaction lock or a complete fencing mechanism. Multi-writer database safety still belongs to the database and storage design.
+## Take Snapshots
 
-Source: [Persistent volumes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/).
+A snapshot records the volume's state at one moment and is stored inside the volume's replicas. It costs little and lets you roll back a bad change, but it lives and dies with the volume. Longhorn also creates system snapshots of its own during replica rebuilds.
 
-## Restore Before You Trust a Backup
+Through Kubernetes, you take a Longhorn snapshot with the CSI VolumeSnapshot API. That API needs the snapshot CRDs and the snapshot controller from the Kubernetes `external-snapshotter` project. Some distributions ship them; on others you install them yourself, at the version the Longhorn chart's snapshotter image names.
 
-Before you begin, configure an independent supported backup target and its credentials using the release documentation. Verify target access from the actual Longhorn components, not only from your laptop. Keep the fixture and its digest available outside both the volume and backup target.
+Check whether the snapshot API is present:
 
-1. Stop fixture writes and create a named snapshot of the lab volume.
-2. Back up that snapshot to the configured target.
-3. Wait for completed backup status and record its identifier and time.
-4. Restore into a new volume with a new name, leaving the original intact.
-5. Create or bind a separate claim for the restored volume using the documented workflow.
-6. Mount the restored claim in a reader pod and compare the checksum.
+```console
+$ kubectl get crd volumesnapshotclasses.snapshot.storage.k8s.io
+```
 
-Result: the restored file matches the original digest. Repeat with an application-aware fixture for the real workload, such as a database backup that is restored and queried. A successful object upload alone does not establish a usable recovery point.
+Save this as `snapshot-classes.yaml`. The `type` parameter decides what a VolumeSnapshot means to Longhorn: `snap` makes an in-cluster snapshot, `bak` makes a backup on the backup target.
 
-Measure restoration time from the moment recovery begins until the application passes its acceptance query. Include credentials, provisioning, data transfer, and application startup. Record the backup age separately. These measurements support a recovery time objective and a recovery point objective.
+```yaml
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: longhorn-snapshot
+driver: driver.longhorn.io
+deletionPolicy: Delete
+parameters:
+  type: snap
+---
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: longhorn-backup
+driver: driver.longhorn.io
+deletionPolicy: Delete
+parameters:
+  type: bak
+```
 
-Source: [Backup and restore](https://longhorn.io/docs/1.13.0/snapshots-and-backups/backup-and-restore/).
+Create both classes:
+
+```console
+$ kubectl apply -f snapshot-classes.yaml
+```
+
+A VolumeSnapshot that names `longhorn-snapshot` creates an in-cluster snapshot; the next sections use `longhorn-backup` the same way to create a backup. Restoring from a snapshot into a new PVC works through the same `dataSource` field shown in [Back Up and Restore a Volume](#back-up-and-restore-a-volume).
+
+Each volume holds at most 250 snapshots by default (the `snapshot-max-count` setting). Snapshots also consume disk space as the volume changes, so prune them with a recurring job rather than letting them pile up.
+
+## Configure a Backup Target
+
+A backup target is where Longhorn stores backups outside the cluster: an S3-compatible bucket, an NFS export, an SMB/CIFS share or Azure Blob Storage. Object storage is the better choice because nothing has to be mounted on the nodes. Backups are incremental: after the first full copy, Longhorn uploads only changed blocks, 2 MiB each by default.
+
+Longhorn manages the lifecycle of everything in the backupstore itself. Its documentation forbids retention or lifecycle rules on the bucket, because deleting objects underneath Longhorn breaks its backup chains. If you need an immutable copy, replicate the bucket to a second, locked bucket instead of locking the one Longhorn writes. [The Object Storage manual](/docs/object_storage/) covers buckets, credentials and replication.
+
+Create the Secret that holds the bucket credentials and, for a self-hosted store, its endpoint. It must live in the `longhorn-system` namespace:
+
+```console
+$ kubectl create secret generic longhorn-backup-credentials -n longhorn-system --from-literal=AWS_ACCESS_KEY_ID=<access-key> --from-literal=AWS_SECRET_ACCESS_KEY=<secret-key> --from-literal=AWS_ENDPOINTS=https://s3.example.com:9000
+```
+
+For a store with a private certificate authority, add `--from-file=AWS_CERT=./ca.pem` to that command. For a store that wants virtual-hosted-style addresses, add the key `VIRTUAL_HOSTED_STYLE` with the value `true`.
+
+Save the default backup target as Helm values in `backup-values.yaml`. The target URL format is `s3://<bucket>@<region>/<optional-path>`; S3-compatible stores that ignore regions still need a placeholder region.
+
+```yaml
+defaultBackupStore:
+  backupTarget: s3://longhorn-backups@us-east-1/
+  backupTargetCredentialSecret: longhorn-backup-credentials
+  pollInterval: 300
+```
+
+`pollInterval` is how often, in seconds, Longhorn rereads the target to discover backups made elsewhere; 300 is the default.
+
+Apply the values to the running release, keeping every value you set before:
+
+```console
+$ helm upgrade longhorn longhorn/longhorn --namespace longhorn-system --version 1.13.0 --reuse-values --values backup-values.yaml
+```
+
+Check that the target is available:
+
+```console
+$ kubectl -n longhorn-system get backuptargets.longhorn.io
+```
+
+The `default` target must show `AVAILABLE` as `true`. Since v1.8.0 Longhorn supports several backup targets; the one named `default` is used unless a volume or job names another.
+
+## Back Up and Restore a Volume
+
+A backup you have not restored is a hope. This section takes a backup of the test volume, restores it into a new volume and compares checksums, leaving the original untouched.
+
+Save this as `backup.yaml`:
+
+```yaml
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: evidence-backup
+  namespace: pfm-storage
+spec:
+  volumeSnapshotClassName: longhorn-backup
+  source:
+    persistentVolumeClaimName: evidence
+```
+
+Stop writes to the volume, then request the backup:
+
+```console
+$ kubectl apply -f backup.yaml
+```
+
+Wait for the upload to finish:
+
+```console
+$ kubectl -n pfm-storage wait volumesnapshot/evidence-backup --for=jsonpath='{.status.readyToUse}'=true --timeout=30m
+```
+
+See the backup as Longhorn records it, with its state and the snapshot it came from:
+
+```console
+$ kubectl -n longhorn-system get backups.longhorn.io
+```
+
+Save this as `restore.yaml`. The restored claim takes its data from the VolumeSnapshot, and its requested size must equal the size of the backed-up volume:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: evidence-restored
+  namespace: pfm-storage
+spec:
+  storageClassName: pfm-longhorn
+  dataSource:
+    name: evidence-backup
+    kind: VolumeSnapshot
+    apiGroup: snapshot.storage.k8s.io
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reader
+  namespace: pfm-storage
+spec:
+  restartPolicy: Never
+  containers:
+    - name: reader
+      image: <utility-image>
+      command: ["sh", "-c", "sleep 86400"]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+          readOnly: true
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: evidence-restored
+```
+
+Create the restored claim and a reader pod:
+
+```console
+$ kubectl apply -f restore.yaml
+```
+
+Wait for the reader; the restore must finish before the volume attaches:
+
+```console
+$ kubectl wait -n pfm-storage --for=condition=Ready pod/reader --timeout=30m
+```
+
+Compare the checksum with the one you recorded:
+
+```console
+$ kubectl exec -n pfm-storage reader -- sha256sum /data/evidence.txt
+```
+
+The digests must match. For a real workload, repeat the exercise with the application: restore, start it and run a query that reads real data. Time the whole run from the start of recovery to a passing query; that number is your measured recovery time. [The Backup and Recovery manual](/docs/backup_recovery/#testing-restores-on-a-schedule) explains how to turn this into a scheduled drill.
+
+To restore a backup that was not made through a VolumeSnapshot, such as one taken by a recurring job or in another cluster, you first create a VolumeSnapshotContent that points at it with the handle `bak://<backup-volume>/<backup-name>`, then a VolumeSnapshot bound to that content. The Longhorn CSI backup page shows both objects.
+
+[Velero](/docs/velero/) can drive the same CSI snapshots when you want Kubernetes objects and Longhorn volume data captured in one backup.
+
+## Schedule Snapshots and Backups
+
+Manual backups prove the path; recurring jobs keep it running. A RecurringJob is a Longhorn resource with a cron schedule, a task and a retention rule, applied to volumes by group or by label.
+
+Save this as `nightly-backup.yaml`. It backs up every volume in the `default` group at 02:00 and keeps 14 backups per volume:
+
+```yaml
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: nightly-backup
+  namespace: longhorn-system
+spec:
+  cron: "0 2 * * *"
+  task: "backup"
+  groups:
+    - default
+  retentionPolicy: count-based
+  retain: 14
+  concurrency: 2
+```
+
+The `task` field takes `backup`, `snapshot`, `snapshot-cleanup`, `snapshot-delete`, `filesystem-trim` and a few variants. New in v1.13.0, `retentionPolicy: age-based` with `retainAge: 720h` keeps backups by age instead of count; durations take only `h`, `m` and `s` units. Longhorn adds a volume to the `default` group automatically when the volume has no other recurring job.
+
+Create the job:
+
+```console
+$ kubectl apply -f nightly-backup.yaml
+```
+
+Attach a job to one specific volume with a label instead of a group:
+
+```console
+$ kubectl -n longhorn-system label volumes.longhorn.io <volume-name> recurring-job.longhorn.io/nightly-backup=enabled
+```
+
+Alert on backup age, not only on job failures. A job that silently stops running leaves the live volume healthy while the last good backup grows older every night.
 
 ## Test a Failed Storage Node
 
+Replication only earns its cost if a node can fail without data loss. Test it on a disposable cluster, after a successful restore, before you trust it in production.
+
 :::caution
-Removing a storage node can interrupt workloads and destroy data if redundancy or fencing is wrong. Use only the disposable cluster, verify a completed restore first, and keep the original node recoverable.
+Powering off a storage node interrupts workloads on it, and can lose data if replicas or fencing are wrong. Run this only on a disposable cluster with a verified backup.
 :::
 
-Before the test, require the intended replica count to be healthy and confirm replicas occupy the intended failure domains. Start a synthetic writer that records monotonically increasing application sequence numbers outside the failed node. Record which writes the application reported as successful.
+Before the test, confirm every replica of the test volume is healthy and on a different node:
 
-Remove one lab node through the hypervisor or lab power control. Observe volume state, application errors, attachment behavior, and recovery delay. Do not assume that a node marked NotReady is powered off. Before moving a writer, establish that the old node cannot continue writing.
+```console
+$ kubectl -n longhorn-system get replicas.longhorn.io
+```
 
-Restore the node and wait for replica rebuilding to finish. Compare the application ledger with recovered data. Then verify the backup still restores. Do not remove a second node while the first failure has left the volume without its intended redundancy.
+Power off one node through the hypervisor or lab power control, then watch what happens. Kubernetes marks the node `NotReady` after about a minute and, after about five minutes, marks its pods for deletion. Those pods then stay `Terminating`, and a ReadWriteOnce volume stays attached to the dead node, so the replacement pod waits in `ContainerCreating`. This is Kubernetes protecting you from two writers.
 
-Result: document observed availability and data outcomes. A healthy UI after rebuild does not prove that every acknowledged application transaction survived. The database's own durability and retry behavior also affect that result.
+Longhorn can break that deadlock for you. The `nodeDownPodDeletionPolicy` setting (default `do-nothing`) can force-delete StatefulSet pods, Deployment pods or both on a node that is down, which releases the volume. Turn it on only when you are certain a node marked down cannot still write, because a node that is `NotReady` is not necessarily powered off.
 
-Source: [Node failure handling](https://longhorn.io/docs/1.13.0/high-availability/node-failure/).
+Meanwhile the volume reports `degraded`. Longhorn waits up to 600 seconds (the `replica-replenishment-wait-interval` setting) for the failed replica to come back before building a new one elsewhere, because reusing old data is faster than copying all of it.
 
-## Budget Capacity and Rebuild Traffic
+Bring the node back and wait for every volume to return to `healthy`. Then compare checksums and restore the latest backup once more. Never fail a second node while the first failure has left volumes without their full replica count.
 
-A 100 GiB logical volume with three full replicas can require roughly 300 GiB for replicated live data before snapshots, metadata, and operating headroom. Thin provisioning changes current allocation, not the need to plan for future writes. Keep free space for rebuilds and snapshot cleanup.
+## Plan Capacity and Rebuild Traffic
 
-Measure write latency while a replica rebuild runs. A deployment that performs well at idle can become unusable during recovery. Disk throughput, CPU, network bandwidth, and concurrent volume rebuilds compete with applications.
+Replicas multiply disk use, and rebuilds compete with applications, so size for the bad day rather than the quiet one.
 
-An illustrative backlog calculation makes the constraint visible: transferring 100 GiB over a sustained 100 Mbit/s path takes about 2.4 hours before protocol overhead, contention, and additional writes. That is arithmetic, not a Longhorn performance guarantee. Benchmark the real disks and links under load.
+A 100 GiB volume with three replicas can consume about 300 GiB across the cluster before snapshots, plus headroom. Thin provisioning delays the allocation; it does not remove the need. By default Longhorn stops scheduling new replicas on a disk once less than 25% of it is free (`storage-minimal-available-percentage`), and allows scheduled replicas to add up to 100% of the disk's usable space (`storage-over-provisioning-percentage`).
 
-Avoid placing synchronous storage replicas across a link whose normal condition is intermittent connectivity. Keep the volume's active failure domain local; use an explicitly asynchronous backup or application replication strategy for remote recovery when that fits the data contract.
+Measure application latency while a rebuild runs. Rebuilding a large replica moves every block across the network: 100 GiB over a sustained 100 Mbit/s path takes about 2.4 hours before overhead and new writes. Longhorn recommends SSD or NVMe disks because latency, more than throughput, decides whether volumes stay stable under rebuild load.
 
-Source: [Best practices](https://longhorn.io/docs/1.13.0/best-practices/).
+Keep synchronous replicas inside one site. Spreading them across a link that drops or slows makes every write wait for the slowest replica. Use backups to a remote target, or the application's own replication, for remote copies.
 
-## Operate During an Uplink Outage
+## Run Without an Internet Connection
 
-Losing Internet access should be a different trial from losing the local storage network. Existing local volume operations may remain useful when external services fail, but registry pulls, remote backup, DNS, credential refresh, and control-plane recovery can still depend on the uplink.
+An air-gapped cluster needs every Longhorn image in a registry it can reach, and a backup target that does not depend on the outside world.
 
-Test an existing writer, a restarted pod, a rescheduled pod, and a rebooted storage node in separate trials. Verify image availability and host packages without the external network. A warm running workload is the least demanding case and should not be the only acceptance test.
+The v1.13.0 release lists 14 images in `longhorn-images.txt`: the Longhorn manager, engine, instance manager, share manager, backing image manager, UI and CLI, plus CSI sidecars and the support bundle kit. Use the list for the exact release you install, never one copied from another version.
 
-Remote backup failure changes the age of the last recoverable copy. Alert on backup age and failures even while the live volume remains healthy. When the link returns, bound catch-up traffic and verify a new restore. A recovered transport is not evidence that missed backups were recreated.
+On a connected machine, download the image list:
 
-Maintain a local recovery path for cluster credentials and encryption keys. A backup encrypted with an unavailable key cannot meet the recovery objective. Do not store the only key copy inside the volume that needs recovery.
+```console
+$ curl -sSfLO https://raw.githubusercontent.com/longhorn/longhorn/v1.13.0/deploy/longhorn-images.txt
+```
 
-## Upgrade Without Combining Risks
+Download the save script:
 
-Read the exact supported upgrade path. Preserve chart values, node versions, engine settings, backup configuration, and a tested restore. Upgrade the management plane and volume engines according to the release procedure; they are not automatically the same event.
+```console
+$ curl -sSfLO https://raw.githubusercontent.com/longhorn/longhorn/v1.13.0/scripts/save-images.sh
+```
 
-Wait for health and redundancy between steps. Keep the application acceptance query running and retain latency and error observations. Do not combine Longhorn, Kubernetes, operating-system, and disk replacement changes into one unobservable maintenance window.
+Make it executable:
 
-A downgrade may be unsupported across changed data formats or APIs. A Helm rollback is not proof of storage rollback. If recovery depends on restoring data into a clean supported cluster, measure and document that path before changing the original.
+```console
+$ chmod +x save-images.sh
+```
 
-Source: [Upgrade guidance](https://longhorn.io/docs/1.13.0/deploy/upgrade/).
+Pull every image and save them to one archive (set `CONTAINER_CLI=podman` to use Podman instead of Docker):
 
-## Diagnose Before Deleting
+```console
+$ ./save-images.sh --image-list longhorn-images.txt --images longhorn-images.tar.gz
+```
 
-Start with claim events, Longhorn volume conditions, replica state, and node capacity. Keep the original data intact while collecting evidence:
+Download the chart itself:
 
-| Symptom | First Questions |
+```console
+$ helm pull longhorn/longhorn --version 1.13.0
+```
+
+Carry the archive, the image list, the chart and `load-images.sh` from the same release across the gap. On the far side, push the images into your registry:
+
+```console
+$ ./load-images.sh --image-list longhorn-images.txt --images longhorn-images.tar.gz --registry registry.example.com
+```
+
+Install from the local chart, pointing every image at the private registry:
+
+```console
+$ helm install longhorn ./longhorn-1.13.0.tgz --namespace longhorn-system --create-namespace --set privateRegistry.registryUrl=registry.example.com
+```
+
+Once `registryUrl` is set, Longhorn pulls only from that registry, so a missing image fails the install. Prove the bundle by provisioning on a node with an empty image cache, and by rebooting a storage node. The registry is now a dependency of storage recovery: give it durable storage, valid certificates and DNS that work during the outage you are planning for. [The Harbor manual](/docs/harbor/) covers running one.
+
+Losing the uplink is a different test from losing the storage network. Running volumes keep working, but image pulls, remote backups and credential refresh may not. Alert on backup age during the outage, and after the link returns, confirm new backups complete and restore.
+
+## Upgrade Safely
+
+Longhorn enforces its upgrade path, so plan each upgrade as one minor version at a time.
+
+Longhorn supports upgrades only from the previous minor version (for example, v1.12.x to v1.13.x) and patch upgrades within a minor version. It refuses a skipped minor version and blocks downgrades: once v1.13.0 is running, you cannot roll back to v1.12. A Helm rollback is not a storage rollback.
+
+Before upgrading:
+
+- Confirm the Kubernetes version meets the new release's minimum (v1.34 for v1.13.0).
+- Fix any volume in the `faulted` state first; an upgrade can delete replicas Longhorn considers unusable.
+- Take a Longhorn system backup, which records volumes, settings and other Longhorn resources to the backup target.
+- For V2 volumes, live upgrade to v1.13.0 works only from v1.12.2 with its prerequisites met; otherwise detach every V2 volume first.
+- Make sure at least one `longhorn-global-manager` pod can be scheduled; the Deployment is new in v1.13.0.
+
+Upgrade the manager through Helm:
+
+```console
+$ helm upgrade longhorn longhorn/longhorn --namespace longhorn-system --version 1.13.0
+```
+
+The manager upgrade does not upgrade running volume engines. Upgrade them afterwards, per volume through the UI, or automatically by setting `concurrent-automatic-engine-upgrade-per-node-limit` above its default of `0`, which disables automatic engine upgrades. Wait for every volume to return to `healthy` between steps, and keep the Longhorn upgrade apart from Kubernetes, operating system and disk changes so that you can tell which one broke something.
+
+## When It Breaks
+
+Start with evidence, not deletion. Collect PVC events, Longhorn volume conditions and replica state before you change anything; a destructive action can remove the last good copy.
+
+### PVC Stays Pending
+
+Symptom: the claim stays `Pending` and no Longhorn volume appears, or the volume never becomes schedulable.
+
+Likely causes, in order: no node has a schedulable disk with enough free space; the StorageClass name is wrong; the requested replica count is higher than the number of eligible nodes.
+
+Read the claim's events:
+
+```console
+$ kubectl describe pvc <pvc-name> -n <namespace>
+```
+
+Check disk scheduling and free space per node:
+
+```console
+$ kubectl -n longhorn-system get nodes.longhorn.io
+```
+
+Free disk space or add a disk. Lowering the replica count makes the error go away by removing the redundancy you asked for.
+
+### Volume Attaches but the Pod Cannot Mount It
+
+Symptom: the pod stays in `ContainerCreating` with `MountVolume.SetUp failed` and `already mounted or mount point busy` in the events.
+
+The usual cause is `multipathd` on the node claiming the Longhorn block device before Kubernetes can mount it. Check whether it runs:
+
+```console
+$ systemctl status multipathd
+```
+
+If you do not need multipath, stop and disable it. If you do, add a blacklist for the Longhorn devices in `/etc/multipath.conf` and restart the service, following the Longhorn knowledge base article on multipath. On SELinux-enforcing hosts, an SELinux denial produces a similar symptom; the installation requirements link to the fix.
+
+### Volume Degraded or Faulted
+
+Symptom: the volume shows `degraded` (fewer healthy replicas than requested) or `faulted` (no usable replica).
+
+Read the volume's robustness and the node it runs on:
+
+```console
+$ kubectl -n longhorn-system get volumes.longhorn.io <volume-name>
+```
+
+List its replicas and where they live:
+
+```console
+$ kubectl -n longhorn-system get replicas.longhorn.io -l longhornvolume=<volume-name>
+```
+
+A degraded volume usually rebuilds by itself once a node with free space is available; check disk space and node status first. For a faulted volume, do not delete replica directories or force salvage from the UI on instinct. Follow the data recovery procedures in the Longhorn documentation, and restore from backup if no replica is trustworthy.
+
+### Disk Fills Up
+
+Symptom: a node's disk shows as unschedulable, or writes fail on the host.
+
+Likely causes: accumulated snapshots, replica rebuilds landing on the disk, or a data path that fell back to the root file system. Check where `/var/lib/longhorn` is mounted:
+
+```console
+$ findmnt /var/lib/longhorn
+```
+
+Add a `snapshot-cleanup` or `snapshot-delete` recurring job, move replicas off the disk by evicting it, or add capacity. The 25% free-space floor exists so rebuilds have room; do not lower it to fix a full disk.
+
+### Backups Stop or the Target Shows Unavailable
+
+Symptom: no new backups appear, or the backup target's `AVAILABLE` column reads `false`.
+
+Read the target's conditions:
+
+```console
+$ kubectl -n longhorn-system describe backuptargets.longhorn.io default
+```
+
+Likely causes: wrong credentials or endpoint in the Secret, a certificate the nodes do not trust (`AWS_CERT` missing), a path-style versus virtual-hosted-style mismatch, or a retention rule on the bucket that deleted objects Longhorn still needs. Test reachability from inside the cluster, not from your laptop. For NFS targets, confirm every node has an NFSv4 client installed.
+
+### Pod Stuck After a Node Failure
+
+Symptom: after a node goes down, the replacement pod sits in `ContainerCreating` and the old pod stays `Terminating`.
+
+The ReadWriteOnce volume is still attached to the dead node. Confirm the node is really off, then force-delete the old pod:
+
+```console
+$ kubectl delete pod <pod-name> -n <namespace> --force --grace-period=0
+```
+
+To handle this automatically in future, set `nodeDownPodDeletionPolicy` as described in [Test a Failed Storage Node](#test-a-failed-storage-node).
+
+## Choosing Longhorn
+
+Longhorn suits clusters that have local disks on three or more nodes and need replicated block storage without a separate storage system. It is a poor fit when nodes lack the disks, network or CPU it needs, or when nobody on the team will test restores and node failures. A single local disk is simpler for disposable data, and a dedicated storage system may suit large shared workloads better. Choose from your recovery requirements, not the feature list.
+
+## Quick Reference
+
+| Task | Command |
 | --- | --- |
-| PVC Pending | Is the class correct, and are eligible disks available? |
-| Attach fails | Is the old attachment gone, and is its writer fenced? |
-| Volume degraded | Which replica failed, and can it rebuild safely? |
-| Disk fills | Are snapshots, live writes, or rebuilds consuming space? |
-| Backup stale | Can the real backup component reach its target? |
-| Application corrupt | What does application-level verification show? |
+| Check node prerequisites | `./longhornctl check preflight` |
+| Install | `helm install longhorn longhorn/longhorn --namespace longhorn-system --create-namespace --version 1.13.0` |
+| Longhorn pods | `kubectl -n longhorn-system get pods` |
+| Nodes and disks | `kubectl -n longhorn-system get nodes.longhorn.io` |
+| Volumes and robustness | `kubectl -n longhorn-system get volumes.longhorn.io` |
+| Replicas | `kubectl -n longhorn-system get replicas.longhorn.io` |
+| Backup target status | `kubectl -n longhorn-system get backuptargets.longhorn.io` |
+| Backups | `kubectl -n longhorn-system get backups.longhorn.io` |
+| Recurring jobs | `kubectl -n longhorn-system get recurringjobs.longhorn.io` |
+| Wait for a CSI backup | `kubectl -n <ns> wait volumesnapshot/<name> --for=jsonpath='{.status.readyToUse}'=true` |
+| Upgrade | `helm upgrade longhorn longhorn/longhorn --namespace longhorn-system --version <next-minor>` |
 
-Do not delete replica directories or force salvage based only on a red UI indicator. Preserve diagnostic bundles securely and follow the versioned recovery procedure. A destructive action can remove the last useful copy.
+| Setting or Parameter | Default | Meaning |
+| --- | --- | --- |
+| `numberOfReplicas` (StorageClass) | `3` | Copies on separate nodes |
+| `staleReplicaTimeout` (StorageClass) | `2880` minutes | How long a failed replica is kept for reuse |
+| VolumeSnapshotClass `type` | none | `snap` for an in-cluster snapshot, `bak` for a backup |
+| `defaultBackupStore.pollInterval` (Helm) | `300` seconds | How often Longhorn rereads the backup target |
+| `snapshot-max-count` | `250` | Snapshots allowed per volume |
+| `storage-minimal-available-percentage` | `25` | Free disk below which scheduling stops |
+| `replica-replenishment-wait-interval` | `600` seconds | Wait before rebuilding a failed replica elsewhere |
+| `nodeDownPodDeletionPolicy` (Helm) | `do-nothing` | Whether Longhorn force-deletes pods on a down node |
 
-For lab cleanup, stop and delete the writer first. Delete the PVC only after you no longer need it. Because this class uses Retain, the PV and Longhorn volume require deliberate disposal through the documented lifecycle. Verify no consumer references them before deletion. Remove the custom StorageClass only after its lab volumes are accounted for.
+## Sources
 
-Source: [Data recovery](https://longhorn.io/docs/1.13.0/advanced-resources/data-recovery/).
-
-## Field Reference
-
-A **PVC** requests storage. A **PV** represents provisioned storage. A **replica** helps serve a volume through a component failure. A **snapshot** retains an in-system point in time. A **backup** transfers a recoverable copy to a target. **Fencing** prevents an old writer from continuing after ownership moves.
-
-Longhorn is a poor fit when the nodes cannot provide the required storage and networking resources, or the team cannot test restores and operate failure recovery. A single local disk can be simpler for disposable data; a dedicated storage service may be better for demanding shared workloads. Choose from recovery requirements rather than feature count.
-
-Read *NATS* for application messaging durability and *Platform Triage* for incident evidence.
+- [Longhorn v1.13.0 release notes](https://github.com/longhorn/longhorn/releases/tag/v1.13.0): release date, Kubernetes v1.34 minimum, V2 data engine status, age-based retention, `longhorn-global-manager`.
+- [Longhorn releases](https://github.com/longhorn/longhorn/releases): v1.12.2 and v1.10.5 patch release dates.
+- [Installation requirements](https://longhorn.io/docs/1.13.0/deploy/install/): node packages, `open-iscsi` 2.1.12 warning, `longhornctl` preflight.
+- [Install with Helm](https://longhorn.io/docs/1.13.0/deploy/install/install-with-helm/) and [air-gap installation](https://longhorn.io/docs/1.13.0/deploy/install/airgap/): chart commands, image list, `privateRegistry.registryUrl`.
+- [Architecture and concepts](https://longhorn.io/docs/1.13.0/concepts/): engines, replicas, snapshots and backups.
+- [StorageClass parameters](https://longhorn.io/docs/1.13.0/references/storage-class-parameters/) and [settings reference](https://longhorn.io/docs/1.13.0/references/settings/): defaults quoted in Quick Reference.
+- [Setting a backup target](https://longhorn.io/docs/1.13.0/snapshots-and-backups/backup-and-restore/set-backup-target/): URL format, Secret keys, the ban on backupstore retention rules.
+- [CSI VolumeSnapshot associated with Longhorn backup](https://longhorn.io/docs/1.13.0/snapshots-and-backups/csi-snapshot-support/csi-volume-snapshot-associated-with-longhorn-backup/): `type: bak`, restore through `dataSource`.
+- [Recurring snapshots and backups](https://longhorn.io/docs/1.13.0/snapshots-and-backups/scheduling-backups-and-snapshots/): RecurringJob fields and retention policies.
+- [Node failure handling](https://longhorn.io/docs/1.13.0/high-availability/node-failure/): failure timeline and pod deletion policy.
+- [Upgrade](https://longhorn.io/docs/1.13.0/deploy/upgrade/): upgrade path enforcement, downgrade prevention, manual checks.
+- [Best practices](https://longhorn.io/docs/1.13.0/best-practices/): hardware guidance and disk setup.
+- [Troubleshooting multipath](https://longhorn.io/kb/troubleshooting-volume-with-multipath/): the `multipathd` mount failure.
