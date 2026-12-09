@@ -12,15 +12,24 @@ Download the [Trivy PDF](/field-manuals/trivy.pdf) for offline use, or read this
 
 ## About This Manual
 
-A terse Trivy reference for finding vulnerabilities, misconfigurations, secrets, and license problems in container images, source trees, infrastructure code, SBOMs, and running Kubernetes clusters, and for turning those findings into pipeline gates. It was written against **Trivy v0.76.2**, the newest stable release as of 2026-11-16 (released 2026-11-05). Every command and flag was checked against the official documentation at [https://trivy.dev/docs/latest/](https://trivy.dev/docs/latest/) and the CLI reference it publishes on 2026-11-16. The Trivy Operator section was checked against the operator documentation and Helm chart index on the same date (chart 0.38.1, operator 0.36.1). Sample output appears only where it is deterministic, and version-dependent behavior is flagged inline. Trivy is pre-1.0 and flags marked experimental in the docs change between releases: recheck anything in this book against `trivy <command> --help` after an upgrade.
+This manual covers Trivy for finding vulnerabilities, misconfigurations, secrets, and license problems in container images, source trees, infrastructure code, and SBOMs, turning those findings into pipeline gates, and running the Trivy Operator inside a cluster. It is for engineers who own a build pipeline or a cluster's security posture. You need a shell and, for image scans, a container engine or registry access; the [Pipelines manual](/docs/pipelines/) covers the CI systems the gate examples plug into.
 
-Print the CLI version and the metadata of the cached vulnerability database:
+It was checked against the official documentation on 2026-12-09 and written against **Trivy v0.77.0** (released 2026-12-01), the Trivy Operator 0.37.0 with its Helm chart 0.39.0 (2026-12-07), and `trivy-action` v0.36.0 (2026-04-22). Trivy is pre-1.0 and flags marked experimental change between releases, so recheck them with `trivy <command> --help` after an upgrade.
 
-```console
-$ trivy version
-```
+## What It Is
 
-The shape of every Trivy job: pick a target (an image, a directory, a repository, an SBOM, a cluster), pick the scanners you want (`vuln`, `misconfig`, `secret`, `license`), filter the findings down to what you act on, and emit a report or an exit code. Each chapter below is one of those steps.
+Trivy is an open source security scanner from Aqua Security. You point it at something you are about to ship, and it reports the known problems inside: an OS package with a published CVE (a Common Vulnerabilities and Exposures entry, the public ID for a known flaw), a Terraform bucket without encryption, an AWS key committed to a repository, or a dependency under a license your company does not allow.
+
+Trivy scans before deploy. In the security chain this library describes, [Kyverno](/docs/kyverno/) admits or denies objects at the Kubernetes API server and [Falco](/docs/falco/) detects what running workloads do. Trivy's findings are only as fresh as its database and only as useful as the gate that acts on them, and it sees nothing about runtime behavior.
+
+Every Trivy job has the same shape:
+
+- Pick a target: an image, a directory, a repository, an SBOM (software bill of materials, an inventory of the packages inside an artifact), or a cluster.
+- Pick the scanners: `vuln` (known vulnerabilities), `misconfig` (infrastructure-as-code checks), `secret` (credentials in files), `license`, and the experimental `crypto` scanner (added in v0.75) that inventories certificates and keys in an image.
+- Filter the findings down to what you act on.
+- Emit a report or an exit code.
+
+The sections below follow that order.
 
 ## Install and Verify
 
@@ -53,48 +62,94 @@ $ sudo apt-get update && sudo apt-get install trivy
 Install a specific release RPM directly on RHEL-family hosts:
 
 ```console
-$ rpm -ivh https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.rpm
-```
-
-Install a pinned release with the official script, into a directory you choose:
-
-```console
-$ curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin v0.76.2
+$ sudo rpm -ivh https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.rpm
 ```
 
 Run Trivy as a container instead of installing it, with the host's Docker socket and a persistent cache mounted in:
 
 ```console
-$ docker run -v /var/run/docker.sock:/var/run/docker.sock -v $HOME/.cache/trivy:/root/.cache/trivy aquasec/trivy:0.76.2 image <image>
+$ docker run -v /var/run/docker.sock:/var/run/docker.sock -v $HOME/.cache/trivy:/root/.cache/trivy aquasec/trivy:0.77.0 image <image>
 ```
 
-The official images live at `docker.io/aquasec/trivy`, `ghcr.io/aquasecurity/trivy`, and `public.ecr.aws/aquasecurity/trivy`. Pin the tag; `latest` moves with every release and your gates move with it.
-
-Every release asset ships with a sigstore bundle (`<asset>.sigstore.json`, since v0.68.1). Verify a downloaded archive before you trust it:
+Print the CLI version and, once a scan has run, the metadata of the cached vulnerability database:
 
 ```console
-$ cosign verify-blob trivy_0.76.2_Linux-64bit.tar.gz --bundle trivy_0.76.2_Linux-64bit.tar.gz.sigstore.json --certificate-oidc-issuer=https://token.actions.githubusercontent.com --certificate-identity 'https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.76.2'
+$ trivy version
+```
+
+The official images live at `docker.io/aquasec/trivy`, `ghcr.io/aquasecurity/trivy`, and `public.ecr.aws/aquasecurity/trivy`. Pin the tag at minimum; `latest` moves with every release and your gates move with it. In CI, pin the image by digest after you verify it, as shown below.
+
+The project also publishes an install script (`contrib/install.sh`), but the documented one-liner pipes the copy on the `main` branch straight into `sudo sh`. On any host you care about, download a pinned release and verify it instead.
+
+### Verify the Binary Before You Run It
+
+A scanner runs with access to your source, your registry credentials, and your CI secrets, so a tampered scanner is worth more to an attacker than most tools. Every Trivy release asset since v0.68.1 ships with a Sigstore bundle (`<asset>.sigstore.json`) that ties the file to the project's release workflow. The [Cosign manual](/docs/cosign/) explains keyless signatures; here you only need `cosign` v3 installed.
+
+Download the release archive:
+
+```console
+$ curl -sSfLO https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+```
+
+Download its bundle:
+
+```console
+$ curl -sSfLO https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz.sigstore.json
+```
+
+Verify that the archive was signed by Trivy's release workflow for exactly this tag:
+
+```console
+$ cosign verify-blob trivy_0.77.0_Linux-64bit.tar.gz --bundle trivy_0.77.0_Linux-64bit.tar.gz.sigstore.json --certificate-oidc-issuer=https://token.actions.githubusercontent.com --certificate-identity 'https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.77.0'
 ```
 
 A successful verification prints:
 
-```console
+```text
 Verified OK
 ```
 
-Verify the container image the same way, keyless:
+On cosign v2 (2.4.0 or newer), add `--new-bundle-format` to the command. Only after it passes, extract the binary from the archive:
 
 ```console
-$ cosign verify aquasec/trivy:0.76.2 --certificate-identity-regexp 'https://github\.com/aquasecurity/trivy/\.github/workflows/.+' --certificate-oidc-issuer https://token.actions.githubusercontent.com
+$ tar -xzf trivy_0.77.0_Linux-64bit.tar.gz trivy
 ```
 
-:::note
-The docs assume cosign v3. On cosign v2 (2.4.0 or newer) add `--new-bundle-format` to `verify-blob`.
-:::
+Install it on the `PATH`:
+
+```console
+$ sudo install -m 0755 trivy /usr/local/bin/trivy
+```
+
+The same `verify-blob` command works for the `.deb`, `.rpm`, and `.zip` assets. Verify the container image keylessly against the same project identity:
+
+```console
+$ cosign verify aquasec/trivy:0.77.0 --certificate-identity-regexp 'https://github\.com/aquasecurity/trivy/\.github/workflows/.+' --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Add `-o json` to that command and read `critical.image.docker-manifest-digest` from the output; use that digest (`aquasec/trivy@sha256:<digest>`) in pipelines so a re-pushed tag cannot change what runs.
+
+### The March 2026 Release Compromise
+
+Pinning and verification are not theoretical for Trivy. Aqua's security advisory describes a supply-chain attack in March 2026: on 2026-03-19, an attacker with stolen project credentials published a malicious Trivy v0.69.4 through the normal release channels (GitHub release assets, deb and rpm packages, and the GHCR, ECR Public, and Docker Hub images, including the `latest` tag), force-pushed 76 of 77 version tags of `aquasecurity/trivy-action` and all tags of `aquasecurity/setup-trivy` to credential-stealing code, and on 2026-03-22 pushed malicious `0.69.5` and `0.69.6` images to Docker Hub. The malicious artifacts were removed within hours, but every secret reachable from a pipeline that ran them must be treated as stolen.
+
+What the advisory says protected people, and what to do now:
+
+- Images referenced by digest, binaries built from source, and the Homebrew core formula were not affected. Pin by digest, not by tag.
+- GitHub Actions referenced by full commit SHA were safe; mutable version tags were not. Pin `trivy-action` and every other third-party action to a full SHA.
+- Releases protected by GitHub's immutable releases feature (Trivy v0.69.3 and later legitimate releases, `trivy-action` 0.35.0 and later) could not be rewritten. Verify the Sigstore bundle as shown above, and check that the signing time matches the release date.
+- After the incident the old `trivy-action` tags `0.0.1` to `0.34.2` were deleted and re-created with a `v` prefix (`v0.34.0`, not `0.34.0`). Update old workflow references.
+- If any pipeline ran Trivy v0.69.4, the `0.69.5` or `0.69.6` images, or `trivy-action` or `setup-trivy` by tag on 2026-03-19 or 2026-03-20, rotate every credential that pipeline could reach, and look for repositories named `tpcp-docs` in your GitHub organization, which the malware used as a fallback exfiltration channel.
+
+Check when a bundle was signed (the Rekor transparency log's integrated time, in Unix seconds):
+
+```console
+$ jq -r '.verificationMaterial.tlogEntries[].integratedTime' trivy_0.77.0_Linux-64bit.tar.gz.sigstore.json
+```
 
 ## The Databases and the Cache
 
-The binary knows how to take things apart; the databases tell it what is wrong with the parts. Three of them matter, and all three are OCI artifacts pulled from a container registry, not files from a web server.
+A verified binary is half of Trivy; the other half is its data. The binary knows how to take things apart; the databases tell it what is wrong with the parts. Three of them matter, and all three are OCI artifacts pulled from a container registry, not files from a web server.
 
 | Database | Artifact | Used For |
 | --- | --- | --- |
@@ -204,7 +259,7 @@ $ trivy image --skip-version-check --disable-telemetry <image>
 
 ## Scanning Images
 
-`trivy image` looks for the image in the local Docker Engine, then containerd, then Podman, then a remote registry, and scans the first copy it finds. Vulnerability and secret scanning are on by default; misconfiguration and license scanning are not.
+Container images are the most common target. `trivy image` looks for the image in the local [Docker](/docs/docker/) Engine, then [containerd](/docs/containerd/), then [Podman](/docs/podman/), then a remote registry, and scans the first copy it finds. Vulnerability and secret scanning are on by default; misconfiguration and license scanning are not.
 
 Scan an image by tag:
 
@@ -274,13 +329,13 @@ Log in to a private registry once; the credential store is the same one Docker u
 $ trivy registry login registry.example.test --username <user> --password-stdin
 ```
 
-Refuse to scan an image above a size you trust, so a runaway layer cannot fill the scanner's disk:
+Refuse to scan an image above a size you trust, so a runaway layer cannot fill the scanner's disk (experimental):
 
 ```console
 $ trivy image --max-image-size 10GB registry.example.test/app:1.4.2
 ```
 
-Image scans are cached by image ID and layer ID, so a rescan of an unchanged image, or of a new image sharing base layers, is fast. The cache backend for images is a local BoltDB file, and only one process may hold it open; see the troubleshooting chapter for the lock error that produces.
+Image scans are cached by image ID and layer ID, so a rescan of an unchanged image, or of a new image sharing base layers, is fast. The cache backend for images is a local BoltDB file, and only one process may hold it open; [Cache Is Locked by Another Process](#cache-is-locked-by-another-process) covers the error that produces.
 
 ## Scanning a Filesystem and a Repository
 
@@ -316,7 +371,7 @@ Scan a remote repository without cloning it yourself:
 $ trivy repo https://github.com/<org>/<repo>
 ```
 
-Scan a specific branch, tag, or commit of a remote repository:
+Scan a specific branch of a remote repository (`--tag <tag>` and `--commit <hash>` select a tag or a commit the same way):
 
 ```console
 $ trivy repo --branch <branch> https://github.com/<org>/<repo>
@@ -346,7 +401,7 @@ $ trivy rootfs /mnt/rootfs
 
 ## Misconfiguration Scanning
 
-`trivy config` evaluates infrastructure-as-code files against the checks bundle: Dockerfiles, Kubernetes manifests, Helm charts, Terraform (HCL, plan snapshots, and plan JSON), CloudFormation, Azure ARM, and Ansible. It detects the file type itself; point it at a directory and it finds the mix.
+Vulnerabilities are only half of what ships; the configuration around the code ships too. `trivy config` evaluates infrastructure-as-code files against the checks bundle: Dockerfiles, Kubernetes manifests, Helm charts, Terraform (HCL, plan snapshots, and plan JSON), CloudFormation, Azure ARM, and Ansible. It detects the file type itself; point it at a directory and it finds the mix.
 
 Scan a directory of mixed infrastructure code:
 
@@ -378,7 +433,7 @@ Flag Kubernetes manifests that use APIs removed in a target version:
 $ trivy config --k8s-version 1.31.0 ./manifests
 ```
 
-Render a Helm chart with the values you deploy before checking it; the overrides become part of the scanned artifact:
+Render a [Helm](/docs/helm/) chart with the values you deploy before checking it; the overrides become part of the scanned artifact:
 
 ```console
 $ trivy config --helm-values ./values-prod.yaml ./charts/app
@@ -396,7 +451,7 @@ Tell the Helm renderer which Kubernetes version and API versions to assume, mirr
 $ trivy config --helm-kube-version 1.31.0 --helm-api-versions policy/v1/PodDisruptionBudget ./charts/app
 ```
 
-Scan Terraform with the variable file for one environment:
+Scan [Terraform](/docs/terraform/) with the variable file for one environment:
 
 ```console
 $ trivy config --tf-vars prod.tfvars ./infrastructure
@@ -435,7 +490,7 @@ resource "aws_s3_bucket" "scratch" {
 
 - `<1>` The check ID, long ID, or alias, then `:exp:` and a date in `yyyy-mm-dd`. The ignore stops working the day after, and the finding comes back.
 
-Inline ignores only work for checks attached to a resource that exists. A check that fires on an absence (a Dockerfile with no `USER` line, `AVD-DS-0002`) cannot be ignored inline; use the ignore file described in the Ignoring Findings chapter.
+Inline ignores only work for checks attached to a resource that exists. A check that fires on an absence (a Dockerfile with no `USER` line, `AVD-DS-0002`) cannot be ignored inline; use an ignore file, described in [Ignoring Findings](#ignoring-findings).
 
 Misconfiguration scanning also runs inside `image`, `fs`, and `repo` when you ask for it with `--scanners misconfig`; `config` is the subcommand that does nothing else.
 
@@ -449,11 +504,7 @@ Scan a source tree for secrets only:
 $ trivy fs --scanners secret .
 ```
 
-Scan an image's configuration for secrets baked into `ENV` lines:
-
-```console
-$ trivy image --image-config-scanners secret registry.example.test/app:1.4.2
-```
+Secrets baked into an image's `ENV` lines live in the image configuration, not in a file; `--image-config-scanners secret` (shown in [Scanning Images](#scanning-images)) covers them.
 
 Tune the rules with a `trivy-secret.yaml` in the working directory, which Trivy loads automatically, or name one explicitly:
 
@@ -487,8 +538,6 @@ skip-patterns:                               # <4>
 - `<4>` This list replaces the default skip list entirely. Copy forward the defaults you still want.
 
 Custom rules go in a `rules:` list with `id`, `category`, `title`, `severity`, and a Go `regex`; add `keywords` so Trivy can pre-filter files before running the regex. Trivy uses Go's `regexp` package: anchors need multi-line mode, `(?m)`, to mean line start and end.
-
-When secret scanning makes an image scan slow, the fixes in order are `--skip-dirs` for trees you do not need, a narrowed `enable-builtin-rules`, and finally `--scanners vuln` to drop it for that run.
 
 ## SBOMs
 
@@ -643,6 +692,124 @@ Use the community VEX Hub repository, which Trivy fetches from GitHub (set `GITH
 $ trivy image --vex repo registry.example.test/app:1.4.2
 ```
 
+## Report Formats
+
+A scan is only useful once its findings reach a person or a tool that acts on them. Trivy's default table has two parts since the summary table arrived: a per-target summary of counts by scanner, then a detailed table per target. `--format` chooses JSON, SARIF, a GitHub dependency snapshot, an SBOM format, `cosign-vuln` for attestation, or a Go template.
+
+Write JSON, the format every other format can be derived from:
+
+```console
+$ trivy image --format json --output report.json registry.example.test/app:1.4.2
+```
+
+Write SARIF for GitHub code scanning or SonarQube:
+
+```console
+$ trivy image --format sarif --output report.sarif registry.example.test/app:1.4.2
+```
+
+Write a GitHub dependency snapshot for the repository's dependency graph:
+
+```console
+$ trivy image --format github --output report.gsbom registry.example.test/app:1.4.2
+```
+
+Show only the summary table, or only the detailed tables (experimental):
+
+```console
+$ trivy image --table-mode summary registry.example.test/app:1.4.2
+```
+
+Render with a template shipped in the release (`contrib/` in the source tree, `/usr/local/share/trivy/templates/` from the RPM, `/contrib` in the container image):
+
+```console
+$ trivy image --format template --template "@contrib/junit.tpl" --output junit.xml registry.example.test/app:1.4.2
+```
+
+Write an HTML report for people who do not read JSON:
+
+```console
+$ trivy image --format template --template "@contrib/html.tpl" --output report.html registry.example.test/app:1.4.2
+```
+
+Count findings inline with a template of your own (sprig functions are available):
+
+```console
+$ trivy image --format template --template '{{- $c := 0 }}{{- range . }}{{- range .Vulnerabilities }}{{- if eq .Severity "CRITICAL" }}{{- $c = add $c 1 }}{{- end }}{{- end }}{{- end }}critical={{ $c }}' registry.example.test/app:1.4.2
+```
+
+:::caution
+Templates can read environment variables and write them into the report. Only use template files from sources you trust, and use absolute paths when the working directory holds untrusted code.
+:::
+
+Scan once, convert many times. Keep the full JSON and derive the rest from it:
+
+```console
+$ trivy convert --format sarif --output report.sarif report.json
+```
+
+Convert with a filter, and gate on the converted view:
+
+```console
+$ trivy convert --format table --severity CRITICAL --exit-code 1 report.json
+```
+
+The JSON report lists every package, not just vulnerable ones, because `--list-all-pkgs` defaults to true; `--list-all-pkgs=false` shrinks it. `convert` accepts the same `--ignorefile`, `--ignore-policy`, `--severity`, and `--exit-code` flags as a scan, but not reports from `trivy k8s`.
+
+## The Configuration File
+
+Once the flags for a scan settle, move them into a file the pipeline owns. Anything you pass as a flag can live in `trivy.yaml`, loaded from the working directory or named with `--config`. Every flag also has an environment variable form: prefix `TRIVY_`, uppercase, hyphens to underscores (`TRIVY_SEVERITY`, `TRIVY_EXIT_CODE`, `TRIVY_CACHE_DIR`, `TRIVY_NO_PROGRESS`). Precedence is flags, then environment variables, then the file.
+
+Write the full default configuration to `trivy-default.yaml` to see every key:
+
+```console
+$ trivy --generate-default-config
+```
+
+A pipeline-owned configuration that sets the gate, the database mirrors, and the ignore file in one place:
+
+```yaml
+severity:
+  - HIGH
+  - CRITICAL
+exit-code: 1
+ignorefile: /opt/ci/trivyignore.yaml
+vulnerability:
+  ignore-unfixed: true
+scan:
+  scanners:
+    - vuln
+    - secret
+  skip-dirs:
+    - "**/node_modules"
+db:
+  repository:
+    - registry.example.test/trivy-db:2
+    - mirror.gcr.io/aquasec/trivy-db:2
+  java-repository:
+    - registry.example.test/trivy-java-db:1
+    - mirror.gcr.io/aquasec/trivy-java-db:1
+misconfiguration:
+  checks-bundle-repository: registry.example.test/trivy-checks:2
+cache:
+  dir: /var/lib/trivy
+```
+
+Run with it:
+
+```console
+$ trivy image --config /opt/ci/trivy.yaml registry.example.test/app@sha256:<digest>
+```
+
+Image mirrors (experimental) also live here, keyed by source host; use `index.docker.io` for Docker Hub even when you write bare image names:
+
+```yaml
+registry:
+  mirrors:
+    index.docker.io:
+      - mirror.gcr.io
+```
+
 ## Exit Codes and Pipeline Gates
 
 Trivy exits 0 whether or not it finds anything, until you say otherwise. `--exit-code` sets the code returned when any finding survives your filters, so the filters are the policy and the exit code is the enforcement.
@@ -673,11 +840,9 @@ Point Trivy at a trusted configuration and refuse the checkout's own ignore file
 $ trivy fs --config /opt/ci/trivy.yaml --ignorefile "" --secret-config "" .
 ```
 
-Every flag has an environment variable form: prefix `TRIVY_`, uppercase, hyphens to underscores (`TRIVY_SEVERITY`, `TRIVY_EXIT_CODE`, `TRIVY_CACHE_DIR`, `TRIVY_NO_PROGRESS`). Flags override variables, variables override the config file.
-
 ### GitHub Actions
 
-The official action installs a pinned Trivy and runs one scan. This job builds the image, writes SARIF for the Security tab, then gates in a second step:
+The official action installs Trivy and runs one scan. Pin it to a full commit SHA, not a tag: in March 2026 an attacker rewrote almost every `trivy-action` tag (see [The March 2026 Release Compromise](#the-march-2026-release-compromise)), and only SHA references were immune. This job builds the image, writes SARIF (Static Analysis Results Interchange Format, the format GitHub's Security tab reads), then gates in a second step:
 
 ```yaml
 name: scan
@@ -696,8 +861,9 @@ jobs:
       - name: Build image
         run: docker build -t app:${{ github.sha }} .
       - name: Scan for the Security tab
-        uses: aquasecurity/trivy-action@v0.36.0             # <2>
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0  <2>
         with:
+          version: v0.77.0
           image-ref: app:${{ github.sha }}
           format: sarif
           output: trivy.sarif
@@ -707,7 +873,7 @@ jobs:
         with:
           sarif_file: trivy.sarif
       - name: Gate
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           image-ref: app:${{ github.sha }}
           exit-code: "1"                                    # <4>
@@ -717,16 +883,18 @@ jobs:
 ```
 
 - `<1>` Required to upload SARIF.
-- `<2>` Pin the action tag; the action pins its own Trivy version (v0.76.2 at action v0.36.0) and `version:` overrides it.
+- `<2>` The SHA is the commit behind the immutable v0.36.0 release; the comment keeps it readable. Action v0.36.0 installs Trivy v0.70.0 by default, so set `version:` to the release you have tested.
 - `<3>` Upload even when a later step fails.
 - `<4>` The gate. The first step left `exit-code` unset so the SARIF upload always runs.
 - `<5>` The first step already installed Trivy; skip the setup the second time.
+
+Apply the same rule to `actions/checkout` and `github/codeql-action`: in a pipeline that holds secrets, replace each tag with the full SHA of the release you reviewed.
 
 Other useful inputs: `scan-type` (`image`, `fs`, `repo`, `config`, `rootfs`, `sbom`), `scan-ref` for a path, `scanners`, `trivyignores` for one or more ignore files, `trivy-config` for a `trivy.yaml`, and `cache: "false"` to turn the action's database cache off.
 
 ### GitLab CI
 
-GitLab ships a Trivy-based container scanning template; include it and the job appears with no further configuration:
+[GitLab](/docs/gitlab/) ships a Trivy-based container scanning template; include it and the job appears with no further configuration:
 
 ```yaml
 include:
@@ -738,7 +906,7 @@ For full control, run the official image against something already pushed to the
 ```yaml
 container_scanning:
   image:
-    name: docker.io/aquasec/trivy:0.76.2
+    name: docker.io/aquasec/trivy:0.77.0
     entrypoint: [""]                                      # <1>
   variables:
     GIT_STRATEGY: none
@@ -798,7 +966,7 @@ $ curl -s http://scan.example.test:4954/healthz
 
 A healthy server prints:
 
-```console
+```text
 ok
 ```
 
@@ -808,7 +976,7 @@ Read the server's version and database freshness, including `UpdatedAt` and `Nex
 $ curl -s http://scan.example.test:4954/version
 ```
 
-What runs where: vulnerability and license matching happen on the server; misconfiguration and secret scanning happen on the client, so file contents never leave the host, and the client still needs the checks bundle (or its embedded copy). `trivy config` and `trivy k8s` do not use the server.
+What runs where: vulnerability and license matching happen on the server; misconfiguration and secret scanning happen on the client, which sends the server only results (with secrets masked), and the client still needs the checks bundle (or its embedded copy). `trivy config` and `trivy k8s` do not use the server.
 
 Run several servers, or a server plus standalone scanners, against one Redis so they share the scan cache:
 
@@ -822,7 +990,7 @@ The token gates the scan and cache APIs together; any client that holds it can w
 
 ## The Trivy Operator
 
-The Trivy Operator runs inside a Kubernetes cluster, watches workloads, scans the image of every current ReplicaSet (and other controllers) as it appears, audits the workload specification, and stores the results as custom resources next to the workload. You read security state with `kubectl`, and reports disappear with the workload they belong to because the operator sets owner references.
+Scanning in CI covers what you are about to ship; the Trivy Operator covers what is already running, including images that were scanned clean months ago and have new CVEs today. It runs inside a [Kubernetes](/docs/kubernetes/) cluster, watches workloads, scans the image of every current ReplicaSet (and other controllers) as it appears, audits the workload specification, and stores the results as custom resources next to the workload. You read security state with `kubectl`, and reports disappear with the workload they belong to because the operator sets owner references.
 
 Add the chart repository:
 
@@ -837,14 +1005,10 @@ The install creates a namespace, cluster roles, and scan jobs that pull and unpa
 Install the operator into its own namespace, pinned to a chart version:
 
 ```console
-$ helm install trivy-operator aqua/trivy-operator --namespace trivy-system --create-namespace --version 0.38.1
+$ helm install trivy-operator aqua/trivy-operator --namespace trivy-system --create-namespace --version 0.39.0
 ```
 
-Or install from the OCI registry:
-
-```console
-$ helm install trivy-operator oci://ghcr.io/aquasecurity/helm-charts/trivy-operator --namespace trivy-system --create-namespace --version 0.38.1
-```
+The operator documentation also names an OCI location, `oci://ghcr.io/aquasecurity/helm-charts/trivy-operator`, but on 2026-12-09 that repository held chart versions only up to 0.32.1. Install current charts from the chart repository above.
 
 Confirm the deployment is available:
 
@@ -918,129 +1082,11 @@ In its default `Standalone` mode every scan job downloads the database into an `
 $ kubectl patch cm trivy-operator-trivy-config -n trivy-system --type merge -p '{"data":{"trivy.mode":"ClientServer","trivy.serverURL":"http://trivy-server.trivy-system:4954"}}'
 ```
 
-Or let the chart run the server for you by setting `operator.builtInTrivyServer=true` at install. For an internal database mirror, set `trivy.dbRepository` and `trivy.javaDbRepository` in the same ConfigMap, and `trivy.repository` and `trivy.tag` to an image your cluster can pull. The operator chart's `trivy.ignoreUnfixed`, `trivy.severity`, `trivy.ignoreFile`, and `trivy.ignorePolicy` values apply the same filters this book describes for the CLI, cluster-wide.
+Or let the chart run the server for you by setting `operator.builtInTrivyServer=true` at install. For an internal database mirror, set `trivy.dbRepository` and `trivy.javaDbRepository` in the same ConfigMap, and `trivy.repository` and `trivy.tag` to an image your cluster can pull. The operator chart's `trivy.ignoreUnfixed`, `trivy.severity`, `trivy.ignoreFile`, and `trivy.ignorePolicy` values apply the same filters this manual describes for the CLI, cluster-wide.
 
 :::caution
 `helm uninstall` leaves the CRDs in place, and deleting a CRD deletes every report of that kind. Export the reports you need before removing `vulnerabilityreports.aquasecurity.github.io` and its siblings.
 :::
-
-## Reports
-
-Trivy's default table has two parts since the summary table arrived: a per-target summary of counts by scanner, then a detailed table per target. `--format` chooses JSON, SARIF, a GitHub dependency snapshot, an SBOM format, `cosign-vuln` for attestation, or a Go template.
-
-Write JSON, the format every other format can be derived from:
-
-```console
-$ trivy image --format json --output report.json registry.example.test/app:1.4.2
-```
-
-Write SARIF for GitHub code scanning or SonarQube:
-
-```console
-$ trivy image --format sarif --output report.sarif registry.example.test/app:1.4.2
-```
-
-Write a GitHub dependency snapshot for the repository's dependency graph:
-
-```console
-$ trivy image --format github --output report.gsbom registry.example.test/app:1.4.2
-```
-
-Show only the summary table, or only the detailed tables (experimental):
-
-```console
-$ trivy image --table-mode summary registry.example.test/app:1.4.2
-```
-
-Render with a template shipped in the release (`contrib/` in the source tree, `/usr/local/share/trivy/templates/` from the RPM, `/contrib` in the container image):
-
-```console
-$ trivy image --format template --template "@contrib/junit.tpl" --output junit.xml registry.example.test/app:1.4.2
-```
-
-Write an HTML report for people who do not read JSON:
-
-```console
-$ trivy image --format template --template "@contrib/html.tpl" --output report.html registry.example.test/app:1.4.2
-```
-
-Count findings inline with a template of your own (sprig functions are available):
-
-```console
-$ trivy image --format template --template '{{- $c := 0 }}{{- range . }}{{- range .Vulnerabilities }}{{- if eq .Severity "CRITICAL" }}{{- $c = add $c 1 }}{{- end }}{{- end }}{{- end }}critical={{ $c }}' registry.example.test/app:1.4.2
-```
-
-:::caution
-Templates can read environment variables and write them into the report. Only use template files from sources you trust, and use absolute paths when the working directory holds untrusted code.
-:::
-
-Scan once, convert many times. Keep the full JSON and derive the rest from it:
-
-```console
-$ trivy convert --format sarif --output report.sarif report.json
-```
-
-Convert with a filter, and gate on the converted view:
-
-```console
-$ trivy convert --format table --severity CRITICAL --exit-code 1 report.json
-```
-
-The JSON report lists every package, not just vulnerable ones, because `--list-all-pkgs` defaults to true; `--list-all-pkgs=false` shrinks it. `convert` accepts the same `--ignorefile`, `--ignore-policy`, `--severity`, and `--exit-code` flags as a scan, but not reports from `trivy k8s`.
-
-## The Configuration File
-
-Anything you pass as a flag can live in `trivy.yaml`, loaded from the working directory or named with `--config`. Precedence is flags, then environment variables, then the file.
-
-Write the full default configuration to `trivy-default.yaml` to see every key:
-
-```console
-$ trivy --generate-default-config
-```
-
-A pipeline-owned configuration that sets the gate, the database mirrors, and the ignore file in one place:
-
-```yaml
-severity:
-  - HIGH
-  - CRITICAL
-exit-code: 1
-ignorefile: /opt/ci/trivyignore.yaml
-vulnerability:
-  ignore-unfixed: true
-scan:
-  scanners:
-    - vuln
-    - secret
-  skip-dirs:
-    - "**/node_modules"
-db:
-  repository:
-    - registry.example.test/trivy-db:2
-    - mirror.gcr.io/aquasec/trivy-db:2
-  java-repository:
-    - registry.example.test/trivy-java-db:1
-    - mirror.gcr.io/aquasec/trivy-java-db:1
-misconfiguration:
-  checks-bundle-repository: registry.example.test/trivy-checks:2
-cache:
-  dir: /var/lib/trivy
-```
-
-Run with it:
-
-```console
-$ trivy image --config /opt/ci/trivy.yaml registry.example.test/app@sha256:<digest>
-```
-
-Image mirrors (experimental) also live here, keyed by source host; use `index.docker.io` for Docker Hub even when you write bare image names:
-
-```yaml
-registry:
-  mirrors:
-    index.docker.io:
-      - mirror.gcr.io
-```
 
 ## When It Breaks
 
@@ -1118,13 +1164,7 @@ Check the status first; many "false positives" are `will_not_fix` or `fix_deferr
 $ trivy image --format json registry.example.test/app:1.4.2 | jq '.Results[].Vulnerabilities[]? | {VulnerabilityID, PkgName, Status, SeveritySource}'
 ```
 
-Trivy takes severity from the OS vendor's advisory when it has one (`SeveritySource` tells you which), and skips packages from third-party repositories (EPEL, vendor repos) because official advisories do not cover them. A package misclassified as third-party is a false negative, not a false positive; report it upstream. For the rest, suppress with a reason and an expiry: `.trivyignore.yaml` for your own decisions, `--vex` for the producer's, and `--ignore-policy` for rules about properties. Switch `--detection-priority` only with care: `precise` (the default) minimizes false positives and `comprehensive` trades them for coverage.
-
-Show what suppression is hiding, so the file stays honest:
-
-```console
-$ trivy image --ignorefile ./.trivyignore.yaml --show-suppressed registry.example.test/app:1.4.2
-```
+Trivy takes severity from the OS vendor's advisory when it has one (`SeveritySource` tells you which), and skips packages from third-party repositories (EPEL, vendor repos) because official advisories do not cover them. A package misclassified as third-party is a false negative, not a false positive; report it upstream. For the rest, suppress with a reason and an expiry: `.trivyignore.yaml` for your own decisions, `--vex` for the producer's, and `--ignore-policy` for rules about properties. Switch `--detection-priority` only with care: `precise` (the default) minimizes false positives and `comprehensive` trades them for coverage. Run with `--show-suppressed` from time to time, as in [Ignoring Findings](#ignoring-findings), so the ignore file stays honest.
 
 ### OS Not Detected
 
@@ -1184,7 +1224,7 @@ $ trivy image --cacert /etc/ssl/certs/internal-ca.pem registry.example.test/app:
 
 ## Quick Reference
 
-The commands an engineer reaches for most, in the order the book presents them. Replace `<image>` with a tag or, better, a digest reference.
+The commands you reach for most, in the order this manual presents them. Replace `<image>` with a tag or, better, a digest reference.
 
 | Command | Does |
 | --- | --- |
@@ -1202,7 +1242,7 @@ The commands an engineer reaches for most, in the order the book presents them. 
 | `trivy image --scanners vuln <image>` | Skip secret scanning for speed |
 | `trivy fs --scanners vuln,misconfig,secret .` | Full source-tree scan |
 | `trivy fs --dependency-tree .` | Show which direct dependency pulls in each finding |
-| `trivy repo https://github.com/<org>/<repo>;` | Scan a remote repository |
+| `trivy repo https://github.com/<org>/<repo>` | Scan a remote repository |
 | `trivy rootfs /mnt/rootfs` | Scan an unpacked filesystem as an OS |
 | `trivy config ./deploy` | Misconfigurations in IaC |
 | `trivy config --helm-values values.yaml ./chart` | Render a chart with your values first |
@@ -1246,4 +1286,6 @@ The commands an engineer reaches for most, in the order the book presents them. 
 - [https://github.com/aquasecurity/trivy-action](https://github.com/aquasecurity/trivy-action) (GitHub Action v0.36.0 inputs and examples)
 - [https://github.com/aquasecurity/trivy-db](https://github.com/aquasecurity/trivy-db) (database build interval)
 - [https://aquasecurity.github.io/trivy-operator/latest/](https://aquasecurity.github.io/trivy-operator/latest/) (Trivy Operator install, CRDs, vulnerability scanner settings)
-- [https://github.com/aquasecurity/trivy/releases/tag/v0.76.2](https://github.com/aquasecurity/trivy/releases/tag/v0.76.2) (v0.76.2, 2026-11-05)
+- [https://github.com/aquasecurity/trivy/releases/tag/v0.77.0](https://github.com/aquasecurity/trivy/releases/tag/v0.77.0) and [https://github.com/aquasecurity/trivy/blob/v0.77.0/CHANGELOG.md](https://github.com/aquasecurity/trivy/blob/v0.77.0/CHANGELOG.md) (v0.77.0, 2026-12-01; crypto scanner history)
+- [https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) (security advisory for the March 2026 compromise: affected versions, exposure windows, safe references, verification steps)
+- [https://www.aquasec.com/blog/trivy-supply-chain-attack-what-you-need-to-know/](https://www.aquasec.com/blog/trivy-supply-chain-attack-what-you-need-to-know/) (Aqua's summary of the same incident)
