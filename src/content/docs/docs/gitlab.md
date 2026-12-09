@@ -1,6 +1,6 @@
 ---
 title: "GitLab Field Manual"
-description: "CI pipeline syntax, runners, the API, and repository administration by command."
+description: "Write GitLab 19.6 pipelines, run and register runners, drive GitLab from glab and the REST API, and back up and upgrade a self-managed instance."
 sidebar:
   label: "GitLab"
   order: 20
@@ -12,19 +12,33 @@ Download the [GitLab PDF](/field-manuals/gitlab.pdf) for offline use, or read th
 
 ## About This Manual
 
-Commands and configuration for daily GitLab work: pipelines, runners, the `glab` CLI, the REST API, the container registry, and self-managed administration. Written against **GitLab 19.5** (released 2026-10-15, the current monthly release as of 2026-10-27), with GitLab Runner at the matching version and the `glab` CLI. Self-managed commands assume the Linux package (Omnibus) install. Every command was checked against the official GitLab documentation on 2026-10-27. Sample output appears only where it is deterministic; version-dependent behavior is flagged inline.
+This manual covers daily GitLab work from a terminal: the `.gitlab-ci.yml` pipeline file, runners, the `glab` command-line tool, the REST API, the container registry, and backing up and upgrading a self-managed instance. It is for an engineer who writes pipelines or runs GitLab. It assumes you know Git ([the Git manual](/docs/git/)) and the general ideas of CI/CD, which [the CI/CD Pipelines manual](/docs/pipelines/) teaches across systems; this manual covers how GitLab implements them. Code review practice is in [the Reviewing Pull Requests manual](/docs/pr_review/).
 
-Examples use `https://gitlab.example.test`, project id `42`, and `<token>` for a personal access token.
+The manual was checked against the official GitLab documentation on 2026-12-09 and written against **GitLab 19.6**, released 2026-11-19 (patch releases through 19.6.3), **GitLab Runner 19.6**, and **`glab` 1.138.0**. Self-managed commands assume the Linux package installation, formerly called Omnibus. Examples use `https://gitlab.example.com`, project ID `42`, and `<token>` for a personal access token.
 
-## .gitlab-ci.yml Anatomy
+## What It Is
 
-One compact pipeline showing the keywords that matter:
+GitLab is one application for the whole delivery path of a project: Git repository hosting, merge requests (GitLab's name for pull requests), issues, CI/CD pipelines, a container and package registry, and deployment environments. You use it as the hosted service GitLab.com, or run it yourself as GitLab Self-Managed.
+
+CI/CD in GitLab has three parts:
+
+- The **pipeline file**, `.gitlab-ci.yml` in the repository root, describes jobs: named units of work, each a list of shell commands.
+- The **GitLab server** reads that file on every push, merge request or schedule, and creates a **pipeline**: the set of jobs that apply to that event, grouped into ordered **stages**.
+- **GitLab Runner** is a separate program, installed wherever you want jobs to run. It asks the server for work, runs each job with an **executor** (for example, in a fresh Docker container), and sends back the log and any files the job saves.
+
+A concrete example: you push a branch and open a merge request. GitLab reads `.gitlab-ci.yml`, creates a pipeline with `build`, `test` and `deploy` jobs, and queues them. A runner whose tags match picks up `build`, runs `make build` in a container, and uploads `dist/` as an artifact. `test` then runs with that artifact. `deploy` waits for someone to click it.
+
+`glab` is GitLab's official command-line tool. It does from the terminal what the web interface does: merge requests, pipelines, job logs and configuration checks.
+
+## Anatomy of `.gitlab-ci.yml`
+
+Every pipeline starts from one file. This compact example shows the keywords you use most; the numbered notes below it explain each one.
 
 ```yaml
 stages: [build, test, deploy]            # <1>
 
 default:                                  # <2>
-  image: alpine:3.22
+  image: alpine:3.25
   interruptible: true
 
 variables:                                # <3>
@@ -55,7 +69,7 @@ deploy:
   stage: deploy
   environment:
     name: production
-    url: https://app.example.test
+    url: https://app.example.com
   script:
     - make deploy
   rules:
@@ -64,25 +78,25 @@ deploy:
 ```
 
 - `<1>` Stages run in order; jobs in one stage run in parallel.
-- `<2>` Defaults apply to every job that does not override them.
+- `<2>` Defaults apply to every job that does not override them. `interruptible` lets a newer pipeline cancel this one.
 - `<3>` Top-level variables reach every job.
-- `<4>` Artifacts upload to GitLab and pass to later stages.
-- `<5>` `needs` starts the job as soon as the named jobs finish, ignoring stage order.
-- `<6>` Cache is best-effort speedup, keyed here on the lockfile hash.
-- `<7>` The first matching rule decides; no match means the job is dropped.
-- `<8>` A manual gate: the pipeline waits for a human click.
+- `<4>` Artifacts upload to GitLab and pass to later jobs.
+- `<5>` `needs` starts the job as soon as the named jobs finish, without waiting for the whole previous stage.
+- `<6>` Cache is a best-effort speedup, keyed here on the lockfile's contents.
+- `<7>` The first matching rule decides; no match means the job is left out of the pipeline.
+- `<8>` A manual gate: the pipeline waits for someone to start the job.
 
-Validate a pipeline file before pushing:
+Validate the pipeline file in the current repository before pushing:
 
 ```console
 $ glab ci lint
 ```
 
-## Rules That Matter
+## Rules That Decide Which Jobs Run
 
-`rules` evaluate top to bottom; the first match wins, and a job with no matching rule never runs. A job with no `rules` at all runs in every pipeline the workflow allows.
+`rules` decide whether a job is added to a pipeline. They are evaluated top to bottom and the first match wins; a job with `rules` but no matching rule is left out. A job with no `rules` at all runs in every pipeline.
 
-Run only when specific paths change, and only in merge request pipelines:
+Run a job only in merge request pipelines, and only when specific paths change:
 
 ```yaml
 docs:
@@ -94,7 +108,7 @@ docs:
         paths: [docs/**/*]
 ```
 
-Block a job explicitly:
+Leave a job out of tag pipelines and run it everywhere else:
 
 ```yaml
   rules:
@@ -103,9 +117,9 @@ Block a job explicitly:
     - when: on_success
 ```
 
-Beyond `if` and `changes`, `rules:exists` matches when named files exist in the repository, and `when: delayed` with `start_in` holds a job for a cooling-off period. Scheduled pipelines match `$CI_PIPELINE_SOURCE == "schedule"`.
+Beyond `if` and `changes`, `rules:exists` matches when named files exist in the repository, and `when: delayed` with `start_in` holds a job for a set time. Scheduled pipelines match `$CI_PIPELINE_SOURCE == "schedule"`.
 
-`workflow:rules` decides whether a pipeline exists at all. This standard block gives you merge request pipelines, default branch pipelines, and tag pipelines, and kills the duplicate branch pipeline on open MRs:
+`workflow:rules` work one level up: they decide whether a pipeline is created at all. This standard block creates pipelines for merge requests, the default branch and tags, and avoids a duplicate branch pipeline for a branch with an open merge request:
 
 ```yaml
 workflow:
@@ -115,45 +129,56 @@ workflow:
     - if: $CI_COMMIT_TAG
 ```
 
-The legacy `only`/`except` keywords cannot be mixed with `rules` in one job. Pick `rules`.
+The older `only` and `except` keywords still work, but cannot be combined with `rules` in one job. Use `rules`.
 
 ## Variables
 
-Precedence, highest first; a higher source overrides a lower one of the same name:
+CI/CD variables carry settings and secrets into jobs as environment variables. They come from many places, and when two sources define the same name, the higher one in this list wins:
 
-1. Pipeline variables (manual run form, schedule, trigger API, downstream `trigger`)
-2. Project CI/CD settings variables
-3. Group, then instance CI/CD settings variables
-4. Variables inherited from `dotenv` report artifacts
-5. Job-level `variables:` in `.gitlab-ci.yml`
-6. Top-level `variables:` in `.gitlab-ci.yml`
-7. Deployment and predefined variables
+1. Variables from a pipeline execution policy or scan execution policy.
+2. Variables entered when running a manual job.
+3. Pipeline variables: the Run pipeline form, a schedule, the pipeline or trigger API, a push option, or an upstream pipeline.
+4. Project variables set in Settings, CI/CD.
+5. Group variables; the closest subgroup wins.
+6. Instance variables.
+7. Variables from `dotenv` report artifacts of jobs in `needs` or `dependencies`.
+8. Variables in `.gitlab-ci.yml`: `rules:variables`, then job `variables`, then `workflow:rules:variables`, then top-level `variables`.
+9. Deployment variables.
+10. Predefined variables such as `CI_COMMIT_SHA`.
 
-Settings variables have two guards: **protected** (only supplied to pipelines on protected branches and tags) and **masked** (hidden in job logs; the value must be maskable). A **file** type variable lands as a temp file whose path fills the variable, which is what certificates and kubeconfigs want.
+Variables set in the settings pages have three guards:
+
+- **Protected** variables reach only pipelines on protected branches and protected tags.
+- **Masked** variables show as `[MASKED]` in job logs. The value must be a single line with no spaces and at least 8 characters long. Masking hides the plain value only; a script that prints it encoded or escaped can still leak it.
+- **Masked and hidden** variables are also unreadable in the settings page after you save them. You can choose this only when you create the variable.
+
+A **file** type variable writes the value to a temporary file and sets the variable to that file's path, which is what tools such as `kubectl` and certificate-based clients expect.
 
 Create a protected, masked project variable through the API:
 
 ```console
-$ curl -s -X POST -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.test/api/v4/projects/42/variables" \
+$ curl -s -X POST -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.com/api/v4/projects/42/variables" \
     -F key=DEPLOY_TOKEN -F value='<value>' -F protected=true -F masked=true
 ```
 
 Create a file variable:
 
 ```console
-$ curl -s -X POST -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.test/api/v4/projects/42/variables" \
+$ curl -s -X POST -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.com/api/v4/projects/42/variables" \
     -F key=KUBECONFIG_DATA -F value='<file-contents>' -F variable_type=file
 ```
 
-A protected variable is empty in pipelines on unprotected branches; that silent emptiness is a classic deploy failure.
+A protected variable is empty in pipelines on unprotected branches. That silent emptiness is a common cause of deploy jobs that fail only on feature branches.
+
+Who may pass pipeline variables when starting a pipeline is controlled by **Minimum role to use pipeline variables** in the project's CI/CD settings. It defaults to `maintainer` on GitLab Self-Managed and to `no_one_allowed` for new projects in new namespaces on GitLab.com.
 
 :::caution
-Setting `CI_DEBUG_TRACE: "true"` on a job prints every executed line and exposes variable values, masked ones included, in the job log. Use it on a throwaway branch and rotate anything it printed.
+Setting `CI_DEBUG_TRACE: "true"` on a job prints every command it runs and exposes every variable and secret available to the job, masked ones included, in the job log. Only users with the Developer role or higher can view those logs, but delete the job log when you are done and rotate anything it printed.
 :::
 
 ## Artifacts and Cache
 
-Artifacts are the contract between jobs and with GitLab; cache is a per-runner speedup that may miss. Do not pass build outputs through cache.
+Artifacts and cache both save files from a job, for different purposes. Artifacts are the reliable contract between jobs and with GitLab. Cache is a per-runner speedup that may miss. Never pass build outputs through cache. [The CI/CD Pipelines manual](/docs/pipelines/) explains the distinction across systems.
 
 ```yaml
 build:
@@ -168,14 +193,14 @@ build:
       junit: report.xml
 ```
 
-Later jobs download all artifacts from earlier stages by default. Restrict that:
+Later jobs download all artifacts from earlier stages by default. Restrict that to the jobs you name:
 
 ```yaml
 deploy:
   dependencies: [build]
 ```
 
-`needs: [build]` implies the same artifact download, plus early start.
+`needs: [build]` also downloads the artifacts of `build`, and starts the job early.
 
 Cache with a key tied to the lockfile, pull-only in jobs that never write it:
 
@@ -188,33 +213,138 @@ test:
     policy: pull
 ```
 
-`expire_in` accepts values like `30 minutes`, `1 week`, and `never`. The newest artifact on a ref is kept past expiry unless that instance setting is turned off.
+`expire_in` accepts values like `30 minutes`, `1 week` and `never`. By default, GitLab keeps the artifacts of the most recent successful pipeline on each ref even after they expire; a project setting turns that off.
+
+## Reuse Configuration: Includes, Components and Templates
+
+Large pipelines share configuration rather than copying it. `include` pulls YAML in from other files and projects:
+
+```yaml
+include:
+  - local: ci/common.yml
+  - project: platform/ci-templates
+    ref: main
+    file: templates/build.yml
+  - remote: https://ci.example.com/templates/scan.yml
+  - template: Jobs/SAST.gitlab-ci.yml
+```
+
+A **CI/CD component** is a reusable, versioned unit of pipeline configuration with declared inputs, published from a project and listed in the CI/CD Catalog. Prefer a component over a raw `include: project` when the shared configuration needs versions and parameters. Use one by its full path and version:
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/my-org/security-components/secret-detection@1.0.0
+    inputs:
+      stage: build
+```
+
+The version can be a tag, a full commit SHA, or `~latest` for the newest catalog release. Pin a tag or SHA in production pipelines.
+
+Reuse a hidden job (a name that starts with a dot) with `extends`. Keys merge, and the extending job wins:
+
+```yaml
+.go-job:
+  image: golang:1.27
+  before_script:
+    - go mod download
+
+test:
+  extends: .go-job
+  script:
+    - go test ./...
+```
+
+Splice specific lines from another job with `!reference`, which `extends` cannot do for list items:
+
+```yaml
+.setup:
+  script:
+    - make deps
+
+test:
+  script:
+    - !reference [.setup, script]
+    - make test
+```
+
+## Environments and Deployments
+
+An **environment** is a named deployment target, such as `staging` or `production`. Jobs with an `environment` keyword create deployments that GitLab tracks per environment, with history and a rollback button in the UI:
+
+```yaml
+deploy-staging:
+  stage: deploy
+  environment:
+    name: staging
+    url: https://staging.example.com
+  script:
+    - make deploy ENV=staging
+
+deploy-production:
+  stage: deploy
+  environment:
+    name: production
+    url: https://app.example.com
+  script:
+    - make deploy ENV=production
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+```
+
+`when: manual` is the deployment gate, and a protected environment also restricts who may start it. Adding `resource_group: production` to a job serializes deployments, so two pipelines never deploy at once. When a GitOps controller does the deploying, the pipeline's job ends at pushing an image and a manifest change; see [the Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/).
 
 ## Runners
 
-Registration uses a runner authentication token (prefix `glrt-`). Create the runner in the UI (project, group, or admin area) or via API, copy the token, then register. Legacy registration tokens are deprecated and scheduled for removal in GitLab 20.0.
+Jobs run only where a runner picks them up, so a project needs at least one available runner. GitLab.com provides hosted runners; on Self-Managed, or for your own hardware, you install GitLab Runner yourself.
+
+Install the runner on Debian or Ubuntu from GitLab's package repository. Download the repository setup script and read it before running it:
+
+```console
+$ curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" -o script.deb.sh
+```
+
+Run the setup script:
+
+```console
+$ sudo bash script.deb.sh
+```
+
+Install the package:
+
+```console
+$ sudo apt install gitlab-runner
+```
+
+On Red Hat family systems, use `script.rpm.sh` and `sudo dnf install gitlab-runner`.
+
+Registration connects an installed runner to GitLab. First create the runner in the UI (project, group, or Admin area, under CI/CD, Runners) or through the API. That is where you set its tags, description and whether it runs untagged jobs. GitLab then shows a **runner authentication token** that starts with `glrt-`. The older registration tokens are deprecated and scheduled for removal in GitLab 20.0; you still meet them in old scripts as `--registration-token`.
 
 Register a Docker executor runner non-interactively:
 
 ```console
-$ sudo gitlab-runner register --non-interactive --url "https://gitlab.example.test/" \
-    --token "glrt-<token>" --executor docker --docker-image alpine:3.22 \
+$ sudo gitlab-runner register --non-interactive --url "https://gitlab.example.com/" \
+    --token "glrt-<token>" --executor docker --docker-image alpine:3.25 \
     --description "build-runner"
 ```
 
+The executor decides how the runner isolates each job:
+
 | Executor | Use |
 | --- | --- |
-| `shell` | Runs jobs as the runner user on the host. Simple, no isolation. |
-| `docker` | One container per job. The default choice. |
+| `docker` | One container per job. The usual choice. |
 | `kubernetes` | One pod per job in a cluster. |
-| `docker-autoscaler` | Autoscaled cloud VMs running Docker jobs. |
+| `docker-autoscaler` | Docker jobs on cloud VMs that scale with demand. |
 | `instance` | Autoscaled full VMs for jobs that need the whole machine. |
-| `ssh` | Runs jobs on a remote host over SSH. |
+| `shell` | Runs jobs as the runner's user on the host. Simple, no isolation. |
+| `ssh` | Runs jobs on a remote host over SSH. Among the least supported. |
 | `custom` | Your own driver scripts. |
 
-Tags route jobs to runners: a job runs only on a runner carrying every tag the job lists, and untagged jobs need a runner with **run untagged jobs** enabled.
+`shell`, `ssh`, `custom`, `virtualbox` and `parallels` are in maintenance mode: they receive security fixes but no new features. The `docker+machine` executor is deprecated; move to `docker-autoscaler`.
 
-List the runners this host registered and their state:
+Tags route jobs to runners. A job runs only on a runner that carries every tag the job lists, and untagged jobs need a runner with **Run untagged jobs** turned on.
+
+List the runners registered on this host:
 
 ```console
 $ sudo gitlab-runner list
@@ -238,85 +368,19 @@ Restart it after editing its configuration file:
 $ sudo gitlab-runner restart
 ```
 
-Concurrency lives in `/etc/gitlab-runner/config.toml`: global `concurrent` caps jobs across all runners in the file; per-runner `limit` caps one runner. The runner's side of the story (which jobs it picked up, why a clone failed) lands in the host's system journal.
+Concurrency lives in `/etc/gitlab-runner/config.toml`: the global `concurrent` setting caps jobs across all runners in the file, and a per-runner `limit` caps one runner. The runner's own log (which jobs it picked up, why a clone failed) is in the host's system journal; `sudo journalctl -u gitlab-runner` shows it.
 
-## Templates and Includes
+## The `glab` CLI
 
-Pull configuration in from four places:
+`glab` covers merge requests and pipelines from the terminal. Install it from your package manager or from the releases on its project page, then sign in once per GitLab instance.
 
-```yaml
-include:
-  - local: ci/common.yml
-  - project: platform/ci-templates
-    ref: main
-    file: templates/build.yml
-  - remote: https://ci.example.test/templates/scan.yml
-  - template: Jobs/SAST.gitlab-ci.yml
-```
-
-Reuse a hidden job with `extends` (keys merge; the extending job wins):
-
-```yaml
-.go-job:
-  image: golang:1.25
-  before_script:
-    - go mod download
-
-test:
-  extends: .go-job
-  script:
-    - go test ./...
-```
-
-Splice specific keys with `!reference`, which `extends` cannot do for list items:
-
-```yaml
-.setup:
-  script:
-    - make deps
-
-test:
-  script:
-    - !reference [.setup, script]
-    - make test
-```
-
-## Environments and Deployments
-
-Jobs with an `environment` keyword create deployments GitLab tracks per environment, with history and rollback in the UI:
-
-```yaml
-deploy-staging:
-  stage: deploy
-  environment:
-    name: staging
-    url: https://staging.example.test
-  script:
-    - make deploy ENV=staging
-
-deploy-production:
-  stage: deploy
-  environment:
-    name: production
-    url: https://app.example.test
-  script:
-    - make deploy ENV=production
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      when: manual
-```
-
-`when: manual` is the deployment gate; a protected environment additionally restricts who may click it. `resource_group: production` on a job serializes deployments so two pipelines never deploy at once.
-
-## The glab CLI
-
-Authenticate against a self-managed instance with a token on stdin:
+Authenticate against a self-managed instance with a token read from a file:
 
 ```console
-$ glab auth login --hostname gitlab.example.test --stdin < token.txt
+$ glab auth login --hostname gitlab.example.com --stdin < token.txt
 ```
 
-Create a merge request, title and description filled from the commits:
+Create a merge request, with title and description filled from the commits:
 
 ```console
 $ glab mr create --fill
@@ -328,7 +392,7 @@ List open merge requests:
 $ glab mr list
 ```
 
-Merge one, squashing and deleting the source branch:
+Merge one, squashing commits and deleting the source branch. If a pipeline is still running, `glab` sets the merge request to merge automatically when it succeeds, because `--auto-merge` defaults to true:
 
 ```console
 $ glab mr merge 123 --squash --remove-source-branch
@@ -346,7 +410,7 @@ Print the pipeline status:
 $ glab ci status
 ```
 
-Stream a job log live (no argument prompts for the job; a job id or name works too):
+Stream a job log live; with no argument it prompts you to pick a job, and a job ID or name works too:
 
 ```console
 $ glab ci trace lint
@@ -358,56 +422,58 @@ Retry a failed job:
 $ glab ci retry lint
 ```
 
-Run a fresh pipeline on a branch with a variable:
+Run a new pipeline on a branch with a variable, in `key:value` form:
 
 ```console
 $ glab ci run -b main --variables-env APP_ENV:staging
 ```
 
-## The REST API With curl
+## The REST API With `curl`
 
-Authenticate with the `PRIVATE-TOKEN` header. Address projects by numeric id, or by URL-encoded path (`group%2Fproject`).
+Everything the UI does is also in the REST API under `/api/v4`, which is how scripts and other systems drive GitLab. Authenticate with the `PRIVATE-TOKEN` header, and address projects by numeric ID or by URL-encoded path (`group%2Fproject`).
 
 List recent pipelines:
 
 ```console
-$ curl -s -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.test/api/v4/projects/42/pipelines?per_page=5"
+$ curl -s -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.com/api/v4/projects/42/pipelines?per_page=5"
 ```
 
 Get one pipeline's status:
 
 ```console
-$ curl -s -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.test/api/v4/projects/42/pipelines/1234" | jq .status
+$ curl -s -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.com/api/v4/projects/42/pipelines/1234" | jq .status
 ```
 
-Trigger a pipeline with a trigger token (create the token under Settings, CI/CD, Pipeline trigger tokens):
+Trigger a pipeline with a pipeline trigger token (create the token under Settings, CI/CD, Pipeline trigger tokens). Passing variables needs the minimum role described in [Variables](#variables):
 
 ```console
 $ curl -s -X POST -F token='<trigger-token>' -F ref=main \
     -F "variables[APP_ENV]=staging" \
-    "https://gitlab.example.test/api/v4/projects/42/trigger/pipeline"
+    "https://gitlab.example.com/api/v4/projects/42/trigger/pipeline"
 ```
 
 List a pipeline's jobs with their statuses:
 
 ```console
-$ curl -s -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.test/api/v4/projects/42/pipelines/1234/jobs" | jq '.[] | {name, status}'
+$ curl -s -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.com/api/v4/projects/42/pipelines/1234/jobs" | jq '.[] | {name, status}'
 ```
 
 Retry one job:
 
 ```console
-$ curl -s -X POST -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.test/api/v4/projects/42/jobs/<job-id>/retry"
+$ curl -s -X POST -H "PRIVATE-TOKEN: <token>" "https://gitlab.example.com/api/v4/projects/42/jobs/<job-id>/retry"
 ```
 
 Download the newest artifact archive from a ref, by job name:
 
 ```console
 $ curl -s -L -H "PRIVATE-TOKEN: <token>" -o artifacts.zip \
-    "https://gitlab.example.test/api/v4/projects/42/jobs/artifacts/main/download?job=build"
+    "https://gitlab.example.com/api/v4/projects/42/jobs/artifacts/main/download?job=build"
 ```
 
 ## Container Registry
+
+Each project can have its own container image registry, so pipelines can build an image and push it next to the code. [The Docker manual](/docs/docker/) covers building images, and [the Harbor manual](/docs/harbor/) covers a standalone registry.
 
 Log in from a CI job with the job's own short-lived credentials:
 
@@ -418,28 +484,32 @@ $ echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_US
 Log in from a workstation with a personal access token (scope `read_registry`, plus `write_registry` to push):
 
 ```console
-$ docker login registry.example.test
+$ docker login registry.example.com
 ```
 
-Image names start at the project path and may add path levels below it:
+Image names start at the project path and may add up to two more levels below it:
 
 | Valid Push Paths |
 | --- |
-| `registry.example.test/group/project:tag` |
-| `registry.example.test/group/project/image:tag` |
-| `registry.example.test/group/project/cache/image:tag` |
+| `registry.example.com/group/project:tag` |
+| `registry.example.com/group/project/image:tag` |
+| `registry.example.com/group/project/cache/image:tag` |
 
 In a job, `$CI_REGISTRY_IMAGE` is the project's registry path; push to `$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA`.
 
-Cleanup policies delete old tags per project (Settings, Packages and registries). Set one through the API:
+A cleanup policy deletes old tags on a schedule (Settings, Packages and registries). Set one through the API; this keeps the 10 newest tags per image and deletes the rest once they are older than 30 days, checking weekly:
 
 ```console
 $ curl -s -X PUT -H "PRIVATE-TOKEN: <token>" -H "Content-Type: application/json" \
-    -d '{"container_expiration_policy_attributes":{"enabled":true,"cadence":"7d","keep_n":10,"older_than":"30d","name_regex_delete":".*"}}' \
-    "https://gitlab.example.test/api/v4/projects/42"
+    -d '{"container_expiration_policy_attributes":{"enabled":true,"cadence":"7d","keep_n":10,"older_than":"30d","name_regex":".*"}}' \
+    "https://gitlab.example.com/api/v4/projects/42"
 ```
 
-## Self-Managed Admin Quick Kit
+`cadence` accepts `1d`, `7d`, `14d`, `1month` and `3month`; `keep_n` accepts 1, 5, 10, 25, 50 or 100. Add `name_regex_keep` to protect tags such as `.*-main`.
+
+## Self-Managed Administration
+
+Running GitLab yourself means you own its health, backups and upgrades. The Linux package bundles every service (PostgreSQL, Redis, Gitaly, Puma, Sidekiq and others) and manages them with `gitlab-ctl`.
 
 Show the state of every bundled service:
 
@@ -453,7 +523,7 @@ Apply changes made in `/etc/gitlab/gitlab.rb`:
 $ sudo gitlab-ctl reconfigure
 ```
 
-Restart every service, or one by name:
+Restart every service; add a service name to restart only that one:
 
 ```console
 $ sudo gitlab-ctl restart
@@ -465,7 +535,7 @@ Follow the application log while reproducing a problem:
 $ sudo gitlab-ctl tail gitlab-rails
 ```
 
-Print versions and component info:
+Print versions and component information:
 
 ```console
 $ sudo gitlab-rake gitlab:env:info
@@ -477,19 +547,21 @@ Run the built-in self checks:
 $ sudo gitlab-rake gitlab:check SANITIZE=true
 ```
 
-Verify the secrets file can decrypt the database's encrypted columns:
+Verify that the secrets file can decrypt the database's encrypted columns:
 
 ```console
 $ sudo gitlab-rake gitlab:doctor:secrets
 ```
 
-Create a full backup (lands in `/var/opt/gitlab/backups`):
+### Back Up and Restore
+
+Create a full backup; it lands in `/var/opt/gitlab/backups` unless `gitlab_rails['backup_path']` says otherwise:
 
 ```console
 $ sudo gitlab-backup create
 ```
 
-Use the copy strategy on a busy host to avoid "file changed as we read it" failures:
+On a busy host, use the copy strategy to avoid `file changed as we read it` failures. It copies data to a temporary location first and needs up to the same amount of free disk again:
 
 ```console
 $ sudo gitlab-backup create STRATEGY=copy
@@ -499,11 +571,15 @@ $ sudo gitlab-backup create STRATEGY=copy
 The backup does not include `/etc/gitlab/gitlab-secrets.json` or `/etc/gitlab/gitlab.rb`. Without the secrets file, a restored database cannot decrypt its encrypted values. Back both up separately, to a different location than the archive.
 :::
 
-Restore pointers, in order: the target must run exactly the same GitLab version and edition as the backup. Stop the services that touch the database first:
+A restore needs a target running exactly the same GitLab version and edition (CE or EE) as the backup. Copy the archive into the backups directory, owned by the `git` user, then stop the two services that write to the database.
+
+Stop Puma, the web application server:
 
 ```console
 $ sudo gitlab-ctl stop puma
 ```
+
+Stop Sidekiq, the background job processor:
 
 ```console
 $ sudo gitlab-ctl stop sidekiq
@@ -513,13 +589,23 @@ $ sudo gitlab-ctl stop sidekiq
 Restore overwrites the live database and repositories with the backup's contents. Anything created since that backup is gone.
 :::
 
-Restore by backup id (the archive name without `_gitlab_backup.tar`):
+Restore by backup ID, which is the archive name without `_gitlab_backup.tar`:
 
 ```console
 $ sudo gitlab-backup restore BACKUP=<backup-id>
 ```
 
-Then reconfigure, restart, and run `gitlab:check`.
+Then copy the original `gitlab-secrets.json` back into `/etc/gitlab/`, run `sudo gitlab-ctl reconfigure` and `sudo gitlab-ctl start`, and finish with `gitlab:check SANITIZE=true` and `gitlab:doctor:secrets`. [The Backup and Recovery manual](/docs/backup_recovery/) covers testing restores as a routine.
+
+### Upgrade Along the Supported Path
+
+GitLab upgrades must pass through **required upgrade stops**: versions you must install, and let finish their background migrations, before going further. Since GitLab 17.5 the stops follow a fixed pattern at x.2, x.5, x.8 and x.11; for GitLab 19 they are 19.2, 19.5, 19.8 and 19.11. A jump from 18.7 to 19.6, for example, goes 18.7, 18.8, 18.11, 19.2, 19.5, 19.6. Plan the route with GitLab's Upgrade Path tool, linked in [Sources](#sources), and take a backup before each step.
+
+Check that batched background migrations have finished before each next step (on 18.8 and earlier the task is `gitlab:background_migrations:status`):
+
+```console
+$ sudo gitlab-rake gitlab:background_migrations:list
+```
 
 ## When It Breaks
 
@@ -531,81 +617,125 @@ You push and no pipeline appears. Lint the configuration first:
 $ glab ci lint
 ```
 
-Then check `workflow:rules`: a push that matches no workflow rule creates no pipeline at all, silently. Inside jobs, remember `rules` and `only`/`except` never combine in one job, and a pipeline needs at least one job that survives its rules. For MR pipelines, jobs must match `$CI_PIPELINE_SOURCE == "merge_request_event"`.
+Then check `workflow:rules`: a push that matches no workflow rule creates no pipeline, and GitLab says nothing. Inside jobs, `rules` and `only`/`except` never combine in one job, and a pipeline needs at least one job that survives its rules. For merge request pipelines, jobs must match `$CI_PIPELINE_SOURCE == "merge_request_event"`.
 
 ### Job Stuck Pending
 
-The job sits in pending with "This job is stuck. Check runners." Compare the job's tags with the runners':
+The job sits in pending with a message that it is stuck because no online runner can run it. Compare the job's tags with the runners' tags. List the runners on the host:
 
 ```console
 $ sudo gitlab-runner list
 ```
 
-Fix: add the missing tag to a runner, enable **run untagged jobs**, or drop the tag from the job. If tags match, the runner is saturated; raise `concurrent` or per-runner `limit` in `/etc/gitlab-runner/config.toml` and restart the runner.
+Fix: add the missing tag to a runner (in the runner's settings in the UI), turn on **Run untagged jobs**, or drop the tag from the job. If tags match, the runner is saturated or offline: run `sudo gitlab-runner verify`, and raise `concurrent` or the per-runner `limit` in `/etc/gitlab-runner/config.toml` before restarting the runner.
+
+### Insufficient Permissions to Set Pipeline Variables
+
+A manual run, schedule, trigger or `glab ci run` that passes variables fails with `Insufficient permissions to set pipeline variables`. Your role is below the project's **Minimum role to use pipeline variables**. Fix: move the value into a project or group variable, pass it as a pipeline input (`spec:inputs`) instead, or have an Owner lower the minimum role.
 
 ### Cache Misses Across Runners
 
-Jobs rebuild dependencies although the cache job ran. Cache is stored per runner host by default, so a job landing on another runner finds nothing. Confirm which runner each job used in its log header. Fix: configure distributed caching to S3-compatible storage in each runner's `config.toml` (`[runners.cache]` section), or pin the cache-heavy jobs to one runner with tags.
+Jobs rebuild dependencies although an earlier job saved the cache. Cache is stored on each runner's host by default, so a job that lands on another runner finds nothing. Confirm which runner each job used in the header of its log. Fix: configure a shared cache in S3-compatible object storage in each runner's `config.toml` (the `[runners.cache]` section), or pin the cache-heavy jobs to one runner with tags.
 
 ### Artifacts Too Large
 
-Upload fails with "too large archive". The ceiling is the instance's maximum artifacts size (Admin area, Settings, CI/CD), overridable per group and project. Shrink `artifacts:paths`, add `exclude`, shorten `expire_in`, or raise the limit. Check what a job actually packaged:
+Upload fails with `too large archive`. The ceiling is the instance's maximum artifacts size (Admin area, Settings, CI/CD), which can be overridden per group and per project. Shrink `artifacts:paths`, add `exclude`, or raise the limit. Check what a job actually packaged:
 
 ```console
 $ unzip -l artifacts.zip
 ```
 
-### Registry Auth Failures in CI
+### Registry Authentication Fails in CI
 
-Pushes from CI fail with `denied: access forbidden` or 401. Log in with the job token pair, not a personal token:
+Pushes from CI fail with `denied: access forbidden` or a 401. Log in with the job's token pair, not a personal token:
 
 ```console
 $ echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
 ```
 
-Cross-project pulls fail until the target project allows this project under Settings, CI/CD, Job token permissions. Pushes to a path outside the project's registry namespace are always denied.
+Pulling from another project's registry fails until that project adds yours to its job token allowlist under Settings, CI/CD, Job token permissions. Pushes to a path outside the project's own registry namespace are always denied.
 
-### 500s After an Upgrade
+### Errors 500 After an Upgrade
 
-Pages return 500 and the log blames missing columns or relations. Check pending migrations:
+Pages return 500 and the log blames missing columns or tables. Check for pending database migrations:
 
 ```console
 $ sudo gitlab-rake db:migrate:status
 ```
 
-Check batched background migrations (on 18.8 and earlier the task is `gitlab:background_migrations:status`):
+Check batched background migrations:
 
 ```console
 $ sudo gitlab-rake gitlab:background_migrations:list
 ```
 
-Let background migrations finish before the next upgrade step; reconfigure reruns anything the package upgrade missed:
+Let background migrations finish before the next upgrade step. Running reconfigure again reruns anything the package upgrade missed:
 
 ```console
 $ sudo gitlab-ctl reconfigure
 ```
 
+If you skipped a required upgrade stop, go back to the stop, as in [Upgrade Along the Supported Path](#upgrade-along-the-supported-path).
+
 ### Runner Cannot Clone
 
-Jobs die in the clone step with authentication or resolution errors. Verify the runner's token is still valid:
+Jobs fail in the clone step with authentication or name resolution errors. Verify the runner's token is still valid:
 
 ```console
 $ sudo gitlab-runner verify
 ```
 
-If the error is a wrong or unreachable URL (common when GitLab's external URL differs from what runners can reach), set `clone_url` in that runner's section of `/etc/gitlab-runner/config.toml` and restart the runner. A runner removed in the UI keeps failing until re-registered with a fresh `glrt-` token.
+If the error shows a wrong or unreachable URL (common when GitLab's external URL differs from what runners can reach), set `clone_url` in that runner's section of `/etc/gitlab-runner/config.toml` and restart the runner. A runner deleted in the UI keeps failing until you create it again and register with a fresh `glrt-` token.
 
-### Protected Branch Push Rejected
+### Push to a Protected Branch Is Rejected
 
-Push fails with "You are not allowed to push code to protected branches on this project." Check who may push under Settings, Repository, Protected branches. Fix: merge through an MR instead, or have a maintainer change **Allowed to push and merge** for that branch. Force pushes stay blocked unless the protection explicitly allows them.
+Push fails with `You are not allowed to push code to protected branches on this project.` Check who may push under Settings, Repository, Protected branches. Fix: merge through a merge request instead, or have a Maintainer change **Allowed to push and merge** for that branch. Force pushes stay blocked unless the protection explicitly allows them.
+
+## Quick Reference
+
+| Task | Command or Keyword |
+| --- | --- |
+| Validate `.gitlab-ci.yml` | `glab ci lint` |
+| Decide whether a pipeline exists | `workflow:rules` |
+| Decide whether a job runs | `rules:` with `if`, `changes`, `exists` |
+| Start a job early | `needs: [<job>]` |
+| Manual gate | `when: manual` |
+| Serialize deployments | `resource_group: <name>` |
+| Reuse versioned configuration | `include: - component: <fqdn>/<project>/<component>@<version>` |
+| Pull another file's lines | `!reference [<job>, <key>]` |
+| Show pipeline status | `glab ci status` |
+| Follow a job log | `glab ci trace <job>` |
+| Run a pipeline with a variable | `glab ci run -b <branch> --variables-env <key>:<value>` |
+| Create a merge request | `glab mr create --fill` |
+| Check runner authentication | `sudo gitlab-runner verify` |
+| Runner log | `sudo journalctl -u gitlab-runner` |
+| Apply `gitlab.rb` changes | `sudo gitlab-ctl reconfigure` |
+| Health check | `sudo gitlab-rake gitlab:check SANITIZE=true` |
+| Back up | `sudo gitlab-backup create` |
+| Restore | `sudo gitlab-backup restore BACKUP=<backup-id>` |
+| Background migrations | `sudo gitlab-rake gitlab:background_migrations:list` |
+
+| Fact | Value |
+| --- | --- |
+| Runner authentication token prefix | `glrt-` |
+| Registration tokens | Deprecated; removal planned for GitLab 20.0 |
+| Masked variable minimum length | 8 characters, single line, no spaces |
+| Required upgrade stops for GitLab 19 | 19.2, 19.5, 19.8, 19.11 |
+| Files the backup leaves out | `/etc/gitlab/gitlab-secrets.json`, `/etc/gitlab/gitlab.rb` |
 
 ## Sources
 
-- [https://docs.gitlab.com/ci/yaml/](https://docs.gitlab.com/ci/yaml/)
-- [https://docs.gitlab.com/ci/variables/](https://docs.gitlab.com/ci/variables/)
-- [https://docs.gitlab.com/runner/register/](https://docs.gitlab.com/runner/register/)
-- [https://docs.gitlab.com/cli/](https://docs.gitlab.com/cli/) (glab command reference)
-- [https://docs.gitlab.com/api/rest/](https://docs.gitlab.com/api/rest/)
-- [https://docs.gitlab.com/user/packages/container\_registry/](https://docs.gitlab.com/user/packages/container_registry/)
-- [https://docs.gitlab.com/administration/backup\_restore/](https://docs.gitlab.com/administration/backup_restore/)
-- [https://docs.gitlab.com/update/background\_migrations/](https://docs.gitlab.com/update/background_migrations/)
+- [GitLab 19.6 release notes](https://docs.gitlab.com/releases/19/gitlab-19-6-released/): the release, its date and the Runner 19.6 changes.
+- [CI/CD YAML syntax reference](https://docs.gitlab.com/ci/yaml/): every `.gitlab-ci.yml` keyword in this manual.
+- [CI/CD variables](https://docs.gitlab.com/ci/variables/): precedence, protected, masked and hidden variables, file variables, and the minimum role for pipeline variables.
+- [Variables troubleshooting](https://docs.gitlab.com/ci/variables/variables_troubleshooting/): `CI_DEBUG_TRACE` and its exposure of secrets.
+- [CI/CD components](https://docs.gitlab.com/ci/components/): `include: component`, versions and inputs.
+- [Registering runners](https://docs.gitlab.com/runner/register/) and [the new runner creation workflow](https://docs.gitlab.com/ci/runners/new_creation_workflow/): `glrt-` tokens and the planned removal of registration tokens in GitLab 20.0.
+- [Installing GitLab Runner from the package repository](https://docs.gitlab.com/runner/install/linux-repository/) and [executors](https://docs.gitlab.com/runner/executors/): install steps and executor support status.
+- [GitLab CLI (`glab`) reference](https://docs.gitlab.com/cli/): `auth login`, `mr merge`, `ci run` and the other commands shown.
+- [REST API](https://docs.gitlab.com/api/rest/): authentication and project addressing.
+- [CI/CD job token](https://docs.gitlab.com/ci/jobs/ci_job_token/): the job token allowlist and registry access.
+- [Reduce container registry storage](https://docs.gitlab.com/user/packages/container_registry/reduce_container_registry_storage/): cleanup policy attributes and allowed values.
+- [Back up GitLab](https://docs.gitlab.com/administration/backup_restore/backup_gitlab/) and [restore GitLab](https://docs.gitlab.com/administration/backup_restore/restore_gitlab/): `STRATEGY=copy`, what the backup omits, and the restore order.
+- [Upgrade paths](https://docs.gitlab.com/update/upgrade_paths/) and the [Upgrade Path tool](https://gitlab-com.gitlab.io/support/toolbox/upgrade-path/): required upgrade stops.
+- [Background migrations](https://docs.gitlab.com/update/background_migrations/): the `list` task and its older `status` name.

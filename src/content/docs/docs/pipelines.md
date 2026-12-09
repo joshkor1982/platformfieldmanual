@@ -1,6 +1,6 @@
 ---
 title: "CI/CD Pipelines Field Manual"
-description: "GitHub Actions and Tekton syntax, patterns, caching, secrets, and debugging."
+description: "How CI/CD pipelines work in any system, then GitHub Actions and Tekton in depth: triggers, jobs, runners, caching, secrets and OIDC, and debugging failed runs."
 sidebar:
   label: "CI/CD Pipelines"
   order: 13
@@ -12,13 +12,46 @@ Download the [CI/CD Pipelines PDF](/field-manuals/pipelines.pdf) for offline use
 
 ## About This Manual
 
-This manual covers two pipeline systems in one pocket: GitHub Actions, the hosted CI/CD built into GitHub, and Tekton, the Kubernetes-native pipeline engine. It is written against the GitHub Actions platform as documented on 2026-10-27 (action majors at that date: `actions/checkout@v7`, `actions/cache@v6`, `actions/upload-artifact@v7`, `actions/download-artifact@v8`, `actions/setup-node@v7`, `actions/attest-build-provenance@v4`, GitHub CLI `gh` 2.x) and against **Tekton Pipelines v1.17.1** (v1.15 is the LTS line) with **tkn v0.46.2**, both using the stable `tekton.dev/v1` API.
+This manual explains CI/CD pipelines in terms that hold for every system, then covers two systems in depth: GitHub Actions, the CI/CD service built into GitHub, and Tekton, which runs pipelines as Kubernetes objects on your own cluster. GitLab CI/CD has its own manual, [the GitLab manual](/docs/gitlab/), which uses the same concepts. What tests belong in which stage is in [the Testing manual](/docs/testing/), code review is in [the Reviewing Pull Requests manual](/docs/pr_review/), and deploying from Git with a GitOps controller is in [the Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/). The Tekton sections assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)).
 
-Every command and workflow key was checked against the official GitHub and Tekton documentation on 2026-10-27. Sample output appears only where it is deterministic, and version-dependent behavior is flagged inline. `<owner>/<repo>` is a GitHub repository and `registry.example.test` a container registry.
+The manual was checked against the official GitHub and Tekton documentation on 2026-12-09. It was written against GitHub Actions as documented on that date, with the action versions listed in [Actions Worth Knowing](#actions-actions-worth-knowing) and **GitHub CLI (`gh`) 2.106.1**, released 2026-12-04. It covers **Tekton Pipelines v1.19.0**, released 2026-11-30, and the long-term support release **v1.18.0**, released 2026-10-29, both on the stable `tekton.dev/v1` API, with **`tkn` 0.47.1**, released 2026-12-04. `<owner>/<repo>` is a GitHub repository and `registry.example.com` a container registry.
+
+## What It Is
+
+**Continuous integration** (CI) means every change pushed to a shared repository is built and tested automatically, so a broken change is caught within minutes of the push. **Continuous delivery** (CD) extends that: a change that passes is packaged and made ready to deploy, and with continuous deployment it is deployed without a human step. A **pipeline** is the automation that does this: a defined set of jobs that runs when something happens in the repository.
+
+Every CI/CD system uses the same few ideas, under different names:
+
+| Idea | What It Means | GitHub Actions | GitLab CI/CD | Tekton |
+| --- | --- | --- | --- | --- |
+| Definition | The file that describes the automation, kept in Git | Workflow file in `.github/workflows/` | `.gitlab-ci.yml` | `Pipeline` and `Task` objects |
+| Trigger | The event that starts a run | `on:` | `workflow:rules` and `rules` | Tekton Triggers, `tkn`, or a created `PipelineRun` |
+| Job | A unit of work that runs on one machine | Job | Job | `Task`, run as a `TaskRun` pod |
+| Step | One command or action inside a job | Step | A line in `script` | Step, one container each |
+| Runner | The machine or pod that executes jobs | Runner | GitLab Runner | Pods on the cluster's nodes |
+| Artifact | Files a job saves for later jobs or people | `upload-artifact` and `download-artifact` | `artifacts:` | Workspace on a volume, or results |
+| Cache | Files reused between runs to save time, allowed to miss | `actions/cache` | `cache:` | A persistent volume you manage |
+| Secret | A credential injected at run time, kept out of Git | `secrets` context | Masked and protected variables | Kubernetes Secret |
+
+A concrete example: a developer pushes a branch. The trigger fires, a runner checks out the commit, a `build` job compiles the program and saves the binary as an artifact, and a `test` job downloads that binary and runs the test suite. If both pass on the default branch, a `release` job builds a container image, pushes it to a registry and updates a deployment manifest, which a GitOps controller then applies.
+
+### Rules That Hold in Every System
+
+These practices apply whichever system you use; the sections that follow show how each system expresses them.
+
+- **Artifacts carry results; caches only save time.** A cache may be empty on any run, so never pass a build output through one.
+- **Build once, promote the same artifact.** Deploy to production the exact image or binary that passed tests, identified by digest, rather than rebuilding it.
+- **Give each job the least privilege it needs.** Start tokens read-only and grant write access per job.
+- **Never run untrusted code with secrets.** Code from a fork or an outside contributor runs without credentials.
+- **Pin third-party code.** An action, component or task referenced by a movable tag can change under you; pin by commit SHA or digest where it matters.
+- **Set a timeout on every job,** so a hang costs minutes instead of hours.
+- **Fail fast.** Run the cheapest, most likely to fail checks first; [the Testing manual](/docs/testing/) lays out the stages.
+
+Choosing a system is usually decided by where the code lives: GitHub Actions for repositories on GitHub, GitLab CI/CD for repositories on GitLab. Tekton fits when you want pipelines to run entirely on your own Kubernetes cluster as ordinary objects, for example on a disconnected network.
 
 ## Actions: Workflow Anatomy
 
-A workflow is one YAML file under `.github/workflows/`. Everything else hangs off this skeleton.
+In GitHub Actions, a **workflow** is one YAML file under `.github/workflows/`. Everything else hangs off this skeleton; the numbered notes explain each part.
 
 ```yaml
 name: ci                        # <1>
@@ -30,11 +63,12 @@ permissions:
 jobs:
   build:                        # <4>
     runs-on: ubuntu-latest      # <5>
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7          # <6>
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
       - run: npm ci                        # <7>
       - run: npm test
         env:
@@ -43,16 +77,16 @@ jobs:
 
 - `<1>` Display name in the Actions tab.
 - `<2>` Trigger events; see the next section.
-- `<3>` Default token permissions for every job; start from read-only.
+- `<3>` Permissions of the automatic `GITHUB_TOKEN` for every job; start from read-only.
 - `<4>` Job ID; jobs run in parallel unless `needs` says otherwise.
 - `<5>` Runner label.
-- `<6>` A reusable action, pinned to a major tag.
+- `<6>` A reusable **action**, a packaged step published in a repository, pinned here to a major version tag.
 - `<7>` A shell step; each `run` is its own shell invocation.
 - `<8>` Per-step environment variables.
 
 ## Actions: Triggers That Matter
 
-Four triggers cover nearly all field use. `pull_request` runs against a merge preview of the PR; `push` runs against the branch itself.
+The `on:` key lists the events that start a workflow. Four triggers cover most work. `pull_request` runs against a preview merge of the pull request into its base branch; `push` runs against the pushed branch itself.
 
 ```yaml
 on:
@@ -72,9 +106,9 @@ on:
     - cron: "17 4 * * 1-5"
 ```
 
-`paths` and `branches` are AND conditions: both must match. `schedule` uses UTC and runs only on the default branch. `workflow_dispatch` inputs reach steps as `${{ inputs.environment }}`.
+When you set both `branches` and `paths`, both filters must match. `schedule` runs only on the default branch, in UTC unless you add a `timezone` key with an IANA name such as `America/New_York`, and no more often than every 5 minutes. In a public repository, scheduled workflows are disabled after 60 days with no repository activity. `workflow_dispatch` adds a Run workflow button once the file is on the default branch, and its inputs reach steps as `${{ inputs.environment }}`.
 
-Fire a manual run from the CLI:
+Start a manual run from the CLI:
 
 ```console
 $ gh workflow run ci.yml --field environment=staging
@@ -82,7 +116,7 @@ $ gh workflow run ci.yml --field environment=staging
 
 ## Actions: Jobs and Steps
 
-Jobs declare ordering, conditions, fan-out, and failure behavior.
+Jobs declare their order, conditions, fan-out and failure behavior.
 
 ```yaml
 jobs:
@@ -93,7 +127,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        node: [20, 22]
+        node: [24, 26]
     steps:
       - uses: actions/checkout@v7
       - run: ./test.sh ${{ matrix.node }}
@@ -108,26 +142,28 @@ jobs:
         continue-on-error: true
 ```
 
-The parts that bite:
+The keys that cause the most surprises:
 
 | Key | Behavior |
 | --- | --- |
 | `needs` | Job-level dependency; the job is skipped if a needed job fails. |
 | `if` | Expression gate on a job or step; `always()` runs even after failures, `failure()` only after one. |
-| `matrix` | Cross-product fan-out; `exclude` and `include` prune or extend it. |
-| `fail-fast` | Default true: one failing matrix leg cancels the rest. |
-| `timeout-minutes` | Default 360; set it low so hangs die cheap. |
-| `continue-on-error` | Step or job fails without failing the run. |
+| `matrix` | Cross-product fan-out, at most 256 jobs per workflow run; `exclude` and `include` prune or extend it. |
+| `fail-fast` | Defaults to true: one failing matrix job cancels the rest. |
+| `timeout-minutes` | Defaults to 360; set it low so hangs fail quickly. |
+| `continue-on-error` | The step or job can fail without failing the run. |
 
 ## Actions: Runners
 
-`runs-on` picks a hosted label (`ubuntu-latest`, `ubuntu-24.04`, `macos-latest`, `windows-latest`) or your self-hosted labels.
+A **runner** is the machine that executes a job. `runs-on` picks either a GitHub-hosted label or the labels of your own self-hosted runners. Common hosted labels are `ubuntu-latest` (currently Ubuntu 24.04), `ubuntu-26.04`, `ubuntu-24.04-arm`, `macos-latest` (currently macOS 26 on Apple silicon) and `windows-latest` (currently Windows Server 2025). A `-latest` label moves to a newer image over time, so pin a versioned label when a build depends on the operating system version.
 
 Target a self-hosted runner by its label set:
 
 ```yaml
 runs-on: [self-hosted, linux, arm64]
 ```
+
+Do not attach self-hosted runners to public repositories: anyone can open a pull request, and the workflow would run their code on your machine.
 
 Run the whole job inside a container on the runner:
 
@@ -136,13 +172,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container:
-      image: registry.example.test/build-tools:1.4
+      image: registry.example.com/build-tools:1.4
     steps:
       - uses: actions/checkout@v7
       - run: make
 ```
 
-List the repository's runners from the CLI:
+List the repository's self-hosted runners from the CLI:
 
 ```console
 $ gh api repos/<owner>/<repo>/actions/runners
@@ -150,18 +186,22 @@ $ gh api repos/<owner>/<repo>/actions/runners
 
 ## Actions: Actions Worth Knowing
 
-Current majors as of 2026-10-27. Pin at least the major; pin the full SHA on anything security-sensitive.
+These actions from GitHub's `actions` organization appear in most workflows. The versions were current on 2026-12-09:
 
-| Action | Use |
-| --- | --- |
-| `actions/checkout@v7` | Clone the repo; `fetch-depth: 0` for full history. |
-| `actions/setup-node@v7` | Install a toolchain; `cache: npm` caches the package store. Same pattern for setup-python and setup-go. |
-| `actions/cache@v6` | Keyed cache for anything else; see the cache miss entry in [When It Breaks](#when-it-breaks). |
-| `actions/upload-artifact@v7` | Save files from a job. |
-| `actions/download-artifact@v8` | Fetch them in a later job. |
-| `actions/attest-build-provenance@v4` | Signed SLSA build provenance for a built file or image. |
+| Action | Latest Release | Use |
+| --- | --- | --- |
+| `actions/checkout@v7` | v7.0.1 | Clone the repository; `fetch-depth: 0` for full history. |
+| `actions/setup-node@v7` | v7.2.0 | Install a toolchain; `cache: npm` caches the package store. setup-python and setup-go follow the same pattern. |
+| `actions/cache@v6` | v6.1.0 | Keyed cache for anything else. |
+| `actions/upload-artifact@v7` | v7.0.2 | Save files from a job. |
+| `actions/download-artifact@v8` | v8.0.2 | Fetch them in a later job; a hash mismatch now fails the step. |
+| `actions/attest@v4` | v4.2.2 | Signed build provenance for a built file or image. |
 
-Cache a directory with a lockfile-derived key:
+`actions/attest-build-provenance@v4` still works and is now a wrapper around `actions/attest`; new workflows should use `actions/attest`.
+
+A tag such as `v7` can be moved to different code by whoever controls the action's repository. Pin the full 40-character commit SHA on anything security-sensitive, with the version in a comment so updates stay readable. An organization or repository can enforce this with the policy **Require actions to be pinned to a full-length commit SHA**. GitHub also supports a workflow dependency lockfile, `.github/workflows/actions.lock`, generated by the `gh actions-lock` CLI extension, which records the exact commit of every action, including the actions those actions use, and satisfies the same policy.
+
+Cache a directory with a key derived from the lockfile:
 
 ```yaml
 - uses: actions/cache@v6
@@ -178,19 +218,22 @@ Pass a build to a later job:
   with:
     name: dist
     path: dist/
+    retention-days: 7
 ```
 
-Attest provenance for a release binary (requires `id-token: write` and `attestations: write` permissions):
+Attest provenance for a release binary. The job needs the `id-token: write`, `attestations: write` and `artifact-metadata: write` permissions:
 
 ```yaml
-- uses: actions/attest-build-provenance@v4
+- uses: actions/attest@v4
   with:
     subject-path: dist/app
 ```
 
+[The Cosign manual](/docs/cosign/) explains signing and verifying artifacts outside GitHub.
+
 ## Actions: Secrets and OIDC
 
-Secrets reach steps only through the `secrets` context, and the `GITHUB_TOKEN` gets only what `permissions` grants.
+Secrets reach steps only through the `secrets` context, and the automatic `GITHUB_TOKEN` gets only what `permissions` grants. [The Secrets manual](/docs/secrets/) covers where secrets should live in the first place.
 
 ```yaml
 jobs:
@@ -205,9 +248,11 @@ jobs:
           API_KEY: ${{ secrets.API_KEY }}
 ```
 
-`id-token: write` lets the job mint a short-lived OIDC token that a cloud trust policy exchanges for credentials, so no long-lived cloud keys live in secrets. Each cloud ships an official auth action that does the exchange; the trust policy on the cloud side must match the token's `sub` claim, which looks like `repo:<owner>/<repo>:ref:refs/heads/main`.
+`id-token: write` lets the job request a short-lived **OIDC token** (OpenID Connect, a signed statement of who the job is) that a cloud provider exchanges for temporary credentials. No long-lived cloud keys need to live in secrets. Each major cloud publishes an official login action that does the exchange. The trust policy on the cloud side must match the token's `sub` (subject) claim, which looks like `repo:<owner>/<repo>:ref:refs/heads/main`. [The AWS manual](/docs/aws/), [the GCP manual](/docs/gcp/) and [the Azure manual](/docs/azure/) cover the cloud side.
 
-Set a repository secret from the CLI:
+Never put untrusted input, such as `${{ github.event.pull_request.title }}`, directly inside a `run` script; a crafted title becomes shell code. Pass it through an environment variable and use `"$TITLE"` in the script instead.
+
+Set a repository secret from the CLI; it prompts for the value:
 
 ```console
 $ gh secret set API_KEY
@@ -221,7 +266,7 @@ $ gh secret list
 
 ## Actions: Reusable Workflows and Composite Actions
 
-A reusable workflow is a whole called job set; a composite action is a packaged step list. Use the first to standardize jobs across repos, the second to deduplicate steps.
+Two mechanisms share pipeline logic across repositories. A **reusable workflow** is a whole set of jobs that other workflows call; use it to standardize jobs across repositories. A **composite action** is a packaged list of steps; use it to remove duplicated steps.
 
 Caller side:
 
@@ -245,7 +290,7 @@ on:
         required: true
 ```
 
-Composite action (`action.yml` in its own directory or repo):
+Composite action (`action.yml` in its own directory or repository):
 
 ```yaml
 name: setup-build
@@ -256,13 +301,13 @@ runs:
       shell: bash
 ```
 
-Every `run` step in a composite action must declare `shell`. Consume it with `uses: <owner>/setup-build@v1`.
+Every `run` step in a composite action must declare `shell`. Use it with `uses: <owner>/setup-build@v1`.
 
 ## Actions: Debugging
 
-Work from the CLI; the UI buries logs.
+When a run fails, work from the CLI: it gets you to the failing step's log faster than the web interface.
 
-List recent runs for one workflow:
+List recent runs of one workflow:
 
 ```console
 $ gh run list --workflow ci.yml --limit 10
@@ -280,7 +325,7 @@ Print only the logs of failed steps:
 $ gh run view <run-id> --log-failed
 ```
 
-Watch a running run until it finishes:
+Watch a run until it finishes:
 
 ```console
 $ gh run watch <run-id>
@@ -304,15 +349,35 @@ Re-run with debug logging turned on:
 $ gh run rerun <run-id> --debug
 ```
 
-For permanent debug output, set the repository variable or secret `ACTIONS_STEP_DEBUG` to `true`; step debug lines then appear in every run:
+To get step debug output on every run, set the repository variable or secret `ACTIONS_STEP_DEBUG` to `true`; if both exist, the secret wins. `ACTIONS_RUNNER_DEBUG` does the same for the runner's own diagnostic logs.
+
+Turn on step debug output for every run:
 
 ```console
 $ gh variable set ACTIONS_STEP_DEBUG --body true
 ```
 
+## Tekton: Install
+
+Tekton turns pipelines into Kubernetes objects, so you install it into a cluster like any other controller. It needs Kubernetes 1.28 or later. Four releases a year are long-term support (LTS) releases, supported for a year; other releases are supported for about a month, so pin an LTS release for anything long-lived.
+
+Install the v1.18.0 LTS release:
+
+```console
+$ kubectl apply --filename https://infra.tekton.dev/tekton-releases/pipeline/previous/v1.18.0/release.yaml
+```
+
+Watch the components start; installation is complete when every pod shows `1/1` ready:
+
+```console
+$ kubectl get pods --namespace tekton-pipelines --watch
+```
+
+This manifest install suits labs and single clusters. For managed upgrades of several Tekton components, the Tekton Operator is the supported route. The `tkn` CLI is a single binary from the `tektoncd/cli` releases page, also packaged in Homebrew as `tektoncd-cli`.
+
 ## Tekton: Tasks and Pipelines
 
-A Task is an ordered list of steps that run as containers in one pod. A Pipeline wires tasks together. Both are plain Kubernetes objects on `tekton.dev/v1`.
+With Tekton installed, you describe work as objects. A **Task** is an ordered list of **steps**, each a container, that run in one pod. A **Pipeline** wires tasks together and passes data between them. Both are plain Kubernetes objects on `tekton.dev/v1`; running one creates a **TaskRun** or **PipelineRun** object that records the result.
 
 ```yaml
 apiVersion: tekton.dev/v1
@@ -327,7 +392,7 @@ spec:
     - name: source
   steps:
     - name: compile
-      image: golang:1.25
+      image: golang:1.27
       workingDir: $(workspaces.source.path)
       script: |
         go build -o app ./...
@@ -363,11 +428,13 @@ spec:
           workspace: shared
 ```
 
-`runAfter` orders tasks that share no data dependency; result references (`$(tasks.clone.results.commit)`) order them implicitly.
+`runAfter` orders tasks that share no data dependency; a result reference such as `$(tasks.clone.results.commit)` orders them implicitly. A `taskRef` by name needs that Task installed in the namespace. `git-clone` comes from the Tekton catalog; you can also fetch catalog tasks at run time through a **resolver** (`hub`, `git`, `bundles` or `cluster`). The Tekton Hub is deprecated, and the hub resolver now reads from Artifact Hub by default.
 
-## Tekton: The tkn CLI
+## Tekton: The `tkn` CLI
 
-List the pipelines installed in the namespace:
+`tkn` starts runs and reads their results without writing YAML for every run.
+
+List the pipelines in the namespace:
 
 ```console
 $ tkn pipeline list
@@ -376,16 +443,16 @@ $ tkn pipeline list
 Start a pipeline, answering params and workspaces on the command line:
 
 ```console
-$ tkn pipeline start ci --param repo-url=https://git.example.test/org/app.git --workspace name=shared,claimName=ci-pvc --showlog
+$ tkn pipeline start ci --param repo-url=https://git.example.com/org/app.git --workspace name=shared,claimName=ci-pvc --showlog
 ```
 
 Start it with every default and no prompts:
 
 ```console
-$ tkn pipeline start ci --use-param-defaults --workspace name=shared,emptyDir="" --showlog
+$ tkn pipeline start ci --use-param-defaults --workspace name=shared,volumeClaimTemplateFile=workspace-template.yaml --showlog
 ```
 
-Re-run with the values of the last run:
+Run it again with the values of the last run:
 
 ```console
 $ tkn pipeline start ci --last
@@ -403,13 +470,13 @@ Stream the logs of the last run:
 $ tkn pipelinerun logs --last -f
 ```
 
-Show logs for failed tasks only:
+Show logs for failed tasks and steps only:
 
 ```console
 $ tkn pipelinerun logs <run> --log-failed
 ```
 
-Describe a run: status, params, task ordering, and failure messages:
+Describe a run: status, params, task order and failure messages:
 
 ```console
 $ tkn pipelinerun describe <run>
@@ -421,33 +488,33 @@ Start a single task:
 $ tkn task start build --param image=app:dev --workspace name=source,claimName=ci-pvc --showlog
 ```
 
-Push tasks and pipelines to a registry as a Tekton bundle:
+A **Tekton bundle** packages tasks and pipelines as an OCI image in a container registry, so clusters can pull versioned pipeline definitions the same way they pull images. Push a bundle:
 
 ```console
-$ tkn bundle push registry.example.test/tekton/ci:1.0 -f pipeline.yaml -f build-task.yaml
+$ tkn bundle push registry.example.com/tekton/ci:1.0 -f pipeline.yaml -f build-task.yaml
 ```
 
-List a bundle's contents back out:
+List a bundle's contents:
 
 ```console
-$ tkn bundle list registry.example.test/tekton/ci:1.0
+$ tkn bundle list registry.example.com/tekton/ci:1.0
 ```
 
 ## Tekton: Workspaces and Params
 
-Params carry strings, arrays, and objects into tasks; workspaces carry files between them. A workspace is declared in the task, mapped in the pipeline, and bound to a real volume at start time.
+Tasks exchange two kinds of input. **Params** carry strings, arrays and objects into tasks. **Workspaces** carry files between them. A workspace is declared in the task, mapped in the pipeline, and bound to a real volume when the run starts.
 
-The `--workspace` bindings you will actually use:
+The `--workspace` bindings you use most:
 
 | Binding | Backing |
 | --- | --- |
-| `name=ws,claimName=<pvc>` | Existing PersistentVolumeClaim; the only binding that shares files across tasks on different nodes. |
-| `name=ws,volumeClaimTemplateFile=tmpl.yaml` | Fresh PVC per run from a template; cleaned up with the run. |
-| `name=ws,emptyDir=""` | Scratch space inside one TaskRun only; data does not survive to the next task. |
-| `name=ws,secret=<name>` | Mount a Secret read-only. |
-| `name=ws,config=<name>` | Mount a ConfigMap read-only. |
+| `name=ws,claimName=<pvc>` | An existing PersistentVolumeClaim, shared across runs. |
+| `name=ws,volumeClaimTemplateFile=tmpl.yaml` | A fresh PersistentVolumeClaim per run, created from a template and cleaned up with the run. |
+| `name=ws,emptyDir=""` | Scratch space inside one TaskRun only; the next task cannot see it. |
+| `name=ws,secret=<name>` | A Secret, mounted read-only. |
+| `name=ws,config=<name>` | A ConfigMap, mounted read-only. |
 
-A volume claim template file is the usual production answer:
+A volume claim template gives every run a clean volume, which is the usual choice for CI:
 
 ```yaml
 spec:
@@ -460,7 +527,7 @@ spec:
 
 ## Tekton: Debugging Failed TaskRuns
 
-Every TaskRun is one pod; every step is one container named `step-<name>`. When tkn is not enough, drop to the pod.
+Every TaskRun is one pod, and every step is one container in it named `step-<name>`. When `tkn` does not show enough, go to the pod.
 
 List recent task runs to find the failure:
 
@@ -474,25 +541,25 @@ Read the run's failure message first:
 $ tkn taskrun describe <taskrun>
 ```
 
-Find the pod behind a pipeline run:
+Find the pods behind a pipeline run:
 
 ```console
 $ kubectl get pods -l tekton.dev/pipelineRun=<run> -n <namespace>
 ```
 
-Describe the pod when it never started (image pulls, volumes, scheduling):
+Describe a pod that never started (image pulls, volumes, scheduling):
 
 ```console
 $ kubectl describe pod <pod> -n <namespace>
 ```
 
-Read one step's log straight from the container:
+Read one step's log straight from its container:
 
 ```console
 $ kubectl logs <pod> -c step-compile -n <namespace>
 ```
 
-Show only one step's log through tkn:
+Show only one step's log through `tkn`:
 
 ```console
 $ tkn taskrun logs <taskrun> -s compile
@@ -504,55 +571,59 @@ $ tkn taskrun logs <taskrun> -s compile
 
 Symptom: you push and nothing appears in the Actions tab.
 
-Confirm the workflow is registered and enabled:
+Confirm the workflow is registered, including disabled ones:
 
 ```console
 $ gh workflow list --all
 ```
 
-The usual causes: a `paths` or `branches` filter that excludes your change (both must match), a `schedule` or `workflow_dispatch` trigger in a file that has not reached the default branch yet (both register from the default branch only), YAML that fails to parse (the workflow vanishes from the list), or Actions disabled for forks. Validate the event filters against what actually changed before suspecting anything deeper.
+The usual causes, in order: a `paths` or `branches` filter that excludes your change (both must match); a `workflow_dispatch` or `schedule` trigger in a file that has not reached the default branch yet; a scheduled workflow that GitHub disabled after 60 days without activity in a public repository; YAML that fails to parse, which makes the workflow vanish from the list; or Actions turned off for the repository or for forks.
 
-### Secret Empty in a Fork PR
+### Secrets Are Empty in a Fork Pull Request
 
-Symptom: `secrets.X` is empty and cloud logins fail, but only on pull requests from forks. By design `pull_request` runs from forks get no secrets and a read-only `GITHUB_TOKEN`.
+Symptom: `secrets.X` is empty and cloud logins fail, but only on pull requests from forks. By design, `pull_request` runs from forks get no secrets and a read-only `GITHUB_TOKEN`.
 
-Confirm the run came from a fork:
+Confirm the pull request came from a fork:
 
 ```console
 $ gh pr view <number> --json headRepositoryOwner
 ```
 
-Fix by splitting the workflow: run untrusted build and test on `pull_request` without secrets, and move the steps that need secrets to a `workflow_run` or label-gated job. `pull_request_target` has secrets but runs with your base branch's code against the fork's input; never check out and execute the fork's code under it.
+Fix by splitting the work: build and test untrusted code on `pull_request` with no secrets, and move steps that need secrets to a separate `workflow_run` workflow or a label-gated job that does not execute the fork's code. `pull_request_target` has secrets because it runs your base branch's workflow; never check out and run the fork's code under it. `actions/checkout@v7` refuses to check out fork pull request code under `pull_request_target` and `workflow_run` unless you set `allow-unsafe-pr-checkout: true`.
+
+### Action Blocked Because It Is Not Pinned
+
+Symptom: the run fails before any step with a message that the action is not allowed because all actions must be pinned to a full-length commit SHA. The organization or repository enforces SHA pinning. Replace `@v7` with the full commit SHA of that release, keeping the version in a comment, or adopt the workflow dependency lockfile, which satisfies the policy.
 
 ### Cache Misses Every Run
 
-Symptom: `actions/cache` reports a miss on every run even though nothing changed.
+Symptom: `actions/cache` reports a miss on every run although nothing changed.
 
-Check what key the run computed, in the cache step's log:
+Find the key the run computed in the cache step's log:
 
 ```console
 $ gh run view <run-id> --log
 ```
 
-Keys must match exactly; a `hashFiles` over a file that CI regenerates guarantees misses, so key on the lockfile, not the artifact. Branch scope also applies: a branch can read caches from its own ref and the default branch, not from sibling branches, so seed shared caches on the default branch and rely on `restore-keys` prefixes for near misses.
+Keys must match exactly. A `hashFiles` over a file that CI regenerates guarantees misses, so key on the lockfile, not the build output. Scope also applies: a run can restore caches from its own branch, from the default branch and, for pull requests, from the base branch, but not from sibling branches. Seed shared caches on the default branch and rely on `restore-keys` prefixes for near misses. Entries unused for 7 days are evicted, and a repository holds 10 GB of cache by default.
 
-### Artifact Too Large
+### Artifact Upload Fails or Crawls
 
-Symptom: upload fails with a storage quota error, or uploads crawl for minutes.
+Symptom: the upload fails with a storage quota error, or takes minutes.
 
-See what you are actually producing before the upload step:
+See what you are producing before the upload step:
 
 ```console
 $ du -sh dist/
 ```
 
-Upload the needed files, not the working directory: narrow `path`, add a short `retention-days`, and compress first. Artifacts over the plan's storage quota fail the step; logs and caches do not count against it, artifacts and attached releases do.
+Upload only the files you need: narrow `path`, set a short `retention-days`, and compress first. Artifacts share a storage allowance with GitHub Packages; caches have their own allowance, and logs do not count.
 
 ### OIDC Claim Mismatch
 
 Symptom: the cloud role exchange fails with an authorization error such as `Not authorized to perform sts:AssumeRoleWithWebIdentity` even though `id-token: write` is set.
 
-Print the claims GitHub will send by decoding a token in a throwaway step:
+Print the claims GitHub sends by decoding the token's payload in a throwaway step:
 
 ```yaml
 - run: |
@@ -560,49 +631,49 @@ Print the claims GitHub will send by decoding a token in a throwaway step:
       | python3 -c 'import sys,json,base64; p=json.load(sys.stdin)["value"].split(".")[1]; print(base64.urlsafe_b64decode(p+"==").decode())'
 ```
 
-Compare the printed `sub` (for example `repo:<owner>/<repo>:ref:refs/heads/main`) against the cloud trust policy character by character. Tag builds, environments, and PRs each produce a different `sub`, so the policy must list every shape you deploy from.
+Compare the printed `sub`, for example `repo:<owner>/<repo>:ref:refs/heads/main`, with the cloud trust policy character by character. Tag builds, environments and pull requests each produce a different `sub`, so the policy must list every shape you deploy from.
 
 ### Matrix Explosion
 
-Symptom: one push queues dozens of jobs, the bill spikes, and runners starve.
+Symptom: one push queues dozens of jobs, the bill rises and runners starve.
 
-Count what a workflow actually spawned:
+Count the jobs a run spawned:
 
 ```console
 $ gh run view <run-id> --json jobs --jq '.jobs | length'
 ```
 
-Prune the cross-product with `exclude`, cap concurrency with `max-parallel` under `strategy`, and add a `concurrency` group with `cancel-in-progress: true` at the workflow level so stale pushes stop paying for dead commits.
+Prune the cross-product with `exclude`, cap parallel jobs with `max-parallel` under `strategy`, and add a workflow-level `concurrency` group with `cancel-in-progress: true` so a new push cancels runs for commits that are already stale.
 
 ### Tekton TaskRun Pod Pending
 
-Symptom: the TaskRun sits in `Pending` forever; `tkn pipelinerun describe` shows a task that never started.
+Symptom: the TaskRun stays `Pending`; `tkn pipelinerun describe` shows a task that never started.
 
-Check the pod:
+Check the pod's events:
 
 ```console
 $ kubectl describe pod <pod> -n <namespace>
 ```
 
-If events show `pod has unbound immediate PersistentVolumeClaims`, the workspace PVC cannot bind: the StorageClass is missing or the claim's access mode cannot be satisfied. Check the claim:
+If the events show `pod has unbound immediate PersistentVolumeClaims`, the workspace claim cannot bind: the StorageClass is missing or cannot provide the access mode. Check the claim:
 
 ```console
 $ kubectl get pvc -n <namespace>
 ```
 
-Fix the StorageClass or switch the binding to a `volumeClaimTemplateFile` with a mode the cluster can provision. Two parallel tasks sharing one `ReadWriteOnce` claim on different nodes produce the same hang.
+Fix the StorageClass, or switch the binding to a `volumeClaimTemplateFile` with a mode the cluster can provision. Two parallel tasks that share one `ReadWriteOnce` claim from different nodes hang the same way.
 
-### tkn Logs Empty
+### `tkn` Logs Are Empty
 
-Symptom: `tkn pipelinerun logs` prints `Unable to get log` or returns nothing for a run that definitely executed.
+Symptom: `tkn pipelinerun logs` prints `Unable to get log` or nothing for a run that did execute.
 
-Check whether the pods still exist:
+Check whether the run's pods still exist:
 
 ```console
 $ kubectl get pods -l tekton.dev/pipelineRun=<run> -n <namespace>
 ```
 
-tkn reads logs from the pods, so once the run's pods are garbage collected or deleted the logs are gone. Capture logs at run time with `--showlog`, ship them to your logging stack, or install Tekton Results if you need history; raising pod GC retention only delays the loss.
+`tkn` reads logs from the pods, so once they are deleted the logs are gone. Capture logs at run time with `--showlog`, ship pod logs to your logging stack, or install Tekton Results to keep run history. Keeping pods longer only delays the loss.
 
 ### Rate Limits
 
@@ -614,14 +685,52 @@ Check your remaining API budget:
 $ gh api rate_limit
 ```
 
-For GitHub API calls in workflows, authenticate them with `GITHUB_TOKEN` instead of calling anonymously; the token's limit is per repository and far higher. For registry pulls, log in before pulling and mirror hot images into your own registry; anonymous pulls from shared runner IP ranges exhaust public limits fast.
+Authenticate GitHub API calls in workflows with `GITHUB_TOKEN`: it allows 1,000 requests per hour per repository, against 60 per hour for anonymous calls. For registry pulls, log in before pulling and mirror frequently used images into your own registry; anonymous pulls from shared runner addresses use up public limits fast.
+
+## Quick Reference
+
+| Task | Command |
+| --- | --- |
+| List workflows, including disabled | `gh workflow list --all` |
+| Start a manual run | `gh workflow run <file> --field <key>=<value>` |
+| Recent runs of a workflow | `gh run list --workflow <file> --limit 10` |
+| Logs of failed steps | `gh run view <run-id> --log-failed` |
+| Follow a run | `gh run watch <run-id>` |
+| Re-run failed jobs | `gh run rerun <run-id> --failed` |
+| Re-run with debug logging | `gh run rerun <run-id> --debug` |
+| Download artifacts | `gh run download <run-id> --name <name> --dir <dir>` |
+| Set a secret | `gh secret set <name>` |
+| API budget | `gh api rate_limit` |
+| Install Tekton (LTS) | `kubectl apply --filename https://infra.tekton.dev/tekton-releases/pipeline/previous/v1.18.0/release.yaml` |
+| Start a pipeline and follow it | `tkn pipeline start <pipeline> --workspace <binding> --showlog` |
+| Re-run with last values | `tkn pipeline start <pipeline> --last` |
+| Logs of the last run | `tkn pipelinerun logs --last -f` |
+| Failed tasks only | `tkn pipelinerun logs <run> --log-failed` |
+| Why a run failed | `tkn pipelinerun describe <run>` |
+| Pods behind a run | `kubectl get pods -l tekton.dev/pipelineRun=<run> -n <namespace>` |
+
+| GitHub Actions Fact | Value |
+| --- | --- |
+| Default job timeout | 360 minutes |
+| `fail-fast` default | true |
+| Maximum jobs from one matrix | 256 per workflow run |
+| Shortest schedule interval | 5 minutes, UTC unless `timezone` is set |
+| Cache eviction | Unused for 7 days; 10 GB per repository by default |
+| `GITHUB_TOKEN` API limit | 1,000 requests per hour per repository |
 
 ## Sources
 
-- Workflow syntax: [https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
-- Events that trigger workflows: [https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
-- Security hardening and OIDC: [https://docs.github.com/en/actions/concepts/security/openid-connect](https://docs.github.com/en/actions/concepts/security/openid-connect)
-- gh CLI manual: [https://cli.github.com/manual/gh\_run](https://cli.github.com/manual/gh_run)
-- Tekton Pipelines documentation: [https://tekton.dev/docs/pipelines/](https://tekton.dev/docs/pipelines/)
-- tkn CLI reference: [https://github.com/tektoncd/cli/tree/main/docs/cmd](https://github.com/tektoncd/cli/tree/main/docs/cmd)
-- Tekton releases: [https://github.com/tektoncd/pipeline/releases](https://github.com/tektoncd/pipeline/releases)
+- [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax): keys, defaults for `timeout-minutes` and `fail-fast`, and the 256-job matrix limit.
+- [Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows): filters, schedules and `timezone`, `workflow_dispatch`, and fork pull request behavior.
+- [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners): runner labels and what the `-latest` labels map to.
+- [Secure use reference](https://docs.github.com/en/actions/reference/security/secure-use) and [workflow dependency lockfiles](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles): SHA pinning, lockfiles, script injection and self-hosted runner risks.
+- [OpenID Connect in GitHub Actions](https://docs.github.com/en/actions/concepts/security/openid-connect): token claims and cloud trust.
+- [Dependency caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching): cache scope, eviction and size limits.
+- [Enable debug logging](https://docs.github.com/en/actions/how-tos/monitor-workflows/enable-debug-logging): `ACTIONS_STEP_DEBUG` and `ACTIONS_RUNNER_DEBUG`.
+- [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions): request limits and what counts against storage.
+- [actions/checkout releases](https://github.com/actions/checkout/releases) and [actions/attest](https://github.com/actions/attest): the v7 fork checkout guard, and attestation usage and permissions.
+- [gh manual](https://cli.github.com/manual/gh_run) and [gh releases](https://github.com/cli/cli/releases): `gh run` and the 2.106.1 release.
+- [Tekton Pipelines documentation](https://tekton.dev/docs/pipelines/) and [installation](https://tekton.dev/docs/installation/pipelines/): objects, workspaces, resolvers and install steps.
+- [Tekton Pipelines releases](https://github.com/tektoncd/pipeline/blob/main/releases.md): v1.19.0, the v1.18 LTS line and the support policy.
+- [Hub resolver](https://github.com/tektoncd/pipeline/blob/main/docs/hub-resolver.md): Artifact Hub as default and the Tekton Hub deprecation.
+- [tkn command reference](https://github.com/tektoncd/cli/tree/main/docs/cmd) and [tkn releases](https://github.com/tektoncd/cli/releases): flags shown here and the 0.47.1 release.
