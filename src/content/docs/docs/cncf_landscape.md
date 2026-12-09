@@ -10,40 +10,47 @@ Download the [CNCF Landscape PDF](/field-manuals/cncf_landscape.pdf) for offline
 
 ## About This Manual
 
-This manual covers the software the Cloud Native Computing Foundation actually hosts: every project at Graduated status, and the Incubating projects worth knowing before you adopt or reject them. It does not cover the landscape.cncf.io map, which is a market directory of over a thousand products and projects with no maturity claim attached; "on the landscape" means a vendor submitted a logo, nothing more. Everything below is a hosted project that cleared a real review.
+This manual covers the software the Cloud Native Computing Foundation (CNCF) hosts: every project at the graduated level, and every incubating project, grouped by the job it does, with what it replaces and the gotcha that bites first. It does not cover the thousand-plus sandbox projects and commercial products on the landscape map, and it does not teach any project in depth; where the library has a manual for a project, such as [the Kubernetes manual](/docs/kubernetes/) or [the Cilium manual](/docs/cilium/), this one links to it. [The Platform Engineering manual](/docs/platform_engineering/#build-buy-or-adopt) covers how to decide whether to adopt open source at all.
 
-Status and project lists were checked against the live roster at cncf.io/projects on 2026-12-09: 41 Graduated projects, 38 Incubating. Two corrections against older material are worth flagging by name, because they are easy to get wrong from a few weeks' stale notes: **KubeVirt** and **NATS** both graduated on November 10, 2026, at KubeCon North America. If you are reading a summary written before that date, assume both are Graduated now, not Incubating.
+It is for engineers choosing or reviewing a cloud native stack. Project levels change several times a year, so treat every level here as a dated snapshot: they were checked against the CNCF project roster and the CNCF landscape data on 2026-12-09, which listed 41 graduated and 38 incubating projects. [Reading a Project Page Correctly](#reading-a-project-page-correctly) shows how to check a level yourself before you commit to it.
 
-These lists move constantly. Projects graduate, new ones enter the sandbox, and some get archived when their maintainers leave (rkt and Open Service Mesh, in earlier years). Before you bet production architecture on anything in this manual, check cncf.io/projects for its current status. This manual gives you the durable part: what each project is for, what it costs to run, and what to weigh it against.
+## What the CNCF Is
+
+The CNCF is a foundation within the Linux Foundation that owns the trademarks, repositories and governance of open source projects such as Kubernetes, Prometheus and Envoy. Owning them in a neutral foundation means no single company can relicense the project or take it away from its users. A body of elected engineers, the Technical Oversight Committee (TOC), decides which projects join and how far each one has matured.
+
+Two things are easy to confuse. The **landscape** (landscape.cncf.io) is a market map of well over a thousand products and projects; a vendor submitting a logo is enough to appear on it, and appearing claims nothing about quality. A **hosted project** is one the TOC accepted, and it sits at one of the maturity levels below. Everything in this manual is a hosted project.
 
 ### The Maturity Ladder
 
-| Level | What It Signals | What It Does Not Signal |
+Each hosted project sits at one level. The criteria come from the TOC's incubation and graduation application templates.
+
+| Level | What it requires | What it does not signal |
 | --- | --- | --- |
 | Sandbox | The TOC finds the idea worth developing in neutral territory | Endorsement, production readiness, or that it will ever graduate |
-| Incubating | Documented production adopters, a healthy multi-contributor base, clear governance | Fitness for your specific environment or workload shape |
-| Graduated | Committers from multiple organizations, a completed security audit, explicit governance, broad adoption | That it is the right tool for you, or that it is lightly staffed this year |
+| Incubating | At least three independent adopters the TOC verifies (development or test use counts), a security self-assessment, an OpenSSF Best Practices passing badge, documented governance | Fitness for your environment or workload shape |
+| Graduated | Production adopters the TOC verifies, maintainers from at least two organizations, a third-party security review and a joint security assessment, governance no single organization controls | That it is the right tool for you, or that it is well staffed this year |
+| Archived | The TOC has retired the project; the code stays readable but the foundation no longer supports it | That the software stopped working, only that nobody is accountable for it |
 
-A Graduated badge is a governance and adoption signal, not a product review. An Incubating project with a tight, focused scope is often the better operational choice than a Graduated platform you would use five percent of.
+A graduated badge is a governance and adoption signal, not a product review. An incubating project with a tight, focused scope is often a better operational choice than a graduated platform you would use five percent of. Projects do get archived when their maintainers leave: rkt in 2019 and Open Service Mesh in 2023 are two examples.
 
 ## Fast Picks
 
-Start here if you only have one question per category.
+With the ladder in mind, start here if you have one question per category. Each pick is a default, not a mandate; the sections that follow give the reasoning.
 
-| Category | Default Pick | Add Only When | Skip Entirely When |
+| Category | Default pick | Add only when | Skip entirely when |
 | --- | --- | --- | --- |
-| Orchestration | Kubernetes, plain | Cluster count (Karmada), batch gang scheduling (Volcano), huge fleet churn (OpenKruise), or VM consolidation (KubeVirt) becomes the daily problem | A dozen containers on three hosts; systemd plus Podman is less machine to break |
-| Runtime and hosts | containerd under the kubelet | CRI-O on OpenShift or hardened Kubernetes-only estates; Harbor once the registry is a platform | Your distribution already chose a runtime for you, which it almost certainly did |
-| Networking | Cilium as CNI | Contour or Envoy Gateway at the edge once ingress-nginx's retirement forces a decision; k8gb for cross-cluster DNS failover | A tiny or embedded cluster where flannel-class simplicity is enough |
-| Service mesh | No mesh | Linkerd for mTLS plus reliability plus metrics; Istio ambient when you need L7 policy, multicluster, or VM workloads | You only need encryption in transit; that is a Cilium WireGuard problem |
-| Observability | Prometheus plus OpenTelemetry | Thanos once you need global query and long retention across clusters | Never; this pair is the floor for everyone |
-| Security and identity | cert-manager plus Kyverno | SPIFFE and SPIRE when identity must cross platform boundaries; Keycloak when you must own human SSO | You are duplicating the same rule in two policy engines at once |
-| Supply chain | cosign for artifact signing (OpenSSF, not CNCF) or Notary Project if you run your own PKI | in-toto provenance attestations once a regulator will ask how something was built; TUF when a mirror sits between you and your publisher | You pull everything from one trusted, TLS-authenticated registry you control |
-| Application delivery | Helm for packaging, Flux or Argo CD for GitOps | Argo Rollouts for canaries; Tekton only under sovereignty or provenance requirements | Hosted CI covers you and nothing forces in-cluster pipelines |
-| Application runtime | KEDA for event-driven scaling | Knative when request-driven services with idle time dominate; Dapr as a one-time architecture bet across a whole portfolio | A monolith or two-service system; the sidecar tax buys nothing |
-| Data and storage | Your cloud's CSI driver, or Longhorn on your own metal | Rook when a real platform team offers block, file, and object as a service; Strimzi once you have committed to Kafka | You are adding a stateful system nobody on the team can debug at 3 a.m. |
+| Orchestration | [Kubernetes](/docs/kubernetes/), plain | Cluster count (Karmada or Open Cluster Management), batch gang scheduling (Volcano), huge fleet churn (OpenKruise) or VM consolidation (KubeVirt) becomes the daily problem | A dozen containers on three hosts; systemd plus [Podman](/docs/podman/) is less machine to break |
+| Runtime and hosts | [containerd](/docs/containerd/) under the kubelet | CRI-O on OpenShift or hardened Kubernetes-only estates; [Harbor](/docs/harbor/) once the registry is a platform | Your distribution already chose a runtime for you, which it almost certainly did |
+| Networking | [Cilium](/docs/cilium/) as CNI | Contour or Envoy Gateway at the edge, now that ingress-nginx has retired; k8gb for cross-cluster DNS failover | A tiny or embedded cluster where flannel-class simplicity is enough |
+| Service mesh | No mesh | Linkerd for mTLS plus reliability plus metrics; [Istio](/docs/istio/) ambient when you need L7 policy, multicluster or VM workloads | You only need encryption in transit; Cilium's WireGuard mode covers that |
+| Observability | [Prometheus](/docs/prometheus/) plus [OpenTelemetry](/docs/opentelemetry/) | Thanos once you need global query and long retention across clusters | Never; this pair is the floor for everyone |
+| Security and identity | [cert-manager](/docs/cert_manager/) plus [Kyverno](/docs/kyverno/) | [SPIFFE and SPIRE](/docs/spire/) when identity must cross platform boundaries; [Keycloak](/docs/keycloak/) when you must own human SSO | You are duplicating the same rule in two policy engines at once |
+| Supply chain | [cosign](/docs/cosign/) for artifact signing (OpenSSF, not CNCF), or Notary Project if you run your own PKI | in-toto provenance attestations once a regulator will ask how something was built; TUF when a mirror sits between you and your publisher | You pull everything from one trusted, TLS-authenticated registry you control |
+| Application delivery | [Helm](/docs/helm/) for packaging, [Flux](/docs/flux/) or [Argo CD](/docs/argocd/) for GitOps | Argo Rollouts for canaries; Tekton only under sovereignty or provenance requirements | Hosted CI covers you and nothing forces in-cluster pipelines |
+| Application runtime | KEDA for event-driven scaling | Knative when request-driven services with idle time dominate; Dapr as a deliberate architecture bet across a whole portfolio | A monolith or two-service system; the sidecar cost buys nothing |
+| Data and storage | Your cloud's CSI driver, or [Longhorn](/docs/longhorn/) on your own metal | Rook when a platform team offers block, file and object as a service; CloudNativePG for PostgreSQL; Strimzi once you have committed to [Kafka](/docs/kafka/) | You are adding a stateful system nobody on the team can debug at 3 a.m. |
 | Machine learning | Nothing, until you have a GPU utilization problem | HAMi first if GPUs idle; KServe for serving; Kubeflow only once training volume demands shared pipelines and tenancy | "SSH to the GPU box" still works for one team and one model |
-| Edge and infrastructure | Independent per-site clusters under GitOps | KubeEdge for constrained or device-heavy edges; OpenYurt for server-shaped multi-site edges; Crossplane for infrastructure self-service | A handful of sites that can each stand alone forever |
+| Edge and infrastructure | Independent per-site clusters under GitOps | KubeEdge for constrained or device-heavy edges; OpenYurt for server-shaped multi-site edges; Crossplane for infrastructure self-service | A handful of sites that can each stand alone indefinitely |
 
 ## Orchestration and Scheduling
 
@@ -53,6 +60,7 @@ Kubernetes is the one settled answer in this category: nothing in the foundation
 | --- | --- | --- | --- | --- |
 | **Kubernetes** (Graduated) | A declarative database of desired state with controllers that continuously reconcile reality toward it, backed by etcd. | You run many services with independent lifecycles and need self-healing, declarative operations. | The substrate everything else in this manual assumes. | Day 2 is the job: etcd care, certificate rotation, and upgrades across a three-minor support window are standing work, not a project. |
 | **Karmada** (Graduated) | One control plane that propagates ordinary Kubernetes manifests to many member clusters with placement and override policies. | Cluster count, not workload count, is the daily operational problem. | Extends the Kubernetes API across clusters; competes with GitOps-per-cluster. | Centralizes placement and RBAC authority across every member cluster it touches; do not adopt it for two clusters. |
+| **Open Cluster Management** (Incubating, Nov 2026) | A hub-and-spoke multicluster manager: a hub cluster registers managed clusters, places workloads on them by policy, and delivers manifests through per-cluster agents. | You manage a fleet of clusters and want registration, placement and add-on delivery without making the hub a proxy for every API call. | Competes with Karmada for the multicluster control slot; complements GitOps tools as a placement layer. | The hub can push work to every managed cluster, so it is a high-value target; pick one of Karmada or Open Cluster Management, not both. |
 | **Volcano** (Incubating) | A batch and gang scheduler for Kubernetes with queues, fair-share, and preemption, built for AI training and HPC. | Your primary workload is gang-shaped batch: training runs, simulation, rendering, shared accelerators. | Runs alongside, not instead of, the default scheduler. | Workloads split between schedulers can race for the same nodes; check whether Kueue's quotas alone solve your problem first. |
 | **OpenKruise** (Incubating) | Enhanced workload controllers (CloneSet, Advanced StatefulSet and DaemonSet, SidecarSet) adding in-place updates that skip reschedule churn. | Pod churn, image-only rollouts and fleet-wide sidecar upgrades, is a measured cost at tens of thousands of pods. | Extends Deployments, StatefulSets, and DaemonSets. | Your manifests stop being vanilla Kubernetes; every consumer of them, including new hires, learns a second workload API. |
 | **KubeVirt** (Graduated, Nov 2026) | Runs virtual machines as Kubernetes custom resources, executed as KVM and QEMU guests inside pods. | You run Kubernetes on metal and carry a minority of VM workloads you want on the same platform. | Extends the workload model to KVM guests, replacing a second hypervisor platform. | Wants bare metal; nested virtualization is fine for labs, not production, and live migration needs ReadWriteMany storage. |
@@ -75,13 +83,13 @@ A realistic host stack picks one runtime under the kubelet, builds images with w
 
 ## Networking
 
-Networking stacks in layers, and each project owns one. CNI is the bottom contract. Cilium is the dominant implementation of that contract, grown upward into policy and observability. Envoy is the universal Layer 7 data plane; Contour and Emissary-Ingress are two control planes driving it at the cluster edge, a decision the upstream retirement of ingress-nginx in March 2026 forced on a lot of estates at once.
+Networking stacks in layers, and each project owns one. CNI is the bottom contract. Cilium is the dominant implementation of that contract, grown upward into policy and observability. Envoy is the universal Layer 7 data plane; Contour and Emissary-Ingress are two control planes driving it at the cluster edge. That edge decision became urgent for many estates in March 2026, when the Kubernetes project retired ingress-nginx, its community NGINX ingress controller: existing installs keep running, but there are no further releases, bug fixes or security patches, and SIG Network recommends migrating to Gateway API or another controller.
 
 | Edge Option | Data Plane | Model | Honest Position |
 | --- | --- | --- | --- |
 | Contour | Envoy | HTTPProxy CRD with delegation, plus Gateway API | Focused, stable; multi-team delegation is the differentiator |
-| Emissary-Ingress | Envoy | Mapping CRDs, self-service gateway | Feature-rich but maintainer-constrained since its sponsor stepped back |
-| Cilium Gateway API | Envoy embedded in Cilium | Gateway API native | One less component if Cilium is already your CNI |
+| Emissary-Ingress | Envoy | Mapping CRDs, self-service gateway | Feature-rich but maintainer-constrained since its founding company stepped back |
+| Cilium Gateway API | Envoy embedded in Cilium | Gateway API native | One component fewer if Cilium is already your CNI |
 
 | Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
@@ -90,7 +98,7 @@ Networking stacks in layers, and each project owns one. CNI is the bottom contra
 | **CoreDNS** (Graduated) | A chain-of-plugins DNS server; the default cluster DNS behind every Service and pod lookup in Kubernetes. | You rarely choose it affirmatively; you size, cache, and watch it, or deploy it standalone for labs and edge zones. | The default cluster DNS; a legitimate BIND alternative outside clusters. | Inherits `ndots:5` search-path amplification, and an OOM-killed CoreDNS takes cluster name resolution down with it. |
 | **Envoy** (Graduated) | A Layer 4 and Layer 7 proxy built to be driven dynamically by a control plane through the xDS API family. | You are building a platform edge or regional proxy tier and will own a control plane. | NGINX or HAProxy, when software rather than a human needs to write the config. | Unusable hand-configured at scale; "just Envoy" quietly becomes "Envoy plus the control plane you now maintain." |
 | **Contour** (Incubating) | An ingress controller driving Envoy, built around the HTTPProxy CRD's include-and-delegate model for multi-team ownership. | Multiple teams share clusters and need delegated, reviewable ingress ownership. | One contender filling the gap left by ingress-nginx's March 2026 retirement. | No built-in auth portal or rate limiting; those are wired externally. |
-| **Emissary-Ingress** (Incubating) | An Envoy-based API gateway with self-service Mapping CRDs that let application teams own their own routes. | You already run it; a planned migration beats a panicked one. | Alternative to Contour and Envoy Gateway for self-service ingress. | Its founding sponsor stepped back; check the bundled Envoy version and CVE response cadence before trusting it at an internet-facing edge. |
+| **Emissary-Ingress** (Incubating) | An Envoy-based API gateway with self-service Mapping CRDs that let application teams own their own routes. | You already run it; a planned migration beats a panicked one. | Alternative to Contour and Envoy Gateway for self-service ingress. | Ambassador Labs, which created it, stepped back from leading it, so releases depend on community maintainers; check the bundled Envoy version and CVE response time before trusting it at an internet-facing edge. |
 | **k8gb** (Incubating) | A global server load balancer using DNS alone to fail traffic over between clusters, with no proxy tier. | You need active-passive or coarse active-active cross-cluster failover without new data-plane infrastructure. | Cloud GSLB (Route 53, Traffic Manager) for on-prem and hybrid estates. | Failover speed is bounded by DNS TTLs and caching resolvers; sessions in flight are not moved. |
 | **gRPC** (Incubating) | A contract-first RPC framework over HTTP/2 with generated clients and servers, streaming, deadlines, and cancellation. | You are building internal service-to-service APIs, especially polyglot or streaming-heavy. | Hand-rolled REST for internal calls. | Long-lived HTTP/2 connections defeat ClusterIP's per-connection balancing; you need L7 awareness or you hot-spot one pod. |
 
@@ -101,12 +109,12 @@ Prove you need a mesh before adopting one. The payoff shows up when you need sev
 | Option | Data Plane | Model | Honest Position |
 | --- | --- | --- | --- |
 | Istio | Envoy sidecar, or ztunnel plus waypoints (ambient) | Full-featured, Kubernetes-centric, VM-capable | The feature ceiling and the complexity ceiling; ambient narrows the gap |
-| Linkerd | Purpose-built Rust micro-proxy sidecars | Deliberately minimal | Easiest mesh to run; stable releases are a commercial Buoyant product since 2.15 |
+| Linkerd | Purpose-built Rust micro-proxy sidecars | Deliberately minimal | Easiest mesh to run; since 2.15 (February 2024) stable releases come from vendors, chiefly Buoyant, not the open source project |
 
 | Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
 | **Istio** (Graduated) | The deepest mesh: SPIFFE-compatible mTLS, rich L7 traffic management, fine-grained authorization, in sidecar or ambient mode. | Requirements use its depth: multicluster, strict authz policy, L7 traffic engineering, or VM integration. | Alternative to Linkerd; new deployments should start ambient and add waypoints only where L7 is actually needed. | Two data-plane modes mean every existing install carries a migration question, and complexity concentrates even after ambient. |
-| **Linkerd** (Graduated) | The minimalist mesh: automatic mTLS, retries, load balancing, and golden-signal metrics from a small Rust micro-proxy. | The requirement list is mTLS, reliability, and metrics, and operational simplicity beats features. | Alternative to Istio for the common small-platform-team case. | Open source ships weekly, unsupported edge releases since 2.15; versioned stable builds with CVE backports are a Buoyant Enterprise product. |
+| **Linkerd** (Graduated) | The minimalist mesh: automatic mTLS, retries, load balancing, and golden-signal metrics from a small Rust micro-proxy. | The requirement list is mTLS, reliability, and metrics, and operational simplicity beats features. | Alternative to Istio for the common small-platform-team case. | Since 2.15 the open source project publishes only edge releases, about every ten days; versioned stable builds with CVE backports come from Buoyant Enterprise for Linkerd, which is free only for small organizations. |
 | **Meshery** (Incubating) | Not a mesh, a management and benchmarking plane for comparing meshes on your own workloads with repeatable performance runs. | You are in the evaluation phase: same app, same cluster, different meshes, measured. | Blog-post-driven mesh decisions. | Scope its cluster-deploy credentials carefully; a tool that can install a mesh can also remove one. |
 
 ## Observability and Chaos
@@ -136,7 +144,7 @@ Security here is at least six separate problems. Detection at runtime is Falco. 
 
 | Policy Option | Language | Scope | Honest Position |
 | --- | --- | --- | --- |
-| Open Policy Agent, with Gatekeeper | Rego | General purpose: admission, APIs, CI, Terraform | Most powerful and portable; Rego is a real language to learn |
+| Open Policy Agent, with Gatekeeper | Rego | General purpose: admission, APIs, CI, Terraform | Most expressive and portable; Rego is a real language to learn |
 | Kyverno | YAML plus CEL | Kubernetes-first | The platform-team favorite: validate, mutate, generate, no new language |
 | ValidatingAdmissionPolicy (in-tree) | CEL | Kubernetes admission validation only | No webhook to run; right for simple rules, not a policy program |
 
@@ -155,7 +163,7 @@ Security here is at least six separate problems. Detection at runtime is Falco. 
 
 ## Supply Chain
 
-These three projects are layers, not competitors. in-toto attests to how an artifact was produced. The Update Framework secures how artifacts and metadata are distributed. The Notary Project signs and verifies individual artifacts in OCI registries. One name belongs here that is not a CNCF project: sigstore, with its `cosign` CLI, lives at the OpenSSF; you will meet it in nearly every CNCF project's release pipeline.
+These three projects are layers, not competitors. in-toto attests to how an artifact was produced. The Update Framework secures how artifacts and metadata are distributed. The Notary Project signs and verifies individual artifacts in OCI registries. One name belongs here that is not a CNCF project: sigstore, with its `cosign` CLI, lives at the OpenSSF; you will meet it in many CNCF projects' release pipelines. [The cosign manual](/docs/cosign/) covers it.
 
 | Project | What It Protects | Core Artifact | Typical Verifier |
 | --- | --- | --- | --- |
@@ -206,15 +214,15 @@ These projects live beside your application code at runtime. Dapr gives app code
 | --- | --- | --- | --- | --- |
 | **Dapr** (Graduated) | A uniform sidecar API for distributed-systems building blocks: state, pub/sub, service invocation, actors, durable workflows, over swappable backend components. | You build many services needing the same distributed plumbing, and portability across environments is a real requirement. | Linking a broker or database SDK directly into every service. | A sidecar per pod costs memory and a hop of latency; it overlaps a service mesh only on mTLS and retries, and running both doubles the sidecar bill. |
 | **Knative** (Graduated) | Makes HTTP workloads serverless on Kubernetes: a URL, automatic revisions, traffic splitting, and request-based scale to zero. | Many request-driven services have idle periods and you want functions-platform ergonomics on your own clusters. | Plain Deployments plus an HPA, for services whose traffic has real idle time. | Cold starts are physics; always-on latency-sensitive services gain nothing from scale to zero and should set a minimum. |
-| **KEDA** (Graduated) | Scales workloads on signals the built-in HPA cannot see: queue depth, stream lag, cron, Prometheus queries, through 60-plus scalers. | Consumption-shaped workloads (queue consumers, stream processors, batch) need to track their sources. | The built-in HPA, for anything not CPU or memory shaped. | Scaling on source metrics can just move the bottleneck downstream; you still own the capacity math. |
-| **NATS** (Graduated, Nov 2026) | A small-core messaging system (publish, subscribe, request-reply) with JetStream adding persistence, streams, and KV and object stores. | Service-to-service messaging and edge connectivity need one small, dependable component instead of a messaging estate. | Kafka, when the workload is request-reply and work queues rather than high-throughput event streaming with deep retention. | A 2025 licensing dispute (the lead vendor tried pulling it from CNCF) was resolved in the project's favor, but maintainer concentration in one vendor is still worth weighing. |
+| **KEDA** (Graduated) | Scales workloads on signals the built-in HPA cannot see: queue depth, stream lag, cron, Prometheus queries, through more than 70 built-in scalers. | Consumption-shaped workloads (queue consumers, stream processors, batch) need to track their sources. | The built-in HPA, for anything not CPU or memory shaped. | Scaling on source metrics can move the bottleneck downstream; you still own the capacity math. |
+| **NATS** (Graduated, Nov 2026) | A small-core messaging system (publish, subscribe, request-reply) with JetStream adding persistence, streams, and KV and object stores ([the NATS manual](/docs/nats/)). | Service-to-service messaging and edge connectivity need one small, dependable component instead of a messaging estate. | Kafka, when the workload is request-reply and work queues rather than high-throughput event streaming with deep retention. | In 2025 Synadia, the lead vendor, moved to take NATS out of the CNCF and relicense future server releases; the May 2025 settlement kept it in the CNCF under Apache 2.0 with the trademark transferred to the Linux Foundation, but contributions still concentrate in one company. |
 | **CloudEvents** (Graduated) | Not a server, a specification: a common event envelope with precise bindings to HTTP, Kafka, AMQP, MQTT, NATS, and gRPC. | Events cross team or system boundaries, especially with Knative Eventing in the mix. | An in-house envelope convention, which is fine inside one team and a tax everywhere else. | It standardizes the envelope, not the payload; schema versioning for `data` is still your problem. |
-| **OpenFeature** (Incubating) | A vendor-neutral feature-flag evaluation API with pluggable providers, making flag backends swappable the way OpenTelemetry made telemetry backends swappable. | You introduce feature flags into code expected to live for years. | Coding directly against a vendor SDK, which is only defensible if you are certain the vendor outlives the code. | Still pre-1.0 in spec and in its own flagd backend; SDK compliance rolls out unevenly across languages. |
+| **OpenFeature** (Incubating) | A vendor-neutral feature-flag evaluation API with pluggable providers, making flag backends swappable the way OpenTelemetry made telemetry backends swappable. | You introduce feature flags into code expected to live for years. | Coding directly against a vendor SDK, which is only defensible if you are certain the vendor outlives the code. | The specification is still pre-1.0 (v0.9.0 in 2026) and so is the flagd backend, although the Go, Java, JavaScript and .NET SDKs reached 1.0; conformance still varies by language. |
 | **Microcks** (Incubating) | Turns API specifications (OpenAPI, AsyncAPI, gRPC, GraphQL, SOAP) into live mocks and contract tests, including async Kafka-style APIs. | Multiple teams integrate through specified APIs, or a consumer needs a dependency's API before it ships. | Hand-rolled mock servers per protocol, and manual contract reviews. | Mocks are only as good as the examples in your specs; thin specs yield thin mocks. |
 
 ## Data and Storage
 
-Stateful systems are where Kubernetes stops being forgiving. Storage providers (Rook, Longhorn, CubeFS) genuinely compete for the "where do my PersistentVolumes come from" decision. Data systems (etcd, TiKV, Vitess, Strimzi) compete with the broader database and broker market, not with each other. Operators make day 1 look trivial; none of them make day 2 trivial.
+Stateful systems are where Kubernetes stops being forgiving. Storage providers (Rook, Longhorn, CubeFS) compete directly for the "where do my PersistentVolumes come from" decision. Data systems (etcd, TiKV, Vitess, CloudNativePG, Strimzi) compete with the broader database and broker market, not with each other; [the Databases manual](/docs/databases/) covers choosing among them. Operators make day 1 look trivial; none of them make day 2 trivial.
 
 | Dimension | Rook (Ceph) | Longhorn | CubeFS |
 | --- | --- | --- | --- |
@@ -230,7 +238,8 @@ Stateful systems are where Kubernetes stops being forgiving. Storage providers (
 | **CubeFS** (Graduated) | A distributed storage system serving one dataset over POSIX, HDFS-compatible, and S3-compatible protocols at hundreds-of-petabyte scale. | You are consolidating file, object, and HDFS access for data and AI platforms at serious scale. | Running three separate systems for file, object, and big-data access. | Community and documentation depth concentrate in Chinese-language channels; below hundreds of terabytes the machinery outweighs the benefit. |
 | **TiKV** (Graduated) | A distributed, transactional key-value store with Raft-replicated regions and a Placement Driver; the storage layer under TiDB, usable standalone. | You are building a system that needs a scalable transactional KV substrate and would otherwise build sharding yourself. | Rolling your own sharded key-value layer. | Almost nobody needs a bare distributed KV; most adopters actually want TiDB running on top of it. |
 | **Vitess** (Graduated) | Scales MySQL horizontally without leaving MySQL, via a query-routing proxy in front of many shards with live resharding. | A MySQL estate hits vertical limits and the team and tooling are MySQL-shaped. | Manual sharding, read replicas, and application-level partitioning. | Complexity floor is real; one database on one server does not want Vitess, and the sharding key is still entirely your decision. |
-| **Strimzi** (Incubating) | Runs Apache Kafka on Kubernetes as operators, reconciling brokers, topics, users, and MirrorMaker 2 as declarative objects. | You have already decided on self-hosted Kafka on Kubernetes; running it there without an operator is self-harm. | Hand-tended Kafka clusters and runbook-driven certificate rotation. | The Kafka 4.0 KRaft transition (ZooKeeper removed) is a cliff edge for older estates; read release notes before crossing it. |
+| **CloudNativePG** (Incubating, Nov 2026) | A Kubernetes operator for PostgreSQL that manages a primary and its streaming replicas directly, with failover, rolling updates, and backup and point-in-time recovery to object storage. | You want PostgreSQL on Kubernetes with operator-driven failover and recovery instead of a hand-built StatefulSet. | Hand-tended PostgreSQL on VMs, or a managed cloud database when you cannot use one. | Object-store backup moved out of the operator: the in-tree Barman Cloud support has been deprecated since 1.26 in favor of the Barman Cloud Plugin, so start new clusters on the plugin. |
+| **Strimzi** (Incubating) | Runs Apache Kafka on Kubernetes as operators, reconciling brokers, topics, users, and MirrorMaker 2 as declarative objects. | You have already decided on self-hosted Kafka on Kubernetes; running it there without an operator is self-harm. | Hand-tended Kafka clusters and runbook-driven certificate rotation. | Kafka 4.0 (March 2025) removed ZooKeeper entirely, so a ZooKeeper-based cluster must migrate to KRaft before it can upgrade; read the Strimzi upgrade notes before crossing that line. |
 | **Fluid** (Incubating) | A data orchestration layer with a Dataset abstraction binding remote data to pluggable caching runtimes, scheduling pods near warm data. | Training and analytics jobs are IO-bound against remote storage and GPU idle time is a visible cost. | Building cache plumbing yourself, per engine, or accepting the latency. | You now run cache clusters, with memory and SSD budgets and a second place data can go stale. |
 
 ## Machine Learning
@@ -255,24 +264,126 @@ KubeEdge and OpenYurt both extend a cluster to edge nodes over unreliable links 
 
 | Project | What It Is | Reach For It When | Replaces or Extends | Gotcha |
 | --- | --- | --- | --- | --- |
-| **KubeEdge** (Graduated) | Extends a Kubernetes control plane to edge nodes over a purpose-built cloud-edge channel, with device CRDs and protocol mappers for IoT. | Edges are genuinely constrained or disconnected and physical devices must be modeled and managed. | OpenYurt, when devices and deep disconnection, not just distance, dominate the problem. | EdgeCore is not a kubelet; some ecosystem agents and CNI assumptions need edge-specific handling. |
+| **KubeEdge** (Graduated) | Extends a Kubernetes control plane to edge nodes over a purpose-built cloud-edge channel, with device CRDs and protocol mappers for IoT. | Edges are constrained or disconnected and physical devices must be modeled and managed. | OpenYurt, when devices and deep disconnection, not only distance, dominate the problem. | EdgeCore is not a kubelet; some ecosystem agents and CNI assumptions need edge-specific handling. |
 | **OpenYurt** (Incubating) | Converts a standard cluster into an edge cluster with no forked components, via a caching proxy beside the stock kubelet plus per-site node pools. | Edges are small-server-shaped across many sites and you want to stay close to stock upstream Kubernetes. | KubeEdge, when your edges run ordinary workloads rather than managing physical devices. | Autonomy is cache-deep; it replays what it has seen, so very long disconnections have edges KubeEdge's local store handles more thoroughly. |
 | **metal3-io** (Incubating) | A declarative API for bare metal servers: the BareMetalHost CRD and operator inspect, power-manage, and image hardware through kubectl. | Fleets of bare metal must become and remain Kubernetes clusters declaratively, especially under Cluster API. | PXE scripts and hand-tended server provisioning. | Needs a management cluster to exist first, and BMC fleets are notoriously inconsistent across vendors. |
-| **Crossplane** (Graduated) | Turns a Kubernetes cluster into a control plane for anything with an API; providers reconcile external resources continuously. | A platform team offers infrastructure self-service with one reconciled control plane behind one GitOps front door. | Plan-and-apply tooling, for teams that actually want continuous drift correction instead of periodic review. | A control plane that can delete production databases is itself critical infrastructure; the v1-to-v2 transition means two dialects are still in the wild. |
+| **Crossplane** (Graduated) | Turns a Kubernetes cluster into a control plane for anything with an API; providers reconcile external resources continuously. | A platform team offers infrastructure self-service with one reconciled control plane behind one GitOps front door. | Plan-and-apply tooling, for teams that actually want continuous drift correction instead of periodic review. | A control plane that can delete production databases is itself critical infrastructure; Crossplane 2.0 (August 2025) made composite and managed resources namespaced, so v1-style and v2-style manifests are both in the wild. |
 
 ## Reading a Project Page Correctly
 
-A few habits keep you from getting burned by a stale summary, including this one:
+Every level and gotcha above is a snapshot, so the habit that matters most is checking a project yourself before you bet architecture on it. A few rules keep you from being burned by a stale summary, including this one:
 
-* Check cncf.io/projects directly before you commit architecture to anything above; status changes between KubeCon events, and this manual is a snapshot.
-* A Graduated badge means governance and adoption, not fitness for your estate. The weaknesses column above is the point of this manual; project marketing rarely volunteers it.
-* "On the landscape" (landscape.cncf.io) and "hosted by the CNCF" are different claims. A vendor logo on the landscape map passed no review at all.
-* Single-vendor concentration (Linkerd and Buoyant, NATS and Synadia, HAMi and dynamia.ai) is not disqualifying, but it changes what you are actually trusting: one company's roadmap and solvency, with CNCF code ownership as the backstop if that company steps back.
-* When a project's release notes mention a major rewrite (Crossplane v2, Helm 4, KServe's LLMInferenceService), assume the blog posts and tutorials you find first describe the old version until you check the date.
+* Check the project's level on the CNCF project roster before you commit. Levels change between KubeCon events, and the TOC vote can come weeks before the public announcement: KubeVirt and NATS were approved in early November 2026 and announced on November 10.
+* A graduated badge means governance and adoption, not fitness for your estate. The gotcha column above is the point of this manual; project marketing rarely volunteers it.
+* "On the landscape" and "hosted by the CNCF" are different claims. A logo on the landscape map passed no review at all.
+* Single-vendor concentration (Linkerd and Buoyant, NATS and Synadia, HAMi and Dynamia AI) is not disqualifying, but it changes what you are trusting: one company's roadmap and solvency, with CNCF ownership of the code and trademark as the backstop if that company steps back.
+* When a project's release notes mention a major rewrite (Crossplane 2.0 in August 2025, Helm 4 in November 2025, KServe's LLMInferenceService in 2026), assume the first blog posts and tutorials you find describe the old version until you check their date.
+
+The CNCF publishes the landscape as a data file, so you can check a project's level from a terminal. This command prints the name and level for one project; on 9 December 2026 it printed the following for KubeVirt:
+
+```console
+$ curl -sL https://raw.githubusercontent.com/cncf/landscape/master/landscape.yml | grep -A6 'name: KubeVirt$' | grep -E 'name:|project:'
+            name: KubeVirt
+            project: graduated
+```
+
+The same file records `accepted`, `incubating`, `graduated` and `archived` dates under each project's `extra` key. To see whether a project's repository has gone quiet or been archived, ask the GitHub API; replace the owner and repository with the project you are checking:
+
+```console
+$ curl -s https://api.github.com/repos/<owner>/<repo> | jq '{archived, pushed_at}'
+```
+
+## When It Breaks
+
+Adopting a CNCF project fails in a handful of recognizable ways. Each entry names the symptom, the usual cause, how to confirm it, and the fix.
+
+### A Project You Depend On Stopped Releasing
+
+The maintainers left, the sponsoring company stepped back, or the project was retired or archived, as ingress-nginx was in March 2026. Check the repository's archive flag and last push with the GitHub API command above, and the project's level in the landscape data. Plan a migration while the old version still runs: pick the replacement, run both side by side, and move traffic before the next CVE lands on the unmaintained one.
+
+### A Tutorial's Commands Fail Against the Version You Installed
+
+The tutorial describes an older major version; this is common after major changes such as Crossplane 2.0, Helm 4 and Istio's ambient mode. Compare the tutorial's date and version with the project's release notes. Work from the project's versioned documentation for the release you run, not from the first search result.
+
+### Two Tools Fight Over the Same Job
+
+Two policy engines reject the same object for different reasons, two schedulers race for the same nodes, or two multicluster managers both push to the same clusters. Overlapping adoption is the cause: each team picked its own tool for a slot that should have one owner. List which tool owns each slot (admission policy, scheduling, multicluster placement, GitOps) and remove the duplicate, keeping the one whose scope matches the job.
+
+### The Graduated Project Costs More to Run Than It Saves
+
+The team adopted a broad platform for a narrow need, for example a full mesh for encryption in transit or a portal for a dozen services. Write down the features you use and the components you run to get them. If you use a small fraction, step down to the narrower tool from [Fast Picks](#fast-picks) or to what the platform already provides.
+
+### The Vendor Behind a Project Changed Its Terms
+
+A single-vendor project changed its release model or license for its own builds, as Linkerd's stable releases did in 2024. Read the announcement for what changed: the open source code, the build artifacts, or only support. Budget for the vendor's distribution, move to building and patching releases yourself, or plan a migration, and record the decision with a date to revisit it.
+
+### An Operator Made Day 1 Easy and Day 2 Hard
+
+The operator installed a stateful system (Ceph, Kafka, PostgreSQL) in minutes, and the first failure needs expertise nobody on the team has. Check whether anyone has run a restore, a failover or a major upgrade in a test environment. Rehearse those three before production traffic depends on the system; if nobody can, use a managed service instead.
+
+## Quick Reference
+
+### Levels at a Glance
+
+| Level | Count on 9 December 2026 | Meaning |
+| --- | --- | --- |
+| Graduated | 41 | Verified production adoption, multi-organization maintainers, third-party security review |
+| Incubating | 38 | Verified adopters, security self-assessment, documented governance |
+| Sandbox | 163 | Early-stage, accepted for neutral development |
+| Archived | 28 | Retired by the TOC; no foundation support |
+
+### Level Changes in 2026
+
+The months below are the TOC approval dates recorded in the CNCF landscape data; public announcements sometimes followed weeks later.
+
+| Project | Change | Month approved |
+| --- | --- | --- |
+| Fluid | Moved to incubating | January 2026 |
+| Tekton | Moved to incubating | March 2026 |
+| Kyverno | Graduated | March 2026 |
+| Microcks | Moved to incubating | May 2026 |
+| OpenTelemetry | Graduated | May 2026 |
+| HAMi | Moved to incubating | July 2026 |
+| Confidential Containers | Moved to incubating | July 2026 |
+| Buildpacks | Graduated | July 2026 |
+| k8gb | Moved to incubating | July 2026 |
+| Kubeflow | Graduated | July 2026 |
+| Karmada | Graduated | September 2026 |
+| Meshery | Moved to incubating | September 2026 |
+| NATS | Graduated | November 2026 |
+| CloudNativePG | Moved to incubating | November 2026 |
+| KubeVirt | Graduated | November 2026 |
+| Open Cluster Management | Moved to incubating | November 2026 |
+
+### Graduated Projects by Area
+
+| Area | Graduated projects |
+| --- | --- |
+| Orchestration | Kubernetes, Karmada, KubeVirt |
+| Runtime and images | containerd, CRI-O, Buildpacks, Dragonfly, Harbor |
+| Networking | Cilium, CoreDNS, Envoy |
+| Service mesh | Istio, Linkerd |
+| Observability | Prometheus, OpenTelemetry, Jaeger, Fluentd |
+| Security and identity | Falco, Open Policy Agent, Kyverno, cert-manager, SPIFFE, SPIRE |
+| Supply chain | in-toto, The Update Framework |
+| Application delivery | Helm, Flux, Argo |
+| Application runtime | Dapr, Knative, KEDA, NATS, CloudEvents |
+| Data and storage | etcd, Rook, CubeFS, TiKV, Vitess |
+| Machine learning | Kubeflow |
+| Edge and infrastructure | KubeEdge, Crossplane |
 
 ## Sources
 
-- [https://www.cncf.io/projects/](https://www.cncf.io/projects/) (Graduated and Incubating project roster, checked 2026-12-09)
-- [https://landscape.cncf.io/](https://landscape.cncf.io/) (the full market landscape, not a maturity list)
-- [https://www.cncf.io/toc/](https://www.cncf.io/toc/) (Technical Oversight Committee, graduation criteria)
-- [https://www.cncf.io/announcements/](https://www.cncf.io/announcements/) (graduation and incubation announcements, including KubeVirt and NATS, both November 10, 2026)
+- [CNCF projects](https://www.cncf.io/projects/): the roster of hosted projects and their current levels.
+- [CNCF landscape data file](https://github.com/cncf/landscape/blob/master/landscape.yml): each project's level and its accepted, incubating, graduated and archived dates, used for the counts and the 2026 changes.
+- [CNCF landscape](https://landscape.cncf.io/): the full market map, which carries no maturity claim.
+- [CNCF TOC graduation application template](https://github.com/cncf/toc/blob/main/.github/ISSUE_TEMPLATE/template-graduation-application.md) and [incubation application template](https://github.com/cncf/toc/blob/main/.github/ISSUE_TEMPLATE/template-incubation-application.md): the criteria for each level.
+- [CNCF announces KubeVirt graduation](https://www.cncf.io/announcements/2026/11/10/cloud-native-computing-foundation-announces-kubevirt-graduation/) and [CNCF announces NATS graduation](https://www.cncf.io/announcements/2026/11/10/cncf-announces-nats-graduation-solidifying-a-production-ready-foundation-for-messaging-across-cloud-and-edge/): the November 10, 2026 announcements.
+- [CNCF and Synadia align on the future of NATS](https://www.cncf.io/announcements/2025/05/01/cncf-and-synadia-align-on-securing-the-future-of-the-nats-io-project/): the 2025 settlement.
+- [Kubernetes blog, "Ingress NGINX Retirement: What You Need to Know"](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/): the March 2026 retirement and the Gateway API recommendation.
+- [Announcing Linkerd 2.15](https://linkerd.io/2024/02/21/announcing-linkerd-2.15/): the change to vendor-produced stable releases.
+- [Announcing Crossplane 2.0](https://blog.crossplane.io/announcing-crossplane-2-0/): namespaced composite and managed resources.
+- [Helm 4 released](https://helm.sh/blog/helm-4-released): the November 2025 major release.
+- [KServe 0.17 release](https://kserve.github.io/website/blog/kserve-0.17-release): LLMInferenceService reaching production readiness.
+- [OpenFeature mid-2026 update](https://openfeature.dev/blog/openfeature-mid-2026-update): specification v0.9.0.
+- [KEDA scalers](https://keda.sh/docs/latest/scalers/): the list of built-in scalers.
