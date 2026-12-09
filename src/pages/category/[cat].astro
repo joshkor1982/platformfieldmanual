@@ -1,0 +1,75 @@
+---
+// One shelf per category: the manuals that belong to it, each readable online or as a PDF.
+import '../../styles/fonts.css';
+import '../../styles/pro.css';
+import SiteNav from '../../components/SiteNav.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import { loadCatalog } from '../../lib/catalog';
+import { CATEGORIES } from '../../lib/categories.mjs';
+
+export async function getStaticPaths() {
+  return CATEGORIES.map((c) => ({ params: { cat: c.key }, props: { category: c } }));
+}
+
+const { category } = Astro.props;
+const { modules, pdfs } = await loadCatalog();
+const bySlug = new Map(modules.map((m) => [m.url.replace(/^\/docs\//, '').replace(/\/$/, ''), m]));
+const shelf = category.slugs
+  .map((slug) => {
+    const m = bySlug.get(slug);
+    if (!m) return null;
+    return {
+      slug,
+      url: m.url,
+      short: m.title.replace(/\s*Field Manual$/, ''),
+      pdf: pdfs.includes(`${slug}.pdf`) ? `/field-manuals/${slug}.pdf` : null,
+      cover: `/field-manuals/covers-dark/${slug}.png`,
+    };
+  })
+  .filter(Boolean)
+  .sort((a, b) => a.short.toLowerCase().localeCompare(b.short.toLowerCase()));
+
+const title = `${category.title} | Platform Field Manual`;
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={category.blurb} />
+    <meta name="theme-color" content="#0e1116" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main>
+      <div class="page">
+        <nav class="crumb" aria-label="Breadcrumb"><a href="/#categories">Library</a> <span>/</span> {category.title}</nav>
+        <section class="band" aria-labelledby="catHeading" style="padding-top: 8px">
+          <div class="band-head">
+            <h2 id="catHeading">{category.title}</h2>
+            <span class="rule" aria-hidden="true"></span>
+            <span class="band-link">{shelf.length} manual{shelf.length === 1 ? '' : 's'}</span>
+          </div>
+          <p class="band-sub">{category.blurb}</p>
+          <div class="shelf-grid">
+            {shelf.map((b, i) => (
+              <article class="vol">
+                <a class="vol-cover" href={b.url} aria-label={`Read the ${b.short} Field Manual`}>
+                  <img src={b.cover} alt="" width="570" height="900" loading={i < 8 ? 'eager' : 'lazy'} decoding="async" />
+                </a>
+                <h3>{b.short}</h3>
+                <div class="vol-actions">
+                  <a href={b.url}>Read</a>
+                  {b.pdf && <a href={b.pdf} download>PDF</a>}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+  </body>
+</html>

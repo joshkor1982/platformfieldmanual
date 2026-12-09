@@ -1,0 +1,46 @@
+// The library's categories, modeled on the CNCF landscape's top-level groups,
+// plus one general shelf. Every manual belongs to exactly one category.
+export const CATEGORIES = [
+  {
+    key: 'orchestration',
+    title: 'Orchestration and Management',
+    blurb: 'Kubernetes and everything that schedules, routes and connects workloads.',
+    slugs: ['kubernetes', 'kubernetes_security', 'helm', 'istio', 'traefik', 'haproxy', 'nginx', 'nats'],
+  },
+  {
+    key: 'runtime',
+    title: 'Runtime',
+    blurb: 'Containers, container networking, and the storage under them.',
+    slugs: ['docker', 'podman', 'cilium', 'longhorn', 'velero'],
+  },
+  {
+    key: 'provisioning',
+    title: 'Provisioning',
+    blurb: 'Turning bare machines and accounts into platforms, repeatably.',
+    slugs: ['terraform', 'ansible', 'harbor', 'zarf'],
+  },
+  {
+    key: 'security',
+    title: 'Security and Compliance',
+    blurb: 'Identity, certificates, secrets, policy and scanning.',
+    slugs: ['falco', 'kyverno', 'trivy', 'cosign', 'cert_manager', 'spire', 'secrets', 'tls_certificates', 'mtls_x509', 'keycloak', 'ory', 'linux_hardening'],
+  },
+  {
+    key: 'delivery',
+    title: 'App Definition and Delivery',
+    blurb: 'Git to running software: pipelines, GitOps and releases.',
+    slugs: ['git', 'gitlab', 'pipelines', 'argocd', 'flux'],
+  },
+  {
+    key: 'observability',
+    title: 'Observability and Analysis',
+    blurb: 'Seeing what the platform is doing, and triaging it when it breaks.',
+    slugs: ['observability', 'opentelemetry', 'platform_triage'],
+  },
+  {
+    key: 'general',
+    title: 'General Platform Engineering',
+    blurb: 'The ground floor: Linux, networking and the connective tissue. Pocket guides land here.',
+    slugs: ['linux_systemd', 'networking', 'netbird'],
+  },
+];
