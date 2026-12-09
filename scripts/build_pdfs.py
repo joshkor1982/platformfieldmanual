@@ -180,10 +180,10 @@ def insert_cover(pdf_path: Path, cover_png: Path) -> None:
                 check=True, capture_output=True,
             )
         cr = PdfReader(cover_pdf)
-        cover_page = cr.pages[0]
-        cover_page.scale_to(w, h)
         writer = PdfWriter()
-        writer.add_page(cover_page)
+        # pypdf 7 only scales pages already attached to a writer
+        writer.add_page(cr.pages[0])
+        writer.pages[0].scale_to(w, h)
         for p in reader.pages:
             writer.add_page(p)
         out = Path(td) / "out.pdf"

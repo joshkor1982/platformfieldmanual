@@ -18,10 +18,10 @@ def swap(pdf_path: Path, cover_png: Path):
         subprocess.run(["sips", "-s", "format", "pdf", str(cover_png), "--out", str(cover_pdf)],
                        check=True, capture_output=True)
         cr = PdfReader(cover_pdf)
-        page = cr.pages[0]
-        page.scale_to(w, h)
         writer = PdfWriter()
-        writer.add_page(page)
+        # pypdf 7 only scales pages already attached to a writer
+        writer.add_page(cr.pages[0])
+        writer.pages[0].scale_to(w, h)
         for p in reader.pages[1:]:
             writer.add_page(p)
         out = Path(td) / "out.pdf"
