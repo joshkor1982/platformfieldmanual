@@ -1,6 +1,6 @@
 ---
 title: "Linux and systemd Field Manual"
-description: "Units, journals, disks, processes, users, and host triage on any distribution."
+description: "Read host state, run services and timers with systemd, query the journal, and triage disks, memory, and processes on Debian, Ubuntu, RHEL, and Fedora."
 sidebar:
   label: "Linux and systemd"
   order: 29
@@ -12,11 +12,31 @@ Download the [Linux and systemd PDF](/field-manuals/linux_systemd.pdf) for offli
 
 ## About This Manual
 
-This manual covers day-to-day Linux administration on systemd distributions: reading system state, driving units and the journal, processes, disks, networking, users, packages, and performance triage. It covers the two families you meet in the field: **Debian and Ubuntu** (checked against Debian 13 and Ubuntu 24.04 and 26.04 LTS, apt and dpkg) and **RHEL and Fedora** (checked against RHEL 9 and 10 and current Fedora, dnf and rpm). The systemd commands were written against **systemd 257**, the version Debian 13 and RHEL 10 ship; everything here works back to systemd 252 (RHEL 9) unless flagged inline.
+This manual covers day-to-day administration of a Linux host that runs systemd: reading system state, running services and timers, querying the journal, and working with processes, disks, users, packages, and performance counters. It is for an engineer who can use a shell and now has to keep a server healthy. Shell syntax and the text tools you pipe these commands into live in [the Shell and Coreutils manual](/docs/shell_coreutils/); locking a host down lives in [the Linux Hardening manual](/docs/linux_hardening/); network diagnosis beyond the basics lives in [the Networking manual](/docs/networking/).
 
-Every command was checked against the official documentation and man pages on 2026-10-27. Sample output appears only where it is deterministic; most of these commands report live state, so entries show the command alone. Placeholders sit in angle brackets. Commands that genuinely require root are shown with `sudo`.
+It covers the two distribution families you meet in the field. **Debian and Ubuntu** (Debian 13, Ubuntu 24.04 LTS and 26.04 LTS) use apt and dpkg; **RHEL and Fedora** (RHEL 9 and 10, current Fedora) use dnf and rpm. Those releases ship systemd 252 (RHEL 9), 255 (Ubuntu 24.04), 257 (Debian 13 and RHEL 10), and 259 (Ubuntu 26.04); the current upstream release line is systemd 262. Every command here works on systemd 252 and later. Commands and defaults were checked against the systemd manual pages, the util-linux and procps manual pages, and the distribution release notes on 2026-12-09. Placeholders sit in angle brackets, and commands that need root are shown with `sudo`.
+
+## What It Is
+
+A Linux server is the kernel plus a user space: the programs, libraries, and configuration that a distribution packages around it. On every mainstream distribution, the first program the kernel starts (process ID 1) is **systemd**. It brings the machine up, starts every service in dependency order, restarts the ones that crash, and stops them cleanly at shutdown.
+
+systemd describes everything it manages as a **unit**, defined in a small text file. The unit types you use most:
+
+| Unit Type | What It Manages | Example |
+| --- | --- | --- |
+| `.service` | A process or a one-time job | `sshd.service` |
+| `.timer` | A schedule that starts a service | `logrotate.timer` |
+| `.mount` | A mounted filesystem | `var-lib-data.mount` |
+| `.socket` | A listening socket that starts a service on first connection | `docker.socket` |
+| `.target` | A named group of units, used as a boot milestone | `multi-user.target` |
+
+Packages install unit files under `/usr/lib/systemd/system/` (or `/lib/systemd/system/` on older Debian layouts). Your own units and overrides go under `/etc/systemd/system/`, which takes precedence. A **drop-in** is a small file in `/etc/systemd/system/<unit>.d/` that changes only the settings it names, so a package upgrade never overwrites your change.
+
+Two more systemd components appear throughout. **journald** collects log output from every unit and the kernel into one indexed store, which you read with `journalctl`. **systemctl** is the command that starts, stops, and inspects units. When a host misbehaves, start with the state checks in the next section; the cross-layer method for deciding where to look lives in [the Platform Triage manual](/docs/platform_triage/).
 
 ## System State at a Glance
+
+These five checks tell you within a minute whether the host is short of CPU, memory, or disk. Run them before you touch any service.
 
 Print uptime and load averages:
 
@@ -24,7 +44,7 @@ Print uptime and load averages:
 $ uptime
 ```
 
-The three numbers are the run queue averaged over 1, 5, and 15 minutes: roughly, how many processes wanted CPU or uninterruptible disk I/O. As a rule of thumb, sustained load above the CPU count means queueing; compare against `nproc`.
+The three numbers are the load averaged over 1, 5, and 15 minutes: the count of processes running, waiting for CPU, or waiting in uninterruptible disk I/O. Load is not a percentage. Compare it with the CPU count from `nproc`; sustained load above that count means work is queueing. High load with idle CPUs usually points at storage.
 
 Print memory in human units:
 
@@ -32,7 +52,7 @@ Print memory in human units:
 $ free -h
 ```
 
-Read the `available` column, not `free`: Linux keeps spare RAM as page cache and releases it on demand. Low `available` plus nonzero `swap used` growth is real memory pressure.
+Read the `available` column, not `free`. Linux uses spare RAM as page cache and gives it back on demand, so a low `free` value is normal. Low `available` together with growing swap use is real memory pressure.
 
 Print filesystem usage in human units:
 
@@ -40,7 +60,7 @@ Print filesystem usage in human units:
 $ df -h
 ```
 
-Print inode usage, which fills up independently of bytes:
+Print inode usage. Every file uses one inode, and a filesystem can run out of inodes while it still has free bytes:
 
 ```console
 $ df -i
@@ -52,17 +72,21 @@ Watch processes live:
 $ top
 ```
 
-The `top` keys worth knowing: `1` shows per-CPU bars, `M` sorts by memory, `P` sorts by CPU, `c` shows full command lines, `k` kills a PID, `q` quits. In `htop` (a separate package), `F6` picks the sort column, `F5` shows the process tree, and `F4` filters by name.
+The `top` keys worth knowing: `1` shows per-CPU rows, `M` sorts by memory, `P` sorts by CPU, `c` shows full command lines, `k` kills a PID, and `q` quits. In `htop` (a separate package), `F6` picks the sort column, `F5` shows the process tree, and `F4` filters by name.
 
-Print how long the kernel spent in each state since boot, one summary line:
+Print five samples of memory, swap, I/O, and CPU counters, one second apart:
 
 ```console
 $ vmstat 1 5
 ```
 
-## systemd Units
+The first line reports averages since boot; the lines after it show the current rate. [Performance Triage](#performance-triage) explains which columns to read.
 
-Show one unit's state, recent log lines, and the cgroup's processes:
+## Control Units With `systemctl`
+
+With the host's resources checked, move to the services themselves. `systemctl` changes and reports unit state. Commands that only read state run without `sudo`.
+
+Show one unit's state, recent log lines, and the processes in its control group:
 
 ```console
 $ systemctl status <unit>
@@ -92,52 +116,10 @@ Reload its configuration without a restart, where the service supports it:
 $ sudo systemctl reload <unit>
 ```
 
-Enable a unit at boot and start it now, one command:
+Enable a unit at boot and start it now, in one command:
 
 ```console
 $ sudo systemctl enable --now <unit>
-```
-
-List every unit that is in a failed state:
-
-```console
-$ systemctl list-units --failed
-```
-
-Print a unit file plus every drop-in that modifies it, with paths:
-
-```console
-$ systemctl cat <unit>
-```
-
-Edit a unit by creating a drop-in override, never by editing the packaged file:
-
-```console
-$ sudo systemctl edit <unit>
-```
-
-That opens an editor on `/etc/systemd/system/<unit>.d/override.conf`; only the lines you write there override the original, and the override survives package upgrades. Use `--full` to copy and replace the whole unit file instead.
-
-Make systemd re-read unit files after any manual change under `/etc/systemd`:
-
-```console
-$ sudo systemctl daemon-reload
-```
-
-:::caution
-Masking links a unit to `/dev/null`: nothing can start it, including dependencies and manual starts, until you unmask it. People lose hours to a forgotten mask.
-:::
-
-Prevent a unit from ever starting:
-
-```console
-$ sudo systemctl mask <unit>
-```
-
-Undo it:
-
-```console
-$ sudo systemctl unmask <unit>
 ```
 
 Check whether a unit is enabled, without the rest of the status output:
@@ -146,9 +128,104 @@ Check whether a unit is enabled, without the rest of the status output:
 $ systemctl is-enabled <unit>
 ```
 
-## The Journal
+List every unit in the failed state:
 
-Read one unit's log, newest last:
+```console
+$ systemctl list-units --failed
+```
+
+Print a unit file plus every drop-in that modifies it, with their paths:
+
+```console
+$ systemctl cat <unit>
+```
+
+Change a unit by creating a drop-in, never by editing the packaged file:
+
+```console
+$ sudo systemctl edit <unit>
+```
+
+That opens an editor on `/etc/systemd/system/<unit>.d/override.conf`. Only the settings you write there override the original, and systemctl reloads the unit definitions when you save, so a restart applies the change. `--full` copies the whole unit file to `/etc/systemd/system/` for you to replace instead.
+
+When you change unit files by any other means (a configuration management tool, a copy, a text editor), tell systemd to read them again:
+
+```console
+$ sudo systemctl daemon-reload
+```
+
+:::caution
+Masking links a unit to `/dev/null`. Nothing can start it, not a dependency, not a manual `start`, until you unmask it. A forgotten mask is a common reason a service "will not start" with no error in its own log.
+:::
+
+Prevent a unit from ever starting:
+
+```console
+$ sudo systemctl mask <unit>
+```
+
+Undo the mask:
+
+```console
+$ sudo systemctl unmask <unit>
+```
+
+## Write a Service Unit
+
+Sooner or later you run your own program as a service. A unit file tells systemd what to run, as which user, and what to do when it exits.
+
+A minimal long-running service:
+
+```ini
+# /etc/systemd/system/app.service
+[Unit]
+Description=Example application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=app
+ExecStart=/usr/local/bin/app --config /etc/app/app.conf
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+```
+
+What each setting does:
+
+- `After=` and `Wants=` order the start after the network is configured. `After=` alone orders without pulling the target in.
+- `User=` runs the process as an unprivileged account instead of root.
+- `ExecStart=` takes an absolute path. systemd does not run a shell, so pipes, redirection, and `$VAR` expansion from your login shell do not apply.
+- `Restart=on-failure` restarts the process when it exits with an error or is killed by a signal. The default is `Restart=no`.
+- `WantedBy=multi-user.target` is what `enable` hooks the unit into, so it starts at boot.
+
+Restarts are rate-limited. By default, a unit that starts more than 5 times within 10 seconds (`StartLimitBurst=` and `StartLimitIntervalSec=`) stops being restarted and enters the failed state with the result `start-limit-hit`.
+
+Check the file for errors before you load it:
+
+```console
+$ systemd-analyze verify /etc/systemd/system/app.service
+```
+
+Load the new file:
+
+```console
+$ sudo systemctl daemon-reload
+```
+
+Enable and start it:
+
+```console
+$ sudo systemctl enable --now app.service
+```
+
+## Read the Journal
+
+Every service you start writes its output to the journal, so this is where you go next when a unit misbehaves. `journalctl` reads it; you need `sudo` or membership in the `systemd-journal` or `adm` group to read other users' and system entries.
+
+Read one unit's log, oldest first:
 
 ```console
 $ journalctl -u <unit>
@@ -160,19 +237,19 @@ Read the last 100 lines and follow new ones:
 $ journalctl -u <unit> -n 100 -f
 ```
 
-Limit by time; `--since` and `--until` take timestamps or words like `yesterday`:
+Limit by time. `--since` and `--until` take timestamps, the words `yesterday`, `today`, and `now`, or relative times such as `-15min`:
 
 ```console
-$ journalctl -u <unit> --since "2026-10-27 06:00" --until "2026-10-27 09:00"
+$ journalctl -u <unit> --since "2026-12-08 06:00" --until "2026-12-08 09:00"
 ```
 
-Show only warnings and worse, across every unit:
+Show warnings and anything more severe, across every unit:
 
 ```console
 $ journalctl -p warning
 ```
 
-Priorities run `emerg` (0) through `debug` (7); `-p err` means err and worse.
+Priorities run from `emerg` (0) to `debug` (7). A single level shows that level and everything more severe, so `-p err` shows `err`, `crit`, `alert`, and `emerg`.
 
 Read the current boot only:
 
@@ -180,25 +257,27 @@ Read the current boot only:
 $ journalctl -b
 ```
 
-Read the previous boot, which is where crash evidence lives:
+Read the previous boot, which is where evidence of a crash or unexpected reboot lives:
 
 ```console
 $ journalctl -b -1
 ```
 
-List the boots the journal knows about:
+List the boots the journal holds:
 
 ```console
 $ journalctl --list-boots
 ```
 
-Read kernel messages only, the journald equivalent of dmesg:
+If that list shows only the current boot, journald keeps logs in memory under `/run/log/journal/` and loses them at every reboot. Set `Storage=persistent` in a journald drop-in (shown at the end of this section) so logs land in `/var/log/journal/`. The default depends on the systemd release and on how the distribution built it: either `persistent`, or `auto`, which persists only when `/var/log/journal/` exists. Setting it explicitly removes the guesswork.
+
+Read kernel messages only, the journal's equivalent of `dmesg` (it implies the current boot):
 
 ```console
 $ journalctl -k
 ```
 
-Search the journal with a regular expression:
+Search messages with a regular expression; an all-lowercase pattern matches case-insensitively:
 
 ```console
 $ journalctl -u <unit> -g 'timeout|refused'
@@ -210,21 +289,41 @@ Show how much disk the journal uses:
 $ journalctl --disk-usage
 ```
 
-Shrink the journal to a size cap, deleting the oldest entries:
+:::caution
+Vacuuming permanently deletes the oldest log entries. Keep any evidence you still need before you run it.
+:::
+
+Archive the active journal files and then shrink the journal to a size cap. Vacuuming removes only archived files, which is why `--rotate` comes first:
 
 ```console
-$ sudo journalctl --vacuum-size=500M
+$ sudo journalctl --rotate --vacuum-size=500M
 ```
 
-Delete journal entries older than a cutoff:
+Delete entries older than a cutoff instead:
 
 ```console
-$ sudo journalctl --vacuum-time=2weeks
+$ sudo journalctl --rotate --vacuum-time=2weeks
 ```
 
-Make the cap permanent with `SystemMaxUse=500M` under `[Journal]` in a drop-in in `/etc/systemd/journald.conf.d/`, then restart `systemd-journald`.
+To make a cap permanent, write a drop-in such as `/etc/systemd/journald.conf.d/size.conf`:
 
-## Timers
+```ini
+[Journal]
+Storage=persistent
+SystemMaxUse=500M
+```
+
+Then restart journald:
+
+```console
+$ sudo systemctl restart systemd-journald
+```
+
+Without `SystemMaxUse=`, the journal may use up to 10 percent of its filesystem, capped at 4 GB.
+
+## Schedule Jobs With Timers
+
+Timers are systemd's replacement for cron entries. A timer is a pair of units: the `.timer` schedules, and a `.service` with the same name does the work. Because the job is a normal service, its output lands in the journal and its failures show in `systemctl list-units --failed`.
 
 List timers, when each last ran, and when each fires next:
 
@@ -232,13 +331,13 @@ List timers, when each last ran, and when each fires next:
 $ systemctl list-timers --all
 ```
 
-Check a calendar expression and see the next trigger times:
+Check a calendar expression and see its next trigger time:
 
 ```console
 $ systemd-analyze calendar "Mon *-*-* 02:00:00"
 ```
 
-A timer is a pair of units: the timer schedules, the service does the work. A minimal nightly job:
+A minimal nightly job starts with the service that does the work. `Type=oneshot` means the job runs to completion and exits:
 
 ```ini
 # /etc/systemd/system/refresh-cache.service
@@ -250,7 +349,7 @@ Type=oneshot
 ExecStart=/usr/local/bin/refresh_cache
 ```
 
-And the timer that schedules it:
+The timer that schedules it:
 
 ```ini
 # /etc/systemd/system/refresh-cache.timer
@@ -265,12 +364,18 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-`Persistent=true` runs the job at boot if the machine slept through the scheduled time, which is what cron never did for you.
+`Persistent=true` records the last run on disk. If the machine was off at 02:15, the job runs as soon as the timer starts again, normally at the next boot. Plain cron skips the missed run.
 
-Load and start it:
+Load the new files:
 
 ```console
-$ sudo systemctl daemon-reload && sudo systemctl enable --now refresh-cache.timer
+$ sudo systemctl daemon-reload
+```
+
+Enable and start the timer (not the service):
+
+```console
+$ sudo systemctl enable --now refresh-cache.timer
 ```
 
 Read the job's output later through the service unit:
@@ -281,13 +386,15 @@ $ journalctl -u refresh-cache.service
 
 ## Processes
 
+A service is one or more processes. When the journal is not enough, look at the processes directly: what is running, who owns it, and what it holds open.
+
 List every process with owner, CPU, memory, and command:
 
 ```console
 $ ps aux
 ```
 
-Pick your own columns and sort, the format worth memorizing:
+Pick your own columns and sort by CPU, the form worth memorizing:
 
 ```console
 $ ps -eo pid,ppid,user,%cpu,%mem,etime,cmd --sort=-%cpu | head -15
@@ -299,7 +406,7 @@ Find PIDs whose full command line matches a pattern:
 $ pgrep -af '<pattern>'
 ```
 
-Kill by the same match; always run the `pgrep` first to see what you are about to hit:
+Kill by the same match. Run the `pgrep` first to see what you are about to hit:
 
 ```console
 $ pkill -f '<pattern>'
@@ -311,13 +418,17 @@ Send a specific signal to a PID:
 $ kill -TERM <pid>
 ```
 
+A **signal** is a numbered message the kernel delivers to a process. The ones you send by hand:
+
 | Signal | Use |
 | --- | --- |
 | `TERM` (15) | Polite shutdown; the default, always try it first |
-| `KILL` (9) | Uncatchable kill; no cleanup runs, last resort |
+| `KILL` (9) | Cannot be caught; no cleanup runs, last resort |
 | `HUP` (1) | Many daemons re-read configuration on it |
-| `USR1`/`USR2` | Daemon-defined actions, such as log reopen |
-| `STOP`/`CONT` | Freeze and resume without terminating |
+| `USR1`, `USR2` | Daemon-defined actions, such as reopening log files |
+| `STOP`, `CONT` | Freeze and resume without terminating |
+
+For a systemd service, prefer `systemctl stop` over a bare `kill`, so systemd knows the stop was intended and does not restart the process.
 
 Start a command at lower CPU priority:
 
@@ -331,7 +442,7 @@ Lower the CPU priority of a running process:
 $ sudo renice -n 10 -p <pid>
 ```
 
-Lower a process's disk I/O priority:
+Lower a process's disk I/O priority to the lowest best-effort level:
 
 ```console
 $ sudo ionice -c 2 -n 7 -p <pid>
@@ -357,13 +468,15 @@ $ sudo lsof /var/log/app.log
 
 ## Disks and Filesystems
 
+Full disks and failed mounts cause more service outages than any other host resource. These commands show what is attached, what is mounted, and what is using the space.
+
 Print the block device tree with sizes and mountpoints:
 
 ```console
 $ lsblk
 ```
 
-Print filesystem types and UUIDs, the values fstab should reference:
+Print filesystem types and UUIDs, the values `/etc/fstab` should reference:
 
 ```console
 $ sudo blkid
@@ -375,54 +488,58 @@ Mount a filesystem by hand:
 $ sudo mount /dev/<device> /mnt
 ```
 
-Unmount it; fails while anything holds files open, and `lsof <mountpoint>` names the holder:
+Unmount it. This fails while anything holds files open; `lsof <mountpoint>` names the holder:
 
 ```console
 $ sudo umount /mnt
 ```
 
-An `/etc/fstab` line has six fields:
+`/etc/fstab` lists the filesystems mounted at boot, one per line, with six fields:
 
 | Field | Meaning |
 | --- | --- |
-| Device | Prefer `UUID=<uuid>` over `/dev` names, which reorder |
+| Device | Prefer `UUID=<uuid>` over `/dev` names, which can change order between boots |
 | Mountpoint | Where it attaches |
 | Type | `ext4`, `xfs`, `vfat`, `nfs`, `swap` |
 | Options | `defaults`, plus extras such as `noatime` or `nofail` |
 | Dump | Leave `0` |
 | Pass | fsck order: `1` for `/`, `2` for others, `0` to skip |
 
-Add `nofail` to any disk the machine must boot without; a missing fstab device without it drops boot into emergency mode.
+Add `nofail` to any disk the machine must boot without. Without it, a missing device drops the boot into emergency mode. systemd turns each fstab line into a `.mount` unit, so a failed mount shows up in `systemctl list-units --failed`.
 
-Verify fstab syntax and mountability before rebooting:
+Check fstab syntax and mountability before you reboot:
 
 ```console
 $ sudo findmnt --verify
 ```
 
-Print the mount table as a tree, or one mount's details:
+Print one mount's source, type, and options:
 
 ```console
 $ findmnt /var
 ```
 
-Find what eats a filesystem, one directory level at a time, without crossing into other mounts:
+Find what fills a filesystem, one directory level at a time, without crossing into other mounts:
 
 ```console
 $ sudo du -xh -d1 /var | sort -h
 ```
 
-Repeat into the biggest entry until you hit the eater. `ncdu` (a separate package) does the same interactively and is worth installing where policy allows.
+Repeat on the biggest entry until you reach the culprit. `ncdu` (a separate package) does the same interactively.
 
-Check for inode exhaustion when writes fail with `No space left on device` but `df -h` shows room:
+When writes fail with `No space left on device` but `df -h` shows room, count inodes instead of bytes, using the same descent:
 
 ```console
-$ df -i
+$ sudo du -x --inodes -d1 /var | sort -n
 ```
 
-The usual inode eater is millions of tiny files in one directory, such as a spool or session directory; find it with the same `du` descent using `--inodes` (GNU du).
+The usual inode consumer is millions of small files in one directory, such as a mail spool, a session store, or a cache.
 
-## Networking Quick Kit
+On Debian 13, `/tmp` is a memory-backed tmpfs that may use up to half of RAM. Large files written there consume memory, not disk.
+
+## Networking Basics
+
+Most host problems eventually need a quick network check. These commands confirm addresses, routes, listeners, and name resolution; [the Networking manual](/docs/networking/) owns the full diagnosis ladder, packet capture, and firewalls.
 
 Print addresses on every interface:
 
@@ -436,75 +553,33 @@ Print the routing table; the `default` line is your gateway:
 $ ip route
 ```
 
-Print link state, the first check when an interface is down:
+Print link state in brief, the first check when an interface seems down:
 
 ```console
 $ ip -br link
 ```
 
-List listening TCP and UDP sockets with owning processes:
+List listening TCP and UDP sockets with their owning processes:
 
 ```console
 $ sudo ss -tulpn
 ```
 
-List established connections to one port:
-
-```console
-$ ss -tn state established '( dport = :5432 or sport = :5432 )'
-```
-
-Show DNS servers and search domains as systemd-resolved sees them (distributions without systemd-resolved, including default RHEL, use `/etc/resolv.conf` directly):
+Show DNS servers and search domains as systemd-resolved sees them. Hosts without systemd-resolved, which includes default RHEL installs, read `/etc/resolv.conf` directly:
 
 ```console
 $ resolvectl status
 ```
 
-Resolve a name through the system's own stack:
+Resolve a name through the system's own resolver path:
 
 ```console
 $ resolvectl query app.example.test
 ```
 
-Test reachability with a fixed count:
-
-```console
-$ ping -c 4 192.168.10.1
-```
-
-Trace the path with live loss statistics per hop:
-
-```console
-$ mtr -rwbc 20 192.168.10.1
-```
-
-`mtr` is a separate package; plain `traceroute <host>` is the fallback.
-
-Watch one port's traffic, decoded live, no files written:
-
-```console
-$ sudo tcpdump -i <iface> -nn port 5432
-```
-
-Capture to a file for later analysis in Wireshark, stopping after 10000 packets:
-
-```console
-$ sudo tcpdump -i <iface> -nn -w /tmp/capture.pcap -c 10000 host 192.168.10.20
-```
-
-Read a capture file back:
-
-```console
-$ tcpdump -nn -r /tmp/capture.pcap
-```
-
-Debug an HTTP endpoint with full request and response headers and the TLS handshake:
-
-```console
-$ curl -v https://app.example.test/healthz
-```
-
 ## Users and Permissions
+
+Many service failures are permission failures: the unit's `User=` cannot read its configuration or write its data directory. These commands show who you are and what you may do.
 
 Print your identity, groups included:
 
@@ -512,18 +587,12 @@ Print your identity, groups included:
 $ id
 ```
 
-A group added while you are logged in appears only in new sessions; `id` run in the old shell still shows the old list.
+A group added while you are logged in appears only in new sessions. `id` in the old shell still shows the old list.
 
-Print what sudo will let you run:
+Print what `sudo` lets you run:
 
 ```console
 $ sudo -l
-```
-
-Show recent logins, newest first:
-
-```console
-$ last -n 20
 ```
 
 Show who is logged in right now:
@@ -532,35 +601,43 @@ Show who is logged in right now:
 $ who
 ```
 
-Add a user to a supplementary group; `-a` is what keeps the existing groups:
+Show recent logins, newest first:
+
+```console
+$ last -n 20
+```
+
+On Debian 13, util-linux no longer provides `last` or `lastb`, because the old `wtmp` format cannot store dates after 2038. Install the `wtmpdb` package for a replacement `last`, and use `lslogins --failed` for failed logins.
+
+Add a user to a supplementary group. `-a` (append) keeps the user's existing groups; without it, `-G` replaces them:
 
 ```console
 $ sudo usermod -aG <group> <user>
 ```
 
-Change a file's owner and group, recursively:
+Change a directory tree's owner and group:
 
 ```console
 $ sudo chown -R app:app /var/lib/app
 ```
 
-Change permissions symbolically, additive and readable:
+Change permissions symbolically, adding execute for the owner:
 
 ```console
 $ chmod u+x deploy.sh
 ```
 
-Change permissions in octal when you mean the whole mode:
+Change permissions in octal when you mean to set the whole mode:
 
 ```console
 $ chmod 640 /etc/app/app.conf
 ```
 
-Octal digits are owner, group, other; each is read 4 plus write 2 plus execute 1, so `640` is owner read-write, group read, other nothing. Directories need execute to be entered, which is why `755` and `750` are the directory shapes of `644` and `640`.
+The three octal digits are owner, group, and other. Each digit adds read (4), write (2), and execute (1), so `640` is owner read-write, group read, other nothing. Directories need execute to be entered, which is why `755` and `750` are the directory versions of `644` and `640`.
 
 ## Packages
 
-Each task shows the Debian and Ubuntu command, then its RHEL and Fedora twin.
+Package managers install, update, and track software. Each task below shows the Debian and Ubuntu command, then its RHEL and Fedora equivalent. Fedora 41 and later ship DNF 5 as `dnf`; RHEL 9 and 10 ship DNF 4. The commands shown work on both.
 
 Install a package on Debian and Ubuntu:
 
@@ -610,12 +687,12 @@ Find the owner on RHEL and Fedora:
 $ dnf provides /usr/sbin/sshd
 ```
 
-`dnf provides` also answers for packages not yet installed, which `dpkg -S` cannot; the Debian-side equivalent for uninstalled files is `apt-file search` (a separate package).
+`dnf provides` also searches packages that are not installed, which `dpkg -S` cannot. The Debian equivalent for uninstalled files is `apt-file search` (a separate package).
 
 Review transaction history on dnf systems:
 
 ```console
-$ dnf history
+$ dnf history list
 ```
 
 Roll back one transaction by its history ID:
@@ -642,9 +719,9 @@ Install an exact version on RHEL and Fedora:
 $ sudo dnf install <package>-<version>
 ```
 
-## Logs Beyond journald
+## Logs Beyond the Journal
 
-Read the kernel ring buffer with human timestamps; this is where hardware errors, OOM kills, and filesystem faults land:
+The journal holds most logs, but the kernel ring buffer and a few classic files still matter. Read the kernel ring buffer with human-readable timestamps; hardware errors, out-of-memory kills, and filesystem faults land here:
 
 ```console
 $ sudo dmesg -T
@@ -656,7 +733,7 @@ Follow new kernel messages live:
 $ sudo dmesg -TW
 ```
 
-The `/var/log` files still worth knowing, where the distribution writes them:
+Classic files under `/var/log` exist only when a syslog daemon such as rsyslog writes them. Debian stopped installing rsyslog by default in Debian 12, so a fresh Debian host has the journal and no `/var/log/syslog`. Where the files exist:
 
 | Path | Holds |
 | --- | --- |
@@ -665,28 +742,27 @@ The `/var/log` files still worth knowing, where the distribution writes them:
 | `/var/log/kern.log` | Kernel messages (Debian family) |
 | `/var/log/dpkg.log`, `/var/log/apt/` | Package operations (Debian family) |
 | `/var/log/dnf.log` | Package operations (RHEL family) |
-| `/var/log/btmp`, `/var/log/wtmp` | Failed and successful logins, read with `lastb` and `last` |
 
-Minimal or container images often run journald alone, with none of these files present; the journal is then the only log.
+Minimal and container images often run with no syslog daemon at all; the journal, or the container runtime's log, is then the only log. Shipping logs off the host belongs to [the Observability manual](/docs/observability/).
 
 ## Performance Triage
 
-Work the USE method: for every resource, check Utilization, Saturation, and Errors.
+When the host is slow rather than broken, work the **USE method**: for every resource, check Utilization (how busy it is), Saturation (how much work is queued), and Errors.
 
 | Resource | Utilization | Saturation and Errors |
 | --- | --- | --- |
-| CPU | `top`, `vmstat` (`us`, `sy`, `id`) | Run queue `r` in `vmstat`; load vs `nproc` |
-| Memory | `free -h` available | Swap in/out `si`/`so` in `vmstat`; OOM kills in `dmesg` |
-| Disk | `iostat -xz 1` `%util` | `aqu-sz` and await climbing; I/O errors in `dmesg` |
+| CPU | `top`, `vmstat` (`us`, `sy`, `id`) | Run queue `r` in `vmstat`; load against `nproc` |
+| Memory | `free -h` available | Swap in and out (`si`, `so`) in `vmstat`; OOM kills in `dmesg` |
+| Disk | `iostat -xz 1` `%util` | `aqu-sz` and `await` climbing; I/O errors in `dmesg` |
 | Network | `ip -s link` byte counts | Drops and overruns in `ip -s link`; retransmits in `ss -s` |
 
-Print virtual memory, run queue, and CPU split once a second:
+Print memory, run queue, and CPU split once a second:
 
 ```console
 $ vmstat 1
 ```
 
-Print per-device disk utilization, queue depth, and latency (sysstat package):
+Print per-device disk utilization, queue depth, and latency (`iostat` and `pidstat` come from the sysstat package):
 
 ```console
 $ iostat -xz 1
@@ -710,37 +786,55 @@ Print interface counters with errors and drops:
 $ ip -s link
 ```
 
-The reading order in an incident: `vmstat` tells you which resource is pinned, `iostat` or `pidstat` tells you where, and `dmesg` tells you whether the hardware or kernel is complaining while it happens.
+The reading order in an incident: `vmstat` tells you which resource is pinned, `iostat` or `pidstat` tells you which device or process, and `dmesg` tells you whether the hardware or kernel is complaining at the same time. Turning these checks into dashboards and alerts is covered in [the Prometheus manual](/docs/prometheus/).
 
 ## When It Breaks
 
-### Service Crash-Looping
+### A Service Keeps Restarting
 
-Symptom: `systemctl status <unit>` shows `activating (auto-restart)` or `failed`, with `start-limit-hit` after repeated attempts.
+Symptom: `systemctl status <unit>` shows `activating (auto-restart)`, or `failed` with the result `start-limit-hit` after repeated attempts.
 
-Read the unit's last words:
+Read the unit's last output:
 
 ```console
 $ journalctl -u <unit> -n 50 --no-pager
 ```
 
-Fix the cause, then clear the start-limit counter and try again:
+The usual causes, most likely first: a bad configuration file, a missing file or directory, a permission problem for the unit's `User=`, or a port already in use (`sudo ss -tulpn` shows who holds it). Fix the cause, then clear the failure and the start-limit counter:
 
 ```console
 $ sudo systemctl reset-failed <unit>
 ```
 
-If the fix needs different unit settings (environment, paths, restart policy), make it a drop-in:
+Start it again:
 
 ```console
-$ sudo systemctl edit <unit>
+$ sudo systemctl start <unit>
 ```
 
-Follow any drop-in change with `daemon-reload` and a restart.
+If the fix needs different unit settings (environment, paths, restart policy), make it a drop-in with `sudo systemctl edit <unit>` and restart the unit.
+
+### A Service Will Not Start and Logs Nothing
+
+Symptom: `systemctl start` fails at once, and `journalctl -u` shows no output from the program.
+
+Check for a mask first:
+
+```console
+$ systemctl is-enabled <unit>
+```
+
+`masked` means the unit points at `/dev/null`; `sudo systemctl unmask <unit>` fixes it. Otherwise, check the unit file for errors and for an `ExecStart=` path that does not exist. `systemctl cat <unit>` prints the file's path on its first line:
+
+```console
+$ systemd-analyze verify <path-to-unit-file>
+```
+
+If you edited the unit file by hand, run `sudo systemctl daemon-reload`. systemd warns in `systemctl status` when the file on disk changed and was not reloaded.
 
 ### Disk Full
 
-Symptom: writes fail with `No space left on device`; services misbehave in creative ways.
+Symptom: writes fail with `No space left on device`; services fail in ways that look unrelated.
 
 Find the full filesystem:
 
@@ -748,91 +842,91 @@ Find the full filesystem:
 $ df -h
 ```
 
-Descend to the eater:
+Descend to the largest consumer:
 
 ```console
 $ sudo du -xh -d1 / | sort -h
 ```
 
-If the journal is the eater, cap it:
+If the journal is the consumer, rotate and cap it:
 
 ```console
-$ sudo journalctl --vacuum-size=200M
+$ sudo journalctl --rotate --vacuum-size=200M
 ```
 
-If `du` finds far less than `df` reports, a process holds deleted files open and the space frees only when it lets go. Name the holders:
+If `du` finds far less than `df` reports, a process holds deleted files open, and the space returns only when it closes them. Name the holders:
 
 ```console
 $ sudo lsof +L1
 ```
 
-Restart the named service to release the space. Check `df -i` too: inode exhaustion reports the same error with bytes to spare.
+Restart the named service to release the space. Check `df -i` too: inode exhaustion gives the same error with bytes to spare. Never delete database or write-ahead log files to free space; use the database's own retention controls.
 
-### OOM Killer Struck
+### A Process Was Killed by the OOM Killer
 
-Symptom: a process vanished without its own logs ending; the kernel chose a victim under memory pressure.
+Symptom: a process vanished without its own logs explaining why. When memory runs out, the kernel's out-of-memory (OOM) killer picks a process and kills it.
 
-Find the kill record:
+Find the kill record in the current boot's kernel log:
 
 ```console
-$ journalctl -k -g 'out of memory|oom' --since -2d
+$ journalctl -k -g 'out of memory|oom'
 ```
 
-The record names the victim, its score, and the memory state at the time. Fix by giving the box or the workload more memory headroom, or bound the blast radius so the right process dies predictably:
+`-k` reads only the current boot; add `-b -1` to search the previous one. The record names the victim and the memory state at the time. Give the host or the workload more memory headroom, or cap the service so the right process is the one that dies:
 
 ```console
 $ sudo systemctl set-property <unit> MemoryMax=2G
 ```
 
-### Network Up but DNS Dead
+`set-property` applies at once and persists across reboots unless you add `--runtime`.
 
-Symptom: `ping 192.168.10.1` works, `ping app.example.test` fails with `Name or service not known`.
+### The Network Is Up but Names Do Not Resolve
 
-See which resolver the system is actually using:
+Symptom: you can reach an address, but a name fails with `Name or service not known` or `Temporary failure in name resolution`.
+
+See which resolver the system uses:
 
 ```console
 $ resolvectl status
 ```
 
-Test the configured server directly, bypassing the local stub:
+Resolve again with the cache bypassed:
 
 ```console
 $ resolvectl query --cache=no app.example.test
 ```
 
-On hosts without systemd-resolved, read `/etc/resolv.conf` and test its nameserver with `dig @<server> <name>`. If the configured server answers directly but the system path fails, restart the stub:
+On hosts without systemd-resolved, read `/etc/resolv.conf` and query its nameserver with `dig @<server> <name>`. Also check that `/etc/resolv.conf` points where your resolver expects; provisioning tools sometimes replace the symlink with a stale static file. The full DNS walk is in [the Networking manual](/docs/networking/).
 
-```console
-$ sudo systemctl restart systemd-resolved
-```
+### Clock Skew Breaks TLS
 
-Also check that `/etc/resolv.conf` is the symlink your resolver expects; provisioning tools love replacing it with a stale static file.
+Symptom: `curl` fails with `certificate is not yet valid` or `certificate has expired` for certificates you know are current.
 
-### Time Skew Breaking TLS
-
-Symptom: `curl` fails with `certificate is not yet valid` or `certificate has expired` on certificates you know are fine.
-
-Check clock, timezone, and sync state:
+Check the clock, timezone, and synchronization state:
 
 ```console
 $ timedatectl
 ```
 
-If `System clock synchronized: no`, see what the time daemon thinks (chrony on RHEL family and many servers):
+If it shows `System clock synchronized: no`, ask the time daemon what it sees. chrony is the default on the RHEL family and on fresh Ubuntu installs since 25.10:
 
 ```console
 $ chronyc tracking
 ```
 
-Force an immediate step of a badly skewed clock:
+:::caution
+Stepping the clock moves time at once and can disturb databases, leases, and running jobs. On a busy production host, follow your time-recovery procedure.
+:::
+
+Step a badly skewed clock immediately:
 
 ```console
 $ sudo chronyc makestep
 ```
 
-On hosts using systemd-timesyncd instead, re-enable sync with `sudo timedatectl set-ntp true` and check `timesyncd` in the journal. A clock off by minutes also breaks Kerberos, two-factor codes, and signed requests, so fix time before debugging any of those.
+On hosts that use systemd-timesyncd instead, turn synchronization back on with `sudo timedatectl set-ntp true` and read `journalctl -u systemd-timesyncd`. Time sync configuration lives in [the Linux Hardening manual](/docs/linux_hardening/); certificate symptoms live in [the TLS Certificates manual](/docs/tls_certificates/).
 
-### systemd State Degraded
+### `is-system-running` Reports Degraded
 
 Symptom: `systemctl is-system-running` prints `degraded`; something failed at or since boot.
 
@@ -842,17 +936,17 @@ List the failures:
 $ systemctl list-units --failed
 ```
 
-Work each one through its journal as in the crash-loop entry. When every underlying problem is fixed, clear the stale failure records:
+Work each one through its journal as in [A Service Keeps Restarting](#a-service-keeps-restarting). When every underlying problem is fixed, clear the stale failure records:
 
 ```console
 $ sudo systemctl reset-failed
 ```
 
-`is-system-running` returns to `running` once no failed units remain; a unit that no longer exists but still shows failed clears with `reset-failed` too.
+`is-system-running` returns `running` once no failed units remain.
 
 ### Filesystem Remounted Read-Only
 
-Symptom: writes fail with `Read-only file system` on a filesystem that is normally writable; the kernel remounts ext4 and XFS read-only when the device throws errors.
+Symptom: writes fail with `Read-only file system` on a filesystem that is normally writable. ext4 and XFS stop writing, or remount read-only, when the device or the filesystem reports errors.
 
 Confirm the mount's current options:
 
@@ -867,22 +961,60 @@ $ sudo dmesg -T | grep -i -E 'error|read-only|remount'
 ```
 
 :::caution
-Remounting read-write over an erroring disk invites corruption. If dmesg shows device errors, back up what you can and run `fsck` from a rescue environment before writing again.
+Remounting read-write over a failing disk invites corruption. If `dmesg` shows device errors, copy off what you can and run `fsck` (or `xfs_repair`) from a rescue environment before you write again.
 :::
 
-Remount read-write only after the cause is understood:
+Remount read-write only after you understand the cause:
 
 ```console
 $ sudo mount -o remount,rw /
 ```
 
+## Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Load, memory, disk, inodes | `uptime`, `free -h`, `df -h`, `df -i` |
+| Unit state and recent log | `systemctl status <unit>` |
+| Start, stop, restart, reload | `sudo systemctl start\|stop\|restart\|reload <unit>` |
+| Enable at boot and start | `sudo systemctl enable --now <unit>` |
+| Failed units | `systemctl list-units --failed` |
+| Show unit and drop-ins | `systemctl cat <unit>` |
+| Override a unit safely | `sudo systemctl edit <unit>` |
+| Reread hand-edited unit files | `sudo systemctl daemon-reload` |
+| Clear failure and start limit | `sudo systemctl reset-failed <unit>` |
+| Unit log, follow | `journalctl -u <unit> -n 100 -f` |
+| Previous boot | `journalctl -b -1` |
+| Kernel log | `journalctl -k` or `sudo dmesg -T` |
+| Errors only | `journalctl -p err` |
+| Cap the journal | `sudo journalctl --rotate --vacuum-size=500M` |
+| Timers | `systemctl list-timers --all` |
+| Top CPU processes | `ps -eo pid,user,%cpu,%mem,cmd --sort=-%cpu \| head` |
+| Who listens on a port | `sudo ss -tulpn` or `sudo lsof -nP -i :<port>` |
+| Space consumer | `sudo du -xh -d1 <dir> \| sort -h` |
+| Deleted files held open | `sudo lsof +L1` |
+| Check fstab | `sudo findmnt --verify` |
+| Disk latency | `iostat -xz 1` |
+
+| Setting | Where | Default |
+| --- | --- | --- |
+| `Restart=` | `[Service]` | `no` |
+| `StartLimitBurst=`, `StartLimitIntervalSec=` | `[Unit]` | 5 starts in 10 seconds |
+| `Persistent=` | `[Timer]` | `false` |
+| `SystemMaxUse=` | `journald.conf` | 10 percent of the filesystem, capped at 4 GB |
+
 ## Sources
 
-- systemd man pages (systemctl, journalctl, systemd.timer, journald.conf): [https://www.freedesktop.org/software/systemd/man/](https://www.freedesktop.org/software/systemd/man/)
-- util-linux man pages (lsblk, blkid, mount, findmnt, dmesg): [https://man7.org/linux/man-pages/](https://man7.org/linux/man-pages/)
-- iproute2 (ip, ss) and procps (ps, top, vmstat, free) man pages: [https://man7.org/linux/man-pages/](https://man7.org/linux/man-pages/)
-- lsof and tcpdump documentation: [https://man7.org/linux/man-pages/man8/lsof.8.html](https://man7.org/linux/man-pages/man8/lsof.8.html) and [https://www.tcpdump.org/manpages/](https://www.tcpdump.org/manpages/)
-- apt and dpkg documentation: [https://manpages.debian.org/](https://manpages.debian.org/)
-- dnf documentation: [https://dnf.readthedocs.io/](https://dnf.readthedocs.io/)
-- chrony documentation: [https://chrony-project.org/documentation.html](https://chrony-project.org/documentation.html)
-- The USE method: [https://www.brendangregg.com/usemethod.html](https://www.brendangregg.com/usemethod.html)
+- [systemctl(1)](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html): `edit` reloading, `enable` behavior, `reset-failed` clearing start limits, `set-property` persistence.
+- [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): time filters, priorities, `--grep` case rules, `--rotate` with vacuuming.
+- [systemd.service(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) and [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): `Restart=`, `Type=oneshot`, unit search paths and drop-ins.
+- [systemd-system.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html): default start limits of 5 starts in 10 seconds.
+- [systemd.timer(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html): `OnCalendar=` and `Persistent=`.
+- [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `Storage=`, `SystemMaxUse=` default and drop-in locations.
+- [systemd releases](https://github.com/systemd/systemd/releases): current upstream release line.
+- [Debian 13 release notes, issues to be aware of](https://www.debian.org/releases/trixie/release-notes/issues.en.html): removal of `last` and `lastb`, `/tmp` on tmpfs.
+- [Debian 12 release notes, system logging change](https://www.debian.org/releases/bookworm/amd64/release-notes/ch-information.en.html): rsyslog no longer installed by default.
+- [Ubuntu time synchronization](https://documentation.ubuntu.com/server/explanation/networking/about-time-synchronisation/): chrony replacing systemd-timesyncd from 25.10.
+- [util-linux, procps, and iproute2 manual pages](https://man7.org/linux/man-pages/): `lsblk`, `findmnt`, `dmesg`, `ps`, `vmstat`, `free`, `ip`, `ss`.
+- [DNF 5 history command](https://dnf5.readthedocs.io/en/latest/commands/history.8.html): `history list` and `undo`.
+- [The USE method](https://www.brendangregg.com/usemethod.html): utilization, saturation, and errors per resource.
