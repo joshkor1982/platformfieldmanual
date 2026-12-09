@@ -1,0 +1,58 @@
+{
+  "date": "2026-11-14",
+  "scope": "Information architecture, beginner onboarding, targeted accuracy corrections, source exports, GOATnet history draft",
+  "passes": [
+    {
+      "name": "Beginner entry",
+      "changes": [
+        "Direct orientation from Getting started",
+        "Three intent-based launcher choices",
+        "Four primary navigation destinations",
+        "Archive hidden until searched",
+        "First-platform learning path"
+      ]
+    },
+    {
+      "name": "Evidence and maturity",
+      "changes": [
+        "Qualified futex/deadlock and SQLite diagnosis/replay claims",
+        "Added primary-source citations",
+        "Made unfinished indexes explicit",
+        "Removed placeholder biography",
+        "Added attributed offline-delivery lesson"
+      ]
+    },
+    {
+      "name": "Navigation and history",
+      "changes": [
+        "Back button for each document panel",
+        "Prevent nested workspace navigation",
+        "Preserve frame instances while docking",
+        "GOATnet history draft uses existing author account and pinned public sources"
+      ]
+    },
+    {
+      "name": "Machine-readable access and verification",
+      "changes": [
+        "74 plain-text sources",
+        "llms.txt index",
+        "Draft exclusion",
+        "Disabled misleading Git-derived last-updated labels"
+      ]
+    }
+  ],
+  "checks": {
+    "html_pages": 77,
+    "local_references_checked": 1962,
+    "missing_local_targets": 0,
+    "markdown_exports": 74,
+    "unchanged_pdf_files": 19,
+    "panel_dom_harness": "passed"
+  },
+  "limits": [
+    "No live browser visual or touch validation in this runtime",
+    "Not a complete technical audit of every existing article",
+    "GOATnet founding timeline awaits author confirmation",
+    "All work remains local; no publication"
+  ]
+}

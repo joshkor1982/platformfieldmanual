@@ -20,11 +20,11 @@ actually do when deployed forward.
 
 Each manual page is built the same way so you can move fast:
 
-1. **What it is** — one or two lines. No preamble.
-2. **The essentials** — the condensed core: the terms, the decisions, the numbers.
-3. **Field notes** — the gotchas, failure modes, and hard-won lessons. Read these first when
+1. **What it is**: one or two lines. No preamble.
+2. **The essentials**: the condensed core: the terms, the decisions, the numbers.
+3. **Field notes**: the gotchas, failure modes, and hard-won lessons. Read these first when
    something is on fire.
-4. **See also** — links across sections (the value compounds where domains connect).
+4. **See also**: links across sections (the value compounds where domains connect).
 
 ## DDIL is the default assumption
 
@@ -33,6 +33,6 @@ registry, or a CA to be reachable, that dependency is called out explicitly and 
 path is given wherever one exists.
 
 :::note[Living document]
-The manual is filled in continuously and marked for maturity — 🟢 solid, 🟡 in progress,
+The manual is filled in continuously and marked for maturity: 🟢 solid, 🟡 in progress,
 🔴 outline. Sections without a marker are being written.
 :::

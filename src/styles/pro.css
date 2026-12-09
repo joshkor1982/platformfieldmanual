@@ -1,0 +1,269 @@
+/* Platform Field Manual: the professional theme.
+   One token source for the landing page and the Starlight docs pages.
+   Dark by design: calm slate surfaces, the logo's gold as the only accent. */
+
+/* ---------- Tokens ---------- */
+:root {
+  /* Primitives */
+  --c-slate-950: #0b0f14;
+  --c-slate-900: #10151c;
+  --c-slate-850: #141b23;
+  --c-slate-800: #1a222c;
+  --c-slate-600: #39434e;
+  --c-slate-400: #9aa7b2;
+  --c-slate-100: #e6ebf0;
+  --c-white: #ffffff;
+  --c-red-600: #9d3a35;
+  --c-red-500: #b8453f;
+  --c-red-300: #e2847c;
+  --c-red-200: #efa29b;
+
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 72px;
+  --radius-s: 4px; --radius-m: 8px; --radius-l: 12px;
+
+  /* Semantic */
+  --bg-page: var(--c-slate-950);
+  --bg-surface: var(--c-slate-900);
+  --bg-raised: var(--c-slate-850);
+  --bg-hover: var(--c-slate-800);
+  --fg-body: var(--c-slate-100);
+  --fg-strong: var(--c-white);
+  --fg-muted: var(--c-slate-400);
+  --line-color: var(--c-slate-600);
+  --line-soft: color-mix(in srgb, var(--c-slate-600) 55%, transparent);
+  --accent: var(--c-red-300);
+  --accent-strong: var(--c-red-500);
+  --accent-hover: var(--c-red-200);
+  --accent-fill-hover: var(--c-red-600);
+  --accent-ink: var(--c-white);
+
+  --font-sans: 'Saira', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --page-max: 1120px;
+  --speed: 150ms;
+}
+
+/* ---------- Starlight mapping (docs pages inherit the same palette) ---------- */
+:root[data-theme='dark'] {
+  --sl-color-accent-low: #3a1613;
+  --sl-color-accent: var(--c-red-500);
+  --sl-color-accent-high: var(--c-red-200);
+  --sl-color-white: var(--fg-strong);
+  --sl-color-gray-1: var(--fg-body);
+  --sl-color-gray-2: #c3ccd4;
+  --sl-color-gray-3: var(--fg-muted);
+  --sl-color-gray-4: #5b6773;
+  --sl-color-gray-5: #232c36;
+  --sl-color-gray-6: var(--c-slate-900);
+  --sl-color-black: var(--c-slate-950);
+  --sl-color-bg-nav: var(--c-slate-900);
+  --sl-color-bg-sidebar: var(--c-slate-950);
+  --sl-color-hairline: var(--line-soft);
+  --doc-code-bg: var(--c-slate-900);
+  --doc-code-edge: var(--line-soft);
+}
+
+/* ---------- Base ---------- */
+.pfm body,
+body.pfm {
+  margin: 0;
+  background: var(--bg-page);
+  color: var(--fg-body);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pfm :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-s);
+}
+
+.pfm ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+.pfm .page {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 0 var(--space-5);
+}
+
+/* ---------- Top navigation ---------- */
+.pfm .topnav {
+  position: sticky; top: 0; z-index: 50;
+  background: color-mix(in srgb, var(--c-slate-950) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line-soft);
+}
+.pfm .topnav-inner {
+  max-width: var(--page-max); margin: 0 auto; padding: 0 var(--space-5);
+  display: flex; align-items: center; gap: var(--space-5);
+  min-height: 56px;
+}
+.pfm .brand {
+  display: flex; align-items: center; gap: var(--space-3);
+  color: var(--fg-strong); text-decoration: none; font-weight: 600;
+  letter-spacing: .02em;
+}
+.pfm .brand img { height: 26px; width: auto; display: block; }
+.pfm .topnav nav { display: flex; gap: var(--space-2); margin-left: auto; flex-wrap: wrap; }
+.pfm .topnav nav a {
+  color: var(--fg-muted); text-decoration: none; font-size: 14.5px; font-weight: 500;
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-s);
+  transition: color var(--speed), background var(--speed);
+}
+.pfm .topnav nav a:hover { color: var(--fg-strong); background: var(--bg-hover); }
+.pfm .topnav .nav-github { display: inline-flex; align-items: center; gap: 6px; }
+.pfm .topnav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
+
+/* ---------- Hero ---------- */
+.pfm .hero {
+  text-align: center;
+  padding: var(--space-8) var(--space-5) var(--space-7);
+  border-bottom: 1px solid var(--line-soft);
+}
+.pfm .hero .logo { width: min(460px, 82vw); height: auto; display: block; margin: 0 auto; }
+.pfm .hero h1 {
+  margin: var(--space-6) auto var(--space-3);
+  max-width: 620px;
+  font-size: clamp(22px, 3.2vw, 30px);
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--fg-strong);
+  letter-spacing: .01em;
+}
+.pfm .hero .dek {
+  margin: 0 auto;
+  max-width: 560px;
+  color: var(--fg-muted);
+  font-size: 16.5px;
+}
+.pfm .hero .cta {
+  margin-top: var(--space-6);
+  display: flex; gap: var(--space-3); justify-content: center; flex-wrap: wrap;
+}
+
+/* ---------- Buttons ---------- */
+.pfm .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding: 0 18px;
+  border-radius: var(--radius-s);
+  font-family: var(--font-sans); font-size: 14.5px; font-weight: 600;
+  text-decoration: none; cursor: pointer;
+  border: 1px solid transparent;
+  transition: background var(--speed), border-color var(--speed), color var(--speed);
+}
+.pfm .btn-primary { background: var(--accent-strong); color: var(--accent-ink); }
+.pfm .btn-primary:hover { background: var(--accent-fill-hover); }
+.pfm .btn-ghost { border-color: var(--line-color); color: var(--fg-body); background: transparent; }
+.pfm .btn-ghost:hover { border-color: var(--fg-muted); background: var(--bg-hover); }
+.pfm .btn-small { height: 30px; padding: 0 12px; font-size: 13px; }
+
+/* ---------- Sections ---------- */
+.pfm section.band { padding: var(--space-7) 0; }
+.pfm section.band + section.band { border-top: 1px solid var(--line-soft); }
+.pfm .band-head { display: flex; align-items: baseline; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap; }
+.pfm .band-head h2 {
+  margin: 0; font-size: 22px; font-weight: 600; color: var(--fg-strong); letter-spacing: .01em;
+}
+.pfm .band-head .rule { flex: 1; height: 2px; background: var(--accent-strong); min-width: 60px; border-radius: 1px; }
+.pfm .band-head .band-link { color: var(--fg-muted); font-size: 14px; text-decoration: none; }
+.pfm .band-head .band-link:hover { color: var(--accent); }
+.pfm .band-sub { color: var(--fg-muted); margin: calc(-1 * var(--space-3)) 0 var(--space-5); max-width: 640px; }
+
+/* ---------- Library shelves ---------- */
+.pfm .shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--space-5) var(--space-4);
+}
+.pfm .vol { display: flex; flex-direction: column; min-width: 0; }
+.pfm .vol-cover {
+  display: block; border-radius: var(--radius-m); overflow: hidden;
+  border: 1px solid var(--line-soft);
+  background: var(--bg-surface);
+  transition: transform var(--speed), border-color var(--speed);
+}
+.pfm .vol-cover img { display: block; width: 100%; height: auto; aspect-ratio: 19 / 30; object-fit: cover; }
+.pfm .vol-cover:hover { transform: translateY(-3px); border-color: var(--line-color); }
+.pfm .vol h3 {
+  margin: var(--space-3) 0 2px;
+  font-size: 15px; font-weight: 600; color: var(--fg-strong); line-height: 1.35;
+}
+.pfm .vol p { margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.5; }
+.pfm .vol-meta { color: var(--fg-muted); font-size: 12.5px; margin-top: 4px; font-family: var(--font-mono); }
+.pfm .vol-actions { margin-top: var(--space-2); display: flex; gap: var(--space-3); }
+.pfm .vol-actions a { color: var(--accent); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+.pfm .vol-actions a:hover { color: var(--accent-hover); text-decoration: underline; }
+
+/* The complete-edition card at the head of the manuals shelf */
+.pfm .complete {
+  display: flex; gap: var(--space-5); align-items: center;
+  background: var(--bg-surface); border: 1px solid var(--line-soft);
+  border-radius: var(--radius-l); padding: var(--space-5);
+  margin-bottom: var(--space-6);
+  flex-wrap: wrap;
+}
+.pfm .complete img { width: 132px; height: auto; flex: 0 0 auto; border-radius: var(--radius-s); border: 1px solid var(--line-soft); }
+.pfm .complete-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.pfm .complete .complete-text { flex: 1; min-width: 240px; }
+.pfm .complete h3 { margin: 0 0 var(--space-1); color: var(--fg-strong); font-size: 18px; }
+.pfm .complete p { margin: 0 0 var(--space-4); color: var(--fg-muted); font-size: 14.5px; }
+
+/* ---------- Guides cards ---------- */
+.pfm .cards {
+  display: grid; gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+}
+.pfm .card {
+  display: block; text-decoration: none;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-m);
+  padding: var(--space-5);
+  transition: border-color var(--speed), background var(--speed);
+}
+.pfm .card:hover { border-color: var(--line-color); background: var(--bg-raised); }
+.pfm .card h3 { margin: 0 0 var(--space-2); font-size: 16px; color: var(--fg-strong); }
+.pfm .card p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; }
+.pfm .card .card-go { display: inline-block; margin-top: var(--space-3); color: var(--accent); font-size: 13.5px; font-weight: 600; }
+
+/* ---------- Author strip ---------- */
+.pfm .author {
+  display: flex; gap: var(--space-6); align-items: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-l);
+  padding: var(--space-6);
+  flex-wrap: wrap;
+}
+.pfm .author .author-text { flex: 1; min-width: 260px; }
+.pfm .author .kicker {
+  color: var(--accent); font-size: 13px; font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase; margin: 0 0 var(--space-2);
+}
+.pfm .author h2 { margin: 0 0 var(--space-3); color: var(--fg-strong); font-size: 21px; }
+.pfm .author p { margin: 0 0 var(--space-4); color: var(--fg-body); max-width: 640px; font-size: 15.5px; }
+.pfm .author .author-links { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+
+/* ---------- Footer ---------- */
+.pfm footer.site {
+  border-top: 1px solid var(--line-soft);
+  padding: var(--space-6) 0 var(--space-7);
+  color: var(--fg-muted); font-size: 13.5px;
+}
+.pfm footer.site .foot-inner {
+  max-width: var(--page-max); margin: 0 auto; padding: 0 var(--space-5);
+  display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap;
+}
+.pfm footer.site a { color: var(--fg-muted); text-decoration: none; }
+.pfm footer.site a:hover { color: var(--accent); }
+.pfm footer.site .foot-links { display: flex; gap: var(--space-4); flex-wrap: wrap; }
+
+/* ---------- Motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .pfm * { transition: none !important; animation: none !important; }
+}

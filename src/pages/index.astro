@@ -1,0 +1,154 @@
+---
+// The front door: a professional landing page for the Platform Field Manual.
+// Centered wordmark, the library of field manuals, the guides, and the author.
+import '../styles/fonts.css';
+import '../styles/pro.css';
+import { loadCatalog } from '../lib/catalog';
+
+const { modules, pdfs } = await loadCatalog();
+const manuals = modules.filter((m) => m.kind === 'manual').map((m) => {
+  const slug = m.url.replace(/^\/docs\//, '').replace(/\/$/, '');
+  const pdf = pdfs.find((p) => p === `${slug}.pdf`);
+  const short = m.title.replace(/\s*Field Manual$/, '');
+  return { ...m, short, pdf: pdf ? `/field-manuals/${pdf}` : null, cover: `/field-manuals/covers-dark/${slug}.png` };
+});
+const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', cover: '/field-manuals/covers-dark/complete-field-manual.png' };
+
+const guides = [
+  { href: '/manual/', title: 'The Five Disciplines', text: 'Platform, systems, data, and software engineering, plus tactical data links: the full guide, discipline by discipline.' },
+  { href: '/tutorials/', title: 'Tutorials', text: 'Build something real, step by step, and keep the working result.' },
+  { href: '/field-notes/', title: 'Field Notes', text: 'Short lessons from real incidents: the symptom, the cause, and the fix.' },
+  { href: '/toolkit/', title: 'The Toolkit', text: 'The tools worth knowing, what each one is for, and how they fit together.' },
+  { href: '/start-here/', title: 'Start Here', text: 'New to platform engineering? The reading order that makes the rest land.' },
+];
+
+const title = 'Platform Field Manual';
+const description = 'Field manuals on platform engineering for disconnected and edge environments, written from the field by Joshua Millett.';
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta name="theme-color" content="#0b0f14" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="pfm">
+    <a class="skip" href="#library" style="position:absolute;left:-9999px">Skip to the library</a>
+
+    <header class="topnav">
+      <div class="topnav-inner">
+        <a class="brand" href="/" aria-label="Platform Field Manual, home">
+          <img src="/pfm-mark-new.png" alt="" style="height:30px;width:auto" />
+          <span>Platform Field Manual</span>
+        </a>
+        <nav aria-label="Site">
+          <a href="#library">Field Manuals</a>
+          <a href="#guides">Guides</a>
+          <a href="/about/">About</a>
+          <a class="nav-github" href="https://github.com/joshkor1982" rel="noopener">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 0 0-3 18.5c.5.1.7-.2.7-.5v-1.8c-2.6.6-3.2-1.1-3.2-1.1-.4-1.1-1-1.4-1-1.4-.9-.6 0-.6 0-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.1-.2-4.3-1-4.3-4.7 0-1 .4-1.9 1-2.6-.1-.2-.4-1.2.1-2.6 0 0 .8-.3 2.6 1a9 9 0 0 1 4.8 0c1.8-1.3 2.6-1 2.6-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.6 0 3.7-2.3 4.5-4.4 4.7.3.3.6.9.6 1.8v2.7c0 .3.2.6.7.5A9.5 9.5 0 0 0 12 2.5Z"/></svg>
+            GitHub
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <img class="logo" src="/pfm-logo-new.png" alt="PFM: Platform Field Manual" width="937" height="1010" />
+        <h1>Platform engineering for disconnected and edge environments</h1>
+        <p class="dek">One field manual per tool, written from the field: how to build and run platforms where the network is slow, hostile, or gone.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="#library">Browse the Library</a>
+          <a class="btn btn-ghost" href="/about/">About the Author</a>
+        </div>
+      </section>
+
+      <div class="page">
+        <section class="band" id="library" aria-labelledby="libHeading">
+          <div class="band-head">
+            <h2 id="libHeading">Field Manuals</h2>
+            <span class="rule" aria-hidden="true"></span>
+            <a class="band-link" href={library.url}>Read the Complete Edition</a>
+          </div>
+          <p class="band-sub">One manual per tool: what it is, when to reach for it, and the commands that matter. Read in the browser or take the PDF.</p>
+
+          <div class="complete">
+            <img src={library.cover} alt="" width="570" height="900" loading="eager" decoding="async" />
+            <div class="complete-text">
+              <h3>The Complete Field Manual</h3>
+              <p>Every manual in one bound edition, in reading order, with a single index.</p>
+              <div class="complete-actions">
+                <a class="btn btn-primary btn-small" href={library.url}>Read Online</a>
+                <a class="btn btn-ghost btn-small" href={library.pdf} download>Download PDF</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="shelf-grid">
+            {manuals.map((b, i) => (
+              <article class="vol">
+                <a class="vol-cover" href={b.url} aria-label={`Read the ${b.title}`}>
+                  <img src={b.cover} alt="" width="570" height="900" loading={i < 8 ? 'eager' : 'lazy'} decoding="async" />
+                </a>
+                <h3>{b.short}</h3>
+                <div class="vol-actions">
+                  <a href={b.url}>Read</a>
+                  {b.pdf && <a href={b.pdf} download>PDF</a>}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+
+        <section class="band" id="guides" aria-labelledby="guidesHeading">
+          <div class="band-head">
+            <h2 id="guidesHeading">Guides</h2>
+            <span class="rule" aria-hidden="true"></span>
+          </div>
+          <div class="cards">
+            {guides.map((g) => (
+              <a class="card" href={g.href}>
+                <h3>{g.title}</h3>
+                <p>{g.text}</p>
+                <span class="card-go">Open</span>
+              </a>
+            ))}
+          </div>
+        </section>
+
+        <section class="band" aria-labelledby="authorHeading">
+          <div class="author">
+            <div class="author-text">
+              <p class="kicker">Written From the Field</p>
+              <h2 id="authorHeading">Joshua Millett</h2>
+              <p>Joshua is a platform engineer and U.S. Army Master Sergeant. He is the technical lead of GOATNet, the open-source data backbone behind NATO's Eastern Flank Deterrence Initiative, and was a founding platform engineer at the U.S. Army Software Factory. Everything on this site comes from building and running platforms where the network does not cooperate.</p>
+              <div class="author-links">
+                <a class="btn btn-ghost btn-small" href="https://github.com/joshkor1982" rel="noopener">GitHub</a>
+                <a class="btn btn-ghost btn-small" href="https://github.com/USAREUR-AF/goatcore" rel="noopener">GOAT Core</a>
+                <a class="btn btn-primary btn-small" href="/about/">About the Author</a>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site">
+      <div class="foot-inner">
+        <span>Platform Field Manual · by Joshua Millett</span>
+        <span class="foot-links">
+          <a href="#library">Field Manuals</a>
+          <a href="/about/">About</a>
+          <a href="https://github.com/joshkor1982" rel="noopener">GitHub</a>
+        </span>
+      </div>
+    </footer>
+  </body>
+</html>

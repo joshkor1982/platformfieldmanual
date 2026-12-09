@@ -1,45 +1,45 @@
 ---
-title: About / CV
-description: Who writes the Platform Field Manual, and the experience behind it.
+title: About the Author
+description: Joshua Millett is a platform engineer and U.S. Army Master Sergeant building data infrastructure for disconnected coalition networks.
 ---
 
-:::caution[Fill me in]
-This page doubles as a résumé reference. The placeholders below are marked with `«…»` — replace
-them with real details. Nothing here is fabricated; it's a scaffold for you to complete.
-:::
+Joshua Millett is a platform engineer and U.S. Army Master Sergeant with 22 years in
+air and missile defense. He writes the Platform Field Manual from the field: every
+manual, book, and guide on this site comes from building and running platforms where
+the network is slow, hostile, or gone.
 
-## «Your Name»
+## The work
 
-**Forward-deployed platform & systems engineer.** «One-line positioning statement — e.g. "I
-stand up sovereign, disconnected edge platforms and the data links that ride on them."»
+Joshua is the technical lead of GOATNet, the open-source data backbone behind NATO's
+Eastern Flank Deterrence Initiative. GOATNet links allied sensors, command systems,
+and effectors across a mesh network that keeps working when sites lose their links.
+The work was presented by U.S. Army Europe and Africa leadership at LANDEURO 2026 and
+covered by more than 120 outlets, including Defense News, Breaking Defense, and Stars
+and Stripes.
 
-- 📍 «Location / availability»
-- ✉️ «email»
-- 🔗 «GitHub» · «LinkedIn» · «other»
+Before that he was a founding platform engineer at the U.S. Army Software Factory,
+where he helped build the path to production for more than 200 developers and 23
+applications on Kubernetes, pairing daily with Pivotal and Tanzu Labs engineers.
 
-## What I do
+He holds an M.S. in Cyber Security and the CKA and CKAD Kubernetes certifications,
+and he contributes to open source: his reports and fixes land in projects across the
+cloud-native ecosystem.
 
-«Two or three sentences on the through-line of your work: sovereign / air-gapped / DDIL edge
-platforms, tactical data infrastructure, the mesh + data-fabric stack you operate, etc.»
+## This site
 
-## Focus areas
+The site has two layers:
 
-- **Platform engineering** — «Kubernetes/k3s at the edge, IaC, GitOps, air-gapped delivery, …»
-- **Systems engineering** — «requirements→architecture→V&V for fielded systems, ICDs, …»
-- **Data engineering** — «real-time sensor pipelines, pub/sub fabrics, formats, …»
-- **Software engineering** — «Rust/Go systems software, distributed & offline-tolerant, …»
-- **Tactical data links** — «ASTERIX/CAT-62, CoT, Link 16 family, track fusion, …»
+- **Field manuals**: one per tool. What it is, when to reach for it, and the commands
+  that matter, checked against the versions named inside.
+- **Guides, tutorials, and field notes**: the five disciplines end to end, build-along
+  tutorials, and short lessons from real incidents.
 
-## Selected work
+Technical sources and versions belong beside the claims they support. A personal
+account, a design proposal, a documented capability, and a reproduced result are
+different kinds of evidence, and the writing keeps that distinction visible.
 
-- **«Project»** — «what it was, your role, the hard part, the outcome.»
-- **«Project»** — «…»
-- **«Project»** — «…»
+## Follow the work
 
-## Why this manual exists
-
-This site is the public, condensed distillation of a much larger set of private working notes.
-It's written to a single standard — useful to a forward-deployed engineer in a DDIL environment
-— and it's the clearest evidence I can offer of how I think and what I know.
-
-[← Back to the Manual](/manual/)
+- [Joshua on GitHub](https://github.com/joshkor1982)
+- [GOAT Core](https://github.com/USAREUR-AF/goatcore), the data backbone's core repository
+- [GOAT Docs](https://github.com/USAREUR-AF/goatdocs), its documentation
