@@ -24,7 +24,7 @@ writePanel("header", (p, theme) => {
     <image href="data:image/png;base64,${logo}" x="${(W - 460) / 2}" y="86" width="460" height="173"/>
   </g>
   <g class="fade d4">
-    ${text("BUILT FIRST FOR PLATFORM ENGINEERS AT THE EDGE", { x: W / 2, y: 296, size: 14, ls: 2, fill: d.muted, anchor: "middle" })}
+    ${text("BUILT FIRST FOR PLATFORM ENGINEERS AT THE EDGE", { x: W / 2, y: 296, size: 14, ls: 2, family: "sansSemi", fill: d.muted, anchor: "middle" })}
   </g>
   ${ticks(d, 40, 326, W - 80)}`;
   return svgDoc(W, 360, "Platform Field Manual: the site's source", body);
@@ -64,15 +64,15 @@ const chips = [
 for (const [name, label] of chips) {
   writePanel(name, (p) => {
     const size = 12, ls = 3;
-    const aw = advance("> ", { size, ls });
-    const lw = advance(label, { size, ls });
+    const aw = advance("> ", { size, ls, family: "sansSemi" });
+    const lw = advance(label, { size, ls, family: "sansSemi" });
     const w = Math.round(aw + lw + 44);
     const x0 = (w - aw - lw) / 2;
     const body = `
     ${frame(p, 2, 2, w - 4, 36, { arm: 9 })}
     <g class="fade">
-      ${text("> ", { x: x0, y: 24, size, ls, fill: p.accent })}
-      ${text(label, { x: x0 + aw, y: 24, size, ls, fill: p.ink })}
+      ${text("> ", { x: x0, y: 24, size, ls, family: "sansSemi", fill: p.accent })}
+      ${text(label, { x: x0 + aw, y: 24, size, ls, family: "sansSemi", fill: p.ink })}
     </g>`;
     return svgDoc(w, 40, label, body);
   });
