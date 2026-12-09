@@ -9,7 +9,7 @@
   --c-slate-900: #10151c;
   --c-slate-850: #141b23;
   --c-slate-800: #1a222c;
-  --c-slate-600: #39434e;
+  --c-slate-600: #5a6878;
   --c-slate-400: #9aa7b2;
   --c-slate-100: #e6ebf0;
   --c-white: #ffffff;
@@ -108,7 +108,7 @@ body.pfm {
   color: var(--fg-strong); text-decoration: none; font-weight: 600;
   letter-spacing: .02em;
 }
-.pfm .brand img { height: 26px; width: auto; display: block; }
+.pfm .brand img { height: 30px; width: auto; display: block; }
 .pfm .topnav nav { display: flex; gap: var(--space-2); margin-left: auto; flex-wrap: wrap; }
 .pfm .topnav nav a {
   color: var(--fg-muted); text-decoration: none; font-size: 14.5px; font-weight: 500;
@@ -183,7 +183,7 @@ body.pfm {
 .pfm .vol { display: flex; flex-direction: column; min-width: 0; }
 .pfm .vol-cover {
   display: block; border-radius: var(--radius-m); overflow: hidden;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--line-color);
   background: var(--bg-surface);
   transition: transform var(--speed), border-color var(--speed);
 }
@@ -196,13 +196,13 @@ body.pfm {
 .pfm .vol p { margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.5; }
 .pfm .vol-meta { color: var(--fg-muted); font-size: 12.5px; margin-top: 4px; font-family: var(--font-mono); }
 .pfm .vol-actions { margin-top: var(--space-2); display: flex; gap: var(--space-3); }
-.pfm .vol-actions a { color: var(--accent); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+.pfm .vol-actions a { color: var(--accent); font-size: 13.5px; font-weight: 600; text-decoration: none; display: inline-block; padding: 5px 4px; }
 .pfm .vol-actions a:hover { color: var(--accent-hover); text-decoration: underline; }
 
 /* The complete-edition card at the head of the manuals shelf */
 .pfm .complete {
   display: flex; gap: var(--space-5); align-items: center;
-  background: var(--bg-surface); border: 1px solid var(--line-soft);
+  background: var(--bg-surface); border: 1px solid var(--line-color);
   border-radius: var(--radius-l); padding: var(--space-5);
   margin-bottom: var(--space-6);
   flex-wrap: wrap;
@@ -221,7 +221,7 @@ body.pfm {
 .pfm .card {
   display: block; text-decoration: none;
   background: var(--bg-surface);
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--line-color);
   border-radius: var(--radius-m);
   padding: var(--space-5);
   transition: border-color var(--speed), background var(--speed);
@@ -235,7 +235,7 @@ body.pfm {
 .pfm .author {
   display: flex; gap: var(--space-6); align-items: center;
   background: var(--bg-surface);
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--line-color);
   border-radius: var(--radius-l);
   padding: var(--space-6);
   flex-wrap: wrap;
@@ -259,7 +259,7 @@ body.pfm {
   max-width: var(--page-max); margin: 0 auto; padding: 0 var(--space-5);
   display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap;
 }
-.pfm footer.site a { color: var(--fg-muted); text-decoration: none; }
+.pfm footer.site a { color: var(--fg-muted); text-decoration: none; display: inline-block; padding: 5px 2px; }
 .pfm footer.site a:hover { color: var(--accent); }
 .pfm footer.site .foot-links { display: flex; gap: var(--space-4); flex-wrap: wrap; }
 
@@ -277,7 +277,7 @@ body.pfm {
   display: flex; flex-direction: column; gap: var(--space-2);
   text-decoration: none;
   background: var(--bg-surface);
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--line-color);
   border-radius: var(--radius-l);
   padding: var(--space-5);
   transition: border-color var(--speed), background var(--speed), transform var(--speed);
@@ -306,3 +306,22 @@ body.pfm {
 .pfm .crumb a { color: var(--accent); text-decoration: none; }
 .pfm .crumb a:hover { text-decoration: underline; }
 .pfm .crumb span { margin: 0 6px; color: var(--fg-muted); }
+
+/* ---------- Skip link ---------- */
+.pfm .skip-link {
+  position: absolute; left: -9999px; top: 0; z-index: 100;
+  background: var(--accent-strong); color: var(--accent-ink);
+  padding: var(--space-2) var(--space-4); border-radius: 0 0 var(--radius-s) 0;
+  font-weight: 600; text-decoration: none;
+}
+.pfm .skip-link:focus { left: 0; }
+
+/* ---------- Small screens ---------- */
+@media (max-width: 640px) {
+  .pfm .topnav-inner { flex-wrap: wrap; padding-top: var(--space-2); padding-bottom: var(--space-2); gap: var(--space-2) var(--space-4); }
+  .pfm .topnav nav { margin-left: 0; width: 100%; justify-content: flex-start; }
+  .pfm .hero { padding-top: var(--space-7); }
+}
+
+/* Starlight docs pages: match the landing focus ring */
+[data-theme='dark'] :focus-visible { outline: 2px solid var(--sl-color-accent-high, #efa29b); outline-offset: 2px; }
