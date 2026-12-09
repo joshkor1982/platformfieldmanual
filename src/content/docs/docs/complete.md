@@ -19,20 +19,27 @@ All 58 field manuals on one page, grouped the same way the library is organized.
 - [Kubernetes RBAC and Pod Security Field Manual](#kubernetes-rbac-and-pod-security-field-manual)
 - [Helm Field Manual](#helm-field-manual)
 - [Istio Field Manual](#istio-field-manual)
-- [Traefik Field Manual](#traefik-field-manual)
-- [HAProxy Field Manual](#haproxy-field-manual)
-- [nginx Field Manual](#nginx-field-manual)
 - [etcd Field Manual](#etcd-field-manual)
-- [CoreDNS Field Manual](#coredns-field-manual)
 
 **Runtime**
 
 - [Docker Field Manual](#docker-field-manual)
 - [Podman Field Manual](#podman-field-manual)
-- [Cilium Field Manual](#cilium-field-manual)
 - [Longhorn Field Manual](#longhorn-field-manual)
 - [Velero Field Manual](#velero-field-manual)
 - [containerd Field Manual](#containerd-field-manual)
+
+**Networking**
+
+- [Networking Field Manual](#networking-field-manual)
+- [SSH Field Manual](#ssh-field-manual)
+- [WireGuard Field Manual](#wireguard-field-manual)
+- [NetBird Field Manual](#netbird-field-manual)
+- [CoreDNS Field Manual](#coredns-field-manual)
+- [nginx Field Manual](#nginx-field-manual)
+- [HAProxy Field Manual](#haproxy-field-manual)
+- [Traefik Field Manual](#traefik-field-manual)
+- [Cilium Field Manual](#cilium-field-manual)
 
 **Provisioning**
 
@@ -84,11 +91,7 @@ All 58 field manuals on one page, grouped the same way the library is organized.
 **General Platform Engineering**
 
 - [Linux and systemd Field Manual](#linux-and-systemd-field-manual)
-- [Networking Field Manual](#networking-field-manual)
-- [NetBird Field Manual](#netbird-field-manual)
-- [WireGuard Field Manual](#wireguard-field-manual)
 - [Shell and Coreutils Field Manual](#shell-and-coreutils-field-manual)
-- [SSH Field Manual](#ssh-field-manual)
 - [tmux Field Manual](#tmux-field-manual)
 - [jq and yq Field Manual](#jq-and-yq-field-manual)
 - [Platform Engineering Field Manual](#platform-engineering-field-manual)
@@ -3740,1317 +3743,6 @@ Relabel them to the new revision or tag, restart their deployments, and only the
 - [https://istio.io/latest/news/](https://istio.io/latest/news/) (release and support status)
 
 
-### Traefik Field Manual
-
-#### About This Manual
-
-Use Traefik to turn discovered services into explicit routes without losing track of who controls configuration, certificates, and access. You need a disposable host, a Traefik binary or pinned container, and a test HTTP backend. Read *Docker and Podman* or *Kubernetes* before using those providers.
-
-This edition uses the **Traefik Proxy v3.6 documentation** as its compatibility baseline, checked on 16 November 2026. It does not claim that v3.6 is the latest supported branch. Follow the migration notes for the release you deploy. Examples are documentation-checked lab configurations, not a live availability or performance test.
-
-The `$` prompt is not typed. Replace angle-bracketed placeholders. Names under `example.internal` and documentation addresses describe a lab. Use a release-pinned package or image and retain a working rollback artifact.
-
-Read the installed version:
-
-```console
-$ traefik version
-```
-
-#### Separate Startup Configuration From Routing
-
-Entry points, provider connections, logging, and certificate resolvers belong to installation configuration. Routers, services, middlewares, and supplied certificates belong to routing configuration. Changing one does not imply that the other is reloaded by the same mechanism.
-
-Use a single chosen source for installation configuration. Do not scatter the same option across a file, CLI flags, and environment variables and then rely on an assumed merge order.
-
-A request crosses these objects:
-
-| Object | Question It Answers |
-| --- | --- |
-| Entry point | Which address and port accept the connection? |
-| Router | Which rule selects this request? |
-| Middleware | What happens before or after forwarding? |
-| Service | Which backend receives the request? |
-| Servers transport | How is the backend connection established and trusted? |
-| TLS option | What TLS policy applies to the client connection? |
-
-Provider names qualify objects. `field-app@file` and `field-app@docker` are not interchangeable. Use the qualified name when crossing provider boundaries so a similarly named object cannot silently change the design.
-
-#### Start With a File-Provider Lab
-
-Create `/tmp/traefik-field` and a `dynamic` directory inside it. Start a disposable application on `127.0.0.1:9000` independently. The following installation file binds Traefik only to loopback.
-
-Save it as `/tmp/traefik-field/traefik.yaml`:
-
-```yaml
-entryPoints:
-  web:
-    address: "127.0.0.1:8080"
-providers:
-  file:
-    directory: /tmp/traefik-field/dynamic
-    watch: true
-log:
-  level: INFO
-accessLog:
-  format: json
-```
-
-Save this routing file as `dynamic/app.yaml`:
-
-```yaml
-http:
-  routers:
-    field-app:
-      entryPoints:
-        - web
-      rule: Host(`app.example.internal`)
-      service: field-app
-  services:
-    field-app:
-      loadBalancer:
-        servers:
-          - url: http://127.0.0.1:9000
-```
-
-:::caution
-The next command opens the configured listener. Use a disposable host and confirm port 8080 is not already serving another application.
-:::
-
-Run Traefik in a dedicated terminal:
-
-```console
-$ traefik --configFile=/tmp/traefik-field/traefik.yaml
-```
-
-Test the host rule without modifying DNS:
-
-```console
-$ curl --show-error --resolve app.example.internal:8080:127.0.0.1 http://app.example.internal:8080/
-```
-
-The response should come from the disposable backend. Also request an unmatched host and confirm it does not reach that backend. A successful health probe with the wrong Host value may be testing no router at all.
-
-Stop the foreground process with Ctrl-C when finished. Remove the lab directory only after preserving any diagnostic logs you need.
-
-#### Publish File Updates as Complete Changes
-
-A watched directory makes routing changes convenient, but the file must remain visible through the actual mount. Bind-mounting a single file can interact badly with an editor that replaces that file by rename. Prefer mounting the containing directory and test the update method.
-
-Keep an entire valid routing document ready before replacing the active one. Avoid saving a half-edited YAML document into the watched directory while constructing the rest of the configuration.
-
-After an update, inspect logs for provider errors and send a fresh request. Do not assume that a changed file timestamp proves the new router is active. For rollback, restore the last complete known-good document and repeat the same request and refusal tests.
-
-#### Match Hosts and Paths Deliberately
-
-A router rule is a selection expression, not an authorization policy by itself. A path match decides where traffic goes; the application or a trusted authentication boundary decides what the caller may do.
-
-This rule selects one host and a path prefix:
-
-```yaml
-rule: Host(`app.example.internal`) && PathPrefix(`/api/`)
-```
-
-Use explicit priorities when overlapping rules need a deliberate ordering. Test an exact API route, a nested route, and a path just outside the intended prefix. A broad fallback can mask a typo in a more specific rule.
-
-Path rewriting belongs to middleware. Before stripping a prefix, determine whether the backend generates redirects, absolute links, or cookie paths that assume the original public prefix.
-
-A strip-prefix middleware has this shape under `http.middlewares`:
-
-```yaml
-field-strip:
-  stripPrefix:
-    prefixes:
-      - /api
-```
-
-Attach it to the intended router and verify the upstream path in a lab log. Do not add rewriting merely because one endpoint returns 404.
-
-#### Compose Middleware in an Intentional Order
-
-Middlewares execute in the configured order. Redirecting, authenticating, rewriting, and retrying are different operations with different consequences. Write down the expected request shape at each boundary.
-
-For example, redirecting a cleartext request to HTTPS does not authenticate it. A security-header middleware does not validate a session. A retry can repeat work the backend already performed.
-
-Use separate named middlewares so changes are reviewable. Avoid one shared chain for applications with incompatible login, path, or streaming needs. Test both accepted and refused traffic after changing the chain.
-
-##### Treat Forward Authentication as a Trust Boundary
-
-A forward-auth service receives request information and returns a decision. Only copy the response headers the backend needs. Overwrite client-supplied identity headers, and keep the backend unreachable through a path that skips the authentication decision.
-
-If forwarded headers are accepted from another proxy, constrain that proxy by address and topology. Setting a global trust switch to resolve a redirect loop can let a client choose security-relevant metadata.
-
-#### Use Docker Discovery With Explicit Exposure
-
-The Docker provider can discover labels and container endpoints. Access to the Docker API is a powerful host capability, even when the filesystem mount holding the socket is marked read-only. Restrict the API path and the operations available to the proxy.
-
-Use explicit exposure in the installation configuration:
-
-```yaml
-providers:
-  docker:
-    exposedByDefault: false
-    network: field-proxy
-```
-
-Merge that provider into the chosen installation file rather than creating a second conflicting `providers` mapping. The Docker network must already exist and include the proxy and the application.
-
-An application can declare labels such as:
-
-```yaml
-labels:
-  - traefik.enable=true
-  - traefik.http.routers.field-app.rule=Host(`app.example.internal`)
-  - traefik.http.routers.field-app.entrypoints=web
-  - traefik.http.services.field-app.loadbalancer.server.port=9000
-  - traefik.docker.network=field-proxy
-```
-
-Port 9000 is the container's listening port, not a host-published port. Verify that the process listens on the container interface reachable from Traefik. A listener bound only to the application's own loopback is not reachable from another container.
-
-Inspect membership of the shared Docker network:
-
-```console
-$ docker network inspect field-proxy
-```
-
-Do not put secrets into labels. Labels are discoverable configuration and can appear in diagnostics, APIs, and backups.
-
-#### Discover Kubernetes Services Carefully
-
-Traefik supports distinct Kubernetes provider models, including Ingress, custom resources, and Gateway API. Their schemas, permissions, and controller selection must match the deployed controller version.
-
-Before writing a route, inspect the resources installed in the cluster:
-
-```console
-$ kubectl api-resources
-```
-
-Check which ingress classes exist:
-
-```console
-$ kubectl get ingressclass
-```
-
-Do not copy a custom-resource example into a cluster missing its CRDs. Install compatible definitions through the platform's controlled release process, then validate the object with server-side dry run before applying it.
-
-The route and its backend Service are separate resources. When a route exists but returns an upstream error, inspect the Service selector and EndpointSlices before changing the external listener.
-
-Read the selected service endpoints:
-
-```console
-$ kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service>
-```
-
-Replace `<namespace>` and `<service>` with the test workload. An empty endpoint set points to readiness or selection, not certificate issuance.
-
-#### Supply Certificates for an Isolated Site
-
-A disconnected site cannot rely on a public ACME service being reachable at renewal time. Use an appropriate local issuer or deliver certificates through a controlled process with monitored expiry and overlap.
-
-Add a secure entry point to installation configuration:
-
-```yaml
-entryPoints:
-  websecure:
-    address: ":443"
-```
-
-In the file provider, supply certificate paths visible to Traefik:
-
-```yaml
-tls:
-  certificates:
-    - certFile: /certs/app-chain.pem
-      keyFile: /certs/app.key
-```
-
-On the intended HTTP router, select `websecure` and enable TLS:
-
-```yaml
-entryPoints:
-  - websecure
-tls: {}
-```
-
-These fragments belong in different configuration levels. The router's `tls` field is not the top-level certificate store. Check the complete document structure before activation.
-
-Test a fresh handshake with the expected server name and trusted root:
-
-```console
-$ curl --fail --show-error --cacert lab-root.pem https://app.example.internal/
-```
-
-If the default certificate appears, inspect SNI, the loaded certificate names, file visibility, and router TLS configuration. Do not fix it by teaching the client to skip verification.
-
-#### Plan ACME as a Stateful Dependency
-
-An ACME resolver needs a reachable certificate authority and the conditions required by its chosen challenge. HTTP, TLS-ALPN, and DNS challenges have different network and credential requirements.
-
-Preserve the resolver's account and certificate storage with restrictive permissions and a tested backup. Do not assume a shared writable storage file is a supported high-availability coordination mechanism for multiple Traefik instances.
-
-Use the CA's staging environment for commissioning and monitor issuance errors before real certificates approach expiry. Renewal success requires the complete challenge path, not just outbound access from the proxy.
-
-For a local private CA, document how clients obtain trust. A certificate issued successfully by that CA is not automatically trusted by browsers, pods, or command-line clients.
-
-#### Require Mutual TLS
-
-A TLS option can require a client certificate from an approved issuer. This is authentication; resource authorization remains a separate decision.
-
-Define an option in the file provider:
-
-```yaml
-tls:
-  options:
-    field-client-auth:
-      minVersion: VersionTLS12
-      clientAuth:
-        caFiles:
-          - /certs/client-ca.pem
-        clientAuthType: RequireAndVerifyClientCert
-```
-
-Reference it from the intended router:
-
-```yaml
-tls:
-  options: field-client-auth@file
-```
-
-Test valid, missing, expired, and untrusted client credentials. If multiple routers share a hostname, inspect how TLS options are associated with that name; HTTP path selection happens after the TLS handshake.
-
-Do not assume a path-specific router can request a different client certificate after a connection has already been established.
-
-#### Verify Backend TLS Separately
-
-The proxy-to-backend connection has its own identity check. Use a named servers transport to supply the trust bundle and expected name.
-
-Define the transport under `http`:
-
-```yaml
-serversTransports:
-  field-backend:
-    serverName: backend.example.internal
-    rootCAs:
-      - /certs/backend-ca.pem
-```
-
-Select it from the load-balancer service:
-
-```yaml
-loadBalancer:
-  serversTransport: field-backend
-  servers:
-    - url: https://192.0.2.20:8443
-```
-
-Qualify the transport with `@file` when referencing it from another provider. Keep certificate verification on. An insecure transport can make a broken trust configuration look healthy while allowing the wrong backend identity.
-
-#### Bound Health Checks and Timeouts
-
-Service health checks should test a stable readiness contract. Keep the request small and bounded; do not make every proxy periodically execute an expensive end-to-end transaction.
-
-For a file-provider HTTP service, add:
-
-```yaml
-healthCheck:
-  path: /healthz
-  interval: 10s
-  timeout: 3s
-```
-
-Place this under the service's `loadBalancer`. Confirm the endpoint accepts the proxy's host and transport behavior. A health endpoint that requires a browser session may cause every backend to be removed from service.
-
-Set forwarding timeouts on the appropriate transport and incoming timeouts on the entry point. A streaming connection needs idle behavior compatible with its heartbeat and cancellation design, not arbitrarily large values.
-
-#### Keep the Dashboard Private
-
-The dashboard and API expose routing and service information. Do not use insecure dashboard mode as a production shortcut. A private management router with explicit authentication is a separate administrative surface.
-
-Enable the API in installation configuration only when needed, then route to `api@internal` through the intended protected management path. Include both dashboard and API paths in that router's rule, and test refusals from outside the management boundary.
-
-A dashboard that lists a router proves discovery, not successful backend traffic. Keep an independent application probe in the acceptance checklist.
-
-#### Make Logs Useful Without Leaking Credentials
-
-Use access records to correlate router, service, downstream status, upstream status, and duration. Keep Authorization and cookie headers out of routine logs. Diagnostic logging can reveal more than normal access records.
-
-For a package-managed service, inspect recent messages:
-
-```console
-$ journalctl -u traefik -n 100 --no-pager
-```
-
-For a Compose service, use its actual service name:
-
-```console
-$ docker compose logs --tail 100 traefik
-```
-
-Compare a single bounded request with provider errors at the same time. Increasing log verbosity across a busy fleet can create a second incident through storage pressure. Limit its scope and restore the normal level.
-
-#### Upgrade the Controller and Configuration Together
-
-Read minor-version migration notes as well as major-version guides. Configuration schemas, rule syntax, provider behavior, and API permissions can change independently of the application's own image.
-
-Keep the previous image, installation configuration, routing configuration, certificate storage, and compatible Kubernetes resource definitions together. Test on one instance with normal traffic and negative authorization cases.
-
-For a file-provider change, prove that the update was accepted and the rollback document is accepted too. For an installation change, plan the process restart and redundant serving capacity explicitly.
-
-#### Troubleshoot by Symptom
-
-Choose the layer from the observation before editing a configuration object.
-
-| Symptom | First Check | Next Check |
-| --- | --- | --- |
-| 404 | Entry point, Host, and router rule | Provider load errors and priority |
-| 502 | Service URL and target port | Backend TLS and container network |
-| 503 | Healthy servers available | Readiness contract and EndpointSlices |
-| Default certificate | SNI and supplied certificate names | File mount and router TLS |
-| Redirect loop | Scheme seen by the app | Trusted forwarded headers and app URL |
-| Old route persists | Watched directory and file replacement | Provider log and complete document |
-| Dashboard works, app fails | Dashboard is not an app probe | Selected service and backend request |
-
-#### Quick Reference
-
-Use these inspection commands with the actual service and namespace names.
-
-| Task | Command |
-| --- | --- |
-| Version | `traefik version` |
-| Available options | `traefik --help` |
-| Local route probe | `curl -H 'Host: app.example.internal' http://127.0.0.1:8080/` |
-| Compose state | `docker compose ps` |
-| Shared network | `docker network inspect field-proxy` |
-| Kubernetes API types | `kubectl api-resources` |
-| Ingress classes | `kubectl get ingressclass` |
-| Package logs | `journalctl -u traefik -n 100 --no-pager` |
-
-#### Sources and Next Reading
-
-Use these public versioned references with the migration guide for your installed release. A successful YAML parse is not a Traefik semantic check.
-
-- [File routing structure](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/other-providers/file/).
-- [HTTP routers](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/routing/router/).
-- [Services and checks](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/load-balancing/service/).
-- [Docker discovery](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/providers/docker/).
-- [API and dashboard](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/api-dashboard/).
-- [ACME resolver](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/tls/certificate-resolvers/acme/).
-
-Read *mTLS and X.509* for certificate lifecycle design and *Platform Triage* for diagnosing dependencies outside the proxy. The shared edition uses Saira, Chakra Petch, and IBM Plex Mono with their bundled open font licenses.
-
-
-### HAProxy Field Manual
-
-#### About This Manual
-
-Use HAProxy to select a backend, enforce a transport boundary, and move traffic off a server without confusing a listening socket with a healthy application. You need Linux service access, curl, and a disposable backend. The runtime examples also use `socat`.
-
-This edition uses the **HAProxy 3.2 documentation series**, checked on 16 November 2026. It is a versioned compatibility baseline, not a claim that 3.2 is the newest release. Check the support status and patched package for your platform before installation. Configuration examples were checked against upstream documentation; no throughput or live failover measurement is claimed.
-
-Commands use `$` as a prompt. Replace `<...>` placeholders. The addresses in `192.0.2.0/24` are documentation examples and must be replaced in a lab. Keep a known-good configuration and an independent administrative path.
-
-Inspect the binary's features and linked libraries:
-
-```console
-$ haproxy -vv
-```
-
-#### Choose the Layer You Intend to Control
-
-In HTTP mode, HAProxy understands requests, headers, and responses. It can route by host or path and apply HTTP policy. In TCP mode it relays a byte stream; application semantics remain with the endpoints.
-
-TLS passthrough keeps termination at the backend. TLS termination makes HAProxy a cryptographic endpoint and may create a second TLS connection to the backend. Document where client identity is verified in either design.
-
-The configuration's major sections have separate jobs:
-
-| Section | Purpose |
-| --- | --- |
-| global | Process-wide resources, logging, and administrative sockets |
-| defaults | Defaults inherited by subsequent proxy sections |
-| frontend | Accept connections and select handling |
-| backend | Select servers and define their checks |
-| listen | Combine a listener and server pool |
-| resolvers | Configure supported runtime DNS resolution |
-| peers | Exchange supported shared state such as stick tables |
-
-Read inherited defaults before interpreting a backend. A timeout or mode defined earlier can explain behavior not visible beside the server line.
-
-#### Validate a Local HTTP Configuration
-
-The following complete lab configuration accepts HTTP only on loopback. It returns a deterministic health response and rejects other requests. Save it as `/tmp/haproxy-field.cfg` on a disposable host.
-
-```haproxy
-global
-    log stdout format raw local0
-
-defaults
-    mode http
-    log global
-    option httplog
-    timeout connect 3s
-    timeout client 30s
-    timeout server 30s
-
-frontend field_lab
-    bind 127.0.0.1:8080
-    http-request return status 200 content-type text/plain string ready if { path /healthz }
-    http-request return status 404
-```
-
-Validate the file before opening a listener:
-
-```console
-$ haproxy -c -f /tmp/haproxy-field.cfg
-```
-
-:::caution
-The next command starts a foreground server. Confirm the port is unused; this lab must not displace the package-managed service.
-:::
-
-Run the lab in a dedicated terminal:
-
-```console
-$ haproxy -db -f /tmp/haproxy-field.cfg
-```
-
-From a second terminal, request the configured response:
-
-```console
-$ curl --fail --show-error http://127.0.0.1:8080/healthz
-```
-
-Expect the configured `ready` body. Request another path and confirm a 404. Stop the foreground lab with Ctrl-C when finished. Keep this simple test separate from backend connectivity so failures have a smaller search space.
-
-#### Add a Backend Pool
-
-Replace the lab's frontend rules with a backend selection only after two disposable application servers are ready. The following fragment assumes both servers provide `/healthz` on port 8080.
-
-```haproxy
-frontend field_web
-    bind 127.0.0.1:8080
-    default_backend field_apps
-
-backend field_apps
-    balance roundrobin
-    option httpchk
-    http-check send meth GET uri /healthz ver HTTP/1.1 hdr Host app.example.internal
-    http-check expect status 200
-    server app1 192.0.2.11:8080 check inter 3s fall 3 rise 2
-    server app2 192.0.2.12:8080 check inter 3s fall 3 rise 2
-```
-
-The selected interval and thresholds are lab choices. Tune them from the application's startup and failure behavior. A very aggressive check can cause flapping; a slow check prolongs traffic to an unusable instance.
-
-Test the health endpoint directly from the proxy host:
-
-```console
-$ curl --fail --show-error -H 'Host: app.example.internal' http://192.0.2.11:8080/healthz
-```
-
-Then test through HAProxy. A direct success does not prove that the proxy's health check uses the same host, protocol, or path.
-
-##### Pick an Algorithm for the Workload
-
-Round-robin is a reasonable baseline for similar short requests. Least connections can suit workloads with uneven connection duration. Hash-based selection can improve affinity but depends on a stable, appropriate key.
-
-Do not assume a balanced connection count means balanced CPU or database work. Compare actual request cost and queueing before changing algorithms. Make one change at a time and retain the same representative workload.
-
-##### Understand What Stickiness Costs
-
-Cookie affinity keeps a browser near one server. It can conceal application state that should have been externalized and can concentrate load after other servers become unavailable.
-
-Test both normal affinity and failover. A user who survives requests to one backend but loses the session on another has an application-state problem, not necessarily a load-balancer defect.
-
-#### Route by Host and Path
-
-An access control list, or ACL, names a condition. A routing rule uses the condition to select a backend. Order matters: place specific routes before the fallback you intend for everything else.
-
-Inside an HTTP frontend, select a dedicated API pool:
-
-```haproxy
-acl field_host hdr(host) -i app.example.internal
-acl field_api path_beg /api/
-use_backend field_api_pool if field_host field_api
-default_backend field_apps
-```
-
-Define `field_api_pool` separately before validating this fragment. Test the exact host, the host with an explicit port, a nested API path, and an unrelated host. Decide whether normalization is necessary rather than silently assuming every client sends the same authority format.
-
-Inspect the selected application using a controlled request:
-
-```console
-$ curl --show-error -H 'Host: app.example.internal' http://127.0.0.1:8080/api/healthz
-```
-
-Use backend logs or a lab-only backend marker to prove selection. Do not expose internal instance identifiers publicly just to make routing easier to debug.
-
-#### Make Health Checks Answer the Right Question
-
-A TCP check proves a connection can be established. An HTTP check can prove that the application responds to a particular request. Neither automatically proves every dependency or write path works.
-
-Separate readiness from comprehensive diagnostics. A deep health check that fans out to every dependency on every interval can amplify an outage. Use a bounded readiness contract and monitor deeper dependencies separately.
-
-Agent checks add application-supplied state, such as an admission limit. Restrict their transport and define what stale or absent agent data means. An unauthenticated agent endpoint must not become an arbitrary traffic control interface for an untrusted network.
-
-For each check, record:
-
-- The exact destination, transport, name, and expected response.
-- The interval and transition thresholds.
-- The maximum acceptable delay before removing a failed server.
-- The conditions for admitting a recovering server.
-- Whether dependencies are checked locally or separately.
-
-#### Terminate TLS at HAProxy
-
-A PEM used by `crt` must provide the material required by your package and deployment layout, including the matching private key and certificate chain. Keep its permissions narrow and stage replacements as complete artifacts.
-
-This frontend terminates client TLS and selects the earlier HTTP pool:
-
-```haproxy
-frontend field_tls
-    bind :443 ssl crt /etc/haproxy/tls/server.pem alpn h2,http/1.1
-    mode http
-    http-request set-header X-Forwarded-Proto https
-    default_backend field_apps
-```
-
-Use the maintained package's TLS defaults unless a documented compatibility or policy requirement demands an override. Copying a long cipher string from an old deployment can disable newer protections or break clients.
-
-To encrypt and verify the backend connection, use a server line such as:
-
-```haproxy
-server app1 192.0.2.11:8443 ssl verify required ca-file /etc/haproxy/tls/backend-ca.pem sni str(app.example.internal) verifyhost app.example.internal check check-sni app.example.internal
-```
-
-This is a replacement server line, not an additional server with the same name. Verify both the live request and health-check TLS behavior. A trusted issuer without the expected server identity is insufficient authentication.
-
-#### Require a Client Certificate
-
-For a TLS frontend that requires machine credentials, add a client trust bundle and mandatory verification to the listener:
-
-```haproxy
-bind :443 ssl crt /etc/haproxy/tls/server.pem ca-file /etc/haproxy/tls/client-ca.pem verify required alpn h2,http/1.1
-```
-
-Test a valid client and two negative cases: no certificate and a certificate from an untrusted CA. Application authorization must still decide which accepted identity may perform the requested operation.
-
-Probe with a lab client identity:
-
-```console
-$ curl --fail --show-error --cacert lab-root.pem --cert client-chain.pem --key client.key https://app.example.internal/
-```
-
-If identity is translated into an HTTP header, replace any inbound value and ensure clients cannot bypass the proxy. A downstream application must not mistake a client-supplied header for a verified certificate identity.
-
-#### Pass TLS Through Instead
-
-TCP passthrough preserves the end-to-end TLS session. HAProxy cannot inspect encrypted HTTP paths in this mode. Routing by the visible TLS ClientHello is a transport decision, not client authentication.
-
-A lab SNI-routing fragment is:
-
-```haproxy
-frontend field_passthrough
-    bind :8443
-    mode tcp
-    timeout client 1m
-    tcp-request inspect-delay 5s
-    tcp-request content accept if { req.ssl_hello_type 1 }
-    use_backend field_tls_pool if { req.ssl_sni -i app.example.internal }
-    default_backend field_tls_pool
-
-backend field_tls_pool
-    mode tcp
-    timeout server 1m
-    server app1 192.0.2.11:443 check
-```
-
-The fallback deliberately goes to the same lab pool. In production, choose an explicit policy for missing or unexpected SNI. Encrypted ClientHello and clients without a usable visible name require a separate design.
-
-Do not add `ssl` to the passthrough backend server merely because the payload is TLS. That would create another TLS layer rather than terminate the inner one. The backend application must receive the original TLS stream.
-
-#### Preserve Client Addresses Intentionally
-
-HTTP forwarding headers and the PROXY protocol solve different problems. For HTTP, overwrite or extend headers only within a defined chain of trusted proxies. For TCP, the receiver must explicitly support the PROXY preamble.
-
-This server option sends PROXY protocol version 2:
-
-```haproxy
-server app1 192.0.2.11:443 send-proxy-v2 check
-```
-
-Do not enable it until the receiver expects it. Conversely, a listener with `accept-proxy` must be reachable only by trusted senders; an ordinary client must not choose the source identity used by policy.
-
-Test the application-visible address and the proxy's own connection logs. If a policy keys on source IP, a change of address handling is also a policy change and needs negative tests.
-
-#### Set Timeouts by Failure Phase
-
-A timeout bounds a particular wait. Increasing all values together can turn a quick failure into an accumulating queue without repairing the cause.
-
-| Timeout | Wait to Bound |
-| --- | --- |
-| connect | Establish a backend connection |
-| client | Client-side inactivity |
-| server | Server-side inactivity |
-| http-request | Receive an HTTP request within the configured bound |
-| http-keep-alive | Wait for another request on an idle HTTP connection |
-| queue | Wait for a server connection slot |
-| tunnel | Inactivity after the connection becomes a tunnel |
-
-Align proxy deadlines with application and caller behavior. When a caller gives up first, the application may still complete a write. A retry from the caller can duplicate that write unless the application supports idempotency.
-
-For streaming workloads, test the idle interval as well as continuous data. A chatty test can pass while a quiet but legitimate connection times out.
-
-#### Use Stick Tables for Bounded Rate State
-
-A stick table stores a bounded set of keys and counters. Select a key that represents the actor you mean to limit; source address can combine many users behind a gateway.
-
-This HTTP frontend fragment tracks request rate by source address:
-
-```haproxy
-stick-table type ip size 100k expire 30s store http_req_rate(10s)
-http-request track-sc0 src
-http-request deny deny_status 429 if { sc_http_req_rate(0) gt 100 }
-```
-
-:::caution
-Enforcing a new limit can reject legitimate traffic. Measure the normal request pattern, test in a lab, and preserve the prior configuration. The numbers above are examples, not a capacity recommendation.
-:::
-
-Determine whether multiple proxy instances need coordinated counters. A per-instance limit is not a fleet-wide limit. Peer replication introduces its own availability and state-consistency questions; test restart and partition behavior before depending on it for a strict quota.
-
-#### Protect and Use the Runtime Socket
-
-The runtime API can inspect and change the running process. An admin-level socket is an administrative capability; keep it off untrusted networks.
-
-In `global`, a local socket can be configured as:
-
-```haproxy
-stats socket /run/haproxy/admin.sock mode 600 level admin
-```
-
-Create its parent directory through the service package or a controlled runtime-directory mechanism. Do not make the socket world-writable to let a monitoring agent connect. Use a suitably restricted interface instead.
-
-Read process information:
-
-```console
-$ printf 'show info\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
-```
-
-Read server statistics:
-
-```console
-$ printf 'show stat\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
-```
-
-Runtime changes and declarative configuration can diverge. Record every operational change and reconcile its intended persistence before a reload.
-
-#### Drain a Server Before Maintenance
-
-Draining avoids sending ordinary new work to a server while established sessions finish. Persistence rules can affect what drain admits; maintenance state is a different control. Read the exact state semantics for your release.
-
-Before starting, prove the remaining pool can carry the service and record the target's active sessions. Do not drain the only functioning backend.
-
-:::caution
-The following command changes traffic distribution. Use the lab pool first, then an approved maintenance window with capacity headroom.
-:::
-
-Put the lab server in drain state:
-
-```console
-$ printf 'set server field_apps/app1 state drain\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
-```
-
-Watch `show stat` and application activity until the relevant work completes. Do not terminate sessions merely because an arbitrary sleep elapsed.
-
-After maintenance and direct health verification, restore admission:
-
-```console
-$ printf 'set server field_apps/app1 state ready\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
-```
-
-Recheck the pool and an application transaction. A runtime response without an error is not evidence that the application resumed serving correctly.
-
-#### Observe the Service
-
-Use request logs, server state, queue depth, connection counts, and check transitions together. HTTP log timing fields identify phases of a request; interpret the format configured by the installed release rather than guessing positions from a different log template.
-
-Termination flags describe where and why a session ended. They are not a complete root-cause diagnosis. Preserve the corresponding backend and network evidence before restarting the proxy.
-
-The built-in Prometheus exporter can be exposed on a local listener when the installed binary includes it:
-
-```haproxy
-frontend field_metrics
-    bind 127.0.0.1:8405
-    mode http
-    http-request use-service prometheus-exporter if { path /metrics }
-    http-request deny
-```
-
-Keep metrics and any stats page on a management path. They reveal topology and service state; adding authentication does not justify broad exposure without a reason.
-
-Read the local metrics endpoint:
-
-```console
-$ curl --fail --show-error http://127.0.0.1:8405/metrics
-```
-
-#### Reload Without Confusing It With a Restart
-
-The package service's master-worker and reload integration determines how listeners and old workers transition. Inspect the unit before replacing its reload command with a copied shell snippet.
-
-Read the service definition:
-
-```console
-$ systemctl cat haproxy
-```
-
-Validate the prospective configuration:
-
-```console
-$ sudo haproxy -c -f /etc/haproxy/haproxy.cfg
-```
-
-:::caution
-A reload changes routing for new connections. Keep the old complete configuration and test on one redundant instance first. Long-lived sessions and process limits must be part of the acceptance test.
-:::
-
-Use the package-managed reload:
-
-```console
-$ sudo systemctl reload haproxy
-```
-
-Check new connections and ongoing sessions, process state, and the logs. If the change fails acceptance, restore the old configuration, validate it, and reload. A database or backend migration is not undone by a proxy rollback.
-
-#### Kubernetes and Disconnected Sites
-
-An HAProxy ingress controller translates Kubernetes resources into proxy configuration. Its reconciliation and supported resource APIs belong to that controller's version, not the standalone HAProxy CLI. Use the controller's documentation when debugging generated configuration.
-
-For isolated sites, carry the binary or image, package dependencies, certificates, trust bundles, configuration, and rollback artifacts. Record DNS dependencies for backend discovery. Test a cold start while disconnected; an already-running proxy may conceal a startup-time dependency.
-
-Keep expiry, backend failure, and notification-delivery monitoring local enough to remain useful when the external link is unavailable.
-
-#### Troubleshoot by Symptom
-
-Find the boundary that produced the failure before changing its policy.
-
-| Symptom | Inspect | Avoid |
-| --- | --- | --- |
-| 503 | Pool availability, check status, connection limits | Marking every server healthy by force |
-| 504 | Backend timing, queueing, and deadlines | Increasing all timeouts together |
-| TLS handshake failure | Name, chain, key, client certificate | Disabling verification as a permanent fix |
-| Backend flapping | Exact check request and thresholds | Treating a TCP accept as full readiness |
-| CLOSE\_WAIT growth | Endpoint shutdown and application socket handling | Assuming the load balancer owns every leaked socket |
-| Wrong source address | Forwarded-header trust or PROXY contract | Trusting arbitrary client headers |
-| Reload leaves old workers | Long-lived sessions and configured limits | Killing them before checking active work |
-
-#### Quick Reference
-
-Use inspection commands first. Runtime changes require the preparation described in their chapters.
-
-| Task | Command or Runtime Request |
-| --- | --- |
-| Version and features | `haproxy -vv` |
-| Validate | `haproxy -c -f /etc/haproxy/haproxy.cfg` |
-| Service definition | `systemctl cat haproxy` |
-| Process statistics | `show info` |
-| Server statistics | `show stat` |
-| Drain | `set server field_apps/app1 state drain` |
-| Restore admission | `set server field_apps/app1 state ready` |
-| Reload after validation | `sudo systemctl reload haproxy` |
-
-#### Sources and Next Reading
-
-These public sources define the configuration and runtime interfaces used in this edition. Read version notes and context restrictions with each keyword.
-
-- [HAProxy 3.2 configuration manual](https://docs.haproxy.org/3.2/configuration.html).
-- [HAProxy 3.2 management guide](https://docs.haproxy.org/3.2/management.html).
-- [Release and support information](https://www.haproxy.org/).
-- [Health-check tasks](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/reliability/health-checks/).
-- [Client certificate authentication](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/security/authentication/client-certificate-authentication/).
-- [Stick-table operations](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/proxying-essentials/custom-rules/stick-tables/).
-
-Continue with *mTLS and X.509* for trust rotation and *Platform Triage* for cross-component diagnosis. The shared edition embeds Saira, Chakra Petch, and IBM Plex Mono under their bundled open font licenses.
-
-
-### nginx Field Manual
-
-#### About This Manual
-
-Use nginx as an HTTP server and reverse proxy with an explicit understanding of request routing, upstream behavior, and trust. You need a disposable Linux host, a package-built nginx binary, curl, and permission to inspect its logs. Read the *TLS and Certificates Field Manual* before deploying private PKI.
-
-The reference baseline is the **nginx 1.30 stable series**. The upstream download page listed 1.30.6 when checked on 16 November 2026. Directives were checked against the official module documentation. Distribution packages can backport fixes or omit modules; inspect the installed build. Examples are reviewed configurations for a lab, not evidence of deployment or load testing.
-
-`$` marks a command prompt, not text to type. Paths and names describe a lab. Replace `<...>` placeholders. Keep the original package configuration and an independent administrative session before applying a change.
-
-Inspect the binary and compiled modules:
-
-```console
-$ nginx -V
-```
-
-#### Follow a Request Through the Configuration
-
-The master process manages workers and configuration changes. Workers handle connections. In the HTTP configuration, a `server` selects a virtual host, then a `location` selects handling for a request URI. An `upstream` names one or more backend servers; it is not a public listener.
-
-Do not infer the active route from the filename of a configuration fragment. Includes, default servers, exact locations, prefixes, and regular expressions all affect selection. The effective configuration is the relevant artifact.
-
-Inspect it locally:
-
-```console
-$ sudo nginx -T
-```
-
-The output may contain credentials or internal endpoints. Save and share only a reviewed, redacted copy. Check both the configuration and the build arguments when a directive is reported as unknown.
-
-##### Keep Contexts Distinct
-
-A directive valid in `http` is not necessarily valid in `server` or `location`. Put a fragment only in the context expected by its include. For example, a package may include `conf.d` inside `http`; a complete configuration with another `http` block cannot be dropped there unchanged.
-
-Use this map when reading a configuration:
-
-| Context | Responsibility |
-| --- | --- |
-| Main | Processes, logs, and module loading |
-| events | Connection processing settings |
-| http | Shared HTTP configuration and upstream definitions |
-| server | Listener and virtual-host behavior |
-| location | URI-specific handling |
-| stream | TCP or UDP proxying when that module is installed |
-
-#### Run a Local HTTP Lab
-
-This complete configuration binds only loopback on port 8080. It does not replace a system nginx service. Save it as `/tmp/nginx-field.conf` on a disposable host, and ensure that its PID and log paths do not belong to another test instance.
-
-The lab responds without a filesystem dependency:
-
-```nginx
-worker_processes 1;
-pid /tmp/nginx-field.pid;
-error_log /tmp/nginx-field-error.log notice;
-
-events {
-    worker_connections 128;
-}
-
-http {
-    access_log /tmp/nginx-field-access.log;
-    server {
-        listen 127.0.0.1:8080;
-        server_name localhost;
-        location = /healthz {
-            default_type text/plain;
-            return 200 "ready\n";
-        }
-        location / {
-            return 404;
-        }
-    }
-}
-```
-
-Validate the isolated file:
-
-```console
-$ nginx -t -c /tmp/nginx-field.conf
-```
-
-:::caution
-The next command starts a local server. Confirm port 8080 is free and use this disposable configuration, not a production service's PID file.
-:::
-
-Start the lab instance:
-
-```console
-$ nginx -c /tmp/nginx-field.conf
-```
-
-Read the health response:
-
-```console
-$ curl --fail --show-error http://127.0.0.1:8080/healthz
-```
-
-The configured response is `ready` followed by a newline. Also request an unknown path and confirm a 404 rather than the health response. A health endpoint that answers every URI can conceal routing errors.
-
-Stop only the lab instance when finished:
-
-```console
-$ nginx -s quit -c /tmp/nginx-field.conf
-```
-
-Retain the logs for inspection, then remove the lab files. `quit` requests graceful shutdown; do not use an indiscriminate process-kill command.
-
-#### Serve Files Without Exposing the Host
-
-Give the worker read access to the intended document tree and traversal permission on its parent directories. Do not make the tree world-writable to solve a permission error. Keep secrets and source repositories outside the document root.
-
-This server fragment belongs inside `http`:
-
-```nginx
-server {
-    listen 127.0.0.1:8081;
-    server_name docs.example.internal;
-    root /srv/field-docs;
-    location / {
-        try_files $uri $uri/ =404;
-    }
-}
-```
-
-`root` appends the request URI to the configured filesystem root. `alias` replaces the matching location prefix instead. Choose deliberately and test trailing slashes and nested paths. Do not interchange them during a hurried repair of one broken URL.
-
-Inspect permissions on a representative file and its parents:
-
-```console
-$ namei -l /srv/field-docs/index.html
-```
-
-A 403 may come from Unix permissions, a mandatory-access policy, or directory listing being disabled. Read the error log before changing access controls.
-
-#### Proxy to an Application
-
-Use an upstream name to separate routing from the backend address. The following fragments belong inside `http`; the backend must already serve HTTP on loopback port 9000.
-
-Define the upstream and a dedicated virtual host:
-
-```nginx
-upstream field_app {
-    server 127.0.0.1:9000;
-    keepalive 16;
-}
-
-server {
-    listen 127.0.0.1:8082;
-    server_name app.example.internal;
-    location / {
-        proxy_pass http://field_app;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_connect_timeout 3s;
-        proxy_read_timeout 30s;
-    }
-}
-```
-
-The forwarded address here is overwritten at the trusted edge. If there are trusted proxies in front, establish their trust boundary first. Blindly appending a client-supplied address chain is not an identity proof.
-
-Test virtual-host selection without changing DNS:
-
-```console
-$ curl --fail --show-error --resolve app.example.internal:8082:127.0.0.1 http://app.example.internal:8082/
-```
-
-##### Preserve or Replace a URI Prefix
-
-A URI on `proxy_pass` changes how nginx constructs the upstream request. Test a root request and a nested path before assuming the slash is cosmetic. The proxy module documentation defines replacement and exceptions involving variables and regular-expression locations.
-
-For a simple prefix location, this strips `/api/` before proxying:
-
-```nginx
-location /api/ {
-    proxy_pass http://field_app/;
-}
-```
-
-This form preserves the original URI:
-
-```nginx
-location /api/ {
-    proxy_pass http://field_app;
-}
-```
-
-Choose one, not both. Verify the path the application receives using a lab request log. Include encoded characters and redirects in the application acceptance tests rather than relying solely on a health endpoint.
-
-#### Terminate TLS and Verify the Upstream
-
-Client-facing TLS and upstream TLS are independent connections. Validating the public certificate does not prove nginx validates the backend.
-
-This server fragment assumes a prepared leaf-plus-intermediate certificate file, its matching private key, and an upstream CA bundle. Use the issuance and inspection procedures in the *TLS and Certificates Field Manual*.
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name app.example.internal;
-    ssl_certificate /etc/nginx/tls/server-chain.pem;
-    ssl_certificate_key /etc/nginx/tls/server.key;
-    ssl_protocols TLSv1.2 TLSv1.3;
-
-    location / {
-        proxy_pass https://192.0.2.20:8443;
-        proxy_ssl_server_name on;
-        proxy_ssl_name backend.example.internal;
-        proxy_ssl_trusted_certificate /etc/nginx/tls/backend-ca.pem;
-        proxy_ssl_verify on;
-        proxy_ssl_verify_depth 3;
-        proxy_set_header Host backend.example.internal;
-    }
-}
-```
-
-The SNI and verification name identify the backend certificate; the HTTP Host selects its application virtual host. They often match, but serve different protocol layers. Document a deliberate difference.
-
-Keep private keys readable only to the identities that need them. When rotating files, install a complete matching pair before validation and reload. Test a new client connection afterward; an existing TLS connection can keep working while new handshakes fail.
-
-Inspect the presented chain with the expected name:
-
-```console
-$ openssl s_client -connect app.example.internal:443 -servername app.example.internal -verify_hostname app.example.internal -verify_return_error -CAfile lab-root.pem
-```
-
-Do not replace a failed verification test with curl's insecure mode. Fix the name, time, chain, or trust configuration that caused the failure.
-
-#### Authenticate Client Certificates
-
-Mutual TLS authenticates possession of a private key accepted by a trust policy. The application still needs an authorization decision about the authenticated identity.
-
-Add these directives to the intended TLS server, with the client CA bundle prepared separately:
-
-```nginx
-ssl_client_certificate /etc/nginx/tls/client-ca.pem;
-ssl_verify_client on;
-ssl_verify_depth 3;
-```
-
-Test a valid client, no client certificate, and a client issued by an untrusted CA. A single successful request does not prove enforcement.
-
-Send the authorized lab identity:
-
-```console
-$ curl --fail --show-error --cacert lab-root.pem --cert client-chain.pem --key client.key https://app.example.internal/
-```
-
-If the proxy forwards identity metadata, overwrite the header at the proxy and prevent direct untrusted access to the backend. The backend must not accept a client-supplied identity header as a certificate validation result.
-
-#### Support Streaming Deliberately
-
-Response buffering can improve ordinary request handling but delay a stream whose value depends on each event arriving promptly. Disable it for the streaming route, not automatically for every request.
-
-A server-sent-events location can use:
-
-```nginx
-location /events {
-    proxy_pass http://field_app;
-    proxy_http_version 1.1;
-    proxy_set_header Connection "";
-    proxy_buffering off;
-    proxy_read_timeout 75s;
-}
-```
-
-The timeout is between upstream reads, not a total request deadline. Choose it alongside the application's heartbeat interval and client retry policy. Test a quiet stream and a disconnected upstream.
-
-For WebSocket upgrades, define this map in `http`:
-
-```nginx
-map $http_upgrade $field_connection {
-    default upgrade;
-    '' close;
-}
-```
-
-Use the mapped value in the WebSocket location:
-
-```nginx
-location /socket {
-    proxy_pass http://field_app;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $field_connection;
-    proxy_read_timeout 75s;
-}
-```
-
-Do not diagnose a WebSocket endpoint with an ordinary GET alone. Prove the upgrade and a bidirectional message using the application's supported client.
-
-#### Cache Only Responses That Can Be Shared
-
-Caching changes data lifetime and the set of readers who may receive a response. Start with an explicitly public, immutable asset route. Keep identity, session, and personalized APIs outside that cache design.
-
-Define the cache zone in `http`:
-
-```nginx
-proxy_cache_path /var/cache/nginx/field
-    levels=1:2 keys_zone=field_assets:10m
-    max_size=256m inactive=1h;
-```
-
-Apply it only to the chosen route:
-
-```nginx
-location /public-assets/ {
-    proxy_pass http://field_app;
-    proxy_cache field_assets;
-    proxy_cache_valid 200 5m;
-    proxy_cache_bypass $http_authorization $http_cookie;
-    proxy_no_cache $http_authorization $http_cookie;
-    add_header X-Cache-Status $upstream_cache_status always;
-}
-```
-
-This is a lab policy, not a universal safe-cache recipe. Verify response headers and cookies, request variation, invalidation, and authorization behavior before enabling it for real traffic. Budget disk and inspect cache permissions as part of the rollout.
-
-##### Keep Retry Semantics Visible
-
-An upstream retry may repeat a request after the first server already acted. Avoid enabling retries for non-idempotent operations merely to hide a 502. The application needs a deliberate idempotency design before retrying a payment, enrollment, or other write safely.
-
-Record upstream addresses and statuses in access logs so one client request that contacted multiple backends can be understood afterward.
-
-#### Rate-Limit at the Correct Boundary
-
-A request limit keys behavior on some identity, often an address. Confirm that nginx sees the client you intend to count. Behind NAT, a single address can represent many legitimate users.
-
-Define a shared zone in `http`:
-
-```nginx
-limit_req_zone $binary_remote_addr zone=field_login:10m rate=5r/s;
-```
-
-Apply the policy to the intended route in a lab:
-
-```nginx
-location /login {
-    limit_req zone=field_login burst=10 nodelay;
-    limit_req_status 429;
-    proxy_pass http://field_app;
-}
-```
-
-:::caution
-A new rate limit can reject legitimate users. Measure normal bursts, start with a controlled test group or dry-run configuration, and keep an immediate rollback file. Test both a normal login and sustained excess load.
-:::
-
-Do not use request-rate limiting as a replacement for connection, body-size, authentication, and backend resource limits. They constrain different work.
-
-#### Trust Forwarded Addresses Explicitly
-
-The real-IP module can replace the address used for logging and policy. Only trust the actual proxy addresses on a path you control. Never trust every source because the upstream provider happens to send a familiar header.
-
-For a single documented upstream proxy, a fragment can be:
-
-```nginx
-set_real_ip_from 192.0.2.5;
-real_ip_header X-Forwarded-For;
-real_ip_recursive on;
-```
-
-Replace that documentation address with the authorized proxy in your lab. Test a forged header from an untrusted source and verify it does not become the effective client identity.
-
-PROXY protocol is a different transport contract. Both ends must agree to send and expect it. Turning it on for a listener that also accepts ordinary HTTP clients can break those clients before HTTP parsing begins.
-
-#### Read Logs as Evidence
-
-Use timing and upstream information to distinguish queueing, connection failure, and slow application work. Keep sensitive headers, cookies, and query strings out of routine logs unless a reviewed diagnostic need exists.
-
-This log format belongs in `http` and avoids logging the query string:
-
-```nginx
-log_format field '$remote_addr $request_method $uri '
-                 'status=$status bytes=$body_bytes_sent '
-                 'time=$request_time upstream=$upstream_addr '
-                 'upstream_status=$upstream_status '
-                 'upstream_time=$upstream_response_time';
-access_log /var/log/nginx/field-access.log field;
-```
-
-Correlate one bounded test request with both proxy and application logs. Large samples are useful for trends; a single matched request is often better for proving the failing hop.
-
-Read recent service messages:
-
-```console
-$ sudo journalctl -u nginx -n 100 --no-pager
-```
-
-Package layouts may send access and error records to files instead of the journal. Inspect the effective `access_log` and `error_log` directives rather than assuming that an empty journal means no errors occurred.
-
-#### Reload and Prove the Result
-
-Validation catches syntax and some file-access errors. It does not prove that DNS, the application, certificate trust, or authorization works. Run a representative transaction after every change.
-
-Validate the service configuration:
-
-```console
-$ sudo nginx -t
-```
-
-:::caution
-A reload changes routing for new work. Keep the previous configuration and certificates, verify independent access, and stage the change on one instance before the rest of a redundant service.
-:::
-
-Reload the package-managed service:
-
-```console
-$ sudo systemctl reload nginx
-```
-
-Check the service and new error messages, then test a fresh TLS connection, a normal application request, and an intentionally refused request. Existing connections can conceal a bad certificate or routing change.
-
-For rollback, restore the previous complete configuration, validate it, and reload again. Do not mix yesterday's certificate with today's key. Monitor long-lived connections during both directions of the change.
-
-#### Troubleshoot by Symptom
-
-Use the error log and exact selected virtual host before altering timeouts. An HTTP status identifies a symptom, not always its originating component.
-
-| Symptom | Likely Boundary | Useful Check |
-| --- | --- | --- |
-| Wrong site | Listener or virtual-host selection | Host and SNI with the effective configuration |
-| 403 for a file | Permissions or access policy | Error log and parent-directory traversal |
-| 404 behind proxy | URI transformation or backend route | Compare upstream request path |
-| 502 | Connection, protocol, or invalid upstream response | Backend listener and error log |
-| 504 | Upstream did not respond in time | Application latency and proxy timeout type |
-| Stream arrives in bursts | Buffering or compression | Route-specific streaming settings |
-| Login loops | Scheme, host, cookies, or callback | Forwarded metadata and identity-provider URLs |
-| Reload succeeds, new TLS fails | Chain, name, key, or client trust | Fresh verified TLS handshake |
-
-##### A 502 Is Not a Reason to Disable Verification
-
-Test the backend from the proxy host using the same name and CA trust. If TCP succeeds but certificate validation fails, repair that trust path. If the backend accepts only TLS while `proxy_pass` uses HTTP, correct the protocol rather than extending the read timeout.
-
-##### A 504 Is Not Automatically a Slow Server
-
-Locate which component emitted the status. Another proxy in front may have a shorter deadline. Compare request time at each boundary and include backend queue depth, database waits, and application cancellation behavior.
-
-#### Disconnected Operations Checklist
-
-Carry the exact nginx package or image, dependent libraries, configuration, certificates, trust bundles, and rollback artifacts into the isolated site. Preserve licensing information and hashes with the transfer record.
-
-Avoid a configuration that needs public DNS or certificate renewal services without an available path. Test startup and reload while disconnected; resolver behavior at startup can differ from an already-running process. Keep expiry monitoring inside the site, and test its delivery path.
-
-#### Quick Reference
-
-Read state before using the change commands described earlier.
-
-| Task | Command |
-| --- | --- |
-| Build and modules | `nginx -V` |
-| Validate | `sudo nginx -t` |
-| Effective configuration | `sudo nginx -T` |
-| Service state | `systemctl status nginx --no-pager` |
-| Recent service errors | `journalctl -u nginx -n 100 --no-pager` |
-| Listener | `ss -ltnp` |
-| File permissions | `namei -l /srv/field-docs/index.html` |
-| Graceful package reload | `sudo systemctl reload nginx` |
-
-#### Sources and Next Reading
-
-These public references were checked on 16 November 2026. Read the directive's context and version notes before copying a fragment into a different release.
-
-- [Release series](https://nginx.org/en/download.html).
-- [Configuration and basic operation](https://nginx.org/en/docs/beginners_guide.html).
-- [Signals and reload behavior](https://nginx.org/en/docs/control.html).
-- [Proxying, buffering, caching, and upstream TLS](https://nginx.org/en/docs/http/ngx_http_proxy_module.html).
-- [Client-facing TLS and client authentication](https://nginx.org/en/docs/http/ngx_http_ssl_module.html).
-- [Trusted address replacement](https://nginx.org/en/docs/http/ngx_http_realip_module.html).
-- [Request limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html).
-- [WebSocket handling](https://nginx.org/en/docs/http/websocket.html).
-
-Read *HAProxy* for transport and backend lifecycle controls, and *mTLS and X.509* for certificate identity and trust rotation. Saira, Chakra Petch, and IBM Plex Mono are supplied under the collection's bundled open licenses.
-
-
 ### etcd Field Manual
 
 #### About This Manual
@@ -5467,1107 +4159,6 @@ Raft's timing assumptions depend on members' clocks staying close together. Chec
 - [https://github.com/etcd-io/etcd/releases](https://github.com/etcd-io/etcd/releases) (current stable release)
 - [https://kubernetes.io/docs/reference/setup-tools/kubeadm/generated/kubeadm_init_phase_etcd_local/](https://kubernetes.io/docs/reference/setup-tools/kubeadm/generated/kubeadm_init_phase_etcd_local/) (kubeadm etcd static pod)
 - [https://docs.k3s.io/cli/etcd-snapshot](https://docs.k3s.io/cli/etcd-snapshot) (k3s embedded etcd snapshot save/restore)
-
-
-### CoreDNS Field Manual
-
-#### About This Manual
-
-This manual covers CoreDNS the way you meet it at a shell: writing and reading a Corefile,
-the dozen plugins you actually use, how it serves cluster DNS inside Kubernetes, and how to
-debug a resolver that will not answer correctly. It was written against **CoreDNS 1.14.7**,
-the current stable release as of 9 December 2026, which is also the version EKS and RKE2 ship
-for Kubernetes 1.37. Every command and Corefile example was checked against the official
-plugin documentation and release notes on 9 December 2026. Sample output appears only where
-it is deterministic; a resolver's exact log timing and query IDs vary run to run.
-
-Placeholders sit in angle brackets. Example names use `example.test` and `example.org`.
-Example addresses use the documentation ranges `192.0.2.0/24` and `100.64.0.0/10` (shared
-address space commonly used for a private overlay). The shell prompt `$` is not part of a
-command.
-
-#### CoreDNS in Five Minutes
-
-CoreDNS is a DNS server written in Go. It does almost nothing on its own: every feature
-(answering from a file, forwarding, caching, logging, serving Kubernetes records) is a
-plugin. You pick plugins in a configuration file called the Corefile, and CoreDNS chains them
-together for each query.
-
-| Part | What It Is |
-| --- | --- |
-| Binary | `/coredns` in the official image. One static binary; the image has no shell and no `kill`. |
-| Corefile | The configuration file. Default path is `./Corefile`; set another with `-conf`. |
-| Server block | A group of plugins that serves one or more zones on one port. |
-| Zone | The name suffix a server block answers for. `.` means every name. |
-| Plugin | One feature in the chain: `hosts`, `forward`, `cache`, `kubernetes`, `log`, and so on. |
-| Plugin chain | The ordered list of plugins a query passes through. The order is fixed when the binary is compiled, not by the order you write in the Corefile. |
-
-##### How a Query Flows
-
-1. A packet arrives on a port. CoreDNS picks the server block for that port whose zone is the
-   longest match for the query name.
-2. The query enters that block's plugin chain at the top.
-3. Each plugin either writes an answer and stops, or passes the query to the next plugin.
-4. If the last plugin passes the query on and nothing answered, CoreDNS returns `SERVFAIL` and
-   logs `no next plugin found`.
-
-Plugins that only observe (`log`, `errors`, `prometheus`) always pass the query on. Plugins
-that answer (`hosts`, `file`, `kubernetes`, `forward`) stop the chain unless told to fall
-through for names they do not recognize.
-
-##### A First Corefile
-
-```text
-.:53 {                            # <1>
-    bind 127.0.0.1 192.0.2.53     # <2>
-
-    hosts /etc/coredns/hosts {    # <3>
-        reload 5s
-        no_reverse
-        fallthrough
-    }
-
-    forward . 192.0.2.1           # <4>
-
-    cache 300                     # <5>
-
-    log                           # <6>
-    errors
-}
-```
-
-1. One server block: every zone (`.`) on port 53.
-2. Listen only on loopback and one interface address, not on every address.
-3. Answer from a file in `/etc/hosts` format, re-read it every 5 seconds, build no reverse
-   (PTR) records, and pass unknown names on.
-4. Send everything the hosts file did not answer to an upstream resolver.
-5. Cache answers, with a maximum TTL of 300 seconds.
-6. Log every query to stdout, and log errors.
-
-##### Ports and Listeners
-
-A server block's key is `[scheme://]zone[:port]`. Without a port, the block uses the default
-from the `-dns.port` flag (53). Several blocks can share a port as long as their zones differ;
-CoreDNS routes each query to the most specific zone. Without `bind`, a block listens on every
-address of the host for that port.
-
-Read the listeners at the top of the log, the first thing to check after any change:
-
-```console
-$ docker logs <container> | head -3
-.:53 on 192.0.2.53
-.:53 on 127.0.0.1
-CoreDNS-1.14.7
-```
-
-A missing listener line means a block did not bind.
-
-##### Plugins You Meet First
-
-| Plugin | What It Does |
-| --- | --- |
-| `bind` | Restricts which addresses a block listens on. |
-| `hosts` | Answers from an `/etc/hosts`-format file. |
-| `file` | Answers from an RFC 1035 zone file, with a proper SOA and NXDOMAIN. |
-| `kubernetes` | Answers service and pod names from the Kubernetes API, for cluster DNS. |
-| `forward` | Proxies queries to upstream resolvers over UDP, TCP, or DNS over TLS. |
-| `cache` | Caches answers and negative answers. |
-| `log` | Logs one line per query. |
-| `errors` | Logs errors that plugins return. |
-| `reload` | Reloads the Corefile when its content changes. |
-| `health` | HTTP liveness endpoint, default `:8080/health`. |
-| `ready` | HTTP readiness endpoint, default `:8181/ready`. |
-| `prometheus` | Metrics endpoint, default `:9153/metrics`. |
-| `rewrite` | Changes the query, and optionally the answer, before other plugins see it. |
-| `view` | Selects a server block by an expression, such as the client address. |
-
-#### Build a Small Test Setup
-
-The examples below assume a resolver you can reach by address and port, and a client with
-`dig`. Both are quick to stand up in a container if you do not already have one.
-
-Build a client image with `dig` and `curl`:
-
-```console
-$ printf 'FROM alpine:3.20\nRUN apk add -q --no-cache bind-tools curl\n' > Dockerfile.dig
-$ docker build -q -t dnslab-dig:local -f Dockerfile.dig .
-```
-
-Run a CoreDNS instance against a Corefile and a hosts file in the current directory:
-
-```console
-$ docker run -d --name dnslab -p 192.0.2.53:53:53/udp -p 192.0.2.53:53:53/tcp \
-    -v "$PWD/Corefile:/etc/coredns/Corefile:ro" \
-    -v "$PWD/hosts:/etc/coredns/hosts:ro" \
-    coredns/coredns:1.14.7 -conf /etc/coredns/Corefile
-```
-
-Print the version of the pinned image:
-
-```console
-$ docker run --rm coredns/coredns:1.14.7 -version
-```
-
-List the plugins compiled into the image:
-
-```console
-$ docker run --rm coredns/coredns:1.14.7 -plugins
-```
-
-#### Write a Corefile
-
-A Corefile is a list of server blocks. Each block names the zones and port it serves, then
-lists plugins with their arguments. Whitespace and line breaks are free; `#` starts a comment.
-
-##### Server Block Keys
-
-```text
-.:53 { ... }                              # every zone, port 53
-example.test { ... }                      # one zone, default port
-example.test:5353 { ... }                 # one zone, port 5353
-example.test example.org:53 { ... }       # two zones share a block
-tls://.:853 { ... }                       # DNS over TLS listener
-```
-
-Rules that bite:
-
-- Two blocks on the same port must serve different zones; CoreDNS picks the longest matching
-  zone for each query.
-- A block listens on every address unless it has `bind`. Two blocks on the same port and zone
-  with different `bind` addresses are allowed, which is how you split traffic by interface.
-- The port in the key wins over `-dns.port`. Use the flag only when the Corefile leaves the
-  port out.
-
-##### Plugin Lines
-
-A plugin line is the plugin name, optional arguments, and an optional block of options in
-braces:
-
-```text
-hosts /etc/coredns/hosts {
-    reload 5s
-    no_reverse
-    fallthrough
-}
-```
-
-The order you write plugins in the Corefile does not matter. CoreDNS runs them in the order
-compiled into the binary; see [Plugin Order Is Compiled In](#plugin-order-is-compiled-in).
-
-##### Snippets and Environment Variables
-
-A snippet is a named block in parentheses that you pull in with `import`. `{$VAR}` substitutes
-an environment variable when CoreDNS reads the file:
-
-```text
-(common) {
-    log
-    errors
-    cache 300
-}
-
-.:{$DNS_PORT} {
-    bind {$BIND_IP}
-    import common
-    forward . 192.0.2.1
-    prometheus :9153
-}
-```
-
-##### Check a Corefile Before You Ship It
-
-CoreDNS 1.14.7 has no "validate only" flag. Start the file in a throwaway container and read
-the first lines: a parse error names the file, the line, and the problem, and the process
-exits 1.
-
-```console
-$ docker run --rm -v "$PWD:/etc/coredns:ro" coredns/coredns:1.14.7 \
-    -conf /etc/coredns/Corefile.bad
-plugin/forward: /etc/coredns/Corefile.bad:2 - Error during parsing: unknown policy 'sequentail'
-```
-
-##### Command-Line Flags
-
-| Flag | Meaning |
-| --- | --- |
-| `-conf <file>` | Corefile to load. Default `Corefile` in the working directory. |
-| `-dns.port <port>` | Port for blocks that do not name one. Default 53. |
-| `-pidfile <file>` | Write the process ID to a file. |
-| `-plugins` | List the plugins compiled into this binary, then exit. |
-| `-quiet` | Do not print the listener list and version at start. |
-| `-version` | Print the version, then exit. |
-
-#### The Plugins That Matter
-
-##### bind: Choose Listen Addresses
-
-```text
-bind 127.0.0.1 192.0.2.53
-bind lo eth0                 # interface names work too; lo also binds ::1
-```
-
-`bind` takes addresses or interface names. CoreDNS fails at start if an address is not on the
-host, with `cannot assign requested address`, and exits. Under a restart policy that becomes a
-crash loop until the address appears, which is exactly how a resolver bound to a VPN or mesh
-address behaves at boot before that interface comes up.
-
-##### hosts: Answer From a Hosts File
-
-```text
-hosts [FILE [ZONES...]] {
-    [INLINE]                 # e.g. 10.0.0.1 example.test
-    ttl SECONDS              # default 3600
-    no_reverse               # do not build PTR records
-    reload DURATION          # default 5s; 0 disables
-    fallthrough [ZONES...]
-}
-```
-
-- Each line is `IP name [name...]`. Several lines for one name produce several records, in
-  file order.
-- `reload` checks the file's modification time and size on that interval and re-reads it if
-  either changed.
-- Without `fallthrough`, a name in the plugin's zones that is not in the file gets `SERVFAIL`,
-  not `NXDOMAIN`, because a hosts file has no SOA to put in a denial.
-- With `fallthrough`, the query goes to the next plugin, usually `forward`.
-
-##### file: Serve a Real Zone
-
-```text
-example.test:53 {
-    file /etc/coredns/db.example.test {
-        reload 2s            # default 1m; checks the SOA serial
-    }
-    errors
-}
-```
-
-```text
-$ORIGIN example.test.
-$TTL 60
-@       IN SOA ns.example.test. admin.example.test. 2026100901 3600 600 86400 30
-@       IN NS  ns.example.test.
-ns      IN A   192.0.2.10
-app     IN A   192.0.2.10
-grafana IN CNAME app
-```
-
-`file` gives you everything `hosts` cannot: CNAMEs, MX and SRV records, and a proper
-`NXDOMAIN` with the zone's SOA, which clients cache for the SOA minimum.
-
-:::caution
-`file` reloads only when the SOA serial goes up. Edit a record without bumping the serial and
-the server keeps serving the old data indefinitely. Use a date-based serial (`YYYYMMDDnn`) so
-it always goes up.
-:::
-
-##### kubernetes: Serve Cluster Service Records
-
-```text
-cluster.local in-addr.arpa ip6.arpa {
-    pods insecure
-    fallthrough in-addr.arpa ip6.arpa
-    ttl 30
-}
-```
-
-The `kubernetes` plugin talks to the Kubernetes API and answers names for Services and,
-optionally, Pods, in the zones listed (`cluster.local` by default). It is the plugin that
-turns CoreDNS into cluster DNS. See [Kubernetes Service Discovery](#kubernetes-service-discovery)
-for the records it produces and how to debug it.
-
-##### forward: Send Queries Upstream
-
-```text
-forward . 1.1.1.1 8.8.8.8                       # plain UDP, falls back to TCP
-forward . tls://1.1.1.1 tls://1.0.0.1 {
-    tls_servername cloudflare-dns.com           # name to check on the server cert
-    policy sequential                           # random (default), round_robin, sequential
-    health_check 5s                             # probe interval for down upstreams
-    max_fails 3                                 # failures before an upstream is "down"
-    expire 10s                                  # close idle upstream connections
-}
-forward example.test 192.0.2.1:53               # only this zone, custom port
-```
-
-The first argument is the zone to forward (`.` for everything). Upstreams take `IP[:port]`,
-`tls://IP[:port]`, or a file in `resolv.conf` format. `forward` returns `SERVFAIL` when every
-upstream is down.
-
-##### cache: Cache Answers
-
-```text
-cache [TTL] [ZONES...]
-cache {
-    success CAPACITY [TTL] [MINTTL]
-    denial  CAPACITY [TTL] [MINTTL]
-    prefetch AMOUNT [DURATION] [PERCENTAGE%]
-    serve_stale [DURATION] [REFRESH_MODE]
-}
-```
-
-:::caution
-The bare number in `cache 300` is the **maximum TTL in seconds**, not the number of entries.
-The default capacity is 9984 entries per cache (success and denial, separately).
-:::
-
-- Cached answers survive changes to the data behind them. A negative answer (`NXDOMAIN`)
-  cached from upstream keeps being served even after you add the name to a hosts file; see
-  [The Negative-Cache Trap](#the-negative-cache-trap).
-- `serve_stale` keeps answering from expired entries when upstreams fail, useful for a site
-  that loses its uplink.
-- The cache sits before `hosts`, `file`, and `kubernetes` in the compiled plugin chain, so it
-  caches their answers too.
-
-##### log and errors: See What Happens
-
-```text
-log                                       # one line per query
-log . "{remote} {type} {name} {rcode}"    # custom format
-errors                                    # log plugin errors
-```
-
-`log` is chatty: one line per query, every query. On a busy resolver it can produce gigabytes,
-so pair it with a bounded log driver. `errors` logs only failures, such as
-`plugin/hosts: no next plugin found` or an upstream timeout.
-
-##### reload: Pick Up Corefile Changes
-
-```text
-reload [INTERVAL] [JITTER]   # default 30s, jitter 15s
-```
-
-`reload` hashes the Corefile on an interval and restarts the server in place when the hash
-changes. A Corefile that fails to parse is rejected and the old configuration keeps serving.
-Put `reload` in one block; it applies to the whole process.
-
-##### health and ready: Probe the Process
-
-```text
-health :8080 {
-    lameduck 5s              # keep serving 5s after a stop signal
-}
-ready :8181
-```
-
-`/health` answers `200` while the process runs. `/ready` answers `200` once every plugin that
-reports readiness has finished loading, and `503` before that; for the `kubernetes` plugin,
-that means the initial API sync has completed. Use `/health` for restart decisions and
-`/ready` for load balancing or a Kubernetes readiness probe.
-
-```console
-$ curl -s -w ' %{http_code}\n' http://<server>:8080/health
-```
-
-##### prometheus: Export Metrics
-
-```text
-prometheus :9153
-```
-
-```console
-$ curl -s http://<server>:9153/metrics | grep -E '^coredns_(dns_requests_total|cache_hits_total|hosts_entries)'
-```
-
-| Metric | Watch It For |
-| --- | --- |
-| `coredns_dns_requests_total` | Query rate by type and protocol. |
-| `coredns_dns_responses_total` | Response codes; a rise in `SERVFAIL` or `NXDOMAIN` is the first sign of trouble. |
-| `coredns_cache_hits_total`, `coredns_cache_misses_total` | Cache effectiveness. |
-| `coredns_forward_requests_total` | Load on upstreams. |
-| `coredns_hosts_entries` | Records loaded from hosts files. Zero means the file was empty or unreadable. |
-| `coredns_reload_failed_total` | Corefile reloads that failed and left the old configuration running. |
-| `coredns_build_info` | Running version and revision. |
-
-##### rewrite: Change the Question
-
-```text
-rewrite name exact old.example.test new.example.test
-rewrite name suffix .old.example.test. .new.example.test. answer auto
-rewrite name regex (.*)\.internal\.example\.test\.$ {1}.example.test. answer auto
-```
-
-`answer auto` rewrites the name in the reply back to what the client asked, so the client
-accepts it. Without it, a client sees an answer for a name it never asked about and may
-discard it.
-
-##### view: Select a Block by Client
-
-```text
-example.test:53 {
-    view internal {
-        expr incidr(client_ip(), '192.0.2.0/24')
-    }
-    file /etc/coredns/db.example.test
-}
-
-example.test:53 {
-    forward . 192.0.2.1
-}
-```
-
-Blocks with the same zone and port are tried in order; a block whose `view` expression is
-false is skipped. A block without a view catches everyone else. This is split-horizon DNS
-inside one process.
-
-##### template, chaos, whoami, loop
-
-| Plugin | Use |
-| --- | --- |
-| `template` | Synthesizes answers from a regular expression, or a fixed response code, for whole patterns of names. |
-| `chaos` | Answers `CH TXT version.bind` and similar with text you give. |
-| `whoami` | Answers with the client's address and port; a fast liveness test. |
-| `loop` | Detects a forwarding loop back to this server at start and exits with an error instead of melting down. |
-
-:::caution
-`template` runs before `hosts`, `file`, and `kubernetes` in the compiled order. A catch-all
-such as `template ANY ANY { rcode NXDOMAIN }` in the same block as `hosts` answers first and
-hides every hosts record. Keep catch-all templates out of any block that also serves `hosts`,
-`file`, or `kubernetes` records.
-:::
-
-#### Kubernetes Service Discovery
-
-Kubernetes has used CoreDNS as its cluster DNS add-on since 1.11, replacing kube-dns. A
-`kubeadm`-built cluster, and most managed offerings, run CoreDNS as a Deployment in
-`kube-system`, fronted by a Service (still commonly named `kube-dns` for backward
-compatibility) that every pod's `/etc/resolv.conf` points at.
-
-##### The Default Corefile
-
-The ConfigMap `coredns` in `kube-system` holds the Corefile. The shape `kubeadm` renders has
-not changed in its essentials for several releases:
-
-```text
-.:53 {
-    errors
-    health {
-       lameduck 5s
-    }
-    ready
-    kubernetes cluster.local in-addr.arpa ip6.arpa {
-       pods insecure
-       fallthrough in-addr.arpa ip6.arpa
-       ttl 30
-    }
-    prometheus :9153
-    forward . /etc/resolv.conf {
-       max_concurrent 1000
-    }
-    cache 30
-    loop
-    reload
-    loadbalance
-}
-```
-
-Read it on a live cluster:
-
-```console
-$ kubectl -n kube-system get configmap coredns -o yaml
-```
-
-##### What Resolves to What
-
-| Name Pattern | Resolves To |
-| --- | --- |
-| `<service>.<namespace>.svc.cluster.local` | The Service's ClusterIP (or round-robin across endpoints for a headless Service) |
-| `<pod-ip-with-dashes>.<namespace>.pod.cluster.local` | A Pod's own IP, only with `pods insecure` or `pods verified` set |
-| `_<port-name>._<protocol>.<service>.<namespace>.svc.cluster.local` | SRV records for a named Service port |
-| `<statefulset-pod>.<service>.<namespace>.svc.cluster.local` | A specific Pod behind a headless Service backing a StatefulSet |
-
-`cluster.local` is the default cluster domain; a cluster can be built with a different one, in
-which case both the `kubernetes` plugin's zone and every pod's `/etc/resolv.conf` search list
-must agree.
-
-##### Read a Pod's Resolver Configuration
-
-```console
-$ kubectl exec <pod> -n <namespace> -- cat /etc/resolv.conf
-```
-
-A normal pod shows a `nameserver` line pointing at the cluster DNS Service's ClusterIP, and a
-`search` line listing the pod's own namespace, `svc.cluster.local`, and `cluster.local`, plus
-`options ndots:5`. `ndots:5` is why an unqualified name with fewer than five dots tries every
-search suffix before trying the name as given, which is the most common cause of a slow first
-lookup for an external hostname from inside a pod.
-
-##### Test Resolution From Inside the Cluster
-
-Run a disposable pod and resolve a Service name from it:
-
-```console
-$ kubectl run -it --rm dnsutils --image=busybox:1.36 --restart=Never -- \
-    nslookup <service>.<namespace>.svc.cluster.local
-```
-
-For `dig`, run a pod from an image that carries it (the Alpine-plus-`bind-tools` image built in
-[Build a Small Test Setup](#build-a-small-test-setup) works, pushed to a registry the cluster
-can pull from, or built directly in-cluster with a build step your platform already has).
-
-##### Check the CoreDNS Deployment Itself
-
-List the pods, by the label every distribution uses for compatibility with old kube-dns
-tooling:
-
-```console
-$ kubectl -n kube-system get pods -l k8s-app=kube-dns
-```
-
-Read recent logs across every replica:
-
-```console
-$ kubectl -n kube-system logs -l k8s-app=kube-dns --tail=50
-```
-
-Force a restart after a ConfigMap change, rather than waiting for the kubelet's periodic
-ConfigMap sync and the `reload` plugin's own interval to both land:
-
-```console
-$ kubectl -n kube-system rollout restart deployment coredns
-```
-
-##### Scaling and NodeLocal DNSCache
-
-The stock Deployment typically runs two replicas with pod anti-affinity, which is enough for
-most clusters but becomes a bottleneck under very high query rates or when `kube-proxy`'s
-conntrack table starts dropping UDP DNS packets under load. NodeLocal DNSCache adds a caching
-resolver as a DaemonSet on every node, listening on a link-local address, so most queries
-never leave the node and never touch `kube-proxy`'s iptables or IPVS rules at all. Consider it
-when `coredns_dns_responses_total` shows a rising `SERVFAIL` share under load rather than
-scaling the central Deployment further.
-
-#### Recipes
-
-##### Serve Private Names Without Leaking Misses
-
-A Corefile that uses `fallthrough` and one catch-all forwarding block sends a miss on a private
-zone upstream, which leaks the name you asked for and lets the upstream's `NXDOMAIN` reach the
-client. Give the private zone its own block with no `fallthrough`, and keep forwarding only in
-the catch-all block:
-
-```text
-internal.example.test:53 {
-    bind 192.0.2.50
-    hosts /etc/coredns/hosts {
-        reload 5s
-        no_reverse
-    }
-    log
-    errors
-}
-
-.:53 {
-    bind 192.0.2.50
-    forward . 192.0.2.1
-    cache 300
-    errors
-}
-```
-
-A miss on the private zone now returns `SERVFAIL` locally instead of leaking to the upstream.
-If clients need a clean `NXDOMAIN`, serve the zone with `file` instead of `hosts`, since a
-hosts file has no SOA to deny with.
-
-##### Split-Horizon by Listen Address
-
-Give the same name different answers depending on which interface the query arrives on. Two
-blocks share zone and port; `bind` separates them:
-
-```text
-.:53 {
-    bind lo
-    hosts {
-        100.64.0.10 app.example.test
-    }
-}
-.:53 {
-    bind eth0
-    hosts {
-        192.0.2.10 app.example.test
-    }
-}
-```
-
-This is the pattern for a host on two networks: bind the private block to the overlay
-interface and the public block to the LAN interface, so nothing on the LAN can reach the
-private block.
-
-##### A Closed Network With No Upstream
-
-On a network with no internet path, leave `forward` out entirely. Queries can never leak, and
-a name that does not exist gets an answer immediately instead of a timeout:
-
-```text
-.:53 {
-    bind 192.0.2.40
-    hosts /etc/coredns/hosts internal.test {
-        reload 5s
-        no_reverse
-        ttl 60
-    }
-    cache 300
-    log
-    errors
-}
-```
-
-Expect `SERVFAIL`, not `NXDOMAIN`, for any miss inside or outside the zone, because there is
-no SOA and no next plugin. Some client resolvers treat `SERVFAIL` as "try the next server," so
-if clients list a second resolver they will ask it next. Use a `file` zone with a real SOA
-when a definite `NXDOMAIN` matters.
-
-##### Run on a Non-53 Port
-
-Port 53 is often already taken on a Linux host: `systemd-resolved` listens on
-`127.0.0.53:53`, and a mesh VPN client commonly runs its own resolver on port 53 of its
-interface address. Rather than fight them, run CoreDNS on another port and bind it to the
-addresses you need:
-
-```text
-.:5353 {
-    bind 127.0.0.1 <overlay-address>
-    ...
-}
-```
-
-:::caution
-Port 5353 is the multicast DNS port. Avahi and other mDNS daemons bind `0.0.0.0:5353` without
-`SO_REUSEPORT`, and CoreDNS then cannot bind any address on 5353 and crash-loops. Check
-`sudo ss -ulpn | grep 5353` before picking the port.
-:::
-
-##### Route One Zone From systemd-resolved
-
-Route only a specific zone through a local CoreDNS, leaving everything else on the normal
-upstream:
-
-```ini
-# /etc/systemd/resolved.conf.d/50-private-zone.conf
-[Resolve]
-DNS=127.0.0.1:5353
-Domains=~<zone>
-```
-
-```console
-$ sudo systemctl restart systemd-resolved
-$ resolvectl query app.<zone>
-```
-
-The `~` makes the domain a routing domain only, not a search suffix.
-
-##### Forward Over DNS over TLS
-
-```text
-. {
-    forward . tls://1.1.1.1 tls://1.0.0.1 {
-        tls_servername cloudflare-dns.com
-        health_check 5s
-    }
-    cache
-    errors
-}
-```
-
-`tls_servername` must match the certificate the upstream presents. A wrong name makes every
-forward fail with a TLS error and every query `SERVFAIL`.
-
-##### Run It Under a Container, Pinned by Digest
-
-```yaml
-services:
-  coredns:
-    image: coredns/coredns:1.14.7
-    restart: unless-stopped
-    network_mode: host
-    volumes:
-      - ./Corefile:/etc/coredns/Corefile:ro
-      - ./hosts:/etc/coredns/hosts:ro
-    command: ["-conf", "/etc/coredns/Corefile"]
-    logging:
-      driver: json-file
-      options:
-        max-size: "1m"
-        max-file: "3"
-```
-
-`network_mode: host` is deliberate when `bind` needs to see the host's real interfaces,
-including a VPN or mesh interface, rather than a container-network address.
-
-:::caution
-Keep `max-size` and `max-file` whenever the block has `log`. Without them, the query log on a
-busy resolver grows until the disk is full, and everything else on that host fails with it.
-:::
-
-A tag can be re-pushed; a digest cannot. Record the digest you tested and deploy that:
-
-```console
-$ docker image inspect coredns/coredns:1.14.7 --format '{{index .RepoDigests 0}}'
-```
-
-#### Make a Change Take Effect
-
-CoreDNS has four separate reload paths, with a cache sitting in front of all of them.
-
-| You Changed | What Picks It Up | Catch |
-| --- | --- | --- |
-| A hosts file | `hosts` `reload` option (default 5s) | Only if the container sees the new file; see the single-file bind-mount trap below. |
-| A zone file | `file` `reload` option (default 1m) | Only if the SOA serial went up. |
-| The Corefile | `reload` plugin, or `SIGUSR1` | A bad Corefile is rejected; the old one keeps running. |
-| Anything | Process or container restart | Drops the cache and briefly stops answering. |
-
-##### The Negative-Cache Trap
-
-If anyone asked for a name before you added it, the `NXDOMAIN` from upstream is already in
-the cache and keeps winning, counted down from the cache's max TTL. Clear it with a Corefile
-reload or a restart:
-
-```console
-$ docker kill -s SIGUSR1 <container>
-```
-
-A cheaper permanent fix for a zone that changes often: cap denial TTL short in the cache
-block, so a name you add shows up within seconds instead of minutes:
-
-```text
-cache {
-    denial 9984 30
-}
-```
-
-Clients cache too. A peer that asked during the gap holds its own copy of the denial for its
-own negative TTL, and no server-side action clears that.
-
-##### The Single-File Bind-Mount Trap
-
-A container runtime mounts a single file by inode. Tools that write a new file and rename it
-over the old one (most config management, `sed -i`, most editors) create a new inode, and the
-container keeps reading the old one. The `hosts` `reload` option never fires, because from
-inside the container nothing changed.
-
-Two fixes: mount the directory that holds the file instead of the file itself, or recreate the
-container after every replace.
-
-##### Signals
-
-| Signal | Effect in 1.14.7 |
-| --- | --- |
-| `SIGUSR1` | Reloads the Corefile and rebuilds every plugin, which empties the cache. Logs `SIGUSR1: Reloading`. |
-| `SIGHUP` | No reload. Nothing is logged and the process keeps running. |
-| `SIGTERM`, `SIGINT` | Shuts down, after the `health` lameduck period if one is set. |
-
-The image has no shell and no `kill` binary, so send signals from outside the container:
-
-```console
-$ docker kill -s SIGUSR1 <container>
-```
-
-##### A Corefile That Fails to Reload
-
-With the `reload` plugin running, a broken Corefile is logged and ignored; the server keeps
-answering from the last good configuration, and a metric counts the failure:
-
-```console
-$ curl -s http://<server>:9153/metrics | grep ^coredns_reload_failed_total
-```
-
-:::caution
-The failure is silent to clients. The next container restart loads the broken file, and the
-server does not start at all. Alert on `coredns_reload_failed_total` greater than zero.
-:::
-
-#### Debugging With dig and log
-
-`dig` sends one question to one server and prints the whole reply. It ignores your system
-resolver configuration when you name a server with `@`, which is exactly what you want when
-testing CoreDNS directly: you see what that server says, not what a cache in between
-remembers.
-
-##### Ask a Specific Server
-
-```console
-$ dig @<server> -p <port> <name>
-```
-
-| Field | What It Tells You |
-| --- | --- |
-| `status` | The response code: `NOERROR`, `NXDOMAIN` (name does not exist), `SERVFAIL` (server could not answer), `REFUSED` (server will not answer for that zone). |
-| `flags: aa` | Authoritative answer. The `hosts`, `file`, and `kubernetes` plugins set it. |
-| `flags: ra` missing | The server does not advertise recursion. Harmless for CoreDNS with `hosts`; `dig` warns about it anyway. |
-| TTL | Seconds a client may cache the record. A `cache <ttl>` setting caps this. |
-| `SERVER` | Confirms which address and port answered. Check it when you suspect you hit the wrong listener. |
-
-:::tip
-`-p` is mandatory for a non-53 port. Without it, `dig` asks port 53 and, if nothing listens
-there, prints `no servers could be reached` after its timeout.
-:::
-
-##### Get Just the Answer
-
-```console
-$ dig +short @<server> -p <port> <name>
-```
-
-```console
-$ dig +noall +answer @<server> -p <port> <name>
-```
-
-`+short` prints only the data, which suits scripts. `+noall +answer` keeps the full record
-line with TTL and type.
-
-##### Check the Response Code and Who Denied It
-
-```console
-$ dig @<server> -p <port> <name> | grep -E 'status|SOA'
-```
-
-An `NXDOMAIN` carries the SOA of the zone that denied the name. If the SOA belongs to an
-upstream zone rather than your own, the denial came from upstream, which usually means
-`fallthrough` sent a miss further than you wanted.
-
-##### Other Record Types, TCP, and Reverse Lookups
-
-```console
-$ dig @<server> -p <port> <name> AAAA
-$ dig @<server> -p <port> <name> ANY
-$ dig +tcp @<server> -p <port> <name>
-$ dig @<server> -p <port> -x 100.64.0.10
-```
-
-CoreDNS listens on both TCP and UDP for every DNS block. Test TCP when answers are large or a
-firewall might allow only one protocol.
-
-##### Ask a Server Who It Is
-
-`chaos` answers `version.bind` in the CH class; `whoami` echoes the client's address and port,
-the fastest way to prove a listener is up and which source address it sees:
-
-```console
-$ dig +short @<server> CH TXT version.bind
-$ dig +noall +answer @<server> -p <port> whoami.example.test
-```
-
-##### Watch the Query Log
-
-With `log` in the block, every query becomes one line on stdout:
-
-```console
-$ docker logs <container> | tail -2
-[INFO] 192.0.2.30:43541 - 27004 "A IN app.example.test. udp 55 false 1232" NOERROR qr,aa,rd 90 0.000091417s
-```
-
-The fields are client address and port, query ID, the question (type, class, name, protocol,
-size, DO bit, buffer size), then response code, response flags, response size, and duration.
-Match the query ID to the `id:` that `dig` printed to pair a request with its log line.
-
-##### Read the Errors Plugin
-
-```console
-$ docker logs <container> 2>&1 | grep -E 'ERROR|plugin/'
-[ERROR] plugin/errors: 2 app.example.test. A: plugin/hosts: no next plugin found
-```
-
-The number after `plugin/errors:` is the DNS response code (2 is `SERVFAIL`). The text after
-the name says which plugin gave up and why.
-
-#### When It Breaks
-
-##### The Four-Command Triage
-
-Run these first, in order. Each rules out one layer.
-
-```console
-$ docker ps -a --filter name=<container> --format '{{.Status}}'
-```
-
-```console
-$ docker logs --tail 20 <container>
-```
-
-```console
-$ dig +short @<server> -p <port> whoami.example.test
-```
-
-```console
-$ dig @<server> -p <port> <name> | grep -E 'status|SOA|IN'
-```
-
-`whoami` needs the plugin in the block; on a server without it, any name you know is in the
-zone does the same job.
-
-##### Symptom Table
-
-| Symptom | Likely Cause |
-| --- | --- |
-| Container `Restarting`, log says `bind: address already in use` | Another process holds the port. On 5353, usually `avahi-daemon`. |
-| Log says `bind: cannot assign requested address` | A `bind` address is not on the host yet, for example a VPN or mesh interface that is not up. |
-| `dig` says `no servers could be reached` | Wrong port (forgot `-p`), wrong address, or a firewall. |
-| `SERVFAIL` for a name that should exist | Hosts file unreadable or empty; or `hosts` without `fallthrough` and the name is missing. |
-| `SERVFAIL` for every outside name, log says `no next plugin found` | No `forward` in the block, or the zone has no block that forwards. |
-| `NXDOMAIN` with an upstream SOA for a private name | The name is missing from the file and `fallthrough` sent it upstream; or a cached denial. |
-| A record you just added does not resolve | Negative cache, or a single-file bind mount that still points at the old inode. |
-| A zone file edit does nothing | SOA serial not bumped. |
-| Corefile edit does nothing | No `reload` plugin and no `SIGUSR1`; or the new file failed to parse (check the log). |
-| Containers on the host cannot resolve private names | The container runtime's embedded DNS cannot reach a non-53 port. |
-| Answers carry a lower TTL than the zone says | `cache <ttl>` caps it. |
-
-##### Address Already in Use
-
-Read the end of the log:
-
-```console
-$ docker logs <container> | tail -2
-ListenPacket: listen udp 127.0.0.1:5353: bind: address already in use
-```
-
-Find who holds the port:
-
-```console
-$ sudo ss -ulpn | grep 5353
-UNCONN 0  0    0.0.0.0:5353  0.0.0.0:*  users:(("avahi-daemon",pid=9693,fd=12))
-```
-
-A listener on the wildcard address `0.0.0.0` claims the port on every address. CoreDNS sets
-`SO_REUSEPORT` on its own sockets, so two CoreDNS processes can share a port, but a wildcard
-listener that does not set it blocks every specific-address bind.
-
-:::caution
-Masking `avahi-daemon` breaks `.local` name discovery for printers and other mDNS devices on
-that host. Usually fine on a server, rarely fine on a workstation.
-:::
-
-```console
-$ sudo systemctl disable --now avahi-daemon.socket avahi-daemon.service
-$ sudo systemctl mask avahi-daemon.socket avahi-daemon.service
-```
-
-##### A Hosts File That Loads Zero Records
-
-The official image runs as `nonroot`. A hosts file with mode `0600` owned by another user
-cannot be read, and CoreDNS logs nothing about it: it starts, listens, and answers `SERVFAIL`
-for every name.
-
-```console
-$ dig @<server> -p <port> <name> | grep status
-;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 14929
-```
-
-Keep zone and hosts files at `0644`. With `prometheus` enabled, `coredns_hosts_entries 0`
-gives it away immediately.
-
-##### Names Resolve With dig but Not in the Browser
-
-`dig @server` asks the server directly. Browsers and most applications ask the operating
-system, which may route the domain somewhere else or hold a cached failure.
-
-```console
-$ resolvectl query <name>
-$ resolvectl status | grep -A3 'DNS Domain'
-```
-
-On macOS:
-
-```console
-$ scutil --dns | grep -B2 -A4 '<zone>'
-$ sudo dscacheutil -flushcache
-$ sudo killall -HUP mDNSResponder
-```
-
-#### Expert Topics
-
-##### Plugin Order Is Compiled In
-
-CoreDNS runs plugins in the order listed in `plugin.cfg` when the binary was built, whatever
-order the Corefile uses. `-plugins` prints them alphabetically, so it does not show the real
-order. Two consequences that matter in practice:
-
-- `cache` runs before `hosts`, `file`, and `kubernetes`. A cached answer, including a cached
-  `NXDOMAIN`, wins over a record you just added.
-- `template` runs before `hosts`, `file`, and `kubernetes`. A catch-all template hides every
-  record those plugins would otherwise answer, in the same block.
-
-##### Two CoreDNS Processes, One Port
-
-CoreDNS opens its listeners with `SO_REUSEPORT`. Two CoreDNS processes in one network
-namespace can both bind the same port, and the kernel spreads packets between them. That is
-how a reload swaps listeners without dropping packets, and it is also why a second, forgotten
-CoreDNS process on a host does not fail loudly: it quietly takes a share of the queries. If
-answers flip between two versions of a zone, look for a second process.
-
-##### Running as nonroot
-
-The official image runs `/coredns` as user `nonroot:nonroot` and still binds ports below 1024
-on the host network, through a file capability baked into the binary rather than through root.
-This is also why file modes matter: every file you mount must be world-readable, or owned by
-the container's user.
-
-##### Cache Semantics in Detail
-
-| Setting | Effect |
-| --- | --- |
-| `cache` | Defaults: 9984 entries each for success and denial, max TTL 3600 s for success and 1800 s for denial. |
-| `cache 300` | Caps both success and denial TTLs at 300 s. Clients see TTLs of at most 300. |
-| `success 9984 3600 5` | Capacity, max TTL, min TTL for positive answers. |
-| `denial 9984 30` | Cap negative answers at 30 s, so a name you add shows up within 30 s. |
-| `prefetch 10` | Refresh popular entries before they expire. |
-| `serve_stale 1h` | Answer from expired entries for up to an hour when upstreams fail. |
-
-##### Health Versus Ready Versus Lameduck
-
-`health` reports that the process runs. `ready` reports that every plugin implementing
-readiness has finished loading, for example that the `kubernetes` plugin has completed its
-initial API sync. `lameduck` delays shutdown so a load balancer or a Kubernetes Service has
-time to stop sending traffic. On a single-host resolver with nothing in front of it, only
-`health` earns its place; behind a load balancer or inside Kubernetes, use all three.
-
-##### Forwarding Loops
-
-If a host's resolver points back at CoreDNS, and CoreDNS forwards to that same resolver, every
-query circles until it times out. The `loop` plugin sends a probe query at start and exits
-with an error if the probe comes back, which is louder and safer than a melted resolver.
-
-##### Alert on These
-
-| Condition | Why |
-| --- | --- |
-| `coredns_reload_failed_total > 0` | A broken Corefile is waiting for the next restart. |
-| `coredns_hosts_entries == 0` | The hosts file is empty or unreadable. |
-| `SERVFAIL` share of `coredns_dns_responses_total` rising | Upstream down, file missing, or plugin chain broken. |
-| Container or pod restart count rising | Bind failures at start: port taken or address missing. |
-| `/health` not `200` | Process wedged or gone. |
-
-#### Cheat Sheet
-
-Read-only commands first. Commands that change a resolver are marked `!`.
-
-| Command | Purpose |
-| --- | --- |
-| `docker run --rm coredns/coredns:1.14.7 -version` | Version and revision |
-| `docker run --rm coredns/coredns:1.14.7 -plugins` | Plugins compiled into the image |
-| `dig @<server> -p <port> <name>` | Full answer from one server |
-| `dig +short @<server> -p <port> <name>` | Just the data |
-| `dig +noall +answer @<server> -p <port> <name>` | Records with TTLs |
-| `dig @<server> -p <port> <name> \| grep -E 'status\|SOA'` | Response code and who denied it |
-| `dig +tcp @<server> -p <port> <name>` | Test the TCP listener |
-| `dig @<server> -p <port> -x <ip>` | Reverse lookup |
-| `dig +short @<server> CH TXT version.bind` | Server identity (`chaos`) |
-| `docker logs --tail 30 <container>` | Listeners, queries, errors |
-| `docker logs <container> 2>&1 \| grep ERROR` | Plugin errors only |
-| `curl -s http://<server>:8080/health` | Liveness |
-| `curl -s http://<server>:8181/ready` | Readiness |
-| `curl -s http://<server>:9153/metrics \| grep ^coredns_` | Metrics |
-| `sudo ss -ulpn \| grep <port>` | Who holds the port |
-| `kubectl -n kube-system get configmap coredns -o yaml` | Live cluster Corefile |
-| `kubectl -n kube-system get pods -l k8s-app=kube-dns` | Cluster DNS pod status |
-| `kubectl -n kube-system logs -l k8s-app=kube-dns --tail=50` | Cluster DNS logs |
-| `resolvectl query <name>` | Resolve through systemd-resolved |
-| `scutil --dns` | macOS resolver configuration |
-| `! docker kill -s SIGUSR1 <container>` | Reload the Corefile, empty the cache |
-| `! docker restart <container>` | Re-read single-file mounts, empty the cache |
-| `! sed -i 's/<old-serial>/<new-serial>/' <zone-file>` | Bump the SOA serial so `file` reloads |
-| `! echo '<ip> <name>' >> <hosts-file>` | Add a hosts record in place |
-| `! kubectl -n kube-system rollout restart deployment coredns` | Force-pick-up a ConfigMap change |
-| `! sudo systemctl mask avahi-daemon.socket avahi-daemon.service` | Free UDP 5353 on a server |
 
 
 ## Runtime
@@ -8242,289 +5833,6 @@ $ podman system reset
 - [https://github.com/podman-container-tools/container-libs/blob/main/common/docs/containers.conf.5.md](https://github.com/podman-container-tools/container-libs/blob/main/common/docs/containers.conf.5.md) - the `[machine]` provider setting
 - [https://github.com/podman-container-tools/podman/blob/main/RELEASE\_NOTES.md](https://github.com/podman-container-tools/podman/blob/main/RELEASE_NOTES.md) - the 6.0 removals and the 6.1 additions
 - [https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless\_tutorial.md](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md) - subordinate IDs and rootless setup
-
-
-### Cilium Field Manual
-
-#### About This Manual
-
-Cilium connects Kubernetes workloads and enforces network policy. Use this manual to establish a known-good path, restrict it deliberately, and locate the point where packets stop. Read the *Networking* and *Kubernetes* manuals first. You need a disposable Linux Kubernetes cluster, administrator access, and a separate recovery path to its nodes.
-
-The documentation baseline is Cilium 1.20.4, checked on 16 November 2026. Examples use Kubernetes NetworkPolicy v1 and CiliumNetworkPolicy v2. Installation depends on the distribution, kernel, addressing, and existing container network interface (CNI). This is not an in-place CNI migration guide. The cluster exercises have not been executed for this edition; treat their results as acceptance criteria, not measured outcomes.
-
-Commands run in zsh; do not type the `$` prompt. Replace angle-bracketed placeholders before execution. All mutations belong in the disposable lab. Keep the chosen Cilium release, CLI version, chart, values, and image digests in the lab record. A moving documentation URL is not a release pin.
-
-Edition note: Saira, Chakra Petch, and IBM Plex Mono are used under the SIL Open Font License.
-
-#### Understand the Packet Path
-
-A pod sends traffic through its network namespace and the node datapath. Cilium uses extended Berkeley Packet Filter (eBPF) programs and maps in the Linux kernel for networking functions. The agent configures that datapath; the operator performs cluster-level work. Kubernetes objects provide desired state. Those are separate failure surfaces.
-
-Start a diagnosis with one source pod, one destination, one protocol, and one port. Record whether the destination is a pod address, a Service address, or a name. A name first introduces DNS. A Service introduces backend selection. A cross-node request introduces the underlay or tunnel. An HTTP policy may introduce a proxy. Do not combine these into one unexplained timeout.
-
-An endpoint's security identity represents labels used for policy decisions. Changing labels can change authorization even when the application and address stay the same. Review deployment labels as part of the security contract.
-
-##### Separate Three Observations
-
-Keep these observations together in an incident record:
-
-| Observation | What It Establishes |
-| --- | --- |
-| Agent health | The networking components report their own state |
-| A flow verdict | A particular observed flow was forwarded or dropped |
-| Application response | The intended operation completed at that moment |
-
-A forwarded packet does not prove that the server accepted the request. A healthy agent does not prove that a route on the physical network exists. A successful request from one node does not prove every node works.
-
-Source: [Cilium introduction](https://docs.cilium.io/en/stable/overview/intro/).
-
-#### Prepare a Recoverable Lab
-
-Before installation, record pod and Service ranges, node addresses, MTU, kernel versions, firewall rules, and the existing CNI. Decide whether the installation uses tunneling or native routing and whether Cilium replaces kube-proxy. Choose these from the distribution-specific installation guide. Do not infer compatibility from a successful Helm render.
-
-:::caution
-Replacing an existing CNI can interrupt all pod networking. Use a new lab cluster for this manual. Keep node access independent of the pod network and preserve cluster provisioning files before installing Cilium.
-:::
-
-Use a pinned chart and saved values. Transfer images for every enabled component, including the operator, Hubble Relay, and optional proxies. A successful install with warm image caches does not prove an offline rebuild.
-
-Inspect the selected context before any mutation:
-
-```console
-$ kubectl config current-context
-```
-
-After installing by the release's distribution-specific procedure, inspect Cilium from a matching CLI:
-
-```console
-$ cilium status
-```
-
-Record failures before running workload tests. The connectivity test creates resources and generates traffic; run it only on the disposable cluster:
-
-```console
-$ cilium connectivity test
-```
-
-Result: evaluate every subtest, including skipped tests and external-network dependencies. An external probe cannot succeed in an isolated lab without an equivalent local fixture. Preserve the test report and clean up resources according to that CLI release's test options.
-
-Source: [Installation](https://docs.cilium.io/en/stable/gettingstarted/k8s-install-default/).
-
-#### Establish a Baseline Request
-
-Before you begin, select a cached, pinned server image and client image. The client must provide a shell and curl; the server must listen on TCP 8080. Substitute those images into this file, `workloads.yaml`. Their entrypoints must already provide the stated behavior. Record those image contracts.
-
-```yaml
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: pfm-net
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: server
-  namespace: pfm-net
-  labels:
-    app: server
-spec:
-  containers:
-    - name: server
-      image: <server-image-by-digest>
-      ports:
-        - containerPort: 8080
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: client
-  namespace: pfm-net
-  labels:
-    app: client
-spec:
-  containers:
-    - name: client
-      image: <client-image-by-digest>
-      command: ["sh", "-c", "sleep 3600"]
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: server
-  namespace: pfm-net
-spec:
-  selector:
-    app: server
-  ports:
-    - port: 8080
-      targetPort: 8080
-```
-
-This creates only lab resources. Apply the substituted manifest:
-
-```console
-$ kubectl apply -f workloads.yaml
-```
-
-Wait for both containers to be ready:
-
-```console
-$ kubectl wait -n pfm-net --for=condition=Ready pod --all \
-  --timeout=120s
-```
-
-Request the service from the client:
-
-```console
-$ kubectl exec -n pfm-net client -- curl --fail --max-time 5 \
-  http://server:8080/
-```
-
-Result: the server returns its expected response. If this fails, inspect pod status, EndpointSlices, server logs, and DNS before adding policy. Save the response and timestamps. This baseline prevents a broken application from being mistaken for successful policy enforcement.
-
-Source: [Services](https://kubernetes.io/docs/concepts/services-networking/service/).
-
-#### Deny, Allow, and Prove the Difference
-
-NetworkPolicy allows are additive. A policy cannot subtract an allow granted by another Kubernetes NetworkPolicy. Cilium's explicit deny rules have their own precedence; do not confuse the two models. In the default Cilium policy mode, selection enables default denial for the applicable direction.
-
-Before you begin, confirm the baseline request works and inspect existing policies in the namespace. Save this ingress-only policy as `deny.yaml`:
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: server-ingress
-  namespace: pfm-net
-spec:
-  podSelector:
-    matchLabels:
-      app: server
-  policyTypes: [Ingress]
-  ingress: []
-```
-
-Applying it intentionally blocks ingress to the lab server:
-
-```console
-$ kubectl apply -f deny.yaml
-```
-
-Repeat the baseline curl in a new connection. It must fail; the client remains able to resolve DNS because this policy does not restrict its egress. Record the drop evidence. If the request still succeeds, check policy mode, endpoint selection, preexisting allow policies, and whether you tested the same path.
-
-Now save `allow.yaml`. Its name deliberately matches the first policy so applying it replaces that object's empty ingress list:
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: server-ingress
-  namespace: pfm-net
-spec:
-  podSelector:
-    matchLabels:
-      app: server
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app: client
-      ports:
-        - protocol: TCP
-          port: 8080
-```
-
-Allow the intended caller:
-
-```console
-$ kubectl apply -f allow.yaml
-```
-
-Result: the original request succeeds. As a negative control, change only the lab client's label to `app=untrusted` and repeat the request. It must fail. Restore `app=client`, then prove success again. The podSelector in this rule selects peers in the policy's namespace; cross-namespace access needs an intentional namespace selector.
-
-Cleanup deletes the disposable workloads and policies, not Cilium itself:
-
-```console
-$ kubectl delete namespace pfm-net
-```
-
-Sources: [Policy modes](https://docs.cilium.io/en/stable/security/policy/intro/), [Deny precedence](https://docs.cilium.io/en/stable/security/policy/deny/), and [NetworkPolicy semantics](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
-
-#### Observe Drops With Hubble
-
-Hubble exposes network observations. Relay collects observations from nodes; the client queries them. Missing Relay connectivity can hide flows even while application traffic works. Check observer health before treating an empty result as proof that no request occurred.
-
-Before you begin, enable Hubble and Relay using the saved deployment values. The documented `cilium hubble enable` operation changes the installation and can restart agents. Schedule it as a networking change, not an incident-time read-only command. Relay needs access to node Hubble listeners, including the documented TCP 4244 path.
-
-In a separate lab terminal, keep the Relay port-forward open:
-
-```console
-$ cilium hubble port-forward
-```
-
-Inspect recent flows during a repeat of the policy test:
-
-```console
-$ hubble observe --since 3m --namespace pfm-net
-```
-
-Record source and destination identities, protocol, port, verdict, and time. Compare failed and successful controls. Hubble's bounded observation history is not a complete, durable audit trail. Export and retain the evidence needed for your incident process without collecting unnecessary payload details.
-
-Source: [Hubble setup](https://docs.cilium.io/en/stable/observability/hubble/setup/).
-
-#### Diagnose DNS and MTU Separately
-
-DNS policy requires more than an application hostname. The client must reach its configured resolver. DNS inspection and fully qualified domain name policies introduce cache and proxy behavior. A name that resolved yesterday may map to different addresses after a TTL expires.
-
-First compare a name-based request with a direct address request to the same backend. Then inspect the resolver configured in the pod. Do not replace the system resolver as a diagnostic shortcut; that changes the dependency you are trying to measure.
-
-MTU faults often appear as small requests succeeding while larger transfers stall. Encapsulation consumes part of the path MTU. Compare same-node and cross-node traffic, then test payload sizes along the actual route. An ICMP block can hide path MTU feedback. Repeated application retries do not fix it.
-
-Keep a path worksheet with source node, destination node, tunnel mode, interface MTUs, observed packet size, and firewall counters. Change one variable at a time. Save node-level evidence before restarting an agent.
-
-Source: [Troubleshooting](https://docs.cilium.io/en/stable/operations/troubleshooting/).
-
-#### Operate Through Disconnection
-
-Loss of the Internet, Kubernetes API, a remote cluster, and the local node are different experiments. Existing programmed local forwarding can remain useful during a control-plane outage, but this is not a guarantee for new pods, identities, routes, agent restarts, or certificate renewal.
-
-For an island-mode acceptance exercise, keep two local workloads exchanging requests. Disconnect only the external uplink using the lab network's reversible control. Record existing connections and new connections separately. Then test a pod restart and an agent restart in separate trials. Restore the baseline between trials so failures have an attributable cause.
-
-Cluster Mesh connects clusters; it does not turn a partitioned remote service into a local one. Decide which services have local endpoints, where DNS resolves during isolation, and whether callers can tolerate a remote backend disappearing. Preserve independent recovery credentials and clock sources. Cached trust has an expiry time.
-
-The acceptance record should state the longest tested outage, the workloads that survived, the actions that failed, and how the environment recovered. Avoid the unqualified label "offline capable."
-
-Source: [Cluster Mesh](https://docs.cilium.io/en/stable/network/clustermesh/intro/).
-
-#### Size, Upgrade, and Recover
-
-Measure resource use with your actual workload count, connection churn, policy size, and observability settings. Connection tracking maps, proxy work, and flow retention consume different resources. There is no useful single memory allowance that describes every deployment.
-
-Before upgrading, preserve chart values, manifests, image digests, and the working test report. Read the exact version's upgrade and rollback support. Run the policy matrix on a representative lab before changing production. A chart rollback may not reverse every data-format or kernel-state change.
-
-When a node fails, separate scheduling health from network health. When an agent fails, collect status and logs before replacement. When a route fails, check the underlay instead of repeatedly reinstalling Cilium. Prefer a controlled node replacement over manually deleting unfamiliar BPF maps.
-
-Cilium is the wrong starting point if the team cannot operate Linux networking or cannot maintain compatible kernels. A simpler supported CNI may fit a small deployment better. Adopt extra L7, mesh, and routing features only when a requirement and an operational owner justify them.
-
-Source: [Upgrade guidance](https://docs.cilium.io/en/stable/operations/upgrade/).
-
-#### Field Reference
-
-Use the smallest observation that answers the current question:
-
-| Question | Evidence |
-| --- | --- |
-| Are agents healthy? | Cilium status and affected node logs |
-| Does a selector match? | Pod labels and all selecting policies |
-| Does the Service have backends? | EndpointSlices and readiness |
-| Where is traffic dropped? | Hubble verdicts and node counters |
-| Is it only cross-node? | Paired same-node and cross-node tests |
-| Is the outage recoverable? | Restored positive and negative controls |
-
-A **CNI** connects container network namespaces. An **identity** groups endpoints for security decisions. A **datapath** processes packets. A **control plane** configures that processing. **Ingress** enters the selected endpoint; **egress** leaves it. **MTU** is the maximum transmission unit for a link.
-
-Read *cert-manager* next for certificate lifecycle dependencies, and *OpenTelemetry* for application evidence above the packet layer.
 
 
 ### Longhorn Field Manual
@@ -10485,6 +7793,5266 @@ Confirm the `hosts.toml` directory name matches the registry host exactly, port-
 - [https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/](https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/) (crictl usage for node debugging)
 - [https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md](https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md) (crictl command reference)
 - [https://kubernetes.io/docs/concepts/architecture/garbage-collection/](https://kubernetes.io/docs/concepts/architecture/garbage-collection/) (kubelet image garbage collection thresholds)
+
+
+## Networking
+
+### Networking Field Manual
+
+#### About This Manual
+
+A command-first reference for diagnosing and fixing IP networking on Linux hosts in the field: addressing, routing, DNS, the connectivity ladder, packet capture, WireGuard, firewalls, and NAT. It targets **iproute2 7.1.0**, **nftables 1.1.7**, and **wireguard-tools 1.0.20260223**, the current stable releases as of 2026-10-27, on a modern systemd distribution. The other tools shown (tcpdump, tshark, mtr, dig, nc, curl) appear as current mainstream distributions ship them. BSD and macOS ship a different userland; divergences are flagged inline wherever a shown command differs.
+
+Every command was checked against the official documentation on 2026-10-27. Sample output appears only where it is deterministic. Version-dependent behavior is flagged inline.
+
+Addresses in examples come only from the private ranges (RFC 1918 and 100.64.0.0/10), and example names use `example.test`.
+
+#### Subnetting Without a Calculator
+
+All subnet math is powers of two. Memorize one table and read every mask from it.
+
+| Mask Bits Past the Octet | Block Size | Example Boundaries |
+| --- | --- | --- |
+| 1 (/25, /17, /9) | 128 | .0, .128 |
+| 2 (/26, /18, /10) | 64 | .0, .64, .128, .192 |
+| 3 (/27, /19, /11) | 32 | .0, .32, .64, ... |
+| 4 (/28, /20, /12) | 16 | .0, .16, .32, ... |
+| 5 (/29, /21, /13) | 8 | .0, .8, .16, ... |
+| 6 (/30, /22, /14) | 4 | .0, .4, .8, ... |
+| 7 (/31, /23, /15) | 2 | .0, .2, .4, ... |
+| 8 (/32, /24, /16) | 1 | every value |
+
+The block size is 256 divided by two for each mask bit past the octet boundary. The network address is the nearest boundary at or below the host; the broadcast is one less than the next boundary.
+
+**Worked /26.** Given `192.168.10.77/26`: /26 is two bits past /24, so the block size is 64 and the boundaries are .0, .64, .128, and .192. The address .77 falls in the .64 block. Network `192.168.10.64`, broadcast `192.168.10.127`, usable hosts `.65` through `.126`.
+
+**Worked /22.** Given `10.20.5.37/22`: /22 is two bits short of /24, so the block size is 4 in the **third** octet and the boundaries are 10.20.0.0, 10.20.4.0, 10.20.8.0, and so on. The third octet 5 falls in the 4 block. Network `10.20.4.0/22`, range `10.20.4.0` through `10.20.7.255`, broadcast `10.20.7.255`, 1022 usable hosts.
+
+Usable hosts per prefix is 2^(32 minus prefix) minus 2:
+
+| Prefix | Addresses | Usable Hosts |
+| --- | --- | --- |
+| /32 | 1 | 1 (host route) |
+| /31 | 2 | 2 (point-to-point, RFC 3021) |
+| /30 | 4 | 2 |
+| /29 | 8 | 6 |
+| /28 | 16 | 14 |
+| /27 | 32 | 30 |
+| /26 | 64 | 62 |
+| /25 | 128 | 126 |
+| /24 | 256 | 254 |
+| /23 | 512 | 510 |
+| /22 | 1024 | 1022 |
+| /21 | 2048 | 2046 |
+| /20 | 4096 | 4094 |
+| /16 | 65536 | 65534 |
+
+The ranges to recognize on sight:
+
+| Range | Name | Meaning |
+| --- | --- | --- |
+| 10.0.0.0/8 | RFC 1918 | Private |
+| 172.16.0.0/12 | RFC 1918 | Private (172.16.0.0 through 172.31.255.255) |
+| 192.168.0.0/16 | RFC 1918 | Private |
+| 100.64.0.0/10 | RFC 6598 | Carrier-grade NAT and overlay meshes (100.64.0.0 through 100.127.255.255) |
+| 169.254.0.0/16 | RFC 3927 | Link-local; a host that self-assigned after DHCP failed |
+| 127.0.0.0/8 | RFC 1122 | Loopback |
+| 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24 | RFC 5737 | Documentation only; never routed |
+
+#### Interfaces and Addresses
+
+`ip` changes are immediate and not persistent; a reboot restores whatever netplan, NetworkManager, or systemd-networkd renders. Make the same change in your network configuration before you leave.
+
+Print every interface, state, and address on one line each:
+
+```console
+$ ip -br addr
+```
+
+Print link states only, with MAC addresses:
+
+```console
+$ ip -br link
+```
+
+Print full detail for one interface:
+
+```console
+$ ip addr show dev eth0
+```
+
+Print packet and error counters for one interface:
+
+```console
+$ ip -s link show eth0
+```
+
+Add an address to an interface:
+
+```console
+# ip addr add 10.0.0.5/24 dev eth0
+```
+
+Remove an address:
+
+```console
+# ip addr del 10.0.0.5/24 dev eth0
+```
+
+Bring an interface up:
+
+```console
+# ip link set eth0 up
+```
+
+:::caution
+Downing the interface you are connected through drops your session and every connection the host carries on it. Confirm you are on a console or a second path first.
+:::
+
+Take an interface down:
+
+```console
+# ip link set eth0 down
+```
+
+Change the MTU on an interface:
+
+```console
+# ip link set eth0 mtu 1400
+```
+
+On macOS and the BSDs there is no `ip`; read interfaces with `ifconfig`:
+
+```console
+$ ifconfig en0
+```
+
+#### Routing
+
+Print the main routing table:
+
+```console
+$ ip route show
+```
+
+Print only the default route:
+
+```console
+$ ip route show default
+```
+
+Ask the kernel which route a destination takes, and from which source address:
+
+```console
+$ ip route get 10.20.30.40
+```
+
+Ask the same question as if the packet arrived from elsewhere, which is how you test forwarding decisions:
+
+```console
+$ ip route get 10.20.30.40 from 10.0.0.5 iif eth1
+```
+
+Add a static route:
+
+```console
+# ip route add 10.20.0.0/16 via 10.0.0.1 dev eth0
+```
+
+Add a default route:
+
+```console
+# ip route add default via 10.0.0.1
+```
+
+Replace the default route atomically:
+
+```console
+# ip route replace default via 10.0.0.2
+```
+
+Delete a route:
+
+```console
+# ip route del 10.20.0.0/16
+```
+
+Policy routing in one glance: rules select a table, tables hold routes. List the rules:
+
+```console
+$ ip rule show
+```
+
+Print one numbered table:
+
+```console
+$ ip route show table 100
+```
+
+Send one source network through its own table:
+
+```console
+# ip rule add from 10.0.2.0/24 lookup 100
+```
+
+Give that table its own default route:
+
+```console
+# ip route add default via 10.0.2.1 table 100
+```
+
+On macOS, print the routing table:
+
+```console
+$ netstat -rn
+```
+
+On macOS, ask which route a destination takes:
+
+```console
+$ route -n get 10.20.30.40
+```
+
+#### DNS Triage
+
+Work from the host's own resolver outward: what systemd-resolved thinks, then what a specific server answers, then what applications actually get through nsswitch.
+
+Print the resolver configuration per link:
+
+```console
+$ resolvectl status
+```
+
+Resolve a name the way systemd-resolved will:
+
+```console
+$ resolvectl query portal.example.test
+```
+
+Flush the resolved cache:
+
+```console
+$ resolvectl flush-caches
+```
+
+Ask a specific server directly, bypassing every cache and search domain:
+
+```console
+$ dig @10.0.0.53 portal.example.test
+```
+
+Print only the answer data:
+
+```console
+$ dig +short @10.0.0.53 portal.example.test
+```
+
+Follow the delegation from the root down, which shows where a name breaks:
+
+```console
+$ dig +trace portal.example.test
+```
+
+Look up the PTR record for an address:
+
+```console
+$ dig +short @10.0.0.53 -x 10.0.0.5
+```
+
+Resolve a name the way applications do, through nsswitch:
+
+```console
+$ getent hosts portal.example.test
+```
+
+:::note
+The search and ndots trap: with `search corp.example.test` and `options ndots:5` in `/etc/resolv.conf`, any name with fewer than five dots is tried with each search suffix appended **first**. That multiplies lookups, leaks internal names upstream, and makes short names resolve to something unexpected. A trailing dot (`portal.example.test.`) skips the search list entirely.
+:::
+
+The `hosts` line in `/etc/nsswitch.conf` sets the order applications resolve in:
+
+```text
+hosts: files resolve [!UNAVAIL=return] dns
+```
+
+`getent` follows that order and reads `/etc/hosts`; `dig` and `host` ignore both and go straight to a DNS server. When `dig` works and the application fails, suspect `/etc/hosts`, nsswitch order, or the stub resolver, not the DNS server.
+
+#### The Connectivity Ladder
+
+Climb in order: ICMP to the gateway, ICMP to the target, the path, the port, the protocol. Each rung isolates a layer.
+
+Ping with a fixed count:
+
+```console
+$ ping -c 4 10.0.0.1
+```
+
+Ping with a larger payload (1472 bytes of payload plus 28 bytes of headers fills a 1500 MTU):
+
+```console
+$ ping -c 4 -s 1472 10.0.0.1
+```
+
+Ping with the don't-fragment bit set, the MTU probe (on macOS use `-D` instead of `-M do`):
+
+```console
+$ ping -c 3 -M do -s 1472 10.0.0.1
+```
+
+Trace the path and loss per hop in report mode, 100 cycles:
+
+```console
+$ mtr -rwbc 100 10.0.0.1
+```
+
+Trace the path once, numerically:
+
+```console
+$ traceroute -n 10.20.30.40
+```
+
+Trace with TCP SYNs to a port that firewalls actually allow (on macOS use `-P tcp` instead of `-T`):
+
+```console
+# traceroute -T -p 443 -n 10.20.30.40
+```
+
+Trace with ICMP echo instead of UDP:
+
+```console
+# traceroute -I -n 10.20.30.40
+```
+
+Test one TCP port:
+
+```console
+$ nc -zv 10.0.0.5 443
+```
+
+Test one UDP port (only a definite ICMP refusal is conclusive; silence proves nothing):
+
+```console
+$ nc -zuv 10.0.0.5 53
+```
+
+:::note
+`-z` belongs to the OpenBSD netcat that Debian, Ubuntu, and macOS ship. Nmap's `ncat` does not have it; there, use `nc -v <host> <port> < /dev/null`.
+:::
+
+Listen on a scratch port to test reachability end to end:
+
+```console
+$ nc -l 9000
+```
+
+From the far side, connect to it:
+
+```console
+$ nc -zv 10.0.0.5 9000
+```
+
+Use curl as a protocol probe; `-v` prints the resolve, connect, TLS handshake, and headers as separate steps, so the first missing line names the broken layer:
+
+```console
+$ curl -v --connect-timeout 3 -o /dev/null https://portal.example.test/
+```
+
+Probe a service by IP while presenting the right name for TLS and virtual hosting:
+
+```console
+$ curl -v --resolve portal.example.test:443:10.0.0.5 https://portal.example.test/
+```
+
+Probe a plain HTTP health endpoint:
+
+```console
+$ curl -sv http://10.0.0.5:8080/healthz
+```
+
+#### Sockets and Listeners
+
+List TCP listeners, numerically:
+
+```console
+$ ss -ltn
+```
+
+List TCP listeners with the owning process (root sees every process):
+
+```console
+# ss -ltnp
+```
+
+List UDP listeners:
+
+```console
+$ ss -lun
+```
+
+List established connections to one host:
+
+```console
+$ ss -tn dst 10.0.0.5
+```
+
+List connections touching one port, either direction:
+
+```console
+$ ss -tn state established '( dport = :443 or sport = :443 )'
+```
+
+Print socket totals by state, the one-line health check:
+
+```console
+$ ss -s
+```
+
+Find what holds a port with lsof (also the tool on macOS, which has no `ss`):
+
+```console
+$ lsof -nP -i :443
+```
+
+List every TCP listener with lsof:
+
+```console
+$ lsof -nP -iTCP -sTCP:LISTEN
+```
+
+#### Packet Capture
+
+tcpdump needs root. Captures contain payloads; treat the files as sensitive and delete them when done.
+
+List capturable interfaces:
+
+```console
+# tcpdump -D
+```
+
+Capture traffic to or from one host (`-n` skips DNS, `-i` picks the interface):
+
+```console
+# tcpdump -ni eth0 host 10.0.0.5
+```
+
+Capture one port:
+
+```console
+# tcpdump -ni eth0 port 53
+```
+
+Capture on every interface at once, with a compound filter:
+
+```console
+# tcpdump -ni any 'tcp port 443 and host 10.0.0.5'
+```
+
+Capture only connection attempts and resets, the fastest way to see refused traffic:
+
+```console
+# tcpdump -ni eth0 'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'
+```
+
+Write a bounded capture to a file:
+
+```console
+# tcpdump -ni eth0 -c 1000 -w capture.pcap 'port 443'
+```
+
+Write to a file and print to the screen at the same time (tcpdump 4.99 and later):
+
+```console
+# tcpdump -ni eth0 -w capture.pcap --print port 443
+```
+
+Read a capture file back:
+
+```console
+$ tcpdump -nr capture.pcap
+```
+
+Read with ASCII payloads, for plain-text protocols:
+
+```console
+$ tcpdump -nAr capture.pcap 'port 80'
+```
+
+Cap the bytes kept per packet when you only need headers (the default snaplen 262144 keeps full packets):
+
+```console
+# tcpdump -ni eth0 -s 128 -w headers.pcap
+```
+
+The filter primitives worth memorizing:
+
+| Filter | Matches |
+| --- | --- |
+| `host 10.0.0.5` | Either direction to or from the host |
+| `src 10.0.0.5`, `dst 10.0.0.5` | One direction |
+| `net 10.0.0.0/24` | A whole prefix |
+| `port 443`, `portrange 8000-8100` | TCP or UDP port |
+| `tcp`, `udp`, `icmp`, `arp` | One protocol |
+| `vlan` | 802.1Q tagged frames |
+| `not port 22` | Exclude your own SSH session |
+| `and`, `or`, parentheses | Combine (quote the whole filter) |
+
+Extract fields from a capture with tshark, such as every DNS question:
+
+```console
+$ tshark -r capture.pcap -Y 'dns.flags.response == 0' -T fields -e ip.src -e dns.qry.name
+```
+
+Summarize TCP conversations in a capture:
+
+```console
+$ tshark -r capture.pcap -q -z conv,tcp
+```
+
+Capture live with tshark using a capture filter and a packet limit:
+
+```console
+# tshark -i eth0 -f "udp port 53" -c 20
+```
+
+#### WireGuard
+
+WireGuard state lives in the kernel; `wg` reads and writes it, and `wg-quick` wraps it with address, route, and DNS setup from a config file in `/etc/wireguard/`.
+
+Show every interface, peer, handshake, and transfer counter:
+
+```console
+# wg show
+```
+
+Show seconds since each peer's last handshake, the first health check:
+
+```console
+# wg show wg0 latest-handshakes
+```
+
+Show bytes in and out per peer:
+
+```console
+# wg show wg0 transfer
+```
+
+Generate a private key with safe permissions:
+
+```console
+$ (umask 077; wg genkey > private.key)
+```
+
+Derive the public key from it:
+
+```console
+$ wg pubkey < private.key > public.key
+```
+
+Generate a preshared key:
+
+```console
+$ (umask 077; wg genpsk > preshared.key)
+```
+
+A minimal `/etc/wireguard/wg0.conf`, annotated:
+
+```ini
+[Interface]
+Address = 100.64.0.2/32 # <1>
+PrivateKey = <base64-private-key> # <2>
+ListenPort = 51820 # <3>
+
+[Peer]
+PublicKey = <base64-peer-public-key>
+PresharedKey = <base64-preshared-key> # <4>
+Endpoint = 192.168.1.10:51820 # <5>
+AllowedIPs = 100.64.0.1/32, 10.20.0.0/16 # <6>
+PersistentKeepalive = 25 # <7>
+```
+
+- `<1>` This host's address inside the tunnel.
+- `<2>` The key material itself, not a path. Keep the file mode 600.
+- `<3>` The UDP port this side listens on. Omit it to use a random port.
+- `<4>` Optional symmetric key mixed into the handshake; the same value on both peers.
+- `<5>` Where to reach the peer. Omit it on the side behind NAT; that side learns the endpoint from incoming packets.
+- `<6>` Cryptokey routing; see the note below.
+- `<7>` Send a keepalive every 25 seconds so the NAT mapping stays open. Set it on the peer behind NAT.
+
+:::note
+AllowedIPs is two things at once. Outbound it is a routing table: packets to those destinations are sent to that peer. Inbound it is a filter: packets from that peer are dropped unless their source address is in the list.
+:::
+
+Bring the tunnel up (adds the address and a route for every AllowedIPs entry):
+
+```console
+# wg-quick up wg0
+```
+
+Tear it down:
+
+```console
+# wg-quick down wg0
+```
+
+Apply config file changes to a live tunnel without dropping it:
+
+```console
+# wg syncconf wg0 <(wg-quick strip wg0)
+```
+
+#### Firewalls
+
+Three frontends, one kernel. Find which one owns the host before you add rules: nftables directly, firewalld (RHEL family), or ufw (Ubuntu family). firewalld and ufw render into nftables, so `nft list ruleset` shows the truth on any of them.
+
+Print the entire active ruleset:
+
+```console
+# nft list ruleset
+```
+
+Print one table:
+
+```console
+# nft list table inet filter
+```
+
+Append an accept rule for a TCP port (table and chain names come from the ruleset listing):
+
+```console
+# nft add rule inet filter input tcp dport 443 accept
+```
+
+List a chain with rule handles, which you need in order to delete:
+
+```console
+# nft -a list chain inet filter input
+```
+
+Delete one rule by its handle:
+
+```console
+# nft delete rule inet filter input handle 42
+```
+
+Save the running ruleset as the boot config:
+
+```console
+# nft list ruleset > /etc/nftables.conf
+```
+
+:::caution
+`nft flush ruleset` deletes every rule in every table. On a host whose input policy lives in those rules, that either opens the host completely or, with a drop policy chain loaded elsewhere, cuts off your own session.
+:::
+
+The firewalld quick kit. Check it is running:
+
+```console
+# firewall-cmd --state
+```
+
+Show which zones are active on which interfaces:
+
+```console
+# firewall-cmd --get-active-zones
+```
+
+Show everything the default zone allows:
+
+```console
+# firewall-cmd --list-all
+```
+
+Allow a service in the running config:
+
+```console
+# firewall-cmd --add-service=https
+```
+
+Allow a bare port in the running config:
+
+```console
+# firewall-cmd --add-port=51820/udp
+```
+
+Persist the running config:
+
+```console
+# firewall-cmd --runtime-to-permanent
+```
+
+Reload from the permanent config, which discards runtime-only rules:
+
+```console
+# firewall-cmd --reload
+```
+
+The ufw equivalents. Show state and rules:
+
+```console
+# ufw status verbose
+```
+
+Allow a port:
+
+```console
+# ufw allow 443/tcp
+```
+
+Allow a port from one source network only:
+
+```console
+# ufw allow from 10.0.0.0/24 to any port 22 proto tcp
+```
+
+Delete a rule by repeating it:
+
+```console
+# ufw delete allow 443/tcp
+```
+
+:::caution
+`ufw enable` activates the default inbound deny immediately. Add your SSH allow rule first or you lock yourself out.
+:::
+
+Enable ufw:
+
+```console
+# ufw enable
+```
+
+#### NAT and Conntrack
+
+Connection tracking records every flow the kernel NATs or statefully filters. When it is wrong or full, traffic fails in ways no interface counter shows.
+
+List tracked connections for one service:
+
+```console
+# conntrack -L -p tcp --dport 443
+```
+
+Print conntrack statistics, including drops and insert failures:
+
+```console
+# conntrack -S
+```
+
+Compare the table's fill level to its limit:
+
+```console
+$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+```
+
+Find the NAT rules in the ruleset:
+
+```console
+# nft list ruleset | grep -B 2 -A 6 masquerade
+```
+
+Detecting CGNAT: if the address your router's WAN interface holds differs from the address a remote echo service reports, a carrier NAT sits between them. The giveaway on a trace is a first hop beyond your gateway inside 100.64.0.0/10.
+
+Trace outward and read the early hops:
+
+```console
+$ traceroute -n <external-host>
+```
+
+Ask a remote echo service what address it sees:
+
+```console
+$ curl -s https://<address-echo-service>/
+```
+
+#### When It Breaks
+
+##### Link Up but No Connectivity
+
+Climb the layer ladder in order; the first failing rung names the layer. Link state:
+
+```console
+$ ip -br link
+```
+
+Address present:
+
+```console
+$ ip -br addr
+```
+
+A 169.254.x.x address means DHCP failed. Route chosen for the target:
+
+```console
+$ ip route get 10.20.30.40
+```
+
+Gateway answers:
+
+```console
+$ ping -c 3 10.0.0.1
+```
+
+If the gateway pings and the target does not, the problem is beyond the gateway: trace it. If the target pings by address, test the name next; see DNS Works by IP, Not by Name.
+
+##### Asymmetric Routing
+
+Symptom: pings may work, TCP connects stall or reset, and captures show requests on one interface with replies leaving another. On multihomed hosts the kernel's reverse path filter silently drops the asymmetric half.
+
+See which interface replies actually use:
+
+```console
+# tcpdump -ni any host 10.0.0.5
+```
+
+Check the reverse path filter mode:
+
+```console
+$ sysctl net.ipv4.conf.all.rp_filter
+```
+
+Loosen it while you fix the routes (2 is loose mode; the real fix is symmetric routes or policy routing):
+
+```console
+# sysctl -w net.ipv4.conf.all.rp_filter=2
+```
+
+##### MTU Black Holes
+
+Symptom: ping works, the SSH banner appears, small requests succeed, and bulk transfers or TLS handshakes hang. A link in the path has a smaller MTU and the ICMP "fragmentation needed" messages are filtered.
+
+Sweep downward with don't-fragment pings until one passes (1472 then 1452, 1392, 1232):
+
+```console
+$ ping -c 3 -M do -s 1472 10.20.30.40
+```
+
+The largest passing payload plus 28 is the path MTU. Set the tunnel or interface to it:
+
+```console
+# ip link set dev wg0 mtu 1380
+```
+
+Or clamp TCP MSS to the route MTU on the forwarding host:
+
+```console
+# nft add rule inet filter forward tcp flags syn tcp option maxseg size set rt mtu
+```
+
+##### DNS Works by IP, Not by Name
+
+Symptom: `curl http://10.0.0.5/` works, `curl http://portal.example.test/` fails with a resolve error.
+
+Compare what the stub gives with what the server gives:
+
+```console
+$ resolvectl query portal.example.test
+```
+
+Ask the configured server directly:
+
+```console
+$ dig +short @10.0.0.53 portal.example.test
+```
+
+If the direct query works and the stub fails, the fault is local: check the `/etc/resolv.conf` symlink, the search and ndots settings, and the nsswitch `hosts` order, then flush:
+
+```console
+$ resolvectl flush-caches
+```
+
+##### WireGuard: No Handshake
+
+Symptom: `latest-handshakes` shows 0, or a timestamp minutes old while you send traffic. The causes are wrong keys, wrong endpoint, or blocked UDP.
+
+Check the handshake ages:
+
+```console
+# wg show wg0 latest-handshakes
+```
+
+Watch for handshake packets arriving on the listen port:
+
+```console
+# tcpdump -ni eth0 udp port 51820
+```
+
+Nothing arriving means the far side has the wrong endpoint or a firewall drops the UDP. Packets arriving with no handshake completing means a key mismatch: re-derive and compare public keys. For a peer behind NAT, set the keepalive:
+
+```console
+# wg set wg0 peer <base64-peer-public-key> persistent-keepalive 25
+```
+
+##### WireGuard: Handshake but No Traffic
+
+Symptom: handshakes are fresh, transfer counters rise on one side only, and nothing gets through. That is cryptokey routing: the destination or source is outside AllowedIPs, or the route into the tunnel is missing.
+
+Check what each peer is allowed to carry:
+
+```console
+# wg show wg0 allowed-ips
+```
+
+Widen the peer's AllowedIPs to cover the traffic:
+
+```console
+# wg set wg0 peer <base64-peer-public-key> allowed-ips 100.64.0.1/32,10.20.0.0/16
+```
+
+Then confirm the kernel routes the destination into the tunnel:
+
+```console
+$ ip route get 10.20.30.40
+```
+
+##### Port Open Locally but Unreachable Remotely
+
+Symptom: the service answers on the host itself and times out from everywhere else.
+
+Read the listen address:
+
+```console
+$ ss -ltn
+```
+
+A listener on `127.0.0.1:<port>` only serves the host; rebind the service to `0.0.0.0` or the service address. If it listens on `0.0.0.0`, the firewall is dropping it:
+
+```console
+# nft list ruleset | grep -B 4 drop
+```
+
+Then add the accept rule shown in the Firewalls chapter, with the port in question.
+
+##### Conntrack Table Full
+
+Symptom: new connections fail intermittently under load while established ones work, and the kernel logs `nf_conntrack: table full, dropping packet`.
+
+Confirm from the kernel log:
+
+```console
+# dmesg | grep conntrack
+```
+
+Compare the count to the limit:
+
+```console
+$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+```
+
+Raise the limit (persist it in `/etc/sysctl.d/` afterward):
+
+```console
+# sysctl -w net.netfilter.nf_conntrack_max=262144
+```
+
+#### Sources
+
+- iproute2 manual pages (ip, ip-address, ip-link, ip-route, ip-rule): [https://man7.org/linux/man-pages/man8/ip.8.html](https://man7.org/linux/man-pages/man8/ip.8.html)
+- nftables wiki and manual page: [https://wiki.nftables.org/](https://wiki.nftables.org/)
+- WireGuard quick start, wg(8), and wg-quick(8): [https://www.wireguard.com/quickstart/](https://www.wireguard.com/quickstart/)
+- tcpdump and pcap-filter manual pages: [https://www.tcpdump.org/manpages/](https://www.tcpdump.org/manpages/)
+- tshark manual page: [https://www.wireshark.org/docs/man-pages/tshark.html](https://www.wireshark.org/docs/man-pages/tshark.html)
+- mtr: [https://github.com/traviscross/mtr](https://github.com/traviscross/mtr)
+- Linux traceroute manual page: [https://man7.org/linux/man-pages/man8/traceroute.8.html](https://man7.org/linux/man-pages/man8/traceroute.8.html)
+- resolvectl manual page: [https://www.freedesktop.org/software/systemd/man/latest/resolvectl.html](https://www.freedesktop.org/software/systemd/man/latest/resolvectl.html)
+- dig (BIND 9 manual pages): [https://bind9.readthedocs.io/en/latest/manpages.html](https://bind9.readthedocs.io/en/latest/manpages.html)
+- firewalld documentation: [https://firewalld.org/documentation/](https://firewalld.org/documentation/)
+- ufw manual page: [https://manpages.ubuntu.com/manpages/noble/en/man8/ufw.8.html](https://manpages.ubuntu.com/manpages/noble/en/man8/ufw.8.html)
+- conntrack-tools: [https://conntrack-tools.netfilter.org/](https://conntrack-tools.netfilter.org/)
+- RFC 1918, RFC 6598, RFC 3021, RFC 5737: [https://datatracker.ietf.org/](https://datatracker.ietf.org/)
+
+
+### SSH Field Manual
+
+#### About This Manual
+
+This manual covers OpenSSH: the client (`ssh`, `scp`, `sftp`, `ssh-keygen`, `ssh-agent`) and the server (`sshd`, `sshd_config`). It was written against **OpenSSH 10.6p2**, released 2026-11-05, the current stable release. Nearly everything here has worked unchanged since OpenSSH 7.x; version-dependent behavior is flagged inline.
+
+Every command was checked against the OpenSSH manual pages and release notes on 2026-12-09.
+
+Check your installed version before relying on a newer flag:
+
+```console
+$ ssh -V
+```
+
+Placeholders sit in angle brackets. `<host>` is a hostname or alias from `~/.ssh/config`, `<user>` is a remote username, `<key>` is a key file path.
+
+#### Keys
+
+Ed25519 is the key type to generate today: small, fast, and resistant to the implementation mistakes that affect RSA. Use RSA only when a target genuinely requires it (old network gear, some vendor appliances).
+
+Generate a new ed25519 keypair:
+
+```console
+$ ssh-keygen -t ed25519 -C "you@example.org"
+```
+
+Generate it with a specific file path, so multiple keys do not collide:
+
+```console
+$ ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_work -C "work key"
+```
+
+Generate an RSA key only when you must, at a strength worth having:
+
+```console
+$ ssh-keygen -t rsa -b 4096 -C "legacy target"
+```
+
+Change a key's passphrase without regenerating it:
+
+```console
+$ ssh-keygen -p -f ~/.ssh/id_ed25519
+```
+
+Show a key's fingerprint, to compare against what a server operator published:
+
+```console
+$ ssh-keygen -lf ~/.ssh/id_ed25519.pub
+```
+
+Copy a public key to a remote host's `authorized_keys`, creating the directory and file with correct permissions:
+
+```console
+$ ssh-copy-id -i ~/.ssh/id_ed25519.pub <user>@<host>
+```
+
+`authorized_keys` and `.ssh` must not be group- or world-writable, or `sshd` refuses to use them under default `StrictModes`:
+
+```console
+$ chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys
+```
+
+Restrict what a specific key is allowed to do, directly in `authorized_keys`, ahead of the key itself:
+
+```
+command="/usr/local/bin/backup-only.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... backup-key
+```
+
+#### Config File
+
+`~/.ssh/config` holds per-host defaults so you stop typing the same flags. Entries are matched top to bottom, first match wins per setting, so put specific hosts above general ones.
+
+A typical entry:
+
+```
+Host prod-db
+    HostName 203.0.113.10
+    User deploy
+    Port 2222
+    IdentityFile ~/.ssh/id_ed25519_work
+    IdentitiesOnly yes
+```
+
+`IdentitiesOnly yes` stops `ssh` from offering every key in the agent before the one you named, which avoids tripping a server's `MaxAuthTries` and getting locked out of an account that is actually reachable.
+
+Match a group of hosts by pattern:
+
+```
+Host 10.0.1.*
+    User admin
+    StrictHostKeyChecking accept-new
+```
+
+Split config across files, so machine-specific overrides stay out of version control:
+
+```
+Include ~/.ssh/config.d/*
+Include ~/.ssh/config.local
+```
+
+`Include` lines are processed at the point they appear, so put them first if you want later per-host blocks to override what they bring in.
+
+Set a default identity file for every host that does not override it:
+
+```
+Host *
+    IdentityFile ~/.ssh/id_ed25519
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+```
+
+`ServerAliveInterval`/`ServerAliveCountMax` send a keepalive and drop the connection after it goes unanswered, which is what actually detects a dead NAT or VPN link; TCP alone can sit open for a long time after the other end vanished.
+
+Check what configuration actually applies to a host, merged from every file and the command line:
+
+```console
+$ ssh -G <host>
+```
+
+#### Agent and Forwarding
+
+`ssh-agent` holds decrypted private keys in memory so you type a passphrase once per session instead of once per connection.
+
+Start an agent and load its environment into the current shell (most desktop sessions already do this):
+
+```console
+$ eval "$(ssh-agent -s)"
+```
+
+Add a key to the running agent:
+
+```console
+$ ssh-add ~/.ssh/id_ed25519
+```
+
+List the keys currently loaded:
+
+```console
+$ ssh-add -l
+```
+
+Add a key for a limited time, so it drops out of the agent automatically:
+
+```console
+$ ssh-add -t 4h ~/.ssh/id_ed25519
+```
+
+Remove all keys from the agent:
+
+```console
+$ ssh-add -D
+```
+
+Forward your local agent to a remote host, so that host can use your key to authenticate onward, without the key itself ever leaving your machine:
+
+```console
+$ ssh -A <host>
+```
+
+:::caution
+Agent forwarding exposes the agent socket to anyone with root on the host you forward to; they can ask your agent to sign things while you are connected, though they still cannot extract the key material. Prefer `ProxyJump` for hopping through a bastion instead of agent forwarding plus a second manual hop.
+:::
+
+Make agent forwarding permanent for one host in config, rather than passing `-A` every time:
+
+```
+Host bastion
+    ForwardAgent yes
+```
+
+Confirm which agent socket a session actually sees:
+
+```console
+$ echo $SSH_AUTH_SOCK
+```
+
+#### Jump Hosts
+
+`ProxyJump` routes a connection through one or more intermediate hosts without you opening a separate session on each one. It replaced the older `ProxyCommand` with `nc` for this exact case.
+
+Jump through one bastion to reach an internal host:
+
+```console
+$ ssh -J bastion.example.org deploy@10.0.1.20
+```
+
+Chain through more than one hop, left to right:
+
+```console
+$ ssh -J bastion1,bastion2 deploy@10.0.1.20
+```
+
+Set it permanently in config, so `ssh prod-db` just works:
+
+```
+Host prod-db
+    HostName 10.0.1.20
+    User deploy
+    ProxyJump bastion.example.org
+
+Host bastion.example.org
+    HostName 203.0.113.5
+    User jumpuser
+```
+
+With `ProxyJump` configured, every other feature in this manual (agent, forwarding, `scp`, `sftp`) works through the jump transparently; you do not treat the bastion hop specially in the command you run.
+
+#### Tunnels
+
+A local, remote, or dynamic forward opens a TCP tunnel through an existing SSH connection.
+
+##### Local Forward
+
+A local forward makes a port on your machine reach something on the far side of the connection, as if it were local.
+
+Reach a remote database through a port on localhost:
+
+```console
+$ ssh -L 5432:localhost:5432 deploy@db-bastion
+```
+
+The syntax is `-L <local_port>:<target_host>:<target_port>`; `<target_host>` is resolved from the remote side, not yours, so `localhost` here means localhost on `db-bastion`, not on your laptop.
+
+Bind the local side to a specific interface, not just `127.0.0.1`:
+
+```console
+$ ssh -L 0.0.0.0:8080:internal-app:80 bastion
+```
+
+##### Remote Forward
+
+A remote forward makes a port on the far side reach back to something on your machine or network.
+
+Let the remote host reach a service running on your laptop:
+
+```console
+$ ssh -R 9000:localhost:3000 deploy@remote-host
+```
+
+Allow other hosts on the remote side's network to use that forwarded port, not just the remote host itself (requires `GatewayPorts` enabled server-side):
+
+```console
+$ ssh -R 0.0.0.0:9000:localhost:3000 deploy@remote-host
+```
+
+##### Dynamic Forward (SOCKS)
+
+A dynamic forward turns `ssh` into a SOCKS proxy, so any SOCKS-aware client can route arbitrary destinations through the tunnel, not just one fixed port.
+
+```console
+$ ssh -D 1080 bastion
+```
+
+Point a browser or `curl` at the SOCKS proxy:
+
+```console
+$ curl --socks5 localhost:1080 https://internal.example.org
+```
+
+##### Background and Persistent Tunnels
+
+Run a forward in the background without a shell attached, useful for a tunnel you just need open:
+
+```console
+$ ssh -fN -L 5432:localhost:5432 db-bastion
+```
+
+`-f` backgrounds after authentication, `-N` skips running a remote command at all, since the tunnel is the point.
+
+Kill a background tunnel by finding and signaling it:
+
+```console
+$ pkill -f 'ssh -fN -L 5432'
+```
+
+Reuse one connection for multiple tunnels and sessions with connection multiplexing:
+
+```
+Host *
+    ControlMaster auto
+    ControlPath ~/.ssh/sockets/%r@%h-%p
+    ControlPersist 10m
+```
+
+The first connection to a host opens the real TCP session; every subsequent `ssh` to the same host reuses it over the control socket, skipping the TCP and auth handshake entirely. `ControlPersist 10m` keeps that socket open for 10 minutes after the last session closes, so a quick second connection right after the first is instant.
+
+#### scp, sftp, and rsync Over SSH
+
+`scp` is being phased out upstream in favor of `sftp`-based transfer because its wire protocol has had real parsing vulnerabilities; prefer `sftp` or `rsync -e ssh` for anything beyond a quick one-off copy.
+
+Copy a file to a remote host:
+
+```console
+$ scp report.pdf deploy@<host>:/srv/reports/
+```
+
+Copy a directory recursively:
+
+```console
+$ scp -r ./build deploy@<host>:/srv/app/
+```
+
+Copy through a jump host:
+
+```console
+$ scp -J bastion.example.org report.pdf deploy@10.0.1.20:/srv/reports/
+```
+
+Open an interactive SFTP session:
+
+```console
+$ sftp deploy@<host>
+```
+
+Inside an SFTP session, the commands mirror a local shell: `ls`, `cd`, `get <file>`, `put <file>`, `mkdir`, `rm`.
+
+Transfer one file non-interactively over SFTP, without a shell session:
+
+```console
+$ sftp deploy@<host>:/srv/reports/report.pdf ./
+```
+
+Sync a directory with `rsync` over SSH, transferring only what changed:
+
+```console
+$ rsync -avz --progress ./build/ deploy@<host>:/srv/app/
+```
+
+`-a` is archive mode (preserves permissions, times, symlinks, recurses), `-v` is verbose, `-z` compresses in transit. Add `--delete` to remove files on the remote side that no longer exist locally; test with `--dry-run` first.
+
+```console
+$ rsync -avz --delete --dry-run ./build/ deploy@<host>:/srv/app/
+```
+
+Resume an interrupted transfer of large files:
+
+```console
+$ rsync -avz --partial --progress ./bigfile.tar deploy@<host>:/srv/
+```
+
+#### sshd Hardening Basics
+
+These go in `/etc/ssh/sshd_config` (or a drop-in under `/etc/ssh/sshd_config.d/`) on the server. Validate syntax before reloading:
+
+```console
+$ sudo sshd -t
+```
+
+Disable root login over SSH:
+
+```
+PermitRootLogin no
+```
+
+Disable password authentication entirely once keys are deployed, so a guessed or leaked password cannot get in:
+
+```
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+```
+
+Confirm public key auth is on (it is the default, but confirm it explicitly):
+
+```
+PubkeyAuthentication yes
+```
+
+Limit which accounts may connect at all:
+
+```
+AllowGroups ssh-users
+```
+
+Limit authentication attempts per connection, which blunts credential-stuffing against any auth method still enabled:
+
+```
+MaxAuthTries 3
+```
+
+Lower the grace period for completing authentication, so a connection that opens and never authenticates does not sit open indefinitely:
+
+```
+LoginGraceTime 20
+```
+
+Drop dead connections instead of letting them hang:
+
+```
+ClientAliveInterval 60
+ClientAliveCountMax 3
+```
+
+Turn off forwarding and tunneling you are not using, per the principle that an unused feature is only ever a liability:
+
+```
+AllowAgentForwarding no
+AllowTcpForwarding no
+X11Forwarding no
+```
+
+Only set `AllowTcpForwarding no` on hosts that are not meant to be jump hosts; it breaks `ProxyJump` and tunneling through that host for everyone.
+
+Apply config.d overrides per host or group, which is cleaner than editing the main file:
+
+```
+Match Group bastion-users
+    AllowTcpForwarding yes
+    X11Forwarding no
+```
+
+Reload after any change, which re-reads config without dropping existing sessions:
+
+```console
+$ sudo systemctl reload sshd
+```
+
+#### Certificates in Brief
+
+SSH certificates let a CA sign a key once, instead of distributing that key's public half to every host or user it needs to be trusted by. They expire, which plain authorized keys and known_hosts entries do not unless you manage that yourself.
+
+Generate a CA keypair once, and keep its private half offline or in a secrets manager, never on a bastion:
+
+```console
+$ ssh-keygen -t ed25519 -f ca_key -C "internal CA"
+```
+
+Sign a user's public key into a certificate, scoped to specific login principals and an expiry:
+
+```console
+$ ssh-keygen -s ca_key -I "user-cert-2026-12" -n deploy,admin -V +52w ~/.ssh/id_ed25519.pub
+```
+
+This produces `id_ed25519-cert.pub` next to the key. `-n` lists the principals (remote usernames) the certificate is valid for; `-V +52w` sets a one-year expiry from signing time.
+
+Sign a host key, so clients can trust the host without pinning its raw key in `known_hosts`:
+
+```console
+$ ssh-keygen -s ca_key -h -I "host-cert-webserver01" -n webserver01.example.org -V +52w host_key.pub
+```
+
+Tell a server to present its certificate:
+
+```
+HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
+HostKey /etc/ssh/ssh_host_ed25519_key
+```
+
+Tell a server to trust client certificates signed by your CA, instead of (or alongside) a flat `authorized_keys` file:
+
+```
+TrustedUserCAKeys /etc/ssh/ca_key.pub
+```
+
+Tell a client to trust host certificates signed by your CA for a whole domain, instead of pinning every host individually:
+
+```
+@cert-authority *.example.org ssh-ed25519 AAAA... internal CA
+```
+
+Revoke a certificate before its expiry by adding its key ID to a revocation list the server checks:
+
+```
+RevokedKeys /etc/ssh/revoked_keys.krl
+```
+
+#### Debugging With -v
+
+Each `-v` raises verbosity by one level; three is the practical maximum.
+
+See the negotiation and authentication steps:
+
+```console
+$ ssh -v <host>
+```
+
+See key offers and more connection detail:
+
+```console
+$ ssh -vv <host>
+```
+
+See everything, including low-level packet and channel activity:
+
+```console
+$ ssh -vvv <host>
+```
+
+Test a specific identity file in isolation, ignoring the agent and config defaults:
+
+```console
+$ ssh -vvv -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519_work <user>@<host>
+```
+
+Check what the server actually offers before debugging the client at all:
+
+```console
+$ ssh -Q kex
+$ ssh -Q cipher
+```
+
+#### When It Breaks
+
+##### Permission Denied (publickey)
+
+Symptom: `ssh` offers keys and the server rejects every one.
+
+See exactly which keys were offered and why each was refused:
+
+```console
+$ ssh -vvv <user>@<host> 2>&1 | grep -E 'Offering|Authentications'
+```
+
+Confirm the server's view of your authorized key, permissions included:
+
+```console
+$ ssh <user>@<host> 'ls -la ~/.ssh && cat ~/.ssh/authorized_keys'
+```
+
+The usual causes: wrong key offered because `IdentitiesOnly` is unset and the agent offered a different key first and hit `MaxAuthTries`; `authorized_keys` or `.ssh` writable by group or other, which `StrictModes` refuses silently; or the key was pasted with a line break in the middle.
+
+##### Connection Hangs at Banner Exchange
+
+Symptom: `ssh` connects to the port but never gets past `debug1: Local version string`.
+
+Check whether the port is actually open versus merely being swallowed by a firewall:
+
+```console
+$ nc -vz <host> 22
+```
+
+A hang here (versus an immediate refusal) usually means a firewall is dropping packets silently rather than rejecting the connection, or `sshd` is overloaded and not accepting new connections off its listen queue.
+
+##### Host Key Verification Failed
+
+Symptom: `ssh` refuses to connect because the key presented does not match `known_hosts`.
+
+See the stored key for comparison:
+
+```console
+$ ssh-keygen -F <host>
+```
+
+If the host was legitimately rebuilt, remove the stale entry rather than blanket-disabling checking:
+
+```console
+$ ssh-keygen -R <host>
+```
+
+Confirm the new key's fingerprint against the host operator out of band before accepting it; `StrictHostKeyChecking accept-new` is fine for a brand new host, never for one that already had an entry.
+
+##### ProxyJump Fails but Direct SSH to the Bastion Works
+
+Symptom: `ssh -J bastion target` fails while `ssh bastion` alone succeeds.
+
+Check the bastion's own config for forwarding restrictions:
+
+```console
+$ ssh bastion 'sshd -T 2>/dev/null | grep -i forwarding'
+```
+
+`AllowTcpForwarding no` on the bastion breaks `ProxyJump` for everyone, since it tunnels over a forwarded channel under the hood. Also check that the target host is reachable from the bastion itself, not just from your laptop:
+
+```console
+$ ssh bastion 'nc -vz target 22'
+```
+
+##### Agent Forwarding Does Nothing on the Remote Host
+
+Symptom: `ssh -A` connects fine, but a second hop from the remote host back out fails to find any keys.
+
+Confirm the remote `sshd` allows it:
+
+```console
+$ ssh host 'sshd -T 2>/dev/null | grep -i agentforwarding'
+```
+
+Confirm the socket actually exists on the remote side:
+
+```console
+$ ssh -A host 'echo $SSH_AUTH_SOCK && ssh-add -l'
+```
+
+If `SSH_AUTH_SOCK` is empty, forwarding is disabled either client-side (`ForwardAgent no` or missing `-A`) or server-side (`AllowAgentForwarding no`).
+
+##### A Tunnel Dies Silently After a While
+
+Symptom: a `-L` or `-D` forward opened hours ago stops passing traffic, with no error.
+
+The usual cause is an idle NAT or firewall timing out the TCP connection underneath SSH. Add keepalives so the session either survives or fails visibly instead of going silently dead:
+
+```
+Host *
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+```
+
+##### "Too Many Authentication Failures"
+
+Symptom: the server closes the connection before you are prompted for a password at all.
+
+The client offered more keys than the server's `MaxAuthTries` allows before trying the one you actually wanted. Tell the client to offer only the key you name:
+
+```console
+$ ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 <user>@<host>
+```
+
+#### Cheat Sheet
+
+| Task | Command |
+| --- | --- |
+| Generate ed25519 key | `ssh-keygen -t ed25519 -C "label"` |
+| Install public key remotely | `ssh-copy-id -i key.pub user@host` |
+| Show merged config for a host | `ssh -G host` |
+| Add key to agent for 4 hours | `ssh-add -t 4h ~/.ssh/id_ed25519` |
+| Jump through a bastion | `ssh -J bastion user@target` |
+| Local forward | `ssh -L 5432:localhost:5432 host` |
+| Remote forward | `ssh -R 9000:localhost:3000 host` |
+| SOCKS proxy | `ssh -D 1080 host` |
+| Background tunnel, no shell | `ssh -fN -L 5432:localhost:5432 host` |
+| Sync a directory over SSH | `rsync -avz ./dir/ user@host:/path/` |
+| Non-interactive SFTP get | `sftp user@host:/path/file ./` |
+| Sign a user cert | `ssh-keygen -s ca_key -I id -n principal -V +52w key.pub` |
+| Trust a CA for host certs | `@cert-authority *.example.org <ca-pubkey>` |
+| Verbose debug | `ssh -vvv host` |
+| Remove a stale host key | `ssh-keygen -R host` |
+| Validate sshd config | `sudo sshd -t` |
+
+#### Sources
+
+- OpenSSH release notes: [https://www.openssh.org/releasenotes.html](https://www.openssh.org/releasenotes.html)
+- `ssh` manual page: [https://man.openbsd.org/ssh](https://man.openbsd.org/ssh)
+- `ssh_config` manual page: [https://man.openbsd.org/ssh_config](https://man.openbsd.org/ssh_config)
+- `sshd_config` manual page: [https://man.openbsd.org/sshd_config](https://man.openbsd.org/sshd_config)
+- `ssh-keygen` manual page: [https://man.openbsd.org/ssh-keygen](https://man.openbsd.org/ssh-keygen)
+- OpenSSH certificates (PROTOCOL.certkeys): [https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.certkeys](https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.certkeys)
+- `rsync` manual page: [https://download.samba.org/pub/rsync/rsync.1](https://download.samba.org/pub/rsync/rsync.1)
+
+
+### WireGuard Field Manual
+
+#### About This Manual
+
+This manual covers the userspace tools you run at a shell: key generation, interface
+configuration, `wg-quick`, and the runtime commands that tell you whether a tunnel is actually
+working. It was written against **wireguard-tools 1.0.20260223** (the `wg` and `wg-quick`
+commands), the current release as of 9 December 2026. The WireGuard protocol itself and its
+in-kernel implementation have shipped in the mainline Linux kernel since 5.6 and have not
+changed the on-the-wire format since; everything here is unchanged across kernel versions
+back to that line. Every command was checked against the `wg(8)` and `wg-quick(8)` manual
+pages on 9 December 2026.
+
+Placeholders sit in angle brackets. Underlay addresses use the documentation ranges
+`192.0.2.0/24`, `198.51.100.0/24`, and `203.0.113.0/24`. Overlay addresses use
+`100.64.0.0/10`, the shared address space reserved for carrier-grade NAT (RFC 6598), which is
+the conventional range for a WireGuard overlay because it rarely collides with a site LAN.
+
+#### What WireGuard Is
+
+WireGuard is a layer 3 VPN protocol built on a small set of modern cryptographic primitives,
+implemented as a kernel module (or a userspace equivalent) that presents as an ordinary
+network interface. A WireGuard identity is a Curve25519 keypair; there is no certificate
+authority, no negotiation handshake with cipher suite choices, and no configuration file
+format beyond the one `wg-quick` reads.
+
+#### Start Here
+
+Building one tunnel is five steps, always in this order: generate a keypair on each side,
+write the interface config, bring the interface up, confirm a handshake happened, then prove
+traffic actually flows. Skipping the handshake check is the single most common cause of "it
+doesn't work" tickets that take an hour instead of a minute.
+
+| You See | Go To |
+| --- | --- |
+| No `wg` command exists yet | [Install](#install) |
+| Need a keypair | [Keys and Identity](#keys-and-identity) |
+| Writing a config for the first time | [The Interface and Its Peers](#the-interface-and-its-peers) |
+| `latest handshake` is empty or stale | [When It Breaks](#when-it-breaks), no handshake |
+| Handshake exists but no traffic passes | [When It Breaks](#when-it-breaks), handshake but no traffic |
+| Building more than two nodes | [A Hand-Built Three-Node Mesh](#a-hand-built-three-node-mesh) |
+| Deciding between raw WireGuard and a coordinator | [The Mesh Overlay Landscape](#the-mesh-overlay-landscape) |
+
+#### Install
+
+Print the installed version:
+
+```console
+$ wg --version
+```
+
+Print the kernel module's presence (a 0 exit means it is loaded or available):
+
+```console
+$ modprobe wireguard && echo loaded
+```
+
+On a distribution without an in-kernel module (older kernels, some embedded targets),
+`wireguard-tools` falls back to a userspace implementation automatically; `wg-quick` picks
+whichever backend is available and you do not configure this choice yourself.
+
+#### Keys and Identity
+
+A WireGuard identity is its keypair. Treat the private key like the credential it is: it never
+leaves the node it was generated on, and it is never pasted into a ticket, a chat message, or
+shell history.
+
+Generate a private key and derive its public key in one line, with tight permissions on the
+private key file:
+
+```console
+$ umask 077 && wg genkey | tee /etc/wireguard/wg0.key | wg pubkey > /etc/wireguard/wg0.pub
+```
+
+Generate a pre-shared key for an extra symmetric layer against a future quantum break of the
+Curve25519 handshake:
+
+```console
+$ wg genpsk > /etc/wireguard/wg0.psk
+```
+
+A pre-shared key is optional and per-peer. Add `PresharedKey = <contents of wg0.psk>` under a
+`[Peer]` block when you use one; both sides need the identical value.
+
+#### The Interface and Its Peers
+
+`/etc/wireguard/wg0.conf`, the minimal shape:
+
+```ini
+[Interface]
+Address = 100.64.20.1/24
+ListenPort = 51820
+PrivateKey = <this node's private key>
+
+[Peer]
+PublicKey = <the peer's public key>
+Endpoint = 198.51.100.20:51820
+AllowedIPs = 100.64.20.2/32
+PersistentKeepalive = 25
+```
+
+##### AllowedIPs Does Two Jobs at Once
+
+`AllowedIPs` is both the route (what traffic this interface sends into the tunnel for that
+peer) and the filter (what source addresses this interface accepts from that peer). Misreading
+it as only a route is the most common source of WireGuard confusion.
+
+- Give a peer exactly one `/32` (or `/128` for IPv6) when it is a single endpoint, not a
+  router for anything behind it.
+- Give a peer a wider prefix only when it genuinely routes that whole range, and understand
+  that WireGuard will also accept inbound packets claiming any source address inside that
+  range from that peer; a peer with `0.0.0.0/0` is trusted for everything.
+- A node can have several `[Peer]` blocks, each with its own `AllowedIPs`. Overlapping ranges
+  across peers are resolved by longest prefix match, same as a routing table.
+
+##### Endpoint and Who Dials Whom
+
+`Endpoint` is the address and port this node uses to reach that peer. A peer behind NAT with
+no reachable address simply omits `Endpoint` in the config of whoever is supposed to dial it;
+it can still receive, once the handshake and keepalive have opened a path.
+
+##### MTU
+
+WireGuard adds 60 bytes of overhead on IPv4 and 80 on IPv6. `wg-quick` defaults to 1420 on a
+1500-byte underlay and computes it automatically; set it explicitly only when the real path is
+smaller, which PPPoE, cellular, satellite, and any already-tunneled underlay can be.
+
+```ini
+[Interface]
+MTU = 1380
+```
+
+Test with a large, do-not-fragment ping across the overlay. 1252 bytes of payload plus 28
+bytes of headers makes a 1280-byte packet, the IPv6 minimum and a safe size for almost any
+underlay:
+
+```console
+$ ping -M do -s 1252 -c 3 100.64.20.2
+```
+
+If that fails and smaller sizes pass, the path's real MTU is below 1280 and something between
+you and the peer is fragmenting or dropping.
+
+##### PersistentKeepalive and NAT
+
+A NAT device forgets a UDP mapping after a period of silence, usually well under a minute.
+Without a keepalive, a peer behind NAT goes silently unreachable from the far side the moment
+traffic stops, and you only discover it the next time you need the tunnel.
+
+```ini
+PersistentKeepalive = 25
+```
+
+25 seconds is the documented, widely used value: short enough to beat almost any NAT's idle
+timeout, infrequent enough not to matter on a metered link. Set it on the peer definition for
+any node that sits behind NAT; a node with a stable public address reaching out to it does not
+need its own copy, though setting it on both sides is harmless.
+
+#### Bring It Up
+
+Start the interface:
+
+```console
+$ sudo wg-quick up wg0
+```
+
+Enable it at boot:
+
+```console
+$ sudo systemctl enable --now wg-quick@wg0
+```
+
+Stop it:
+
+```console
+$ sudo wg-quick down wg0
+```
+
+Reload a changed config without tearing down existing connections (strips the config to its
+raw `wg set` form first, diffs it, and applies only the differences):
+
+```console
+$ sudo wg syncconf wg0 <(wg-quick strip wg0)
+```
+
+#### Verify, Don't Assume
+
+Read the interface's state: peers, endpoints, allowed IPs, and the clock that matters most,
+`latest handshake`:
+
+```console
+$ sudo wg show wg0
+```
+
+Read just the handshake timestamps, the fastest proof a tunnel is alive:
+
+```console
+$ sudo wg show wg0 latest-handshakes
+```
+
+A peer with a handshake in the last two minutes is healthy. WireGuard re-handshakes roughly
+every two minutes under traffic (every 120 seconds, per the protocol's rekey timer) and on any
+new traffic after a quiet period, so a stale timestamp with recent traffic expected is a real
+signal, not noise.
+
+Read live transfer counters:
+
+```console
+$ sudo wg show wg0 transfer
+```
+
+Dump the whole configuration and state, machine-parseable:
+
+```console
+$ sudo wg show wg0 dump
+```
+
+Confirm the route the kernel actually uses for a destination:
+
+```console
+$ ip route get 100.64.20.2
+```
+
+#### A Hand-Built Three-Node Mesh
+
+Three nodes, each reachable on UDP 51820, every node peered with the other two. This is a
+full mesh, not hub-and-spoke: there is no single node whose outage partitions the other two
+from each other.
+
+| Node | Underlay endpoint | Overlay address |
+| --- | --- | --- |
+| node-a | 192.0.2.10:51820 | 100.64.20.1 |
+| node-b | 198.51.100.20:51820 | 100.64.20.2 |
+| node-c | 203.0.113.30:51820 | 100.64.20.3 |
+
+Generate a keypair on each node first, per [Keys and Identity](#keys-and-identity). Then
+write `/etc/wireguard/wg0.conf` on node-a:
+
+```ini
+[Interface]
+Address = 100.64.20.1/24
+ListenPort = 51820
+MTU = 1380
+PrivateKey = <node-a private key>
+
+[Peer]
+# node-b
+PublicKey = <node-b public key>
+Endpoint = 198.51.100.20:51820
+AllowedIPs = 100.64.20.2/32
+PersistentKeepalive = 25
+
+[Peer]
+# node-c
+PublicKey = <node-c public key>
+Endpoint = 203.0.113.30:51820
+AllowedIPs = 100.64.20.3/32
+PersistentKeepalive = 25
+```
+
+On node-b:
+
+```ini
+[Interface]
+Address = 100.64.20.2/24
+ListenPort = 51820
+MTU = 1380
+PrivateKey = <node-b private key>
+
+[Peer]
+# node-a
+PublicKey = <node-a public key>
+Endpoint = 192.0.2.10:51820
+AllowedIPs = 100.64.20.1/32
+PersistentKeepalive = 25
+
+[Peer]
+# node-c
+PublicKey = <node-c public key>
+Endpoint = 203.0.113.30:51820
+AllowedIPs = 100.64.20.3/32
+PersistentKeepalive = 25
+```
+
+On node-c:
+
+```ini
+[Interface]
+Address = 100.64.20.3/24
+ListenPort = 51820
+MTU = 1380
+PrivateKey = <node-c private key>
+
+[Peer]
+# node-a
+PublicKey = <node-a public key>
+Endpoint = 192.0.2.10:51820
+AllowedIPs = 100.64.20.1/32
+PersistentKeepalive = 25
+
+[Peer]
+# node-b
+PublicKey = <node-b public key>
+Endpoint = 198.51.100.20:51820
+AllowedIPs = 100.64.20.2/32
+PersistentKeepalive = 25
+```
+
+Each peer gets exactly one `/32`, which is both its route and its source filter. Bring it up
+and enable it at boot on every node:
+
+```console
+$ sudo systemctl enable --now wg-quick@wg0
+```
+
+Verify every peer has a recent handshake, from any one node:
+
+```console
+$ sudo wg show wg0 latest-handshakes
+```
+
+Prove reachability both directions, not just one, since a one-way firewall rule or a wrong
+`AllowedIPs` entry can pass a handshake while blocking payload traffic in only one direction:
+
+```console
+$ ping -c 3 100.64.20.2
+```
+
+Three nodes means three peer pairs. Ten nodes means 45, and every key rotation touches every
+config on every node. That arithmetic, not a feature gap, is the actual reason control planes
+like the ones in the next section exist.
+
+#### The Mesh Overlay Landscape
+
+Once a fleet grows past what you want to hand-edit (roughly a dozen nodes, or sooner if
+membership changes often), a coordinator automates key distribution, NAT traversal, and access
+policy on top of the same WireGuard data plane. Versions current as of 9 December 2026:
+Tailscale 1.106, Headscale 0.29.7, NetBird 0.83.1, Nebula 1.12.0, ZeroTier 1.16.2.
+
+| | Tailscale | Headscale | NetBird | Nebula | ZeroTier |
+| --- | --- | --- | --- | --- | --- |
+| Data plane | WireGuard | WireGuard (Tailscale clients) | WireGuard | Own Noise-based protocol | Own protocol, virtual L2 |
+| Control plane | Vendor SaaS | Self-hosted, open source, Tailscale-protocol-compatible | SaaS or self-hosted, open source | Your own CA plus lighthouse nodes | SaaS, or a self-hosted controller |
+| Coordinator unreachable | Existing tunnels keep working; no new joins, policy changes, or key rotation | Same as Tailscale, since it speaks the same client protocol | Same pattern; existing peers keep their cached map | Lighthouses only help discovery; peers with a known address keep connecting, certificates verify locally | Existing connections persist; root servers needed for new peer discovery |
+| NAT traversal | Excellent, DERP relays | Tailscale's, with your own DERP relay | Good, own relay infrastructure | Good, dedicated relay nodes | Good, root servers assist |
+| Access policy | ACL policy file, tags | Same policy format as Tailscale | Groups and policies via UI or API | Groups embedded in certificates, firewall rules in config | Flow rules |
+| Self-host / air-gap fit | Poor (SaaS only) | Good | Good when self-hosted | Excellent | Fair (self-hosting is extra work) |
+| Ops weight | Lowest | Low to medium | Medium (management, signal, and relay services) | Low to medium (you run the PKI) | Low (SaaS) |
+
+**Judgment.** A connected team willing to use SaaS: Tailscale. The same client experience on
+your own infrastructure: Headscale, or NetBird when you also want a UI and API for groups and
+policies and are willing to run several services for it. A site that must survive its
+coordinator being unreachable for days: Nebula, with a lighthouse at each site and a
+long-lived certificate policy. Fewer than a dozen fixed nodes with an operator who can already
+script config distribution: plain WireGuard, as built above. Layer 2 across sites specifically:
+ZeroTier.
+
+:::caution[Never let the only path to a site depend on a SaaS coordinator]
+For a site that loses its uplink for days, pick a design where every node at that site can
+still reach every node it needs with the coordinator gone. A self-hosted coordinator inside
+the site, or a static WireGuard underlay as a fallback, both satisfy this. A SaaS-only
+coordinator does not.
+:::
+
+#### NAT Traversal and Relays, in Plain Terms
+
+Two nodes behind NAT cannot simply dial each other. Overlays, including a hand-built WireGuard
+mesh with the right addressing, solve it in layers:
+
+1. **Direct**, when either side has a reachable address and port.
+2. **UDP hole punching**: a third party tells both sides each other's observed public address
+   and port, both send at once, and the NAT devices open matching mappings. Works through most
+   home and many enterprise NATs.
+3. **Relay**, when hole punching fails (symmetric NAT, carrier-grade NAT, strict firewalls,
+   blocked UDP): traffic goes through a relay server, still end-to-end encrypted.
+
+Cellular and satellite links are commonly behind carrier-grade NAT, so plan for relays as a
+normal path, not a rare fallback, when you move past raw WireGuard to a coordinator.
+
+#### The Egress-Firewall Lockout
+
+The classic self-inflicted outage: you tighten outbound rules on a node to "private address
+space only," apply them, and the tunnel dies, taking your session with it. The overlay lives
+in `100.64.0.0/10`, which is not RFC 1918 space, and the underlay needs UDP to the peer's
+endpoint or a relay; neither was on the allow list.
+
+An egress fence on a WireGuard node must allow, at minimum:
+
+```text
+table inet egress {
+  chain out {
+    type filter hook output priority 0; policy drop;
+    oif "lo" accept
+    ct state established,related accept
+    ip daddr 100.64.0.0/10 accept
+    udp dport 51820 accept
+    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+  }
+}
+```
+
+##### The Dead Man's Switch
+
+Never apply a firewall change to a remote node without an automatic revert. Schedule the
+known-good ruleset to come back in five minutes, before you touch anything:
+
+```console
+$ sudo systemd-run --on-active=5min --unit=fw-revert nft -f /etc/nftables.known-good.conf
+```
+
+Apply the new ruleset:
+
+```console
+$ sudo nft -f /etc/nftables.new.conf
+```
+
+From a new SSH session over the tunnel, not one already established, confirm access survives.
+Then cancel the revert:
+
+```console
+$ sudo systemctl stop fw-revert.timer
+```
+
+If you lose access, wait five minutes and the box restores itself. The known-good file must
+begin with `flush ruleset` so it replaces rather than appends.
+
+#### When It Breaks
+
+##### No Handshake
+
+Symptom: `wg show wg0 latest-handshakes` prints a peer with no timestamp at all, even after
+several minutes.
+
+Confirm the public keys on both ends actually match what each side's config expects:
+
+```console
+$ wg show wg0 peers
+```
+
+Confirm the endpoint is reachable over plain UDP, independent of WireGuard, with a listener
+you control on the far side or a path-only test:
+
+```console
+$ nc -u -vz <endpoint-address> 51820
+```
+
+Confirm the local interface is actually listening:
+
+```console
+$ sudo ss -ulpn | grep 51820
+```
+
+The usual causes: a pasted public key with a trailing newline or wrong case sensitivity to a
+mismatch, a firewall dropping inbound UDP 51820, a NAT mapping that already expired because
+`PersistentKeepalive` was missing, or the system clock being wrong enough to affect session
+cookie validity (rare, but check `timedatectl status` before ruling it out on an appliance
+that just booted without network time).
+
+##### Handshake Exists, No Traffic
+
+Symptom: `wg show` reports a recent handshake and nonzero transfer counters, but `ping` or an
+application still fails.
+
+Confirm the kernel's route for the destination actually points into the WireGuard interface:
+
+```console
+$ ip route get <overlay-destination>
+```
+
+Confirm `AllowedIPs` on the far end's peer entry for you includes your own overlay address; a
+peer silently drops payload packets whose source address falls outside what it has configured
+for you, even after completing a handshake:
+
+```console
+$ sudo wg show wg0 allowed-ips
+```
+
+Check the host firewall is not filtering the tunnel interface itself, separately from the
+egress rules on the underlay:
+
+```console
+$ sudo nft list ruleset | grep -A5 wg0
+```
+
+A handshake only proves the cryptographic session exists. It proves nothing about routing or
+firewall policy on either end.
+
+##### Traffic Works, Then Stops After Being Idle
+
+Symptom: a tunnel to a peer behind NAT works right after `wg-quick up`, then goes dead after a
+period with no traffic, and recovers only when traffic resumes from the non-NAT side.
+
+This is a NAT mapping expiring. Confirm `PersistentKeepalive` is set on the peer block for the
+NAT-bound node:
+
+```console
+$ sudo wg show wg0 persistent-keepalive
+```
+
+If it already shows 25 and the problem persists, the NAT's idle timeout is unusually short;
+lower the keepalive value, and confirm the keepalive packets are not themselves being dropped
+by an intermediate firewall that only permits established flows for a shorter window than the
+keepalive interval.
+
+##### Large Transfers Hang, Small Ones Work
+
+Symptom: `ping` and SSH work fine; a large file transfer or a bulk API call stalls.
+
+This is almost always MTU. Run the do-not-fragment ping test from
+[MTU](#mtu) at decreasing sizes until one passes, then set `MTU` in the `[Interface]` block
+to that payload size plus 28, rounded down for safety.
+
+##### Config Applies But the Old Peers Still Answer
+
+Symptom: after editing a config and reapplying, a removed peer can still reach the node.
+
+`wg-quick down` followed by `wg-quick up` fully reloads. A `wg syncconf` call against a file
+that was not actually stripped correctly, or applied to the wrong interface name, leaves stale
+peer entries. Confirm what is actually loaded, not what the file on disk says:
+
+```console
+$ sudo wg show wg0 peers
+```
+
+#### Cheat Sheet
+
+Read-only commands first. Commands marked `!` change live state.
+
+| Command | Purpose |
+| --- | --- |
+| `wg --version` | Installed `wireguard-tools` version |
+| `wg show wg0` | Full interface state: peers, endpoints, handshakes |
+| `wg show wg0 latest-handshakes` | Just the handshake timestamps |
+| `wg show wg0 transfer` | Bytes sent and received per peer |
+| `wg show wg0 allowed-ips` | What each peer is permitted to send from |
+| `wg show wg0 dump` | Everything, machine-parseable |
+| `ip route get <address>` | Which interface the kernel would use |
+| `sudo ss -ulpn \| grep 51820` | Confirm the local listener is up |
+| `ping -M do -s 1252 -c 3 <address>` | 1280-byte do-not-fragment MTU probe |
+| `! wg genkey \| tee wg0.key \| wg pubkey > wg0.pub` | Generate a new keypair |
+| `! sudo wg-quick up wg0` | Bring the interface up |
+| `! sudo wg-quick down wg0` | Tear the interface down |
+| `! sudo wg syncconf wg0 <(wg-quick strip wg0)` | Apply config changes without a full reload |
+| `! sudo systemctl enable --now wg-quick@wg0` | Bring up and persist across reboots |
+
+
+### NetBird Field Manual
+
+#### About This Manual
+
+Use this manual to enroll Linux peers, limit their reach, and diagnose the path between an application and its destination. You need administrator access to a test account and two disposable Linux machines. Read the *Networking Field Manual* first if routes and address translation are new.
+
+The release baseline is **NetBird v0.83.1**, published on 13 November 2026. Official CLI, policy, route, DNS, and self-hosting documentation was checked on 16 November 2026. The documentation is rolling: compare the installed binary's help with these examples before upgrading. The procedures are documentation-checked examples, not a record of a live fleet deployment.
+
+The shell prompt `$` is not part of a command. Replace angle-bracketed placeholders before running them. Names under `example.internal` and the documentation address ranges describe a lab, not a reachable service.
+
+Print the installed version:
+
+```console
+$ netbird version
+```
+
+#### Separate Enrollment From Connectivity
+
+A peer is a device with a NetBird client and its own network identity. Management distributes the account's configuration. Signaling helps peers establish connections. Peer traffic uses WireGuard; a relay provides a path when the endpoints cannot establish a direct one.
+
+That separation gives you three different tests. A successful login proves that enrollment worked. A connected peer proves a transport relationship. An application response proves the intended service is reachable. None is a substitute for the next.
+
+Keep an inventory with a device owner, purpose, expiry or review date, approved groups, and recovery contact. An unattended machine should not inherit every privilege of the person who prepared its image.
+
+##### Read the State Before Changing It
+
+Ask the daemon for detailed connection information:
+
+```console
+$ netbird status --detail
+```
+
+Record management reachability, signaling state, peer connection type, and the intended destination. A disconnected unrelated peer is not evidence that the requested service is broken. Conversely, a green daemon summary does not prove the target port is allowed.
+
+Use the same observation on both ends. If one operator records an IP address while the other tests a DNS alias, they may be examining different paths.
+
+#### Prepare a Linux Client
+
+Use an approved package source or a verified release artifact for the machine's architecture. For disconnected work, transfer the package, verification material, dependencies, and the rollback package together. Do not depend on a remote installation script during an incident.
+
+After installing the package, inspect the unit the package supplied:
+
+```console
+$ systemctl status netbird --no-pager
+```
+
+Read its effective definition before introducing a second service:
+
+```console
+$ systemctl cat netbird
+```
+
+If you installed only a standalone binary, the CLI provides service management. Inspect that command on the installed release:
+
+```console
+$ netbird service --help
+```
+
+:::caution
+Installing a service changes host startup behavior. On a disposable host without an existing NetBird unit, install the service once; do not overwrite a package-managed unit without preserving its configuration.
+:::
+
+Install the standalone binary's service:
+
+```console
+$ sudo netbird service install
+```
+
+Start it after installation:
+
+```console
+$ sudo netbird service start
+```
+
+Check the journal if the client cannot contact its daemon:
+
+```console
+$ sudo journalctl -u netbird -n 100 --no-pager
+```
+
+Do not delete a profile to repair a socket permission error. First establish whether the daemon is running and whether the invoking user can reach it.
+
+#### Enroll a Human-Operated Peer
+
+Single sign-on connects enrollment to a person's identity. Before starting, confirm the management URL and the account into which the device belongs. The browser must reach the identity provider and the client's completion flow. A network that permits management traffic may still block login.
+
+:::caution
+Connecting changes the machine's network and DNS configuration. Keep an independent management path when working on a remote host.
+:::
+
+Start enrollment against the lab management service:
+
+```console
+$ sudo netbird up --management-url https://netbird.example.internal
+```
+
+Complete the presented browser flow. Then check the peer in the dashboard and match its identity to the local machine. Similar hostnames are not a reliable way to distinguish a replacement device from an old one.
+
+Read the resulting state:
+
+```console
+$ netbird status
+```
+
+Verify an approved application separately. `<peer-address>` is the remote peer's mesh address; replace it with the value shown by your account:
+
+```console
+$ nc -vz <peer-address> 443
+```
+
+A successful TCP connection still does not validate TLS or application authorization. Follow it with the application's normal health transaction.
+
+##### Undo a Lab Connection
+
+Disconnecting the client does not erase the account's peer record. Remove disposable peer records through the administrative interface after the lab.
+
+:::caution
+The following command removes this client's mesh connectivity and can terminate the session you are using. Use the independent access path.
+:::
+
+Disconnect the lab client:
+
+```console
+$ sudo netbird down
+```
+
+#### Enroll an Unattended Machine
+
+A setup key permits machine registration without a browser. Limit its uses and lifetime, and assign only the groups the machine needs. Prefer a short-lived bootstrap process over putting a reusable key in a golden image.
+
+Create the key in the account's setup-key administration. For this example, place it in `/run/netbird-setup-key`, readable only by the administrator. The file is an input supplied through your secret-delivery process; the manual deliberately does not print a real key or embed one in shell history.
+
+Inspect support for file-based enrollment:
+
+```console
+$ netbird up --help
+```
+
+:::caution
+The next command registers and connects this machine. Confirm the management URL, automatic group assignment, and independent recovery path.
+:::
+
+Enroll with the protected key file:
+
+```console
+$ sudo netbird up --management-url https://netbird.example.internal --setup-key-file /run/netbird-setup-key
+```
+
+Remove the bootstrap file through the secret-delivery process when enrollment is confirmed. Revoking a setup key prevents further enrollment with it; do not treat that action as removal of machines already enrolled with the key. Review and remove unwanted peer records separately.
+
+##### Plan the Machine's Lifetime
+
+Ephemeral peers suit short-lived jobs, not every unattended host. Determine what happens after a long offline interval before using ephemeral enrollment for an appliance that may spend weeks disconnected.
+
+For reusable keys, record the maximum intended population and inspect the resulting peer inventory. Rotation is incomplete until the replacement key works, the old key is revoked, and unexpected enrollments are accounted for.
+
+#### Build Access Policies Before Removing the Default
+
+NetBird denies traffic without a matching policy, but a new account can include a broad default policy allowing all peers to communicate. Adding a narrow policy does not cancel a broader allow. Inspect the entire policy set.
+
+For a lab, define `operators` and `web-servers` groups. Permit operators to reach web servers on TCP 443. Keep device ownership separate from membership in an access group: the owner who repairs a machine need not grant it reach to every other machine.
+
+:::caution
+Removing the default policy can cut off administrative access. Prepare the replacement management policy and an independent access path before changing the default.
+:::
+
+Use this validation sequence:
+
+1. Add the narrow policy and confirm group membership.
+2. Confirm the intended source reaches TCP 443.
+3. Remove the broad default in the test account.
+4. Repeat the allowed connection.
+5. Test a disallowed port and a source outside the permitted group.
+6. Record both outcomes and the policy revision.
+
+If the allowed connection survives but the forbidden one still works, look for another applicable allow before changing the host firewall. Use a known listening service for a negative authorization test; a closed port cannot distinguish policy denial from an absent application.
+
+##### Add Posture Conditions Deliberately
+
+Posture checks constrain access based on device properties. Start with a small group and inspect which devices satisfy the check. A rule that depends on a client capability missing from older devices can become an outage during rollout.
+
+Separate a policy test from a posture test. First prove that group and port selection are correct. Then add the condition and compare an eligible device with an intentionally ineligible lab device.
+
+#### Reach a Network Behind a Routing Peer
+
+A routing peer forwards traffic to devices without NetBird clients. That peer becomes a dependency for the routed subnet, so its health must include forwarding and return traffic, not merely enrollment.
+
+The current documentation distinguishes Networks from legacy Network Routes. Choose the model supported by your management and client releases. Do not combine a Networks resource recipe with an older route-policy example.
+
+For a lab, use `192.0.2.0/24` as the documented destination range. Substitute a real lab subnet when executing the procedure. Avoid overlap with the client's local LAN and other routes.
+
+Before creating a route, record:
+
+- The destination prefix or resource.
+- The routing peer and a tested alternate, if required.
+- Which source group should see and use it.
+- Which protocols and ports are authorized.
+- Whether source addresses are masqueraded.
+- How responses return to the originating client.
+
+Inspect Linux forwarding on the intended routing peer:
+
+```console
+$ sysctl net.ipv4.ip_forward
+```
+
+Read the route the operating system would select for a destination:
+
+```console
+$ ip route get 192.0.2.10
+```
+
+Create the resource or route in management only after the routing peer can reach the destination itself. Then test from an authorized remote client. Testing on the routing peer alone bypasses the very forwarding path you need to prove.
+
+##### Select Client Networks
+
+List the client's available network commands:
+
+```console
+$ netbird networks --help
+```
+
+Inspect the available networks:
+
+```console
+$ netbird networks list
+```
+
+Selection is local client state. A resource being published by management does not prove that this client selected it. Read the installed command's help before changing a selection, particularly an exit node that changes the default traffic path.
+
+##### Diagnose the Return Path
+
+With masquerading, the destination generally sees the routing peer's translated source. Without it, the destination network needs a route back to the mesh source. A request visible at the server with no returning response is a different problem from a request that never reaches the routing peer.
+
+Capture only the relevant test flow, with authorization to inspect its traffic:
+
+```console
+$ sudo tcpdump -ni any host 192.0.2.10 and port 443
+```
+
+Use a bounded capture window and protect the file if you save one. Packet contents may contain application data even when the observed test appears to be a simple connectivity check.
+
+#### Diagnose DNS Independently
+
+DNS supplies names; it does not authorize a connection. A peer can resolve a name and still be denied by policy, or have a working route while asking the wrong resolver for the destination.
+
+Configure a nameserver group for the clients that need it. A match domain such as `example.internal` limits which names should use that resolver. Ensure those clients can reach the resolver itself through the intended route and policy. Avoid sending all queries across a fragile link when only one internal suffix needs that path.
+
+Check the resolver choices on a systemd-resolved host:
+
+```console
+$ resolvectl status
+```
+
+Ask through the host's normal resolution path:
+
+```console
+$ resolvectl query app.example.internal
+```
+
+Compare that with a direct question to the lab resolver:
+
+```console
+$ dig @192.0.2.53 app.example.internal A
+```
+
+If the direct query succeeds but normal resolution fails, inspect suffix routing and local resolver integration. If both fail, investigate resolver reachability and its zone before changing the application.
+
+Do not leave a temporary hosts-file entry as the final repair. It can hide a broken DNS distribution path and prevent the client from following a legitimate address change.
+
+#### Distinguish Direct and Relayed Traffic
+
+A relay is an alternate transport path, not evidence of a failed policy. Restricted NAT or blocked UDP may prevent direct connectivity while the relayed path still carries encrypted peer traffic.
+
+Record connection type before a performance test. Compare latency and throughput on the same path; otherwise a change of relay can look like an application regression. Put relay capacity and reachability in the operating plan if the site routinely depends on it.
+
+Older self-hosted deployments can include a TURN service; newer deployment recipes use NetBird relay components. Use the documentation for the actual release and generated topology rather than opening a remembered list of TURN ports everywhere.
+
+Inspect detailed status during the test:
+
+```console
+$ netbird status --detail
+```
+
+If the path is relayed unexpectedly, check endpoint egress, NAT behavior, relay reachability, and the time of the last connection transition. Avoid disabling the entire firewall as a diagnostic shortcut.
+
+#### Operate the Management Plane
+
+The current quickstart supports an embedded identity provider. The advanced standalone-provider path is a different installation choice. An external provider is therefore not an unconditional requirement for self-hosting. Choose the identity model before automating the installation.
+
+Use the upstream release-specific deployment files as a unit. Do not assemble a production stack from unrelated dashboard, management, signal, relay, and identity-provider examples. Record image digests, database type, volume paths, public URLs, certificates, and the login recovery method.
+
+In the directory holding your approved Compose project, inspect the services:
+
+```console
+$ docker compose ps
+```
+
+Validate the Compose structure without printing its expanded configuration:
+
+```console
+$ docker compose config --quiet
+```
+
+An expanded Compose document can reveal substituted secrets. Keep diagnostic exports in the same handling boundary as the original configuration.
+
+##### Prove a Backup Can Restore an Account
+
+Back up the management store with a method appropriate to its database. Preserve encryption and signing material, configuration, and the identity provider's state where that provider is separate. A copy of only the container image cannot restore the account.
+
+Restore into an isolated network with disposable clients. Do not connect a cloned management service to production peers. Verify login, existing peer identity, groups, policies, DNS settings, and routing resources before calling the backup usable.
+
+Record the recovery point and the expected peer behavior. A restored database can bring back a peer or policy that was removed after the backup; restoration therefore needs a reconciliation step, not just a successful startup.
+
+#### Read the Management API Safely
+
+Use a dedicated read-only administrative identity where your account model supports it. Keep the API token in a protected curl configuration file rather than a pasted command line. NetBird's documented API authentication uses a `Token` authorization value; do not substitute an unrelated bearer token.
+
+The file `/run/netbird-api.curl` is supplied by your secret-delivery process and contains the appropriate authorization header. Do not print it.
+
+List peer records from the lab management API:
+
+```console
+$ curl --fail --silent --show-error --config /run/netbird-api.curl https://netbird.example.internal/api/peers
+```
+
+List setup-key metadata for an authorized audit:
+
+```console
+$ curl --fail --silent --show-error --config /run/netbird-api.curl https://netbird.example.internal/api/setup-keys
+```
+
+Treat both responses as sensitive inventory. Build automation against the documented response schema and pagination behavior of the selected release. Do not use a display name as a durable record identifier.
+
+#### Test Disconnected Operation
+
+Existing tunnels and new enrollments have different dependencies. Do not promise that losing management leaves every peer relationship usable indefinitely. Reboots, endpoint changes, DNS expiry, identity expiry, and relay loss can alter the result.
+
+Build a lab matrix with an already-connected pair and a fresh client. Measure these cases separately:
+
+1. Disconnect management while retaining the peer data path.
+2. Repeat an established application transaction.
+3. Attempt enrollment from the fresh client.
+4. Restart one existing client and repeat the transaction.
+5. Remove the relay path if the pair depends on it.
+6. Restore connectivity and measure how configuration converges.
+
+Record observed results against exact server and client versions. This manual does not claim those cases were exercised on a live deployment. Use the observations to decide which management, identity, DNS, and relay services must remain reachable inside an isolated site.
+
+#### Upgrade Without Losing the Recovery Path
+
+Start with one noncritical client and a representative route. Preserve the old package and profile state, then test enrollment, allowed access, denied access, DNS, route selection, and reconnection after a restart.
+
+For management upgrades, read migration and downgrade notes before changing the database. Restoring the old image after a schema migration may not be a supported rollback. Keep a tested database restoration plan paired with the previous service release.
+
+Do not upgrade every routing peer at once. Prove that the alternate actually carries traffic, drain the first path, change it, and test before proceeding. An alternate peer in the dashboard is not proof of application continuity.
+
+#### Troubleshoot by Symptom
+
+Use one symptom to select the next observation. Preserve the failing state long enough to distinguish a cause from a temporary recovery.
+
+| Symptom | First Observation | Next Discriminator |
+| --- | --- | --- |
+| Connected, no application traffic | Peer detail and exact destination | Listening port, policy, then application authorization |
+| Relayed instead of direct | Connection type on both peers | UDP egress, NAT, relay path |
+| Name does not resolve | Normal resolver and direct DNS query | Match domain versus resolver reachability |
+| Route is absent | Published resource and client selection | Group eligibility and overlapping prefixes |
+| Management is unreachable | DNS, TLS, and management endpoint | Control outage versus surviving data path |
+| Setup key is rejected | Correct account, expiry, and usage limit | Revoked key versus a malformed secret file |
+| Duplicate-looking peers | Stable peer identifiers | Reinstalled client versus stale inventory |
+
+##### Capture a Support Bundle
+
+Inspect the installed debug interface before collecting a bundle:
+
+```console
+$ netbird debug --help
+```
+
+Use the supported bundle subcommand for that release and inspect its contents before sharing. Logs, addresses, hostnames, and configuration can identify systems. An anonymization option is a convenience, not a substitute for review. Keep the original privately when a sanitized copy would remove useful evidence.
+
+#### Quick Reference
+
+Use these commands to identify the next layer to inspect. Changes to enrollment, network selection, or service state require the preparations in their chapters.
+
+| Question | Command |
+| --- | --- |
+| Which client? | `netbird version` |
+| Is the daemon connected? | `netbird status` |
+| Which peer path? | `netbird status --detail` |
+| Which network resources? | `netbird networks list` |
+| Which options exist here? | `netbird up --help` |
+| Which unit starts it? | `systemctl cat netbird` |
+| Why did it stop? | `journalctl -u netbird -n 100 --no-pager` |
+| Which Linux route? | `ip route get 192.0.2.10` |
+| Which resolver? | `resolvectl status` |
+| Is forwarding on? | `sysctl net.ipv4.ip_forward` |
+
+#### Sources and Next Reading
+
+The following public references define the interfaces used here. Consult their release-specific equivalents when maintaining an older installation.
+
+- [NetBird release baseline](https://github.com/netbirdio/netbird/releases/tag/v0.83.1).
+- [CLI reference](https://docs.netbird.io/get-started/cli).
+- [Component responsibilities](https://docs.netbird.io/about-netbird/how-netbird-works).
+- [Embedded-provider quickstart](https://docs.netbird.io/selfhosted/selfhosted-quickstart).
+- [Advanced standalone-provider deployment](https://docs.netbird.io/selfhosted/selfhosted-guide).
+- [Setup-key enrollment](https://docs.netbird.io/manage/peers/register-machines-using-setup-keys).
+- [Groups and policies](https://docs.netbird.io/manage/access-control).
+- [Routes and routing peers](https://docs.netbird.io/manage/network-routes).
+- [Site-to-site routing](https://docs.netbird.io/manage/network-routes/use-cases/site-to-site).
+- [Internal DNS servers](https://docs.netbird.io/manage/dns/internal-dns-servers).
+- [Peer API](https://docs.netbird.io/api/resources/peers).
+
+Continue with the *mTLS and X.509 Field Manual* for application identity above the mesh, and *Platform Triage* for diagnosing a failure across components. The shared house edition uses Saira, Chakra Petch, and IBM Plex Mono under their bundled open font licenses.
+
+
+### CoreDNS Field Manual
+
+#### About This Manual
+
+This manual covers CoreDNS the way you meet it at a shell: writing and reading a Corefile,
+the dozen plugins you actually use, how it serves cluster DNS inside Kubernetes, and how to
+debug a resolver that will not answer correctly. It was written against **CoreDNS 1.14.7**,
+the current stable release as of 9 December 2026, which is also the version EKS and RKE2 ship
+for Kubernetes 1.37. Every command and Corefile example was checked against the official
+plugin documentation and release notes on 9 December 2026. Sample output appears only where
+it is deterministic; a resolver's exact log timing and query IDs vary run to run.
+
+Placeholders sit in angle brackets. Example names use `example.test` and `example.org`.
+Example addresses use the documentation ranges `192.0.2.0/24` and `100.64.0.0/10` (shared
+address space commonly used for a private overlay). The shell prompt `$` is not part of a
+command.
+
+#### CoreDNS in Five Minutes
+
+CoreDNS is a DNS server written in Go. It does almost nothing on its own: every feature
+(answering from a file, forwarding, caching, logging, serving Kubernetes records) is a
+plugin. You pick plugins in a configuration file called the Corefile, and CoreDNS chains them
+together for each query.
+
+| Part | What It Is |
+| --- | --- |
+| Binary | `/coredns` in the official image. One static binary; the image has no shell and no `kill`. |
+| Corefile | The configuration file. Default path is `./Corefile`; set another with `-conf`. |
+| Server block | A group of plugins that serves one or more zones on one port. |
+| Zone | The name suffix a server block answers for. `.` means every name. |
+| Plugin | One feature in the chain: `hosts`, `forward`, `cache`, `kubernetes`, `log`, and so on. |
+| Plugin chain | The ordered list of plugins a query passes through. The order is fixed when the binary is compiled, not by the order you write in the Corefile. |
+
+##### How a Query Flows
+
+1. A packet arrives on a port. CoreDNS picks the server block for that port whose zone is the
+   longest match for the query name.
+2. The query enters that block's plugin chain at the top.
+3. Each plugin either writes an answer and stops, or passes the query to the next plugin.
+4. If the last plugin passes the query on and nothing answered, CoreDNS returns `SERVFAIL` and
+   logs `no next plugin found`.
+
+Plugins that only observe (`log`, `errors`, `prometheus`) always pass the query on. Plugins
+that answer (`hosts`, `file`, `kubernetes`, `forward`) stop the chain unless told to fall
+through for names they do not recognize.
+
+##### A First Corefile
+
+```text
+.:53 {                            # <1>
+    bind 127.0.0.1 192.0.2.53     # <2>
+
+    hosts /etc/coredns/hosts {    # <3>
+        reload 5s
+        no_reverse
+        fallthrough
+    }
+
+    forward . 192.0.2.1           # <4>
+
+    cache 300                     # <5>
+
+    log                           # <6>
+    errors
+}
+```
+
+1. One server block: every zone (`.`) on port 53.
+2. Listen only on loopback and one interface address, not on every address.
+3. Answer from a file in `/etc/hosts` format, re-read it every 5 seconds, build no reverse
+   (PTR) records, and pass unknown names on.
+4. Send everything the hosts file did not answer to an upstream resolver.
+5. Cache answers, with a maximum TTL of 300 seconds.
+6. Log every query to stdout, and log errors.
+
+##### Ports and Listeners
+
+A server block's key is `[scheme://]zone[:port]`. Without a port, the block uses the default
+from the `-dns.port` flag (53). Several blocks can share a port as long as their zones differ;
+CoreDNS routes each query to the most specific zone. Without `bind`, a block listens on every
+address of the host for that port.
+
+Read the listeners at the top of the log, the first thing to check after any change:
+
+```console
+$ docker logs <container> | head -3
+.:53 on 192.0.2.53
+.:53 on 127.0.0.1
+CoreDNS-1.14.7
+```
+
+A missing listener line means a block did not bind.
+
+##### Plugins You Meet First
+
+| Plugin | What It Does |
+| --- | --- |
+| `bind` | Restricts which addresses a block listens on. |
+| `hosts` | Answers from an `/etc/hosts`-format file. |
+| `file` | Answers from an RFC 1035 zone file, with a proper SOA and NXDOMAIN. |
+| `kubernetes` | Answers service and pod names from the Kubernetes API, for cluster DNS. |
+| `forward` | Proxies queries to upstream resolvers over UDP, TCP, or DNS over TLS. |
+| `cache` | Caches answers and negative answers. |
+| `log` | Logs one line per query. |
+| `errors` | Logs errors that plugins return. |
+| `reload` | Reloads the Corefile when its content changes. |
+| `health` | HTTP liveness endpoint, default `:8080/health`. |
+| `ready` | HTTP readiness endpoint, default `:8181/ready`. |
+| `prometheus` | Metrics endpoint, default `:9153/metrics`. |
+| `rewrite` | Changes the query, and optionally the answer, before other plugins see it. |
+| `view` | Selects a server block by an expression, such as the client address. |
+
+#### Build a Small Test Setup
+
+The examples below assume a resolver you can reach by address and port, and a client with
+`dig`. Both are quick to stand up in a container if you do not already have one.
+
+Build a client image with `dig` and `curl`:
+
+```console
+$ printf 'FROM alpine:3.20\nRUN apk add -q --no-cache bind-tools curl\n' > Dockerfile.dig
+$ docker build -q -t dnslab-dig:local -f Dockerfile.dig .
+```
+
+Run a CoreDNS instance against a Corefile and a hosts file in the current directory:
+
+```console
+$ docker run -d --name dnslab -p 192.0.2.53:53:53/udp -p 192.0.2.53:53:53/tcp \
+    -v "$PWD/Corefile:/etc/coredns/Corefile:ro" \
+    -v "$PWD/hosts:/etc/coredns/hosts:ro" \
+    coredns/coredns:1.14.7 -conf /etc/coredns/Corefile
+```
+
+Print the version of the pinned image:
+
+```console
+$ docker run --rm coredns/coredns:1.14.7 -version
+```
+
+List the plugins compiled into the image:
+
+```console
+$ docker run --rm coredns/coredns:1.14.7 -plugins
+```
+
+#### Write a Corefile
+
+A Corefile is a list of server blocks. Each block names the zones and port it serves, then
+lists plugins with their arguments. Whitespace and line breaks are free; `#` starts a comment.
+
+##### Server Block Keys
+
+```text
+.:53 { ... }                              # every zone, port 53
+example.test { ... }                      # one zone, default port
+example.test:5353 { ... }                 # one zone, port 5353
+example.test example.org:53 { ... }       # two zones share a block
+tls://.:853 { ... }                       # DNS over TLS listener
+```
+
+Rules that bite:
+
+- Two blocks on the same port must serve different zones; CoreDNS picks the longest matching
+  zone for each query.
+- A block listens on every address unless it has `bind`. Two blocks on the same port and zone
+  with different `bind` addresses are allowed, which is how you split traffic by interface.
+- The port in the key wins over `-dns.port`. Use the flag only when the Corefile leaves the
+  port out.
+
+##### Plugin Lines
+
+A plugin line is the plugin name, optional arguments, and an optional block of options in
+braces:
+
+```text
+hosts /etc/coredns/hosts {
+    reload 5s
+    no_reverse
+    fallthrough
+}
+```
+
+The order you write plugins in the Corefile does not matter. CoreDNS runs them in the order
+compiled into the binary; see [Plugin Order Is Compiled In](#plugin-order-is-compiled-in).
+
+##### Snippets and Environment Variables
+
+A snippet is a named block in parentheses that you pull in with `import`. `{$VAR}` substitutes
+an environment variable when CoreDNS reads the file:
+
+```text
+(common) {
+    log
+    errors
+    cache 300
+}
+
+.:{$DNS_PORT} {
+    bind {$BIND_IP}
+    import common
+    forward . 192.0.2.1
+    prometheus :9153
+}
+```
+
+##### Check a Corefile Before You Ship It
+
+CoreDNS 1.14.7 has no "validate only" flag. Start the file in a throwaway container and read
+the first lines: a parse error names the file, the line, and the problem, and the process
+exits 1.
+
+```console
+$ docker run --rm -v "$PWD:/etc/coredns:ro" coredns/coredns:1.14.7 \
+    -conf /etc/coredns/Corefile.bad
+plugin/forward: /etc/coredns/Corefile.bad:2 - Error during parsing: unknown policy 'sequentail'
+```
+
+##### Command-Line Flags
+
+| Flag | Meaning |
+| --- | --- |
+| `-conf <file>` | Corefile to load. Default `Corefile` in the working directory. |
+| `-dns.port <port>` | Port for blocks that do not name one. Default 53. |
+| `-pidfile <file>` | Write the process ID to a file. |
+| `-plugins` | List the plugins compiled into this binary, then exit. |
+| `-quiet` | Do not print the listener list and version at start. |
+| `-version` | Print the version, then exit. |
+
+#### The Plugins That Matter
+
+##### bind: Choose Listen Addresses
+
+```text
+bind 127.0.0.1 192.0.2.53
+bind lo eth0                 # interface names work too; lo also binds ::1
+```
+
+`bind` takes addresses or interface names. CoreDNS fails at start if an address is not on the
+host, with `cannot assign requested address`, and exits. Under a restart policy that becomes a
+crash loop until the address appears, which is exactly how a resolver bound to a VPN or mesh
+address behaves at boot before that interface comes up.
+
+##### hosts: Answer From a Hosts File
+
+```text
+hosts [FILE [ZONES...]] {
+    [INLINE]                 # e.g. 10.0.0.1 example.test
+    ttl SECONDS              # default 3600
+    no_reverse               # do not build PTR records
+    reload DURATION          # default 5s; 0 disables
+    fallthrough [ZONES...]
+}
+```
+
+- Each line is `IP name [name...]`. Several lines for one name produce several records, in
+  file order.
+- `reload` checks the file's modification time and size on that interval and re-reads it if
+  either changed.
+- Without `fallthrough`, a name in the plugin's zones that is not in the file gets `SERVFAIL`,
+  not `NXDOMAIN`, because a hosts file has no SOA to put in a denial.
+- With `fallthrough`, the query goes to the next plugin, usually `forward`.
+
+##### file: Serve a Real Zone
+
+```text
+example.test:53 {
+    file /etc/coredns/db.example.test {
+        reload 2s            # default 1m; checks the SOA serial
+    }
+    errors
+}
+```
+
+```text
+$ORIGIN example.test.
+$TTL 60
+@       IN SOA ns.example.test. admin.example.test. 2026100901 3600 600 86400 30
+@       IN NS  ns.example.test.
+ns      IN A   192.0.2.10
+app     IN A   192.0.2.10
+grafana IN CNAME app
+```
+
+`file` gives you everything `hosts` cannot: CNAMEs, MX and SRV records, and a proper
+`NXDOMAIN` with the zone's SOA, which clients cache for the SOA minimum.
+
+:::caution
+`file` reloads only when the SOA serial goes up. Edit a record without bumping the serial and
+the server keeps serving the old data indefinitely. Use a date-based serial (`YYYYMMDDnn`) so
+it always goes up.
+:::
+
+##### kubernetes: Serve Cluster Service Records
+
+```text
+cluster.local in-addr.arpa ip6.arpa {
+    pods insecure
+    fallthrough in-addr.arpa ip6.arpa
+    ttl 30
+}
+```
+
+The `kubernetes` plugin talks to the Kubernetes API and answers names for Services and,
+optionally, Pods, in the zones listed (`cluster.local` by default). It is the plugin that
+turns CoreDNS into cluster DNS. See [Kubernetes Service Discovery](#kubernetes-service-discovery)
+for the records it produces and how to debug it.
+
+##### forward: Send Queries Upstream
+
+```text
+forward . 1.1.1.1 8.8.8.8                       # plain UDP, falls back to TCP
+forward . tls://1.1.1.1 tls://1.0.0.1 {
+    tls_servername cloudflare-dns.com           # name to check on the server cert
+    policy sequential                           # random (default), round_robin, sequential
+    health_check 5s                             # probe interval for down upstreams
+    max_fails 3                                 # failures before an upstream is "down"
+    expire 10s                                  # close idle upstream connections
+}
+forward example.test 192.0.2.1:53               # only this zone, custom port
+```
+
+The first argument is the zone to forward (`.` for everything). Upstreams take `IP[:port]`,
+`tls://IP[:port]`, or a file in `resolv.conf` format. `forward` returns `SERVFAIL` when every
+upstream is down.
+
+##### cache: Cache Answers
+
+```text
+cache [TTL] [ZONES...]
+cache {
+    success CAPACITY [TTL] [MINTTL]
+    denial  CAPACITY [TTL] [MINTTL]
+    prefetch AMOUNT [DURATION] [PERCENTAGE%]
+    serve_stale [DURATION] [REFRESH_MODE]
+}
+```
+
+:::caution
+The bare number in `cache 300` is the **maximum TTL in seconds**, not the number of entries.
+The default capacity is 9984 entries per cache (success and denial, separately).
+:::
+
+- Cached answers survive changes to the data behind them. A negative answer (`NXDOMAIN`)
+  cached from upstream keeps being served even after you add the name to a hosts file; see
+  [The Negative-Cache Trap](#the-negative-cache-trap).
+- `serve_stale` keeps answering from expired entries when upstreams fail, useful for a site
+  that loses its uplink.
+- The cache sits before `hosts`, `file`, and `kubernetes` in the compiled plugin chain, so it
+  caches their answers too.
+
+##### log and errors: See What Happens
+
+```text
+log                                       # one line per query
+log . "{remote} {type} {name} {rcode}"    # custom format
+errors                                    # log plugin errors
+```
+
+`log` is chatty: one line per query, every query. On a busy resolver it can produce gigabytes,
+so pair it with a bounded log driver. `errors` logs only failures, such as
+`plugin/hosts: no next plugin found` or an upstream timeout.
+
+##### reload: Pick Up Corefile Changes
+
+```text
+reload [INTERVAL] [JITTER]   # default 30s, jitter 15s
+```
+
+`reload` hashes the Corefile on an interval and restarts the server in place when the hash
+changes. A Corefile that fails to parse is rejected and the old configuration keeps serving.
+Put `reload` in one block; it applies to the whole process.
+
+##### health and ready: Probe the Process
+
+```text
+health :8080 {
+    lameduck 5s              # keep serving 5s after a stop signal
+}
+ready :8181
+```
+
+`/health` answers `200` while the process runs. `/ready` answers `200` once every plugin that
+reports readiness has finished loading, and `503` before that; for the `kubernetes` plugin,
+that means the initial API sync has completed. Use `/health` for restart decisions and
+`/ready` for load balancing or a Kubernetes readiness probe.
+
+```console
+$ curl -s -w ' %{http_code}\n' http://<server>:8080/health
+```
+
+##### prometheus: Export Metrics
+
+```text
+prometheus :9153
+```
+
+```console
+$ curl -s http://<server>:9153/metrics | grep -E '^coredns_(dns_requests_total|cache_hits_total|hosts_entries)'
+```
+
+| Metric | Watch It For |
+| --- | --- |
+| `coredns_dns_requests_total` | Query rate by type and protocol. |
+| `coredns_dns_responses_total` | Response codes; a rise in `SERVFAIL` or `NXDOMAIN` is the first sign of trouble. |
+| `coredns_cache_hits_total`, `coredns_cache_misses_total` | Cache effectiveness. |
+| `coredns_forward_requests_total` | Load on upstreams. |
+| `coredns_hosts_entries` | Records loaded from hosts files. Zero means the file was empty or unreadable. |
+| `coredns_reload_failed_total` | Corefile reloads that failed and left the old configuration running. |
+| `coredns_build_info` | Running version and revision. |
+
+##### rewrite: Change the Question
+
+```text
+rewrite name exact old.example.test new.example.test
+rewrite name suffix .old.example.test. .new.example.test. answer auto
+rewrite name regex (.*)\.internal\.example\.test\.$ {1}.example.test. answer auto
+```
+
+`answer auto` rewrites the name in the reply back to what the client asked, so the client
+accepts it. Without it, a client sees an answer for a name it never asked about and may
+discard it.
+
+##### view: Select a Block by Client
+
+```text
+example.test:53 {
+    view internal {
+        expr incidr(client_ip(), '192.0.2.0/24')
+    }
+    file /etc/coredns/db.example.test
+}
+
+example.test:53 {
+    forward . 192.0.2.1
+}
+```
+
+Blocks with the same zone and port are tried in order; a block whose `view` expression is
+false is skipped. A block without a view catches everyone else. This is split-horizon DNS
+inside one process.
+
+##### template, chaos, whoami, loop
+
+| Plugin | Use |
+| --- | --- |
+| `template` | Synthesizes answers from a regular expression, or a fixed response code, for whole patterns of names. |
+| `chaos` | Answers `CH TXT version.bind` and similar with text you give. |
+| `whoami` | Answers with the client's address and port; a fast liveness test. |
+| `loop` | Detects a forwarding loop back to this server at start and exits with an error instead of melting down. |
+
+:::caution
+`template` runs before `hosts`, `file`, and `kubernetes` in the compiled order. A catch-all
+such as `template ANY ANY { rcode NXDOMAIN }` in the same block as `hosts` answers first and
+hides every hosts record. Keep catch-all templates out of any block that also serves `hosts`,
+`file`, or `kubernetes` records.
+:::
+
+#### Kubernetes Service Discovery
+
+Kubernetes has used CoreDNS as its cluster DNS add-on since 1.11, replacing kube-dns. A
+`kubeadm`-built cluster, and most managed offerings, run CoreDNS as a Deployment in
+`kube-system`, fronted by a Service (still commonly named `kube-dns` for backward
+compatibility) that every pod's `/etc/resolv.conf` points at.
+
+##### The Default Corefile
+
+The ConfigMap `coredns` in `kube-system` holds the Corefile. The shape `kubeadm` renders has
+not changed in its essentials for several releases:
+
+```text
+.:53 {
+    errors
+    health {
+       lameduck 5s
+    }
+    ready
+    kubernetes cluster.local in-addr.arpa ip6.arpa {
+       pods insecure
+       fallthrough in-addr.arpa ip6.arpa
+       ttl 30
+    }
+    prometheus :9153
+    forward . /etc/resolv.conf {
+       max_concurrent 1000
+    }
+    cache 30
+    loop
+    reload
+    loadbalance
+}
+```
+
+Read it on a live cluster:
+
+```console
+$ kubectl -n kube-system get configmap coredns -o yaml
+```
+
+##### What Resolves to What
+
+| Name Pattern | Resolves To |
+| --- | --- |
+| `<service>.<namespace>.svc.cluster.local` | The Service's ClusterIP (or round-robin across endpoints for a headless Service) |
+| `<pod-ip-with-dashes>.<namespace>.pod.cluster.local` | A Pod's own IP, only with `pods insecure` or `pods verified` set |
+| `_<port-name>._<protocol>.<service>.<namespace>.svc.cluster.local` | SRV records for a named Service port |
+| `<statefulset-pod>.<service>.<namespace>.svc.cluster.local` | A specific Pod behind a headless Service backing a StatefulSet |
+
+`cluster.local` is the default cluster domain; a cluster can be built with a different one, in
+which case both the `kubernetes` plugin's zone and every pod's `/etc/resolv.conf` search list
+must agree.
+
+##### Read a Pod's Resolver Configuration
+
+```console
+$ kubectl exec <pod> -n <namespace> -- cat /etc/resolv.conf
+```
+
+A normal pod shows a `nameserver` line pointing at the cluster DNS Service's ClusterIP, and a
+`search` line listing the pod's own namespace, `svc.cluster.local`, and `cluster.local`, plus
+`options ndots:5`. `ndots:5` is why an unqualified name with fewer than five dots tries every
+search suffix before trying the name as given, which is the most common cause of a slow first
+lookup for an external hostname from inside a pod.
+
+##### Test Resolution From Inside the Cluster
+
+Run a disposable pod and resolve a Service name from it:
+
+```console
+$ kubectl run -it --rm dnsutils --image=busybox:1.36 --restart=Never -- \
+    nslookup <service>.<namespace>.svc.cluster.local
+```
+
+For `dig`, run a pod from an image that carries it (the Alpine-plus-`bind-tools` image built in
+[Build a Small Test Setup](#build-a-small-test-setup) works, pushed to a registry the cluster
+can pull from, or built directly in-cluster with a build step your platform already has).
+
+##### Check the CoreDNS Deployment Itself
+
+List the pods, by the label every distribution uses for compatibility with old kube-dns
+tooling:
+
+```console
+$ kubectl -n kube-system get pods -l k8s-app=kube-dns
+```
+
+Read recent logs across every replica:
+
+```console
+$ kubectl -n kube-system logs -l k8s-app=kube-dns --tail=50
+```
+
+Force a restart after a ConfigMap change, rather than waiting for the kubelet's periodic
+ConfigMap sync and the `reload` plugin's own interval to both land:
+
+```console
+$ kubectl -n kube-system rollout restart deployment coredns
+```
+
+##### Scaling and NodeLocal DNSCache
+
+The stock Deployment typically runs two replicas with pod anti-affinity, which is enough for
+most clusters but becomes a bottleneck under very high query rates or when `kube-proxy`'s
+conntrack table starts dropping UDP DNS packets under load. NodeLocal DNSCache adds a caching
+resolver as a DaemonSet on every node, listening on a link-local address, so most queries
+never leave the node and never touch `kube-proxy`'s iptables or IPVS rules at all. Consider it
+when `coredns_dns_responses_total` shows a rising `SERVFAIL` share under load rather than
+scaling the central Deployment further.
+
+#### Recipes
+
+##### Serve Private Names Without Leaking Misses
+
+A Corefile that uses `fallthrough` and one catch-all forwarding block sends a miss on a private
+zone upstream, which leaks the name you asked for and lets the upstream's `NXDOMAIN` reach the
+client. Give the private zone its own block with no `fallthrough`, and keep forwarding only in
+the catch-all block:
+
+```text
+internal.example.test:53 {
+    bind 192.0.2.50
+    hosts /etc/coredns/hosts {
+        reload 5s
+        no_reverse
+    }
+    log
+    errors
+}
+
+.:53 {
+    bind 192.0.2.50
+    forward . 192.0.2.1
+    cache 300
+    errors
+}
+```
+
+A miss on the private zone now returns `SERVFAIL` locally instead of leaking to the upstream.
+If clients need a clean `NXDOMAIN`, serve the zone with `file` instead of `hosts`, since a
+hosts file has no SOA to deny with.
+
+##### Split-Horizon by Listen Address
+
+Give the same name different answers depending on which interface the query arrives on. Two
+blocks share zone and port; `bind` separates them:
+
+```text
+.:53 {
+    bind lo
+    hosts {
+        100.64.0.10 app.example.test
+    }
+}
+.:53 {
+    bind eth0
+    hosts {
+        192.0.2.10 app.example.test
+    }
+}
+```
+
+This is the pattern for a host on two networks: bind the private block to the overlay
+interface and the public block to the LAN interface, so nothing on the LAN can reach the
+private block.
+
+##### A Closed Network With No Upstream
+
+On a network with no internet path, leave `forward` out entirely. Queries can never leak, and
+a name that does not exist gets an answer immediately instead of a timeout:
+
+```text
+.:53 {
+    bind 192.0.2.40
+    hosts /etc/coredns/hosts internal.test {
+        reload 5s
+        no_reverse
+        ttl 60
+    }
+    cache 300
+    log
+    errors
+}
+```
+
+Expect `SERVFAIL`, not `NXDOMAIN`, for any miss inside or outside the zone, because there is
+no SOA and no next plugin. Some client resolvers treat `SERVFAIL` as "try the next server," so
+if clients list a second resolver they will ask it next. Use a `file` zone with a real SOA
+when a definite `NXDOMAIN` matters.
+
+##### Run on a Non-53 Port
+
+Port 53 is often already taken on a Linux host: `systemd-resolved` listens on
+`127.0.0.53:53`, and a mesh VPN client commonly runs its own resolver on port 53 of its
+interface address. Rather than fight them, run CoreDNS on another port and bind it to the
+addresses you need:
+
+```text
+.:5353 {
+    bind 127.0.0.1 <overlay-address>
+    ...
+}
+```
+
+:::caution
+Port 5353 is the multicast DNS port. Avahi and other mDNS daemons bind `0.0.0.0:5353` without
+`SO_REUSEPORT`, and CoreDNS then cannot bind any address on 5353 and crash-loops. Check
+`sudo ss -ulpn | grep 5353` before picking the port.
+:::
+
+##### Route One Zone From systemd-resolved
+
+Route only a specific zone through a local CoreDNS, leaving everything else on the normal
+upstream:
+
+```ini
+# /etc/systemd/resolved.conf.d/50-private-zone.conf
+[Resolve]
+DNS=127.0.0.1:5353
+Domains=~<zone>
+```
+
+```console
+$ sudo systemctl restart systemd-resolved
+$ resolvectl query app.<zone>
+```
+
+The `~` makes the domain a routing domain only, not a search suffix.
+
+##### Forward Over DNS over TLS
+
+```text
+. {
+    forward . tls://1.1.1.1 tls://1.0.0.1 {
+        tls_servername cloudflare-dns.com
+        health_check 5s
+    }
+    cache
+    errors
+}
+```
+
+`tls_servername` must match the certificate the upstream presents. A wrong name makes every
+forward fail with a TLS error and every query `SERVFAIL`.
+
+##### Run It Under a Container, Pinned by Digest
+
+```yaml
+services:
+  coredns:
+    image: coredns/coredns:1.14.7
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./Corefile:/etc/coredns/Corefile:ro
+      - ./hosts:/etc/coredns/hosts:ro
+    command: ["-conf", "/etc/coredns/Corefile"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"
+```
+
+`network_mode: host` is deliberate when `bind` needs to see the host's real interfaces,
+including a VPN or mesh interface, rather than a container-network address.
+
+:::caution
+Keep `max-size` and `max-file` whenever the block has `log`. Without them, the query log on a
+busy resolver grows until the disk is full, and everything else on that host fails with it.
+:::
+
+A tag can be re-pushed; a digest cannot. Record the digest you tested and deploy that:
+
+```console
+$ docker image inspect coredns/coredns:1.14.7 --format '{{index .RepoDigests 0}}'
+```
+
+#### Make a Change Take Effect
+
+CoreDNS has four separate reload paths, with a cache sitting in front of all of them.
+
+| You Changed | What Picks It Up | Catch |
+| --- | --- | --- |
+| A hosts file | `hosts` `reload` option (default 5s) | Only if the container sees the new file; see the single-file bind-mount trap below. |
+| A zone file | `file` `reload` option (default 1m) | Only if the SOA serial went up. |
+| The Corefile | `reload` plugin, or `SIGUSR1` | A bad Corefile is rejected; the old one keeps running. |
+| Anything | Process or container restart | Drops the cache and briefly stops answering. |
+
+##### The Negative-Cache Trap
+
+If anyone asked for a name before you added it, the `NXDOMAIN` from upstream is already in
+the cache and keeps winning, counted down from the cache's max TTL. Clear it with a Corefile
+reload or a restart:
+
+```console
+$ docker kill -s SIGUSR1 <container>
+```
+
+A cheaper permanent fix for a zone that changes often: cap denial TTL short in the cache
+block, so a name you add shows up within seconds instead of minutes:
+
+```text
+cache {
+    denial 9984 30
+}
+```
+
+Clients cache too. A peer that asked during the gap holds its own copy of the denial for its
+own negative TTL, and no server-side action clears that.
+
+##### The Single-File Bind-Mount Trap
+
+A container runtime mounts a single file by inode. Tools that write a new file and rename it
+over the old one (most config management, `sed -i`, most editors) create a new inode, and the
+container keeps reading the old one. The `hosts` `reload` option never fires, because from
+inside the container nothing changed.
+
+Two fixes: mount the directory that holds the file instead of the file itself, or recreate the
+container after every replace.
+
+##### Signals
+
+| Signal | Effect in 1.14.7 |
+| --- | --- |
+| `SIGUSR1` | Reloads the Corefile and rebuilds every plugin, which empties the cache. Logs `SIGUSR1: Reloading`. |
+| `SIGHUP` | No reload. Nothing is logged and the process keeps running. |
+| `SIGTERM`, `SIGINT` | Shuts down, after the `health` lameduck period if one is set. |
+
+The image has no shell and no `kill` binary, so send signals from outside the container:
+
+```console
+$ docker kill -s SIGUSR1 <container>
+```
+
+##### A Corefile That Fails to Reload
+
+With the `reload` plugin running, a broken Corefile is logged and ignored; the server keeps
+answering from the last good configuration, and a metric counts the failure:
+
+```console
+$ curl -s http://<server>:9153/metrics | grep ^coredns_reload_failed_total
+```
+
+:::caution
+The failure is silent to clients. The next container restart loads the broken file, and the
+server does not start at all. Alert on `coredns_reload_failed_total` greater than zero.
+:::
+
+#### Debugging With dig and log
+
+`dig` sends one question to one server and prints the whole reply. It ignores your system
+resolver configuration when you name a server with `@`, which is exactly what you want when
+testing CoreDNS directly: you see what that server says, not what a cache in between
+remembers.
+
+##### Ask a Specific Server
+
+```console
+$ dig @<server> -p <port> <name>
+```
+
+| Field | What It Tells You |
+| --- | --- |
+| `status` | The response code: `NOERROR`, `NXDOMAIN` (name does not exist), `SERVFAIL` (server could not answer), `REFUSED` (server will not answer for that zone). |
+| `flags: aa` | Authoritative answer. The `hosts`, `file`, and `kubernetes` plugins set it. |
+| `flags: ra` missing | The server does not advertise recursion. Harmless for CoreDNS with `hosts`; `dig` warns about it anyway. |
+| TTL | Seconds a client may cache the record. A `cache <ttl>` setting caps this. |
+| `SERVER` | Confirms which address and port answered. Check it when you suspect you hit the wrong listener. |
+
+:::tip
+`-p` is mandatory for a non-53 port. Without it, `dig` asks port 53 and, if nothing listens
+there, prints `no servers could be reached` after its timeout.
+:::
+
+##### Get Just the Answer
+
+```console
+$ dig +short @<server> -p <port> <name>
+```
+
+```console
+$ dig +noall +answer @<server> -p <port> <name>
+```
+
+`+short` prints only the data, which suits scripts. `+noall +answer` keeps the full record
+line with TTL and type.
+
+##### Check the Response Code and Who Denied It
+
+```console
+$ dig @<server> -p <port> <name> | grep -E 'status|SOA'
+```
+
+An `NXDOMAIN` carries the SOA of the zone that denied the name. If the SOA belongs to an
+upstream zone rather than your own, the denial came from upstream, which usually means
+`fallthrough` sent a miss further than you wanted.
+
+##### Other Record Types, TCP, and Reverse Lookups
+
+```console
+$ dig @<server> -p <port> <name> AAAA
+$ dig @<server> -p <port> <name> ANY
+$ dig +tcp @<server> -p <port> <name>
+$ dig @<server> -p <port> -x 100.64.0.10
+```
+
+CoreDNS listens on both TCP and UDP for every DNS block. Test TCP when answers are large or a
+firewall might allow only one protocol.
+
+##### Ask a Server Who It Is
+
+`chaos` answers `version.bind` in the CH class; `whoami` echoes the client's address and port,
+the fastest way to prove a listener is up and which source address it sees:
+
+```console
+$ dig +short @<server> CH TXT version.bind
+$ dig +noall +answer @<server> -p <port> whoami.example.test
+```
+
+##### Watch the Query Log
+
+With `log` in the block, every query becomes one line on stdout:
+
+```console
+$ docker logs <container> | tail -2
+[INFO] 192.0.2.30:43541 - 27004 "A IN app.example.test. udp 55 false 1232" NOERROR qr,aa,rd 90 0.000091417s
+```
+
+The fields are client address and port, query ID, the question (type, class, name, protocol,
+size, DO bit, buffer size), then response code, response flags, response size, and duration.
+Match the query ID to the `id:` that `dig` printed to pair a request with its log line.
+
+##### Read the Errors Plugin
+
+```console
+$ docker logs <container> 2>&1 | grep -E 'ERROR|plugin/'
+[ERROR] plugin/errors: 2 app.example.test. A: plugin/hosts: no next plugin found
+```
+
+The number after `plugin/errors:` is the DNS response code (2 is `SERVFAIL`). The text after
+the name says which plugin gave up and why.
+
+#### When It Breaks
+
+##### The Four-Command Triage
+
+Run these first, in order. Each rules out one layer.
+
+```console
+$ docker ps -a --filter name=<container> --format '{{.Status}}'
+```
+
+```console
+$ docker logs --tail 20 <container>
+```
+
+```console
+$ dig +short @<server> -p <port> whoami.example.test
+```
+
+```console
+$ dig @<server> -p <port> <name> | grep -E 'status|SOA|IN'
+```
+
+`whoami` needs the plugin in the block; on a server without it, any name you know is in the
+zone does the same job.
+
+##### Symptom Table
+
+| Symptom | Likely Cause |
+| --- | --- |
+| Container `Restarting`, log says `bind: address already in use` | Another process holds the port. On 5353, usually `avahi-daemon`. |
+| Log says `bind: cannot assign requested address` | A `bind` address is not on the host yet, for example a VPN or mesh interface that is not up. |
+| `dig` says `no servers could be reached` | Wrong port (forgot `-p`), wrong address, or a firewall. |
+| `SERVFAIL` for a name that should exist | Hosts file unreadable or empty; or `hosts` without `fallthrough` and the name is missing. |
+| `SERVFAIL` for every outside name, log says `no next plugin found` | No `forward` in the block, or the zone has no block that forwards. |
+| `NXDOMAIN` with an upstream SOA for a private name | The name is missing from the file and `fallthrough` sent it upstream; or a cached denial. |
+| A record you just added does not resolve | Negative cache, or a single-file bind mount that still points at the old inode. |
+| A zone file edit does nothing | SOA serial not bumped. |
+| Corefile edit does nothing | No `reload` plugin and no `SIGUSR1`; or the new file failed to parse (check the log). |
+| Containers on the host cannot resolve private names | The container runtime's embedded DNS cannot reach a non-53 port. |
+| Answers carry a lower TTL than the zone says | `cache <ttl>` caps it. |
+
+##### Address Already in Use
+
+Read the end of the log:
+
+```console
+$ docker logs <container> | tail -2
+ListenPacket: listen udp 127.0.0.1:5353: bind: address already in use
+```
+
+Find who holds the port:
+
+```console
+$ sudo ss -ulpn | grep 5353
+UNCONN 0  0    0.0.0.0:5353  0.0.0.0:*  users:(("avahi-daemon",pid=9693,fd=12))
+```
+
+A listener on the wildcard address `0.0.0.0` claims the port on every address. CoreDNS sets
+`SO_REUSEPORT` on its own sockets, so two CoreDNS processes can share a port, but a wildcard
+listener that does not set it blocks every specific-address bind.
+
+:::caution
+Masking `avahi-daemon` breaks `.local` name discovery for printers and other mDNS devices on
+that host. Usually fine on a server, rarely fine on a workstation.
+:::
+
+```console
+$ sudo systemctl disable --now avahi-daemon.socket avahi-daemon.service
+$ sudo systemctl mask avahi-daemon.socket avahi-daemon.service
+```
+
+##### A Hosts File That Loads Zero Records
+
+The official image runs as `nonroot`. A hosts file with mode `0600` owned by another user
+cannot be read, and CoreDNS logs nothing about it: it starts, listens, and answers `SERVFAIL`
+for every name.
+
+```console
+$ dig @<server> -p <port> <name> | grep status
+;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 14929
+```
+
+Keep zone and hosts files at `0644`. With `prometheus` enabled, `coredns_hosts_entries 0`
+gives it away immediately.
+
+##### Names Resolve With dig but Not in the Browser
+
+`dig @server` asks the server directly. Browsers and most applications ask the operating
+system, which may route the domain somewhere else or hold a cached failure.
+
+```console
+$ resolvectl query <name>
+$ resolvectl status | grep -A3 'DNS Domain'
+```
+
+On macOS:
+
+```console
+$ scutil --dns | grep -B2 -A4 '<zone>'
+$ sudo dscacheutil -flushcache
+$ sudo killall -HUP mDNSResponder
+```
+
+#### Expert Topics
+
+##### Plugin Order Is Compiled In
+
+CoreDNS runs plugins in the order listed in `plugin.cfg` when the binary was built, whatever
+order the Corefile uses. `-plugins` prints them alphabetically, so it does not show the real
+order. Two consequences that matter in practice:
+
+- `cache` runs before `hosts`, `file`, and `kubernetes`. A cached answer, including a cached
+  `NXDOMAIN`, wins over a record you just added.
+- `template` runs before `hosts`, `file`, and `kubernetes`. A catch-all template hides every
+  record those plugins would otherwise answer, in the same block.
+
+##### Two CoreDNS Processes, One Port
+
+CoreDNS opens its listeners with `SO_REUSEPORT`. Two CoreDNS processes in one network
+namespace can both bind the same port, and the kernel spreads packets between them. That is
+how a reload swaps listeners without dropping packets, and it is also why a second, forgotten
+CoreDNS process on a host does not fail loudly: it quietly takes a share of the queries. If
+answers flip between two versions of a zone, look for a second process.
+
+##### Running as nonroot
+
+The official image runs `/coredns` as user `nonroot:nonroot` and still binds ports below 1024
+on the host network, through a file capability baked into the binary rather than through root.
+This is also why file modes matter: every file you mount must be world-readable, or owned by
+the container's user.
+
+##### Cache Semantics in Detail
+
+| Setting | Effect |
+| --- | --- |
+| `cache` | Defaults: 9984 entries each for success and denial, max TTL 3600 s for success and 1800 s for denial. |
+| `cache 300` | Caps both success and denial TTLs at 300 s. Clients see TTLs of at most 300. |
+| `success 9984 3600 5` | Capacity, max TTL, min TTL for positive answers. |
+| `denial 9984 30` | Cap negative answers at 30 s, so a name you add shows up within 30 s. |
+| `prefetch 10` | Refresh popular entries before they expire. |
+| `serve_stale 1h` | Answer from expired entries for up to an hour when upstreams fail. |
+
+##### Health Versus Ready Versus Lameduck
+
+`health` reports that the process runs. `ready` reports that every plugin implementing
+readiness has finished loading, for example that the `kubernetes` plugin has completed its
+initial API sync. `lameduck` delays shutdown so a load balancer or a Kubernetes Service has
+time to stop sending traffic. On a single-host resolver with nothing in front of it, only
+`health` earns its place; behind a load balancer or inside Kubernetes, use all three.
+
+##### Forwarding Loops
+
+If a host's resolver points back at CoreDNS, and CoreDNS forwards to that same resolver, every
+query circles until it times out. The `loop` plugin sends a probe query at start and exits
+with an error if the probe comes back, which is louder and safer than a melted resolver.
+
+##### Alert on These
+
+| Condition | Why |
+| --- | --- |
+| `coredns_reload_failed_total > 0` | A broken Corefile is waiting for the next restart. |
+| `coredns_hosts_entries == 0` | The hosts file is empty or unreadable. |
+| `SERVFAIL` share of `coredns_dns_responses_total` rising | Upstream down, file missing, or plugin chain broken. |
+| Container or pod restart count rising | Bind failures at start: port taken or address missing. |
+| `/health` not `200` | Process wedged or gone. |
+
+#### Cheat Sheet
+
+Read-only commands first. Commands that change a resolver are marked `!`.
+
+| Command | Purpose |
+| --- | --- |
+| `docker run --rm coredns/coredns:1.14.7 -version` | Version and revision |
+| `docker run --rm coredns/coredns:1.14.7 -plugins` | Plugins compiled into the image |
+| `dig @<server> -p <port> <name>` | Full answer from one server |
+| `dig +short @<server> -p <port> <name>` | Just the data |
+| `dig +noall +answer @<server> -p <port> <name>` | Records with TTLs |
+| `dig @<server> -p <port> <name> \| grep -E 'status\|SOA'` | Response code and who denied it |
+| `dig +tcp @<server> -p <port> <name>` | Test the TCP listener |
+| `dig @<server> -p <port> -x <ip>` | Reverse lookup |
+| `dig +short @<server> CH TXT version.bind` | Server identity (`chaos`) |
+| `docker logs --tail 30 <container>` | Listeners, queries, errors |
+| `docker logs <container> 2>&1 \| grep ERROR` | Plugin errors only |
+| `curl -s http://<server>:8080/health` | Liveness |
+| `curl -s http://<server>:8181/ready` | Readiness |
+| `curl -s http://<server>:9153/metrics \| grep ^coredns_` | Metrics |
+| `sudo ss -ulpn \| grep <port>` | Who holds the port |
+| `kubectl -n kube-system get configmap coredns -o yaml` | Live cluster Corefile |
+| `kubectl -n kube-system get pods -l k8s-app=kube-dns` | Cluster DNS pod status |
+| `kubectl -n kube-system logs -l k8s-app=kube-dns --tail=50` | Cluster DNS logs |
+| `resolvectl query <name>` | Resolve through systemd-resolved |
+| `scutil --dns` | macOS resolver configuration |
+| `! docker kill -s SIGUSR1 <container>` | Reload the Corefile, empty the cache |
+| `! docker restart <container>` | Re-read single-file mounts, empty the cache |
+| `! sed -i 's/<old-serial>/<new-serial>/' <zone-file>` | Bump the SOA serial so `file` reloads |
+| `! echo '<ip> <name>' >> <hosts-file>` | Add a hosts record in place |
+| `! kubectl -n kube-system rollout restart deployment coredns` | Force-pick-up a ConfigMap change |
+| `! sudo systemctl mask avahi-daemon.socket avahi-daemon.service` | Free UDP 5353 on a server |
+
+
+### nginx Field Manual
+
+#### About This Manual
+
+Use nginx as an HTTP server and reverse proxy with an explicit understanding of request routing, upstream behavior, and trust. You need a disposable Linux host, a package-built nginx binary, curl, and permission to inspect its logs. Read the *TLS and Certificates Field Manual* before deploying private PKI.
+
+The reference baseline is the **nginx 1.30 stable series**. The upstream download page listed 1.30.6 when checked on 16 November 2026. Directives were checked against the official module documentation. Distribution packages can backport fixes or omit modules; inspect the installed build. Examples are reviewed configurations for a lab, not evidence of deployment or load testing.
+
+`$` marks a command prompt, not text to type. Paths and names describe a lab. Replace `<...>` placeholders. Keep the original package configuration and an independent administrative session before applying a change.
+
+Inspect the binary and compiled modules:
+
+```console
+$ nginx -V
+```
+
+#### Follow a Request Through the Configuration
+
+The master process manages workers and configuration changes. Workers handle connections. In the HTTP configuration, a `server` selects a virtual host, then a `location` selects handling for a request URI. An `upstream` names one or more backend servers; it is not a public listener.
+
+Do not infer the active route from the filename of a configuration fragment. Includes, default servers, exact locations, prefixes, and regular expressions all affect selection. The effective configuration is the relevant artifact.
+
+Inspect it locally:
+
+```console
+$ sudo nginx -T
+```
+
+The output may contain credentials or internal endpoints. Save and share only a reviewed, redacted copy. Check both the configuration and the build arguments when a directive is reported as unknown.
+
+##### Keep Contexts Distinct
+
+A directive valid in `http` is not necessarily valid in `server` or `location`. Put a fragment only in the context expected by its include. For example, a package may include `conf.d` inside `http`; a complete configuration with another `http` block cannot be dropped there unchanged.
+
+Use this map when reading a configuration:
+
+| Context | Responsibility |
+| --- | --- |
+| Main | Processes, logs, and module loading |
+| events | Connection processing settings |
+| http | Shared HTTP configuration and upstream definitions |
+| server | Listener and virtual-host behavior |
+| location | URI-specific handling |
+| stream | TCP or UDP proxying when that module is installed |
+
+#### Run a Local HTTP Lab
+
+This complete configuration binds only loopback on port 8080. It does not replace a system nginx service. Save it as `/tmp/nginx-field.conf` on a disposable host, and ensure that its PID and log paths do not belong to another test instance.
+
+The lab responds without a filesystem dependency:
+
+```nginx
+worker_processes 1;
+pid /tmp/nginx-field.pid;
+error_log /tmp/nginx-field-error.log notice;
+
+events {
+    worker_connections 128;
+}
+
+http {
+    access_log /tmp/nginx-field-access.log;
+    server {
+        listen 127.0.0.1:8080;
+        server_name localhost;
+        location = /healthz {
+            default_type text/plain;
+            return 200 "ready\n";
+        }
+        location / {
+            return 404;
+        }
+    }
+}
+```
+
+Validate the isolated file:
+
+```console
+$ nginx -t -c /tmp/nginx-field.conf
+```
+
+:::caution
+The next command starts a local server. Confirm port 8080 is free and use this disposable configuration, not a production service's PID file.
+:::
+
+Start the lab instance:
+
+```console
+$ nginx -c /tmp/nginx-field.conf
+```
+
+Read the health response:
+
+```console
+$ curl --fail --show-error http://127.0.0.1:8080/healthz
+```
+
+The configured response is `ready` followed by a newline. Also request an unknown path and confirm a 404 rather than the health response. A health endpoint that answers every URI can conceal routing errors.
+
+Stop only the lab instance when finished:
+
+```console
+$ nginx -s quit -c /tmp/nginx-field.conf
+```
+
+Retain the logs for inspection, then remove the lab files. `quit` requests graceful shutdown; do not use an indiscriminate process-kill command.
+
+#### Serve Files Without Exposing the Host
+
+Give the worker read access to the intended document tree and traversal permission on its parent directories. Do not make the tree world-writable to solve a permission error. Keep secrets and source repositories outside the document root.
+
+This server fragment belongs inside `http`:
+
+```nginx
+server {
+    listen 127.0.0.1:8081;
+    server_name docs.example.internal;
+    root /srv/field-docs;
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+```
+
+`root` appends the request URI to the configured filesystem root. `alias` replaces the matching location prefix instead. Choose deliberately and test trailing slashes and nested paths. Do not interchange them during a hurried repair of one broken URL.
+
+Inspect permissions on a representative file and its parents:
+
+```console
+$ namei -l /srv/field-docs/index.html
+```
+
+A 403 may come from Unix permissions, a mandatory-access policy, or directory listing being disabled. Read the error log before changing access controls.
+
+#### Proxy to an Application
+
+Use an upstream name to separate routing from the backend address. The following fragments belong inside `http`; the backend must already serve HTTP on loopback port 9000.
+
+Define the upstream and a dedicated virtual host:
+
+```nginx
+upstream field_app {
+    server 127.0.0.1:9000;
+    keepalive 16;
+}
+
+server {
+    listen 127.0.0.1:8082;
+    server_name app.example.internal;
+    location / {
+        proxy_pass http://field_app;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 30s;
+    }
+}
+```
+
+The forwarded address here is overwritten at the trusted edge. If there are trusted proxies in front, establish their trust boundary first. Blindly appending a client-supplied address chain is not an identity proof.
+
+Test virtual-host selection without changing DNS:
+
+```console
+$ curl --fail --show-error --resolve app.example.internal:8082:127.0.0.1 http://app.example.internal:8082/
+```
+
+##### Preserve or Replace a URI Prefix
+
+A URI on `proxy_pass` changes how nginx constructs the upstream request. Test a root request and a nested path before assuming the slash is cosmetic. The proxy module documentation defines replacement and exceptions involving variables and regular-expression locations.
+
+For a simple prefix location, this strips `/api/` before proxying:
+
+```nginx
+location /api/ {
+    proxy_pass http://field_app/;
+}
+```
+
+This form preserves the original URI:
+
+```nginx
+location /api/ {
+    proxy_pass http://field_app;
+}
+```
+
+Choose one, not both. Verify the path the application receives using a lab request log. Include encoded characters and redirects in the application acceptance tests rather than relying solely on a health endpoint.
+
+#### Terminate TLS and Verify the Upstream
+
+Client-facing TLS and upstream TLS are independent connections. Validating the public certificate does not prove nginx validates the backend.
+
+This server fragment assumes a prepared leaf-plus-intermediate certificate file, its matching private key, and an upstream CA bundle. Use the issuance and inspection procedures in the *TLS and Certificates Field Manual*.
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.internal;
+    ssl_certificate /etc/nginx/tls/server-chain.pem;
+    ssl_certificate_key /etc/nginx/tls/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location / {
+        proxy_pass https://192.0.2.20:8443;
+        proxy_ssl_server_name on;
+        proxy_ssl_name backend.example.internal;
+        proxy_ssl_trusted_certificate /etc/nginx/tls/backend-ca.pem;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+        proxy_set_header Host backend.example.internal;
+    }
+}
+```
+
+The SNI and verification name identify the backend certificate; the HTTP Host selects its application virtual host. They often match, but serve different protocol layers. Document a deliberate difference.
+
+Keep private keys readable only to the identities that need them. When rotating files, install a complete matching pair before validation and reload. Test a new client connection afterward; an existing TLS connection can keep working while new handshakes fail.
+
+Inspect the presented chain with the expected name:
+
+```console
+$ openssl s_client -connect app.example.internal:443 -servername app.example.internal -verify_hostname app.example.internal -verify_return_error -CAfile lab-root.pem
+```
+
+Do not replace a failed verification test with curl's insecure mode. Fix the name, time, chain, or trust configuration that caused the failure.
+
+#### Authenticate Client Certificates
+
+Mutual TLS authenticates possession of a private key accepted by a trust policy. The application still needs an authorization decision about the authenticated identity.
+
+Add these directives to the intended TLS server, with the client CA bundle prepared separately:
+
+```nginx
+ssl_client_certificate /etc/nginx/tls/client-ca.pem;
+ssl_verify_client on;
+ssl_verify_depth 3;
+```
+
+Test a valid client, no client certificate, and a client issued by an untrusted CA. A single successful request does not prove enforcement.
+
+Send the authorized lab identity:
+
+```console
+$ curl --fail --show-error --cacert lab-root.pem --cert client-chain.pem --key client.key https://app.example.internal/
+```
+
+If the proxy forwards identity metadata, overwrite the header at the proxy and prevent direct untrusted access to the backend. The backend must not accept a client-supplied identity header as a certificate validation result.
+
+#### Support Streaming Deliberately
+
+Response buffering can improve ordinary request handling but delay a stream whose value depends on each event arriving promptly. Disable it for the streaming route, not automatically for every request.
+
+A server-sent-events location can use:
+
+```nginx
+location /events {
+    proxy_pass http://field_app;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_read_timeout 75s;
+}
+```
+
+The timeout is between upstream reads, not a total request deadline. Choose it alongside the application's heartbeat interval and client retry policy. Test a quiet stream and a disconnected upstream.
+
+For WebSocket upgrades, define this map in `http`:
+
+```nginx
+map $http_upgrade $field_connection {
+    default upgrade;
+    '' close;
+}
+```
+
+Use the mapped value in the WebSocket location:
+
+```nginx
+location /socket {
+    proxy_pass http://field_app;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $field_connection;
+    proxy_read_timeout 75s;
+}
+```
+
+Do not diagnose a WebSocket endpoint with an ordinary GET alone. Prove the upgrade and a bidirectional message using the application's supported client.
+
+#### Cache Only Responses That Can Be Shared
+
+Caching changes data lifetime and the set of readers who may receive a response. Start with an explicitly public, immutable asset route. Keep identity, session, and personalized APIs outside that cache design.
+
+Define the cache zone in `http`:
+
+```nginx
+proxy_cache_path /var/cache/nginx/field
+    levels=1:2 keys_zone=field_assets:10m
+    max_size=256m inactive=1h;
+```
+
+Apply it only to the chosen route:
+
+```nginx
+location /public-assets/ {
+    proxy_pass http://field_app;
+    proxy_cache field_assets;
+    proxy_cache_valid 200 5m;
+    proxy_cache_bypass $http_authorization $http_cookie;
+    proxy_no_cache $http_authorization $http_cookie;
+    add_header X-Cache-Status $upstream_cache_status always;
+}
+```
+
+This is a lab policy, not a universal safe-cache recipe. Verify response headers and cookies, request variation, invalidation, and authorization behavior before enabling it for real traffic. Budget disk and inspect cache permissions as part of the rollout.
+
+##### Keep Retry Semantics Visible
+
+An upstream retry may repeat a request after the first server already acted. Avoid enabling retries for non-idempotent operations merely to hide a 502. The application needs a deliberate idempotency design before retrying a payment, enrollment, or other write safely.
+
+Record upstream addresses and statuses in access logs so one client request that contacted multiple backends can be understood afterward.
+
+#### Rate-Limit at the Correct Boundary
+
+A request limit keys behavior on some identity, often an address. Confirm that nginx sees the client you intend to count. Behind NAT, a single address can represent many legitimate users.
+
+Define a shared zone in `http`:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=field_login:10m rate=5r/s;
+```
+
+Apply the policy to the intended route in a lab:
+
+```nginx
+location /login {
+    limit_req zone=field_login burst=10 nodelay;
+    limit_req_status 429;
+    proxy_pass http://field_app;
+}
+```
+
+:::caution
+A new rate limit can reject legitimate users. Measure normal bursts, start with a controlled test group or dry-run configuration, and keep an immediate rollback file. Test both a normal login and sustained excess load.
+:::
+
+Do not use request-rate limiting as a replacement for connection, body-size, authentication, and backend resource limits. They constrain different work.
+
+#### Trust Forwarded Addresses Explicitly
+
+The real-IP module can replace the address used for logging and policy. Only trust the actual proxy addresses on a path you control. Never trust every source because the upstream provider happens to send a familiar header.
+
+For a single documented upstream proxy, a fragment can be:
+
+```nginx
+set_real_ip_from 192.0.2.5;
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+```
+
+Replace that documentation address with the authorized proxy in your lab. Test a forged header from an untrusted source and verify it does not become the effective client identity.
+
+PROXY protocol is a different transport contract. Both ends must agree to send and expect it. Turning it on for a listener that also accepts ordinary HTTP clients can break those clients before HTTP parsing begins.
+
+#### Read Logs as Evidence
+
+Use timing and upstream information to distinguish queueing, connection failure, and slow application work. Keep sensitive headers, cookies, and query strings out of routine logs unless a reviewed diagnostic need exists.
+
+This log format belongs in `http` and avoids logging the query string:
+
+```nginx
+log_format field '$remote_addr $request_method $uri '
+                 'status=$status bytes=$body_bytes_sent '
+                 'time=$request_time upstream=$upstream_addr '
+                 'upstream_status=$upstream_status '
+                 'upstream_time=$upstream_response_time';
+access_log /var/log/nginx/field-access.log field;
+```
+
+Correlate one bounded test request with both proxy and application logs. Large samples are useful for trends; a single matched request is often better for proving the failing hop.
+
+Read recent service messages:
+
+```console
+$ sudo journalctl -u nginx -n 100 --no-pager
+```
+
+Package layouts may send access and error records to files instead of the journal. Inspect the effective `access_log` and `error_log` directives rather than assuming that an empty journal means no errors occurred.
+
+#### Reload and Prove the Result
+
+Validation catches syntax and some file-access errors. It does not prove that DNS, the application, certificate trust, or authorization works. Run a representative transaction after every change.
+
+Validate the service configuration:
+
+```console
+$ sudo nginx -t
+```
+
+:::caution
+A reload changes routing for new work. Keep the previous configuration and certificates, verify independent access, and stage the change on one instance before the rest of a redundant service.
+:::
+
+Reload the package-managed service:
+
+```console
+$ sudo systemctl reload nginx
+```
+
+Check the service and new error messages, then test a fresh TLS connection, a normal application request, and an intentionally refused request. Existing connections can conceal a bad certificate or routing change.
+
+For rollback, restore the previous complete configuration, validate it, and reload again. Do not mix yesterday's certificate with today's key. Monitor long-lived connections during both directions of the change.
+
+#### Troubleshoot by Symptom
+
+Use the error log and exact selected virtual host before altering timeouts. An HTTP status identifies a symptom, not always its originating component.
+
+| Symptom | Likely Boundary | Useful Check |
+| --- | --- | --- |
+| Wrong site | Listener or virtual-host selection | Host and SNI with the effective configuration |
+| 403 for a file | Permissions or access policy | Error log and parent-directory traversal |
+| 404 behind proxy | URI transformation or backend route | Compare upstream request path |
+| 502 | Connection, protocol, or invalid upstream response | Backend listener and error log |
+| 504 | Upstream did not respond in time | Application latency and proxy timeout type |
+| Stream arrives in bursts | Buffering or compression | Route-specific streaming settings |
+| Login loops | Scheme, host, cookies, or callback | Forwarded metadata and identity-provider URLs |
+| Reload succeeds, new TLS fails | Chain, name, key, or client trust | Fresh verified TLS handshake |
+
+##### A 502 Is Not a Reason to Disable Verification
+
+Test the backend from the proxy host using the same name and CA trust. If TCP succeeds but certificate validation fails, repair that trust path. If the backend accepts only TLS while `proxy_pass` uses HTTP, correct the protocol rather than extending the read timeout.
+
+##### A 504 Is Not Automatically a Slow Server
+
+Locate which component emitted the status. Another proxy in front may have a shorter deadline. Compare request time at each boundary and include backend queue depth, database waits, and application cancellation behavior.
+
+#### Disconnected Operations Checklist
+
+Carry the exact nginx package or image, dependent libraries, configuration, certificates, trust bundles, and rollback artifacts into the isolated site. Preserve licensing information and hashes with the transfer record.
+
+Avoid a configuration that needs public DNS or certificate renewal services without an available path. Test startup and reload while disconnected; resolver behavior at startup can differ from an already-running process. Keep expiry monitoring inside the site, and test its delivery path.
+
+#### Quick Reference
+
+Read state before using the change commands described earlier.
+
+| Task | Command |
+| --- | --- |
+| Build and modules | `nginx -V` |
+| Validate | `sudo nginx -t` |
+| Effective configuration | `sudo nginx -T` |
+| Service state | `systemctl status nginx --no-pager` |
+| Recent service errors | `journalctl -u nginx -n 100 --no-pager` |
+| Listener | `ss -ltnp` |
+| File permissions | `namei -l /srv/field-docs/index.html` |
+| Graceful package reload | `sudo systemctl reload nginx` |
+
+#### Sources and Next Reading
+
+These public references were checked on 16 November 2026. Read the directive's context and version notes before copying a fragment into a different release.
+
+- [Release series](https://nginx.org/en/download.html).
+- [Configuration and basic operation](https://nginx.org/en/docs/beginners_guide.html).
+- [Signals and reload behavior](https://nginx.org/en/docs/control.html).
+- [Proxying, buffering, caching, and upstream TLS](https://nginx.org/en/docs/http/ngx_http_proxy_module.html).
+- [Client-facing TLS and client authentication](https://nginx.org/en/docs/http/ngx_http_ssl_module.html).
+- [Trusted address replacement](https://nginx.org/en/docs/http/ngx_http_realip_module.html).
+- [Request limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html).
+- [WebSocket handling](https://nginx.org/en/docs/http/websocket.html).
+
+Read *HAProxy* for transport and backend lifecycle controls, and *mTLS and X.509* for certificate identity and trust rotation. Saira, Chakra Petch, and IBM Plex Mono are supplied under the collection's bundled open licenses.
+
+
+### HAProxy Field Manual
+
+#### About This Manual
+
+Use HAProxy to select a backend, enforce a transport boundary, and move traffic off a server without confusing a listening socket with a healthy application. You need Linux service access, curl, and a disposable backend. The runtime examples also use `socat`.
+
+This edition uses the **HAProxy 3.2 documentation series**, checked on 16 November 2026. It is a versioned compatibility baseline, not a claim that 3.2 is the newest release. Check the support status and patched package for your platform before installation. Configuration examples were checked against upstream documentation; no throughput or live failover measurement is claimed.
+
+Commands use `$` as a prompt. Replace `<...>` placeholders. The addresses in `192.0.2.0/24` are documentation examples and must be replaced in a lab. Keep a known-good configuration and an independent administrative path.
+
+Inspect the binary's features and linked libraries:
+
+```console
+$ haproxy -vv
+```
+
+#### Choose the Layer You Intend to Control
+
+In HTTP mode, HAProxy understands requests, headers, and responses. It can route by host or path and apply HTTP policy. In TCP mode it relays a byte stream; application semantics remain with the endpoints.
+
+TLS passthrough keeps termination at the backend. TLS termination makes HAProxy a cryptographic endpoint and may create a second TLS connection to the backend. Document where client identity is verified in either design.
+
+The configuration's major sections have separate jobs:
+
+| Section | Purpose |
+| --- | --- |
+| global | Process-wide resources, logging, and administrative sockets |
+| defaults | Defaults inherited by subsequent proxy sections |
+| frontend | Accept connections and select handling |
+| backend | Select servers and define their checks |
+| listen | Combine a listener and server pool |
+| resolvers | Configure supported runtime DNS resolution |
+| peers | Exchange supported shared state such as stick tables |
+
+Read inherited defaults before interpreting a backend. A timeout or mode defined earlier can explain behavior not visible beside the server line.
+
+#### Validate a Local HTTP Configuration
+
+The following complete lab configuration accepts HTTP only on loopback. It returns a deterministic health response and rejects other requests. Save it as `/tmp/haproxy-field.cfg` on a disposable host.
+
+```haproxy
+global
+    log stdout format raw local0
+
+defaults
+    mode http
+    log global
+    option httplog
+    timeout connect 3s
+    timeout client 30s
+    timeout server 30s
+
+frontend field_lab
+    bind 127.0.0.1:8080
+    http-request return status 200 content-type text/plain string ready if { path /healthz }
+    http-request return status 404
+```
+
+Validate the file before opening a listener:
+
+```console
+$ haproxy -c -f /tmp/haproxy-field.cfg
+```
+
+:::caution
+The next command starts a foreground server. Confirm the port is unused; this lab must not displace the package-managed service.
+:::
+
+Run the lab in a dedicated terminal:
+
+```console
+$ haproxy -db -f /tmp/haproxy-field.cfg
+```
+
+From a second terminal, request the configured response:
+
+```console
+$ curl --fail --show-error http://127.0.0.1:8080/healthz
+```
+
+Expect the configured `ready` body. Request another path and confirm a 404. Stop the foreground lab with Ctrl-C when finished. Keep this simple test separate from backend connectivity so failures have a smaller search space.
+
+#### Add a Backend Pool
+
+Replace the lab's frontend rules with a backend selection only after two disposable application servers are ready. The following fragment assumes both servers provide `/healthz` on port 8080.
+
+```haproxy
+frontend field_web
+    bind 127.0.0.1:8080
+    default_backend field_apps
+
+backend field_apps
+    balance roundrobin
+    option httpchk
+    http-check send meth GET uri /healthz ver HTTP/1.1 hdr Host app.example.internal
+    http-check expect status 200
+    server app1 192.0.2.11:8080 check inter 3s fall 3 rise 2
+    server app2 192.0.2.12:8080 check inter 3s fall 3 rise 2
+```
+
+The selected interval and thresholds are lab choices. Tune them from the application's startup and failure behavior. A very aggressive check can cause flapping; a slow check prolongs traffic to an unusable instance.
+
+Test the health endpoint directly from the proxy host:
+
+```console
+$ curl --fail --show-error -H 'Host: app.example.internal' http://192.0.2.11:8080/healthz
+```
+
+Then test through HAProxy. A direct success does not prove that the proxy's health check uses the same host, protocol, or path.
+
+##### Pick an Algorithm for the Workload
+
+Round-robin is a reasonable baseline for similar short requests. Least connections can suit workloads with uneven connection duration. Hash-based selection can improve affinity but depends on a stable, appropriate key.
+
+Do not assume a balanced connection count means balanced CPU or database work. Compare actual request cost and queueing before changing algorithms. Make one change at a time and retain the same representative workload.
+
+##### Understand What Stickiness Costs
+
+Cookie affinity keeps a browser near one server. It can conceal application state that should have been externalized and can concentrate load after other servers become unavailable.
+
+Test both normal affinity and failover. A user who survives requests to one backend but loses the session on another has an application-state problem, not necessarily a load-balancer defect.
+
+#### Route by Host and Path
+
+An access control list, or ACL, names a condition. A routing rule uses the condition to select a backend. Order matters: place specific routes before the fallback you intend for everything else.
+
+Inside an HTTP frontend, select a dedicated API pool:
+
+```haproxy
+acl field_host hdr(host) -i app.example.internal
+acl field_api path_beg /api/
+use_backend field_api_pool if field_host field_api
+default_backend field_apps
+```
+
+Define `field_api_pool` separately before validating this fragment. Test the exact host, the host with an explicit port, a nested API path, and an unrelated host. Decide whether normalization is necessary rather than silently assuming every client sends the same authority format.
+
+Inspect the selected application using a controlled request:
+
+```console
+$ curl --show-error -H 'Host: app.example.internal' http://127.0.0.1:8080/api/healthz
+```
+
+Use backend logs or a lab-only backend marker to prove selection. Do not expose internal instance identifiers publicly just to make routing easier to debug.
+
+#### Make Health Checks Answer the Right Question
+
+A TCP check proves a connection can be established. An HTTP check can prove that the application responds to a particular request. Neither automatically proves every dependency or write path works.
+
+Separate readiness from comprehensive diagnostics. A deep health check that fans out to every dependency on every interval can amplify an outage. Use a bounded readiness contract and monitor deeper dependencies separately.
+
+Agent checks add application-supplied state, such as an admission limit. Restrict their transport and define what stale or absent agent data means. An unauthenticated agent endpoint must not become an arbitrary traffic control interface for an untrusted network.
+
+For each check, record:
+
+- The exact destination, transport, name, and expected response.
+- The interval and transition thresholds.
+- The maximum acceptable delay before removing a failed server.
+- The conditions for admitting a recovering server.
+- Whether dependencies are checked locally or separately.
+
+#### Terminate TLS at HAProxy
+
+A PEM used by `crt` must provide the material required by your package and deployment layout, including the matching private key and certificate chain. Keep its permissions narrow and stage replacements as complete artifacts.
+
+This frontend terminates client TLS and selects the earlier HTTP pool:
+
+```haproxy
+frontend field_tls
+    bind :443 ssl crt /etc/haproxy/tls/server.pem alpn h2,http/1.1
+    mode http
+    http-request set-header X-Forwarded-Proto https
+    default_backend field_apps
+```
+
+Use the maintained package's TLS defaults unless a documented compatibility or policy requirement demands an override. Copying a long cipher string from an old deployment can disable newer protections or break clients.
+
+To encrypt and verify the backend connection, use a server line such as:
+
+```haproxy
+server app1 192.0.2.11:8443 ssl verify required ca-file /etc/haproxy/tls/backend-ca.pem sni str(app.example.internal) verifyhost app.example.internal check check-sni app.example.internal
+```
+
+This is a replacement server line, not an additional server with the same name. Verify both the live request and health-check TLS behavior. A trusted issuer without the expected server identity is insufficient authentication.
+
+#### Require a Client Certificate
+
+For a TLS frontend that requires machine credentials, add a client trust bundle and mandatory verification to the listener:
+
+```haproxy
+bind :443 ssl crt /etc/haproxy/tls/server.pem ca-file /etc/haproxy/tls/client-ca.pem verify required alpn h2,http/1.1
+```
+
+Test a valid client and two negative cases: no certificate and a certificate from an untrusted CA. Application authorization must still decide which accepted identity may perform the requested operation.
+
+Probe with a lab client identity:
+
+```console
+$ curl --fail --show-error --cacert lab-root.pem --cert client-chain.pem --key client.key https://app.example.internal/
+```
+
+If identity is translated into an HTTP header, replace any inbound value and ensure clients cannot bypass the proxy. A downstream application must not mistake a client-supplied header for a verified certificate identity.
+
+#### Pass TLS Through Instead
+
+TCP passthrough preserves the end-to-end TLS session. HAProxy cannot inspect encrypted HTTP paths in this mode. Routing by the visible TLS ClientHello is a transport decision, not client authentication.
+
+A lab SNI-routing fragment is:
+
+```haproxy
+frontend field_passthrough
+    bind :8443
+    mode tcp
+    timeout client 1m
+    tcp-request inspect-delay 5s
+    tcp-request content accept if { req.ssl_hello_type 1 }
+    use_backend field_tls_pool if { req.ssl_sni -i app.example.internal }
+    default_backend field_tls_pool
+
+backend field_tls_pool
+    mode tcp
+    timeout server 1m
+    server app1 192.0.2.11:443 check
+```
+
+The fallback deliberately goes to the same lab pool. In production, choose an explicit policy for missing or unexpected SNI. Encrypted ClientHello and clients without a usable visible name require a separate design.
+
+Do not add `ssl` to the passthrough backend server merely because the payload is TLS. That would create another TLS layer rather than terminate the inner one. The backend application must receive the original TLS stream.
+
+#### Preserve Client Addresses Intentionally
+
+HTTP forwarding headers and the PROXY protocol solve different problems. For HTTP, overwrite or extend headers only within a defined chain of trusted proxies. For TCP, the receiver must explicitly support the PROXY preamble.
+
+This server option sends PROXY protocol version 2:
+
+```haproxy
+server app1 192.0.2.11:443 send-proxy-v2 check
+```
+
+Do not enable it until the receiver expects it. Conversely, a listener with `accept-proxy` must be reachable only by trusted senders; an ordinary client must not choose the source identity used by policy.
+
+Test the application-visible address and the proxy's own connection logs. If a policy keys on source IP, a change of address handling is also a policy change and needs negative tests.
+
+#### Set Timeouts by Failure Phase
+
+A timeout bounds a particular wait. Increasing all values together can turn a quick failure into an accumulating queue without repairing the cause.
+
+| Timeout | Wait to Bound |
+| --- | --- |
+| connect | Establish a backend connection |
+| client | Client-side inactivity |
+| server | Server-side inactivity |
+| http-request | Receive an HTTP request within the configured bound |
+| http-keep-alive | Wait for another request on an idle HTTP connection |
+| queue | Wait for a server connection slot |
+| tunnel | Inactivity after the connection becomes a tunnel |
+
+Align proxy deadlines with application and caller behavior. When a caller gives up first, the application may still complete a write. A retry from the caller can duplicate that write unless the application supports idempotency.
+
+For streaming workloads, test the idle interval as well as continuous data. A chatty test can pass while a quiet but legitimate connection times out.
+
+#### Use Stick Tables for Bounded Rate State
+
+A stick table stores a bounded set of keys and counters. Select a key that represents the actor you mean to limit; source address can combine many users behind a gateway.
+
+This HTTP frontend fragment tracks request rate by source address:
+
+```haproxy
+stick-table type ip size 100k expire 30s store http_req_rate(10s)
+http-request track-sc0 src
+http-request deny deny_status 429 if { sc_http_req_rate(0) gt 100 }
+```
+
+:::caution
+Enforcing a new limit can reject legitimate traffic. Measure the normal request pattern, test in a lab, and preserve the prior configuration. The numbers above are examples, not a capacity recommendation.
+:::
+
+Determine whether multiple proxy instances need coordinated counters. A per-instance limit is not a fleet-wide limit. Peer replication introduces its own availability and state-consistency questions; test restart and partition behavior before depending on it for a strict quota.
+
+#### Protect and Use the Runtime Socket
+
+The runtime API can inspect and change the running process. An admin-level socket is an administrative capability; keep it off untrusted networks.
+
+In `global`, a local socket can be configured as:
+
+```haproxy
+stats socket /run/haproxy/admin.sock mode 600 level admin
+```
+
+Create its parent directory through the service package or a controlled runtime-directory mechanism. Do not make the socket world-writable to let a monitoring agent connect. Use a suitably restricted interface instead.
+
+Read process information:
+
+```console
+$ printf 'show info\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+```
+
+Read server statistics:
+
+```console
+$ printf 'show stat\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+```
+
+Runtime changes and declarative configuration can diverge. Record every operational change and reconcile its intended persistence before a reload.
+
+#### Drain a Server Before Maintenance
+
+Draining avoids sending ordinary new work to a server while established sessions finish. Persistence rules can affect what drain admits; maintenance state is a different control. Read the exact state semantics for your release.
+
+Before starting, prove the remaining pool can carry the service and record the target's active sessions. Do not drain the only functioning backend.
+
+:::caution
+The following command changes traffic distribution. Use the lab pool first, then an approved maintenance window with capacity headroom.
+:::
+
+Put the lab server in drain state:
+
+```console
+$ printf 'set server field_apps/app1 state drain\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+```
+
+Watch `show stat` and application activity until the relevant work completes. Do not terminate sessions merely because an arbitrary sleep elapsed.
+
+After maintenance and direct health verification, restore admission:
+
+```console
+$ printf 'set server field_apps/app1 state ready\n' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+```
+
+Recheck the pool and an application transaction. A runtime response without an error is not evidence that the application resumed serving correctly.
+
+#### Observe the Service
+
+Use request logs, server state, queue depth, connection counts, and check transitions together. HTTP log timing fields identify phases of a request; interpret the format configured by the installed release rather than guessing positions from a different log template.
+
+Termination flags describe where and why a session ended. They are not a complete root-cause diagnosis. Preserve the corresponding backend and network evidence before restarting the proxy.
+
+The built-in Prometheus exporter can be exposed on a local listener when the installed binary includes it:
+
+```haproxy
+frontend field_metrics
+    bind 127.0.0.1:8405
+    mode http
+    http-request use-service prometheus-exporter if { path /metrics }
+    http-request deny
+```
+
+Keep metrics and any stats page on a management path. They reveal topology and service state; adding authentication does not justify broad exposure without a reason.
+
+Read the local metrics endpoint:
+
+```console
+$ curl --fail --show-error http://127.0.0.1:8405/metrics
+```
+
+#### Reload Without Confusing It With a Restart
+
+The package service's master-worker and reload integration determines how listeners and old workers transition. Inspect the unit before replacing its reload command with a copied shell snippet.
+
+Read the service definition:
+
+```console
+$ systemctl cat haproxy
+```
+
+Validate the prospective configuration:
+
+```console
+$ sudo haproxy -c -f /etc/haproxy/haproxy.cfg
+```
+
+:::caution
+A reload changes routing for new connections. Keep the old complete configuration and test on one redundant instance first. Long-lived sessions and process limits must be part of the acceptance test.
+:::
+
+Use the package-managed reload:
+
+```console
+$ sudo systemctl reload haproxy
+```
+
+Check new connections and ongoing sessions, process state, and the logs. If the change fails acceptance, restore the old configuration, validate it, and reload. A database or backend migration is not undone by a proxy rollback.
+
+#### Kubernetes and Disconnected Sites
+
+An HAProxy ingress controller translates Kubernetes resources into proxy configuration. Its reconciliation and supported resource APIs belong to that controller's version, not the standalone HAProxy CLI. Use the controller's documentation when debugging generated configuration.
+
+For isolated sites, carry the binary or image, package dependencies, certificates, trust bundles, configuration, and rollback artifacts. Record DNS dependencies for backend discovery. Test a cold start while disconnected; an already-running proxy may conceal a startup-time dependency.
+
+Keep expiry, backend failure, and notification-delivery monitoring local enough to remain useful when the external link is unavailable.
+
+#### Troubleshoot by Symptom
+
+Find the boundary that produced the failure before changing its policy.
+
+| Symptom | Inspect | Avoid |
+| --- | --- | --- |
+| 503 | Pool availability, check status, connection limits | Marking every server healthy by force |
+| 504 | Backend timing, queueing, and deadlines | Increasing all timeouts together |
+| TLS handshake failure | Name, chain, key, client certificate | Disabling verification as a permanent fix |
+| Backend flapping | Exact check request and thresholds | Treating a TCP accept as full readiness |
+| CLOSE\_WAIT growth | Endpoint shutdown and application socket handling | Assuming the load balancer owns every leaked socket |
+| Wrong source address | Forwarded-header trust or PROXY contract | Trusting arbitrary client headers |
+| Reload leaves old workers | Long-lived sessions and configured limits | Killing them before checking active work |
+
+#### Quick Reference
+
+Use inspection commands first. Runtime changes require the preparation described in their chapters.
+
+| Task | Command or Runtime Request |
+| --- | --- |
+| Version and features | `haproxy -vv` |
+| Validate | `haproxy -c -f /etc/haproxy/haproxy.cfg` |
+| Service definition | `systemctl cat haproxy` |
+| Process statistics | `show info` |
+| Server statistics | `show stat` |
+| Drain | `set server field_apps/app1 state drain` |
+| Restore admission | `set server field_apps/app1 state ready` |
+| Reload after validation | `sudo systemctl reload haproxy` |
+
+#### Sources and Next Reading
+
+These public sources define the configuration and runtime interfaces used in this edition. Read version notes and context restrictions with each keyword.
+
+- [HAProxy 3.2 configuration manual](https://docs.haproxy.org/3.2/configuration.html).
+- [HAProxy 3.2 management guide](https://docs.haproxy.org/3.2/management.html).
+- [Release and support information](https://www.haproxy.org/).
+- [Health-check tasks](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/reliability/health-checks/).
+- [Client certificate authentication](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/security/authentication/client-certificate-authentication/).
+- [Stick-table operations](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/proxying-essentials/custom-rules/stick-tables/).
+
+Continue with *mTLS and X.509* for trust rotation and *Platform Triage* for cross-component diagnosis. The shared edition embeds Saira, Chakra Petch, and IBM Plex Mono under their bundled open font licenses.
+
+
+### Traefik Field Manual
+
+#### About This Manual
+
+Use Traefik to turn discovered services into explicit routes without losing track of who controls configuration, certificates, and access. You need a disposable host, a Traefik binary or pinned container, and a test HTTP backend. Read *Docker and Podman* or *Kubernetes* before using those providers.
+
+This edition uses the **Traefik Proxy v3.6 documentation** as its compatibility baseline, checked on 16 November 2026. It does not claim that v3.6 is the latest supported branch. Follow the migration notes for the release you deploy. Examples are documentation-checked lab configurations, not a live availability or performance test.
+
+The `$` prompt is not typed. Replace angle-bracketed placeholders. Names under `example.internal` and documentation addresses describe a lab. Use a release-pinned package or image and retain a working rollback artifact.
+
+Read the installed version:
+
+```console
+$ traefik version
+```
+
+#### Separate Startup Configuration From Routing
+
+Entry points, provider connections, logging, and certificate resolvers belong to installation configuration. Routers, services, middlewares, and supplied certificates belong to routing configuration. Changing one does not imply that the other is reloaded by the same mechanism.
+
+Use a single chosen source for installation configuration. Do not scatter the same option across a file, CLI flags, and environment variables and then rely on an assumed merge order.
+
+A request crosses these objects:
+
+| Object | Question It Answers |
+| --- | --- |
+| Entry point | Which address and port accept the connection? |
+| Router | Which rule selects this request? |
+| Middleware | What happens before or after forwarding? |
+| Service | Which backend receives the request? |
+| Servers transport | How is the backend connection established and trusted? |
+| TLS option | What TLS policy applies to the client connection? |
+
+Provider names qualify objects. `field-app@file` and `field-app@docker` are not interchangeable. Use the qualified name when crossing provider boundaries so a similarly named object cannot silently change the design.
+
+#### Start With a File-Provider Lab
+
+Create `/tmp/traefik-field` and a `dynamic` directory inside it. Start a disposable application on `127.0.0.1:9000` independently. The following installation file binds Traefik only to loopback.
+
+Save it as `/tmp/traefik-field/traefik.yaml`:
+
+```yaml
+entryPoints:
+  web:
+    address: "127.0.0.1:8080"
+providers:
+  file:
+    directory: /tmp/traefik-field/dynamic
+    watch: true
+log:
+  level: INFO
+accessLog:
+  format: json
+```
+
+Save this routing file as `dynamic/app.yaml`:
+
+```yaml
+http:
+  routers:
+    field-app:
+      entryPoints:
+        - web
+      rule: Host(`app.example.internal`)
+      service: field-app
+  services:
+    field-app:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:9000
+```
+
+:::caution
+The next command opens the configured listener. Use a disposable host and confirm port 8080 is not already serving another application.
+:::
+
+Run Traefik in a dedicated terminal:
+
+```console
+$ traefik --configFile=/tmp/traefik-field/traefik.yaml
+```
+
+Test the host rule without modifying DNS:
+
+```console
+$ curl --show-error --resolve app.example.internal:8080:127.0.0.1 http://app.example.internal:8080/
+```
+
+The response should come from the disposable backend. Also request an unmatched host and confirm it does not reach that backend. A successful health probe with the wrong Host value may be testing no router at all.
+
+Stop the foreground process with Ctrl-C when finished. Remove the lab directory only after preserving any diagnostic logs you need.
+
+#### Publish File Updates as Complete Changes
+
+A watched directory makes routing changes convenient, but the file must remain visible through the actual mount. Bind-mounting a single file can interact badly with an editor that replaces that file by rename. Prefer mounting the containing directory and test the update method.
+
+Keep an entire valid routing document ready before replacing the active one. Avoid saving a half-edited YAML document into the watched directory while constructing the rest of the configuration.
+
+After an update, inspect logs for provider errors and send a fresh request. Do not assume that a changed file timestamp proves the new router is active. For rollback, restore the last complete known-good document and repeat the same request and refusal tests.
+
+#### Match Hosts and Paths Deliberately
+
+A router rule is a selection expression, not an authorization policy by itself. A path match decides where traffic goes; the application or a trusted authentication boundary decides what the caller may do.
+
+This rule selects one host and a path prefix:
+
+```yaml
+rule: Host(`app.example.internal`) && PathPrefix(`/api/`)
+```
+
+Use explicit priorities when overlapping rules need a deliberate ordering. Test an exact API route, a nested route, and a path just outside the intended prefix. A broad fallback can mask a typo in a more specific rule.
+
+Path rewriting belongs to middleware. Before stripping a prefix, determine whether the backend generates redirects, absolute links, or cookie paths that assume the original public prefix.
+
+A strip-prefix middleware has this shape under `http.middlewares`:
+
+```yaml
+field-strip:
+  stripPrefix:
+    prefixes:
+      - /api
+```
+
+Attach it to the intended router and verify the upstream path in a lab log. Do not add rewriting merely because one endpoint returns 404.
+
+#### Compose Middleware in an Intentional Order
+
+Middlewares execute in the configured order. Redirecting, authenticating, rewriting, and retrying are different operations with different consequences. Write down the expected request shape at each boundary.
+
+For example, redirecting a cleartext request to HTTPS does not authenticate it. A security-header middleware does not validate a session. A retry can repeat work the backend already performed.
+
+Use separate named middlewares so changes are reviewable. Avoid one shared chain for applications with incompatible login, path, or streaming needs. Test both accepted and refused traffic after changing the chain.
+
+##### Treat Forward Authentication as a Trust Boundary
+
+A forward-auth service receives request information and returns a decision. Only copy the response headers the backend needs. Overwrite client-supplied identity headers, and keep the backend unreachable through a path that skips the authentication decision.
+
+If forwarded headers are accepted from another proxy, constrain that proxy by address and topology. Setting a global trust switch to resolve a redirect loop can let a client choose security-relevant metadata.
+
+#### Use Docker Discovery With Explicit Exposure
+
+The Docker provider can discover labels and container endpoints. Access to the Docker API is a powerful host capability, even when the filesystem mount holding the socket is marked read-only. Restrict the API path and the operations available to the proxy.
+
+Use explicit exposure in the installation configuration:
+
+```yaml
+providers:
+  docker:
+    exposedByDefault: false
+    network: field-proxy
+```
+
+Merge that provider into the chosen installation file rather than creating a second conflicting `providers` mapping. The Docker network must already exist and include the proxy and the application.
+
+An application can declare labels such as:
+
+```yaml
+labels:
+  - traefik.enable=true
+  - traefik.http.routers.field-app.rule=Host(`app.example.internal`)
+  - traefik.http.routers.field-app.entrypoints=web
+  - traefik.http.services.field-app.loadbalancer.server.port=9000
+  - traefik.docker.network=field-proxy
+```
+
+Port 9000 is the container's listening port, not a host-published port. Verify that the process listens on the container interface reachable from Traefik. A listener bound only to the application's own loopback is not reachable from another container.
+
+Inspect membership of the shared Docker network:
+
+```console
+$ docker network inspect field-proxy
+```
+
+Do not put secrets into labels. Labels are discoverable configuration and can appear in diagnostics, APIs, and backups.
+
+#### Discover Kubernetes Services Carefully
+
+Traefik supports distinct Kubernetes provider models, including Ingress, custom resources, and Gateway API. Their schemas, permissions, and controller selection must match the deployed controller version.
+
+Before writing a route, inspect the resources installed in the cluster:
+
+```console
+$ kubectl api-resources
+```
+
+Check which ingress classes exist:
+
+```console
+$ kubectl get ingressclass
+```
+
+Do not copy a custom-resource example into a cluster missing its CRDs. Install compatible definitions through the platform's controlled release process, then validate the object with server-side dry run before applying it.
+
+The route and its backend Service are separate resources. When a route exists but returns an upstream error, inspect the Service selector and EndpointSlices before changing the external listener.
+
+Read the selected service endpoints:
+
+```console
+$ kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service>
+```
+
+Replace `<namespace>` and `<service>` with the test workload. An empty endpoint set points to readiness or selection, not certificate issuance.
+
+#### Supply Certificates for an Isolated Site
+
+A disconnected site cannot rely on a public ACME service being reachable at renewal time. Use an appropriate local issuer or deliver certificates through a controlled process with monitored expiry and overlap.
+
+Add a secure entry point to installation configuration:
+
+```yaml
+entryPoints:
+  websecure:
+    address: ":443"
+```
+
+In the file provider, supply certificate paths visible to Traefik:
+
+```yaml
+tls:
+  certificates:
+    - certFile: /certs/app-chain.pem
+      keyFile: /certs/app.key
+```
+
+On the intended HTTP router, select `websecure` and enable TLS:
+
+```yaml
+entryPoints:
+  - websecure
+tls: {}
+```
+
+These fragments belong in different configuration levels. The router's `tls` field is not the top-level certificate store. Check the complete document structure before activation.
+
+Test a fresh handshake with the expected server name and trusted root:
+
+```console
+$ curl --fail --show-error --cacert lab-root.pem https://app.example.internal/
+```
+
+If the default certificate appears, inspect SNI, the loaded certificate names, file visibility, and router TLS configuration. Do not fix it by teaching the client to skip verification.
+
+#### Plan ACME as a Stateful Dependency
+
+An ACME resolver needs a reachable certificate authority and the conditions required by its chosen challenge. HTTP, TLS-ALPN, and DNS challenges have different network and credential requirements.
+
+Preserve the resolver's account and certificate storage with restrictive permissions and a tested backup. Do not assume a shared writable storage file is a supported high-availability coordination mechanism for multiple Traefik instances.
+
+Use the CA's staging environment for commissioning and monitor issuance errors before real certificates approach expiry. Renewal success requires the complete challenge path, not just outbound access from the proxy.
+
+For a local private CA, document how clients obtain trust. A certificate issued successfully by that CA is not automatically trusted by browsers, pods, or command-line clients.
+
+#### Require Mutual TLS
+
+A TLS option can require a client certificate from an approved issuer. This is authentication; resource authorization remains a separate decision.
+
+Define an option in the file provider:
+
+```yaml
+tls:
+  options:
+    field-client-auth:
+      minVersion: VersionTLS12
+      clientAuth:
+        caFiles:
+          - /certs/client-ca.pem
+        clientAuthType: RequireAndVerifyClientCert
+```
+
+Reference it from the intended router:
+
+```yaml
+tls:
+  options: field-client-auth@file
+```
+
+Test valid, missing, expired, and untrusted client credentials. If multiple routers share a hostname, inspect how TLS options are associated with that name; HTTP path selection happens after the TLS handshake.
+
+Do not assume a path-specific router can request a different client certificate after a connection has already been established.
+
+#### Verify Backend TLS Separately
+
+The proxy-to-backend connection has its own identity check. Use a named servers transport to supply the trust bundle and expected name.
+
+Define the transport under `http`:
+
+```yaml
+serversTransports:
+  field-backend:
+    serverName: backend.example.internal
+    rootCAs:
+      - /certs/backend-ca.pem
+```
+
+Select it from the load-balancer service:
+
+```yaml
+loadBalancer:
+  serversTransport: field-backend
+  servers:
+    - url: https://192.0.2.20:8443
+```
+
+Qualify the transport with `@file` when referencing it from another provider. Keep certificate verification on. An insecure transport can make a broken trust configuration look healthy while allowing the wrong backend identity.
+
+#### Bound Health Checks and Timeouts
+
+Service health checks should test a stable readiness contract. Keep the request small and bounded; do not make every proxy periodically execute an expensive end-to-end transaction.
+
+For a file-provider HTTP service, add:
+
+```yaml
+healthCheck:
+  path: /healthz
+  interval: 10s
+  timeout: 3s
+```
+
+Place this under the service's `loadBalancer`. Confirm the endpoint accepts the proxy's host and transport behavior. A health endpoint that requires a browser session may cause every backend to be removed from service.
+
+Set forwarding timeouts on the appropriate transport and incoming timeouts on the entry point. A streaming connection needs idle behavior compatible with its heartbeat and cancellation design, not arbitrarily large values.
+
+#### Keep the Dashboard Private
+
+The dashboard and API expose routing and service information. Do not use insecure dashboard mode as a production shortcut. A private management router with explicit authentication is a separate administrative surface.
+
+Enable the API in installation configuration only when needed, then route to `api@internal` through the intended protected management path. Include both dashboard and API paths in that router's rule, and test refusals from outside the management boundary.
+
+A dashboard that lists a router proves discovery, not successful backend traffic. Keep an independent application probe in the acceptance checklist.
+
+#### Make Logs Useful Without Leaking Credentials
+
+Use access records to correlate router, service, downstream status, upstream status, and duration. Keep Authorization and cookie headers out of routine logs. Diagnostic logging can reveal more than normal access records.
+
+For a package-managed service, inspect recent messages:
+
+```console
+$ journalctl -u traefik -n 100 --no-pager
+```
+
+For a Compose service, use its actual service name:
+
+```console
+$ docker compose logs --tail 100 traefik
+```
+
+Compare a single bounded request with provider errors at the same time. Increasing log verbosity across a busy fleet can create a second incident through storage pressure. Limit its scope and restore the normal level.
+
+#### Upgrade the Controller and Configuration Together
+
+Read minor-version migration notes as well as major-version guides. Configuration schemas, rule syntax, provider behavior, and API permissions can change independently of the application's own image.
+
+Keep the previous image, installation configuration, routing configuration, certificate storage, and compatible Kubernetes resource definitions together. Test on one instance with normal traffic and negative authorization cases.
+
+For a file-provider change, prove that the update was accepted and the rollback document is accepted too. For an installation change, plan the process restart and redundant serving capacity explicitly.
+
+#### Troubleshoot by Symptom
+
+Choose the layer from the observation before editing a configuration object.
+
+| Symptom | First Check | Next Check |
+| --- | --- | --- |
+| 404 | Entry point, Host, and router rule | Provider load errors and priority |
+| 502 | Service URL and target port | Backend TLS and container network |
+| 503 | Healthy servers available | Readiness contract and EndpointSlices |
+| Default certificate | SNI and supplied certificate names | File mount and router TLS |
+| Redirect loop | Scheme seen by the app | Trusted forwarded headers and app URL |
+| Old route persists | Watched directory and file replacement | Provider log and complete document |
+| Dashboard works, app fails | Dashboard is not an app probe | Selected service and backend request |
+
+#### Quick Reference
+
+Use these inspection commands with the actual service and namespace names.
+
+| Task | Command |
+| --- | --- |
+| Version | `traefik version` |
+| Available options | `traefik --help` |
+| Local route probe | `curl -H 'Host: app.example.internal' http://127.0.0.1:8080/` |
+| Compose state | `docker compose ps` |
+| Shared network | `docker network inspect field-proxy` |
+| Kubernetes API types | `kubectl api-resources` |
+| Ingress classes | `kubectl get ingressclass` |
+| Package logs | `journalctl -u traefik -n 100 --no-pager` |
+
+#### Sources and Next Reading
+
+Use these public versioned references with the migration guide for your installed release. A successful YAML parse is not a Traefik semantic check.
+
+- [File routing structure](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/other-providers/file/).
+- [HTTP routers](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/routing/router/).
+- [Services and checks](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/load-balancing/service/).
+- [Docker discovery](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/providers/docker/).
+- [API and dashboard](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/api-dashboard/).
+- [ACME resolver](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/tls/certificate-resolvers/acme/).
+
+Read *mTLS and X.509* for certificate lifecycle design and *Platform Triage* for diagnosing dependencies outside the proxy. The shared edition uses Saira, Chakra Petch, and IBM Plex Mono with their bundled open font licenses.
+
+
+### Cilium Field Manual
+
+#### About This Manual
+
+Cilium connects Kubernetes workloads and enforces network policy. Use this manual to establish a known-good path, restrict it deliberately, and locate the point where packets stop. Read the *Networking* and *Kubernetes* manuals first. You need a disposable Linux Kubernetes cluster, administrator access, and a separate recovery path to its nodes.
+
+The documentation baseline is Cilium 1.20.4, checked on 16 November 2026. Examples use Kubernetes NetworkPolicy v1 and CiliumNetworkPolicy v2. Installation depends on the distribution, kernel, addressing, and existing container network interface (CNI). This is not an in-place CNI migration guide. The cluster exercises have not been executed for this edition; treat their results as acceptance criteria, not measured outcomes.
+
+Commands run in zsh; do not type the `$` prompt. Replace angle-bracketed placeholders before execution. All mutations belong in the disposable lab. Keep the chosen Cilium release, CLI version, chart, values, and image digests in the lab record. A moving documentation URL is not a release pin.
+
+Edition note: Saira, Chakra Petch, and IBM Plex Mono are used under the SIL Open Font License.
+
+#### Understand the Packet Path
+
+A pod sends traffic through its network namespace and the node datapath. Cilium uses extended Berkeley Packet Filter (eBPF) programs and maps in the Linux kernel for networking functions. The agent configures that datapath; the operator performs cluster-level work. Kubernetes objects provide desired state. Those are separate failure surfaces.
+
+Start a diagnosis with one source pod, one destination, one protocol, and one port. Record whether the destination is a pod address, a Service address, or a name. A name first introduces DNS. A Service introduces backend selection. A cross-node request introduces the underlay or tunnel. An HTTP policy may introduce a proxy. Do not combine these into one unexplained timeout.
+
+An endpoint's security identity represents labels used for policy decisions. Changing labels can change authorization even when the application and address stay the same. Review deployment labels as part of the security contract.
+
+##### Separate Three Observations
+
+Keep these observations together in an incident record:
+
+| Observation | What It Establishes |
+| --- | --- |
+| Agent health | The networking components report their own state |
+| A flow verdict | A particular observed flow was forwarded or dropped |
+| Application response | The intended operation completed at that moment |
+
+A forwarded packet does not prove that the server accepted the request. A healthy agent does not prove that a route on the physical network exists. A successful request from one node does not prove every node works.
+
+Source: [Cilium introduction](https://docs.cilium.io/en/stable/overview/intro/).
+
+#### Prepare a Recoverable Lab
+
+Before installation, record pod and Service ranges, node addresses, MTU, kernel versions, firewall rules, and the existing CNI. Decide whether the installation uses tunneling or native routing and whether Cilium replaces kube-proxy. Choose these from the distribution-specific installation guide. Do not infer compatibility from a successful Helm render.
+
+:::caution
+Replacing an existing CNI can interrupt all pod networking. Use a new lab cluster for this manual. Keep node access independent of the pod network and preserve cluster provisioning files before installing Cilium.
+:::
+
+Use a pinned chart and saved values. Transfer images for every enabled component, including the operator, Hubble Relay, and optional proxies. A successful install with warm image caches does not prove an offline rebuild.
+
+Inspect the selected context before any mutation:
+
+```console
+$ kubectl config current-context
+```
+
+After installing by the release's distribution-specific procedure, inspect Cilium from a matching CLI:
+
+```console
+$ cilium status
+```
+
+Record failures before running workload tests. The connectivity test creates resources and generates traffic; run it only on the disposable cluster:
+
+```console
+$ cilium connectivity test
+```
+
+Result: evaluate every subtest, including skipped tests and external-network dependencies. An external probe cannot succeed in an isolated lab without an equivalent local fixture. Preserve the test report and clean up resources according to that CLI release's test options.
+
+Source: [Installation](https://docs.cilium.io/en/stable/gettingstarted/k8s-install-default/).
+
+#### Establish a Baseline Request
+
+Before you begin, select a cached, pinned server image and client image. The client must provide a shell and curl; the server must listen on TCP 8080. Substitute those images into this file, `workloads.yaml`. Their entrypoints must already provide the stated behavior. Record those image contracts.
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pfm-net
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: server
+  namespace: pfm-net
+  labels:
+    app: server
+spec:
+  containers:
+    - name: server
+      image: <server-image-by-digest>
+      ports:
+        - containerPort: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: pfm-net
+  labels:
+    app: client
+spec:
+  containers:
+    - name: client
+      image: <client-image-by-digest>
+      command: ["sh", "-c", "sleep 3600"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: server
+  namespace: pfm-net
+spec:
+  selector:
+    app: server
+  ports:
+    - port: 8080
+      targetPort: 8080
+```
+
+This creates only lab resources. Apply the substituted manifest:
+
+```console
+$ kubectl apply -f workloads.yaml
+```
+
+Wait for both containers to be ready:
+
+```console
+$ kubectl wait -n pfm-net --for=condition=Ready pod --all \
+  --timeout=120s
+```
+
+Request the service from the client:
+
+```console
+$ kubectl exec -n pfm-net client -- curl --fail --max-time 5 \
+  http://server:8080/
+```
+
+Result: the server returns its expected response. If this fails, inspect pod status, EndpointSlices, server logs, and DNS before adding policy. Save the response and timestamps. This baseline prevents a broken application from being mistaken for successful policy enforcement.
+
+Source: [Services](https://kubernetes.io/docs/concepts/services-networking/service/).
+
+#### Deny, Allow, and Prove the Difference
+
+NetworkPolicy allows are additive. A policy cannot subtract an allow granted by another Kubernetes NetworkPolicy. Cilium's explicit deny rules have their own precedence; do not confuse the two models. In the default Cilium policy mode, selection enables default denial for the applicable direction.
+
+Before you begin, confirm the baseline request works and inspect existing policies in the namespace. Save this ingress-only policy as `deny.yaml`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: server-ingress
+  namespace: pfm-net
+spec:
+  podSelector:
+    matchLabels:
+      app: server
+  policyTypes: [Ingress]
+  ingress: []
+```
+
+Applying it intentionally blocks ingress to the lab server:
+
+```console
+$ kubectl apply -f deny.yaml
+```
+
+Repeat the baseline curl in a new connection. It must fail; the client remains able to resolve DNS because this policy does not restrict its egress. Record the drop evidence. If the request still succeeds, check policy mode, endpoint selection, preexisting allow policies, and whether you tested the same path.
+
+Now save `allow.yaml`. Its name deliberately matches the first policy so applying it replaces that object's empty ingress list:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: server-ingress
+  namespace: pfm-net
+spec:
+  podSelector:
+    matchLabels:
+      app: server
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: client
+      ports:
+        - protocol: TCP
+          port: 8080
+```
+
+Allow the intended caller:
+
+```console
+$ kubectl apply -f allow.yaml
+```
+
+Result: the original request succeeds. As a negative control, change only the lab client's label to `app=untrusted` and repeat the request. It must fail. Restore `app=client`, then prove success again. The podSelector in this rule selects peers in the policy's namespace; cross-namespace access needs an intentional namespace selector.
+
+Cleanup deletes the disposable workloads and policies, not Cilium itself:
+
+```console
+$ kubectl delete namespace pfm-net
+```
+
+Sources: [Policy modes](https://docs.cilium.io/en/stable/security/policy/intro/), [Deny precedence](https://docs.cilium.io/en/stable/security/policy/deny/), and [NetworkPolicy semantics](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
+
+#### Observe Drops With Hubble
+
+Hubble exposes network observations. Relay collects observations from nodes; the client queries them. Missing Relay connectivity can hide flows even while application traffic works. Check observer health before treating an empty result as proof that no request occurred.
+
+Before you begin, enable Hubble and Relay using the saved deployment values. The documented `cilium hubble enable` operation changes the installation and can restart agents. Schedule it as a networking change, not an incident-time read-only command. Relay needs access to node Hubble listeners, including the documented TCP 4244 path.
+
+In a separate lab terminal, keep the Relay port-forward open:
+
+```console
+$ cilium hubble port-forward
+```
+
+Inspect recent flows during a repeat of the policy test:
+
+```console
+$ hubble observe --since 3m --namespace pfm-net
+```
+
+Record source and destination identities, protocol, port, verdict, and time. Compare failed and successful controls. Hubble's bounded observation history is not a complete, durable audit trail. Export and retain the evidence needed for your incident process without collecting unnecessary payload details.
+
+Source: [Hubble setup](https://docs.cilium.io/en/stable/observability/hubble/setup/).
+
+#### Diagnose DNS and MTU Separately
+
+DNS policy requires more than an application hostname. The client must reach its configured resolver. DNS inspection and fully qualified domain name policies introduce cache and proxy behavior. A name that resolved yesterday may map to different addresses after a TTL expires.
+
+First compare a name-based request with a direct address request to the same backend. Then inspect the resolver configured in the pod. Do not replace the system resolver as a diagnostic shortcut; that changes the dependency you are trying to measure.
+
+MTU faults often appear as small requests succeeding while larger transfers stall. Encapsulation consumes part of the path MTU. Compare same-node and cross-node traffic, then test payload sizes along the actual route. An ICMP block can hide path MTU feedback. Repeated application retries do not fix it.
+
+Keep a path worksheet with source node, destination node, tunnel mode, interface MTUs, observed packet size, and firewall counters. Change one variable at a time. Save node-level evidence before restarting an agent.
+
+Source: [Troubleshooting](https://docs.cilium.io/en/stable/operations/troubleshooting/).
+
+#### Operate Through Disconnection
+
+Loss of the Internet, Kubernetes API, a remote cluster, and the local node are different experiments. Existing programmed local forwarding can remain useful during a control-plane outage, but this is not a guarantee for new pods, identities, routes, agent restarts, or certificate renewal.
+
+For an island-mode acceptance exercise, keep two local workloads exchanging requests. Disconnect only the external uplink using the lab network's reversible control. Record existing connections and new connections separately. Then test a pod restart and an agent restart in separate trials. Restore the baseline between trials so failures have an attributable cause.
+
+Cluster Mesh connects clusters; it does not turn a partitioned remote service into a local one. Decide which services have local endpoints, where DNS resolves during isolation, and whether callers can tolerate a remote backend disappearing. Preserve independent recovery credentials and clock sources. Cached trust has an expiry time.
+
+The acceptance record should state the longest tested outage, the workloads that survived, the actions that failed, and how the environment recovered. Avoid the unqualified label "offline capable."
+
+Source: [Cluster Mesh](https://docs.cilium.io/en/stable/network/clustermesh/intro/).
+
+#### Size, Upgrade, and Recover
+
+Measure resource use with your actual workload count, connection churn, policy size, and observability settings. Connection tracking maps, proxy work, and flow retention consume different resources. There is no useful single memory allowance that describes every deployment.
+
+Before upgrading, preserve chart values, manifests, image digests, and the working test report. Read the exact version's upgrade and rollback support. Run the policy matrix on a representative lab before changing production. A chart rollback may not reverse every data-format or kernel-state change.
+
+When a node fails, separate scheduling health from network health. When an agent fails, collect status and logs before replacement. When a route fails, check the underlay instead of repeatedly reinstalling Cilium. Prefer a controlled node replacement over manually deleting unfamiliar BPF maps.
+
+Cilium is the wrong starting point if the team cannot operate Linux networking or cannot maintain compatible kernels. A simpler supported CNI may fit a small deployment better. Adopt extra L7, mesh, and routing features only when a requirement and an operational owner justify them.
+
+Source: [Upgrade guidance](https://docs.cilium.io/en/stable/operations/upgrade/).
+
+#### Field Reference
+
+Use the smallest observation that answers the current question:
+
+| Question | Evidence |
+| --- | --- |
+| Are agents healthy? | Cilium status and affected node logs |
+| Does a selector match? | Pod labels and all selecting policies |
+| Does the Service have backends? | EndpointSlices and readiness |
+| Where is traffic dropped? | Hubble verdicts and node counters |
+| Is it only cross-node? | Paired same-node and cross-node tests |
+| Is the outage recoverable? | Restored positive and negative controls |
+
+A **CNI** connects container network namespaces. An **identity** groups endpoints for security decisions. A **datapath** processes packets. A **control plane** configures that processing. **Ingress** enters the selected endpoint; **egress** leaves it. **MTU** is the maximum transmission unit for a link.
+
+Read *cert-manager* next for certificate lifecycle dependencies, and *OpenTelemetry* for application evidence above the packet layer.
 
 
 ## Provisioning
@@ -32773,1931 +35341,6 @@ $ sudo mount -o remount,rw /
 - The USE method: [https://www.brendangregg.com/usemethod.html](https://www.brendangregg.com/usemethod.html)
 
 
-### Networking Field Manual
-
-#### About This Manual
-
-A command-first reference for diagnosing and fixing IP networking on Linux hosts in the field: addressing, routing, DNS, the connectivity ladder, packet capture, WireGuard, firewalls, and NAT. It targets **iproute2 7.1.0**, **nftables 1.1.7**, and **wireguard-tools 1.0.20260223**, the current stable releases as of 2026-10-27, on a modern systemd distribution. The other tools shown (tcpdump, tshark, mtr, dig, nc, curl) appear as current mainstream distributions ship them. BSD and macOS ship a different userland; divergences are flagged inline wherever a shown command differs.
-
-Every command was checked against the official documentation on 2026-10-27. Sample output appears only where it is deterministic. Version-dependent behavior is flagged inline.
-
-Addresses in examples come only from the private ranges (RFC 1918 and 100.64.0.0/10), and example names use `example.test`.
-
-#### Subnetting Without a Calculator
-
-All subnet math is powers of two. Memorize one table and read every mask from it.
-
-| Mask Bits Past the Octet | Block Size | Example Boundaries |
-| --- | --- | --- |
-| 1 (/25, /17, /9) | 128 | .0, .128 |
-| 2 (/26, /18, /10) | 64 | .0, .64, .128, .192 |
-| 3 (/27, /19, /11) | 32 | .0, .32, .64, ... |
-| 4 (/28, /20, /12) | 16 | .0, .16, .32, ... |
-| 5 (/29, /21, /13) | 8 | .0, .8, .16, ... |
-| 6 (/30, /22, /14) | 4 | .0, .4, .8, ... |
-| 7 (/31, /23, /15) | 2 | .0, .2, .4, ... |
-| 8 (/32, /24, /16) | 1 | every value |
-
-The block size is 256 divided by two for each mask bit past the octet boundary. The network address is the nearest boundary at or below the host; the broadcast is one less than the next boundary.
-
-**Worked /26.** Given `192.168.10.77/26`: /26 is two bits past /24, so the block size is 64 and the boundaries are .0, .64, .128, and .192. The address .77 falls in the .64 block. Network `192.168.10.64`, broadcast `192.168.10.127`, usable hosts `.65` through `.126`.
-
-**Worked /22.** Given `10.20.5.37/22`: /22 is two bits short of /24, so the block size is 4 in the **third** octet and the boundaries are 10.20.0.0, 10.20.4.0, 10.20.8.0, and so on. The third octet 5 falls in the 4 block. Network `10.20.4.0/22`, range `10.20.4.0` through `10.20.7.255`, broadcast `10.20.7.255`, 1022 usable hosts.
-
-Usable hosts per prefix is 2^(32 minus prefix) minus 2:
-
-| Prefix | Addresses | Usable Hosts |
-| --- | --- | --- |
-| /32 | 1 | 1 (host route) |
-| /31 | 2 | 2 (point-to-point, RFC 3021) |
-| /30 | 4 | 2 |
-| /29 | 8 | 6 |
-| /28 | 16 | 14 |
-| /27 | 32 | 30 |
-| /26 | 64 | 62 |
-| /25 | 128 | 126 |
-| /24 | 256 | 254 |
-| /23 | 512 | 510 |
-| /22 | 1024 | 1022 |
-| /21 | 2048 | 2046 |
-| /20 | 4096 | 4094 |
-| /16 | 65536 | 65534 |
-
-The ranges to recognize on sight:
-
-| Range | Name | Meaning |
-| --- | --- | --- |
-| 10.0.0.0/8 | RFC 1918 | Private |
-| 172.16.0.0/12 | RFC 1918 | Private (172.16.0.0 through 172.31.255.255) |
-| 192.168.0.0/16 | RFC 1918 | Private |
-| 100.64.0.0/10 | RFC 6598 | Carrier-grade NAT and overlay meshes (100.64.0.0 through 100.127.255.255) |
-| 169.254.0.0/16 | RFC 3927 | Link-local; a host that self-assigned after DHCP failed |
-| 127.0.0.0/8 | RFC 1122 | Loopback |
-| 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24 | RFC 5737 | Documentation only; never routed |
-
-#### Interfaces and Addresses
-
-`ip` changes are immediate and not persistent; a reboot restores whatever netplan, NetworkManager, or systemd-networkd renders. Make the same change in your network configuration before you leave.
-
-Print every interface, state, and address on one line each:
-
-```console
-$ ip -br addr
-```
-
-Print link states only, with MAC addresses:
-
-```console
-$ ip -br link
-```
-
-Print full detail for one interface:
-
-```console
-$ ip addr show dev eth0
-```
-
-Print packet and error counters for one interface:
-
-```console
-$ ip -s link show eth0
-```
-
-Add an address to an interface:
-
-```console
-# ip addr add 10.0.0.5/24 dev eth0
-```
-
-Remove an address:
-
-```console
-# ip addr del 10.0.0.5/24 dev eth0
-```
-
-Bring an interface up:
-
-```console
-# ip link set eth0 up
-```
-
-:::caution
-Downing the interface you are connected through drops your session and every connection the host carries on it. Confirm you are on a console or a second path first.
-:::
-
-Take an interface down:
-
-```console
-# ip link set eth0 down
-```
-
-Change the MTU on an interface:
-
-```console
-# ip link set eth0 mtu 1400
-```
-
-On macOS and the BSDs there is no `ip`; read interfaces with `ifconfig`:
-
-```console
-$ ifconfig en0
-```
-
-#### Routing
-
-Print the main routing table:
-
-```console
-$ ip route show
-```
-
-Print only the default route:
-
-```console
-$ ip route show default
-```
-
-Ask the kernel which route a destination takes, and from which source address:
-
-```console
-$ ip route get 10.20.30.40
-```
-
-Ask the same question as if the packet arrived from elsewhere, which is how you test forwarding decisions:
-
-```console
-$ ip route get 10.20.30.40 from 10.0.0.5 iif eth1
-```
-
-Add a static route:
-
-```console
-# ip route add 10.20.0.0/16 via 10.0.0.1 dev eth0
-```
-
-Add a default route:
-
-```console
-# ip route add default via 10.0.0.1
-```
-
-Replace the default route atomically:
-
-```console
-# ip route replace default via 10.0.0.2
-```
-
-Delete a route:
-
-```console
-# ip route del 10.20.0.0/16
-```
-
-Policy routing in one glance: rules select a table, tables hold routes. List the rules:
-
-```console
-$ ip rule show
-```
-
-Print one numbered table:
-
-```console
-$ ip route show table 100
-```
-
-Send one source network through its own table:
-
-```console
-# ip rule add from 10.0.2.0/24 lookup 100
-```
-
-Give that table its own default route:
-
-```console
-# ip route add default via 10.0.2.1 table 100
-```
-
-On macOS, print the routing table:
-
-```console
-$ netstat -rn
-```
-
-On macOS, ask which route a destination takes:
-
-```console
-$ route -n get 10.20.30.40
-```
-
-#### DNS Triage
-
-Work from the host's own resolver outward: what systemd-resolved thinks, then what a specific server answers, then what applications actually get through nsswitch.
-
-Print the resolver configuration per link:
-
-```console
-$ resolvectl status
-```
-
-Resolve a name the way systemd-resolved will:
-
-```console
-$ resolvectl query portal.example.test
-```
-
-Flush the resolved cache:
-
-```console
-$ resolvectl flush-caches
-```
-
-Ask a specific server directly, bypassing every cache and search domain:
-
-```console
-$ dig @10.0.0.53 portal.example.test
-```
-
-Print only the answer data:
-
-```console
-$ dig +short @10.0.0.53 portal.example.test
-```
-
-Follow the delegation from the root down, which shows where a name breaks:
-
-```console
-$ dig +trace portal.example.test
-```
-
-Look up the PTR record for an address:
-
-```console
-$ dig +short @10.0.0.53 -x 10.0.0.5
-```
-
-Resolve a name the way applications do, through nsswitch:
-
-```console
-$ getent hosts portal.example.test
-```
-
-:::note
-The search and ndots trap: with `search corp.example.test` and `options ndots:5` in `/etc/resolv.conf`, any name with fewer than five dots is tried with each search suffix appended **first**. That multiplies lookups, leaks internal names upstream, and makes short names resolve to something unexpected. A trailing dot (`portal.example.test.`) skips the search list entirely.
-:::
-
-The `hosts` line in `/etc/nsswitch.conf` sets the order applications resolve in:
-
-```text
-hosts: files resolve [!UNAVAIL=return] dns
-```
-
-`getent` follows that order and reads `/etc/hosts`; `dig` and `host` ignore both and go straight to a DNS server. When `dig` works and the application fails, suspect `/etc/hosts`, nsswitch order, or the stub resolver, not the DNS server.
-
-#### The Connectivity Ladder
-
-Climb in order: ICMP to the gateway, ICMP to the target, the path, the port, the protocol. Each rung isolates a layer.
-
-Ping with a fixed count:
-
-```console
-$ ping -c 4 10.0.0.1
-```
-
-Ping with a larger payload (1472 bytes of payload plus 28 bytes of headers fills a 1500 MTU):
-
-```console
-$ ping -c 4 -s 1472 10.0.0.1
-```
-
-Ping with the don't-fragment bit set, the MTU probe (on macOS use `-D` instead of `-M do`):
-
-```console
-$ ping -c 3 -M do -s 1472 10.0.0.1
-```
-
-Trace the path and loss per hop in report mode, 100 cycles:
-
-```console
-$ mtr -rwbc 100 10.0.0.1
-```
-
-Trace the path once, numerically:
-
-```console
-$ traceroute -n 10.20.30.40
-```
-
-Trace with TCP SYNs to a port that firewalls actually allow (on macOS use `-P tcp` instead of `-T`):
-
-```console
-# traceroute -T -p 443 -n 10.20.30.40
-```
-
-Trace with ICMP echo instead of UDP:
-
-```console
-# traceroute -I -n 10.20.30.40
-```
-
-Test one TCP port:
-
-```console
-$ nc -zv 10.0.0.5 443
-```
-
-Test one UDP port (only a definite ICMP refusal is conclusive; silence proves nothing):
-
-```console
-$ nc -zuv 10.0.0.5 53
-```
-
-:::note
-`-z` belongs to the OpenBSD netcat that Debian, Ubuntu, and macOS ship. Nmap's `ncat` does not have it; there, use `nc -v <host> <port> < /dev/null`.
-:::
-
-Listen on a scratch port to test reachability end to end:
-
-```console
-$ nc -l 9000
-```
-
-From the far side, connect to it:
-
-```console
-$ nc -zv 10.0.0.5 9000
-```
-
-Use curl as a protocol probe; `-v` prints the resolve, connect, TLS handshake, and headers as separate steps, so the first missing line names the broken layer:
-
-```console
-$ curl -v --connect-timeout 3 -o /dev/null https://portal.example.test/
-```
-
-Probe a service by IP while presenting the right name for TLS and virtual hosting:
-
-```console
-$ curl -v --resolve portal.example.test:443:10.0.0.5 https://portal.example.test/
-```
-
-Probe a plain HTTP health endpoint:
-
-```console
-$ curl -sv http://10.0.0.5:8080/healthz
-```
-
-#### Sockets and Listeners
-
-List TCP listeners, numerically:
-
-```console
-$ ss -ltn
-```
-
-List TCP listeners with the owning process (root sees every process):
-
-```console
-# ss -ltnp
-```
-
-List UDP listeners:
-
-```console
-$ ss -lun
-```
-
-List established connections to one host:
-
-```console
-$ ss -tn dst 10.0.0.5
-```
-
-List connections touching one port, either direction:
-
-```console
-$ ss -tn state established '( dport = :443 or sport = :443 )'
-```
-
-Print socket totals by state, the one-line health check:
-
-```console
-$ ss -s
-```
-
-Find what holds a port with lsof (also the tool on macOS, which has no `ss`):
-
-```console
-$ lsof -nP -i :443
-```
-
-List every TCP listener with lsof:
-
-```console
-$ lsof -nP -iTCP -sTCP:LISTEN
-```
-
-#### Packet Capture
-
-tcpdump needs root. Captures contain payloads; treat the files as sensitive and delete them when done.
-
-List capturable interfaces:
-
-```console
-# tcpdump -D
-```
-
-Capture traffic to or from one host (`-n` skips DNS, `-i` picks the interface):
-
-```console
-# tcpdump -ni eth0 host 10.0.0.5
-```
-
-Capture one port:
-
-```console
-# tcpdump -ni eth0 port 53
-```
-
-Capture on every interface at once, with a compound filter:
-
-```console
-# tcpdump -ni any 'tcp port 443 and host 10.0.0.5'
-```
-
-Capture only connection attempts and resets, the fastest way to see refused traffic:
-
-```console
-# tcpdump -ni eth0 'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'
-```
-
-Write a bounded capture to a file:
-
-```console
-# tcpdump -ni eth0 -c 1000 -w capture.pcap 'port 443'
-```
-
-Write to a file and print to the screen at the same time (tcpdump 4.99 and later):
-
-```console
-# tcpdump -ni eth0 -w capture.pcap --print port 443
-```
-
-Read a capture file back:
-
-```console
-$ tcpdump -nr capture.pcap
-```
-
-Read with ASCII payloads, for plain-text protocols:
-
-```console
-$ tcpdump -nAr capture.pcap 'port 80'
-```
-
-Cap the bytes kept per packet when you only need headers (the default snaplen 262144 keeps full packets):
-
-```console
-# tcpdump -ni eth0 -s 128 -w headers.pcap
-```
-
-The filter primitives worth memorizing:
-
-| Filter | Matches |
-| --- | --- |
-| `host 10.0.0.5` | Either direction to or from the host |
-| `src 10.0.0.5`, `dst 10.0.0.5` | One direction |
-| `net 10.0.0.0/24` | A whole prefix |
-| `port 443`, `portrange 8000-8100` | TCP or UDP port |
-| `tcp`, `udp`, `icmp`, `arp` | One protocol |
-| `vlan` | 802.1Q tagged frames |
-| `not port 22` | Exclude your own SSH session |
-| `and`, `or`, parentheses | Combine (quote the whole filter) |
-
-Extract fields from a capture with tshark, such as every DNS question:
-
-```console
-$ tshark -r capture.pcap -Y 'dns.flags.response == 0' -T fields -e ip.src -e dns.qry.name
-```
-
-Summarize TCP conversations in a capture:
-
-```console
-$ tshark -r capture.pcap -q -z conv,tcp
-```
-
-Capture live with tshark using a capture filter and a packet limit:
-
-```console
-# tshark -i eth0 -f "udp port 53" -c 20
-```
-
-#### WireGuard
-
-WireGuard state lives in the kernel; `wg` reads and writes it, and `wg-quick` wraps it with address, route, and DNS setup from a config file in `/etc/wireguard/`.
-
-Show every interface, peer, handshake, and transfer counter:
-
-```console
-# wg show
-```
-
-Show seconds since each peer's last handshake, the first health check:
-
-```console
-# wg show wg0 latest-handshakes
-```
-
-Show bytes in and out per peer:
-
-```console
-# wg show wg0 transfer
-```
-
-Generate a private key with safe permissions:
-
-```console
-$ (umask 077; wg genkey > private.key)
-```
-
-Derive the public key from it:
-
-```console
-$ wg pubkey < private.key > public.key
-```
-
-Generate a preshared key:
-
-```console
-$ (umask 077; wg genpsk > preshared.key)
-```
-
-A minimal `/etc/wireguard/wg0.conf`, annotated:
-
-```ini
-[Interface]
-Address = 100.64.0.2/32 # <1>
-PrivateKey = <base64-private-key> # <2>
-ListenPort = 51820 # <3>
-
-[Peer]
-PublicKey = <base64-peer-public-key>
-PresharedKey = <base64-preshared-key> # <4>
-Endpoint = 192.168.1.10:51820 # <5>
-AllowedIPs = 100.64.0.1/32, 10.20.0.0/16 # <6>
-PersistentKeepalive = 25 # <7>
-```
-
-- `<1>` This host's address inside the tunnel.
-- `<2>` The key material itself, not a path. Keep the file mode 600.
-- `<3>` The UDP port this side listens on. Omit it to use a random port.
-- `<4>` Optional symmetric key mixed into the handshake; the same value on both peers.
-- `<5>` Where to reach the peer. Omit it on the side behind NAT; that side learns the endpoint from incoming packets.
-- `<6>` Cryptokey routing; see the note below.
-- `<7>` Send a keepalive every 25 seconds so the NAT mapping stays open. Set it on the peer behind NAT.
-
-:::note
-AllowedIPs is two things at once. Outbound it is a routing table: packets to those destinations are sent to that peer. Inbound it is a filter: packets from that peer are dropped unless their source address is in the list.
-:::
-
-Bring the tunnel up (adds the address and a route for every AllowedIPs entry):
-
-```console
-# wg-quick up wg0
-```
-
-Tear it down:
-
-```console
-# wg-quick down wg0
-```
-
-Apply config file changes to a live tunnel without dropping it:
-
-```console
-# wg syncconf wg0 <(wg-quick strip wg0)
-```
-
-#### Firewalls
-
-Three frontends, one kernel. Find which one owns the host before you add rules: nftables directly, firewalld (RHEL family), or ufw (Ubuntu family). firewalld and ufw render into nftables, so `nft list ruleset` shows the truth on any of them.
-
-Print the entire active ruleset:
-
-```console
-# nft list ruleset
-```
-
-Print one table:
-
-```console
-# nft list table inet filter
-```
-
-Append an accept rule for a TCP port (table and chain names come from the ruleset listing):
-
-```console
-# nft add rule inet filter input tcp dport 443 accept
-```
-
-List a chain with rule handles, which you need in order to delete:
-
-```console
-# nft -a list chain inet filter input
-```
-
-Delete one rule by its handle:
-
-```console
-# nft delete rule inet filter input handle 42
-```
-
-Save the running ruleset as the boot config:
-
-```console
-# nft list ruleset > /etc/nftables.conf
-```
-
-:::caution
-`nft flush ruleset` deletes every rule in every table. On a host whose input policy lives in those rules, that either opens the host completely or, with a drop policy chain loaded elsewhere, cuts off your own session.
-:::
-
-The firewalld quick kit. Check it is running:
-
-```console
-# firewall-cmd --state
-```
-
-Show which zones are active on which interfaces:
-
-```console
-# firewall-cmd --get-active-zones
-```
-
-Show everything the default zone allows:
-
-```console
-# firewall-cmd --list-all
-```
-
-Allow a service in the running config:
-
-```console
-# firewall-cmd --add-service=https
-```
-
-Allow a bare port in the running config:
-
-```console
-# firewall-cmd --add-port=51820/udp
-```
-
-Persist the running config:
-
-```console
-# firewall-cmd --runtime-to-permanent
-```
-
-Reload from the permanent config, which discards runtime-only rules:
-
-```console
-# firewall-cmd --reload
-```
-
-The ufw equivalents. Show state and rules:
-
-```console
-# ufw status verbose
-```
-
-Allow a port:
-
-```console
-# ufw allow 443/tcp
-```
-
-Allow a port from one source network only:
-
-```console
-# ufw allow from 10.0.0.0/24 to any port 22 proto tcp
-```
-
-Delete a rule by repeating it:
-
-```console
-# ufw delete allow 443/tcp
-```
-
-:::caution
-`ufw enable` activates the default inbound deny immediately. Add your SSH allow rule first or you lock yourself out.
-:::
-
-Enable ufw:
-
-```console
-# ufw enable
-```
-
-#### NAT and Conntrack
-
-Connection tracking records every flow the kernel NATs or statefully filters. When it is wrong or full, traffic fails in ways no interface counter shows.
-
-List tracked connections for one service:
-
-```console
-# conntrack -L -p tcp --dport 443
-```
-
-Print conntrack statistics, including drops and insert failures:
-
-```console
-# conntrack -S
-```
-
-Compare the table's fill level to its limit:
-
-```console
-$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
-```
-
-Find the NAT rules in the ruleset:
-
-```console
-# nft list ruleset | grep -B 2 -A 6 masquerade
-```
-
-Detecting CGNAT: if the address your router's WAN interface holds differs from the address a remote echo service reports, a carrier NAT sits between them. The giveaway on a trace is a first hop beyond your gateway inside 100.64.0.0/10.
-
-Trace outward and read the early hops:
-
-```console
-$ traceroute -n <external-host>
-```
-
-Ask a remote echo service what address it sees:
-
-```console
-$ curl -s https://<address-echo-service>/
-```
-
-#### When It Breaks
-
-##### Link Up but No Connectivity
-
-Climb the layer ladder in order; the first failing rung names the layer. Link state:
-
-```console
-$ ip -br link
-```
-
-Address present:
-
-```console
-$ ip -br addr
-```
-
-A 169.254.x.x address means DHCP failed. Route chosen for the target:
-
-```console
-$ ip route get 10.20.30.40
-```
-
-Gateway answers:
-
-```console
-$ ping -c 3 10.0.0.1
-```
-
-If the gateway pings and the target does not, the problem is beyond the gateway: trace it. If the target pings by address, test the name next; see DNS Works by IP, Not by Name.
-
-##### Asymmetric Routing
-
-Symptom: pings may work, TCP connects stall or reset, and captures show requests on one interface with replies leaving another. On multihomed hosts the kernel's reverse path filter silently drops the asymmetric half.
-
-See which interface replies actually use:
-
-```console
-# tcpdump -ni any host 10.0.0.5
-```
-
-Check the reverse path filter mode:
-
-```console
-$ sysctl net.ipv4.conf.all.rp_filter
-```
-
-Loosen it while you fix the routes (2 is loose mode; the real fix is symmetric routes or policy routing):
-
-```console
-# sysctl -w net.ipv4.conf.all.rp_filter=2
-```
-
-##### MTU Black Holes
-
-Symptom: ping works, the SSH banner appears, small requests succeed, and bulk transfers or TLS handshakes hang. A link in the path has a smaller MTU and the ICMP "fragmentation needed" messages are filtered.
-
-Sweep downward with don't-fragment pings until one passes (1472 then 1452, 1392, 1232):
-
-```console
-$ ping -c 3 -M do -s 1472 10.20.30.40
-```
-
-The largest passing payload plus 28 is the path MTU. Set the tunnel or interface to it:
-
-```console
-# ip link set dev wg0 mtu 1380
-```
-
-Or clamp TCP MSS to the route MTU on the forwarding host:
-
-```console
-# nft add rule inet filter forward tcp flags syn tcp option maxseg size set rt mtu
-```
-
-##### DNS Works by IP, Not by Name
-
-Symptom: `curl http://10.0.0.5/` works, `curl http://portal.example.test/` fails with a resolve error.
-
-Compare what the stub gives with what the server gives:
-
-```console
-$ resolvectl query portal.example.test
-```
-
-Ask the configured server directly:
-
-```console
-$ dig +short @10.0.0.53 portal.example.test
-```
-
-If the direct query works and the stub fails, the fault is local: check the `/etc/resolv.conf` symlink, the search and ndots settings, and the nsswitch `hosts` order, then flush:
-
-```console
-$ resolvectl flush-caches
-```
-
-##### WireGuard: No Handshake
-
-Symptom: `latest-handshakes` shows 0, or a timestamp minutes old while you send traffic. The causes are wrong keys, wrong endpoint, or blocked UDP.
-
-Check the handshake ages:
-
-```console
-# wg show wg0 latest-handshakes
-```
-
-Watch for handshake packets arriving on the listen port:
-
-```console
-# tcpdump -ni eth0 udp port 51820
-```
-
-Nothing arriving means the far side has the wrong endpoint or a firewall drops the UDP. Packets arriving with no handshake completing means a key mismatch: re-derive and compare public keys. For a peer behind NAT, set the keepalive:
-
-```console
-# wg set wg0 peer <base64-peer-public-key> persistent-keepalive 25
-```
-
-##### WireGuard: Handshake but No Traffic
-
-Symptom: handshakes are fresh, transfer counters rise on one side only, and nothing gets through. That is cryptokey routing: the destination or source is outside AllowedIPs, or the route into the tunnel is missing.
-
-Check what each peer is allowed to carry:
-
-```console
-# wg show wg0 allowed-ips
-```
-
-Widen the peer's AllowedIPs to cover the traffic:
-
-```console
-# wg set wg0 peer <base64-peer-public-key> allowed-ips 100.64.0.1/32,10.20.0.0/16
-```
-
-Then confirm the kernel routes the destination into the tunnel:
-
-```console
-$ ip route get 10.20.30.40
-```
-
-##### Port Open Locally but Unreachable Remotely
-
-Symptom: the service answers on the host itself and times out from everywhere else.
-
-Read the listen address:
-
-```console
-$ ss -ltn
-```
-
-A listener on `127.0.0.1:<port>` only serves the host; rebind the service to `0.0.0.0` or the service address. If it listens on `0.0.0.0`, the firewall is dropping it:
-
-```console
-# nft list ruleset | grep -B 4 drop
-```
-
-Then add the accept rule shown in the Firewalls chapter, with the port in question.
-
-##### Conntrack Table Full
-
-Symptom: new connections fail intermittently under load while established ones work, and the kernel logs `nf_conntrack: table full, dropping packet`.
-
-Confirm from the kernel log:
-
-```console
-# dmesg | grep conntrack
-```
-
-Compare the count to the limit:
-
-```console
-$ sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
-```
-
-Raise the limit (persist it in `/etc/sysctl.d/` afterward):
-
-```console
-# sysctl -w net.netfilter.nf_conntrack_max=262144
-```
-
-#### Sources
-
-- iproute2 manual pages (ip, ip-address, ip-link, ip-route, ip-rule): [https://man7.org/linux/man-pages/man8/ip.8.html](https://man7.org/linux/man-pages/man8/ip.8.html)
-- nftables wiki and manual page: [https://wiki.nftables.org/](https://wiki.nftables.org/)
-- WireGuard quick start, wg(8), and wg-quick(8): [https://www.wireguard.com/quickstart/](https://www.wireguard.com/quickstart/)
-- tcpdump and pcap-filter manual pages: [https://www.tcpdump.org/manpages/](https://www.tcpdump.org/manpages/)
-- tshark manual page: [https://www.wireshark.org/docs/man-pages/tshark.html](https://www.wireshark.org/docs/man-pages/tshark.html)
-- mtr: [https://github.com/traviscross/mtr](https://github.com/traviscross/mtr)
-- Linux traceroute manual page: [https://man7.org/linux/man-pages/man8/traceroute.8.html](https://man7.org/linux/man-pages/man8/traceroute.8.html)
-- resolvectl manual page: [https://www.freedesktop.org/software/systemd/man/latest/resolvectl.html](https://www.freedesktop.org/software/systemd/man/latest/resolvectl.html)
-- dig (BIND 9 manual pages): [https://bind9.readthedocs.io/en/latest/manpages.html](https://bind9.readthedocs.io/en/latest/manpages.html)
-- firewalld documentation: [https://firewalld.org/documentation/](https://firewalld.org/documentation/)
-- ufw manual page: [https://manpages.ubuntu.com/manpages/noble/en/man8/ufw.8.html](https://manpages.ubuntu.com/manpages/noble/en/man8/ufw.8.html)
-- conntrack-tools: [https://conntrack-tools.netfilter.org/](https://conntrack-tools.netfilter.org/)
-- RFC 1918, RFC 6598, RFC 3021, RFC 5737: [https://datatracker.ietf.org/](https://datatracker.ietf.org/)
-
-
-### NetBird Field Manual
-
-#### About This Manual
-
-Use this manual to enroll Linux peers, limit their reach, and diagnose the path between an application and its destination. You need administrator access to a test account and two disposable Linux machines. Read the *Networking Field Manual* first if routes and address translation are new.
-
-The release baseline is **NetBird v0.83.1**, published on 13 November 2026. Official CLI, policy, route, DNS, and self-hosting documentation was checked on 16 November 2026. The documentation is rolling: compare the installed binary's help with these examples before upgrading. The procedures are documentation-checked examples, not a record of a live fleet deployment.
-
-The shell prompt `$` is not part of a command. Replace angle-bracketed placeholders before running them. Names under `example.internal` and the documentation address ranges describe a lab, not a reachable service.
-
-Print the installed version:
-
-```console
-$ netbird version
-```
-
-#### Separate Enrollment From Connectivity
-
-A peer is a device with a NetBird client and its own network identity. Management distributes the account's configuration. Signaling helps peers establish connections. Peer traffic uses WireGuard; a relay provides a path when the endpoints cannot establish a direct one.
-
-That separation gives you three different tests. A successful login proves that enrollment worked. A connected peer proves a transport relationship. An application response proves the intended service is reachable. None is a substitute for the next.
-
-Keep an inventory with a device owner, purpose, expiry or review date, approved groups, and recovery contact. An unattended machine should not inherit every privilege of the person who prepared its image.
-
-##### Read the State Before Changing It
-
-Ask the daemon for detailed connection information:
-
-```console
-$ netbird status --detail
-```
-
-Record management reachability, signaling state, peer connection type, and the intended destination. A disconnected unrelated peer is not evidence that the requested service is broken. Conversely, a green daemon summary does not prove the target port is allowed.
-
-Use the same observation on both ends. If one operator records an IP address while the other tests a DNS alias, they may be examining different paths.
-
-#### Prepare a Linux Client
-
-Use an approved package source or a verified release artifact for the machine's architecture. For disconnected work, transfer the package, verification material, dependencies, and the rollback package together. Do not depend on a remote installation script during an incident.
-
-After installing the package, inspect the unit the package supplied:
-
-```console
-$ systemctl status netbird --no-pager
-```
-
-Read its effective definition before introducing a second service:
-
-```console
-$ systemctl cat netbird
-```
-
-If you installed only a standalone binary, the CLI provides service management. Inspect that command on the installed release:
-
-```console
-$ netbird service --help
-```
-
-:::caution
-Installing a service changes host startup behavior. On a disposable host without an existing NetBird unit, install the service once; do not overwrite a package-managed unit without preserving its configuration.
-:::
-
-Install the standalone binary's service:
-
-```console
-$ sudo netbird service install
-```
-
-Start it after installation:
-
-```console
-$ sudo netbird service start
-```
-
-Check the journal if the client cannot contact its daemon:
-
-```console
-$ sudo journalctl -u netbird -n 100 --no-pager
-```
-
-Do not delete a profile to repair a socket permission error. First establish whether the daemon is running and whether the invoking user can reach it.
-
-#### Enroll a Human-Operated Peer
-
-Single sign-on connects enrollment to a person's identity. Before starting, confirm the management URL and the account into which the device belongs. The browser must reach the identity provider and the client's completion flow. A network that permits management traffic may still block login.
-
-:::caution
-Connecting changes the machine's network and DNS configuration. Keep an independent management path when working on a remote host.
-:::
-
-Start enrollment against the lab management service:
-
-```console
-$ sudo netbird up --management-url https://netbird.example.internal
-```
-
-Complete the presented browser flow. Then check the peer in the dashboard and match its identity to the local machine. Similar hostnames are not a reliable way to distinguish a replacement device from an old one.
-
-Read the resulting state:
-
-```console
-$ netbird status
-```
-
-Verify an approved application separately. `<peer-address>` is the remote peer's mesh address; replace it with the value shown by your account:
-
-```console
-$ nc -vz <peer-address> 443
-```
-
-A successful TCP connection still does not validate TLS or application authorization. Follow it with the application's normal health transaction.
-
-##### Undo a Lab Connection
-
-Disconnecting the client does not erase the account's peer record. Remove disposable peer records through the administrative interface after the lab.
-
-:::caution
-The following command removes this client's mesh connectivity and can terminate the session you are using. Use the independent access path.
-:::
-
-Disconnect the lab client:
-
-```console
-$ sudo netbird down
-```
-
-#### Enroll an Unattended Machine
-
-A setup key permits machine registration without a browser. Limit its uses and lifetime, and assign only the groups the machine needs. Prefer a short-lived bootstrap process over putting a reusable key in a golden image.
-
-Create the key in the account's setup-key administration. For this example, place it in `/run/netbird-setup-key`, readable only by the administrator. The file is an input supplied through your secret-delivery process; the manual deliberately does not print a real key or embed one in shell history.
-
-Inspect support for file-based enrollment:
-
-```console
-$ netbird up --help
-```
-
-:::caution
-The next command registers and connects this machine. Confirm the management URL, automatic group assignment, and independent recovery path.
-:::
-
-Enroll with the protected key file:
-
-```console
-$ sudo netbird up --management-url https://netbird.example.internal --setup-key-file /run/netbird-setup-key
-```
-
-Remove the bootstrap file through the secret-delivery process when enrollment is confirmed. Revoking a setup key prevents further enrollment with it; do not treat that action as removal of machines already enrolled with the key. Review and remove unwanted peer records separately.
-
-##### Plan the Machine's Lifetime
-
-Ephemeral peers suit short-lived jobs, not every unattended host. Determine what happens after a long offline interval before using ephemeral enrollment for an appliance that may spend weeks disconnected.
-
-For reusable keys, record the maximum intended population and inspect the resulting peer inventory. Rotation is incomplete until the replacement key works, the old key is revoked, and unexpected enrollments are accounted for.
-
-#### Build Access Policies Before Removing the Default
-
-NetBird denies traffic without a matching policy, but a new account can include a broad default policy allowing all peers to communicate. Adding a narrow policy does not cancel a broader allow. Inspect the entire policy set.
-
-For a lab, define `operators` and `web-servers` groups. Permit operators to reach web servers on TCP 443. Keep device ownership separate from membership in an access group: the owner who repairs a machine need not grant it reach to every other machine.
-
-:::caution
-Removing the default policy can cut off administrative access. Prepare the replacement management policy and an independent access path before changing the default.
-:::
-
-Use this validation sequence:
-
-1. Add the narrow policy and confirm group membership.
-2. Confirm the intended source reaches TCP 443.
-3. Remove the broad default in the test account.
-4. Repeat the allowed connection.
-5. Test a disallowed port and a source outside the permitted group.
-6. Record both outcomes and the policy revision.
-
-If the allowed connection survives but the forbidden one still works, look for another applicable allow before changing the host firewall. Use a known listening service for a negative authorization test; a closed port cannot distinguish policy denial from an absent application.
-
-##### Add Posture Conditions Deliberately
-
-Posture checks constrain access based on device properties. Start with a small group and inspect which devices satisfy the check. A rule that depends on a client capability missing from older devices can become an outage during rollout.
-
-Separate a policy test from a posture test. First prove that group and port selection are correct. Then add the condition and compare an eligible device with an intentionally ineligible lab device.
-
-#### Reach a Network Behind a Routing Peer
-
-A routing peer forwards traffic to devices without NetBird clients. That peer becomes a dependency for the routed subnet, so its health must include forwarding and return traffic, not merely enrollment.
-
-The current documentation distinguishes Networks from legacy Network Routes. Choose the model supported by your management and client releases. Do not combine a Networks resource recipe with an older route-policy example.
-
-For a lab, use `192.0.2.0/24` as the documented destination range. Substitute a real lab subnet when executing the procedure. Avoid overlap with the client's local LAN and other routes.
-
-Before creating a route, record:
-
-- The destination prefix or resource.
-- The routing peer and a tested alternate, if required.
-- Which source group should see and use it.
-- Which protocols and ports are authorized.
-- Whether source addresses are masqueraded.
-- How responses return to the originating client.
-
-Inspect Linux forwarding on the intended routing peer:
-
-```console
-$ sysctl net.ipv4.ip_forward
-```
-
-Read the route the operating system would select for a destination:
-
-```console
-$ ip route get 192.0.2.10
-```
-
-Create the resource or route in management only after the routing peer can reach the destination itself. Then test from an authorized remote client. Testing on the routing peer alone bypasses the very forwarding path you need to prove.
-
-##### Select Client Networks
-
-List the client's available network commands:
-
-```console
-$ netbird networks --help
-```
-
-Inspect the available networks:
-
-```console
-$ netbird networks list
-```
-
-Selection is local client state. A resource being published by management does not prove that this client selected it. Read the installed command's help before changing a selection, particularly an exit node that changes the default traffic path.
-
-##### Diagnose the Return Path
-
-With masquerading, the destination generally sees the routing peer's translated source. Without it, the destination network needs a route back to the mesh source. A request visible at the server with no returning response is a different problem from a request that never reaches the routing peer.
-
-Capture only the relevant test flow, with authorization to inspect its traffic:
-
-```console
-$ sudo tcpdump -ni any host 192.0.2.10 and port 443
-```
-
-Use a bounded capture window and protect the file if you save one. Packet contents may contain application data even when the observed test appears to be a simple connectivity check.
-
-#### Diagnose DNS Independently
-
-DNS supplies names; it does not authorize a connection. A peer can resolve a name and still be denied by policy, or have a working route while asking the wrong resolver for the destination.
-
-Configure a nameserver group for the clients that need it. A match domain such as `example.internal` limits which names should use that resolver. Ensure those clients can reach the resolver itself through the intended route and policy. Avoid sending all queries across a fragile link when only one internal suffix needs that path.
-
-Check the resolver choices on a systemd-resolved host:
-
-```console
-$ resolvectl status
-```
-
-Ask through the host's normal resolution path:
-
-```console
-$ resolvectl query app.example.internal
-```
-
-Compare that with a direct question to the lab resolver:
-
-```console
-$ dig @192.0.2.53 app.example.internal A
-```
-
-If the direct query succeeds but normal resolution fails, inspect suffix routing and local resolver integration. If both fail, investigate resolver reachability and its zone before changing the application.
-
-Do not leave a temporary hosts-file entry as the final repair. It can hide a broken DNS distribution path and prevent the client from following a legitimate address change.
-
-#### Distinguish Direct and Relayed Traffic
-
-A relay is an alternate transport path, not evidence of a failed policy. Restricted NAT or blocked UDP may prevent direct connectivity while the relayed path still carries encrypted peer traffic.
-
-Record connection type before a performance test. Compare latency and throughput on the same path; otherwise a change of relay can look like an application regression. Put relay capacity and reachability in the operating plan if the site routinely depends on it.
-
-Older self-hosted deployments can include a TURN service; newer deployment recipes use NetBird relay components. Use the documentation for the actual release and generated topology rather than opening a remembered list of TURN ports everywhere.
-
-Inspect detailed status during the test:
-
-```console
-$ netbird status --detail
-```
-
-If the path is relayed unexpectedly, check endpoint egress, NAT behavior, relay reachability, and the time of the last connection transition. Avoid disabling the entire firewall as a diagnostic shortcut.
-
-#### Operate the Management Plane
-
-The current quickstart supports an embedded identity provider. The advanced standalone-provider path is a different installation choice. An external provider is therefore not an unconditional requirement for self-hosting. Choose the identity model before automating the installation.
-
-Use the upstream release-specific deployment files as a unit. Do not assemble a production stack from unrelated dashboard, management, signal, relay, and identity-provider examples. Record image digests, database type, volume paths, public URLs, certificates, and the login recovery method.
-
-In the directory holding your approved Compose project, inspect the services:
-
-```console
-$ docker compose ps
-```
-
-Validate the Compose structure without printing its expanded configuration:
-
-```console
-$ docker compose config --quiet
-```
-
-An expanded Compose document can reveal substituted secrets. Keep diagnostic exports in the same handling boundary as the original configuration.
-
-##### Prove a Backup Can Restore an Account
-
-Back up the management store with a method appropriate to its database. Preserve encryption and signing material, configuration, and the identity provider's state where that provider is separate. A copy of only the container image cannot restore the account.
-
-Restore into an isolated network with disposable clients. Do not connect a cloned management service to production peers. Verify login, existing peer identity, groups, policies, DNS settings, and routing resources before calling the backup usable.
-
-Record the recovery point and the expected peer behavior. A restored database can bring back a peer or policy that was removed after the backup; restoration therefore needs a reconciliation step, not just a successful startup.
-
-#### Read the Management API Safely
-
-Use a dedicated read-only administrative identity where your account model supports it. Keep the API token in a protected curl configuration file rather than a pasted command line. NetBird's documented API authentication uses a `Token` authorization value; do not substitute an unrelated bearer token.
-
-The file `/run/netbird-api.curl` is supplied by your secret-delivery process and contains the appropriate authorization header. Do not print it.
-
-List peer records from the lab management API:
-
-```console
-$ curl --fail --silent --show-error --config /run/netbird-api.curl https://netbird.example.internal/api/peers
-```
-
-List setup-key metadata for an authorized audit:
-
-```console
-$ curl --fail --silent --show-error --config /run/netbird-api.curl https://netbird.example.internal/api/setup-keys
-```
-
-Treat both responses as sensitive inventory. Build automation against the documented response schema and pagination behavior of the selected release. Do not use a display name as a durable record identifier.
-
-#### Test Disconnected Operation
-
-Existing tunnels and new enrollments have different dependencies. Do not promise that losing management leaves every peer relationship usable indefinitely. Reboots, endpoint changes, DNS expiry, identity expiry, and relay loss can alter the result.
-
-Build a lab matrix with an already-connected pair and a fresh client. Measure these cases separately:
-
-1. Disconnect management while retaining the peer data path.
-2. Repeat an established application transaction.
-3. Attempt enrollment from the fresh client.
-4. Restart one existing client and repeat the transaction.
-5. Remove the relay path if the pair depends on it.
-6. Restore connectivity and measure how configuration converges.
-
-Record observed results against exact server and client versions. This manual does not claim those cases were exercised on a live deployment. Use the observations to decide which management, identity, DNS, and relay services must remain reachable inside an isolated site.
-
-#### Upgrade Without Losing the Recovery Path
-
-Start with one noncritical client and a representative route. Preserve the old package and profile state, then test enrollment, allowed access, denied access, DNS, route selection, and reconnection after a restart.
-
-For management upgrades, read migration and downgrade notes before changing the database. Restoring the old image after a schema migration may not be a supported rollback. Keep a tested database restoration plan paired with the previous service release.
-
-Do not upgrade every routing peer at once. Prove that the alternate actually carries traffic, drain the first path, change it, and test before proceeding. An alternate peer in the dashboard is not proof of application continuity.
-
-#### Troubleshoot by Symptom
-
-Use one symptom to select the next observation. Preserve the failing state long enough to distinguish a cause from a temporary recovery.
-
-| Symptom | First Observation | Next Discriminator |
-| --- | --- | --- |
-| Connected, no application traffic | Peer detail and exact destination | Listening port, policy, then application authorization |
-| Relayed instead of direct | Connection type on both peers | UDP egress, NAT, relay path |
-| Name does not resolve | Normal resolver and direct DNS query | Match domain versus resolver reachability |
-| Route is absent | Published resource and client selection | Group eligibility and overlapping prefixes |
-| Management is unreachable | DNS, TLS, and management endpoint | Control outage versus surviving data path |
-| Setup key is rejected | Correct account, expiry, and usage limit | Revoked key versus a malformed secret file |
-| Duplicate-looking peers | Stable peer identifiers | Reinstalled client versus stale inventory |
-
-##### Capture a Support Bundle
-
-Inspect the installed debug interface before collecting a bundle:
-
-```console
-$ netbird debug --help
-```
-
-Use the supported bundle subcommand for that release and inspect its contents before sharing. Logs, addresses, hostnames, and configuration can identify systems. An anonymization option is a convenience, not a substitute for review. Keep the original privately when a sanitized copy would remove useful evidence.
-
-#### Quick Reference
-
-Use these commands to identify the next layer to inspect. Changes to enrollment, network selection, or service state require the preparations in their chapters.
-
-| Question | Command |
-| --- | --- |
-| Which client? | `netbird version` |
-| Is the daemon connected? | `netbird status` |
-| Which peer path? | `netbird status --detail` |
-| Which network resources? | `netbird networks list` |
-| Which options exist here? | `netbird up --help` |
-| Which unit starts it? | `systemctl cat netbird` |
-| Why did it stop? | `journalctl -u netbird -n 100 --no-pager` |
-| Which Linux route? | `ip route get 192.0.2.10` |
-| Which resolver? | `resolvectl status` |
-| Is forwarding on? | `sysctl net.ipv4.ip_forward` |
-
-#### Sources and Next Reading
-
-The following public references define the interfaces used here. Consult their release-specific equivalents when maintaining an older installation.
-
-- [NetBird release baseline](https://github.com/netbirdio/netbird/releases/tag/v0.83.1).
-- [CLI reference](https://docs.netbird.io/get-started/cli).
-- [Component responsibilities](https://docs.netbird.io/about-netbird/how-netbird-works).
-- [Embedded-provider quickstart](https://docs.netbird.io/selfhosted/selfhosted-quickstart).
-- [Advanced standalone-provider deployment](https://docs.netbird.io/selfhosted/selfhosted-guide).
-- [Setup-key enrollment](https://docs.netbird.io/manage/peers/register-machines-using-setup-keys).
-- [Groups and policies](https://docs.netbird.io/manage/access-control).
-- [Routes and routing peers](https://docs.netbird.io/manage/network-routes).
-- [Site-to-site routing](https://docs.netbird.io/manage/network-routes/use-cases/site-to-site).
-- [Internal DNS servers](https://docs.netbird.io/manage/dns/internal-dns-servers).
-- [Peer API](https://docs.netbird.io/api/resources/peers).
-
-Continue with the *mTLS and X.509 Field Manual* for application identity above the mesh, and *Platform Triage* for diagnosing a failure across components. The shared house edition uses Saira, Chakra Petch, and IBM Plex Mono under their bundled open font licenses.
-
-
-### WireGuard Field Manual
-
-#### About This Manual
-
-This manual covers the userspace tools you run at a shell: key generation, interface
-configuration, `wg-quick`, and the runtime commands that tell you whether a tunnel is actually
-working. It was written against **wireguard-tools 1.0.20260223** (the `wg` and `wg-quick`
-commands), the current release as of 9 December 2026. The WireGuard protocol itself and its
-in-kernel implementation have shipped in the mainline Linux kernel since 5.6 and have not
-changed the on-the-wire format since; everything here is unchanged across kernel versions
-back to that line. Every command was checked against the `wg(8)` and `wg-quick(8)` manual
-pages on 9 December 2026.
-
-Placeholders sit in angle brackets. Underlay addresses use the documentation ranges
-`192.0.2.0/24`, `198.51.100.0/24`, and `203.0.113.0/24`. Overlay addresses use
-`100.64.0.0/10`, the shared address space reserved for carrier-grade NAT (RFC 6598), which is
-the conventional range for a WireGuard overlay because it rarely collides with a site LAN.
-
-#### What WireGuard Is
-
-WireGuard is a layer 3 VPN protocol built on a small set of modern cryptographic primitives,
-implemented as a kernel module (or a userspace equivalent) that presents as an ordinary
-network interface. A WireGuard identity is a Curve25519 keypair; there is no certificate
-authority, no negotiation handshake with cipher suite choices, and no configuration file
-format beyond the one `wg-quick` reads.
-
-#### Start Here
-
-Building one tunnel is five steps, always in this order: generate a keypair on each side,
-write the interface config, bring the interface up, confirm a handshake happened, then prove
-traffic actually flows. Skipping the handshake check is the single most common cause of "it
-doesn't work" tickets that take an hour instead of a minute.
-
-| You See | Go To |
-| --- | --- |
-| No `wg` command exists yet | [Install](#install) |
-| Need a keypair | [Keys and Identity](#keys-and-identity) |
-| Writing a config for the first time | [The Interface and Its Peers](#the-interface-and-its-peers) |
-| `latest handshake` is empty or stale | [When It Breaks](#when-it-breaks), no handshake |
-| Handshake exists but no traffic passes | [When It Breaks](#when-it-breaks), handshake but no traffic |
-| Building more than two nodes | [A Hand-Built Three-Node Mesh](#a-hand-built-three-node-mesh) |
-| Deciding between raw WireGuard and a coordinator | [The Mesh Overlay Landscape](#the-mesh-overlay-landscape) |
-
-#### Install
-
-Print the installed version:
-
-```console
-$ wg --version
-```
-
-Print the kernel module's presence (a 0 exit means it is loaded or available):
-
-```console
-$ modprobe wireguard && echo loaded
-```
-
-On a distribution without an in-kernel module (older kernels, some embedded targets),
-`wireguard-tools` falls back to a userspace implementation automatically; `wg-quick` picks
-whichever backend is available and you do not configure this choice yourself.
-
-#### Keys and Identity
-
-A WireGuard identity is its keypair. Treat the private key like the credential it is: it never
-leaves the node it was generated on, and it is never pasted into a ticket, a chat message, or
-shell history.
-
-Generate a private key and derive its public key in one line, with tight permissions on the
-private key file:
-
-```console
-$ umask 077 && wg genkey | tee /etc/wireguard/wg0.key | wg pubkey > /etc/wireguard/wg0.pub
-```
-
-Generate a pre-shared key for an extra symmetric layer against a future quantum break of the
-Curve25519 handshake:
-
-```console
-$ wg genpsk > /etc/wireguard/wg0.psk
-```
-
-A pre-shared key is optional and per-peer. Add `PresharedKey = <contents of wg0.psk>` under a
-`[Peer]` block when you use one; both sides need the identical value.
-
-#### The Interface and Its Peers
-
-`/etc/wireguard/wg0.conf`, the minimal shape:
-
-```ini
-[Interface]
-Address = 100.64.20.1/24
-ListenPort = 51820
-PrivateKey = <this node's private key>
-
-[Peer]
-PublicKey = <the peer's public key>
-Endpoint = 198.51.100.20:51820
-AllowedIPs = 100.64.20.2/32
-PersistentKeepalive = 25
-```
-
-##### AllowedIPs Does Two Jobs at Once
-
-`AllowedIPs` is both the route (what traffic this interface sends into the tunnel for that
-peer) and the filter (what source addresses this interface accepts from that peer). Misreading
-it as only a route is the most common source of WireGuard confusion.
-
-- Give a peer exactly one `/32` (or `/128` for IPv6) when it is a single endpoint, not a
-  router for anything behind it.
-- Give a peer a wider prefix only when it genuinely routes that whole range, and understand
-  that WireGuard will also accept inbound packets claiming any source address inside that
-  range from that peer; a peer with `0.0.0.0/0` is trusted for everything.
-- A node can have several `[Peer]` blocks, each with its own `AllowedIPs`. Overlapping ranges
-  across peers are resolved by longest prefix match, same as a routing table.
-
-##### Endpoint and Who Dials Whom
-
-`Endpoint` is the address and port this node uses to reach that peer. A peer behind NAT with
-no reachable address simply omits `Endpoint` in the config of whoever is supposed to dial it;
-it can still receive, once the handshake and keepalive have opened a path.
-
-##### MTU
-
-WireGuard adds 60 bytes of overhead on IPv4 and 80 on IPv6. `wg-quick` defaults to 1420 on a
-1500-byte underlay and computes it automatically; set it explicitly only when the real path is
-smaller, which PPPoE, cellular, satellite, and any already-tunneled underlay can be.
-
-```ini
-[Interface]
-MTU = 1380
-```
-
-Test with a large, do-not-fragment ping across the overlay. 1252 bytes of payload plus 28
-bytes of headers makes a 1280-byte packet, the IPv6 minimum and a safe size for almost any
-underlay:
-
-```console
-$ ping -M do -s 1252 -c 3 100.64.20.2
-```
-
-If that fails and smaller sizes pass, the path's real MTU is below 1280 and something between
-you and the peer is fragmenting or dropping.
-
-##### PersistentKeepalive and NAT
-
-A NAT device forgets a UDP mapping after a period of silence, usually well under a minute.
-Without a keepalive, a peer behind NAT goes silently unreachable from the far side the moment
-traffic stops, and you only discover it the next time you need the tunnel.
-
-```ini
-PersistentKeepalive = 25
-```
-
-25 seconds is the documented, widely used value: short enough to beat almost any NAT's idle
-timeout, infrequent enough not to matter on a metered link. Set it on the peer definition for
-any node that sits behind NAT; a node with a stable public address reaching out to it does not
-need its own copy, though setting it on both sides is harmless.
-
-#### Bring It Up
-
-Start the interface:
-
-```console
-$ sudo wg-quick up wg0
-```
-
-Enable it at boot:
-
-```console
-$ sudo systemctl enable --now wg-quick@wg0
-```
-
-Stop it:
-
-```console
-$ sudo wg-quick down wg0
-```
-
-Reload a changed config without tearing down existing connections (strips the config to its
-raw `wg set` form first, diffs it, and applies only the differences):
-
-```console
-$ sudo wg syncconf wg0 <(wg-quick strip wg0)
-```
-
-#### Verify, Don't Assume
-
-Read the interface's state: peers, endpoints, allowed IPs, and the clock that matters most,
-`latest handshake`:
-
-```console
-$ sudo wg show wg0
-```
-
-Read just the handshake timestamps, the fastest proof a tunnel is alive:
-
-```console
-$ sudo wg show wg0 latest-handshakes
-```
-
-A peer with a handshake in the last two minutes is healthy. WireGuard re-handshakes roughly
-every two minutes under traffic (every 120 seconds, per the protocol's rekey timer) and on any
-new traffic after a quiet period, so a stale timestamp with recent traffic expected is a real
-signal, not noise.
-
-Read live transfer counters:
-
-```console
-$ sudo wg show wg0 transfer
-```
-
-Dump the whole configuration and state, machine-parseable:
-
-```console
-$ sudo wg show wg0 dump
-```
-
-Confirm the route the kernel actually uses for a destination:
-
-```console
-$ ip route get 100.64.20.2
-```
-
-#### A Hand-Built Three-Node Mesh
-
-Three nodes, each reachable on UDP 51820, every node peered with the other two. This is a
-full mesh, not hub-and-spoke: there is no single node whose outage partitions the other two
-from each other.
-
-| Node | Underlay endpoint | Overlay address |
-| --- | --- | --- |
-| node-a | 192.0.2.10:51820 | 100.64.20.1 |
-| node-b | 198.51.100.20:51820 | 100.64.20.2 |
-| node-c | 203.0.113.30:51820 | 100.64.20.3 |
-
-Generate a keypair on each node first, per [Keys and Identity](#keys-and-identity). Then
-write `/etc/wireguard/wg0.conf` on node-a:
-
-```ini
-[Interface]
-Address = 100.64.20.1/24
-ListenPort = 51820
-MTU = 1380
-PrivateKey = <node-a private key>
-
-[Peer]
-# node-b
-PublicKey = <node-b public key>
-Endpoint = 198.51.100.20:51820
-AllowedIPs = 100.64.20.2/32
-PersistentKeepalive = 25
-
-[Peer]
-# node-c
-PublicKey = <node-c public key>
-Endpoint = 203.0.113.30:51820
-AllowedIPs = 100.64.20.3/32
-PersistentKeepalive = 25
-```
-
-On node-b:
-
-```ini
-[Interface]
-Address = 100.64.20.2/24
-ListenPort = 51820
-MTU = 1380
-PrivateKey = <node-b private key>
-
-[Peer]
-# node-a
-PublicKey = <node-a public key>
-Endpoint = 192.0.2.10:51820
-AllowedIPs = 100.64.20.1/32
-PersistentKeepalive = 25
-
-[Peer]
-# node-c
-PublicKey = <node-c public key>
-Endpoint = 203.0.113.30:51820
-AllowedIPs = 100.64.20.3/32
-PersistentKeepalive = 25
-```
-
-On node-c:
-
-```ini
-[Interface]
-Address = 100.64.20.3/24
-ListenPort = 51820
-MTU = 1380
-PrivateKey = <node-c private key>
-
-[Peer]
-# node-a
-PublicKey = <node-a public key>
-Endpoint = 192.0.2.10:51820
-AllowedIPs = 100.64.20.1/32
-PersistentKeepalive = 25
-
-[Peer]
-# node-b
-PublicKey = <node-b public key>
-Endpoint = 198.51.100.20:51820
-AllowedIPs = 100.64.20.2/32
-PersistentKeepalive = 25
-```
-
-Each peer gets exactly one `/32`, which is both its route and its source filter. Bring it up
-and enable it at boot on every node:
-
-```console
-$ sudo systemctl enable --now wg-quick@wg0
-```
-
-Verify every peer has a recent handshake, from any one node:
-
-```console
-$ sudo wg show wg0 latest-handshakes
-```
-
-Prove reachability both directions, not just one, since a one-way firewall rule or a wrong
-`AllowedIPs` entry can pass a handshake while blocking payload traffic in only one direction:
-
-```console
-$ ping -c 3 100.64.20.2
-```
-
-Three nodes means three peer pairs. Ten nodes means 45, and every key rotation touches every
-config on every node. That arithmetic, not a feature gap, is the actual reason control planes
-like the ones in the next section exist.
-
-#### The Mesh Overlay Landscape
-
-Once a fleet grows past what you want to hand-edit (roughly a dozen nodes, or sooner if
-membership changes often), a coordinator automates key distribution, NAT traversal, and access
-policy on top of the same WireGuard data plane. Versions current as of 9 December 2026:
-Tailscale 1.106, Headscale 0.29.7, NetBird 0.83.1, Nebula 1.12.0, ZeroTier 1.16.2.
-
-| | Tailscale | Headscale | NetBird | Nebula | ZeroTier |
-| --- | --- | --- | --- | --- | --- |
-| Data plane | WireGuard | WireGuard (Tailscale clients) | WireGuard | Own Noise-based protocol | Own protocol, virtual L2 |
-| Control plane | Vendor SaaS | Self-hosted, open source, Tailscale-protocol-compatible | SaaS or self-hosted, open source | Your own CA plus lighthouse nodes | SaaS, or a self-hosted controller |
-| Coordinator unreachable | Existing tunnels keep working; no new joins, policy changes, or key rotation | Same as Tailscale, since it speaks the same client protocol | Same pattern; existing peers keep their cached map | Lighthouses only help discovery; peers with a known address keep connecting, certificates verify locally | Existing connections persist; root servers needed for new peer discovery |
-| NAT traversal | Excellent, DERP relays | Tailscale's, with your own DERP relay | Good, own relay infrastructure | Good, dedicated relay nodes | Good, root servers assist |
-| Access policy | ACL policy file, tags | Same policy format as Tailscale | Groups and policies via UI or API | Groups embedded in certificates, firewall rules in config | Flow rules |
-| Self-host / air-gap fit | Poor (SaaS only) | Good | Good when self-hosted | Excellent | Fair (self-hosting is extra work) |
-| Ops weight | Lowest | Low to medium | Medium (management, signal, and relay services) | Low to medium (you run the PKI) | Low (SaaS) |
-
-**Judgment.** A connected team willing to use SaaS: Tailscale. The same client experience on
-your own infrastructure: Headscale, or NetBird when you also want a UI and API for groups and
-policies and are willing to run several services for it. A site that must survive its
-coordinator being unreachable for days: Nebula, with a lighthouse at each site and a
-long-lived certificate policy. Fewer than a dozen fixed nodes with an operator who can already
-script config distribution: plain WireGuard, as built above. Layer 2 across sites specifically:
-ZeroTier.
-
-:::caution[Never let the only path to a site depend on a SaaS coordinator]
-For a site that loses its uplink for days, pick a design where every node at that site can
-still reach every node it needs with the coordinator gone. A self-hosted coordinator inside
-the site, or a static WireGuard underlay as a fallback, both satisfy this. A SaaS-only
-coordinator does not.
-:::
-
-#### NAT Traversal and Relays, in Plain Terms
-
-Two nodes behind NAT cannot simply dial each other. Overlays, including a hand-built WireGuard
-mesh with the right addressing, solve it in layers:
-
-1. **Direct**, when either side has a reachable address and port.
-2. **UDP hole punching**: a third party tells both sides each other's observed public address
-   and port, both send at once, and the NAT devices open matching mappings. Works through most
-   home and many enterprise NATs.
-3. **Relay**, when hole punching fails (symmetric NAT, carrier-grade NAT, strict firewalls,
-   blocked UDP): traffic goes through a relay server, still end-to-end encrypted.
-
-Cellular and satellite links are commonly behind carrier-grade NAT, so plan for relays as a
-normal path, not a rare fallback, when you move past raw WireGuard to a coordinator.
-
-#### The Egress-Firewall Lockout
-
-The classic self-inflicted outage: you tighten outbound rules on a node to "private address
-space only," apply them, and the tunnel dies, taking your session with it. The overlay lives
-in `100.64.0.0/10`, which is not RFC 1918 space, and the underlay needs UDP to the peer's
-endpoint or a relay; neither was on the allow list.
-
-An egress fence on a WireGuard node must allow, at minimum:
-
-```text
-table inet egress {
-  chain out {
-    type filter hook output priority 0; policy drop;
-    oif "lo" accept
-    ct state established,related accept
-    ip daddr 100.64.0.0/10 accept
-    udp dport 51820 accept
-    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
-  }
-}
-```
-
-##### The Dead Man's Switch
-
-Never apply a firewall change to a remote node without an automatic revert. Schedule the
-known-good ruleset to come back in five minutes, before you touch anything:
-
-```console
-$ sudo systemd-run --on-active=5min --unit=fw-revert nft -f /etc/nftables.known-good.conf
-```
-
-Apply the new ruleset:
-
-```console
-$ sudo nft -f /etc/nftables.new.conf
-```
-
-From a new SSH session over the tunnel, not one already established, confirm access survives.
-Then cancel the revert:
-
-```console
-$ sudo systemctl stop fw-revert.timer
-```
-
-If you lose access, wait five minutes and the box restores itself. The known-good file must
-begin with `flush ruleset` so it replaces rather than appends.
-
-#### When It Breaks
-
-##### No Handshake
-
-Symptom: `wg show wg0 latest-handshakes` prints a peer with no timestamp at all, even after
-several minutes.
-
-Confirm the public keys on both ends actually match what each side's config expects:
-
-```console
-$ wg show wg0 peers
-```
-
-Confirm the endpoint is reachable over plain UDP, independent of WireGuard, with a listener
-you control on the far side or a path-only test:
-
-```console
-$ nc -u -vz <endpoint-address> 51820
-```
-
-Confirm the local interface is actually listening:
-
-```console
-$ sudo ss -ulpn | grep 51820
-```
-
-The usual causes: a pasted public key with a trailing newline or wrong case sensitivity to a
-mismatch, a firewall dropping inbound UDP 51820, a NAT mapping that already expired because
-`PersistentKeepalive` was missing, or the system clock being wrong enough to affect session
-cookie validity (rare, but check `timedatectl status` before ruling it out on an appliance
-that just booted without network time).
-
-##### Handshake Exists, No Traffic
-
-Symptom: `wg show` reports a recent handshake and nonzero transfer counters, but `ping` or an
-application still fails.
-
-Confirm the kernel's route for the destination actually points into the WireGuard interface:
-
-```console
-$ ip route get <overlay-destination>
-```
-
-Confirm `AllowedIPs` on the far end's peer entry for you includes your own overlay address; a
-peer silently drops payload packets whose source address falls outside what it has configured
-for you, even after completing a handshake:
-
-```console
-$ sudo wg show wg0 allowed-ips
-```
-
-Check the host firewall is not filtering the tunnel interface itself, separately from the
-egress rules on the underlay:
-
-```console
-$ sudo nft list ruleset | grep -A5 wg0
-```
-
-A handshake only proves the cryptographic session exists. It proves nothing about routing or
-firewall policy on either end.
-
-##### Traffic Works, Then Stops After Being Idle
-
-Symptom: a tunnel to a peer behind NAT works right after `wg-quick up`, then goes dead after a
-period with no traffic, and recovers only when traffic resumes from the non-NAT side.
-
-This is a NAT mapping expiring. Confirm `PersistentKeepalive` is set on the peer block for the
-NAT-bound node:
-
-```console
-$ sudo wg show wg0 persistent-keepalive
-```
-
-If it already shows 25 and the problem persists, the NAT's idle timeout is unusually short;
-lower the keepalive value, and confirm the keepalive packets are not themselves being dropped
-by an intermediate firewall that only permits established flows for a shorter window than the
-keepalive interval.
-
-##### Large Transfers Hang, Small Ones Work
-
-Symptom: `ping` and SSH work fine; a large file transfer or a bulk API call stalls.
-
-This is almost always MTU. Run the do-not-fragment ping test from
-[MTU](#mtu) at decreasing sizes until one passes, then set `MTU` in the `[Interface]` block
-to that payload size plus 28, rounded down for safety.
-
-##### Config Applies But the Old Peers Still Answer
-
-Symptom: after editing a config and reapplying, a removed peer can still reach the node.
-
-`wg-quick down` followed by `wg-quick up` fully reloads. A `wg syncconf` call against a file
-that was not actually stripped correctly, or applied to the wrong interface name, leaves stale
-peer entries. Confirm what is actually loaded, not what the file on disk says:
-
-```console
-$ sudo wg show wg0 peers
-```
-
-#### Cheat Sheet
-
-Read-only commands first. Commands marked `!` change live state.
-
-| Command | Purpose |
-| --- | --- |
-| `wg --version` | Installed `wireguard-tools` version |
-| `wg show wg0` | Full interface state: peers, endpoints, handshakes |
-| `wg show wg0 latest-handshakes` | Just the handshake timestamps |
-| `wg show wg0 transfer` | Bytes sent and received per peer |
-| `wg show wg0 allowed-ips` | What each peer is permitted to send from |
-| `wg show wg0 dump` | Everything, machine-parseable |
-| `ip route get <address>` | Which interface the kernel would use |
-| `sudo ss -ulpn \| grep 51820` | Confirm the local listener is up |
-| `ping -M do -s 1252 -c 3 <address>` | 1280-byte do-not-fragment MTU probe |
-| `! wg genkey \| tee wg0.key \| wg pubkey > wg0.pub` | Generate a new keypair |
-| `! sudo wg-quick up wg0` | Bring the interface up |
-| `! sudo wg-quick down wg0` | Tear the interface down |
-| `! sudo wg syncconf wg0 <(wg-quick strip wg0)` | Apply config changes without a full reload |
-| `! sudo systemctl enable --now wg-quick@wg0` | Bring up and persist across reboots |
-
-
 ### Shell and Coreutils Field Manual
 
 #### About This Manual
@@ -35568,644 +36211,6 @@ Or run it inside tmux, so the session keeps running independent of any one termi
 - GNU Awk User's Guide: [https://www.gnu.org/software/gawk/manual/gawk.html](https://www.gnu.org/software/gawk/manual/gawk.html)
 - GNU Findutils Manual: [https://www.gnu.org/software/findutils/manual/html_mono/find.html](https://www.gnu.org/software/findutils/manual/html_mono/find.html)
 - ShellCheck: [https://www.shellcheck.net/](https://www.shellcheck.net/)
-
-
-### SSH Field Manual
-
-#### About This Manual
-
-This manual covers OpenSSH: the client (`ssh`, `scp`, `sftp`, `ssh-keygen`, `ssh-agent`) and the server (`sshd`, `sshd_config`). It was written against **OpenSSH 10.6p2**, released 2026-11-05, the current stable release. Nearly everything here has worked unchanged since OpenSSH 7.x; version-dependent behavior is flagged inline.
-
-Every command was checked against the OpenSSH manual pages and release notes on 2026-12-09.
-
-Check your installed version before relying on a newer flag:
-
-```console
-$ ssh -V
-```
-
-Placeholders sit in angle brackets. `<host>` is a hostname or alias from `~/.ssh/config`, `<user>` is a remote username, `<key>` is a key file path.
-
-#### Keys
-
-Ed25519 is the key type to generate today: small, fast, and resistant to the implementation mistakes that affect RSA. Use RSA only when a target genuinely requires it (old network gear, some vendor appliances).
-
-Generate a new ed25519 keypair:
-
-```console
-$ ssh-keygen -t ed25519 -C "you@example.org"
-```
-
-Generate it with a specific file path, so multiple keys do not collide:
-
-```console
-$ ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_work -C "work key"
-```
-
-Generate an RSA key only when you must, at a strength worth having:
-
-```console
-$ ssh-keygen -t rsa -b 4096 -C "legacy target"
-```
-
-Change a key's passphrase without regenerating it:
-
-```console
-$ ssh-keygen -p -f ~/.ssh/id_ed25519
-```
-
-Show a key's fingerprint, to compare against what a server operator published:
-
-```console
-$ ssh-keygen -lf ~/.ssh/id_ed25519.pub
-```
-
-Copy a public key to a remote host's `authorized_keys`, creating the directory and file with correct permissions:
-
-```console
-$ ssh-copy-id -i ~/.ssh/id_ed25519.pub <user>@<host>
-```
-
-`authorized_keys` and `.ssh` must not be group- or world-writable, or `sshd` refuses to use them under default `StrictModes`:
-
-```console
-$ chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys
-```
-
-Restrict what a specific key is allowed to do, directly in `authorized_keys`, ahead of the key itself:
-
-```
-command="/usr/local/bin/backup-only.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding ssh-ed25519 AAAA... backup-key
-```
-
-#### Config File
-
-`~/.ssh/config` holds per-host defaults so you stop typing the same flags. Entries are matched top to bottom, first match wins per setting, so put specific hosts above general ones.
-
-A typical entry:
-
-```
-Host prod-db
-    HostName 203.0.113.10
-    User deploy
-    Port 2222
-    IdentityFile ~/.ssh/id_ed25519_work
-    IdentitiesOnly yes
-```
-
-`IdentitiesOnly yes` stops `ssh` from offering every key in the agent before the one you named, which avoids tripping a server's `MaxAuthTries` and getting locked out of an account that is actually reachable.
-
-Match a group of hosts by pattern:
-
-```
-Host 10.0.1.*
-    User admin
-    StrictHostKeyChecking accept-new
-```
-
-Split config across files, so machine-specific overrides stay out of version control:
-
-```
-Include ~/.ssh/config.d/*
-Include ~/.ssh/config.local
-```
-
-`Include` lines are processed at the point they appear, so put them first if you want later per-host blocks to override what they bring in.
-
-Set a default identity file for every host that does not override it:
-
-```
-Host *
-    IdentityFile ~/.ssh/id_ed25519
-    ServerAliveInterval 30
-    ServerAliveCountMax 3
-```
-
-`ServerAliveInterval`/`ServerAliveCountMax` send a keepalive and drop the connection after it goes unanswered, which is what actually detects a dead NAT or VPN link; TCP alone can sit open for a long time after the other end vanished.
-
-Check what configuration actually applies to a host, merged from every file and the command line:
-
-```console
-$ ssh -G <host>
-```
-
-#### Agent and Forwarding
-
-`ssh-agent` holds decrypted private keys in memory so you type a passphrase once per session instead of once per connection.
-
-Start an agent and load its environment into the current shell (most desktop sessions already do this):
-
-```console
-$ eval "$(ssh-agent -s)"
-```
-
-Add a key to the running agent:
-
-```console
-$ ssh-add ~/.ssh/id_ed25519
-```
-
-List the keys currently loaded:
-
-```console
-$ ssh-add -l
-```
-
-Add a key for a limited time, so it drops out of the agent automatically:
-
-```console
-$ ssh-add -t 4h ~/.ssh/id_ed25519
-```
-
-Remove all keys from the agent:
-
-```console
-$ ssh-add -D
-```
-
-Forward your local agent to a remote host, so that host can use your key to authenticate onward, without the key itself ever leaving your machine:
-
-```console
-$ ssh -A <host>
-```
-
-:::caution
-Agent forwarding exposes the agent socket to anyone with root on the host you forward to; they can ask your agent to sign things while you are connected, though they still cannot extract the key material. Prefer `ProxyJump` for hopping through a bastion instead of agent forwarding plus a second manual hop.
-:::
-
-Make agent forwarding permanent for one host in config, rather than passing `-A` every time:
-
-```
-Host bastion
-    ForwardAgent yes
-```
-
-Confirm which agent socket a session actually sees:
-
-```console
-$ echo $SSH_AUTH_SOCK
-```
-
-#### Jump Hosts
-
-`ProxyJump` routes a connection through one or more intermediate hosts without you opening a separate session on each one. It replaced the older `ProxyCommand` with `nc` for this exact case.
-
-Jump through one bastion to reach an internal host:
-
-```console
-$ ssh -J bastion.example.org deploy@10.0.1.20
-```
-
-Chain through more than one hop, left to right:
-
-```console
-$ ssh -J bastion1,bastion2 deploy@10.0.1.20
-```
-
-Set it permanently in config, so `ssh prod-db` just works:
-
-```
-Host prod-db
-    HostName 10.0.1.20
-    User deploy
-    ProxyJump bastion.example.org
-
-Host bastion.example.org
-    HostName 203.0.113.5
-    User jumpuser
-```
-
-With `ProxyJump` configured, every other feature in this manual (agent, forwarding, `scp`, `sftp`) works through the jump transparently; you do not treat the bastion hop specially in the command you run.
-
-#### Tunnels
-
-A local, remote, or dynamic forward opens a TCP tunnel through an existing SSH connection.
-
-##### Local Forward
-
-A local forward makes a port on your machine reach something on the far side of the connection, as if it were local.
-
-Reach a remote database through a port on localhost:
-
-```console
-$ ssh -L 5432:localhost:5432 deploy@db-bastion
-```
-
-The syntax is `-L <local_port>:<target_host>:<target_port>`; `<target_host>` is resolved from the remote side, not yours, so `localhost` here means localhost on `db-bastion`, not on your laptop.
-
-Bind the local side to a specific interface, not just `127.0.0.1`:
-
-```console
-$ ssh -L 0.0.0.0:8080:internal-app:80 bastion
-```
-
-##### Remote Forward
-
-A remote forward makes a port on the far side reach back to something on your machine or network.
-
-Let the remote host reach a service running on your laptop:
-
-```console
-$ ssh -R 9000:localhost:3000 deploy@remote-host
-```
-
-Allow other hosts on the remote side's network to use that forwarded port, not just the remote host itself (requires `GatewayPorts` enabled server-side):
-
-```console
-$ ssh -R 0.0.0.0:9000:localhost:3000 deploy@remote-host
-```
-
-##### Dynamic Forward (SOCKS)
-
-A dynamic forward turns `ssh` into a SOCKS proxy, so any SOCKS-aware client can route arbitrary destinations through the tunnel, not just one fixed port.
-
-```console
-$ ssh -D 1080 bastion
-```
-
-Point a browser or `curl` at the SOCKS proxy:
-
-```console
-$ curl --socks5 localhost:1080 https://internal.example.org
-```
-
-##### Background and Persistent Tunnels
-
-Run a forward in the background without a shell attached, useful for a tunnel you just need open:
-
-```console
-$ ssh -fN -L 5432:localhost:5432 db-bastion
-```
-
-`-f` backgrounds after authentication, `-N` skips running a remote command at all, since the tunnel is the point.
-
-Kill a background tunnel by finding and signaling it:
-
-```console
-$ pkill -f 'ssh -fN -L 5432'
-```
-
-Reuse one connection for multiple tunnels and sessions with connection multiplexing:
-
-```
-Host *
-    ControlMaster auto
-    ControlPath ~/.ssh/sockets/%r@%h-%p
-    ControlPersist 10m
-```
-
-The first connection to a host opens the real TCP session; every subsequent `ssh` to the same host reuses it over the control socket, skipping the TCP and auth handshake entirely. `ControlPersist 10m` keeps that socket open for 10 minutes after the last session closes, so a quick second connection right after the first is instant.
-
-#### scp, sftp, and rsync Over SSH
-
-`scp` is being phased out upstream in favor of `sftp`-based transfer because its wire protocol has had real parsing vulnerabilities; prefer `sftp` or `rsync -e ssh` for anything beyond a quick one-off copy.
-
-Copy a file to a remote host:
-
-```console
-$ scp report.pdf deploy@<host>:/srv/reports/
-```
-
-Copy a directory recursively:
-
-```console
-$ scp -r ./build deploy@<host>:/srv/app/
-```
-
-Copy through a jump host:
-
-```console
-$ scp -J bastion.example.org report.pdf deploy@10.0.1.20:/srv/reports/
-```
-
-Open an interactive SFTP session:
-
-```console
-$ sftp deploy@<host>
-```
-
-Inside an SFTP session, the commands mirror a local shell: `ls`, `cd`, `get <file>`, `put <file>`, `mkdir`, `rm`.
-
-Transfer one file non-interactively over SFTP, without a shell session:
-
-```console
-$ sftp deploy@<host>:/srv/reports/report.pdf ./
-```
-
-Sync a directory with `rsync` over SSH, transferring only what changed:
-
-```console
-$ rsync -avz --progress ./build/ deploy@<host>:/srv/app/
-```
-
-`-a` is archive mode (preserves permissions, times, symlinks, recurses), `-v` is verbose, `-z` compresses in transit. Add `--delete` to remove files on the remote side that no longer exist locally; test with `--dry-run` first.
-
-```console
-$ rsync -avz --delete --dry-run ./build/ deploy@<host>:/srv/app/
-```
-
-Resume an interrupted transfer of large files:
-
-```console
-$ rsync -avz --partial --progress ./bigfile.tar deploy@<host>:/srv/
-```
-
-#### sshd Hardening Basics
-
-These go in `/etc/ssh/sshd_config` (or a drop-in under `/etc/ssh/sshd_config.d/`) on the server. Validate syntax before reloading:
-
-```console
-$ sudo sshd -t
-```
-
-Disable root login over SSH:
-
-```
-PermitRootLogin no
-```
-
-Disable password authentication entirely once keys are deployed, so a guessed or leaked password cannot get in:
-
-```
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-```
-
-Confirm public key auth is on (it is the default, but confirm it explicitly):
-
-```
-PubkeyAuthentication yes
-```
-
-Limit which accounts may connect at all:
-
-```
-AllowGroups ssh-users
-```
-
-Limit authentication attempts per connection, which blunts credential-stuffing against any auth method still enabled:
-
-```
-MaxAuthTries 3
-```
-
-Lower the grace period for completing authentication, so a connection that opens and never authenticates does not sit open indefinitely:
-
-```
-LoginGraceTime 20
-```
-
-Drop dead connections instead of letting them hang:
-
-```
-ClientAliveInterval 60
-ClientAliveCountMax 3
-```
-
-Turn off forwarding and tunneling you are not using, per the principle that an unused feature is only ever a liability:
-
-```
-AllowAgentForwarding no
-AllowTcpForwarding no
-X11Forwarding no
-```
-
-Only set `AllowTcpForwarding no` on hosts that are not meant to be jump hosts; it breaks `ProxyJump` and tunneling through that host for everyone.
-
-Apply config.d overrides per host or group, which is cleaner than editing the main file:
-
-```
-Match Group bastion-users
-    AllowTcpForwarding yes
-    X11Forwarding no
-```
-
-Reload after any change, which re-reads config without dropping existing sessions:
-
-```console
-$ sudo systemctl reload sshd
-```
-
-#### Certificates in Brief
-
-SSH certificates let a CA sign a key once, instead of distributing that key's public half to every host or user it needs to be trusted by. They expire, which plain authorized keys and known_hosts entries do not unless you manage that yourself.
-
-Generate a CA keypair once, and keep its private half offline or in a secrets manager, never on a bastion:
-
-```console
-$ ssh-keygen -t ed25519 -f ca_key -C "internal CA"
-```
-
-Sign a user's public key into a certificate, scoped to specific login principals and an expiry:
-
-```console
-$ ssh-keygen -s ca_key -I "user-cert-2026-12" -n deploy,admin -V +52w ~/.ssh/id_ed25519.pub
-```
-
-This produces `id_ed25519-cert.pub` next to the key. `-n` lists the principals (remote usernames) the certificate is valid for; `-V +52w` sets a one-year expiry from signing time.
-
-Sign a host key, so clients can trust the host without pinning its raw key in `known_hosts`:
-
-```console
-$ ssh-keygen -s ca_key -h -I "host-cert-webserver01" -n webserver01.example.org -V +52w host_key.pub
-```
-
-Tell a server to present its certificate:
-
-```
-HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
-HostKey /etc/ssh/ssh_host_ed25519_key
-```
-
-Tell a server to trust client certificates signed by your CA, instead of (or alongside) a flat `authorized_keys` file:
-
-```
-TrustedUserCAKeys /etc/ssh/ca_key.pub
-```
-
-Tell a client to trust host certificates signed by your CA for a whole domain, instead of pinning every host individually:
-
-```
-@cert-authority *.example.org ssh-ed25519 AAAA... internal CA
-```
-
-Revoke a certificate before its expiry by adding its key ID to a revocation list the server checks:
-
-```
-RevokedKeys /etc/ssh/revoked_keys.krl
-```
-
-#### Debugging With -v
-
-Each `-v` raises verbosity by one level; three is the practical maximum.
-
-See the negotiation and authentication steps:
-
-```console
-$ ssh -v <host>
-```
-
-See key offers and more connection detail:
-
-```console
-$ ssh -vv <host>
-```
-
-See everything, including low-level packet and channel activity:
-
-```console
-$ ssh -vvv <host>
-```
-
-Test a specific identity file in isolation, ignoring the agent and config defaults:
-
-```console
-$ ssh -vvv -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519_work <user>@<host>
-```
-
-Check what the server actually offers before debugging the client at all:
-
-```console
-$ ssh -Q kex
-$ ssh -Q cipher
-```
-
-#### When It Breaks
-
-##### Permission Denied (publickey)
-
-Symptom: `ssh` offers keys and the server rejects every one.
-
-See exactly which keys were offered and why each was refused:
-
-```console
-$ ssh -vvv <user>@<host> 2>&1 | grep -E 'Offering|Authentications'
-```
-
-Confirm the server's view of your authorized key, permissions included:
-
-```console
-$ ssh <user>@<host> 'ls -la ~/.ssh && cat ~/.ssh/authorized_keys'
-```
-
-The usual causes: wrong key offered because `IdentitiesOnly` is unset and the agent offered a different key first and hit `MaxAuthTries`; `authorized_keys` or `.ssh` writable by group or other, which `StrictModes` refuses silently; or the key was pasted with a line break in the middle.
-
-##### Connection Hangs at Banner Exchange
-
-Symptom: `ssh` connects to the port but never gets past `debug1: Local version string`.
-
-Check whether the port is actually open versus merely being swallowed by a firewall:
-
-```console
-$ nc -vz <host> 22
-```
-
-A hang here (versus an immediate refusal) usually means a firewall is dropping packets silently rather than rejecting the connection, or `sshd` is overloaded and not accepting new connections off its listen queue.
-
-##### Host Key Verification Failed
-
-Symptom: `ssh` refuses to connect because the key presented does not match `known_hosts`.
-
-See the stored key for comparison:
-
-```console
-$ ssh-keygen -F <host>
-```
-
-If the host was legitimately rebuilt, remove the stale entry rather than blanket-disabling checking:
-
-```console
-$ ssh-keygen -R <host>
-```
-
-Confirm the new key's fingerprint against the host operator out of band before accepting it; `StrictHostKeyChecking accept-new` is fine for a brand new host, never for one that already had an entry.
-
-##### ProxyJump Fails but Direct SSH to the Bastion Works
-
-Symptom: `ssh -J bastion target` fails while `ssh bastion` alone succeeds.
-
-Check the bastion's own config for forwarding restrictions:
-
-```console
-$ ssh bastion 'sshd -T 2>/dev/null | grep -i forwarding'
-```
-
-`AllowTcpForwarding no` on the bastion breaks `ProxyJump` for everyone, since it tunnels over a forwarded channel under the hood. Also check that the target host is reachable from the bastion itself, not just from your laptop:
-
-```console
-$ ssh bastion 'nc -vz target 22'
-```
-
-##### Agent Forwarding Does Nothing on the Remote Host
-
-Symptom: `ssh -A` connects fine, but a second hop from the remote host back out fails to find any keys.
-
-Confirm the remote `sshd` allows it:
-
-```console
-$ ssh host 'sshd -T 2>/dev/null | grep -i agentforwarding'
-```
-
-Confirm the socket actually exists on the remote side:
-
-```console
-$ ssh -A host 'echo $SSH_AUTH_SOCK && ssh-add -l'
-```
-
-If `SSH_AUTH_SOCK` is empty, forwarding is disabled either client-side (`ForwardAgent no` or missing `-A`) or server-side (`AllowAgentForwarding no`).
-
-##### A Tunnel Dies Silently After a While
-
-Symptom: a `-L` or `-D` forward opened hours ago stops passing traffic, with no error.
-
-The usual cause is an idle NAT or firewall timing out the TCP connection underneath SSH. Add keepalives so the session either survives or fails visibly instead of going silently dead:
-
-```
-Host *
-    ServerAliveInterval 30
-    ServerAliveCountMax 3
-```
-
-##### "Too Many Authentication Failures"
-
-Symptom: the server closes the connection before you are prompted for a password at all.
-
-The client offered more keys than the server's `MaxAuthTries` allows before trying the one you actually wanted. Tell the client to offer only the key you name:
-
-```console
-$ ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 <user>@<host>
-```
-
-#### Cheat Sheet
-
-| Task | Command |
-| --- | --- |
-| Generate ed25519 key | `ssh-keygen -t ed25519 -C "label"` |
-| Install public key remotely | `ssh-copy-id -i key.pub user@host` |
-| Show merged config for a host | `ssh -G host` |
-| Add key to agent for 4 hours | `ssh-add -t 4h ~/.ssh/id_ed25519` |
-| Jump through a bastion | `ssh -J bastion user@target` |
-| Local forward | `ssh -L 5432:localhost:5432 host` |
-| Remote forward | `ssh -R 9000:localhost:3000 host` |
-| SOCKS proxy | `ssh -D 1080 host` |
-| Background tunnel, no shell | `ssh -fN -L 5432:localhost:5432 host` |
-| Sync a directory over SSH | `rsync -avz ./dir/ user@host:/path/` |
-| Non-interactive SFTP get | `sftp user@host:/path/file ./` |
-| Sign a user cert | `ssh-keygen -s ca_key -I id -n principal -V +52w key.pub` |
-| Trust a CA for host certs | `@cert-authority *.example.org <ca-pubkey>` |
-| Verbose debug | `ssh -vvv host` |
-| Remove a stale host key | `ssh-keygen -R host` |
-| Validate sshd config | `sudo sshd -t` |
-
-#### Sources
-
-- OpenSSH release notes: [https://www.openssh.org/releasenotes.html](https://www.openssh.org/releasenotes.html)
-- `ssh` manual page: [https://man.openbsd.org/ssh](https://man.openbsd.org/ssh)
-- `ssh_config` manual page: [https://man.openbsd.org/ssh_config](https://man.openbsd.org/ssh_config)
-- `sshd_config` manual page: [https://man.openbsd.org/sshd_config](https://man.openbsd.org/sshd_config)
-- `ssh-keygen` manual page: [https://man.openbsd.org/ssh-keygen](https://man.openbsd.org/ssh-keygen)
-- OpenSSH certificates (PROTOCOL.certkeys): [https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.certkeys](https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.certkeys)
-- `rsync` manual page: [https://download.samba.org/pub/rsync/rsync.1](https://download.samba.org/pub/rsync/rsync.1)
 
 
 ### tmux Field Manual
