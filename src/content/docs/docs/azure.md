@@ -1,6 +1,6 @@
 ---
 title: "Azure Field Manual"
-description: "Azure terminology in a nutshell: the mental model, every service you actually meet, the CLI, and the bills that surprise you."
+description: "Microsoft Azure in plain words: how tenants, subscriptions, resource groups and RBAC fit together, the services you meet every week, the az CLI, the bills that surprise you, and the same service on AWS and Google Cloud."
 sidebar:
   label: "Azure"
   order: 62
@@ -8,339 +8,405 @@ sidebar:
 
 ## About This Manual
 
-This manual is for an engineer who knows one cloud, or none, and just landed on Microsoft Azure. It is not a how-to; it is the vocabulary and the shape of the thing, so you can read a diagram, a Terraform file, or a coworker's sentence and know what they mean.
+This manual is for an engineer who knows one cloud, or none, and has to work on Microsoft Azure today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell.
 
-Checked against Azure's own products page and current documentation on 2026-12-09. Azure renames and retires services on a schedule you can usually see coming years ahead, but it still catches people: Azure Active Directory became Microsoft Entra ID in 2023, Basic Load Balancer was retired on 30 September 2025, and Azure Cache for Redis is in the middle of a multi-year retirement in favor of Azure Managed Redis as of 2026. This manual uses the current names; if a doc, blog post, or coworker says the old one, they mean the same service, or its direct replacement.
+It was checked against Microsoft Learn documentation, Azure Updates and the Azure products page on 2026-12-09, and the commands match Azure CLI 2.94.1, released 2026-12-07. Azure announces retirements years ahead, and several are in progress: Azure Active Directory became Microsoft Entra ID in 2023, Basic Load Balancer retired on 2025-09-30, Azure Cache for Redis is retiring in favor of Azure Managed Redis, and Microsoft Sentinel leaves the Azure portal for the Microsoft Defender portal by 2027-03-31. This manual uses current names; when a document or colleague uses an old one, it means the same service or its direct replacement.
 
-## The Mental Model
+## What It Is
 
-Azure organizes everything around the **subscription**. A subscription is the billing and quota boundary, the closest Azure equivalent to an AWS account or a GCP project. Inside a subscription, resources live in **resource groups**: logical containers that group resources sharing a lifecycle, created and deleted together. A resource group is not a billing boundary and not a network boundary; it is just "the things that get torn down as a unit," and nearly everything you create asks which resource group it belongs to.
+Azure is Microsoft's public cloud: you rent computing, storage, databases and networking from Microsoft through an API, pay for what you use, and never touch the hardware. Every action, whether a click in the Azure portal, an `az` command or a Terraform apply, becomes an authenticated call to **Azure Resource Manager (ARM)**, the single control-plane API at `management.azure.com` that every service sits behind.
 
-Above subscriptions, **management groups** organize subscriptions the way AWS OUs organize accounts, mainly as an attachment point for policy and access that should apply broadly. All of this sits on top of a **Microsoft Entra ID tenant**: the identity root, tied to a company's domain, shared across every subscription under it. One tenant can hold many subscriptions; one subscription belongs to exactly one tenant.
+Three ideas carry the rest of this manual. A **subscription** is the container that collects charges and quotas. A **region** is where resources run. **Azure RBAC** (role-based access control) decides which identity may do what, and identities themselves live in **Microsoft Entra ID**. For example, "create a virtual machine" means: in subscription "prod-payments", in resource group `rg-payments`, in region `westeurope`, a user holding the Virtual Machine Contributor role asks Resource Manager for a `Microsoft.Compute/virtualMachines` resource.
 
-A typical structure looks like:
+If you know AWS or Google Cloud, the subscription plays the role of an AWS account or a Google Cloud project. The [AWS manual](/docs/aws/) and the [Google Cloud manual](/docs/gcp/) cover those platforms, and the service map near the end of this manual lines up all three.
 
-- A **Microsoft Entra ID tenant** for the organization, holding every user, group, and service principal.
-- **Management groups** for broad groupings (by business unit, or by environment class such as "production" versus "non-production"), used to attach Azure Policy and role assignments that should apply widely.
-- One **subscription** per environment per application, or per team, so an environment's blast radius, quota, and bill are all visible on their own.
-- **Resource groups** inside each subscription, usually one per application or one per deployment unit, holding everything that application needs.
+## How Azure Is Organized
 
-**Azure RBAC (role-based access control)** binds a security principal (a user, a group, a service principal, or a managed identity) to a role definition, at a scope: management group, subscription, resource group, or an individual resource. Assignments are additive and inherit downward, the same shape as AWS IAM roles and GCP IAM bindings. Azure RBAC itself is allow-only; **Azure Policy** is the separate, parallel system that can block an action (like creating a VM of a disallowed size, or a resource outside an approved region) regardless of what RBAC permits, the same role an AWS SCP or a GCP Organization Policy plays.
+Azure has more layers than the other two clouds, and each one answers a different question.
 
-Geography has two layers, with a wrinkle the other two clouds don't have. A **region** is a geographic area (`eastus`, `westeurope`). **Availability Zones** exist within many, but not all, regions, and not every service supports them, so "is this region zone-redundant" is a question you actually have to ask per service, not assume.
+**Tenant.** A **Microsoft Entra ID tenant** is the identity root: one directory of users, groups and applications, usually tied to a company's domain. One tenant can hold many subscriptions; each subscription trusts exactly one tenant.
 
-Regions also come in **paired regions**, two regions Microsoft designates for disaster recovery replication (`eastus` pairs with `westus`, for example), a concept unique to Azure among the three clouds. Some platform-level services (geo-redundant storage, Entra ID) replicate automatically to the paired region; most services don't, and pairing is a planning input for your own disaster recovery design, not something that happens for you.
+**Management groups** sit between the tenant and its subscriptions and organize subscriptions the way AWS organizational units organize accounts. They are mainly an attachment point for policy and access that should apply widely.
 
-## Compute
+**Subscriptions** are the billing and quota boundary, and the usual unit of isolation between environments or teams.
 
-**Virtual Machines**
-On-demand virtual machines, sized by VM size (CPU, memory, and optionally GPU). The baseline compute unit; reach for it when you need control over the OS and runtime, or a workload that doesn't fit a managed platform.
+**Resource groups** are containers inside a subscription for resources that share a lifecycle and get deployed and deleted together. A resource group is not a billing boundary and not a network boundary. Nearly every create command asks which resource group the new resource belongs to.
 
-**Virtual Machine Scale Sets**
-Adds and removes VMs to match load or a schedule, built from a shared configuration so new instances come up configured the same way. The autoscaling layer on top of Virtual Machines.
+A typical structure looks like this:
 
-**Azure Dedicated Host**
-A physical server reserved for your VMs only, for licensing that cares about physical cores or compliance that cares about not sharing hardware with other tenants.
+- One **Microsoft Entra ID tenant** for the organization, holding every user, group, service principal and managed identity.
+- **Management groups** for broad groupings (by business unit, or "production" versus "non-production"), carrying the Azure Policy assignments and role assignments that should apply widely.
+- One **subscription** per application per environment, or per team, so each environment's blast radius, quota and bill stand on their own.
+- **Resource groups** inside each subscription, usually one per application or deployment unit.
 
-**Spot Virtual Machines**
-Spare Azure capacity sold at a steep discount, evictable with short notice when Azure needs the capacity back. Reach for it for batch jobs, CI runners, and anything stateless that can tolerate being killed mid-run; never for a database or anything that can't checkpoint.
+**Azure RBAC** assigns a **role** to a **security principal** (a user, a group, a service principal or a managed identity) at a **scope**: a management group, subscription, resource group or single resource. Assignments add up and inherit downward. Role assignments only grant access. To block something no matter what RBAC allows, Azure uses **Azure Policy**, a separate system that can deny a configuration (a disallowed VM size, a region outside the approved list) the same way an AWS service control policy or a Google Cloud organization policy does.
 
-**Azure Batch**
-Runs large parallel or batch workloads across a pool of VMs that Azure provisions and tears down for you, without you standing up a cluster yourself. Reach for it for render farms, Monte Carlo simulations, and similar embarrassingly parallel jobs.
+**Resource providers.** Every resource type belongs to a **resource provider** namespace, such as `Microsoft.Compute` for VMs or `Microsoft.ContainerService` for AKS. A subscription must be registered for a provider before it can create that provider's resources. Many register automatically on first use, and the rest produce an error you will meet in When It Breaks.
 
-## Containers and Kubernetes
+**Regions and Availability Zones.** A **region** is a geographic area (`eastus`, `westeurope`). Many regions offer **Availability Zones**, physically separate data centers within the region, but not every region has them and not every service supports them. Check zone support per region and per service rather than assuming it.
 
-**Azure Kubernetes Service (AKS)**
-A managed Kubernetes control plane. You run the node pools; Azure runs etcd and the API server so you don't.
+**Region pairs.** Microsoft pairs some regions with another region in the same geography (East US with West US, North Europe with West Europe). A few services use the pair for geo-replication; geo-redundant storage (GRS), for example, copies data to the paired region. Many newer regions have no pair and rely on Availability Zones instead. A pair is an input to your disaster recovery design, not a failover you get for free.
 
-**Azure Container Registry**
-Stores and scans container images. Integrates with AKS without extra credential plumbing when both sit in the same subscription.
+## Getting Started With the Azure CLI
 
-**Azure Container Apps**
-Serverless containers: give it a container image, it runs it, scales it to zero when idle, and bills per request and compute time actually used. Reach for it for HTTP services and background jobs that don't need a full Kubernetes cluster; **Azure Container Instances** is the older, simpler option for just running a container without the scaling and ingress features Container Apps adds.
+The Azure CLI, `az`, is how you explore a subscription from a terminal, and the rest of this manual uses it. Install it by following the [official installation guide](https://learn.microsoft.com/cli/azure/install-azure-cli) for your platform, then confirm the version:
 
-## Serverless Functions
+```console
+$ az version
+```
 
-**Azure Functions**
-Runs your code on a trigger (an HTTP request, a queue message, a schedule, a blob upload) and bills per execution and compute time under the Consumption plan, or runs on a dedicated plan if you need to avoid cold starts. Reach for it for event-driven glue code and APIs with spiky, unpredictable traffic.
-
-## Storage
-
-**Azure Blob Storage**
-Object storage for unstructured data: files, backups, logs, static sites, datasets. Addressed over HTTP, not a filesystem; access tiers (Hot, Cool, Cold, Archive) trade retrieval speed for price within the same storage account.
-
-**Azure Managed Disks**
-Block storage volumes attached to one VM at a time, like a virtual hard disk. Reach for it for a database's data directory or anything that needs a real filesystem with low latency.
-
-**Azure Files**
-A managed network file system, reachable over SMB or NFS, mounted by many VMs or containers at once. Reach for it when several instances need to share the same files, on premises or in Azure.
-
-**Azure NetApp Files**
-A high-performance managed NFS and SMB file service, built on NetApp hardware, for workloads that outgrow Azure Files' throughput and latency. Reach for it for the same reason you'd reach for a dedicated file appliance on premises: it's what Azure Files isn't built to be.
-
-**Azure Archive storage tier**
-The coldest access tier within Blob Storage, for data you rarely read back. Cheapest per GB by a wide margin, with a retrieval delay measured in hours; reach for it for compliance archives and long-term backups, never for anything you might need in a hurry.
-
-## Databases
-
-**Azure SQL Database**
-A managed SQL Server-compatible database, serverless or provisioned, with patching, backups, and failover handled for you.
-
-**Azure Cosmos DB**
-Managed NoSQL, multi-model (document, key-value, graph, and column-family APIs over one engine), with global distribution and tunable consistency levels built in. Reach for it when an application needs low-latency reads in multiple regions at once, or wants a consistency model other than "fully consistent" or "eventually consistent" as the only two choices.
-
-**Azure Managed Redis**
-A fully managed in-memory cache built on Redis Enterprise, sitting in front of a slower database or computed result. This replaces **Azure Cache for Redis**, which is being retired in stages through 2026 and 2028; new deployments should go straight to Azure Managed Redis.
-
-**Azure Synapse Analytics**
-A data warehouse for SQL analytics over large volumes, paired with Spark-based big data processing in the same service. Microsoft is steering new analytics workloads toward **Microsoft Fabric**, a broader analytics platform that includes Synapse-style capability alongside Power BI and data engineering tools; expect to meet both names in the wild for a while.
-
-**Azure Database for PostgreSQL / MySQL**
-Managed Postgres and MySQL, the same role Azure SQL Database plays for SQL Server but as dedicated services with their own pricing and feature set. Reach for either when the application already speaks that engine's wire protocol and you don't want to run it yourself.
-
-## Networking
-
-**Virtual Network (VNet)**
-The private, isolated network your resources live in: subnets, route tables, and the boundary everything else in this section operates inside. Two layers of firewall sit on top: **Network Security Groups** filter traffic by rule at the subnet or network interface level; **Azure Firewall** is a separate managed firewall appliance for more centralized, stateful filtering across a hub network.
-
-**Azure Load Balancer / Application Gateway**
-Azure Load Balancer works at Layer 4 (raw TCP/UDP, high throughput); Application Gateway works at Layer 7 (HTTP, host and path routing, and a built-in WAF option). Two separate products for the two jobs AWS and GCP each fold into one load balancing service. Basic Load Balancer was retired on 30 September 2025; every load balancer deployed today is the Standard SKU.
-
-**Azure DNS**
-Managed DNS: public and private zones, hosted on Microsoft's global anycast network.
-
-**Azure Front Door**
-A global entry point that combines CDN caching, global HTTP load balancing, and a WAF in one product, in front of origins that can span multiple regions.
-
-**Azure ExpressRoute**
-A private, dedicated network link from your data center into Azure, bypassing the public internet entirely. Reach for it when a VPN isn't fast or stable enough, or compliance requires it.
-
-**Azure NAT Gateway**
-Lets resources in a subnet reach the internet outbound (for updates, API calls) without a public IP on each instance. One-way: nothing from the internet can initiate a connection back in.
-
-**Azure Private Link**
-A private path to a service, yours or a vendor's, that never crosses the public internet, without the IP range management a full VNet peering connection requires. Reach for it to reach a specific service privately, not to connect whole networks.
-
-**Azure Virtual WAN**
-A managed hub that connects many VNets and on-premises sites (over ExpressRoute or VPN) without a full mesh of peering connections. Reach for it once you have more than a handful of VNets that all need to talk to each other, the same role AWS Transit Gateway plays.
-
-**Azure Bastion**
-A managed jump host for RDP and SSH into VMs over the Azure portal, without giving any VM a public IP or opening those ports to the internet. Reach for it instead of a hand-rolled bastion VM for the same job.
-
-## Identity and Secrets
-
-**Microsoft Entra ID**
-Who can do what, to which resource, plus the directory of users, groups, and applications behind it. Formerly Azure Active Directory; the rename changed the name only, not the underlying service or its APIs. See The Mental Model above for how it anchors the tenant.
-
-**Azure Key Vault**
-Stores encryption keys, certificates, and secrets (credentials, API keys, tokens) in one service, with access controlled through Azure RBAC or the older vault access policy model. Where AWS and GCP split "keys" and "secrets" into two products, Azure Key Vault does both jobs.
-
-**Service Principals**
-The identity an application or pipeline authenticates as, backed by a client secret or certificate you create and must rotate yourself. The older, more manual counterpart to a Managed Identity.
-
-**Managed Identities**
-An identity automatically tied to an Azure resource (a VM, a Function, an AKS pod via workload identity), used to authenticate to other Azure services without a stored credential anywhere. Reach for it instead of a service principal secret whenever the workload lives in Azure; it is the Azure analog of an AWS IAM role or a GCP service account.
-
-## Observability
-
-**Azure Monitor**
-The umbrella for metrics, logs, and alerting across Azure. **Log Analytics** is the query engine and storage for log data within Azure Monitor, queried in Kusto Query Language (KQL); **Application Insights** is the application performance monitoring layer within Azure Monitor, covering requests, dependencies, and distributed tracing for your own application code.
-
-**Network Watcher**
-Diagnostic tooling for the network layer specifically: packet capture, connection troubleshooting between two resources, and flow logs for Network Security Groups. Reach for it before Azure Monitor when the question is "why can't these two things talk to each other" rather than "what is this application doing."
-
-## Delivery
-
-**Azure Pipelines**
-Automates build, test, and deploy stages, part of Azure DevOps.
-
-**GitHub Actions**
-Since Microsoft owns GitHub, a large share of Azure teams run their pipelines here instead of Azure Pipelines, authenticating to Azure over OpenID Connect federation rather than a stored secret. Expect to meet both names in real Azure estates, often in the same organization.
-
-**Azure Resource Manager (ARM) templates / Bicep**
-Declarative infrastructure as code, native to Azure. ARM templates are JSON; Bicep is a newer, more readable syntax that compiles down to the same ARM templates underneath. Most teams on a multi-cloud footprint use Terraform instead and treat ARM/Bicep as what the Azure portal generates under the hood.
-
-## Security
-
-**Microsoft Defender for Cloud**
-Aggregates vulnerability and threat findings across your subscriptions: misconfigurations, exposed resources, active threats, and a compliance posture score, in one dashboard. The Azure equivalent of AWS Security Hub plus GuardDuty plus Inspector in one product.
-
-**Azure Web Application Firewall**
-Filters malicious HTTP traffic (SQL injection, bot patterns, rate limits) in front of Application Gateway or Front Door, using managed rule sets or custom rules you write.
-
-**Azure DDoS Protection**
-Absorbs large-scale denial-of-service traffic before it reaches your resources. A basic tier is automatic and free on every subscription; the paid tier adds larger-scale protection, cost protection credits, and a response team.
-
-**Microsoft Sentinel**
-A cloud-native SIEM: collects security logs from Azure, other clouds, and on-premises sources, then correlates and hunts across all of it. Reach for it when Defender for Cloud's per-resource findings need to be correlated into incidents across an entire estate, not just Azure.
-
-## Government and Sovereign Clouds
-
-**Azure Government**
-A physically and logically isolated instance of Azure, in dedicated US datacenters, with access limited to screened US persons and its own portal and service endpoints. Built for workloads needing FedRAMP High, DoD Impact Level 4/5, CJIS, or similar regimes. Microsoft pairs it with separate GCC High and DoD environments for Microsoft 365 collaboration workloads, which is a second product you'll meet alongside Azure Government rather than the same thing under a different name.
-
-## Rosetta Stone
-
-The same job, three names. Use this when you're reading a diagram or a doc written for someone else's cloud.
-
-| Azure | AWS | GCP | What it does |
-| --- | --- | --- | --- |
-| Virtual Machines | Amazon EC2 | Compute Engine | On-demand virtual servers, the baseline compute unit |
-| Virtual Machine Scale Sets | EC2 Auto Scaling | Managed Instance Groups (MIGs) | Adds and removes instances to match load |
-| Azure Dedicated Host | EC2 Dedicated Hosts / Outposts | Bare Metal Solution | Single-tenant hardware for licensing or hardware-level control |
-| Azure Batch | AWS Batch | (run on GKE or Compute Engine) | Runs large parallel or batch jobs without managing a cluster |
-| Azure Kubernetes Service (AKS) | Amazon EKS | Google Kubernetes Engine (GKE) | A managed Kubernetes control plane |
-| Azure Container Registry | Amazon ECR | Artifact Registry | Stores and scans container images |
-| Azure Container Apps | AWS Fargate | Cloud Run | Runs a container without you managing the node |
-| Azure Functions | AWS Lambda | Cloud Run functions | Runs code on a trigger, billed per invocation |
-| Blob Storage | Amazon S3 | Cloud Storage | Object storage for unstructured data over HTTP |
-| Azure Managed Disks | Amazon EBS | Persistent Disk | Block storage attached to one VM at a time |
-| Azure Files | Amazon EFS | Filestore | A network file system mounted by many instances |
-| Azure Archive storage tier | S3 Glacier | Cloud Storage Archive class | Cheapest tier, built for data you rarely read |
-| Azure SQL Database | Amazon RDS | Cloud SQL | Managed relational databases, patched and backed up for you |
-| Azure Cosmos DB | Amazon DynamoDB | Firestore (+ Bigtable for wide-column) | Managed NoSQL that scales horizontally |
-| Azure Managed Redis | Amazon ElastiCache | Memorystore | A managed in-memory cache in front of a slower store |
-| Azure Synapse Analytics | Amazon Redshift | BigQuery | A data warehouse for SQL analytics |
-| Virtual Network (VNet) | Amazon VPC | VPC | The private network your resources live in |
-| Load Balancer / Application Gateway | Elastic Load Balancing (ALB/NLB) | Cloud Load Balancing | Distributes traffic across backends, L4 and L7 |
-| Azure DNS | Amazon Route 53 | Cloud DNS | Managed DNS hosting and resolution |
-| Azure Front Door | Amazon CloudFront | Cloud CDN | Caches and serves content from edge locations |
-| Azure ExpressRoute | AWS Direct Connect | Cloud Interconnect | A private dedicated link from your data center |
-| Azure NAT Gateway | NAT Gateway | Cloud NAT | Outbound internet for private subnets, no inbound |
-| Microsoft Entra ID + Azure RBAC | AWS IAM | Cloud IAM | Who can do what, to which resource |
-| Azure Key Vault (keys) | AWS KMS | Cloud KMS | Manages encryption keys and the hardware behind them |
-| Azure Key Vault (secrets) | AWS Secrets Manager | Secret Manager | Stores and rotates credentials and tokens |
-| Azure Monitor Logs | Amazon CloudWatch Logs | Cloud Logging | Centralized log storage and search |
-| Azure Monitor Metrics | Amazon CloudWatch Metrics | Cloud Monitoring | Time-series metrics and alerting |
-| Application Insights | AWS X-Ray | Cloud Trace | Distributed tracing across services |
-| Azure Pipelines | AWS CodePipeline | Cloud Build + Cloud Deploy | Automates build, test, and deploy stages |
-| ARM templates / Bicep | AWS CloudFormation | Infrastructure Manager / Terraform | Native declarative infrastructure as code |
-| Microsoft Defender for Cloud | GuardDuty + Inspector | Security Command Center | Finds threats and vulnerabilities across resources |
-| Azure Web Application Firewall | AWS WAF | Cloud Armor | Filters malicious HTTP traffic at the edge |
-| Azure DDoS Protection | AWS Shield | Cloud Armor (DDoS protection) | Absorbs large-scale denial-of-service traffic |
-| Azure Government | AWS GovCloud (US) | Assured Workloads (Google Cloud Sovereign Cloud) | An isolated environment meeting government compliance regimes |
-
-## The CLI in Brief
-
-Log in interactively, which opens a browser:
+Sign in interactively; the CLI opens a browser:
 
 ```console
 $ az login
 ```
 
-On a headless machine, use the device code flow instead:
+On a machine with no browser, sign in with a device code that you enter on another device:
 
 ```console
 $ az login --use-device-code
 ```
 
-Azure has no profile file the way AWS does. Signing in stores tokens under `~/.azure`, and a sign-in can see every subscription the account has access to within its tenant. Work happens against one **active subscription** at a time; set it explicitly rather than trusting whatever was last active:
+Azure has no profile file the way AWS does. Signing in stores tokens under `~/.azure`, and one sign-in sees every subscription the account can access in its tenant. Commands run against one **active subscription** at a time, so list them and set the one you mean rather than trusting whatever was last active. List the subscriptions you can see:
 
 ```console
-$ az account set --subscription "my-subscription-id"
+$ az account list --output table
 ```
 
-Who am I, and which subscription is active:
+Set the active subscription:
+
+```console
+$ az account set --subscription <subscription-id>
+```
+
+Show who you are and which subscription is active:
 
 ```console
 $ az account show
 ```
 
-List every region available to you:
+List the regions available to the subscription:
 
 ```console
-$ az account list-locations -o table
+$ az account list-locations --output table
 ```
 
-List running VMs with the fields that matter:
+List VMs with their power state and IP addresses (`-d` adds those details):
 
 ```console
-$ az vm list -d -o table
+$ az vm list -d --output table
 ```
 
-Query logs through Azure Monitor's Log Analytics (requires a workspace; this is not a plain tail, it's a KQL query):
+Logs in Azure are queried, not tailed: they live in a **Log Analytics workspace** and you ask for them in Kusto Query Language (KQL). The command comes from the `log-analytics` CLI extension, which the CLI offers to install on first use. Run a query against a workspace by its workspace ID (a GUID):
 
 ```console
 $ az monitor log-analytics query --workspace <workspace-id> --analytics-query "AzureActivity | take 50"
 ```
 
-Cost reporting via the CLI is thinner than the other two clouds. `az consumption usage list` works but is still a preview command:
+Cost reporting through the CLI is thin. `az consumption usage list` works but sits in a command group that is still in preview:
 
 ```console
 $ az consumption usage list --start-date 2026-12-01 --end-date 2026-12-09
 ```
 
+## Compute
+
+Compute is where your code runs. Pick the service by how much of the machine you want to manage.
+
+**Azure Virtual Machines**
+On-demand virtual machines, sized by VM size (CPU, memory, and optionally GPU). The baseline compute unit; reach for it when you need control of the operating system and runtime, or a workload that does not fit a managed platform.
+
+**Virtual Machine Scale Sets**
+Adds and removes VMs to match load or a schedule, built from a shared configuration so new instances come up the same way.
+
+**Azure Spot Virtual Machines**
+Spare Azure capacity sold at a steep discount. Azure evicts it with 30 seconds' notice when it needs the capacity back or the price rises above your maximum. The default eviction policy, Deallocate, stops the VM but keeps its disks, which still bill and still count against quota; the Delete policy removes the VM and its disks. Use Spot for batch jobs, CI runners and anything stateless; never for a database or anything that cannot checkpoint.
+
+**Azure Dedicated Host**
+A physical server reserved for your VMs, for software licensed by physical core or compliance rules that forbid sharing hardware.
+
+**Azure Batch**
+Runs large parallel or batch jobs across a pool of VMs that Azure provisions and removes for you. Use it for rendering, simulations and similar jobs when you do not want to run a scheduler yourself.
+
+## Containers and Kubernetes
+
+Containers package an application with its dependencies; these services store and run them. [The Kubernetes manual](/docs/kubernetes/) covers Kubernetes itself.
+
+**Azure Kubernetes Service (AKS)**
+Managed Kubernetes: Azure runs the control plane, and you run node pools of VMs. Pods reach other Azure services as managed identities through **Microsoft Entra Workload ID**.
+
+**Azure Container Registry**
+Stores container images and other OCI artifacts. AKS pulls from it with a managed identity, so you manage no registry passwords.
+
+**Azure Container Apps**
+Serverless containers: give it an image and it runs it, scales it with traffic (down to zero when idle) and bills for the compute used. Use it for services and jobs that do not need a full Kubernetes cluster. **Azure Container Instances** is the older, simpler way to run a single container or group without scaling or ingress features.
+
+## Serverless Functions
+
+Functions run small pieces of code in response to events, with no server for you to keep running.
+
+**Azure Functions**
+Runs your code on a trigger (an HTTP request, a queue message, a schedule, a blob upload). Microsoft now recommends the **Flex Consumption** plan for new serverless apps: pay per use, faster scaling and private networking. The original **Consumption** plan is legacy, and running it on Linux retires on 2028-09-30. The Premium and Dedicated plans keep instances warm when you cannot accept cold starts.
+
+## Storage
+
+Storage comes in three shapes: objects over HTTP, block devices for one machine, and shared file systems. Almost all of it lives in a **storage account**, a named container with its own endpoints, redundancy setting and access keys. [The Object Storage manual](/docs/object_storage/) teaches the object storage model in depth; tools such as `rclone` also speak to Blob Storage.
+
+**Azure Blob Storage**
+Object storage for files, backups, logs, static sites and datasets, addressed over HTTP. **Access tiers** (Hot, Cool, Cold, Archive) trade a lower storage price for higher access costs and minimum storage periods, and you can set the tier per blob.
+
+**Archive tier**
+The coldest Blob Storage tier, for data you rarely read. An archived blob is offline: you must **rehydrate** it to an online tier before reading it, which takes up to 15 hours at standard priority and can finish in under an hour at high priority for blobs under 10 GB. Blobs should stay in Archive at least 180 days, or an early deletion fee applies.
+
+**Azure Managed Disks**
+Block storage volumes for VMs, like virtual disks. Use them for a database's data directory or anything that needs a real file system with low latency.
+
+**Azure Files**
+Managed file shares over SMB or NFS that many VMs and containers mount at once, in Azure or on premises.
+
+**Azure NetApp Files**
+A high-performance managed NFS and SMB service built on NetApp technology, for workloads that outgrow Azure Files' throughput and latency.
+
+## Databases
+
+Azure runs the engine; you still design the schema and own the data. [The Databases manual](/docs/databases/) covers engine choice and operations, and [the Backup and Recovery manual](/docs/backup_recovery/) covers backup strategy.
+
+**Azure SQL Database**
+Managed SQL Server engine as a service, provisioned or serverless, with patching, backups and failover handled for you. **Azure SQL Managed Instance** is the option for near-complete SQL Server compatibility.
+
+**Azure Database for PostgreSQL and Azure Database for MySQL**
+Managed PostgreSQL and MySQL (the Flexible Server deployment), the same role Azure SQL Database plays for SQL Server.
+
+**Azure Cosmos DB**
+Managed NoSQL with several APIs (NoSQL, MongoDB, Apache Cassandra, Apache Gremlin and Table), global distribution and five tunable consistency levels. Use it when an application needs low-latency reads in several regions at once.
+
+**Azure Managed Redis**
+A managed in-memory cache built on Redis Enterprise, placed in front of a slower database. It replaces **Azure Cache for Redis**: new customers could no longer create Basic, Standard or Premium caches from 2026-04-01, existing customers lost that ability on 2026-10-01, and those tiers retire on 2028-09-30 (the Enterprise tiers on 2027-03-31). Start new work on Azure Managed Redis.
+
+**Azure Synapse Analytics and Microsoft Fabric**
+Synapse is a data warehouse for SQL analytics paired with Spark-based processing. Microsoft steers new analytics work toward **Microsoft Fabric**, a broader platform that covers warehousing, data engineering and Power BI, so you will meet both names.
+
+## Networking
+
+Every resource with a private IP address lives in a network you define. The concepts (CIDR, routing, NAT) are in [the Networking manual](/docs/networking/); this section gives the Azure names and the places Azure differs.
+
+**Virtual Network (VNet)**
+Your private network in one region: subnets, route tables and peering to other VNets. **Network security groups (NSGs)** filter traffic with allow and deny rules at the subnet or network interface. NSGs are stateful, so return traffic for an allowed connection is allowed automatically. **Azure Firewall** is a separate managed firewall for central filtering in a hub network.
+
+**Outbound internet access.** VNets created after 2026-03-31 have **private subnets** by default: a VM in them gets no implicit internet access, and you must add an explicit outbound method such as a NAT gateway, a public IP address or load balancer outbound rules. Older VNets keep the earlier "default outbound access" behavior until you change them.
+
+**Azure NAT Gateway**
+Gives resources in a subnet outbound internet access through static public IP addresses, without a public IP on each VM. Nothing on the internet can open a connection back in through it. This is the usual answer to the private-subnet default above.
+
+**Azure Load Balancer and Application Gateway**
+Azure Load Balancer works at Layer 4 (TCP and UDP, high throughput). Application Gateway works at Layer 7 (HTTP, host and path routing, optional web application firewall). Basic Load Balancer retired on 2025-09-30; use the Standard SKU.
+
+**Azure Front Door**
+A global entry point that combines CDN caching, global HTTP load balancing and a web application firewall, in front of origins in one or many regions. It replaces Azure CDN Standard from Microsoft (classic), which accepts no new resources and retires on 2027-09-30.
+
+**Azure DNS**
+Managed DNS: public and private zones on Microsoft's global anycast network.
+
+**Azure ExpressRoute**
+A private, dedicated link from your data center into Azure that bypasses the public internet. Use it when a VPN is not fast or stable enough, or compliance requires it.
+
+**Azure Virtual WAN**
+A managed hub that connects many VNets and on-premises sites (over ExpressRoute or VPN) without a mesh of peerings. Use it once more than a handful of VNets need to reach each other.
+
+**Azure Private Link**
+Private access to one specific service, yours, Microsoft's or a vendor's, through a private endpoint in your VNet, with no traffic on the public internet. Use it to reach a service, not to join whole networks.
+
+**Azure Bastion**
+A managed jump host for RDP and SSH into VMs from the portal or the CLI, so no VM needs a public IP address or open management ports.
+
+## Identity and Secrets
+
+The tenant and RBAC are explained in How Azure Is Organized above. These services cover identities for people and workloads, keys and secrets. [The Secrets manual](/docs/secrets/) covers secret handling across tools.
+
+**Microsoft Entra ID**
+The directory of users, groups and applications behind every tenant, and the service that signs people and workloads in. It was named Azure Active Directory until 2023; the rename changed the name, not the service.
+
+**Service principals**
+The identity an application or pipeline signs in as, backed by a client secret or certificate that you create and must rotate yourself. Secrets have a fixed expiry date chosen at creation time, a common cause of pipelines that fail one morning for no visible reason.
+
+**Managed identities**
+An identity that Azure attaches to a resource (a VM, a function, an AKS workload through Workload ID) and manages the credentials for, so no secret is stored anywhere. Use a managed identity instead of a service principal secret whenever the workload runs in Azure.
+
+**Azure Key Vault**
+Stores keys, certificates and secrets in one service, with access controlled through Azure RBAC (the recommended model) or the older vault access policies. Where AWS and Google Cloud split keys and secrets into two products, Key Vault does both jobs.
+
+## Observability
+
+These services tell you what your systems are doing and who changed what. [The Observability manual](/docs/observability/) covers the practice, and [the OpenTelemetry manual](/docs/opentelemetry/) covers instrumentation.
+
+**Azure Monitor**
+The umbrella for metrics, logs and alerts. **Log Analytics workspaces** store log data that you query in KQL; **Application Insights** is the application performance monitoring layer for requests, dependencies and distributed traces from your own code.
+
+**Activity Log**
+Records control-plane operations on your resources (create, update, delete) and who started them, retained free for 90 days. It is the first place to look when you ask "who did this?"; export it to a workspace or storage account to keep it longer.
+
+**Network Watcher**
+Network diagnostics: connection troubleshooting between two resources, packet capture and flow logs. NSG flow logs accept no new configurations and retire on 2027-09-30; new setups use virtual network flow logs.
+
+## Delivery
+
+Delivery services build, test and deploy your code. [The Pipelines manual](/docs/pipelines/) covers CI/CD design and [the Terraform manual](/docs/terraform/) covers infrastructure as code.
+
+**Azure Pipelines**
+Build, test and deploy pipelines, part of Azure DevOps.
+
+**GitHub Actions**
+Microsoft owns GitHub, and many Azure teams run their pipelines there, signing in to Azure through OpenID Connect workload identity federation instead of a stored secret. Expect both names in real estates, often in the same organization.
+
+**ARM templates and Bicep**
+Azure's native infrastructure as code. ARM templates are JSON; Bicep is a more readable language that compiles to ARM templates. Teams with a multi-cloud footprint usually use Terraform instead.
+
+## Security
+
+These services find threats and filter hostile traffic. [The Linux Hardening manual](/docs/linux_hardening/) covers the hosts themselves.
+
+**Microsoft Defender for Cloud**
+Collects misconfiguration, vulnerability and threat findings across subscriptions, with a secure score and compliance reporting. It covers roughly the ground of AWS Security Hub, GuardDuty and Inspector together.
+
+**Azure Web Application Firewall**
+Filters malicious HTTP traffic (SQL injection, bots, rate limits) on Application Gateway or Front Door, using managed rule sets or your own rules.
+
+**Azure DDoS Protection**
+Azure's default infrastructure-level DDoS protection covers every Azure service at no charge. The paid tiers, **DDoS Network Protection** (per virtual network) and **DDoS IP Protection** (per public IP address), add tuning to your traffic, attack analytics and alerts; Network Protection also includes the DDoS Rapid Response team and cost protection.
+
+**Microsoft Sentinel**
+A cloud SIEM (security information and event management system): it collects security logs from Azure, other clouds and on-premises sources, then correlates and hunts across them. Sentinel now runs in the Microsoft Defender portal; managing it from the Azure portal ends on 2027-03-31.
+
+## Government and Sovereign Clouds
+
+Some public-sector workloads must run with extra controls over where data lives and who can reach the systems that hold it.
+
+**Azure Government**
+A separate instance of Azure in physically isolated US data centers (regions US Gov Virginia, US Gov Arizona and US Gov Texas), with access to systems that process customer data limited to screened US persons. Customers must pass an eligibility check. It has its own portal and endpoints; point the CLI at it with `az cloud set --name AzureUSGovernment` before signing in. Service availability differs from global Azure, so check each service. Microsoft 365 has its own separate government environments, which you may meet alongside Azure Government but which are a different product.
+
 ## Billing Gotchas
 
-Two tools catch most of this before the invoice does: **Azure Cost Management** budgets send an alert when spend or forecasted spend crosses a threshold you set, and the Cost Analysis view in the portal breaks spend down by subscription, resource group, or tag so you can see which of the five gotchas below is actually the culprit.
+Most surprise bills come from a handful of patterns. Two tools catch them early: **Cost Management budgets** alert when actual or forecast spend crosses a threshold you set, and **Cost analysis** in the portal breaks spend down by subscription, resource group or tag.
 
-**Egress.** Data leaving Azure to the internet is billed per GB; data coming in is free. Intra-region traffic between resources in the same zone is typically free, which makes the next gotcha the one people miss.
+**Egress.** Data leaving Azure for the internet is billed per GB, and traffic between regions is billed too; data coming in is free. Traffic between Availability Zones in the same region has been free since 2024, so zone-redundant designs carry no transfer penalty here, unlike on AWS and Google Cloud.
 
-**Azure NAT Gateway hours.** Each NAT Gateway bills hourly, plus a per-GB data processing charge, plus the cost of the static public IP it requires. One NAT Gateway per subnet "to be safe" multiplies all three charges across subnets that may barely use it.
+**NAT gateway charges.** Each NAT gateway bills per hour plus per GB processed, and each public IP address it uses bills separately. With private subnets now the default, NAT gateways multiply quickly; one per subnet "to be safe" multiplies all three charges.
 
-**Inter-availability-zone traffic.** Data transferred between Availability Zones in the same region is billed per GB in both directions. A zone-redundant deployment built specifically for resilience pays this on every call between replicas in different zones, which is the trade-off for the resilience, not a bug.
+**Log Analytics ingestion.** Log Analytics bills per GB ingested into Analytics tables (with 31 days of retention included), plus retention beyond that. Diagnostic settings that send every category from every resource into a workspace are the most common source of an unexpected Azure Monitor bill. Send only the categories you query, and use the cheaper Basic or Auxiliary table plans for high-volume logs you rarely search.
 
-**Idle load balancers.** Standard Load Balancer and Application Gateway bill hourly, plus data processed, regardless of whether they carry traffic. There is no free Basic tier to fall back to anymore: Basic Load Balancer was retired on 30 September 2025, so every load balancer today is a billed Standard SKU from the moment it exists. Decommission the service behind it and forget to delete the load balancer, and it bills forever.
+**Idle load balancers.** Standard Load Balancer and Application Gateway bill per hour, plus data processed, whether or not they carry traffic. There is no free Basic tier to fall back to. Delete the service but not the load balancer, and it bills until someone notices.
 
-**Managed Disk snapshot sprawl.** The first snapshot of a disk is billed close to the full disk size; later snapshots are incremental. Snapshots and disks left behind by a deleted VM keep billing at full price, since deleting a VM does not automatically delete its disks or their snapshots.
+**Orphaned disks and snapshots.** Unless a VM was created with its disks, network interfaces and public IP addresses set to delete with it, deleting the VM leaves them behind, and orphaned disks keep billing at full price. Snapshots bill for the data they hold. List unattached disks with `az disk list --query "[?diskState=='Unattached']" --output table`.
+
+## The Same Service on Each Cloud
+
+This table maps each Azure service to its closest AWS and Google Cloud counterparts, row for row the same as the tables in the AWS and Google Cloud manuals. Use it when you read a diagram or document written for another cloud. The matches are by job, not by feature: two services in one row can differ a great deal in detail.
+
+| Azure | AWS | Google Cloud | What it does |
+| --- | --- | --- | --- |
+| Subscription | Account | Project | The basic boundary for billing, quotas and blast radius |
+| Management groups | AWS Organizations and organizational units | Organization and folders | Groups those boundaries into a tree for policy and billing |
+| Azure Policy | Service control policies (SCPs) | Organization Policy | Guardrails that block actions whatever access is granted |
+| Microsoft Entra ID and Azure RBAC | IAM | IAM | Who can do what, to which resource |
+| Managed identities | IAM roles for workloads | Service accounts | The identity a workload runs as, with no stored secret |
+| Azure Virtual Machines | Amazon EC2 | Compute Engine | On-demand virtual machines |
+| Virtual Machine Scale Sets | EC2 Auto Scaling | Managed instance groups (MIGs) | Adds and removes VMs to match load |
+| Azure Spot Virtual Machines | EC2 Spot Instances | Spot VMs | Discounted spare capacity that can be reclaimed |
+| Azure Dedicated Host | EC2 Dedicated Hosts | Sole-tenant nodes | Physical hosts reserved for your VMs |
+| Azure Batch | AWS Batch | Batch | Runs queued batch jobs on VMs it provisions |
+| Azure Kubernetes Service (AKS) | Amazon EKS | Google Kubernetes Engine (GKE) | Managed Kubernetes |
+| Azure Container Registry | Amazon ECR | Artifact Registry | Stores container images |
+| Azure Container Apps | AWS Fargate | Cloud Run | Runs containers without you managing nodes |
+| Azure Functions | AWS Lambda | Cloud Run functions | Runs code on a trigger, billed per use |
+| Azure Blob Storage | Amazon S3 | Cloud Storage | Object storage over HTTP |
+| Azure Managed Disks | Amazon EBS | Persistent Disk and Hyperdisk | Block storage for a VM |
+| Azure Files | Amazon EFS | Filestore | Shared network file system |
+| Blob Storage Archive tier | S3 Glacier storage classes | Cloud Storage Archive class | Cheapest storage for data you rarely read |
+| Azure SQL Database, Azure Database for PostgreSQL and MySQL | Amazon RDS and Aurora | Cloud SQL and AlloyDB | Managed relational databases |
+| Azure Cosmos DB | Amazon DynamoDB | Firestore (Bigtable for wide-column) | Managed NoSQL that scales horizontally |
+| Azure Managed Redis | Amazon ElastiCache | Memorystore | Managed in-memory cache |
+| Azure Synapse Analytics and Microsoft Fabric | Amazon Redshift | BigQuery | Data warehouse for SQL analytics |
+| Virtual Network (VNet) | Amazon VPC | VPC network | Your private network |
+| Network security groups (NSGs) | Security groups | Firewall rules (Cloud NGFW) | Stateful traffic filtering for instances |
+| Azure Load Balancer and Application Gateway | Elastic Load Balancing (ALB, NLB) | Cloud Load Balancing | Spreads traffic across backends at Layer 4 and Layer 7 |
+| Azure DNS | Amazon Route 53 | Cloud DNS | Managed DNS |
+| Azure Front Door | Amazon CloudFront | Cloud CDN | Content delivery at the edge |
+| Azure ExpressRoute | AWS Direct Connect | Cloud Interconnect | Private dedicated link from your data center |
+| Azure NAT Gateway | NAT gateway | Cloud NAT | Outbound-only internet access for private resources |
+| Azure Virtual WAN | AWS Transit Gateway | Network Connectivity Center | Hub that connects many networks |
+| Azure Private Link | AWS PrivateLink | Private Service Connect | Private access to one service |
+| Azure Key Vault (keys) | AWS KMS | Cloud KMS | Manages encryption keys |
+| Azure Key Vault (secrets) | AWS Secrets Manager | Secret Manager | Stores and versions secrets |
+| Azure Monitor Logs (Log Analytics) | Amazon CloudWatch Logs | Cloud Logging | Central log storage and search |
+| Azure Monitor Metrics | Amazon CloudWatch metrics and alarms | Cloud Monitoring | Metrics and alerting |
+| Application Insights | AWS X-Ray | Cloud Trace | Distributed tracing |
+| Activity Log | AWS CloudTrail | Cloud Audit Logs | Audit record of control-plane actions |
+| Azure Pipelines | AWS CodePipeline and CodeBuild | Cloud Build and Cloud Deploy | Build, test and deploy pipelines |
+| ARM templates and Bicep | AWS CloudFormation | Infrastructure Manager (runs Terraform) | Provider-native infrastructure as code |
+| Microsoft Defender for Cloud | GuardDuty, Inspector and Security Hub | Security Command Center | Finds threats, vulnerabilities and misconfigurations |
+| Azure Web Application Firewall | AWS WAF | Cloud Armor | Filters malicious HTTP traffic |
+| Azure DDoS Protection | AWS Shield | Cloud Armor | Absorbs denial-of-service traffic |
+| Azure Government | AWS GovCloud (US) | Assured Workloads | Controlled environment for regulated US public-sector work |
 
 ## When It Breaks
 
-### Auth Expired or Invalid
+Most Azure problems announce themselves with an error code. Find yours below.
 
-Symptom: `AADSTS70043` naming an expired token, or `Please run 'az login' to setup account`.
+### Token Expired or Sign-In Required
 
-Re-authenticate interactively:
+Symptom: `Please run 'az login' to setup account`, or an `AADSTS` error such as `AADSTS700082` (the refresh token expired after a long period of inactivity) or `AADSTS70043` (the token failed a Conditional Access sign-in frequency check).
+
+Sign in again:
 
 ```console
 $ az login
 ```
 
-For a service principal used in CI, confirm the secret or certificate hasn't expired before assuming the pipeline itself is broken; Entra ID app secrets have a fixed expiry date set when they were created, and there's no warning at creation time if it's set too short.
+For a service principal in CI, check whether its client secret or certificate has passed its expiry date before you debug the pipeline. Entra ID shows the expiry on the app registration's **Certificates & secrets** page.
 
-### Permission Denied
+### Authorization Failed
 
-Symptom: `AuthorizationFailed`, naming the action and the resource, but not why.
+Symptom: `AuthorizationFailed`, naming the action and the scope but not why.
 
-Check what's actually assigned at that resource, and remember to check scopes above it too, since Azure RBAC inherits down from management group to subscription to resource group to resource:
+Confirm the active account and subscription first with `az account show`; a wrong subscription is the most common cause. Then list what is assigned to the principal at that scope, including assignments inherited from above:
 
 ```console
-$ az role assignment list --assignee <principal-id> --scope <resource-id> --include-inherited
+$ az role assignment list --assignee <principal-id> --scope <resource-id> --include-inherited --output table
 ```
 
-If the role assignment looks right, check **Azure Policy** next; a policy can deny an action outright even when RBAC permits it:
+If RBAC looks right, the error is probably a policy denial (`RequestDisallowedByPolicy`). List policy compliance for the resource:
 
 ```console
 $ az policy state list --resource <resource-id>
 ```
 
-### Resource Group Locked
+### Resource Is Locked
 
-Symptom: `ScopeLocked`, on a delete or update that should otherwise work.
+Symptom: `ScopeLocked` on a delete or update that should otherwise work.
 
-Azure Resource Locks (CanNotDelete or ReadOnly) attach to a subscription, resource group, or resource, independently of RBAC, specifically to stop accidental deletes and changes. List what's locked before assuming it's a permissions problem:
-
-```console
-$ az lock list --resource-group my-resource-group
-```
-
-Remove the lock once you've confirmed it's safe to proceed:
+**Resource locks** (`CanNotDelete` or `ReadOnly`) attach to a subscription, resource group or resource, apply to everyone regardless of RBAC, and exist to stop accidental changes. List the locks on a resource group:
 
 ```console
-$ az lock delete --name my-lock --resource-group my-resource-group
+$ az lock list --resource-group <resource-group> --output table
 ```
 
-### Resource Provider Not Registered
-
-Symptom: `MissingSubscriptionRegistration`, stating the subscription isn't registered to use a given namespace, on a resource type you've never deployed in this subscription before.
-
-Every Azure resource type belongs to a **resource provider** namespace (`Microsoft.Compute`, `Microsoft.ContainerService`, and so on), and a subscription has to register a namespace before it can create resources of that type. Check what's already registered:
+Warning: removing a lock removes the protection against accidental deletion for everything under its scope. Confirm with the lock's owner first, then delete it:
 
 ```console
-$ az provider list --query "[?registrationState=='Registered']" --output table
+$ az lock delete --name <lock-name> --resource-group <resource-group>
 ```
 
-Register the namespace the error named:
+### Subscription Not Registered for a Resource Provider
+
+Symptom: `MissingSubscriptionRegistration`, saying the subscription is not registered to use a namespace, on a resource type you have never deployed in this subscription.
+
+List the providers already registered:
+
+```console
+$ az provider list --query "[?registrationState=='Registered'].namespace" --output table
+```
+
+Register the namespace the error names; registration takes a few minutes:
 
 ```console
 $ az provider register --namespace Microsoft.ContainerService
@@ -348,53 +414,81 @@ $ az provider register --namespace Microsoft.ContainerService
 
 ### Quota Exceeded
 
-Symptom: `QuotaExceeded` or `OperationNotAllowed`, naming a core or vCPU family limit in a region.
+Symptom: `QuotaExceeded` or `OperationNotAllowed`, naming a vCPU family limit in a region.
 
-Check current usage against quota in that region:
-
-```console
-$ az vm list-usage --location eastus -o table
-```
-
-Request an increase through the Quotas page in the portal, or for some quota types directly:
+Check usage against limits in that region:
 
 ```console
-$ az support tickets create --ticket-name "quota-increase" --severity minimal --description "vCPU quota increase" --problem-classification "<classification-id>" --title "vCPU quota increase"
+$ az vm list-usage --location eastus --output table
 ```
 
-### Checking If It's Not You
+Request a higher limit in the portal's **Quotas** page, or with the `quota` CLI extension, which the CLI offers to install on first use. Use the family name from the usage list (for example `standardDSv3Family`) as the resource name:
 
-The Azure Status page (public, per-service and per-region) shows broad incidents. **Azure Service Health**, in the portal, is personalized: it shows only the services, regions, and resources actually affecting your subscription, which is the faster path to an answer during an outage. Open a support request with `az support tickets create`, or through the portal, if your plan covers it.
+```console
+$ az quota update --resource-name standardDSv3Family --scope /subscriptions/<subscription-id>/providers/Microsoft.Compute/locations/eastus --limit-object value=<n> --resource-type dedicated
+```
 
-## Cheat Sheet
+### A New VM Cannot Reach the Internet
+
+Symptom: a VM in a recently created VNet cannot download packages or reach public APIs, while VMs in older VNets work.
+
+VNets created after 2026-03-31 use private subnets by default, so the VM has no outbound path. Check the subnet's setting:
+
+```console
+$ az network vnet subnet show --resource-group <resource-group> --vnet-name <vnet> --name <subnet> --query defaultOutboundAccess
+```
+
+A value of `false` means you need an explicit outbound method. Attach a NAT gateway to the subnet, or give the VM a public IP address or a load balancer outbound rule. Also check the NSG and any route table that sends traffic to a firewall.
+
+### Checking Whether Azure Is Having a Problem
+
+The public Azure status page shows broad incidents by service and region. **Azure Service Health** in the portal is personalized: it shows only the issues and planned maintenance that affect your subscriptions, which is the faster answer during an outage. If your support plan covers it, open a support request in the portal.
+
+## Quick Reference
 
 | Task | Command |
 | --- | --- |
-| Authenticate | `az login` |
-| Authenticate headless | `az login --use-device-code` |
+| Check the CLI version | `az version` |
+| Sign in | `az login` |
+| Sign in without a browser | `az login --use-device-code` |
+| List subscriptions | `az account list --output table` |
+| Set the active subscription | `az account set --subscription <subscription-id>` |
 | Who am I | `az account show` |
-| Set the active subscription | `az account set --subscription <id>` |
-| List regions | `az account list-locations -o table` |
-| List VMs | `az vm list -d -o table` |
-| Query logs (KQL) | `az monitor log-analytics query --workspace <id> --analytics-query "<query>"` |
-| This month's usage | `az consumption usage list --start-date <date> --end-date <date>` |
-| Check role assignments | `az role assignment list --assignee <id> --include-inherited` |
-| Check for a resource lock | `az lock list --resource-group <name>` |
-| Check quota in a region | `az vm list-usage --location <region> -o table` |
+| List regions | `az account list-locations --output table` |
+| List VMs | `az vm list -d --output table` |
+| List resource groups | `az group list --output table` |
+| Query logs (KQL) | `az monitor log-analytics query --workspace <workspace-id> --analytics-query "<query>"` |
+| Usage for a period (preview) | `az consumption usage list --start-date <date> --end-date <date>` |
+| Check role assignments | `az role assignment list --assignee <principal-id> --include-inherited --output table` |
+| Check policy compliance | `az policy state list --resource <resource-id>` |
+| List locks | `az lock list --resource-group <resource-group>` |
 | Register a resource provider | `az provider register --namespace <namespace>` |
-| List resource groups | `az group list -o table` |
-| Check a role assignment's scope | `az role assignment list --assignee <id> --include-inherited -o table` |
+| Check vCPU quota in a region | `az vm list-usage --location <region> --output table` |
+| List unattached disks | `az disk list --query "[?diskState=='Unattached']" --output table` |
+| Use Azure Government | `az cloud set --name AzureUSGovernment` |
 
 ## Sources
 
-- [https://azure.microsoft.com/en-us/products](https://azure.microsoft.com/en-us/products) (Azure product listing, checked 2026-12-09)
-- [https://learn.microsoft.com/entra/fundamentals/new-name](https://learn.microsoft.com/entra/fundamentals/new-name) (Azure Active Directory renamed Microsoft Entra ID)
-- [https://azure.microsoft.com/en-us/updates/azure-basic-load-balancer-will-be-retired-on-30-september-2025-upgrade-to-standard-load-balancer/](https://azure.microsoft.com/en-us/updates/azure-basic-load-balancer-will-be-retired-on-30-september-2025-upgrade-to-standard-load-balancer/) (Basic Load Balancer retirement)
-- [https://learn.microsoft.com/azure/redis/whats-new](https://learn.microsoft.com/azure/redis/whats-new) (Azure Cache for Redis retirement, Azure Managed Redis)
-- [https://learn.microsoft.com/azure/role-based-access-control/overview](https://learn.microsoft.com/azure/role-based-access-control/overview) (Azure RBAC concepts, scope, and inheritance)
-- [https://learn.microsoft.com/cli/azure/consumption/usage](https://learn.microsoft.com/cli/azure/consumption/usage) (az consumption usage, preview status)
-- [https://learn.microsoft.com/azure/azure-government/documentation-government-overview-wwps](https://learn.microsoft.com/azure/azure-government/documentation-government-overview-wwps) (Azure Government and GCC High)
-- [https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider](https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider) (resource provider registration errors)
-- [https://learn.microsoft.com/azure/reliability/cross-region-replication-azure](https://learn.microsoft.com/azure/reliability/cross-region-replication-azure) (paired regions)
-- [https://learn.microsoft.com/azure/availability-zones/az-overview](https://learn.microsoft.com/azure/availability-zones/az-overview) (Availability Zones, per-service and per-region support)
-- [https://learn.microsoft.com/azure/governance/management-groups/overview](https://learn.microsoft.com/azure/governance/management-groups/overview) (management groups and the subscription hierarchy)
+- [Azure products](https://azure.microsoft.com/en-us/products): current service names, checked 2026-12-09.
+- [Azure CLI releases](https://github.com/Azure/azure-cli/releases): Azure CLI 2.94.1.
+- [Azure CLI reference](https://learn.microsoft.com/cli/azure/reference-index): every command and flag in this manual, including the preview `consumption` group.
+- [New name for Azure Active Directory](https://learn.microsoft.com/entra/fundamentals/new-name): the rename to Microsoft Entra ID.
+- [Azure RBAC overview](https://learn.microsoft.com/azure/role-based-access-control/overview): roles, scopes and inheritance.
+- [Management groups](https://learn.microsoft.com/azure/governance/management-groups/overview): the subscription hierarchy.
+- [Region pairs and nonpaired regions](https://learn.microsoft.com/azure/reliability/regions-paired): which regions pair and what pairing does.
+- [Resource provider registration errors](https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider): `MissingSubscriptionRegistration`.
+- [Azure Spot Virtual Machines](https://learn.microsoft.com/azure/virtual-machines/spot-vms): 30-second eviction notice and eviction policies.
+- [Default outbound access](https://learn.microsoft.com/azure/virtual-network/ip-services/default-outbound-access): private subnets by default for new VNets after 2026-03-31.
+- [Network security groups](https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview): stateful rules and the NSG flow log retirement.
+- [Basic Load Balancer retirement](https://azure.microsoft.com/en-us/updates/azure-basic-load-balancer-will-be-retired-on-30-september-2025-upgrade-to-standard-load-balancer/): retired 2025-09-30.
+- [Azure CDN (classic) retirement FAQ](https://learn.microsoft.com/azure/cdn/classic-cdn-retirement-faq): retirement on 2027-09-30 and migration to Front Door.
+- [Azure Cache for Redis retirement FAQ](https://learn.microsoft.com/azure/azure-cache-for-redis/retirement-faq): creation and retirement dates.
+- [Azure Functions Consumption plan](https://learn.microsoft.com/azure/azure-functions/consumption-plan): legacy status and the Linux retirement date.
+- [Archive rehydration](https://learn.microsoft.com/azure/storage/blobs/archive-rehydrate-overview): rehydration times and the 180-day minimum.
+- [Azure DDoS Protection overview](https://learn.microsoft.com/azure/ddos-protection/ddos-protection-overview): tiers and features.
+- [Activity Log](https://learn.microsoft.com/azure/azure-monitor/platform/activity-log): what it records and the 90-day retention.
+- [Azure Monitor Logs cost](https://learn.microsoft.com/azure/azure-monitor/logs/cost-logs): per-GB ingestion and 31 days of included retention.
+- [Update on inter-availability zone data transfer pricing](https://azure.microsoft.com/updates/update-on-interavailability-zone-data-transfer-pricing): no charge across Availability Zones.
+- [Sentinel transition to the Defender portal](https://techcommunity.microsoft.com/t5/microsoft-sentinel-blog/update-new-timeline-for-transitioning-sentinel-experience-to/ba-p/4490464): the 2027-03-31 date.
+- [Azure Government overview](https://learn.microsoft.com/azure/azure-government/documentation-government-welcome): isolation, screening and regions.
+- [Microsoft Entra error codes](https://learn.microsoft.com/entra/identity-platform/reference-error-codes): `AADSTS700082` and `AADSTS70043`.
