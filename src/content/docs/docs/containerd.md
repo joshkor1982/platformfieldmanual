@@ -1,6 +1,6 @@
 ---
 title: "containerd Field Manual"
-description: "ctr, crictl, and nerdctl on a containerd node: images, namespaces, registries, and ImagePullBackOff from the inside."
+description: "containerd on a Kubernetes or Docker node: ctr, crictl and nerdctl, namespaces, config.toml version 3, registry hosts.toml, image garbage collection, and ImagePullBackOff from the inside."
 sidebar:
   label: "containerd"
   order: 51
@@ -8,9 +8,29 @@ sidebar:
 
 ## About This Manual
 
-containerd is the container runtime that actually pulls images, unpacks them, and starts and supervises containers; Docker and Kubernetes both sit on top of it rather than reimplementing that work themselves. This manual covers the tools you reach for when you are on a node and need to see what containerd itself is doing, separately from whatever orchestrator is calling it.
+This manual covers containerd as you meet it on a node: which client to use, how containerd separates its users into namespaces, how to read images and containers the way the kubelet sees them, the `config.toml` settings that matter (the cgroup driver, the CRI plugin, registry mirrors and credentials), disk pressure, and the failures you hit most. It leaves out writing containerd plugins and the Go client API. It assumes you know what images, registries and rootless containers are; the [Docker Field Manual](/docs/docker/) explains them. For the Kubernetes side of the same failures, see the [Kubernetes Field Manual](/docs/kubernetes/).
 
-It was written against **containerd v2.4.3**, the current stable release as of 2026-12-09, including the config schema (`version = 3`) introduced in containerd v2.0. Commands were checked against the official containerd documentation and the containerd GitHub repository on 2026-12-09. Where containerd v1.x differs in a way you are likely to still meet it in the field, that is flagged inline. Placeholders sit in angle brackets.
+It was written against **containerd 2.4.3** (released 2026-12-03), with the long-term-support line **2.3** (2.3.8, released the same day) in mind, and the `version = 3` configuration format introduced in containerd 2.0. Where containerd 1.7 differs in a way you still meet in the field, the difference is flagged inline. The clients covered are **crictl 1.37.0** (from cri-tools, released 2026-09-01) and **nerdctl 2.4.3** (released 2026-12-04). Commands were checked against the containerd documentation, the containerd, cri-tools and nerdctl repositories, and kubernetes.io on 2026-12-09. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
+
+## What It Is
+
+containerd is the container runtime daemon that pulls and stores images, unpacks them into filesystems, and starts and supervises containers. Docker Engine and Kubernetes both sit on top of it rather than doing that work themselves, so on most Linux hosts that run containers, containerd is the process doing the work.
+
+Several clients drive the same daemon over its socket, `/run/containerd/containerd.sock`:
+
+| Client | How It Talks to containerd | containerd Namespace |
+| --- | --- | --- |
+| Kubernetes kubelet | The **CRI** (Container Runtime Interface), the gRPC API Kubernetes defines for runtimes, served by containerd's built-in CRI plugin | `k8s.io` |
+| Docker Engine (`dockerd`) | containerd's native API | `moby` |
+| `nerdctl` and `ctr` | containerd's native API | `default`, unless you pass `--namespace` |
+
+The kubelet has talked to containerd directly since Kubernetes 1.24 removed **dockershim**, the adapter that let it drive Docker. A **namespace** here is containerd's own partition, not a Linux kernel namespace: each client sees only the images and containers in its namespace, so Docker's containers and Kubernetes' pods can share one containerd daemon without seeing each other.
+
+Below containerd, each container (or each Kubernetes pod) gets a small **shim** process, `containerd-shim-runc-v2`, which calls **runc**, the low-level OCI runtime that asks the kernel to create the container's namespaces and cgroups. The shim keeps the container running and holds its exit status, which is why restarting containerd does not kill running containers.
+
+## Install and Check
+
+Two packagings are common, and they differ in one setting that matters for Kubernetes. The `containerd.io` DEB and RPM packages are built by Docker, include runc, and ship a `config.toml` with the CRI plugin disabled (`disabled_plugins = ["cri"]`). The containerd project's own release tarballs install under `/usr/local` and need runc and the CNI plugins (the Container Network Interface binaries that wire up pod networking) installed separately. Kubernetes distributions such as k3s and RKE2 bundle their own containerd with its own paths.
 
 Print the installed version:
 
@@ -18,335 +38,448 @@ Print the installed version:
 $ containerd --version
 ```
 
-## Where containerd Sits
+Check that the daemon is running:
 
-containerd implements the Container Runtime Interface (CRI) that Kubernetes speaks directly: the kubelet talks to containerd's CRI plugin over a Unix socket, with no Docker involved at all (dockershim was removed in Kubernetes v1.24). Docker Engine also runs on containerd underneath, through a separate `docker-containerd` wiring and its own `moby` namespace, so a host can run both Docker's containers and Kubernetes' pods on the same containerd daemon without them seeing each other.
-
-```
-Kubernetes kubelet  ──CRI──▶  containerd  ──▶  runc / another OCI runtime
-Docker Engine        ──┘
+```console
+$ systemctl status containerd
 ```
 
-Both paths end at an OCI runtime, almost always `runc`, which is the process that actually calls into the kernel to create the container. containerd's job in between is image management, storage, and supervising that runtime.
+`ctr` and `crictl` need root, because the socket is owned by root. Confirm the daemon answers:
+
+```console
+$ sudo ctr version
+```
 
 ## ctr, crictl, and nerdctl: Which to Use When
 
-Three CLIs talk to containerd, and they are not interchangeable:
+Three command-line clients talk to containerd, and they are not interchangeable:
 
-| Tool | Ships with | Speaks | Use it for |
+| Tool | Ships With | Speaks | Use It For |
 | --- | --- | --- | --- |
-| `ctr` | containerd itself | containerd's native gRPC API | Low-level debugging of containerd internals: content store, snapshots, tasks. The containerd project's own docs call it unsupported for anything else. |
-| `crictl` | cri-tools (separate install) | The CRI API, the same one kubelet uses | Debugging what Kubernetes sees: pods, containers, images, through the exact interface the kubelet uses. Works the same way against any CRI runtime, not just containerd. |
-| `nerdctl` | containerd community (separate install) | containerd's native API, with a Docker-compatible CLI | Everyday container work on a containerd host when you want `docker run`, `docker ps`, `docker compose up` muscle memory without Docker installed. |
+| `ctr` | containerd itself | containerd's native API | Low-level debugging of containerd internals: content store, snapshots, tasks. The containerd project describes it as an unsupported debug and administrative client. |
+| `crictl` | cri-tools (separate install) | The CRI, the same API the kubelet uses | Debugging what Kubernetes sees: pods, containers and images, through the exact interface the kubelet uses. Works against any CRI runtime, not only containerd. Match its minor version to your Kubernetes version. |
+| `nerdctl` | The containerd project (separate install) | containerd's native API, with a Docker-compatible command line | Everyday container work on a containerd host when you want `docker run`, `docker ps` and `docker compose up` habits without Docker installed. |
 
-In practice: reach for `crictl` first on a Kubernetes node, because it shows the same world the kubelet sees. Reach for `nerdctl` when you want to run or build something by hand, outside Kubernetes. Reach for `ctr` only when `crictl` and `nerdctl` cannot show you what you need, typically something about containerd's content store or snapshotter layer itself.
+On a Kubernetes node, reach for `crictl` first, because it shows the same world the kubelet sees. Reach for `nerdctl` to run or build something by hand outside Kubernetes. Reach for `ctr` only when neither shows you what you need, typically something about the content store or snapshotter itself.
+
+`crictl` needs to know which socket to use. Without a configured endpoint it tries a list of defaults in turn, which is deprecated and slow. Write the endpoint to `/etc/crictl.yaml` once:
+
+```console
+$ sudo crictl config --set runtime-endpoint=unix:///run/containerd/containerd.sock
+```
 
 ## Namespaces
 
-containerd partitions everything it manages into namespaces, so unrelated clients never see each other's containers or images in the same listing. Kubernetes containers live in the `k8s.io` namespace. Docker's containers live in a `moby` namespace. `ctr` defaults to the empty `default` namespace, which is why a bare `ctr images ls` on a Kubernetes node looks empty even though images clearly exist.
+Because every client works in its own namespace, a listing from the wrong one looks empty. `ctr` defaults to `default`, which is why a bare `ctr images ls` on a Kubernetes node shows nothing even though the node has plenty of images.
 
 List containerd's namespaces:
 
 ```console
-$ ctr namespaces ls
+$ sudo ctr namespaces ls
 ```
 
 List images in the Kubernetes namespace:
 
 ```console
-$ ctr -n k8s.io images ls
+$ sudo ctr -n k8s.io images ls
 ```
 
-List running tasks (the actual running processes) in the Kubernetes namespace:
+List running tasks (a **task** is containerd's name for a container's running process) in the Kubernetes namespace:
 
 ```console
-$ ctr -n k8s.io tasks ls
+$ sudo ctr -n k8s.io tasks ls
 ```
 
-`crictl` and `nerdctl --namespace k8s.io` read the same `k8s.io` namespace that the kubelet uses, which is why they show you Kubernetes' containers without needing `-n` spelled out every time; `crictl` hardcodes it, `nerdctl` needs `--namespace k8s.io` explicitly for anything Kubernetes started.
+`crictl` needs no namespace flag: it goes through the CRI plugin, which always works in `k8s.io`. `nerdctl` defaults to `default` like `ctr`, so pass `--namespace k8s.io` (or `-n k8s.io`) to see anything Kubernetes started.
 
 ## Images
+
+Image references, tags and digests work as described in the [Docker Field Manual](/docs/docker/#image-names-tags-and-digests). Images are stored per containerd namespace: an image `crictl` pulls lands in `k8s.io`, where the kubelet uses it, while an image pulled with `nerdctl` or `ctr` without `-n k8s.io` lands in `default`, where Kubernetes never sees it.
 
 List images the way the kubelet sees them:
 
 ```console
-$ crictl images
+$ sudo crictl images
 ```
 
 Pull an image directly, bypassing Kubernetes, to test whether the node itself can reach a registry:
 
 ```console
-$ crictl pull <image>
+$ sudo crictl pull <image>
 ```
 
 Remove one image:
 
 ```console
-$ crictl rmi <image>
+$ sudo crictl rmi <image>
 ```
 
-Remove every image not in use by a running container:
+Remove every image no container uses:
 
 ```console
-$ crictl rmi --prune
+$ sudo crictl rmi --prune
 ```
 
-The Docker-shaped equivalents with `nerdctl`, if you prefer that surface:
+List the same images with `nerdctl`, if you prefer the Docker-shaped commands:
 
 ```console
-$ nerdctl --namespace k8s.io images
-$ nerdctl --namespace k8s.io pull <image>
+$ sudo nerdctl --namespace k8s.io images
+```
+
+Import an image tar made by `docker save` into the Kubernetes namespace, for a node with no registry access:
+
+```console
+$ sudo ctr -n k8s.io images import image.tar
 ```
 
 ## Inspecting a Running Container Without Docker
 
-The same triage you would run with `docker inspect` and `docker logs`, using only what a containerd node gives you.
+These are the `docker ps`, `docker inspect` and `docker logs` equivalents on a node that has only containerd.
 
-List running pods and containers as the kubelet sees them:
+List running pods as the kubelet sees them:
 
 ```console
-$ crictl pods
-$ crictl ps
+$ sudo crictl pods
 ```
 
-Show a pod's or a container's full status and config:
+List containers, including exited ones:
 
 ```console
-$ crictl inspectp <pod-id>
-$ crictl inspect <container-id>
+$ sudo crictl ps -a
+```
+
+Show a pod's full status and configuration:
+
+```console
+$ sudo crictl inspectp <pod-id>
+```
+
+Show a container's full status and configuration:
+
+```console
+$ sudo crictl inspect <container-id>
 ```
 
 Read a container's logs:
 
 ```console
-$ crictl logs <container-id>
+$ sudo crictl logs <container-id>
 ```
 
-Follow the log, tailing recent lines:
+Follow the log, starting from the last 100 lines:
 
 ```console
-$ crictl logs -f --tail=100 <container-id>
+$ sudo crictl logs -f --tail=100 <container-id>
 ```
 
 Run a command inside a running container:
 
 ```console
-$ crictl exec -it <container-id> sh
+$ sudo crictl exec -it <container-id> sh
 ```
 
 Show live resource usage per container:
 
 ```console
-$ crictl stats
+$ sudo crictl stats
 ```
 
-For a container's low-level process state, outside the CRI's view entirely, go to `ctr`:
+For a container's process list outside the CRI's view, go to `ctr`; on a Kubernetes node the task ID is the CRI container ID:
 
 ```console
-$ ctr -n k8s.io tasks ls
-$ ctr -n k8s.io task ps <container-id>
+$ sudo ctr -n k8s.io task ps <container-id>
 ```
 
-`ctr task ps` lists the actual OS processes inside the container's namespace, which is useful when `crictl exec` itself cannot start, for example because the container's filesystem has no shell.
+`ctr task ps` lists the host PIDs of the processes inside the container, which helps when `crictl exec` cannot start, for example because the image has no shell.
 
-## The CRI Config: config.toml
+## The Configuration File: config.toml
 
-containerd's own configuration lives at `/etc/containerd/config.toml`. Generate the current default as a starting point:
+containerd reads `/etc/containerd/config.toml`. Every setting has a default, so the file holds only what you change, and each setting belongs to a **plugin**, a named component such as the CRI image service or the overlayfs snapshotter.
+
+Generate the full default as a starting point:
 
 ```console
-$ containerd config default > /etc/containerd/config.toml
+$ containerd config default | sudo tee /etc/containerd/config.toml
 ```
 
-Print the config containerd is actually running with, merged with its defaults:
+Print the configuration containerd is running with, merged with its defaults:
 
 ```console
-$ containerd config dump
+$ sudo containerd config dump
 ```
 
-A config.toml starts with a version header. containerd v2.0 and later default to `version = 3`; a `version = 2` file from a 1.x install is read and converted automatically, but the plugin names differ between the two, which matters the moment you go looking for a setting and cannot find it:
+The file starts with a version header. containerd 2.x writes `version = 3`. It still reads a `version = 2` file from a 1.x install and converts it in memory, but the CRI plugin was split in two, so a setting you look for under the old name is not where you expect it:
 
 | Setting | containerd 1.x (`version = 2`) | containerd 2.x (`version = 3`) |
 | --- | --- | --- |
-| CRI image/registry config | `plugins."io.containerd.grpc.v1.cri"` | `plugins."io.containerd.cri.v1.images"` (registry) and `plugins."io.containerd.cri.v1.runtime"` (runtime) |
+| Registry `config_path`, snapshotter, pinned sandbox image | `plugins."io.containerd.grpc.v1.cri".registry` and `plugins."io.containerd.grpc.v1.cri".containerd` | `plugins."io.containerd.cri.v1.images"` |
+| Runtimes, `SystemdCgroup`, CNI | `plugins."io.containerd.grpc.v1.cri".containerd.runtimes` and `plugins."io.containerd.grpc.v1.cri".cni` | `plugins."io.containerd.cri.v1.runtime"` |
 
-Restart containerd after any config.toml change; it does not hot-reload:
+TOML accepts single or double quotes around the plugin names; the upstream examples use both.
+
+### The Cgroup Driver
+
+The **cgroup driver** decides who creates the cgroups that hold each container: the `cgroupfs` driver writes them directly, the `systemd` driver asks systemd to. containerd defaults to `cgroupfs`. On a host that boots with systemd, use the `systemd` driver, so that one manager owns the cgroup tree; Kubernetes documents that nodes running two managers can become unstable under resource pressure. The kubelet and containerd must use the same driver. With containerd 2.x, the kubelet asks containerd which driver it uses (the `RuntimeConfig` CRI call), so containerd's setting decides for both; with containerd 1.x, the kubelet falls back to its own `cgroupDriver` setting, and you set both.
+
+Set the `systemd` driver for runc in containerd 2.x:
+
+```toml
+version = 3
+
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+  SystemdCgroup = true
+```
+
+In containerd 1.x the same key sits under `plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runc.options`; also set `cgroupDriver: systemd` in the kubelet's `KubeletConfiguration`.
+
+:::caution
+Change the cgroup driver before a node joins a cluster. On a node that already runs pods, switching drivers can break re-creation of the existing pod sandboxes, and restarting the kubelet may not fix it. Drain the node before you change it.
+:::
+
+Restart containerd after any `config.toml` change; it does not reload the file on its own. Running containers keep running through the restart:
 
 ```console
-$ systemctl restart containerd
+$ sudo systemctl restart containerd
 ```
 
 ## Registry Mirrors and Private Registries
 
-The old way, inline `registry.mirrors` and `registry.configs` blocks in `config.toml`, is deprecated. The current way points containerd at a directory of per-registry `hosts.toml` files instead.
+Pulls from the CRI plugin, `ctr` and `nerdctl` all read per-registry settings from a directory of `hosts.toml` files. The old way, inline `registry.mirrors` and `registry.configs` tables in `config.toml`, is deprecated.
 
-Set the config path in `config.toml` (containerd 2.x plugin name shown; see the table above for 1.x):
+Point the CRI plugin at the directory in `config.toml` (containerd 2.x name shown; 1.x uses `plugins."io.containerd.grpc.v1.cri".registry`), then restart containerd once:
 
 ```toml
 [plugins."io.containerd.cri.v1.images".registry]
   config_path = "/etc/containerd/certs.d"
 ```
 
-Make a directory named for the registry host, and write its `hosts.toml`:
+Make a directory named for the registry host:
 
 ```console
-$ mkdir -p /etc/containerd/certs.d/docker.io
+$ sudo mkdir -p /etc/containerd/certs.d/docker.io
 ```
+
+Write its `hosts.toml`, here sending Docker Hub pulls to a mirror first:
 
 ```toml
 # /etc/containerd/certs.d/docker.io/hosts.toml
 server = "https://registry-1.docker.io"
 
-[host."https://mirror.example.org"]
+[host."https://mirror.example.test"]
   capabilities = ["pull", "resolve"]
 ```
 
-A registry with a port in its name gets an underscore-escaped directory, so `myregistry.example.org:5000` becomes `/etc/containerd/certs.d/myregistry.example.org_5000_/hosts.toml`. Changes under `certs.d` take effect immediately; they do not need a containerd restart.
+Hosts listed as `[host."..."]` entries are tried in order, and containerd falls back to the `server` if they all fail. To use only the mirror and never fall back, make the mirror itself the `server`. Changes under `certs.d` take effect on the next pull, without a restart.
 
-A mirror listed as a `[host."..."]` entry is tried first and containerd falls back to the registry's own `server` if it fails. To force only the mirror and never fall back, set the mirror itself as `server`.
+For a registry with a port, name the directory `registry.example.test:5000` or `registry.example.test_5000_`; containerd looks for the underscore form first and then the colon form. A directory named `_default` applies to every registry that has no directory of its own. A private CA goes in the same file as `ca = "/etc/containerd/certs.d/<host>/ca.crt"` under the host entry; the [Harbor Field Manual](/docs/harbor/) shows a full example with a pull-through cache.
 
-For a registry that needs credentials, Kubernetes is almost always the right place to put them: a pod's `imagePullSecrets` travels through the kubelet to containerd's CRI plugin on every pull, and that always wins over anything in `config.toml`. Set node-wide credentials only for pulls that happen outside a Kubernetes pod spec, such as a `crictl pull` run by hand:
+For a registry that needs credentials, Kubernetes is the right place to put them: a pod's `imagePullSecrets` travels from the kubelet to the CRI plugin with every pull, and credentials passed that way take precedence over anything in `config.toml`. Node-wide credentials in `config.toml` are deprecated, store the password in plain text, and serve only pulls that arrive without credentials, such as a `crictl pull` run by hand:
 
 ```toml
-[plugins."io.containerd.cri.v1.images".registry.configs."myregistry.example.org".auth]
+[plugins."io.containerd.cri.v1.images".registry.configs."registry.example.test".auth]
   username = "<user>"
   password = "<password>"
 ```
 
 ## Debugging ImagePullBackOff From the Node
 
-`kubectl describe pod` tells you the Kubernetes-side symptom. These commands tell you why the node itself cannot complete the pull.
+`kubectl describe pod` gives you the Kubernetes-side symptom (see the [Kubernetes Field Manual](/docs/kubernetes/)). These commands find out why the node itself cannot complete the pull.
 
-Confirm the exact image reference the pod is asking for:
-
-```console
-$ crictl inspectp <pod-id> | grep image
-```
-
-Reproduce the pull by hand, on the node, outside Kubernetes:
+Confirm the exact image reference the pod asks for:
 
 ```console
-$ crictl pull <image>
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.containers[*].image}'
 ```
 
-A reproduced failure here is the node's own answer: a typo in the tag, a registry that is unreachable from this node specifically, or missing credentials, and you do not need to touch Kubernetes to keep narrowing it down.
-
-Check whether the node believes it already has the image, which rules out a pull issue entirely:
+Reproduce the pull on the node, outside Kubernetes:
 
 ```console
-$ crictl images | grep <image-name>
+$ sudo crictl pull <image>
 ```
 
-If `crictl pull` itself hangs or times out, check the daemon's own logs for the attempt:
+A failure here is the node's own answer: a typo in the tag, a registry this node cannot reach, an untrusted certificate, or missing credentials. You can keep narrowing it down without touching Kubernetes.
+
+A manual `crictl pull` carries no `imagePullSecrets`, so an authentication failure here is expected for a private image. Test the credential itself by passing it; `crictl` prompts for the password:
 
 ```console
-$ journalctl -u containerd --since "10 min ago" | grep -i pull
+$ sudo crictl pull --username <user> <image>
 ```
 
-Confirm `crictl` is even talking to the right socket; a wrong endpoint produces a generic RPC error that looks unrelated to images:
+Check whether the node already has the image, which rules out the pull entirely:
 
 ```console
-$ cat /etc/crictl.yaml
+$ sudo crictl images | grep <image-name>
 ```
 
-```
-runtime-endpoint: unix:///run/containerd/containerd.sock
-image-endpoint: unix:///run/containerd/containerd.sock
-```
+If `crictl pull` hangs or times out, read the daemon's log for the attempt:
 
-:::note
-If a pod's `imagePullSecrets` is correct but a manual `crictl pull` of the same image fails for lack of credentials, that is expected: `crictl pull` carries no Kubernetes secret with it. Reproducing a credential failure this way only proves the node can or cannot reach the registry network-wise; test the credential itself with `nerdctl login` or a raw `curl` against the registry's auth endpoint instead.
-:::
+```console
+$ sudo journalctl -u containerd --since "10 min ago" | grep -i pull
+```
 
 ## Garbage Collection and Disk Pressure
 
-containerd frees content and snapshot layers it knows are unreferenced automatically when the image or container referencing them is removed; there is no separate manual "run gc" step for that layer of cleanup. What fills disks in practice is images Kubernetes is still holding onto because something, somewhere, might still use them.
+containerd removes content and snapshot layers on its own once no image or container references them. What fills a node's disk is images the kubelet still keeps, and container logs.
 
-See where containerd's storage actually lives:
+See how much space image content and unpacked snapshots take:
 
 ```console
-$ du -sh /var/lib/containerd/io.containerd.content.v1.content
-$ du -sh /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs
+$ sudo du -sh /var/lib/containerd/io.containerd.content.v1.content /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs
 ```
 
-The kubelet is the thing that decides when to garbage-collect unused images, based on disk usage, not containerd itself. Two thresholds drive it:
+The kubelet, not containerd, decides when to delete unused images, based on disk usage. These `KubeletConfiguration` fields drive it:
 
 | Kubelet Setting | Default | Meaning |
 | --- | --- | --- |
-| `imageGCHighThresholdPercent` | 85 | Disk usage that triggers image garbage collection. |
-| `imageGCLowThresholdPercent` | 80 | The usage level garbage collection tries to bring the node back down to. |
-| `imageMinimumGCAge` | 2m | How long an unused image must sit before it is eligible for removal. |
+| `imageGCHighThresholdPercent` | 85 | Disk usage at which image garbage collection always runs. |
+| `imageGCLowThresholdPercent` | 80 | The usage garbage collection tries to bring the disk back down to. |
+| `imageMinimumGCAge` | `2m` | How long an unused image must sit before it can be removed. |
+| `imageMaximumGCAge` | `0s` (off) | Remove images unused for this long, whatever the disk usage. |
 
-Oldest unused images go first until usage drops to the low threshold. If a node is filling up faster than the kubelet's image GC is reacting, you are likely hitting the hard eviction threshold at nearly the same moment GC starts, which is itself a sign the GC thresholds are set too close to the eviction threshold; lower `imageGCHighThresholdPercent` so garbage collection has room to work before eviction kicks in.
+The kubelet removes the least recently used images first until usage drops to the low threshold. If a node reaches the kubelet's disk eviction threshold before image garbage collection frees enough, lower `imageGCHighThresholdPercent` so collection starts earlier.
 
-Force a manual prune by hand, outside the kubelet's own cycle, when you need space back immediately:
+Container logs are a separate budget. The kubelet tells containerd to write each container's stdout and stderr under `/var/log/pods/`, and rotates them at `containerLogMaxSize` (default `10Mi`) keeping `containerLogMaxFiles` (default 5) per container.
+
+Free image space by hand, outside the kubelet's cycle:
 
 ```console
-$ crictl rmi --prune
+$ sudo crictl rmi --prune
 ```
 
-`crictl rmi --prune` only removes images with no container referencing them; it will not touch anything a running pod still needs, and it does not evict pods or free space taken by container logs, which are a kubelet concern, not a containerd one.
+`crictl rmi --prune` removes only images no container uses. It does not evict pods and does not touch logs.
+
+## Rootless containerd
+
+containerd can run as an ordinary user inside a user namespace, the same model as [Docker's rootless mode](/docs/docker/#rootful-and-rootless). This suits development machines and nerdctl work, not Kubernetes nodes. The supported path is the setup tool that ships with nerdctl, run as your own user:
+
+```console
+$ containerd-rootless-setuptool.sh install
+```
+
+It creates a containerd user service and a socket under `$XDG_RUNTIME_DIR`; `nerdctl` finds it automatically when you run it without `sudo`.
 
 ## When It Breaks
 
 ### ImagePullBackOff or ErrImagePull
 
-See [Debugging ImagePullBackOff From the Node](#debugging-imagepullbackoff-from-the-node) above.
+Follow [Debugging ImagePullBackOff From the Node](#debugging-imagepullbackoff-from-the-node) above. Check in this order: the image reference, a manual pull, the credential, then the containerd log.
 
-### `crictl` Cannot Connect to the Runtime
+### crictl or kubeadm Reports an Unknown Runtime Service
 
-Symptom: `FATA getting status of runtime failed: rpc error: ... unknown service runtime.v1alpha2.RuntimeService`, or a flat connection refused.
+Symptom: `rpc error: code = Unimplemented desc = unknown service runtime.v1.RuntimeService` from `crictl` or from `kubeadm init` preflight checks.
 
-Check the socket `crictl` is configured to use against the one containerd is actually listening on:
+The CRI plugin is not running. The usual cause is the `containerd.io` package's `config.toml`, which disables it. Check for the line:
+
+```console
+$ grep disabled_plugins /etc/containerd/config.toml
+```
+
+:::caution
+Overwriting `config.toml` discards any settings you added. Copy it aside first.
+:::
+
+Replace the file with the full default, which enables CRI, then set `SystemdCgroup = true` as in [The Cgroup Driver](#the-cgroup-driver) and restart containerd:
+
+```console
+$ containerd config default | sudo tee /etc/containerd/config.toml
+```
+
+An older `crictl` reporting `unknown service runtime.v1alpha2.RuntimeService` is too old for the runtime: containerd 2.x serves only the CRI `v1` API. Upgrade `crictl` to match your Kubernetes version.
+
+### crictl Cannot Connect to the Runtime
+
+Symptom: `connect: connection refused`, `no such file or directory` on the socket, or a long pause while `crictl` tries its default endpoints.
+
+Show the socket `crictl` is configured to use:
 
 ```console
 $ cat /etc/crictl.yaml
+```
+
+Confirm containerd is running and listening:
+
+```console
 $ systemctl status containerd
 ```
 
-A mismatched socket path is the most common cause, especially on a distro that moved the default, or a k3s or RKE2 node where the socket lives at a nonstandard path such as `/run/k3s/containerd/containerd.sock`.
+A mismatched socket path is the most common cause. k3s and RKE2 run their own containerd at `/run/k3s/containerd/containerd.sock`; point `crictl` there with `crictl config --set runtime-endpoint=`.
 
 ### Container Will Not Start, No Shell to Debug With
 
-Symptom: `crictl exec` fails with something like `exec failed: ... executable file not found`, on a distroless or scratch-based image.
+Symptom: `crictl exec` fails with `executable file not found` on a distroless or scratch-based image.
 
-Drop to the OCI runtime's own process view instead of the CRI's:
+Drop to containerd's process view instead of the CRI's:
 
 ```console
-$ ctr -n k8s.io task ps <container-id>
+$ sudo ctr -n k8s.io task ps <container-id>
 ```
 
-If the image truly ships no shell and no debug tooling, you cannot exec into it at all; attach an ephemeral debug container instead through `kubectl debug`, which the containerd layer has no equivalent for on its own.
+If the image ships no shell, you cannot exec into it at all. Attach an ephemeral debug container with `kubectl debug` instead; containerd has no equivalent on its own.
 
-### Node Fills Up Despite Image GC Running
+### Node Fills Up Despite Image Garbage Collection
 
 Symptom: disk usage keeps climbing even though `crictl images` looks reasonable.
 
-Check container logs and the content store separately from images; both live under `/var/lib/containerd` and neither is bounded by the kubelet's image GC thresholds:
+Compare containerd's storage with the pod logs; image garbage collection bounds neither the logs nor the writable layers of running containers:
 
 ```console
-$ du -sh /var/lib/containerd/* | sort -h
+$ sudo du -sh /var/lib/containerd /var/log/pods
 ```
 
-Unbounded container stdout/stderr logs are a common culprit and are a kubelet/container-runtime logging configuration question, not an image GC one.
+Large `/var/log/pods` points at log rotation settings in the kubelet. Large snapshot directories with few images point at containers writing heavily inside their own filesystem instead of to a volume.
 
 ### Registry Mirror Silently Not Used
 
 Symptom: pulls succeed, but traffic goes to the public registry instead of the configured mirror.
 
-Confirm `config_path` is actually set in the running config, not just in a file you edited after the daemon last started:
+Confirm `config_path` is set in the running configuration, not only in a file you edited after the daemon last started:
 
 ```console
-$ containerd config dump | grep -A2 config_path
+$ sudo containerd config dump | grep config_path
 ```
 
-Confirm the `hosts.toml` directory name matches the registry host exactly, port-escaping included; a typo in the directory name means containerd silently falls through to the default behavior instead of erroring.
+Confirm the `hosts.toml` directory name matches the registry host exactly, including any port. A typo in the directory name makes containerd fall through to its default behavior without an error.
+
+## Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Version | `containerd --version` |
+| Running configuration | `sudo containerd config dump` |
+| Default configuration | `containerd config default \| sudo tee /etc/containerd/config.toml` |
+| Set crictl's socket | `sudo crictl config --set runtime-endpoint=unix:///run/containerd/containerd.sock` |
+| Pods and containers | `sudo crictl pods` and `sudo crictl ps -a` |
+| Container details | `sudo crictl inspect <container-id>` |
+| Container logs | `sudo crictl logs --tail=100 <container-id>` |
+| Test a pull from the node | `sudo crictl pull <image>` |
+| Remove unused images | `sudo crictl rmi --prune` |
+| Namespaces | `sudo ctr namespaces ls` |
+| Kubernetes images through ctr | `sudo ctr -n k8s.io images ls` |
+| Import a tar for Kubernetes | `sudo ctr -n k8s.io images import image.tar` |
+| Process list in a container | `sudo ctr -n k8s.io task ps <container-id>` |
+| Docker-style listing | `sudo nerdctl -n k8s.io ps -a` |
+
+| File, Path or Setting | Purpose |
+| --- | --- |
+| `/etc/containerd/config.toml` | Daemon configuration; restart after changes. |
+| `/run/containerd/containerd.sock` | The API socket (k3s and RKE2: `/run/k3s/containerd/containerd.sock`). |
+| `/etc/containerd/certs.d/<host>/hosts.toml` | Mirrors, CA and TLS settings per registry; no restart needed. |
+| `/etc/crictl.yaml` | crictl's endpoint and timeout. |
+| `/var/lib/containerd` | Content store and snapshots. |
+| `/var/log/pods` | Kubernetes container logs. |
+| `SystemdCgroup = true` | Use the systemd cgroup driver; must match the kubelet. |
+| `disabled_plugins = ["cri"]` | CRI off; remove it on a Kubernetes node. |
 
 ## Sources
 
-- [https://containerd.io/docs/](https://containerd.io/docs/) (containerd documentation home, config and hosts.toml)
-- [https://containerd.io/docs/2.2/hosts/](https://containerd.io/docs/2.2/hosts/) (registry hosts.toml configuration)
-- [https://containerd.io/docs/2.2/cri/registry/](https://containerd.io/docs/2.2/cri/registry/) (CRI image registry configuration, config.toml auth)
-- [https://github.com/containerd/containerd/releases](https://github.com/containerd/containerd/releases) (current stable release)
-- [https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/](https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/) (crictl usage for node debugging)
-- [https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md](https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md) (crictl command reference)
-- [https://kubernetes.io/docs/concepts/architecture/garbage-collection/](https://kubernetes.io/docs/concepts/architecture/garbage-collection/) (kubelet image garbage collection thresholds)
+- [containerd documentation](https://containerd.io/docs/): getting started, configuration and the plugin model.
+- [containerd releases](https://github.com/containerd/containerd/releases) and [RELEASES.md](https://github.com/containerd/containerd/blob/main/RELEASES.md): current versions and dates, the 2.3 LTS line, support windows, and the Kubernetes compatibility table.
+- [CRI plugin config guide](https://github.com/containerd/containerd/blob/main/docs/cri/config.md): config version 3, the split CRI plugin names, `SystemdCgroup` and the snapshotter.
+- [Registry hosts configuration](https://github.com/containerd/containerd/blob/main/docs/hosts.md): `config_path`, `hosts.toml`, port handling, `_default`, and reload behavior.
+- [CRI registry credentials](https://github.com/containerd/containerd/blob/main/docs/cri/registry.md): the deprecated `registry.configs` auth and its precedence below CRI-supplied credentials.
+- [Getting started with containerd](https://github.com/containerd/containerd/blob/main/docs/getting-started.md): installation from release tarballs or `containerd.io` packages, runc and CNI.
+- [Docker's containerd packaging](https://github.com/docker/containerd-packaging): the `containerd.io` default `config.toml` with CRI disabled.
+- [crictl user guide](https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md) and [Debugging Kubernetes nodes with crictl](https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/): commands, endpoints and `/etc/crictl.yaml`.
+- [nerdctl](https://github.com/containerd/nerdctl) and its [rootless guide](https://github.com/containerd/nerdctl/blob/main/docs/rootless.md): the Docker-compatible client and `containerd-rootless-setuptool.sh`.
+- [Kubelet configuration (v1beta1)](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/) and [Logging architecture](https://kubernetes.io/docs/concepts/cluster-administration/logging/): image garbage collection and container log rotation defaults.
+- [Container runtimes](https://kubernetes.io/docs/setup/production-environment/container-runtimes/): why the kubelet and runtime must share a cgroup driver, `RuntimeConfig` detection, and changing drivers on a joined node.
