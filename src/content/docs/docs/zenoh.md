@@ -1,6 +1,6 @@
 ---
 title: "Zenoh Field Manual"
-description: "The put/get/storage model, key expressions, a minimal router with mTLS and access control, and the failures the fabric will not tell you about."
+description: "Install a Zenoh router, design key expressions, lock it down with mTLS and access control, add storage where replay matters, and diagnose the failures that report success."
 sidebar:
   label: "Zenoh"
   order: 52
@@ -8,39 +8,44 @@ sidebar:
 
 ## About This Manual
 
-This manual covers Zenoh from the operator's side: the data model, router and peer topology, key expression design, a minimal router with mTLS and access control, and the failures you meet most. It was written against **Zenoh 1.10.2** (current stable, released 28 October 2026). The 1.x configuration format is not compatible with 0.x; if you inherit an 0.x config, rewrite it rather than patch it.
+This manual covers Zenoh from the operator's side: the data model, router, peer and client topology, key expression design, installing the `zenohd` router, a minimal router with mutual TLS and access control, storage and replay, bridging MQTT devices in, and the failures you meet most. It is for an engineer who runs the routers that applications connect to. It does not cover application programming with the Zenoh client libraries, `zenoh-pico` firmware, or the ROS 2 middleware. You need a Debian or Ubuntu host, OpenSSL and a working idea of certificates; [the TLS Certificates manual](/docs/tls_certificates/) and [the mTLS and X.509 manual](/docs/mtls_x509/) cover the certificate side, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service.
 
-Every command and configuration field was checked against the official Zenoh documentation on 2026-12-09.
+The manual was written against **Zenoh 1.10.2**, released 28 October 2026, and checked against the official Zenoh documentation, the 1.10.2 reference configuration file and the `zenohd` source on 2026-12-09. Zenoh 1.0 changed both the wire protocol and the configuration format, so 0.x nodes do not interoperate with 1.x nodes; if you inherit a 0.x configuration, rewrite it against the 1.x reference file rather than patch it.
 
 ## What It Is
 
-Zenoh (an Eclipse Foundation project, Rust core) is a publish/subscribe, query, and storage protocol built to work the same way from a microcontroller to a datacenter. It runs peer-to-peer on a LAN, routes across a WAN through routers, and keeps working locally while partitioned from the rest of the fabric. That makes it a strong fit for live data over unreliable links, and also a stateful service with its own failure modes to operate.
+Zenoh is a protocol and a set of libraries for moving data between programs. It is an Eclipse Foundation project with a Rust core, plus `zenoh-pico`, a C implementation small enough for microcontrollers. One protocol covers three jobs: **publish/subscribe** (send data to whoever is listening), **query** (ask a question and collect answers) and **storage** (keep values so a query can return them later).
+
+A concrete example: a temperature sensor publishes readings on the key `site-a/sensor-1/readings`. A dashboard subscribes to `site-a/*/readings` and receives every sensor's readings at site A as they happen. A storage on the site's router keeps the latest reading per key, so a dashboard that starts later can ask for the current values instead of waiting for the next publish.
+
+Unlike an MQTT broker or a NATS server, Zenoh does not need a central server. Programs on one LAN can talk to each other directly as **peers**, while **routers** carry traffic between sites and enforce policy. That makes it a good fit for live data over unreliable links, and it also makes the router a stateful service with its own failure modes. [The Event-Driven Architecture manual](/docs/event_driven/) covers the messaging patterns that sit above any transport, and compares Zenoh with [MQTT](/docs/mqtt/), [NATS](/docs/nats/) and [Kafka](/docs/kafka/).
 
 ## The Model
 
-Three primitives cover nearly everything you will build:
+Every piece of data in Zenoh travels on a **key**, a `/`-separated path such as `site-a/sensor-1/readings`. A **key expression** is a pattern that matches a set of keys, used by subscribers, queries and access control rules. Four primitives cover nearly everything you build on that key space:
 
-- **Put / subscribe.** A publisher puts a value on a key; every matching subscriber receives it. There is no broker-side storage by default: a subscriber that is not connected when the put happens simply misses it.
-- **Get / queryable.** A client asks a question on a key expression; any node that has declared a matching queryable answers. This is how you ask "what is the current value" without maintaining a log.
-- **Storage.** A plugin (memory, RocksDB, InfluxDB, or filesystem) that subscribes to a key expression and answers queries for it. Storage is the only source of replay in Zenoh; without one, history does not exist.
-
-Liveliness tokens add presence detection: a node declares a token, and other nodes see it appear and disappear with the session, which replaces a hand-rolled heartbeat topic for "is this node alive."
+- **Put and subscribe.** A publisher puts a value on a key, and every subscriber whose key expression matches receives it. Nothing is stored by default: a subscriber that is not connected when the put happens misses it.
+- **Get and queryable.** A client sends a query on a key expression, and every node that declared a matching **queryable** (a handler that answers queries) replies. This is how you ask "what is the current value" without keeping a log.
+- **Storage.** A plugin in the router that subscribes to a key expression, keeps the latest value for each key, and answers queries for those keys. Storage is covered in [Storage and Replay](#storage-and-replay).
+- **Liveliness tokens.** A node declares a token on a key, and other nodes see the token appear and disappear with that node's session. Use a token for "is this node alive" instead of a hand-rolled heartbeat topic.
 
 ## Routers, Peers, and Clients
 
+Every Zenoh process runs in one of three modes, set by `mode` in its configuration. The mode decides who it connects to and whether it routes traffic for others.
+
 | Mode | Behavior | Use it for |
 | --- | --- | --- |
-| `router` | Routes between sessions, holds the routing table, runs plugins (`zenohd`) | The site hub, the WAN junction, the core |
-| `peer` | Talks directly to other peers, discovered by multicast scouting or gossip, and to routers | Processes on the same LAN segment that want direct, low-latency paths |
-| `client` | One session to one router or peer, no routing role | Constrained devices, anything behind NAT, anything you want to account for individually |
+| `router` | Routes between sessions, holds the routing table, runs plugins. `zenohd` is the router program. | The site hub, the WAN junction, the core |
+| `peer` | Talks directly to other peers and to routers; finds them by scouting or explicit endpoints | Processes on one LAN segment that want direct, low-latency paths |
+| `client` | Holds one session to one router or peer and does no routing | Small devices, anything behind NAT, anything you want to account for individually |
 
-The topology that holds up in the field: one router per site, peers or clients on the site LAN, and routers connected to each other across the WAN over TLS. Clients are the easiest mode to reason about: one session each, visible at the router, subject to its access control.
+The topology that holds up in the field is one router per site, peers or clients on the site LAN, and routers connected to each other across the WAN over TLS. Clients are the easiest mode to reason about: each has one session, visible at the router and subject to its access control.
 
-Multicast scouting (`224.0.0.224:7446` by default) finds peers on a LAN automatically. It does not cross routers, VPNs, or most overlay networks, and on a shared segment it will discover nodes you did not intend to talk to. Disable multicast scouting on routers and on anything attached to a shared network, and configure `connect.endpoints` explicitly instead.
+**Scouting** is how Zenoh nodes discover each other without configured addresses. Multicast scouting sends discovery messages to `224.0.0.224:7446` with a time-to-live of 1, so it stays on the local segment and does not cross routers, VPNs or most overlay networks. On a shared segment it also finds nodes you did not intend to talk to. Disable multicast scouting on routers and on anything attached to a shared network, and list the addresses to dial in `connect.endpoints` instead.
 
 ## Key Expressions
 
-Keys are `/`-separated paths. Design them the way you would design a filesystem you will need to grep under pressure:
+Key design decides how easy the fabric is to secure and to debug, so settle it before the first deployment. Keys are `/`-separated chunks; a key may not start or end with `/`, contain `//`, or contain the characters `*`, `$`, `?` or `#`. Design keys the way you would design a filesystem you will need to search under pressure:
 
 ```text
 site-a/sensor-1/readings
@@ -48,67 +53,117 @@ site-a/sensor-1/status
 site-a/gateway/health
 ```
 
-Wildcards apply in subscriptions, queries, and access control rules:
+Three wildcards are available in key expressions:
 
-- `*` matches exactly one chunk: `site-a/*/readings` matches every sensor's readings at site A.
+- `*` matches exactly one chunk: `site-a/*/readings` matches every sensor's readings at site A, but not `site-a/readings`.
 - `**` matches zero or more chunks: `site-a/**` matches everything under site A.
-- `$*` matches within a chunk: `site-a/sensor-$*/readings`.
+- `$*` matches part of a chunk: `site-a/sensor-$*/readings`. It is slower than `*`; prefer keys such as `sensor/1` over `sensor1` so you never need it.
 
 Three rules pay off later:
 
 1. Put the trust boundary first in the key (site, then source, then data type), so one access control rule can scope a whole site.
-2. Keep data and status on separate keys, so a dashboard subscription never pulls the full data stream.
-3. Never put a timestamp or sequence number inside the key itself. Each distinct key costs routing state, and a key per event turns into an unbounded routing table.
+2. Keep data and status on separate keys, so a dashboard that only needs status never pulls the full data stream.
+3. Never put a timestamp or sequence number in the key. A storage keeps the latest value per key, so a key per event turns it into an unbounded table, and a wildcard query returns every event ever stored. Put time in the payload; `zenohd` already adds a timestamp to each sample it routes.
 
-## Quick Start: Install the Router
+## Install the Router
 
-On Debian or Ubuntu, add the Eclipse repository signing key:
+The Eclipse Foundation publishes Debian packages for `zenohd` and its plugins. The `zenoh` package pulls in the router, the REST plugin (an HTTP interface to the fabric) and the storage manager plugin, all at the same version.
 
-```sh
-curl -L https://download.eclipse.org/zenoh/debian-repo/zenoh-public-key | sudo gpg --dearmor --yes --output /etc/apt/keyrings/zenoh-public-key.gpg
+Add the repository signing key:
+
+```console
+$ curl -L https://download.eclipse.org/zenoh/debian-repo/zenoh-public-key | sudo gpg --dearmor --yes --output /etc/apt/keyrings/zenoh-public-key.gpg
 ```
 
 Add the repository:
 
-```sh
-echo "deb [signed-by=/etc/apt/keyrings/zenoh-public-key.gpg] https://download.eclipse.org/zenoh/debian-repo/ /" | sudo tee -a /etc/apt/sources.list > /dev/null
+```console
+$ echo "deb [signed-by=/etc/apt/keyrings/zenoh-public-key.gpg] https://download.eclipse.org/zenoh/debian-repo/ /" | sudo tee -a /etc/apt/sources.list > /dev/null
 ```
 
-Install the router and its plugins:
+Refresh the package index:
 
-```sh
-sudo apt update && sudo apt install zenoh
+```console
+$ sudo apt update
 ```
 
-For an air-gapped site, mirror the `.deb` packages or the container image `eclipse/zenoh:1.10.2` ahead of time and pin the version. Every node on one fabric should run the same minor version; see Version Skew below.
+Install a pinned version of the router and its plugins:
+
+```console
+$ sudo apt install zenoh=1.10.2
+```
+
+Hold the packages so a routine upgrade cannot move one node to a different release from the rest of the fabric:
+
+```console
+$ sudo apt-mark hold zenoh zenohd zenoh-plugin-rest zenoh-plugin-storage-manager
+```
+
+Confirm the installed version:
+
+```console
+$ zenohd --version
+```
+
+The `zenohd` package creates a `zenohd` system user, installs its configuration at `/etc/zenohd/zenohd.json5` and installs a `zenohd.service` systemd unit that runs `zenohd -c /etc/zenohd/zenohd.json5`. The unit is installed disabled, so nothing listens until you configure and enable it. For other platforms, or an air-gapped site, mirror the `.deb` files or the container image `eclipse/zenoh:1.10.2` ahead of time and pin the same version everywhere.
 
 ## A Minimal Router With mTLS and Access Control
 
+The packaged configuration listens on plain TCP and accepts anyone. This section replaces it with a router that accepts only TLS, requires every client to present a certificate (**mutual TLS**, or mTLS), and allows each client only the keys it needs.
+
 ### Certificates
 
-Zenoh uses rustls, which requires X.509 v3 certificates carrying a subject alternative name. Create a field CA:
+Zenoh uses rustls, a Rust TLS library that accepts only X.509 v3 certificates and checks the server name against the **subject alternative name** (SAN), not the common name. Every certificate here therefore carries a SAN. These commands use process substitution (`<(...)`), which works in bash and zsh.
 
-```sh
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key -out ca.pem -days 3650 -subj "/CN=field-ca"
+Create a certificate authority (CA) for the fabric:
+
+```console
+$ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key -out ca.pem -days 3650 -subj "/CN=fabric-ca"
 ```
 
 Create the router's key and certificate signing request:
 
-```sh
-openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout router.key -out router.csr -subj "/CN=router-01.example.com"
+```console
+$ openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout router.key -out router.csr -subj "/CN=router-01.example.com"
 ```
 
-Sign it with a SAN matching the name clients will dial:
+Sign it with a SAN that matches the name clients will dial:
 
-```sh
-openssl x509 -req -in router.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 365 -out router.pem -extfile <(printf "subjectAltName=DNS:router-01.example.com")
+```console
+$ openssl x509 -req -in router.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 365 -out router.pem -extfile <(printf "subjectAltName=DNS:router-01.example.com")
 ```
 
-Repeat the last two steps for every client, using a CN that names the client (`sensor-01.example.com`, `consumer-01.example.com`). The CN is the identity that access control rules match against, so make it meaningful and unique per client; do not share one client certificate across devices.
+Create a key and signing request for the first client:
 
-### Configuration
+```console
+$ openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout sensor-01.key -out sensor-01.csr -subj "/CN=sensor-01.example.com"
+```
 
-`/etc/zenoh/router.json5`:
+Sign the client certificate:
+
+```console
+$ openssl x509 -req -in sensor-01.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 365 -out sensor-01.pem -extfile <(printf "subjectAltName=DNS:sensor-01.example.com")
+```
+
+Repeat the last two steps for every client (`consumer-01.example.com` and so on). The common name (CN) is the identity that access control rules match against, so make it meaningful and unique per client, and never share one client certificate across devices.
+
+Create a directory the `zenohd` user can read:
+
+```console
+$ sudo install -d -o root -g zenohd -m 0750 /etc/zenohd/tls
+```
+
+Copy the CA certificate and the router's certificate and key into it:
+
+```console
+$ sudo install -o root -g zenohd -m 0640 ca.pem router.pem router.key /etc/zenohd/tls/
+```
+
+Keep `ca.key` off the router; it signs new identities.
+
+### Router Configuration
+
+Replace `/etc/zenohd/zenohd.json5` with this configuration. It lets `sensor-01` publish anything under `site-a/`, and lets `consumer-01` subscribe to readings only.
 
 ```json5
 {
@@ -122,9 +177,9 @@ Repeat the last two steps for every client, using a CN that names the client (`s
     link: {
       protocols: ["tls"],
       tls: {
-        root_ca_certificate: "/etc/zenoh/tls/ca.pem",
-        listen_private_key: "/etc/zenoh/tls/router.key",
-        listen_certificate: "/etc/zenoh/tls/router.pem",
+        root_ca_certificate: "/etc/zenohd/tls/ca.pem",
+        listen_private_key: "/etc/zenohd/tls/router.key",
+        listen_certificate: "/etc/zenohd/tls/router.pem",
         enable_mtls: true,
         close_link_on_expiration: true,
       },
@@ -176,65 +231,157 @@ Repeat the last two steps for every client, using a CN that names the client (`s
     enabled: true,
     permissions: { read: true, write: false },
   },
+  plugins: {
+    rest: { http_port: "127.0.0.1:8000" },
+  },
 }
 ```
 
 What each block buys you:
 
-- `protocols: ["tls"]` refuses plain TCP even if someone adds a `tcp/` endpoint to the config later.
-- `enable_mtls: true` makes the router demand a client certificate signed by `ca.pem`. Without it, the `cert_common_names` subjects below have nothing to match against.
-- `close_link_on_expiration` drops a session when its certificate expires, instead of letting an expired identity keep riding an old session for weeks.
-- `default_permission: "deny"` means every message type you did not explicitly allow is dropped. Rule precedence is explicit deny, then explicit allow, then this default.
-- Access control rules apply per message type and direction. Ingress is traffic arriving at the router from that subject; egress is traffic the router sends to it. A subscriber needs `declare_subscriber` ingress **and** `put` egress, or it subscribes successfully and then receives nothing.
-- `adminspace` set to read-only gives you the `@/` introspection keys without letting a query rewrite the running configuration.
+- `scouting.multicast.enabled: false` stops the router answering discovery messages, so membership is a configuration change, not a broadcast.
+- `protocols: ["tls"]` refuses every other transport, even if someone later adds a `tcp/` endpoint.
+- `enable_mtls: true` makes the router demand a client certificate signed by `ca.pem`. Without it, clients present no certificate and the `cert_common_names` subjects have nothing to match.
+- `close_link_on_expiration: true` drops a session when the remote certificate expires, instead of letting an expired identity keep an old session open for weeks. On a listener it needs mTLS to see the client's certificate.
+- `max_sessions` is the cap on simultaneous sessions; 1000 is the default, shown here so you know where to raise it.
+- `default_permission: "deny"` drops every message type you did not allow. When rules conflict, an explicit deny wins over an explicit allow, which wins over this default.
+- Rules apply per message type and per direction. **Ingress** is traffic arriving at the router from that subject; **egress** is traffic the router sends to it. A router checks both on every message it routes. A subscriber therefore needs `declare_subscriber` on ingress **and** `put` on egress, or it subscribes successfully and then receives nothing. The `sensor-interest` rule lets the router tell the publisher which keys have subscribers.
+- `adminspace` exposes the router's own status under keys that start with `@/`. `zenohd` always enables it; read-only permissions stop a query from rewriting the running configuration.
+- `plugins.rest` turns on the REST plugin, which maps HTTP `GET` to a Zenoh query and `PUT` to a put. It has no authentication of its own and a bare port number binds every interface, so bind it to the loopback address as shown.
 
 :::caution
-Router-to-router links are sessions too. If you connect routers to each other, give each router its own certificate plus a subject and policy for the router CNs, or the inter-site link comes up looking healthy and carries nothing.
+Router-to-router links are sessions too. A router that dials another router needs `connect_certificate` and `connect_private_key` in its own `transport.link.tls` block, and the receiving router needs a subject and policy for that router's CN. Without both, the inter-site link comes up looking healthy and carries nothing.
 :::
 
-Access control changes require a router restart; they are not applied at runtime.
+Access control changes need a router restart; `zenohd` does not apply them at runtime.
+
+### Client Configuration
+
+A client presents its own certificate on the connecting side of the TLS settings. Give each client a file like this one, with its own certificate and key:
+
+```json5
+{
+  mode: "client",
+  connect: { endpoints: ["tls/router-01.example.com:7447"] },
+  scouting: {
+    multicast: { enabled: false },
+  },
+  transport: {
+    link: {
+      tls: {
+        root_ca_certificate: "/etc/zenoh/tls/ca.pem",
+        enable_mtls: true,
+        connect_certificate: "/etc/zenoh/tls/sensor-01.pem",
+        connect_private_key: "/etc/zenoh/tls/sensor-01.key",
+      },
+    },
+  },
+}
+```
+
+The client checks the router's certificate against the name in the endpoint (`verify_name_on_connect` is `true` by default), so the endpoint must use the name in the router's SAN, not a bare IP address.
 
 ### Run and Verify
 
-Start the router with the config:
+With the configuration and certificates in place, start the router and prove each control works rather than trusting the file.
 
-```sh
-sudo zenohd -c /etc/zenoh/router.json5
+Enable and start the router:
+
+```console
+$ sudo systemctl enable --now zenohd
 ```
 
-Confirm the listener is bound:
+Read the startup log for configuration errors:
 
-```sh
-ss -tlnp | grep 7447
+```console
+$ sudo journalctl -u zenohd -n 50 --no-pager
 ```
 
-Prove mTLS is enforced, presenting a valid client certificate:
+Confirm the TLS listener is bound:
 
-```sh
-openssl s_client -connect router-01.example.com:7447 -CAfile ca.pem -cert sensor-01.pem -key sensor-01.key -brief </dev/null
+```console
+$ sudo ss -tlnp 'sport = :7447'
 ```
 
-Then run the identical command without `-cert` and `-key`. The handshake must fail. A router that accepts both is not actually doing mTLS, regardless of what the config file says.
+Connect with a valid client certificate:
 
-Run the router under systemd (or a Podman Quadlet) with `Restart=always`, and test the restart path with `kill -9`, not with `systemctl restart`, since a restart command exits cleanly in ways a crash does not.
+```console
+$ openssl s_client -connect router-01.example.com:7447 -CAfile ca.pem -cert sensor-01.pem -key sensor-01.key -brief </dev/null
+```
+
+The output shows `CONNECTION ESTABLISHED` and `Verification: OK`. Now connect without a client certificate:
+
+```console
+$ openssl s_client -connect router-01.example.com:7447 -CAfile ca.pem -brief </dev/null
+```
+
+With TLS 1.3 this second command can also print `CONNECTION ESTABLISHED`, because the server checks the client's certificate after the client finishes its side of the handshake. The rejection arrives next as an alert, such as `tlsv13 alert certificate required`. A router that is not enforcing mTLS prints no alert, whatever the configuration file says.
+
+The packaged unit restarts `zenohd` on failure, which includes a crash or `SIGKILL`. Test that path with a kill rather than `systemctl restart`, since a clean restart does not exercise it:
+
+```console
+$ sudo systemctl kill --signal=KILL zenohd
+```
+
+Confirm the router came back:
+
+```console
+$ systemctl status zenohd --no-pager
+```
+
+## Storage and Replay
+
+Zenoh keeps no history by default, so decide per key what a reconnecting consumer should see. If it only needs the newest value, a subscription is enough. If it needs the current value on startup, add a storage. If it needs the gap it missed, you need one of the history options below.
+
+A storage is configured under the storage manager plugin. This one keeps the latest reading for every sensor at site A in the router's memory:
+
+```json5
+{
+  plugins: {
+    storage_manager: {
+      storages: {
+        readings: {
+          key_expr: "site-a/*/readings",
+          volume: "memory",
+        },
+      },
+    },
+  },
+}
+```
+
+Merge the `storage_manager` block into the router's existing `plugins` section, then restart the router. Read the stored values back through the REST plugin:
+
+```console
+$ curl -s 'http://127.0.0.1:8000/site-a/*/readings'
+```
+
+The `memory` volume is built in and is lost when `zenohd` restarts. For persistence, install a backend package (`zenoh-backend-rocksdb`, `zenoh-backend-filesystem`, `zenoh-backend-s3`, `zenoh-backend-influxdb-v1` or `zenoh-backend-influxdb-v2`) and define a volume that uses it. With access control on, a consumer that queries a storage also needs `query` on ingress and `reply` on egress at the router.
+
+Every backend answers a query with the latest value per key. Two options give history:
+
+- **The InfluxDB backends** keep every value as a time series and accept a time range in the query, such as `site-a/**?_time=[now(-1h)..]`.
+- **The advanced publisher and subscriber** in the `zenoh-ext` library keep a cache of recent samples at the publisher and let a subscriber detect and recover missed samples. They sit behind the library's `unstable` feature flag, so pin the library version if you build on them.
+
+Do not deploy storage everywhere "to be safe". Every storage is a database you now operate, with its own disk, memory and backup needs; [the Backup and Recovery manual](/docs/backup_recovery/) covers the last of those.
 
 ## Bridging MQTT Into Zenoh
 
-`zenoh-bridge-mqtt` runs as a standalone process: it behaves as an MQTT broker to MQTT clients and republishes everything into the Zenoh fabric as a peer. It is the practical way to bring an existing fleet of MQTT devices onto a Zenoh fabric without replacing the firmware.
+Many sites already have devices that speak MQTT. `zenoh-bridge-mqtt` lets them join a Zenoh fabric without new firmware: it acts as an MQTT broker toward MQTT version 3 and 5 clients and republishes their messages into Zenoh, and the reverse. [The MQTT manual](/docs/mqtt/) covers MQTT itself.
 
-Install it from the same repository as the router:
+Install the standalone bridge from the same repository as the router:
 
-```sh
-sudo apt install zenoh-bridge-mqtt
+```console
+$ sudo apt install zenoh-bridge-mqtt=1.10.2
 ```
 
-Or run the published container image, pinning the tag to the plugin release that matches your `zenohd` version rather than `latest`:
+Or run the published container image, pinned to the release that matches your routers:
 
-```sh
-docker run --init -p 1883:1883 eclipse/zenoh-bridge-mqtt:<version>
+```console
+$ docker run --init -p 1883:1883 -v /etc/zenoh:/etc/zenoh:ro eclipse/zenoh-bridge-mqtt:1.10.2 -c /etc/zenoh/bridge.json5
 ```
 
-The bridge takes the same `-c <config.json5>` option as `zenohd` for its Zenoh-side connection settings (TLS, access control subject, `connect.endpoints`); point it at the router the same way you would a native Zenoh client, and give it its own certificate and CN so it is a distinct, auditable subject in your access control policy rather than a shared identity. The MQTT plugin versions in lockstep with the core `zenoh` release; check the Eclipse Debian repository or the `eclipse-zenoh/zenoh-plugin-mqtt` releases page for the version matching your router before pinning it.
+The bridge listens for MQTT on `0.0.0.0:1883` by default. On the Zenoh side it runs as a peer with multicast scouting on, so set `mode: "client"`, disable multicast scouting and point `connect.endpoints` at your router in its `-c` configuration file, exactly as for any other client. Give the bridge its own certificate and CN so it is a distinct subject in your access control policy. The same code also ships as `zenoh-plugin-mqtt`, which loads into `zenohd` itself; it releases in step with the router, so install the version that matches `zenohd`.
 
 ## When It Breaks
 
@@ -242,91 +389,128 @@ The bridge takes the same `-c <config.json5>` option as `zenohd` for its Zenoh-s
 
 Symptom: a `put` returns success to the publisher, and the subscriber that should have received it sees nothing.
 
-Cause: an access control denial is silent at the application layer. A denied `put` is acknowledged as if it worked and then dropped at the router.
+Likely causes, in order: an access control denial, a key expression that does not match (a missing chunk, or `*` where `**` was needed), or a subscriber connected to a different router with no route between them. A denied put is dropped at the router; the publisher's call has already returned, so it never learns.
 
-Confirm it by raising logging on the access control interceptor and reading the decisions directly:
+Trace the access control decisions while you reproduce the publish. This takes the router out of service while you trace, so do it in a maintenance window or on a test router with the same configuration. Stop the service so the foreground copy can bind the port:
 
-```sh
-RUST_LOG=zenoh::net::routing::interceptor::access_control=trace zenohd -c /etc/zenoh/router.json5
+```console
+$ sudo systemctl stop zenohd
 ```
 
-Look for the unauthorized lines while reproducing the publish. Keep a per-key expected-versus-actual counter at the consumer permanently, not just while standing up a new policy; a denial introduced by a later config change looks identical to this one.
+Run the router in the foreground as its service user, with access control tracing on:
 
-### Router Refuses New Clients While Looking Healthy
-
-Symptom: existing sessions keep working, but every new client fails to connect, and the router process shows no errors.
-
-Cause: `max_sessions` defaults to 1000. Clients that reconnect without cleanly closing the old session, or that crash-loop with a fresh identity each time, fill the session table with dead sessions until the cap is hit.
-
-Query the router's own adminspace entry over the REST plugin (on by default, port 8000) for its session and transport state:
-
-```sh
-curl -s http://localhost:8000/@/local/router | jq
+```console
+$ sudo -u zenohd env RUST_LOG=zenoh::net::routing::interceptor::access_control=trace zenohd -c /etc/zenohd/zenohd.json5
 ```
 
-Alert on session count directly, not only on the process being alive, and shorten the session lease if your client population churns heavily.
+Look for lines containing `unauthorized`; each names the remote node, the message type and the key. Stop the foreground copy with Ctrl+C, fix the rule, start the service again, and keep a per-key expected-versus-actual counter at the consumer permanently. A denial introduced by a later change looks identical to this one.
 
-### A Wide Admin Query Slows the Data Plane
+### Clients Fail the TLS Handshake
 
-Symptom: routing latency climbs while a dashboard or monitoring tool is running, with no change in actual data volume.
+Symptom: clients log a certificate or handshake error and never open a session.
 
-Cause: a query against a broad admin key (`@/**`) on a busy router walks large internal structures on the same thread pool as routing.
+Likely causes, in order: the client dials an address that is not in the router certificate's SAN, a certificate has no SAN at all, the client config lacks `connect_certificate` and `connect_private_key` while the router requires mTLS, or a certificate has expired. Read what the router presents:
 
-Query specific admin keys instead of the wildcard root, rate-limit any dashboard that polls adminspace, and keep write access off (as in the config above) so a query cannot also mutate state.
+```console
+$ openssl s_client -connect router-01.example.com:7447 -CAfile ca.pem -brief </dev/null
+```
+
+Then read the SAN and expiry of the certificate on disk:
+
+```console
+$ openssl x509 -in router.pem -noout -ext subjectAltName -enddate
+```
+
+Reissue the certificate with the right SAN, or change the client endpoint to the name in the SAN. Do not turn off `verify_name_on_connect` to make the error go away.
+
+### The Router Refuses New Clients While Old Sessions Work
+
+Symptom: existing sessions keep working, every new client fails to connect, and the router process stays up.
+
+Likely causes: the router has reached `max_sessions` (1000 by default), or clients that crash and reconnect leave old sessions open until their lease expires (10 seconds by default). Read the router's own status, which lists its current sessions:
+
+```console
+$ curl -s http://127.0.0.1:8000/@/local/router | jq '.sessions | length'
+```
+
+Raise `transport.unicast.max_sessions` if the client population is genuinely that large, fix the crash-looping client otherwise, and alert on session count rather than only on the process being alive.
+
+### A Wide Admin Query Slows the Fabric
+
+Symptom: routing latency climbs while a dashboard or monitoring tool runs, with no change in data volume.
+
+Cause: a query on `@/**` asks every reachable node with a readable admin space to describe every subscriber, publisher, queryable, token and link it knows. On a large fabric the replies are large and the work competes with routing.
+
+Query a specific key (`@/local/router`, or `@/<zid>/router` for one remote router by its Zenoh ID) instead of the wildcard root, rate-limit any dashboard that polls the admin space, and keep admin space write permission off.
 
 ### The Fabric Looks Up but Delivers Nothing
 
-Symptom: a TCP connect probe to port 7447 succeeds, but no application data is actually moving.
+Symptom: a TCP connect to port 7447 succeeds, but no application data moves.
 
-Cause: a healthy listening socket proves the process is up, not that routing between sessions is working.
+Cause: a listening socket proves the process is up, not that routing between sessions works. An access control change, a broken router-to-router link or a wedged process all pass a port probe.
 
-Build a real health check: publish a canary key from one node, subscribe to it from another, and alert when the canary stops arriving within its expected interval. A port probe alone cannot catch a wedged router.
+Build a real health check: publish a canary key from one node, subscribe to it from another, and alert when the canary stops arriving within its expected interval. Grant the canary its own rules, so it exercises the same access control path as real data.
 
 ### An Unexpected Peer Shows Up on the Fabric
 
-Symptom: a node you did not configure appears in the routing table or starts receiving data it should not see.
+Symptom: a node you did not configure appears in the router's sessions, or starts receiving data it should not see.
 
-Cause: multicast scouting is enabled on a shared network segment, and an unconfigured peer discovered the fabric on its own.
+Cause: multicast scouting is enabled somewhere on a shared segment, and a peer found the fabric on its own.
 
-Disable multicast scouting on routers and on anything attached to a shared or untrusted network (see Routers, Peers, and Clients above), and use explicit `connect.endpoints` so membership is a config change, not a broadcast.
+Disable multicast scouting on routers and on anything attached to a shared or untrusted network, use explicit `connect.endpoints`, and require mTLS on every listener so a discovered node still cannot open a session.
 
 ### Nodes on the Same Fabric Cannot Talk
 
 Symptom: two nodes that should see each other's data see nothing, with no error on either side.
 
-Cause: version skew. Mixed 0.x and 1.x nodes do not interoperate at all. Mixed 1.x minor versions usually work but are not a tested compatibility matrix.
+Cause: version skew. 0.x and 1.x nodes do not interoperate at all, and mixed 1.x releases are not something to rely on. Check the version on every router:
 
-Check the version on both ends:
-
-```sh
-zenohd --version
+```console
+$ zenohd --version
 ```
 
-Pin and upgrade the fleet together rather than letting nodes drift to different minors independently.
-
-## Replay Is Your Job
-
-Zenoh ships no storage and no history by default. Decide per key whether a reconnecting consumer should receive the gap it missed (deploy a storage plugin on that key) or only the newest value (a plain subscription is enough). Deploying storage everywhere "to be safe" turns every key into a database you now have to operate.
-
-## Cheat Sheet
-
-| Task | Command |
-| --- | --- |
-| Start a router | `zenohd -c <config.json5>` |
-| Check version | `zenohd --version` |
-| Confirm listener bound | `ss -tlnp \| grep <port>` |
-| Trace access control decisions | `RUST_LOG=zenoh::net::routing::interceptor::access_control=trace zenohd -c <config>` |
-| Prove mTLS is enforced | `openssl s_client -connect <host>:<port> -CAfile ca.pem -cert <client>.pem -key <client>.key -brief` |
-| Read adminspace (read-only) | `curl -s http://localhost:8000/@/local/router \| jq` |
-| Bridge MQTT clients into the fabric | `zenoh-bridge-mqtt -c <config.json5>` |
+Pin one release across the fabric, including bridges and client libraries, and upgrade the fleet together.
 
 ## Choosing Zenoh
 
-Pick Zenoh when the data is live and high-rate, the links are unreliable, nodes on a LAN should talk directly instead of through a broker, and you want one protocol spanning small devices (zenoh-pico) up to the core, including a ROS 2 middleware path. Pick something else when you need a durable log with consumer groups (Kafka, NATS JetStream), when your devices already speak MQTT and a single broker is enough for the site, or when one producer feeds exactly one consumer and a plain TCP socket would do the job.
+Pick Zenoh when the data is live and high-rate, the links are unreliable, nodes on a LAN should talk directly instead of through a broker, and you want one protocol from a microcontroller (`zenoh-pico`) to the core. Pick something else when you need a durable log with consumer groups ([Kafka](/docs/kafka/) or [NATS JetStream](/docs/nats/)), when your devices already speak MQTT and one broker per site is enough ([MQTT](/docs/mqtt/)), or when one producer feeds exactly one consumer and a plain TCP connection would do.
+
+## Quick Reference
+
+| Task | Command or setting |
+| --- | --- |
+| Install a pinned router | `sudo apt install zenoh=1.10.2` |
+| Check the version | `zenohd --version` |
+| Start the router | `sudo systemctl enable --now zenohd` |
+| Run in the foreground with a config | `zenohd -c <config.json5>` |
+| Confirm the listener | `sudo ss -tlnp 'sport = :7447'` |
+| Trace access control | `RUST_LOG=zenoh::net::routing::interceptor::access_control=trace zenohd -c <config>` |
+| Prove mTLS | `openssl s_client -connect <host>:7447 -CAfile ca.pem -cert <client>.pem -key <client>.key -brief` |
+| Read router status | `curl -s http://127.0.0.1:8000/@/local/router \| jq` |
+| Query a storage | `curl -s 'http://127.0.0.1:8000/<key-expr>'` |
+| Bridge MQTT clients | `zenoh-bridge-mqtt -c <config.json5>` |
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `mode` | `peer` (`router` for `zenohd`) | `router`, `peer` or `client` |
+| `scouting.multicast.address` | `224.0.0.224:7446` | Time-to-live 1; disable on shared networks |
+| `transport.unicast.max_sessions` | `1000` | Simultaneous sessions |
+| `transport.link.tx.lease` | `10000` ms | How long a silent session lives |
+| `transport.link.tls.enable_mtls` | `false` | Set `true` to require client certificates |
+| `transport.link.tls.verify_name_on_connect` | `true` | Client checks the router SAN |
+| `access_control.default_permission` | `deny` | Explicit deny, then explicit allow, then default |
+| `adminspace.permissions` | read only | Keep write off |
 
 ## Sources
 
-- Zenoh releases: [https://github.com/eclipse-zenoh/zenoh/releases](https://github.com/eclipse-zenoh/zenoh/releases)
-- Zenoh documentation: [https://zenoh.io/docs/](https://zenoh.io/docs/)
-- Access control configuration: [https://zenoh.io/docs/manual/access-control/](https://zenoh.io/docs/manual/access-control/)
-- Key expressions: [https://zenoh.io/docs/manual/abstractions/#key-expression](https://zenoh.io/docs/manual/abstractions/#key-expression)
+- [Zenoh releases on GitHub](https://github.com/eclipse-zenoh/zenoh/releases): the 1.10.2 version and release date.
+- [Zenoh installation guide](https://zenoh.io/docs/getting-started/installation/): the Debian repository, signing key and `zenoh` package.
+- [Zenoh 1.10.2 reference configuration](https://github.com/eclipse-zenoh/zenoh/blob/1.10.2/DEFAULT_CONFIG.json5): every configuration key and default in the tables above.
+- [`zenohd` 1.10.2 source](https://github.com/eclipse-zenoh/zenoh/blob/1.10.2/zenohd/src/main.rs): command-line flags, router mode, and the REST plugin being off unless configured.
+- [Zenoh access control](https://zenoh.io/docs/manual/access-control/): rules, subjects, policies, flows, precedence and the restart requirement.
+- [Zenoh TLS authentication](https://zenoh.io/docs/manual/tls/): mTLS listener and client settings, and closing links on certificate expiry.
+- [Zenoh abstractions](https://zenoh.io/docs/manual/abstractions/): keys, key expression wildcards, key-space design advice and the admin space.
+- [Zenoh storage manager plugin](https://zenoh.io/docs/manual/plugin-storage-manager/): volumes, storages, the built-in memory volume and the backend list.
+- [Zenoh REST plugin](https://github.com/eclipse-zenoh/zenoh/tree/1.10.2/plugins/zenoh-plugin-rest): the `http_port` setting and HTTP to Zenoh mapping.
+- [InfluxDB backend](https://github.com/eclipse-zenoh/zenoh-backend-influxdb): time-series storage and `_time` range queries.
+- [MQTT plugin and `zenoh-bridge-mqtt`](https://github.com/eclipse-zenoh/zenoh-plugin-mqtt): bridge defaults, packages and container image.
