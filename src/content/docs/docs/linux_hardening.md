@@ -1034,7 +1034,7 @@ The fix is the policy, not the package: `Automatic-Reboot "false"` or `reboot = 
 
 ## Hardening Checklist
 
-Run this top to bottom on a new hull, before it joins a cluster and before it holds anything you cannot rebuild. Each line names the chapter that explains it and the command that proves it.
+Run this top to bottom on a new host, before it joins a cluster and before it holds anything you cannot rebuild. Each line names the chapter that explains it and the command that proves it.
 
 1. Record the release: `cat /etc/os-release`. Patch to current before anything else.
 2. Root password locked: `sudo passwd -S root` shows `L`. ("Accounts and sudo")

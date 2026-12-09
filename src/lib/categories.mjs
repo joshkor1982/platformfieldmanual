@@ -5,13 +5,19 @@ export const CATEGORIES = [
     key: 'orchestration',
     title: 'Orchestration and Management',
     blurb: 'Kubernetes and everything that schedules, routes and connects workloads.',
-    slugs: ['kubernetes', 'kubernetes_security', 'helm', 'istio', 'traefik', 'haproxy', 'nginx', 'etcd', 'coredns'],
+    slugs: ['kubernetes', 'kubernetes_security', 'helm', 'istio', 'etcd'],
   },
   {
     key: 'runtime',
     title: 'Runtime',
     blurb: 'Containers, container networking, and the storage under them.',
-    slugs: ['docker', 'podman', 'cilium', 'longhorn', 'velero', 'containerd'],
+    slugs: ['docker', 'podman', 'longhorn', 'velero', 'containerd'],
+  },
+  {
+    key: 'networking',
+    title: 'Networking',
+    blurb: 'The wire up: addressing, DNS, proxies, meshes and secure access, cloud and on premises.',
+    slugs: ['networking', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'cilium'],
   },
   {
     key: 'provisioning',
@@ -47,6 +53,6 @@ export const CATEGORIES = [
     key: 'general',
     title: 'General Platform Engineering',
     blurb: 'The ground floor: Linux, networking and the connective tissue. Pocket guides land here.',
-    slugs: ['linux_systemd', 'networking', 'netbird', 'wireguard', 'shell_coreutils', 'ssh', 'tmux', 'jq_yq', 'platform_engineering', 'open_source_repos', 'pr_review'],
+    slugs: ['linux_systemd', 'shell_coreutils', 'tmux', 'jq_yq', 'platform_engineering', 'open_source_repos', 'pr_review'],
   },
 ];
