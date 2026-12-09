@@ -1,6 +1,6 @@
 ---
 title: "Podman Field Manual"
-description: "Rootless containers, pods, and Quadlet systemd units, daemonless and offline."
+description: "Daemonless, rootless containers with Podman: pods, SELinux volumes, pasta networking, Quadlet systemd units, auto-update, and the Podman machine VM on macOS and Windows."
 sidebar:
   label: "Podman"
   order: 41
@@ -12,11 +12,59 @@ Download the [Podman PDF](/field-manuals/podman.pdf) for offline use, or read th
 
 ## About This Manual
 
-This manual covers daemonless containers with Podman: rootless operation, pods, Quadlet units under systemd, and the places Podman differs from Docker enough to bite. It was written against **Podman 6.1** (6.1.4 at press), which requires cgroups v2 and uses netavark for networks and pasta for rootless networking; CNI and slirp4netns are gone. The 5.8 line is still patched for Intel Macs and Windows 10, which Podman 6 no longer supports; where 5.x behaves differently, a one-line note says so. Commands were checked against the official documentation at docs.podman.io on 2026-10-27. Sample output appears only where it is deterministic. Version-dependent behavior is flagged inline. Placeholders sit in angle brackets; examples use fully qualified image names because rootless Podman does not assume Docker Hub.
+This manual covers daemonless containers with Podman: rootless operation, images, pods, SELinux-labeled volumes, networking, Quadlet units under systemd, secrets, Kubernetes YAML, the Podman machine VM, and the places Podman differs from Docker enough to bite. It assumes you know what a container, an image and a registry are; the [Docker Field Manual](/docs/docker/) explains them, and most of its `docker` commands work unchanged as `podman`. It leaves out Podman Desktop and the remote API in depth. The [Linux and systemd Field Manual](/docs/linux_systemd/) covers the systemd basics Quadlet builds on.
+
+It was written against **Podman 6.2.1** (released 2026-11-24). Podman 6.0 (released 2026-06-24) removed cgroups v1, iptables, CNI and slirp4netns support, and these removals are flagged inline. The 5.8 line (5.8.11, released the same day as 6.2.1) is still patched for Intel Macs and Windows 10, which Podman 6 no longer supports; where 5.x behaves differently, a one-line note says so. Commands were checked against docs.podman.io and the Podman release notes on 2026-12-09. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
+
+## What It Is
+
+Podman runs the same OCI images and containers as Docker, with the same command line, but without a central daemon. Each `podman` command does its work and exits; a small monitor process called **conmon** stays behind to watch each running container and collect its exit code. There is no root-owned socket that every container depends on, so a non-root user's containers belong to that user and nobody else.
+
+Three consequences shape the rest of this manual:
+
+- **Rootless is the normal case.** Run `podman` as an ordinary user and it runs containers inside a user namespace mapped onto your subordinate UID range, the model the [Docker Field Manual](/docs/docker/#rootful-and-rootless) explains. Run it with `sudo` and you get a separate, rootful set of images and containers.
+- **systemd supervises long-lived containers.** With no daemon to restart them, Podman hands services to systemd through **Quadlet**, a generator that turns short unit files into ordinary systemd services.
+- **Pods are built in.** A **pod** groups containers that share one network namespace, the same idea as a Kubernetes pod, and Podman reads and writes Kubernetes YAML.
+
+Podman's siblings share its storage and configuration: **Buildah** builds images (`podman build` uses it), and **Skopeo** copies images between registries and archives. Image references and registries work as in Docker with one difference: Podman does not assume Docker Hub. A short name such as `nginx` is resolved through the `unqualified-search-registries` list in `/etc/containers/registries.conf`, and depending on `short-name-mode` Podman prompts you to choose, tries each registry in turn, or refuses. Use fully qualified names such as `docker.io/library/nginx:1.27` in scripts and unit files.
+
+## Install and Check
+
+On Linux, Podman comes from the distribution's packages; Fedora and RHEL ship it by default. On macOS and Windows, Podman runs a Linux VM, covered in [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows).
+
+Install on Fedora or RHEL:
+
+```console
+$ sudo dnf install podman
+```
+
+Install on Debian or Ubuntu:
+
+```console
+$ sudo apt-get install podman
+```
+
+Print the version; distribution packages often lag the upstream release, so check it before you rely on a 6.x feature:
+
+```console
+$ podman version
+```
+
+Confirm you are running rootless:
+
+```console
+$ podman info --format '{{.Host.Security.Rootless}}'
+```
+
+Podman 6 runs only on cgroups v2. Confirm the host before upgrading from 5.x:
+
+```console
+$ podman info --format '{{.Host.CgroupsVersion}}'
+```
 
 ## The Docker-to-Podman Reflex
 
-The CLI is intentionally compatible: most `docker` commands work as `podman` verbatim.
+The command line is intentionally compatible: most `docker` commands work as `podman` verbatim.
 
 Alias it for your shell:
 
@@ -24,13 +72,13 @@ Alias it for your shell:
 $ alias docker=podman
 ```
 
-Or install the compatibility package that provides a `docker` command and silences the short-name warnings:
+Or install the compatibility package, which provides a `docker` command that runs Podman. It prints an emulation notice on every call until you create `/etc/containers/nodocker`:
 
 ```console
 $ sudo dnf install podman-docker
 ```
 
-Tools that need the Docker API socket get one from systemd, no daemon required.
+Tools that need the Docker API socket get one from systemd, with no daemon running between requests.
 
 Start the rootless API socket:
 
@@ -44,13 +92,13 @@ Point Docker-API clients at it:
 $ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
 ```
 
-Verify the socket answers:
+Print the socket path Podman reports:
 
 ```console
 $ podman info --format '{{.Host.RemoteSocket.Path}}'
 ```
 
-Run a Compose stack through that socket with the compose wrapper:
+`podman compose` is a thin wrapper: it runs an external Compose provider (`docker-compose` or `podman-compose`, whichever is installed) against the Podman socket. Install one of them first, then run a Compose stack:
 
 ```console
 $ podman compose up -d
@@ -58,18 +106,18 @@ $ podman compose up -d
 
 ## Rootless Essentials
 
-Rootless Podman maps your user to a range of subordinate UIDs and GIDs, so root inside the container is you outside it. The ranges live in `/etc/subuid` and `/etc/subgid` and must exist before anything multi-user runs.
+Rootless Podman maps your user to root inside the container and maps the container's other UIDs onto your subordinate ID ranges in `/etc/subuid` and `/etc/subgid` (the [Docker Field Manual](/docs/docker/#rootful-and-rootless) explains the model). Most distributions create a range when they create the user; older accounts and directory-service users may have none.
 
-Check your subordinate UID range:
+Check your subordinate ID ranges:
 
 ```console
-$ grep "^$USER:" /etc/subuid
+$ grep "^$USER:" /etc/subuid /etc/subgid
 ```
 
 Grant ranges if missing:
 
 ```console
-# usermod --add-subuids 100000-165535 --add-subgids 100000-165535 <user>
+$ sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 <user>
 ```
 
 Apply the new mapping to Podman's storage:
@@ -78,19 +126,13 @@ Apply the new mapping to Podman's storage:
 $ podman system migrate
 ```
 
-Podman 6 runs only on cgroups v2. Confirm the host before upgrading from 5.x:
-
-```console
-$ podman info --format '{{.Host.CgroupsVersion}}'
-```
-
 Show the active mapping from inside the user namespace:
 
 ```console
 $ podman unshare cat /proc/self/uid_map
 ```
 
-`podman unshare` runs any command inside your user namespace; it is how you fix ownership on rootless volume content, since the files belong to mapped IDs the host shell cannot chown.
+`podman unshare` runs any command inside your user namespace. It is how you fix ownership on rootless volume content, because those files belong to mapped IDs your normal shell cannot `chown`.
 
 Change ownership of volume content as the mapped user:
 
@@ -98,7 +140,7 @@ Change ownership of volume content as the mapped user:
 $ podman unshare chown -R 100:100 <dir>
 ```
 
-Keep your own UID identical inside the container, handy for bind mounts:
+Keep your own UID identical inside the container, which suits bind mounts of your own files:
 
 ```console
 $ podman run --rm --userns=keep-id -v "$PWD":/work:Z <image> id
@@ -106,21 +148,21 @@ $ podman run --rm --userns=keep-id -v "$PWD":/work:Z <image> id
 
 ### Ports Below 1024
 
-An unprivileged user cannot bind host ports below 1024; publishing 80 or 443 rootless fails until the kernel threshold is lowered.
+An unprivileged user cannot bind host ports below 1024, so publishing 80 or 443 rootless fails until the kernel threshold is lowered.
 
 Lower it for this boot:
 
 ```console
-# sysctl net.ipv4.ip_unprivileged_port_start=80
+$ sudo sysctl net.ipv4.ip_unprivileged_port_start=80
 ```
 
 Persist it:
 
 ```console
-# printf 'net.ipv4.ip_unprivileged_port_start=80\n' > /etc/sysctl.d/50-rootless-ports.conf
+$ printf 'net.ipv4.ip_unprivileged_port_start=80\n' | sudo tee /etc/sysctl.d/50-rootless-ports.conf
 ```
 
-Or sidestep it by publishing high and letting a front-end or firewall redirect:
+Or publish a high port and let a reverse proxy or firewall redirect to it:
 
 ```console
 $ podman run -d -p 8080:80 <image>
@@ -128,13 +170,15 @@ $ podman run -d -p 8080:80 <image>
 
 ## Images and Builds
 
-Build from a Containerfile or Dockerfile in the current directory:
+Images, tags and digests work exactly as in Docker; this section covers the commands and the Podman-only transfer tools.
+
+Build from a `Containerfile` or `Dockerfile` in the current directory:
 
 ```console
 $ podman build -t <name>:<tag> .
 ```
 
-Pull with a fully qualified name; short names prompt or fail depending on policy:
+Pull with a fully qualified name:
 
 ```console
 $ podman pull docker.io/library/nginx:1.27
@@ -146,7 +190,15 @@ List images:
 $ podman images
 ```
 
-Save an image to a tar for airgap transfer:
+Log in to a registry; credentials go to `$XDG_RUNTIME_DIR/containers/auth.json`, and Podman also reads `~/.docker/config.json`:
+
+```console
+$ podman login registry.example.test
+```
+
+Mirrors, insecure registries and private CA trust live in `/etc/containers/registries.conf` and `/etc/containers/certs.d/`; the [Harbor Field Manual](/docs/harbor/) shows both.
+
+Save an image to a tar for a disconnected host:
 
 ```console
 $ podman save -o image.tar <name>:<tag>
@@ -158,7 +210,7 @@ Load it on the far side:
 $ podman load -i image.tar
 ```
 
-Skip the tar juggling and copy an image straight to another host over SSH:
+Copy an image straight to another host over SSH, with no tar file in between:
 
 ```console
 $ podman image scp <name>:<tag> <user>@<host>::
@@ -172,7 +224,7 @@ $ sudo podman image scp root@localhost::<name>:<tag> <user>@localhost::
 
 ### Buildah One-Liners
 
-Buildah builds images without a Containerfile when you need surgical control.
+Buildah builds images step by step without a Containerfile when you need surgical control.
 
 Start a working container from a base image:
 
@@ -180,7 +232,7 @@ Start a working container from a base image:
 $ buildah from docker.io/library/alpine:3.20
 ```
 
-It prints the working container name, `alpine-working-container` by default. Run a command in it:
+It prints the working container's name, `alpine-working-container` by default. Run a command in it:
 
 ```console
 $ buildah run alpine-working-container apk add --no-cache curl
@@ -206,6 +258,8 @@ $ buildah commit alpine-working-container <name>:<tag>
 
 ## Running Containers and Pods
 
+Running a single container is the same as in Docker. Pods are where Podman adds something.
+
 Run detached with a name and a published port:
 
 ```console
@@ -230,7 +284,7 @@ Follow a log:
 $ podman logs -f <name>
 ```
 
-Exec a shell:
+Open a shell inside:
 
 ```console
 $ podman exec -it <name> sh
@@ -238,7 +292,7 @@ $ podman exec -it <name> sh
 
 ### Pods
 
-A pod groups containers behind one shared network namespace, Kubernetes-style: they share localhost and the pod's published ports.
+A pod groups containers behind one shared network namespace, as in Kubernetes: they share `localhost` and the pod's published ports.
 
 Create a pod with its ports; ports belong to the pod, not the members:
 
@@ -252,7 +306,7 @@ Run a container inside it:
 $ podman run -d --pod <pod> --name <name> <image>
 ```
 
-Run a second container that reaches the first via localhost:
+Run a second container that reaches the first through `localhost`:
 
 ```console
 $ podman run -d --pod <pod> --name <other> <image>
@@ -282,13 +336,13 @@ $ podman pod rm -f <pod>
 
 ## Volumes on SELinux Hosts
 
-On Fedora, RHEL, and friends, SELinux blocks containers from host content that is not labeled for them. The mount suffix does the relabeling.
+Volumes and bind mounts behave as in Docker. On Fedora, RHEL and their relatives, SELinux also blocks containers from host content that is not labeled for container use, and the mount suffix does the relabeling.
 
 | Suffix | Effect |
 | --- | --- |
 | `:z` | Relabel shared; several containers may use the path. |
 | `:Z` | Relabel private; only this container may use the path. |
-| `:U` | Chown the content to the container's effective user. |
+| `:U` | Change ownership of the content to the container's effective user. |
 | `:ro` | Read-only; combines with the others, comma-separated. |
 
 Mount a host directory privately labeled for one container:
@@ -297,7 +351,7 @@ Mount a host directory privately labeled for one container:
 $ podman run -d -v /srv/appdata:/data:Z <image>
 ```
 
-Mount shared between containers, read-only, with both suffixes:
+Mount shared between containers and read-only:
 
 ```console
 $ podman run -d -v /srv/config:/etc/app:ro,z <image>
@@ -310,7 +364,7 @@ $ podman run -d -v /srv/appdata:/data:Z,U <image>
 ```
 
 :::caution
-`:z` and `:Z` rewrite SELinux labels on the host path recursively. Never use them on system directories such as `/home`, `/usr`, or `/etc`; relabeling those can break the host.
+`:z` and `:Z` rewrite SELinux labels on the host path recursively. Never use them on system directories such as `/home`, `/usr` or `/etc`; relabeling those can break the host.
 :::
 
 Named volumes need none of this; Podman labels them correctly on creation:
@@ -319,15 +373,17 @@ Named volumes need none of this; Podman labels them correctly on creation:
 $ podman volume create <vol>
 ```
 
-Inspect where a volume lives:
+Show where a volume lives:
 
 ```console
 $ podman volume inspect <vol> --format '{{.Mountpoint}}'
 ```
 
+Since Podman 6.0, `podman volume prune` removes only unused anonymous volumes, matching Docker; add `--all` to include named ones.
+
 ## Networking
 
-Podman uses netavark for networks, aardvark-dns for name resolution, and nftables for firewall rules. Podman 6 removed CNI and iptables support; on 5.x hosts still configured for CNI, migrate to netavark before upgrading. Containers resolve each other by name only on a user-defined network, not on the default one.
+Podman uses **netavark** to create networks, **aardvark-dns** to resolve container names, and nftables for firewall rules. Podman 6 removed CNI and iptables support; on a 5.x host still configured for CNI, move to netavark before upgrading. As in Docker, containers resolve each other by name only on a user-defined network, not on the default one.
 
 Create a network:
 
@@ -335,7 +391,7 @@ Create a network:
 $ podman network create <net>
 ```
 
-Run two containers on it:
+Run a container on it, and repeat for a second container:
 
 ```console
 $ podman run -d --name <name> --network <net> <image>
@@ -353,7 +409,7 @@ List networks:
 $ podman network ls
 ```
 
-Inspect a network's subnet and members:
+Show a network's subnet and members:
 
 ```console
 $ podman network inspect <net>
@@ -361,9 +417,9 @@ $ podman network inspect <net>
 
 ### Rootless Networking and pasta
 
-**pasta** is the only rootless network stack in Podman 6; slirp4netns was removed in 6.0 (5.x still accepts `--network slirp4netns`). pasta copies the host's address onto the container namespace, so the container sees the host's IP rather than a private 10.0.2.x address.
+A rootless user cannot create bridges on the host, so rootless containers get their network from a user-mode stack. **pasta** is the only one in Podman 6; slirp4netns was removed in 6.0 (5.x still accepts `--network slirp4netns`). By default pasta copies the host's addresses into the container's namespace, so the container sees the host's IP rather than a private address.
 
-Publish a port rootless; pasta handles the forwarding:
+Publish a port rootless; Podman handles the forwarding:
 
 ```console
 $ podman run -d -p 8080:80 <image>
@@ -383,16 +439,16 @@ $ podman exec <name> getent hosts host.containers.internal
 
 ## Quadlet: Containers Under systemd
 
-Quadlet turns small declarative unit files into full systemd services at `daemon-reload` time. This is the supported way to run Podman containers at boot; the old `podman generate systemd` is deprecated.
+Because Podman has no daemon to restart containers, systemd does that job. **Quadlet** is a systemd generator: at every `daemon-reload` it reads small declarative files and writes full systemd services from them. It is the supported way to run Podman containers at boot; the older `podman generate systemd` is deprecated and receives only urgent fixes.
 
-Where the files live:
+Where the files live, highest precedence first:
 
-| Scope | Directory |
+| Scope | Directories |
 | --- | --- |
-| System | `/etc/containers/systemd/` |
-| System, vendor-shipped | `/usr/share/containers/systemd/` |
-| User | `~/.config/containers/systemd/` |
-| User, admin-provided | `/etc/containers/systemd/users/<uid>/` |
+| System | `/run/containers/systemd/`, `/etc/containers/systemd/`, `/usr/share/containers/systemd/` |
+| User | `$XDG_RUNTIME_DIR/containers/systemd/`, `~/.config/containers/systemd/` |
+| User, provided by the administrator | `/etc/containers/systemd/users/<uid>/`, `/etc/containers/systemd/users/` |
+| User, shipped by the distribution (6.0 and later) | `/usr/share/containers/systemd/users/<uid>/`, `/usr/share/containers/systemd/users/` |
 
 A web service, `~/.config/containers/systemd/web.container`:
 
@@ -416,15 +472,15 @@ Restart=always
 WantedBy=default.target
 ```
 
-`web.container` generates `web.service` running a container named `systemd-web`. `Notify=healthy` holds the service's started state until the health check passes. The named `.volume` and `.network` units it references:
+`web.container` generates `web.service`, which runs a container named `systemd-web`. `Notify=healthy` holds the service in its starting state until the health check passes. It references a named volume and a network, each defined in its own unit file.
 
-A volume, `web-data.volume`:
+A volume, `web-data.volume`, which becomes the Podman volume `systemd-web-data`:
 
 ```ini
 [Volume]
 ```
 
-A network, `app.network`:
+A network, `app.network`, which becomes the Podman network `systemd-app`:
 
 ```ini
 [Network]
@@ -443,9 +499,9 @@ PublishPort=8080:8080
 WantedBy=default.target
 ```
 
-A pod file `app.pod` generates `app-pod.service`. Generated units cannot be enabled with `systemctl enable`; the `[Install]` section does that job at generation time.
+The pod file `app.pod` generates `app-pod.service`. Generated units cannot be enabled with `systemctl enable`; the `[Install]` section does that job at generation time.
 
-An OCI artifact, `app-config.artifact`, pulled before a container mounts it with `Mount=type=artifact,source=app-config.artifact,destination=/etc/app`. The `.artifact` unit type is experimental; its keys may change between releases:
+An OCI artifact, `app-config.artifact`, pulled before a container mounts it with `Mount=type=artifact,source=app-config.artifact,destination=/etc/app`. The `.artifact` unit type is experimental, and its keys may change between releases:
 
 ```ini
 [Artifact]
@@ -467,14 +523,20 @@ $ systemctl --user start web.service
 Let your user services run at boot without a login session:
 
 ```console
-# loginctl enable-linger <user>
+$ sudo loginctl enable-linger <user>
 ```
 
-For system scope, drop the files in `/etc/containers/systemd/` and use plain `systemctl` as root.
+For system scope, put the files in `/etc/containers/systemd/` and use `sudo systemctl` without `--user`.
+
+List the Quadlets Podman knows about for your user, with their status:
+
+```console
+$ podman quadlet list
+```
 
 ### Auto-Update and Rollback
 
-`AutoUpdate=registry` requires a fully qualified image reference. Podman then compares local and registry digests and restarts the unit on change.
+`AutoUpdate=registry` requires a fully qualified image reference. Podman compares the local digest with the registry's and restarts the unit when they differ.
 
 Preview what would update, without pulling anything:
 
@@ -494,11 +556,11 @@ Turn on the daily timer:
 $ systemctl --user enable --now podman-auto-update.timer
 ```
 
-Rollback is on by default: if the restarted unit fails, Podman reverts to the previous image and restarts again. Failure detection is only as good as your readiness signal, so give the container a `HealthCmd` and `Notify=healthy`, or have the application send sd\_notify readiness itself; without one of those, a container that dies shortly after starting can pass as a successful update.
+Rollback is on by default: if the restarted unit fails, Podman reverts to the previous image and restarts it again. Failure detection is only as good as your readiness signal, so give the container a `HealthCmd` and `Notify=healthy`, or have the application send systemd readiness notification itself; without one of those, a container that dies shortly after starting can pass as a successful update.
 
 ## Secrets
 
-Secrets keep credentials out of images, environment listings, and unit files.
+Secrets keep credentials out of images, environment listings and unit files. The [Secrets Field Manual](/docs/secrets/) covers where the values should come from; this section covers getting them into a container.
 
 Create a secret from a file:
 
@@ -506,7 +568,7 @@ Create a secret from a file:
 $ podman secret create db_password ./password.txt
 ```
 
-Create one from stdin:
+Create one from standard input:
 
 ```console
 $ printf '<value>' | podman secret create db_password -
@@ -518,7 +580,7 @@ List secrets:
 $ podman secret ls
 ```
 
-Mount it into a container; it appears at `/run/secrets/db_password`:
+Mount one into a container, where it appears at `/run/secrets/db_password`:
 
 ```console
 $ podman run -d --secret db_password <image>
@@ -536,7 +598,9 @@ Mount with explicit ownership and mode:
 $ podman run -d --secret source=db_password,type=mount,uid=1001,gid=1001,mode=440 <image>
 ```
 
-In a Quadlet `[Container]` section the same options go on a `Secret=` line. Remove a secret that is no longer referenced:
+In a Quadlet `[Container]` section, the same options go on a `Secret=` line.
+
+Remove a secret that is no longer referenced:
 
 ```console
 $ podman secret rm db_password
@@ -544,7 +608,7 @@ $ podman secret rm db_password
 
 ## Generate Kube and Play Kube
 
-Podman speaks Kubernetes YAML in both directions: capture running workloads as manifests, and run manifests without a cluster.
+Podman speaks Kubernetes YAML in both directions: it captures running workloads as manifests, and it runs manifests without a cluster. This suits developing a pod locally before it goes to the cluster described in the [Kubernetes Field Manual](/docs/kubernetes/).
 
 Write a running container or pod as Kubernetes YAML:
 
@@ -572,9 +636,9 @@ $ podman kube down app.yaml
 
 Quadlet runs manifests at boot too: a `.kube` unit file whose `[Kube]` section has `Yaml=/path/to/app.yaml` turns the manifest into a systemd service.
 
-## Podman Machine on macOS
+## Podman Machine on macOS and Windows
 
-Podman is Linux software; on macOS it drives a lightweight Linux VM and talks to it over SSH. Podman 6 runs on Apple silicon only, and the default provider is **libkrun**, with Apple's hypervisor (**applehv**) as the alternative. On 5.x the Mac default was applehv; 6.x commands manage machines from either provider, so existing applehv machines stay usable.
+Containers need a Linux kernel, so on macOS and Windows Podman runs a lightweight Linux VM and the `podman` command talks to it over SSH. On macOS, Podman 6 runs on Apple silicon only, and the default provider is **libkrun**, with Apple's hypervisor (**applehv**) as the alternative; on 5.x the Mac default was applehv. On Windows, the providers are WSL and Hyper-V, and Podman 6 no longer supports Windows 10. Since 6.0 every `podman machine` command manages machines from any provider, so existing applehv machines stay usable.
 
 Create the VM with explicit resources (memory in MiB, disk in GiB):
 
@@ -595,13 +659,13 @@ Make applehv the default for new machines in `~/.config/containers/containers.co
 provider = "applehv"
 ```
 
-Start it:
+Start the machine:
 
 ```console
 $ podman machine start
 ```
 
-List machines with their state and provider, shown in the `VM TYPE` column:
+List machines with their state, and their provider in the `VM TYPE` column:
 
 ```console
 $ podman machine list
@@ -613,15 +677,13 @@ Restart a machine in one step (6.1 and later; on earlier releases, stop then sta
 $ podman machine restart
 ```
 
-SSH into the VM when you need the Linux side:
+Open a shell on the VM when you need the Linux side:
 
 ```console
 $ podman machine ssh
 ```
 
-Rootless inside the VM is the default; ports below 1024 and some storage drivers need rootful.
-
-Stop before changing mode:
+Containers inside the VM run rootless by default; ports below 1024 need rootful mode. Stop the machine before changing mode:
 
 ```console
 $ podman machine stop
@@ -652,7 +714,7 @@ $ podman machine rm
 ```
 
 :::caution
-`podman machine reset` deletes every machine and every image, container, and volume inside them.
+`podman machine reset` deletes every machine and every image, container and volume inside them.
 :::
 
 Wipe all machines and start clean:
@@ -676,10 +738,10 @@ $ sysctl net.ipv4.ip_unprivileged_port_start
 Lower it to cover your port:
 
 ```console
-# sysctl net.ipv4.ip_unprivileged_port_start=80
+$ sudo sysctl net.ipv4.ip_unprivileged_port_start=80
 ```
 
-Or publish above 1024 and redirect in front.
+Persist it as in [Ports Below 1024](#ports-below-1024), or publish above 1024 and redirect in front.
 
 ### Subuid Misconfiguration
 
@@ -694,7 +756,7 @@ $ grep "^$USER:" /etc/subuid /etc/subgid
 Grant the ranges:
 
 ```console
-# usermod --add-subuids 100000-165535 --add-subgids 100000-165535 <user>
+$ sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 <user>
 ```
 
 Tell Podman the mapping changed:
@@ -703,6 +765,12 @@ Tell Podman the mapping changed:
 $ podman system migrate
 ```
 
+### Short Name Did Not Resolve
+
+Symptom: `short-name "nginx" did not resolve to an alias and no unqualified-search registries are defined in "/etc/containers/registries.conf"`, or a prompt asking which registry to use that blocks a script.
+
+The image name lacks a registry. Use the fully qualified name, for example `docker.io/library/nginx:1.27`. To make a short name work everywhere, add the registry to `unqualified-search-registries` in `/etc/containers/registries.conf`.
+
 ### SELinux Denials on Volumes
 
 Symptom: `Permission denied` inside the container on a bind mount that the host user can read, on a Fedora or RHEL family host.
@@ -710,7 +778,7 @@ Symptom: `Permission denied` inside the container on a bind mount that the host 
 Confirm SELinux is the blocker:
 
 ```console
-# ausearch -m avc -ts recent
+$ sudo ausearch -m avc -ts recent
 ```
 
 Relabel the mount by rerunning with `:Z` (private) or `:z` (shared):
@@ -729,13 +797,13 @@ $ podman run -d --security-opt label=disable -v /srv/appdata:/data <image>
 
 Symptom: `Failed to start web.service: Unit web.service not found.` after you wrote the `.container` file and reloaded.
 
-Run the generator by hand and read its complaint:
+Run the generator by hand and read its complaint; drop `--user` for system scope:
 
 ```console
 $ /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun
 ```
 
-Drop `--user` for system scope. The dryrun prints each generated unit or the exact parse error; a typoed key or an option from a newer Podman is the usual cause. Fix the file, then reload:
+The dry run prints each generated unit or the exact parse error. A typo in a key, a file in the wrong directory, or an option from a newer Podman is the usual cause. Fix the file, then reload:
 
 ```console
 $ systemctl --user daemon-reload
@@ -763,23 +831,23 @@ Start it if not:
 $ podman machine start
 ```
 
-If it claims to run but connections fail, check which connection is default:
+If it claims to run but connections fail, check which connection is the default:
 
 ```console
 $ podman system connection list
 ```
 
-Bounce the machine (on 5.x, run `podman machine stop` then `podman machine start`):
+Restart the machine (on 5.x, run `podman machine stop` then `podman machine start`):
 
 ```console
 $ podman machine restart
 ```
 
 :::caution
-Removing the machine deletes the images, containers, and volumes inside it.
+Removing the machine deletes the images, containers and volumes inside it.
 :::
 
-If the VM is wedged beyond that, recreate it:
+If the VM is still wedged, remove it and create a new one with `podman machine init`:
 
 ```console
 $ podman machine rm
@@ -787,7 +855,7 @@ $ podman machine rm
 
 ### Storage Corruption
 
-Symptom: `layer not known`, `image not known`, or storage errors naming paths under `containers/storage`, often after a full disk or a hard power cut.
+Symptom: `layer not known`, `image not known`, or storage errors naming paths under `containers/storage`, often after a full disk or a power cut.
 
 Check storage consistency (5.0 and later):
 
@@ -795,20 +863,20 @@ Check storage consistency (5.0 and later):
 $ podman system check
 ```
 
-Let it remove what is damaged:
+Let it remove damaged images that no container uses:
 
 ```console
 $ podman system check --repair
 ```
 
-Escalate to removing containers and images built on damaged layers:
+Escalate to removing containers that depend on damaged images, and those images:
 
 ```console
 $ podman system check --repair --force
 ```
 
 :::caution
-`podman system reset` deletes all containers, images, volumes, networks, and machines for this user. It is the factory wipe, not a repair.
+`podman system reset` deletes all containers, images, volumes, networks and machines for this user. It is the factory wipe, not a repair.
 :::
 
 When the store is beyond repair, reset it:
@@ -817,16 +885,49 @@ When the store is beyond repair, reset it:
 $ podman system reset
 ```
 
+## Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Am I rootless? | `podman info --format '{{.Host.Security.Rootless}}'` |
+| cgroups version | `podman info --format '{{.Host.CgroupsVersion}}'` |
+| Subordinate IDs | `grep "^$USER:" /etc/subuid /etc/subgid` |
+| Apply new ID ranges | `podman system migrate` |
+| Fix rootless file ownership | `podman unshare chown -R <uid>:<gid> <dir>` |
+| Docker API socket | `systemctl --user enable --now podman.socket` |
+| Pull fully qualified | `podman pull docker.io/library/<image>:<tag>` |
+| Image to another host | `podman image scp <image> <user>@<host>::` |
+| Pod with a port | `podman pod create --name <pod> -p 8080:8080` |
+| SELinux private mount | `podman run -v <host-path>:<path>:Z <image>` |
+| Regenerate Quadlet units | `systemctl --user daemon-reload` |
+| Debug Quadlet | `/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun` |
+| Services survive logout | `sudo loginctl enable-linger <user>` |
+| Preview updates | `podman auto-update --dry-run` |
+| Manifest from a container | `podman kube generate <name> -f app.yaml` |
+| Run a manifest | `podman kube play app.yaml` |
+| Storage check | `podman system check` |
+
+| File or Directory | Purpose |
+| --- | --- |
+| `/etc/subuid`, `/etc/subgid` | Subordinate ID ranges per user. |
+| `/etc/containers/registries.conf` | Short-name search list, mirrors, insecure registries. |
+| `/etc/containers/certs.d/<host>/ca.crt` | CA for a private registry (rootless: `~/.config/containers/certs.d/`). |
+| `~/.config/containers/containers.conf` | Per-user defaults, including the machine provider. |
+| `~/.config/containers/systemd/` | User Quadlet files. |
+| `/etc/containers/systemd/` | System Quadlet files. |
+
 ## Sources
 
-- [https://docs.podman.io/en/latest/](https://docs.podman.io/en/latest/) - the Podman documentation and command reference
-- [https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html) - Quadlet unit types, keys, search paths, and the dryrun generator
-- [https://docs.podman.io/en/latest/markdown/podman-auto-update.1.html](https://docs.podman.io/en/latest/markdown/podman-auto-update.1.html) - auto-update policies, the timer, and rollback
-- [https://docs.podman.io/en/latest/markdown/podman-image-scp.1.html](https://docs.podman.io/en/latest/markdown/podman-image-scp.1.html) - image transfer over SSH
-- [https://docs.podman.io/en/latest/markdown/podman-secret-create.1.html](https://docs.podman.io/en/latest/markdown/podman-secret-create.1.html) and the `--secret` option in podman-run(1) - secrets
-- [https://docs.podman.io/en/latest/markdown/podman-kube-play.1.html](https://docs.podman.io/en/latest/markdown/podman-kube-play.1.html) and podman-kube-generate(1) - Kubernetes YAML in and out
-- [https://docs.podman.io/en/latest/markdown/podman-machine.1.html](https://docs.podman.io/en/latest/markdown/podman-machine.1.html) and podman-machine-init(1) - the macOS and Windows VM and its providers
-- [https://docs.podman.io/en/latest/markdown/podman-run.1.html](https://docs.podman.io/en/latest/markdown/podman-run.1.html) - the `--network` modes, including pasta
-- [https://github.com/podman-container-tools/container-libs/blob/main/common/docs/containers.conf.5.md](https://github.com/podman-container-tools/container-libs/blob/main/common/docs/containers.conf.5.md) - the `[machine]` provider setting
-- [https://github.com/podman-container-tools/podman/blob/main/RELEASE\_NOTES.md](https://github.com/podman-container-tools/podman/blob/main/RELEASE_NOTES.md) - the 6.0 removals and the 6.1 additions
-- [https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless\_tutorial.md](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md) - subordinate IDs and rootless setup
+- [Podman documentation](https://docs.podman.io/en/latest/): the command reference for every `podman` command used here.
+- [Podman releases](https://github.com/podman-container-tools/podman/releases) and [release notes](https://github.com/podman-container-tools/podman/blob/main/RELEASE_NOTES.md): versions and dates, the 6.0 removals, the macOS default provider, `podman machine restart` in 6.1, and the volume prune change.
+- [podman-systemd.unit(5)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html) and [podman-container.unit(5)](https://docs.podman.io/en/latest/markdown/podman-container.unit.5.html): Quadlet search paths, unit types, the experimental `.artifact` unit, naming, and the dry-run generator.
+- [podman-auto-update(1)](https://docs.podman.io/en/latest/markdown/podman-auto-update.1.html): auto-update policies, the timer and rollback.
+- [podman-generate-systemd(1)](https://docs.podman.io/en/latest/markdown/podman-generate-systemd.1.html): the deprecation in favor of Quadlet.
+- [podman-compose(1)](https://docs.podman.io/en/latest/markdown/podman-compose.1.html): the external Compose provider.
+- [podman-image-scp(1)](https://docs.podman.io/en/latest/markdown/podman-image-scp.1.html): image transfer over SSH.
+- [podman-secret-create(1)](https://docs.podman.io/en/latest/markdown/podman-secret-create.1.html) and the `--secret` option in [podman-run(1)](https://docs.podman.io/en/latest/markdown/podman-run.1.html): secrets, and the `--network` modes including pasta.
+- [podman-kube-play(1)](https://docs.podman.io/en/latest/markdown/podman-kube-play.1.html): Kubernetes YAML in and out.
+- [podman-machine(1)](https://docs.podman.io/en/latest/markdown/podman-machine.1.html) and [podman-machine-init(1)](https://docs.podman.io/en/latest/markdown/podman-machine-init.1.html): the VM and its providers.
+- [podman-system-check(1)](https://docs.podman.io/en/latest/markdown/podman-system-check.1.html): storage checks and repair.
+- [containers.conf(5)](https://github.com/podman-container-tools/container-libs/blob/main/common/docs/containers.conf.5.md) and [containers-registries.conf(5)](https://github.com/podman-container-tools/container-libs/blob/main/image/docs/containers-registries.conf.5.md): the machine provider setting, short-name resolution and `short-name-mode`.
+- [Rootless tutorial](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md): subordinate IDs and rootless setup.
