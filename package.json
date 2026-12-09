@@ -15,5 +15,8 @@
     "astro": "^7.0.9",
     "sharp": "^0.35.3",
     "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "opentype.js": "^2.0.0"
   }
 }
