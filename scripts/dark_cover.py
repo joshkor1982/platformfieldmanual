@@ -12,7 +12,7 @@ BG = "#0e1116"
 
 def render(out, title, subtitle, dek, foot_right, edition):
     fonts = (SITE / "public/fonts").as_uri()
-    mark = (SITE / "public/pfm-mark-new.png").as_uri()
+    mark = (SITE / "public/pfm-logo-new.png").as_uri()
     big = 62 if len(title) <= 14 else (46 if len(title) <= 22 else 36)
     html = f"""<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face {{ font-family:'Saira'; src:url('{fonts}/Saira-Variable.ttf'); font-weight:100 900; }}
@@ -22,7 +22,7 @@ body {{ width:570px; height:900px; background:{BG}; color:#e6ebf0; font-family:S
 .top {{ display:flex; justify-content:space-between; align-items:baseline; margin:40px 40px 0; padding:0 0 12px; border-bottom:2px solid {RED}; }}
 .top b {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:11.5px; letter-spacing:.14em; color:#aab6c2; }}
 .top span {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:10px; letter-spacing:.14em; color:#67737f; }}
-.mark {{ display:block; margin:150px auto 0; width:300px; }}
+.mark {{ display:block; margin:135px auto 0; width:330px; }}
 .block {{ position:absolute; left:40px; right:40px; top:560px; }}
 .title {{ font-family:Saira; font-weight:800; font-size:{big}px; line-height:1.06; color:#f4f6f8; letter-spacing:.01em; }}
 .rule {{ margin:18px 0 0; height:4px; width:150px; background:{RED}; }}
@@ -33,7 +33,7 @@ body {{ width:570px; height:900px; background:{BG}; color:#e6ebf0; font-family:S
 .foot b {{ display:block; font-size:14.5px; color:#e6ebf0; }}
 .foot small {{ font-family:'IBM Plex Mono'; font-size:9.5px; letter-spacing:.12em; color:#67737f; }}
 </style></head><body>
-<div class="top"><b>PLATFORM FIELD MANUAL</b><span>{edition}</span></div>
+<div class="top"><b>&nbsp;</b><span>{edition}</span></div>
 <img class="mark" src="{mark}" alt="" />
 <div class="block">
   <h1 class="title">{title}</h1>
