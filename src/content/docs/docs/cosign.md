@@ -1,6 +1,6 @@
 ---
 title: "Cosign and Sigstore Field Manual"
-description: "Sign, attest, and verify images and files with keys or identities, then enforce it in the cluster."
+description: "Sign container images, attestations and files with a key or a CI identity, verify them anywhere, and enforce signatures at cluster admission."
 sidebar:
   label: "Cosign"
   order: 15
@@ -12,21 +12,30 @@ Download the [Cosign PDF](/field-manuals/cosign.pdf) for offline use, or read th
 
 ## About This Manual
 
-A terse cosign reference for signing container images, attestations, and files, and for verifying them on a laptop, in a pipeline, or at cluster admission. It was written against **cosign v3.1.4**, the newest stable release as of 2026-11-15 (released 2026-10-20). Every command and flag was checked against the official documentation at [https://docs.sigstore.dev](https://docs.sigstore.dev) and the generated CLI reference in the cosign repository at the v3.1.4 tag on 2026-11-15. Sample output appears only where it is deterministic, and version-dependent behavior is flagged inline.
+This manual covers cosign, the Sigstore command-line tool, for signing container images, attestations and files, and for verifying them on a laptop, in a pipeline and at cluster admission. It also covers signing without the public Sigstore services, for private and disconnected estates. It assumes you know registries and image digests (see the [Docker Field Manual](/docs/docker/)) and can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)). Admission policy gets one section here; the [Kyverno Field Manual](/docs/kyverno/) owns it in depth. Storing and rotating the signing key itself belongs to the [Secrets Management Field Manual](/docs/secrets/).
 
-Cosign v3 changed defaults that v2 users rely on: v3 writes the standardized Sigstore bundle format and attaches it to images as an OCI 1.1 referrer, it fetches service URLs and trust roots from the public TUF repository, and it marks the v2 flags that expressed those choices as deprecated. The deprecated flags still work in every v3.x release and go away in v4. This manual shows the v3 form everywhere and names the v2 equivalent only where you meet it in the field. The project supports the newest release and the last v2.6.x release; if you are on v1, upgrade before you read on, because almost nothing here applies.
+It was written against **cosign v3.1.6**, released 2026-11-25, a security release that fixes four verification advisories; run at least this version. The project also supports the last v2 release, **v2.6.6** (2026-12-03). Every command and flag was checked against the generated CLI reference at the v3.1.6 tag and the Sigstore documentation on 2026-12-09, and the key-pair and file-signing commands were run against cosign v3.1.3. The `$` is the shell prompt; do not type it.
 
-Print the CLI version:
+## What It Is
 
-```console
-$ cosign version
-```
+Cosign signs software artifacts and checks those signatures. After a build you sign the image digest; before a deploy, a cluster, a pipeline or a person verifies the signature. If someone swapped the image in the registry, rebuilt it elsewhere or pushed it from a stolen account, verification fails and the image does not run.
 
-The shape of every cosign job: sign a digest (never a tag) with a key you hold or with an identity Fulcio certifies, store the signature next to the artifact, and verify it later by key or by identity, with the transparency log as the witness.
+Cosign is the client for Sigstore, an open source project that runs signing infrastructure as a free public service. Four pieces of Sigstore appear throughout this manual:
+
+- **Fulcio** is a certificate authority. It issues a certificate, valid for 10 minutes, that binds a signing key to an identity you prove with an OpenID Connect (OIDC) login, such as a CI workflow token or an email account.
+- **Rekor** is a transparency log: an append-only public record of signatures. A log entry proves a signature existed at a given time.
+- **TUF** (The Update Framework) distributes the *trust root*, the keys and certificates of Fulcio, Rekor and the timestamp service, so a verifier knows what to trust.
+- **A bundle** is one JSON document that carries a signature together with everything needed to verify it: the certificate or key hint, the log proof and any timestamp.
+
+You can sign two ways. With a **key pair** you hold a private key and give verifiers the public key; it works fully offline, and key custody is your problem. With **keyless** signing, cosign creates a throwaway key, Fulcio certifies it for your identity, and verifiers check the identity instead of a key.
+
+For example, a release workflow in GitHub Actions builds `app@sha256:...` and signs it keylessly. The certificate names the workflow file and the branch it ran on. The cluster admits the image only when the signature names that workflow, and nobody stores a private key anywhere.
+
+Cosign v3 changed defaults that v2 users rely on. It writes the bundle format, attaches signatures to images as OCI 1.1 *referrers* (manifests that point at the image and that the registry can list), and fetches service URLs and the trust root from the public TUF repository. The v2 flags that expressed those choices are deprecated: they still work in every v3.x release and the project plans to remove them in v4. This manual shows the v3 form and names the v2 form where you meet it in the field.
 
 ## Install and Version
 
-Cosign is a single static binary. Install it from a package manager, a release download, or the GitHub Action in CI, and pin the version in anything that runs unattended.
+Cosign is a single static binary. Install it from a package manager, a release download or the GitHub Action in CI, and pin the version in anything that runs unattended.
 
 Install with Homebrew on macOS or Linux:
 
@@ -37,7 +46,7 @@ $ brew install cosign
 Download the Linux amd64 release binary (other platforms follow the same name pattern):
 
 ```console
-$ curl -O -L "https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64"
+$ curl -O -L "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
 ```
 
 Install the downloaded binary:
@@ -46,16 +55,16 @@ Install the downloaded binary:
 $ sudo install -m 0755 cosign-linux-amd64 /usr/local/bin/cosign
 ```
 
-Install from source with Go 1.20 or newer (the module path carries the major version):
+Install from source; the module path carries the major version, and v3.1.6 needs Go 1.27 or newer:
 
 ```console
-$ go install github.com/sigstore/cosign/v3/cmd/cosign@latest
+$ go install github.com/sigstore/cosign/v3/cmd/cosign@v3.1.6
 ```
 
 Pull the release container image, which the project signs with cosign itself:
 
 ```console
-$ docker pull ghcr.io/sigstore/cosign/cosign:v3.1.4
+$ docker pull ghcr.io/sigstore/cosign/cosign:v3.1.6
 ```
 
 Confirm the version you ended up with:
@@ -70,7 +79,7 @@ Print the environment variables cosign reads, with descriptions:
 $ cosign env
 ```
 
-Pull the current Sigstore trust root into the local TUF cache at `$HOME/.sigstore/root/` (cosign does this on demand, but doing it once up front separates network problems from verification problems):
+Pull the current Sigstore trust root into the local TUF cache at `$HOME/.sigstore/root/`. Cosign does this on demand, but doing it once up front separates network problems from verification problems:
 
 ```console
 $ cosign initialize
@@ -78,16 +87,16 @@ $ cosign initialize
 
 ## What a Signature Is and Where It Lives
 
-A cosign signature is a signed JSON payload in the simple signing format: the payload names the image digest it covers (`critical.image.docker-manifest-digest`), the type `cosign container image signature`, and any annotations you added. The signature is over that payload, so it binds a specific manifest digest, not a tag. Sign a tag and you have signed whatever the tag pointed at that second; anyone who moves the tag has not broken the signature, but the signature no longer describes what the tag serves.
+With cosign installed, look at what it produces before you sign anything. A cosign image signature covers a JSON payload in the *simple signing* format: the payload names the image digest it covers (`critical.image.docker-manifest-digest`), the type `cosign container image signature`, and any annotations you added. The signature therefore binds one manifest digest, not a tag. Sign a tag and you have signed whatever the tag pointed at that second; anyone who moves the tag has not broken the signature, but the signature no longer describes what the tag serves.
 
 Cosign stores the signature in the same registry and repository as the image, as its own OCI manifest. How it is attached depends on the version that signed it:
 
 | Format | Where It Is |
 | --- | --- |
-| Legacy tag (v2 default) | A manifest tagged `sha256-<digest>.sig`, where `<digest>` is the image digest hex. The signature, certificate, and chain ride as layer annotations (`dev.cosignproject.cosign/signature`, `dev.sigstore.cosign/certificate`, `dev.sigstore.cosign/chain`). Attestations use the same scheme with `.att`. |
-| Sigstore bundle (v3 default) | A referrer manifest with `artifactType` `application/vnd.dev.sigstore.bundle.v0.3+json` whose `subject` is the image digest. One file holds the signature, the certificate, the transparency log entry, and any timestamp. Discovered through the OCI 1.1 referrers API, with the tag fallback the OCI spec defines for registries that lack it. |
+| Legacy tag (v2 default) | A manifest tagged `sha256-<digest>.sig`, where `<digest>` is the image digest hex. The signature, certificate and chain ride as layer annotations. Attestations use the same scheme with `.att`. |
+| Sigstore bundle (v3 default) | A referrer manifest with `artifactType` `application/vnd.dev.sigstore.bundle.v0.3+json` whose `subject` is the image digest. Discovered through the OCI 1.1 referrers API, with the tag fallback the OCI specification defines for registries that lack it. |
 
-Cosign v3 reads both formats and detects which one it is looking at, so verification does not care which release signed. Writing is where the split shows: v3 writes bundles unless you pass the deprecated `--new-bundle-format=false`, and v2.6 writes legacy tags unless you pass `--new-bundle-format=true`. Older verifiers, including some admission controllers, read only the legacy tag; the cluster chapter covers that.
+Cosign v3 reads both formats and detects which one it is looking at, so verification does not care which release signed. Writing is where the split shows: v3 writes bundles unless you pass the deprecated `--new-bundle-format=false`, and v2.6 writes legacy tags unless you pass `--new-bundle-format=true`. Older verifiers, including some admission controllers, read only the legacy tag; Verifying in the Cluster covers that.
 
 Resolve a tag to the digest you are about to sign:
 
@@ -95,22 +104,16 @@ Resolve a tag to the digest you are about to sign:
 $ crane digest registry.example.test/app:1.4.0
 ```
 
-List every signature, attestation, and SBOM attached to an image, in either format:
+List every signature, attestation and SBOM attached to an image, in either format:
 
 ```console
 $ cosign tree registry.example.test/app@sha256:<digest>
 ```
 
-Download the raw signature objects for inspection with other tools:
+Download the raw signature objects for inspection with other tools (`cosign download attestation` does the same for attestations):
 
 ```console
 $ cosign download signature registry.example.test/app@sha256:<digest>
-```
-
-Download the attestations attached to an image:
-
-```console
-$ cosign download attestation registry.example.test/app@sha256:<digest>
 ```
 
 Store signatures in a different repository than the image, for registries where you cannot write beside the image:
@@ -125,8 +128,14 @@ Force the legacy tag discovery path when a registry's referrers API misbehaves (
 $ cosign verify --registry-referrers-mode legacy --key cosign.pub registry.example.test/app@sha256:<digest>
 ```
 
+Convert legacy `.att` attestations on an image into bundles attached as referrers, so v3-only verifiers find them (added in v3.1.4):
+
+```console
+$ cosign bundle create-from-container --key cosign.pub registry.example.test/app@sha256:<digest>
+```
+
 :::caution
-`cosign clean` deletes signatures, attestations, and SBOMs from the registry. Verification of that image fails everywhere the moment it runs, and the only way back is to sign again. Some registries, Docker Hub among them, refuse deletes entirely.
+`cosign clean` deletes signatures, attestations and SBOMs from the registry. Verification of that image fails everywhere the moment it runs, and the only way back is to sign again.
 :::
 
 Remove every attached artifact from an image, without the confirmation prompt:
@@ -143,7 +152,7 @@ $ cosign clean --type signature registry.example.test/app@sha256:<digest>
 
 ## Key-Pair Signing
 
-Key-pair signing is the floor: a private key you keep, a public key you hand to verifiers. It needs no identity provider and works fully offline, and it inherits every cost of custody. Cosign generates ECDSA P-256 keys, encrypts the private key with a passphrase, and writes PEM files with the header `ENCRYPTED SIGSTORE PRIVATE KEY`.
+Key-pair signing is the simplest model: a private key you keep, a public key you hand to verifiers. It needs no identity provider and works fully offline, and it inherits every cost of key custody. Cosign generates ECDSA P-256 keys, encrypts the private key with a passphrase, and writes PEM files; the private key starts with the line `-----BEGIN ENCRYPTED SIGSTORE PRIVATE KEY-----`.
 
 Generate `cosign.key` and `cosign.pub` in the current directory (you are prompted for a passphrase):
 
@@ -187,14 +196,7 @@ Verify with the public key; exit code 0 means at least one valid signature match
 $ cosign verify --key cosign.pub registry.example.test/app@sha256:<digest>
 ```
 
-The checks cosign reports on success, as printed by the CLI, with the signed payload following as JSON:
-
-```text
-The following checks were performed on these signatures:
-  - The cosign claims were validated
-  - Existence of the claims in the transparency log was verified offline
-  - The signatures were verified against the specified public key
-```
+On success cosign prints the checks it performed to standard error, then the signed payloads as JSON on standard output.
 
 Require the annotations to be present and equal, in addition to the signature:
 
@@ -215,12 +217,12 @@ $ cosign import-key-pair --key openssl.key
 ```
 
 :::note
-Key-based signatures are uploaded to the Rekor transparency log by default, the same as keyless ones. The log entry is what lets a verifier prove the signature existed at a point in time without trusting your clock. The private Sigstore chapter covers signing without the log.
+Key-based signatures are uploaded to the Rekor transparency log by default, the same as keyless ones. The log entry lets a verifier prove the signature existed at a point in time without trusting your clock. Signing Without a Log covers the alternative.
 :::
 
 ### Where to Keep the Private Key
 
-A key file on a build agent is the weakest option. Cosign accepts a key reference URI anywhere it accepts a path, so the private key can live where it is never exported. The same URI works for `generate-key-pair --kms`, `sign --key`, `verify --key`, and `public-key --key`.
+A key file on a build agent is the weakest option. Cosign accepts a key reference URI anywhere it accepts a path, so the private key can live in a key management service (KMS) that signs on request and never exports it. The same URI works for `generate-key-pair --kms`, `sign --key`, `verify --key` and `public-key --key`. Running Vault or OpenBao, including the transit engine that backs `hashivault://`, is covered in the [Secrets Management Field Manual](/docs/secrets/).
 
 | Store | Key Reference |
 | --- | --- |
@@ -233,13 +235,13 @@ A key file on a build agent is the weakest option. Cosign accepts a key referenc
 | Environment variable | `env://<VAR>` |
 | Hardware token (PIV) | `--sk` with `--slot signature` |
 
-Create a key inside AWS KMS and print the public half (the key never leaves the HSM):
+Create a key inside AWS KMS and print the public half (the private key never leaves the service):
 
 ```console
 $ cosign generate-key-pair --kms awskms:///alias/cosign-release
 ```
 
-Sign with the KMS key; the build agent needs IAM permission to sign, nothing more:
+Sign with the KMS key; the build agent needs permission to sign with that key, nothing more:
 
 ```console
 $ cosign sign --key awskms:///alias/cosign-release registry.example.test/app@sha256:<digest>
@@ -251,7 +253,7 @@ Export the public key once so verifiers do not need cloud credentials:
 $ cosign public-key --key awskms:///alias/cosign-release > cosign.pub
 ```
 
-Create a key pair as a Kubernetes Secret in the current kubectl context, with `cosign.key`, `cosign.pub`, and `cosign.password` as its data keys:
+Create a key pair as a Kubernetes Secret in the current kubectl context, with `cosign.key`, `cosign.pub` and `cosign.password` as its data keys:
 
 ```console
 $ cosign generate-key-pair k8s://signing/release-key
@@ -271,9 +273,9 @@ $ cosign verify --key k8s://signing/release-key registry.example.test/app@sha256
 
 ## Keyless Signing With the Public Instance
 
-Keyless signing replaces the private key you keep with an identity you prove. Cosign generates a throwaway key pair, obtains an OpenID Connect (OIDC) token for you (a browser login, or the ambient token a CI runner already has), and sends the token and public key to *Fulcio*, Sigstore's certificate authority. Fulcio checks the token and issues an X.509 certificate valid for 10 minutes that binds the identity to the public key. Cosign signs with the private key, uploads signature and certificate to *Rekor*, the append-only transparency log, and discards the key. Nothing long-lived exists to steal.
+Keyless signing replaces the private key you keep with an identity you prove. Cosign generates a throwaway key pair, obtains an OIDC token for you (a browser login, or the ambient token a CI runner already has), and sends the token and public key to Fulcio. Fulcio checks the token and issues a 10-minute certificate that binds the identity to the public key. Cosign signs, records the signature and certificate in Rekor, and discards the private key. Nothing long-lived exists to steal.
 
-The public good instance runs these services; the trust root for all of them arrives through TUF from the CDN:
+The public instance runs these services; cosign learns them from the signing configuration in the TUF trust root, so you never type them:
 
 | Service | URL |
 | --- | --- |
@@ -290,16 +292,10 @@ Sign interactively; the browser opens for login and the signing identity becomes
 $ cosign sign registry.example.test/app@sha256:<digest>
 ```
 
-Before uploading, cosign shows a privacy statement and asks for confirmation, because the identity in the certificate (an email address for a human login) is published in Rekor permanently. Skip the prompt where no human is present:
+Before uploading, cosign shows a privacy statement and asks for confirmation, because the identity in the certificate (an email address for a human login) is published in Rekor permanently. Skip the prompt where no human is present (`COSIGN_YES=true` does the same for every command in a session):
 
 ```console
 $ cosign sign --yes registry.example.test/app@sha256:<digest>
-```
-
-Set the same answer for every command in a session:
-
-```console
-$ export COSIGN_YES=true
 ```
 
 Sign with a token you obtained yourself, from a file or inline, when no ambient provider fits:
@@ -322,15 +318,15 @@ $ cosign sign --fulcio-auth-flow device registry.example.test/app@sha256:<digest
 
 ### What the Transparency Log Proves
 
-Rekor is a Merkle tree log. When cosign uploads a signature, Rekor returns a signed entry timestamp and, later, an inclusion proof. A verifier checks that the signature was logged while the Fulcio certificate was valid; that is what makes a 10 minute certificate usable years later. The log is append-only, anyone can read it, and monitors check that it stays consistent.
+Rekor is a Merkle tree log: each entry's hash feeds a tree whose root the log signs, so removing or changing an entry is detectable. When cosign records a signature, Rekor returns a signed timestamp and an inclusion proof. A verifier checks that the signature was logged while the Fulcio certificate was valid; that is what makes a 10-minute certificate usable years later.
 
-The log proves that a signature by a given identity over a given digest existed at a given time and was published. It does not prove that the identity should have signed, that the account was not compromised during the token's lifetime, or that the artifact is safe. Sigstore's own threat model says so plainly: compromised OIDC accounts are out of scope, and detection of misuse depends on someone watching the log for their identity. If you sign with a human or workflow identity, run a monitor for it or accept that you will not notice misuse.
+The log proves that a given identity signed a given digest at a given time, publicly. It does not prove that the identity should have signed, that the account was not compromised during the token's lifetime, or that the artifact is safe. Sigstore's threat model says so: compromised OIDC accounts are out of scope, and detecting misuse depends on someone watching the log for their identity. If you sign with a human or workflow identity, run a monitor for it or accept that you will not notice misuse. `sigstore/rekor-monitor` is the reference tool and runs as a scheduled workflow.
 
-Since 2025 the public instance also runs a tile-based Rekor v2 log (`log2025-1.rekor.sigstore.dev`) listed in the trust root alongside the original; cosign v3 learns the log URLs from the TUF signing config, so you never type them. A v2.6 cosign cannot read entries from the new log, which is one reason old verifiers fail on fresh signatures.
+Since 2025 the public instance also runs a tile-based Rekor v2 log, `log2025-1.rekor.sigstore.dev`, listed in the trust root beside the original. Signatures recorded there need a current verifier; When It Breaks covers the symptoms an old one shows.
 
 ## Verifying With Identity and Issuer
 
-Keyless verification pins an identity and the issuer that vouched for it, not a key. Both flags are mandatory for keyless flows; cosign refuses to guess. Verification also checks the certificate against the Fulcio root from the trust root, the log entry against Rekor's key, and the signed certificate timestamp against the certificate transparency log, all without a network round trip when the bundle carries the proofs.
+A keyless signature is only as useful as the identity check you run against it. Keyless verification pins an identity and the issuer that vouched for it, not a key, and cosign refuses to guess either one. Verification also checks the certificate against the Fulcio root, the log entry against Rekor's key, and the signed certificate timestamp against the certificate transparency log, all without a network round trip when the bundle carries the proofs.
 
 Verify an image signed by a specific GitHub Actions workflow on a specific branch:
 
@@ -338,43 +334,33 @@ Verify an image signed by a specific GitHub Actions workflow on a specific branc
 $ cosign verify --certificate-identity "https://github.com/example-org/app/.github/workflows/release.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com registry.example.test/app@sha256:<digest>
 ```
 
-Accept any workflow in one repository, using Go RE2 syntax:
+Accept any workflow in one repository that ran on a version tag, using Go RE2 syntax:
 
 ```console
 $ cosign verify --certificate-identity-regexp '^https://github\.com/example-org/app/\.github/workflows/.*@refs/tags/v.*$' --certificate-oidc-issuer https://token.actions.githubusercontent.com registry.example.test/app@sha256:<digest>
 ```
 
-Verify an image a person signed with a browser login (the issuer is the Sigstore Dex instance, the identity the email):
+Verify an image a person signed with a browser login through a Google account; the issuer is the upstream account provider, not the Sigstore login page, and the identity is the email address:
 
 ```console
-$ cosign verify --certificate-identity maintainer@example.test --certificate-oidc-issuer https://oauth2.sigstore.dev/auth registry.example.test/app@sha256:<digest>
+$ cosign verify --certificate-identity maintainer@example.test --certificate-oidc-issuer https://accounts.google.com registry.example.test/app@sha256:<digest>
 ```
 
-Pin GitHub-specific claims as well, when branch and trigger matter:
+Pin GitHub-specific claims as well, when the repository and trigger matter:
 
 ```console
 $ cosign verify --certificate-identity-regexp '^https://github\.com/example-org/app/' --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository example-org/app --certificate-github-workflow-trigger push registry.example.test/app@sha256:<digest>
 ```
 
-Print the result as text instead of JSON:
-
-```console
-$ cosign verify -o text --certificate-identity <identity> --certificate-oidc-issuer <issuer> registry.example.test/app@sha256:<digest>
-```
-
-Verify several images in one call; the flags apply to all of them:
-
-```console
-$ cosign verify --certificate-identity <identity> --certificate-oidc-issuer <issuer> registry.example.test/app@sha256:<digest-a> registry.example.test/web@sha256:<digest-b>
-```
+Add `-o text` to any of these to print the certificate subject, issuer and payload as text instead of JSON.
 
 The issuer and identity each provider puts in the certificate:
 
 | Signer | Issuer | Identity |
 | --- | --- | --- |
-| GitHub Actions | `https://token.actions.githubusercontent.com` | `https://github.com/<org>/<repo>/.github/workflows/<file>@refs/heads/<branch>;` |
-| GitLab CI | `https://gitlab.com` (or your instance URL) | `https://gitlab.com/<group>/<project>//<path/to/.gitlab-ci.yml>@refs/heads/<branch>;` |
-| Buildkite | `https://agent.buildkite.com` | `https://buildkite.com/<org>/<pipeline>;` |
+| GitHub Actions | `https://token.actions.githubusercontent.com` | `https://github.com/<org>/<repo>/.github/workflows/<file>@refs/heads/<branch>` |
+| GitLab CI | `https://gitlab.com` (or your instance URL) | `https://gitlab.com/<group>/<project>//<path/to/.gitlab-ci.yml>@refs/heads/<branch>` |
+| Buildkite | `https://agent.buildkite.com` | `https://buildkite.com/<org>/<pipeline>` |
 | Browser login, Google account | `https://accounts.google.com` | Email address |
 | Browser login, GitHub account | `https://github.com/login/oauth` | Email address |
 | Browser login, Microsoft account | `https://login.microsoftonline.com` | Email address |
@@ -382,20 +368,20 @@ The issuer and identity each provider puts in the certificate:
 The GitLab identity carries a double slash between the project path and the CI configuration path; it is intentional, and leaving one slash out fails the match. The GitHub identity is the `job_workflow_ref` claim, so a reusable workflow shows the reusable workflow's path and ref, not the caller's.
 
 :::note
-`--insecure-ignore-tlog` and `--insecure-ignore-sct` switch off the log and certificate transparency checks. They exist for signatures that were never logged, which the private Sigstore chapter covers. In every other case a verification that needs them is telling you something.
+`--insecure-ignore-tlog` and `--insecure-ignore-sct` switch off the log and certificate transparency checks. They exist for signatures that were never logged, which Air-Gapped and Private Sigstore covers. In every other case a verification that needs them is telling you something.
 :::
 
 ## Attestations and SBOMs
 
-A signature says "this identity vouches for this digest". An *attestation* says "this identity states these facts about this digest": how it was built, what it contains, which vulnerabilities were checked. Cosign wraps your facts (the *predicate*) in an in-toto Statement whose subject is the image digest, signs the statement in a DSSE envelope, and attaches it to the image like a signature. Verifiers check the signature and then the predicate.
+A signature says "this identity vouches for this digest". An *attestation* says "this identity states these facts about this digest": how it was built, what it contains, which vulnerabilities were checked. Cosign wraps your facts (the *predicate*) in an in-toto Statement whose subject is the image digest, signs the statement in a DSSE (Dead Simple Signing Envelope) envelope, and attaches it to the image like a signature. Verifiers check the signature and then the predicate.
 
-Attach an SLSA v1 provenance document produced by your builder:
+Attach an SLSA v1 provenance document produced by your builder (SLSA is a framework for describing how an artifact was built):
 
 ```console
 $ cosign attest --predicate provenance.json --type slsaprovenance1 registry.example.test/app@sha256:<digest>
 ```
 
-Attach an SPDX JSON SBOM generated by syft:
+Attach an SPDX JSON SBOM (software bill of materials), for example one generated by [Trivy](/docs/trivy/):
 
 ```console
 $ cosign attest --predicate app.spdx.json --type spdxjson registry.example.test/app@sha256:<digest>
@@ -413,7 +399,7 @@ Attach a complete in-toto Statement you built yourself, instead of a bare predic
 $ cosign attest --statement statement.json registry.example.test/app@sha256:<digest>
 ```
 
-Print the signed attestation to stdout without uploading it:
+Print the signed attestation to standard output without uploading it:
 
 ```console
 $ cosign attest --no-upload --predicate provenance.json --type slsaprovenance1 registry.example.test/app@sha256:<digest>
@@ -432,7 +418,7 @@ The `--type` names and the `predicateType` URIs they produce; `--type` also acce
 | `link` | `https://in-toto.io/Link/v1` |
 | `custom` (default) | `https://cosign.sigstore.dev/attestation/v1` |
 
-Verify that a provenance attestation of that type exists and was signed by the expected workflow (`--type` must match or cosign reports no attestations):
+Verify that a provenance attestation of that type exists and was signed by the expected workflow (`--type` must match, or cosign reports no attestations):
 
 ```console
 $ cosign verify-attestation --type slsaprovenance1 --certificate-identity "https://github.com/example-org/app/.github/workflows/release.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com registry.example.test/app@sha256:<digest>
@@ -444,13 +430,13 @@ Verify an SBOM attestation signed with a key:
 $ cosign verify-attestation --type spdxjson --key cosign.pub registry.example.test/app@sha256:<digest>
 ```
 
-Evaluate the predicate against a CUE policy as part of verification, so a well-signed attestation with the wrong contents still fails:
+Evaluate the predicate against a CUE policy as part of verification, so a well-signed attestation with the wrong contents still fails (`--policy` also accepts Rego):
 
 ```console
 $ cosign verify-attestation --type slsaprovenance1 --policy provenance.cue --certificate-identity <identity> --certificate-oidc-issuer <issuer> registry.example.test/app@sha256:<digest>
 ```
 
-A CUE policy that requires the SLSA v1 builder to be the GitHub-hosted generator:
+A CUE policy that requires the SLSA v1 builder to be a GitHub-hosted runner:
 
 ```cue
 predicateType: "https://slsa.dev/provenance/v1"           // <1>
@@ -464,7 +450,7 @@ predicate: {
 ```
 
 - `<1>` The policy is evaluated against the whole statement, so pin the predicate type too.
-- `<2>` CUE regular expression constraint; anything else in `runDetails` is unconstrained.
+- `<2>` A CUE regular expression constraint; anything else in `runDetails` is unconstrained.
 
 Extract the predicate from a verified attestation for your own tooling (the payload is base64 inside the DSSE envelope):
 
@@ -473,12 +459,12 @@ $ cosign verify-attestation --type spdxjson --key cosign.pub registry.example.te
 ```
 
 :::note
-The older `cosign attach sbom`, which pushed an SBOM as a bare `.sbom` tag with no signature, is deprecated. Attest the SBOM instead; a verifier can then prove who produced it.
+The older `cosign attach sbom`, which pushed an SBOM as a bare `.sbom` tag with no signature, is deprecated, and v3.1.1 deprecated the whole `attach` command family. Attest the SBOM instead, so a verifier can prove who produced it.
 :::
 
 ## Signing Blobs and Files
 
-Anything you can hash you can sign: release tarballs, binaries, Helm charts, policy files. For blobs there is no registry to hold the signature, so cosign writes a Sigstore bundle file and you ship the bundle with the artifact. In v3 the bundle is the only output form; the v2 `--output-signature` and `--output-certificate` flags, and `verify-blob --signature` and `--certificate`, are deprecated and vanish in v4.
+Images are not the only thing worth signing: release tarballs, binaries, Helm charts and policy files need the same proof. For a file there is no registry to hold the signature, so cosign writes a bundle file and you ship the bundle beside the artifact. In v3 the bundle is the output form; the v2 `--output-signature` and `--output-certificate` flags, and `verify-blob --signature` and `--certificate`, are deprecated and planned for removal in v4.
 
 Sign a file with a browser or CI identity, writing everything a verifier needs to one bundle:
 
@@ -498,7 +484,7 @@ Verify by identity:
 $ cosign verify-blob --bundle release.tar.gz.sigstore.json --certificate-identity "https://github.com/example-org/app/.github/workflows/release.yml@refs/tags/v1.4.0" --certificate-oidc-issuer https://token.actions.githubusercontent.com release.tar.gz
 ```
 
-Verify by key:
+Verify by key; the last line of output is `Verified OK`:
 
 ```console
 $ cosign verify-blob --bundle release.tar.gz.sigstore.json --key cosign.pub release.tar.gz
@@ -522,31 +508,25 @@ Verify a blob attestation when you have only the digest, not the file:
 $ cosign verify-blob-attestation --bundle release.tar.gz.att.sigstore.json --type spdxjson --key cosign.pub --digest <sha256-hex> --digestAlg sha256
 ```
 
-Inspect a bundle without verifying it, to see which identity, log, and timestamp it carries:
+Inspect a bundle without verifying it, to see which key or identity, log entry and timestamp it carries:
 
 ```console
 $ cosign bundle inspect release.tar.gz.sigstore.json
 ```
 
-Convert v2-era detached material (signature file plus certificate) into a bundle a v3 verifier prefers:
+Convert v2-era detached material (a signature file plus a certificate) into a bundle:
 
 ```console
 $ cosign bundle create --artifact release.tar.gz --signature release.tar.gz.sig --certificate release.tar.gz.pem --out release.tar.gz.sigstore.json
 ```
 
-Sign a file whose signature must verify from a SHA-384 hash, choosing the algorithm explicitly:
-
-```console
-$ cosign sign-blob --yes --key cosign.key --signing-algorithm ecdsa-sha2-384-nistp384 --bundle release.tar.gz.sigstore.json release.tar.gz
-```
-
 ## Signing in CI
 
-A pipeline is the natural keyless signer: the runner already holds an OIDC token that names the repository, workflow, and ref, and that token becomes the identity in the certificate. Sign the digest the build produced, not the tag you pushed, and set `--yes` because nobody is there to accept the privacy prompt.
+A pipeline is the natural keyless signer: the runner already holds an OIDC token that names the repository, workflow and ref, and that token becomes the identity in the certificate. Sign the digest the build produced, not the tag you pushed, and set `--yes` because nobody is there to accept the privacy prompt. The [Pipelines Field Manual](/docs/pipelines/) covers where signing fits in a release pipeline.
 
 ### GitHub Actions
 
-A job that builds, pushes, and signs an image with the workflow's own identity:
+A job that builds, pushes and signs an image with the workflow's own identity:
 
 ```yaml
 permissions:
@@ -558,17 +538,17 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: sigstore/cosign-installer@v4.1.3             # <2>
+      - uses: actions/checkout@v7
+      - uses: sigstore/cosign-installer@v4.1.4             # <2>
         with:
-          cosign-release: "v3.1.4"
-      - uses: docker/login-action@v3
+          cosign-release: "v3.1.6"
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           push: true
           tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
@@ -578,9 +558,9 @@ jobs:
         run: cosign sign --yes "ghcr.io/${{ github.repository }}@${DIGEST}"
 ```
 
-- `<1>` `id-token: write` lets the job request the OIDC token cosign exchanges at Fulcio. Without it the sign step fails to find an ambient credential.
-- `<2>` Pin the installer and the cosign release; the installer's default version changes when the action is upgraded.
-- `<3>` The build action outputs the pushed digest; signing it avoids the race between push and sign that signing a tag would reopen.
+- `<1>` `id-token: write` lets the job request the OIDC token cosign exchanges at Fulcio. Without it the sign step finds no ambient credential.
+- `<2>` Pin the installer and the cosign release; the installer's default cosign version changes when the action is upgraded (v4.1.4 defaults to v3.1.5).
+- `<3>` The build action outputs the pushed digest. Signing it avoids the race between push and sign that signing a tag would reopen.
 
 Verify what that job signed, from anywhere:
 
@@ -590,7 +570,7 @@ $ cosign verify --certificate-identity "https://github.com/example-org/app/.gith
 
 ### GitLab CI
 
-GitLab mints the token through `id_tokens`; cosign reads it from `SIGSTORE_ID_TOKEN` when the audience is `sigstore`:
+GitLab mints the token through `id_tokens`; cosign reads it from `SIGSTORE_ID_TOKEN` when the audience is `sigstore`. The [GitLab Field Manual](/docs/gitlab/) covers the CI file itself.
 
 ```yaml
 sign_image:
@@ -611,21 +591,17 @@ sign_image:
 - `<2>` The variable name is fixed; cosign looks for exactly `SIGSTORE_ID_TOKEN`.
 - `<3>` `IMAGE_DIGEST` comes from the build job, as a dotenv artifact or a `docker buildx` output.
 
-Verify an image a GitLab job signed; the identity is the instance URL, the project path, two slashes, the CI file path, and the ref:
+Verify an image a GitLab job signed; the identity is the instance URL, the project path, two slashes, the CI file path and the ref:
 
 ```console
 $ cosign verify --certificate-identity "https://gitlab.example.test/platform/app//.gitlab-ci.yml@refs/heads/main" --certificate-oidc-issuer https://gitlab.example.test registry.example.test/app@sha256:<digest>
 ```
 
-Produce SLSA provenance in the same job and attach it, so consumers can gate on the builder rather than on the signature alone:
-
-```console
-$ cosign attest --yes --predicate provenance.json --type slsaprovenance1 "$CI_REGISTRY_IMAGE@$IMAGE_DIGEST"
-```
+In either CI system, attach SLSA provenance in the same job with `cosign attest` as shown in Attestations and SBOMs, so consumers can gate on the builder rather than on the signature alone.
 
 ## Verifying in the Cluster
 
-A signature nobody checks is decoration. Admission control is where verification becomes policy: the API server asks a webhook whether a pod's images carry acceptable signatures before the pod is scheduled. Two engines read cosign signatures: Sigstore's own policy-controller, and Kyverno.
+A signature nobody checks is decoration. Admission control is where verification becomes policy: the Kubernetes API server asks a webhook whether a pod's images carry acceptable signatures before the pod is scheduled. Two engines read cosign signatures: Sigstore's own policy-controller, and Kyverno.
 
 ### Policy-Controller
 
@@ -655,7 +631,7 @@ Install the controller:
 $ helm install policy-controller -n cosign-system sigstore/policy-controller
 ```
 
-Opt a namespace in; pods created there without a matching, satisfied policy are rejected:
+Opt a namespace in. From then on, a pod there whose image matches no policy is rejected by default (the `no-match-policy` key in the `config-policy-controller` ConfigMap changes that to `warn` or `allow`), and a pod whose image matches a policy must satisfy it:
 
 ```console
 $ kubectl label namespace production policy.sigstore.dev/include=true
@@ -687,7 +663,7 @@ spec:
           predicateType: https://slsa.dev/provenance/v1
 ```
 
-- `<1>` `warn` admits the pod and attaches a warning; use it for the first rollout, then switch to `enforce`.
+- `<1>` `enforce` is the default. `warn` admits the pod and attaches a warning; use it for the first rollout, then switch.
 - `<2>` The default `legacy` reads the `.sig` tag that cosign v2 wrote. Set `bundle` for images signed by cosign v3 with its default output.
 - `<3>` Without a `policy` block the controller only requires that an attestation of this type exists and is signed by the same authority.
 
@@ -713,40 +689,9 @@ $ kubectl get events -n production --field-selector reason=FailedCreate
 
 ### Kyverno
 
-Kyverno's `ClusterPolicy` has a `verifyImages` rule that reads cosign signatures and attestations, mutates image references to digests, and fails admission on mismatch. Kyverno 1.14 and later also offer `ImageValidatingPolicy`, a CEL-based type with a cleaner attestor model. Both ship a cosign library inside Kyverno; the Kyverno documentation describes the cosign 2.0 verification behavior and documents a separate `SigstoreBundle` verification type for signatures in the bundle format, demonstrated with GitHub Artifact Attestations. Test a v3-signed image against your Kyverno version before you enforce, because the default Cosign type reads the legacy tag.
+Kyverno 1.20 verifies images with `ImageValidatingPolicy` (API group `policies.kyverno.io/v1`), a policy type written in CEL, the Common Expression Language. The older `ClusterPolicy` with `verifyImages` rules is deprecated and no longer executes in Kyverno 1.20, so convert any you find; the [Kyverno Field Manual](/docs/kyverno/) covers installation, rollout and migration.
 
-A `verifyImages` rule accepting one GitHub workflow identity:
-
-```yaml
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
-metadata:
-  name: verify-release-signature
-spec:
-  webhookConfiguration:
-    failurePolicy: Fail                                    # <1>
-  rules:
-    - name: check-signature
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-      verifyImages:
-        - imageReferences: ["registry.example.test/*"]
-          failureAction: Enforce
-          attestors:
-            - count: 1
-              entries:
-                - keyless:
-                    subject: "https://github.com/example-org/app/.github/workflows/release.yml@refs/heads/main"
-                    issuer: "https://token.actions.githubusercontent.com"
-                    rekor:
-                      url: https://rekor.sigstore.dev
-```
-
-- `<1>` `Fail` means a webhook timeout rejects the pod. `Ignore` admits unsigned images whenever the registry is slow, which defeats the policy.
-
-The same intent as an `ImageValidatingPolicy`, which verifies through CEL functions:
+A minimal policy accepting one GitHub workflow identity:
 
 ```yaml
 apiVersion: policies.kyverno.io/v1
@@ -754,6 +699,13 @@ kind: ImageValidatingPolicy
 metadata:
   name: verify-release-signature
 spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
   matchImageReferences:
     - glob: "registry.example.test/*"
   attestors:
@@ -771,18 +723,32 @@ spec:
       message: image must be signed by the release workflow
 ```
 
+Kyverno's documentation does not state which cosign signature formats each release reads, and its release notes show ongoing fixes for cosign v2 and v3 differences. Sign a test image with your cosign version and run it through your Kyverno version in `Audit` mode before you enforce.
+
 ## Air-Gapped and Private Sigstore
 
-The public instance assumes the signer and the verifier can reach Fulcio, Rekor, and the TUF CDN. Disconnected estates cannot, and some connected ones must not publish identities to a public log. You have three shapes, in rising order of effort.
+The public instance assumes the signer and the verifier can reach Fulcio, Rekor and the TUF CDN. Disconnected estates cannot, and some connected ones must not publish identities to a public log. You have three shapes, in rising order of effort. Moving the images themselves across the gap is covered in the [Zarf Field Manual](/docs/zarf/) and the [Harbor Field Manual](/docs/harbor/).
 
-### Keys Only, No Log
+### Signing Without a Log
 
 Sign with a key and skip Rekor. You keep offline verification and lose the time proof the log gives, so a stolen key can forge signatures that look old.
 
-Sign without uploading to the transparency log (`--tlog-upload` is deprecated in v3, still accepted through v3.x, and removed in v4):
+In v3, signing services come from a *signing configuration*. Create one that lists no services at all, so cosign signs with your key and contacts nothing:
 
 ```console
-$ cosign sign --key cosign.key --tlog-upload=false registry.example.test/app@sha256:<digest>
+$ cosign signing-config create --out no-services.json
+```
+
+Sign an image against that configuration:
+
+```console
+$ cosign sign --key cosign.key --signing-config no-services.json registry.example.test/app@sha256:<digest>
+```
+
+Sign a file the same way:
+
+```console
+$ cosign sign-blob --yes --key cosign.key --signing-config no-services.json --bundle release.tar.gz.sigstore.json release.tar.gz
 ```
 
 Verify a signature that was never logged:
@@ -791,15 +757,17 @@ Verify a signature that was never logged:
 $ cosign verify --key cosign.pub --insecure-ignore-tlog registry.example.test/app@sha256:<digest>
 ```
 
-Verify a bundle for a file that was never logged:
+Verify a bundle for a file that was never logged; the last line of output is `Verified OK`:
 
 ```console
 $ cosign verify-blob --bundle release.tar.gz.sigstore.json --key cosign.pub --insecure-ignore-tlog release.tar.gz
 ```
 
+The v2 form, `--tlog-upload=false`, is deprecated. On its own in v3 it fails with `--tlog-upload=false is not supported with --signing-config or --use-signing-config`; it works only beside the equally deprecated `--use-signing-config=false`.
+
 ### Carry the Trust Root and the Images Across
 
-Sign on the connected side with the public instance, carry the images, their signatures, and a copy of the trust root across the gap, and verify offline. The bundle already holds the inclusion proof, so verification needs no Rekor call; it needs the trust root to check the certificate and the log's key, and the trust root changes without notice, so refresh it on every transfer.
+Sign on the connected side with the public instance, carry the images, their signatures and a copy of the trust root across the gap, and verify offline. The bundle already holds the inclusion proof, so verification needs no Rekor call. It does need the trust root to check the certificate and the log's key, and the trust root changes on the project's schedule, so refresh it on every transfer.
 
 On the connected side, refresh the TUF cache:
 
@@ -807,7 +775,7 @@ On the connected side, refresh the TUF cache:
 $ cosign initialize
 ```
 
-Export the trusted root file from the cache:
+Copy the trusted root file out of the cache:
 
 ```console
 $ cp "$HOME/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json" ./trusted_root.json
@@ -839,11 +807,11 @@ $ cosign initialize --mirror https://tuf.internal.test --root ./root.json
 
 ### Run Your Own Fulcio and Rekor
 
-A private Sigstore is a certificate authority, a transparency log, a certificate transparency log, a timestamp authority, an OIDC issuer you already run (Keycloak, Dex, or a cloud provider), and a TUF repository to distribute the keys of all of them. The `sigstore/scaffolding` project and the `scaffold` Helm chart stand the stack up on Kubernetes; the project describes itself as built for testing, so treat it as a starting point and plan the key ceremony, backups, and monitoring yourself.
+A private Sigstore is a certificate authority, a transparency log, a certificate transparency log, a timestamp authority, an OIDC issuer you already run (such as [Keycloak](/docs/keycloak/) or a cloud provider), and a TUF repository to distribute the keys of all of them. The `sigstore/scaffolding` project and its `scaffold` Helm chart stand the stack up on Kubernetes. The project describes itself as built for testing, so treat it as a starting point and plan the key ceremony, backups and monitoring yourself.
 
-Cosign v3 talks to a private stack through two files. The *signing config* lists service URLs for signing; the *trusted root* lists the keys and certificates for verification.
+Cosign v3 talks to a private stack through two files. The signing configuration lists service URLs for signing; the *trusted root* lists the keys and certificates for verification.
 
-Create a signing config for your services (each service takes `url`, `api-version`, `start-time`, and `operator`):
+Create a signing configuration for your services (each service takes `url`, `api-version`, `start-time` and `operator`):
 
 ```console
 $ cosign signing-config create --fulcio "url=https://fulcio.internal.test,api-version=1,start-time=2026-01-01T00:00:00Z,operator=platform" --rekor "url=https://rekor.internal.test,api-version=1,start-time=2026-01-01T00:00:00Z,operator=platform" --rekor-config ANY --oidc-provider "url=https://sso.internal.test/realms/ci,api-version=1,start-time=2026-01-01T00:00:00Z,operator=platform" --tsa "url=https://tsa.internal.test/api/v1/timestamp,api-version=1,start-time=2026-01-01T00:00:00Z,operator=platform" --tsa-config ANY --out signing_config.json
@@ -867,19 +835,19 @@ Verify against the private trusted root (the identity and issuer are whatever yo
 $ cosign verify --trusted-root trusted_root.json --certificate-identity ci-release@internal.test --certificate-oidc-issuer https://sso.internal.test/realms/ci registry.internal.test/app@sha256:<digest>
 ```
 
-Distribute `trusted_root.json` to every verifier (admission controllers accept it too: policy-controller through a `TrustRoot` resource, Kyverno through `trustedRoot` on the attestor), and rotate it through your own TUF repository or configuration management when any service key changes.
+Distribute `trusted_root.json` to every verifier. Admission controllers accept it too: policy-controller through a `TrustRoot` resource, Kyverno through `keyless.trustedRoot` on the attestor. Rotate it through your own TUF repository or configuration management when any service key changes.
 
 What you lose with a private stack: the public log's third-party monitors, so you must run your own; the ecosystem's default trust root, so every verifier needs yours; and the ability to verify public images and your own with the same configuration unless you merge roots. What you keep: keyless identities from your own issuer, short-lived certificates, and a tamper-evident log of every signature your estate makes.
 
 :::note
-The environment variables `SIGSTORE_ROOT_FILE`, `SIGSTORE_REKOR_PUBLIC_KEY`, and `SIGSTORE_CT_LOG_PUBLIC_KEY_FILE` override individual keys out of band. The documentation calls them a last resort; prefer the trusted root file, which carries validity windows and survives key rotation.
+The environment variables `SIGSTORE_ROOT_FILE`, `SIGSTORE_REKOR_PUBLIC_KEY` and `SIGSTORE_CT_LOG_PUBLIC_KEY_FILE` override individual keys out of band. The documentation calls them a last resort; prefer the trusted root file, which carries validity windows and survives key rotation.
 :::
 
 ## Rotating and Revoking Keys
 
-Cosign has no revocation list. Trust is whatever your verifiers are configured to accept, so rotation and revocation are changes to verifier configuration first and signing changes second. Old signatures stay in the registry and stay valid under the old key for as long as a verifier accepts that key.
+Every signing key eventually needs replacing, on schedule or after a leak. Cosign has no revocation list. Trust is whatever your verifiers are configured to accept, so rotation and revocation are changes to verifier configuration first and signing changes second. Old signatures stay in the registry and stay valid under the old key for as long as a verifier accepts that key.
 
-Rotate a file or KMS key in this order: generate the new key, add its public half to every verifier alongside the old one, switch signing to the new key, re-sign the images that must stay deployable, then remove the old public key from verifiers. Policy engines accept several keys per authority; the CLI checks one `--key` per call, so a script that verifies both is the laptop equivalent.
+Rotate a file or KMS key in this order: generate the new key, add its public half to every verifier beside the old one, switch signing to the new key, re-sign the images that must stay deployable, then remove the old public key from verifiers. Policy engines accept several keys per authority; the CLI checks one `--key` per call, so a script that verifies against each key is the laptop equivalent.
 
 Generate the replacement under a distinct name:
 
@@ -900,18 +868,16 @@ $ cosign tree registry.example.test/app@sha256:<digest>
 ```
 
 :::caution
-Removing the old signatures with `cosign clean --type signature` deletes the new ones too; the command does not select by key. Leave old signatures in place and withdraw trust in the verifier instead.
+Removing old signatures with `cosign clean --type signature` deletes the new ones too; the command does not select by key. Leave old signatures in place and withdraw trust in the verifier instead.
 :::
 
-When a key is compromised, the order changes: remove the compromised public key from every verifier immediately, which blocks anything the attacker signs; then search the transparency log for entries made with that key to learn what was signed and when; then re-sign the images you still trust. Rekor v1 instances answer key searches through `rekor-cli`:
+When a key is compromised, the order changes. Remove the compromised public key from every verifier immediately, which blocks anything the attacker signs. Then search the transparency log for entries made with that key to learn what was signed and when, and re-sign the images you still trust. Rekor v1 answers key searches through `rekor-cli`:
 
 ```console
 $ rekor-cli search --public-key cosign.pub --pki-format x509
 ```
 
-Keyless identities have nothing to rotate. Revocation means changing the identity your verifiers accept: a renamed workflow file, a new branch, or a new repository changes the certificate identity, and the regexp in your policy decides whether old signatures still pass. For a compromised account, remove the identity from policy, review the log for signatures by that identity, and re-sign from a clean identity. Fulcio certificates expire in 10 minutes regardless, so an attacker who held a token has a short signing window and a permanent public record of using it.
-
-Monitor the public log for signatures by your identities, so compromise is detected rather than assumed away; `sigstore/rekor-monitor` is the reference tool and runs as a scheduled workflow.
+Keyless identities have nothing to rotate. Revocation means changing the identity your verifiers accept: a renamed workflow file, a new branch or a new repository changes the certificate identity, and the regular expression in your policy decides whether old signatures still pass. For a compromised account, remove the identity from policy, review the log for signatures by that identity, and re-sign from a clean identity. Fulcio certificates expire in 10 minutes regardless, so an attacker who held a token has a short signing window and a permanent public record of using it.
 
 ## When It Breaks
 
@@ -925,7 +891,7 @@ Check what is attached, in both formats:
 $ cosign tree registry.example.test/app@sha256:<digest>
 ```
 
-If nothing is listed, you are probably looking at a different digest than the one signed: a tag that moved, a platform image instead of the index, or a copy that lost its referrers (see below). If signatures are listed and the key or identity flags are right, check the client version: a v2.6 cosign cannot read entries logged to the Rekor v2 shard, and the project's own troubleshooting names `no signatures found` as the symptom. Upgrade the verifier.
+If nothing is listed, you are probably looking at a different digest than the one signed: a tag that moved, a platform image instead of the index, or a copy that lost its referrers (see Signature Missing After a Copy). If signatures are listed and the key or identity flags are right, check the client version. The cosign troubleshooting guide names `no signatures found` as the symptom of an old verifier meeting a signature that needs Rekor v2 support; upgrade the verifier.
 
 Confirm the digest you resolved is the one the signer used:
 
@@ -945,7 +911,7 @@ Read the identity and issuer that are in the certificate rather than guessing:
 $ cosign verify --certificate-identity-regexp '.*' --certificate-oidc-issuer-regexp '.*' -o text registry.example.test/app@sha256:<digest>
 ```
 
-Compare the printed subject and issuer with your flags. The usual culprits: `@refs/heads/main` versus `@refs/tags/v1.4.0`, a reusable workflow whose own path appears instead of the caller's, a renamed workflow file, a GitLab identity missing its double slash, or a browser login that used `https://github.com/login/oauth` where you expected `https://token.actions.githubusercontent.com`. Never ship the wildcard regexp as the fix; it verifies that somebody signed, not who.
+Compare the printed subject and issuer with your flags. The usual culprits: `@refs/heads/main` versus `@refs/tags/v1.4.0`, a reusable workflow whose own path appears instead of the caller's, a renamed workflow file, a GitLab identity missing its double slash, or a browser login checked against `https://oauth2.sigstore.dev/auth` instead of the upstream provider such as `https://accounts.google.com`. Never ship the wildcard regular expression as the fix; it verifies that somebody signed, not who.
 
 ### Rekor Unreachable
 
@@ -957,9 +923,9 @@ Confirm the signer can reach the log at all:
 $ curl -fsS https://rekor.sigstore.dev/api/v1/log
 ```
 
-If an egress proxy or firewall is the cause, the signer also needs Fulcio, the TUF CDN, the timestamp authority, and the OIDC issuer; allow all of them or run the private stack. Signing depends on several services and the project recommends retrying transient failures. Verification of v3 bundles does not call Rekor; if a verifier is calling the log, the signature is a legacy one without an embedded proof, and the fix is to re-sign with the bundle format or carry the trust root and accept offline verification as described in the air-gapped chapter.
+If an egress proxy or firewall is the cause, the signer also needs Fulcio, the TUF CDN, the timestamp authority and the OIDC issuer; allow all of them or run the private stack. Signing depends on several services, and the project recommends retrying transient failures. Verification of v3 bundles does not call Rekor. If a verifier is calling the log, the signature is a legacy one without an embedded proof: re-sign with the bundle format, or carry the trust root and verify offline as described in Air-Gapped and Private Sigstore.
 
-### Signature Missing After a Copy Between Registries
+### Signature Missing After a Copy
 
 Symptom: the image verifies in the source registry and fails with no signatures in the destination after a mirror or promotion.
 
@@ -987,25 +953,19 @@ For a legacy signature, copy its tag explicitly when the tool cannot follow refe
 $ crane copy registry.example.test/app:sha256-<digest>.sig registry.internal.test/app:sha256-<digest>.sig
 ```
 
-The digest is unchanged by a copy, so the signature stays valid once it is beside the image again. `cosign copy` still exists in v3.x but is deprecated, so build new automation on `oras` or `save` and `load`.
+A copy does not change the digest, so the signature stays valid once it is beside the image again. `cosign copy` still exists in v3.x but is deprecated, so build new automation on `oras` or on `save` and `load`.
 
 ### Wrong Digest
 
 Symptom: verification fails, the signature is present, and the payload's `docker-manifest-digest` does not match the digest you are verifying.
 
-Print the digest the signature actually covers:
+Print the digest each signature actually covers, with the claims check switched off so you can read the payload without accepting it:
 
 ```console
-$ cosign download signature registry.example.test/app@sha256:<digest> | jq -r '.Base64Signature' >/dev/null
+$ cosign verify --key cosign.pub --check-claims=false registry.example.test/app@sha256:<digest> | jq -r '.[].critical.image["docker-manifest-digest"]'
 ```
 
-The same information appears in the `Critical.Image` field of the `cosign verify` JSON when the claims check is disabled, which lets you read the payload without accepting it:
-
-```console
-$ cosign verify --key cosign.pub --check-claims=false registry.example.test/app@sha256:<digest>
-```
-
-Two causes cover nearly every case. The signer signed a tag, and the tag now points at a rebuilt image: fix the pipeline to sign the digest the build output. Or the signer signed the multi-arch index and the verifier is checking one platform's digest, or the reverse: sign with `--recursive` so the index and each platform image carry signatures, and verify the reference you deploy.
+Two causes cover nearly every case. The signer signed a tag, and the tag now points at a rebuilt image: fix the pipeline to sign the digest the build output. Or the signer signed the multi-arch index and the verifier checks one platform's digest, or the reverse: sign with `--recursive` so the index and each platform image carry signatures, and verify the reference you deploy.
 
 ### Prompt Hangs in CI
 
@@ -1017,7 +977,13 @@ The privacy statement is waiting for a `y`. Pass `--yes` or set `COSIGN_YES=true
 
 Symptom: `failed to verify timestamps: threshold not met for verified log entry integrated timestamps: 0 < 1`.
 
-The signature carries an RFC 3161 timestamp or a Rekor v2 entry and the verifier is too old to count it. Upgrade the verifier to a current v3 release; on a v2.6 verifier, add `--use-signed-timestamps`.
+The signature carries an RFC 3161 timestamp (a time proof signed by a timestamp authority) or a Rekor v2 entry, and the verifier is too old to count it. Upgrade the verifier to a current v3 release; on a v2.6 verifier, add `--use-signed-timestamps`.
+
+### Signing Without a Log Fails
+
+Symptom: `--tlog-upload=false is not supported with --signing-config or --use-signing-config`.
+
+A v2 script passed `--tlog-upload=false` to cosign v3. Create a signing configuration with no services and pass it with `--signing-config`, as shown in Signing Without a Log.
 
 ### Registry Rejects the Signature Push
 
@@ -1029,7 +995,7 @@ Fall back to Docker media types for the push:
 $ COSIGN_DOCKER_MEDIA_TYPES=1 cosign sign --key cosign.key registry.example.test/app@sha256:<digest>
 ```
 
-If the registry rejects the referrer manifest specifically, write the legacy tag format instead (deprecated flag, accepted through v3.x):
+If the registry rejects the referrer manifest specifically, write the legacy tag format instead (a deprecated flag, accepted through v3.x):
 
 ```console
 $ cosign sign --key cosign.key --new-bundle-format=false registry.example.test/app@sha256:<digest>
@@ -1051,7 +1017,7 @@ If the cache itself is corrupt, remove it and initialize again; it is only a cac
 $ rm -rf "$HOME/.sigstore/root"
 ```
 
-On an air-gapped verifier, the fix is a newer `trusted_root.json` carried across, as described in the air-gapped chapter.
+On an air-gapped verifier, the fix is a newer `trusted_root.json` carried across, as described in Air-Gapped and Private Sigstore.
 
 ## Quick Reference
 
@@ -1083,13 +1049,14 @@ The commands this manual uses most, in the order a release meets them:
 | `cosign verify-blob-attestation --bundle <file> --type <type> ... <blob>` | Verify a file attestation |
 | `cosign bundle inspect <file>` | Show what a bundle contains |
 | `cosign bundle create ...` | Build a bundle from detached v2 material |
-| `cosign tree <image@digest>` | List attached signatures, attestations, and SBOMs |
+| `cosign bundle create-from-container <image@digest>` | Convert legacy attestations to referrer bundles |
+| `cosign tree <image@digest>` | List attached signatures, attestations and SBOMs |
 | `cosign download signature <image@digest>` | Dump raw signatures |
 | `cosign download attestation <image@digest>` | Dump raw attestations |
 | `cosign save --dir <dir> <image@digest>` | Save image plus signatures to disk |
 | `cosign load --dir <dir> <image:tag>` | Push a saved image plus signatures |
 | `cosign clean --type <kind> <image@digest>` | Delete attached artifacts (destructive) |
-| `cosign signing-config create ...` | Describe private signing services |
+| `cosign signing-config create ...` | Describe signing services, or none |
 | `cosign trusted-root create ...` | Describe private verification material |
 | `cosign env` | List environment variables cosign reads |
 
@@ -1105,17 +1072,17 @@ Environment variables you reach for:
 
 ## Sources
 
-- [https://docs.sigstore.dev](https://docs.sigstore.dev) (Sigstore documentation, read 2026-11-15)
-- [https://github.com/sigstore/cosign/tree/v3.1.4/doc](https://github.com/sigstore/cosign/tree/v3.1.4/doc) (generated CLI reference for every cosign subcommand, read 2026-11-15)
-- [https://github.com/sigstore/cosign/blob/v3.1.4/README.md](https://github.com/sigstore/cosign/blob/v3.1.4/README.md) (storage layout, registry support, troubleshooting)
-- [https://github.com/sigstore/cosign/blob/v3.1.4/CHANGELOG.md](https://github.com/sigstore/cosign/blob/v3.1.4/CHANGELOG.md) and [https://github.com/sigstore/cosign/releases](https://github.com/sigstore/cosign/releases) (v2.6.0, v3.0.0, v3.0.5, v3.1.1, v3.1.2, and v3.1.4 release notes; deprecations and defaults)
-- [https://github.com/sigstore/cosign/blob/v3.1.4/specs/SIGNATURE\_SPEC.md](https://github.com/sigstore/cosign/blob/v3.1.4/specs/SIGNATURE_SPEC.md) (legacy tag layout, annotations, simple signing payload)
-- [https://docs.sigstore.dev/about/security/](https://docs.sigstore.dev/about/security/) and [https://docs.sigstore.dev/about/threat-model/](https://docs.sigstore.dev/about/threat-model/) (what the log proves and does not)
-- [https://docs.sigstore.dev/quickstart/verification-cheat-sheet/](https://docs.sigstore.dev/quickstart/verification-cheat-sheet/) (issuer and identity values per provider)
-- [https://github.com/sigstore/root-signing/blob/main/targets/trusted\_root.json](https://github.com/sigstore/root-signing/blob/main/targets/trusted_root.json) and `signing_config.v0.2.json` (public instance service URLs, read 2026-11-16)
-- [https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md](https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md) (certificate extensions)
-- [https://github.com/sigstore/cosign-installer](https://github.com/sigstore/cosign-installer) (GitHub Action, v4.1.3)
-- [https://docs.gitlab.com/ci/yaml/signing\_examples/](https://docs.gitlab.com/ci/yaml/signing_examples/) (GitLab keyless signing)
-- [https://docs.sigstore.dev/policy-controller/](https://docs.sigstore.dev/policy-controller/) and [https://github.com/sigstore/policy-controller/blob/main/docs/api-types/index.md](https://github.com/sigstore/policy-controller/blob/main/docs/api-types/index.md) (ClusterImagePolicy fields, `signatureFormat`, `mode`)
-- [https://kyverno.io/docs/](https://kyverno.io/docs/) (ClusterPolicy `verifyImages` and `ImageValidatingPolicy`, read 2026-11-16)
-- [https://github.com/sigstore/scaffolding](https://github.com/sigstore/scaffolding) (private Sigstore stack)
+- [Sigstore documentation](https://docs.sigstore.dev) (signing, verification and the Sigstore services, read 2026-12-09)
+- [cosign CLI reference at v3.1.6](https://github.com/sigstore/cosign/tree/v3.1.6/doc) (generated reference for every subcommand and flag)
+- [cosign README at v3.1.6](https://github.com/sigstore/cosign/blob/v3.1.6/README.md) (supported releases, storage layout, registry support, troubleshooting entries)
+- [cosign releases](https://github.com/sigstore/cosign/releases) and [CHANGELOG](https://github.com/sigstore/cosign/blob/v3.1.6/CHANGELOG.md) (v3.0.0 defaults; v3.0.5, v3.1.1 and v3.1.2 deprecations; v3.1.4 `create-from-container`; v3.1.6 advisories; v2.6.6)
+- [cosign signature specification](https://github.com/sigstore/cosign/blob/v3.1.6/specs/SIGNATURE_SPEC.md) (legacy tag layout and the simple signing payload)
+- [Sigstore threat model](https://docs.sigstore.dev/about/threat-model/) (what the transparency log proves and what it does not)
+- [Verification cheat sheet](https://docs.sigstore.dev/quickstart/verification-cheat-sheet/) (issuer and identity values per provider)
+- [Sigstore root-signing repository](https://github.com/sigstore/root-signing/tree/main/targets) (`trusted_root.json` and `signing_config.v0.2.json`: public instance service URLs and the Rekor v2 log)
+- [sigstore/sigstore KMS providers](https://github.com/sigstore/sigstore/tree/main/pkg/signature/kms) (`hashivault://` and `openbao://` key references)
+- [cosign-installer](https://github.com/sigstore/cosign-installer) (GitHub Action, v4.1.4)
+- [GitLab signing examples](https://docs.gitlab.com/ci/yaml/signing_examples/) (GitLab keyless signing)
+- [policy-controller documentation](https://docs.sigstore.dev/policy-controller/overview/) and [API types](https://github.com/sigstore/policy-controller/blob/main/docs/api-types/index.md) (namespace opt-in, `no-match-policy`, `signatureFormat`, `mode`)
+- [Kyverno ImageValidatingPolicy](https://kyverno.io/docs/policy-types/image-validating-policy/) (attestor fields, `keyless.trustedRoot`)
+- [sigstore/scaffolding](https://github.com/sigstore/scaffolding) (private Sigstore stack)
