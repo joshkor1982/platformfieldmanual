@@ -20,6 +20,8 @@ const loadFont = (file) => {
 };
 const FONTS = {
   mono: loadFont("IBMPlexMono-400.shape.ttf"),
+  sans: loadFont("Saira-500.shape.ttf"),
+  sansSemi: loadFont("Saira-600.shape.ttf"),
   disp: loadFont("Saira-700.shape.ttf"),
 };
 
@@ -71,10 +73,10 @@ export const PALETTES = {
     muted: "#8e99a7",
     dim: "#5a6878",
     line: "#39434f",
-    panel: "#10151c",
-    panelHi: "#151c26",
-    edge: "#242d38",
-    ghost: "#1b232d",
+    panel: "#161b22",
+    panelHi: "#1a202a",
+    edge: "#2b333d",
+    ghost: "#232b36",
     accent: "#e05549",
     accentDim: "#b8453f",
     grid: "#1c242e",
@@ -141,7 +143,7 @@ export function bracket(p, px, py, dx, dy, arm = 18) {
   return `<path class="draw" d="M ${px + dx * arm} ${py} L ${px} ${py} L ${px} ${py + dy * arm}" stroke="${p.accent}" stroke-width="2" fill="none"/>`;
 }
 
-export function frame(p, x, y, w, h, { arm = 18, fill = true } = {}) {
+export function frame(p, x, y, w, h, { fill = true } = {}) {
   const uid = `f${Math.round(x)}x${Math.round(y)}`;
   return `
   <defs>
@@ -153,18 +155,14 @@ export function frame(p, x, y, w, h, { arm = 18, fill = true } = {}) {
       <circle cx="1.5" cy="1.5" r="1" fill="${p.grid}"/>
     </pattern>
   </defs>
-  ${fill ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${uid}g)"/>
-  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${uid}d)" opacity="0.55"/>` : ""}
-  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${p.edge}" stroke-width="1"/>
-  ${bracket(p, x, y, 1, 1, arm)}
-  ${bracket(p, x + w, y, -1, 1, arm)}
-  ${bracket(p, x, y + h, 1, -1, arm)}
-  ${bracket(p, x + w, y + h, -1, -1, arm)}`;
+  ${fill ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="url(#${uid}g)"/>
+  <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="url(#${uid}d)" opacity="0.5"/>` : ""}
+  <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="none" stroke="${p.edge}" stroke-width="1"/>`;
 }
 
 // Small uppercase label with wide tracking.
-export function micro(p, x, y, str, { fill = p.muted, size = 11, ls = 3, anchor = "start", cls = "fade" } = {}) {
-  return text(str, { x, y, size, fill, ls, family: "mono", anchor, cls });
+export function micro(p, x, y, str, { fill = p.muted, size = 11, ls = 3, anchor = "start", cls = "fade", family = "sansSemi" } = {}) {
+  return text(str, { x, y, size, fill, ls, family, anchor, cls });
 }
 
 // A rail of tick marks, every fifth one taller.
@@ -182,8 +180,8 @@ export function ticks(p, x, y, w, n = 60) {
 export function sectionTab(p, num, label, path, width) {
   return `
   ${text(num, { x: 40, y: 54, size: 44, fill: p.ghost, family: "disp", cls: "fade" })}
-  ${micro(p, 112, 46, label, { fill: p.accent, size: 13, ls: 5 })}
-  ${micro(p, width - 40, 46, path, { anchor: "end", fill: p.dim, size: 11, ls: 2 })}
+  ${micro(p, 112, 46, label, { fill: p.accent, size: 13, ls: 4 })}
+  ${micro(p, width - 40, 46, path, { anchor: "end", fill: p.dim, size: 11, ls: 2, family: "mono" })}
   <line class="draw" x1="40" y1="64" x2="${width - 40}" y2="64" stroke="${p.line}" stroke-width="1"/>`;
 }
 
