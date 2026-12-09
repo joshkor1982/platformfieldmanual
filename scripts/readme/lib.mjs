@@ -72,6 +72,7 @@ export const PALETTES = {
     dim: "#5a6878",
     line: "#39434f",
     panel: "#10151c",
+    panelHi: "#151c26",
     edge: "#242d38",
     ghost: "#1b232d",
     accent: "#e05549",
@@ -84,6 +85,7 @@ export const PALETTES = {
     dim: "#8b97a5",
     line: "#c9d1d9",
     panel: "#f6f8fa",
+    panelHi: "#fbfcfe",
     edge: "#d7dde3",
     ghost: "#e9edf1",
     accent: "#9d3a35",
@@ -120,17 +122,37 @@ export function baseStyle() {
   </style>`;
 }
 
-// Corner brackets plus a hairline frame around a filled panel.
-export function frame(p, x, y, w, h, { arm = 18, fill = true } = {}) {
-  const b = (px, py, dx, dy) =>
-    `<path class="draw" d="M ${px + dx * arm} ${py} L ${px} ${py} L ${px} ${py + dy * arm}" stroke="${p.accent}" stroke-width="2" fill="none"/>`;
+// Chamfered panel: gradient fill, dot grid texture, accent lit chamfer edges,
+// corner brackets on the two square corners.
+export function panelDefs(p, uid, shape) {
+  return `<defs>
+    <linearGradient id="${uid}g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${p.panelHi}"/>
+      <stop offset="1" stop-color="${p.panel}"/>
+    </linearGradient>
+    <clipPath id="${uid}c"><path d="${shape}"/></clipPath>
+    <pattern id="${uid}d" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1" fill="${p.grid}"/>
+    </pattern>
+  </defs>`;
+}
+
+export function bracket(p, px, py, dx, dy, arm = 18) {
+  return `<path class="draw" d="M ${px + dx * arm} ${py} L ${px} ${py} L ${px} ${py + dy * arm}" stroke="${p.accent}" stroke-width="2" fill="none"/>`;
+}
+
+export function frame(p, x, y, w, h, { arm = 18, cut = 16, fill = true } = {}) {
+  const shape = `M ${x} ${y} L ${x + w - cut} ${y} L ${x + w} ${y + cut} L ${x + w} ${y + h} L ${x + cut} ${y + h} L ${x} ${y + h - cut} Z`;
+  const uid = `f${Math.round(x)}x${Math.round(y)}`;
   return `
-  ${fill ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${p.panel}"/>` : ""}
-  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${p.edge}" stroke-width="1"/>
-  ${b(x, y, 1, 1)}
-  ${b(x + w, y, -1, 1)}
-  ${b(x, y + h, 1, -1)}
-  ${b(x + w, y + h, -1, -1)}`;
+  ${panelDefs(p, uid, shape)}
+  ${fill ? `<path d="${shape}" fill="url(#${uid}g)"/>
+  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${uid}d)" clip-path="url(#${uid}c)" opacity="0.55"/>` : ""}
+  <path d="${shape}" fill="none" stroke="${p.edge}" stroke-width="1"/>
+  <path class="fade d2" d="M ${x + w - cut} ${y} L ${x + w} ${y + cut}" stroke="${p.accentDim}" stroke-width="2"/>
+  <path class="fade d2" d="M ${x} ${y + h - cut} L ${x + cut} ${y + h}" stroke="${p.accentDim}" stroke-width="2"/>
+  ${bracket(p, x, y, 1, 1, arm)}
+  ${bracket(p, x + w, y + h, -1, -1, arm)}`;
 }
 
 // Small uppercase label with wide tracking.

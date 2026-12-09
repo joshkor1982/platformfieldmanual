@@ -69,7 +69,7 @@ for (const [name, label] of chips) {
     const w = Math.round(aw + lw + 44);
     const x0 = (w - aw - lw) / 2;
     const body = `
-    ${frame(p, 2, 2, w - 4, 36, { arm: 9 })}
+    ${frame(p, 2, 2, w - 4, 36, { arm: 9, cut: 10 })}
     <g class="fade">
       ${text("> ", { x: x0, y: 24, size, ls, fill: p.accent })}
       ${text(label, { x: x0 + aw, y: 24, size, ls, fill: p.ink })}
