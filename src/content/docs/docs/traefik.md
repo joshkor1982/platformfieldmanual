@@ -1,6 +1,6 @@
 ---
 title: "Traefik Field Manual"
-description: "Route services, manage certificates, and inspect dynamic configuration."
+description: "Run Traefik Proxy v3: install and routing configuration, the file, Docker and Kubernetes providers, certificates and ACME, mutual TLS, backend TLS, upgrades and the failures you meet most."
 sidebar:
   label: "Traefik"
   order: 46
@@ -12,42 +12,65 @@ Download the [Traefik PDF](/field-manuals/traefik.pdf) for offline use, or read 
 
 ## About This Manual
 
-Use Traefik to turn discovered services into explicit routes without losing track of who controls configuration, certificates, and access. You need a disposable host, a Traefik binary or pinned container, and a test HTTP backend. Read *Docker and Podman* or *Kubernetes* before using those providers.
+This manual covers Traefik Proxy, the open source edition, as a reverse proxy: how its configuration is split, routing with the file provider, route discovery from Docker and Kubernetes, certificates and ACME, mutual TLS, backend TLS, health checks and timeouts, the dashboard, logs, upgrades and the failures you meet most. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), client certificate design (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), TCP and UDP routing, plugins, and the commercial Traefik Hub and Enterprise products. You need a Linux host with `curl`, a test HTTP backend, and for the provider sections a working [Docker](/docs/docker/) or [Kubernetes](/docs/kubernetes/) setup.
 
-This edition uses the **Traefik Proxy v3.6 documentation** as its compatibility baseline, checked on 16 November 2026. It does not claim that v3.6 is the latest supported branch. Follow the migration notes for the release you deploy. Examples are documentation-checked lab configurations, not a live availability or performance test.
+It was written against **Traefik Proxy v3.8** (3.8.1, released 2026-12-07). Options, defaults and migration notes were checked against the v3.8 documentation and the GitHub releases on 2026-12-09, and the file-provider configuration was run on a Traefik v3.2 container. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
-The `$` prompt is not typed. Replace angle-bracketed placeholders. Names under `example.internal` and documentation addresses describe a lab. Use a release-pinned package or image and retain a working rollback artifact.
+## What It Is
 
-Read the installed version:
+Traefik is a reverse proxy that builds its routes from the systems your services already run on. Instead of editing a proxy file each time a service appears, you attach labels to a container or create a Kubernetes resource, and Traefik reads them through a **provider**, a connector that watches one source of routing information (a directory of files, the Docker API, the Kubernetes API). When the source changes, Traefik updates its routes without a restart.
+
+Every request passes through four kinds of objects:
+
+| Object | Question It Answers |
+| --- | --- |
+| Entry point | Which address and port accept the connection? |
+| Router | Which rule, such as a host name and path, selects this request? |
+| Middleware | What changes or checks happen on the way, such as stripping a path prefix or asking an authentication service? |
+| Service | Which backend servers receive the request, and how is the load spread? |
+
+Here is what happens when a client requests `https://app.example.internal/api/orders`:
+
+1. The `websecure` entry point accepts the connection on port 443 and completes TLS with the certificate for that name.
+2. Traefik compares the request with every router attached to that entry point. The router whose rule is ``Host(`app.example.internal`) && PathPrefix(`/api/`)`` matches.
+3. The router's middlewares run in order; here one strips `/api` from the path.
+4. The router's service picks a healthy server and forwards the request.
+5. The response returns to the client, and Traefik writes an access log record that names the router and service.
+
+Objects carry their provider's name after an `@`: `field-app@file` and `field-app@docker` are different routers. Use the qualified name when one provider refers to an object from another.
+
+## Install and Choose a Version
+
+Recent minor versions arrive about every six months, and since v3.6 each minor version is supported for six months from its release. As of this check, v3.8 (released 2026-11-23) has active support, v3.7 receives only security fixes, and v3.6 is out of support. The [releases page](https://doc.traefik.io/traefik/deprecation/releases/) lists the current state. Traefik v2 configurations still circulate; rule syntax, providers and several options changed in v3, so follow the v2-to-v3 migration guide rather than copying v2 examples.
+
+Traefik ships as one static binary on the [GitHub releases page](https://github.com/traefik/traefik/releases) and as the official container image, pinned by tag (`traefik:v3.8.1`). Pin an exact version so an image pull never upgrades you by surprise.
+
+Show the version of an installed binary:
 
 ```console
 $ traefik version
 ```
 
-## Separate Startup Configuration From Routing
+## Separate Install Configuration From Routing Configuration
 
-Entry points, provider connections, logging, and certificate resolvers belong to installation configuration. Routers, services, middlewares, and supplied certificates belong to routing configuration. Changing one does not imply that the other is reloaded by the same mechanism.
+Traefik reads two kinds of configuration, and confusing them is the most common source of "my change did nothing". The documentation calls them **install configuration** and **routing configuration**; older material calls them static and dynamic configuration.
 
-Use a single chosen source for installation configuration. Do not scatter the same option across a file, CLI flags, and environment variables and then rely on an assumed merge order.
+- **Install configuration** is read once at startup: entry points, providers, logging, the API and dashboard, and ACME certificate resolvers. Changing it requires a restart.
+- **Routing configuration** comes from providers and changes while Traefik runs: routers, middlewares, services, servers transports, TLS options and certificates.
 
-A request crosses these objects:
-
-| Object | Question It Answers |
-| --- | --- |
-| Entry point | Which address and port accept the connection? |
-| Router | Which rule selects this request? |
-| Middleware | What happens before or after forwarding? |
-| Service | Which backend receives the request? |
-| Servers transport | How is the backend connection established and trusted? |
-| TLS option | What TLS policy applies to the client connection? |
-
-Provider names qualify objects. `field-app@file` and `field-app@docker` are not interchangeable. Use the qualified name when crossing provider boundaries so a similarly named object cannot silently change the design.
+Install configuration can come from a file, command-line flags or environment variables. These sources are mutually exclusive: Traefik reads the first one it finds and ignores the others, so an option set in the wrong place silently does nothing.
 
 ## Start With a File-Provider Lab
 
-Create `/tmp/traefik-field` and a `dynamic` directory inside it. Start a disposable application on `127.0.0.1:9000` independently. The following installation file binds Traefik only to loopback.
+The file provider reads routing configuration from files you write, which makes it the clearest way to learn the objects before a discovery provider generates them for you. This lab binds Traefik only to loopback and routes to a test backend that you start separately on `127.0.0.1:9000`.
 
-Save it as `/tmp/traefik-field/traefik.yaml`:
+Create the lab directories:
+
+```console
+$ mkdir -p /tmp/traefik-field/dynamic
+```
+
+Save the install configuration as `/tmp/traefik-field/traefik.yaml`:
 
 ```yaml
 entryPoints:
@@ -63,7 +86,7 @@ accessLog:
   format: json
 ```
 
-Save this routing file as `dynamic/app.yaml`:
+Save the routing configuration as `/tmp/traefik-field/dynamic/app.yaml`:
 
 ```yaml
 http:
@@ -80,37 +103,31 @@ http:
           - url: http://127.0.0.1:9000
 ```
 
-:::caution
-The next command opens the configured listener. Use a disposable host and confirm port 8080 is not already serving another application.
-:::
-
-Run Traefik in a dedicated terminal:
+The next command fails if port 8080 is already in use. Run Traefik in its own terminal:
 
 ```console
 $ traefik --configFile=/tmp/traefik-field/traefik.yaml
 ```
 
-Test the host rule without modifying DNS:
+Send a request with the routed host name, without changing DNS:
 
 ```console
 $ curl --show-error --resolve app.example.internal:8080:127.0.0.1 http://app.example.internal:8080/
 ```
 
-The response should come from the disposable backend. Also request an unmatched host and confirm it does not reach that backend. A successful health probe with the wrong Host value may be testing no router at all.
-
-Stop the foreground process with Ctrl-C when finished. Remove the lab directory only after preserving any diagnostic logs you need.
+The response comes from your backend, and the access log record shows `"RouterName":"field-app@file"`. Request another host name and confirm a 404: no router matches, so Traefik answers itself. A test with the wrong Host header tests no router at all. Stop Traefik with Ctrl-C.
 
 ## Publish File Updates as Complete Changes
 
-A watched directory makes routing changes convenient, but the file must remain visible through the actual mount. Bind-mounting a single file can interact badly with an editor that replaces that file by rename. Prefer mounting the containing directory and test the update method.
+The file provider watches its directory (`watch` defaults to true) and applies a change as soon as a file is saved. That makes a half-edited file live too. Write the complete new file elsewhere and move it into the directory in one step.
 
-Keep an entire valid routing document ready before replacing the active one. Avoid saving a half-edited YAML document into the watched directory while constructing the rest of the configuration.
+In a container, mount the directory, not a single file. Many editors save by writing a new file and renaming it over the old one, and a single-file bind mount keeps pointing at the old file, so Traefik never sees the change.
 
-After an update, inspect logs for provider errors and send a fresh request. Do not assume that a changed file timestamp proves the new router is active. For rollback, restore the last complete known-good document and repeat the same request and refusal tests.
+After every change, read the Traefik log for provider errors and send a fresh request. Traefik logs an error for a file it cannot parse, and the routes you expected do not appear. To roll back, restore the last known-good file and repeat the same requests.
 
 ## Match Hosts and Paths Deliberately
 
-A router rule is a selection expression, not an authorization policy by itself. A path match decides where traffic goes; the application or a trusted authentication boundary decides what the caller may do.
+A router rule selects traffic; it does not authorize it. The application, or an authentication middleware in front of it, decides what a caller may do.
 
 This rule selects one host and a path prefix:
 
@@ -118,11 +135,9 @@ This rule selects one host and a path prefix:
 rule: Host(`app.example.internal`) && PathPrefix(`/api/`)
 ```
 
-Use explicit priorities when overlapping rules need a deliberate ordering. Test an exact API route, a nested route, and a path just outside the intended prefix. A broad fallback can mask a typo in a more specific rule.
+When several rules match, Traefik uses the router with the highest priority, which by default is the length of the rule text, so longer rules win. Set an explicit `priority` when that heuristic picks the wrong router. Since v3.7, ``Host(`*.example.internal`)`` matches any direct subdomain, and since v3.8 ``Host(`**.example.internal`)`` also matches nested subdomains.
 
-Path rewriting belongs to middleware. Before stripping a prefix, determine whether the backend generates redirects, absolute links, or cookie paths that assume the original public prefix.
-
-A strip-prefix middleware has this shape under `http.middlewares`:
+Path rewriting is a middleware. Before you strip a prefix, check whether the backend builds redirects, links or cookie paths that assume the public prefix. A strip-prefix middleware goes under `http.middlewares`:
 
 ```yaml
 field-strip:
@@ -131,27 +146,23 @@ field-strip:
       - /api
 ```
 
-Attach it to the intended router and verify the upstream path in a lab log. Do not add rewriting merely because one endpoint returns 404.
+Attach it to the router with `middlewares: [field-strip]` and confirm the path in the backend's log. Since v3.7.3, StripPrefix rejects with 400 a request whose stripped path contains `.` or `..` segments, so `/api/../admin` cannot reach `/admin`.
 
 ## Compose Middleware in an Intentional Order
 
-Middlewares execute in the configured order. Redirecting, authenticating, rewriting, and retrying are different operations with different consequences. Write down the expected request shape at each boundary.
-
-For example, redirecting a cleartext request to HTTPS does not authenticate it. A security-header middleware does not validate a session. A retry can repeat work the backend already performed.
-
-Use separate named middlewares so changes are reviewable. Avoid one shared chain for applications with incompatible login, path, or streaming needs. Test both accepted and refused traffic after changing the chain.
+Middlewares run in the order the router lists them, and each does one job: redirecting, authenticating, rewriting headers, retrying. An HTTPS redirect does not authenticate anyone, a security-header middleware does not validate a session, and a retry can repeat work the backend already did. Give each middleware its own name so changes are easy to review, and test both accepted and refused requests after you change a chain.
 
 ### Treat Forward Authentication as a Trust Boundary
 
-A forward-auth service receives request information and returns a decision. Only copy the response headers the backend needs. Overwrite client-supplied identity headers, and keep the backend unreachable through a path that skips the authentication decision.
+The ForwardAuth middleware sends each request's details to an authentication service and forwards the request only if that service answers with a 2xx status. The [oauth2-proxy Field Manual](/docs/oauth2_proxy/) shows a complete setup. Copy only the identity headers the backend needs with `authResponseHeaders`, which replaces any value the client sent under those names, and keep the backend unreachable except through Traefik.
 
-If forwarded headers are accepted from another proxy, constrain that proxy by address and topology. Setting a global trust switch to resolve a redirect loop can let a client choose security-relevant metadata.
+Traefik discards `X-Forwarded-*` headers from clients it does not trust. To accept them from a proxy in front of Traefik, list that proxy in the entry point's `forwardedHeaders.trustedIPs`. Do not set `forwardedHeaders.insecure` to fix a redirect loop; it lets any client choose its own address and scheme. The ForwardAuth `trustForwardHeader` option is deprecated since v3.6.14; configure trust on the entry point and set `trustForwardHeader: true` on the middleware. Traefik passes the RFC 7239 `Forwarded` header through unchanged, so remove it with a headers middleware if your backend reads it.
 
 ## Use Docker Discovery With Explicit Exposure
 
-The Docker provider can discover labels and container endpoints. Access to the Docker API is a powerful host capability, even when the filesystem mount holding the socket is marked read-only. Restrict the API path and the operations available to the proxy.
+The Docker provider reads container labels and builds routes for them. It needs the Docker API, and access to the Docker API is root-equivalent on the host even when the socket is mounted read-only, because the API can start privileged containers. Restrict that access, for example with a socket proxy that allows only read calls.
 
-Use explicit exposure in the installation configuration:
+Turn off automatic exposure in the install configuration, so only labeled containers get routes:
 
 ```yaml
 providers:
@@ -160,9 +171,9 @@ providers:
     network: field-proxy
 ```
 
-Merge that provider into the chosen installation file rather than creating a second conflicting `providers` mapping. The Docker network must already exist and include the proxy and the application.
+Merge this into your existing `providers` block; a second `providers` key replaces the first. The `field-proxy` network must exist and include both Traefik and the application.
 
-An application can declare labels such as:
+Label the application container:
 
 ```yaml
 labels:
@@ -173,49 +184,51 @@ labels:
   - traefik.docker.network=field-proxy
 ```
 
-Port 9000 is the container's listening port, not a host-published port. Verify that the process listens on the container interface reachable from Traefik. A listener bound only to the application's own loopback is not reachable from another container.
+Port 9000 is the port the process listens on inside the container, not a published host port. A process bound to the container's own loopback is unreachable from Traefik; it must listen on the container's network interface.
 
-Inspect membership of the shared Docker network:
+Show which containers share the proxy network:
 
 ```console
 $ docker network inspect field-proxy
 ```
 
-Do not put secrets into labels. Labels are discoverable configuration and can appear in diagnostics, APIs, and backups.
+Never put secrets in labels. Anyone who can inspect the container, read the Traefik API or see a backup can read them.
 
 ## Discover Kubernetes Services Carefully
 
-Traefik supports distinct Kubernetes provider models, including Ingress, custom resources, and Gateway API. Their schemas, permissions, and controller selection must match the deployed controller version.
+In Kubernetes, Traefik can read three kinds of resources, each through its own provider: standard Ingress objects, Traefik's own custom resources (`IngressRoute`, `Middleware` and others), and the Gateway API. Since v3.6.2 a fourth, generally available provider reads Ingress objects written for the retired `ingress-nginx` controller, including its annotations, to ease migration. Each provider needs its CRDs and RBAC rules at the version your Traefik release expects, and minor releases regularly require updated CRDs; v3.8 requires Gateway API v1.7.0.
 
-Before writing a route, inspect the resources installed in the cluster:
+List the resource types the cluster serves before you write a route:
 
 ```console
 $ kubectl api-resources
 ```
 
-Check which ingress classes exist:
+List the ingress classes:
 
 ```console
 $ kubectl get ingressclass
 ```
 
-Do not copy a custom-resource example into a cluster missing its CRDs. Install compatible definitions through the platform's controlled release process, then validate the object with server-side dry run before applying it.
+Validate a new object against the API server without creating it:
 
-The route and its backend Service are separate resources. When a route exists but returns an upstream error, inspect the Service selector and EndpointSlices before changing the external listener.
+```console
+$ kubectl apply --dry-run=server -f <route.yaml>
+```
 
-Read the selected service endpoints:
+When a route exists but returns a gateway error, check the backend Service's endpoints before you touch the entry point:
 
 ```console
 $ kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service>
 ```
 
-Replace `<namespace>` and `<service>` with the test workload. An empty endpoint set points to readiness or selection, not certificate issuance.
+An empty list means no ready pods match the Service selector; certificates and routes are not the problem.
 
-## Supply Certificates for an Isolated Site
+## Supply Certificates From Files
 
-A disconnected site cannot rely on a public ACME service being reachable at renewal time. Use an appropriate local issuer or deliver certificates through a controlled process with monitored expiry and overlap.
+When certificates come from your own CA, or a site cannot reach a public ACME server, you hand Traefik the files. Issuing and checking those files is covered in the [TLS and Certificates Field Manual](/docs/tls_certificates/); monitor their expiry yourself, because Traefik will not renew them.
 
-Add a secure entry point to installation configuration:
+Add a TLS entry point to the install configuration:
 
 ```yaml
 entryPoints:
@@ -223,7 +236,7 @@ entryPoints:
     address: ":443"
 ```
 
-In the file provider, supply certificate paths visible to Traefik:
+List the certificate in routing configuration, at the top level of a file-provider file:
 
 ```yaml
 tls:
@@ -232,7 +245,7 @@ tls:
       keyFile: /certs/app.key
 ```
 
-On the intended HTTP router, select `websecure` and enable TLS:
+On the router, select the entry point and turn on TLS:
 
 ```yaml
 entryPoints:
@@ -240,31 +253,27 @@ entryPoints:
 tls: {}
 ```
 
-These fragments belong in different configuration levels. The router's `tls` field is not the top-level certificate store. Check the complete document structure before activation.
+The top-level `tls.certificates` list is the certificate store; the router's `tls` field only says this router serves TLS. Traefik picks the certificate whose names match the SNI the client sends.
 
-Test a fresh handshake with the expected server name and trusted root:
+Test a new connection with the expected name and your CA:
 
 ```console
 $ curl --fail --show-error --cacert lab-root.pem https://app.example.internal/
 ```
 
-If the default certificate appears, inspect SNI, the loaded certificate names, file visibility, and router TLS configuration. Do not fix it by teaching the client to skip verification.
+If Traefik presents its self-signed `TRAEFIK DEFAULT CERT`, no loaded certificate matched the name. Check the SNI, the names in the certificate, whether the files are visible inside the container and the provider log.
 
 ## Plan ACME as a Stateful Dependency
 
-An ACME resolver needs a reachable certificate authority and the conditions required by its chosen challenge. HTTP, TLS-ALPN, and DNS challenges have different network and credential requirements.
+An **ACME certificate resolver** makes Traefik request and renew certificates from an ACME CA such as Let's Encrypt by itself. It is configured in the install configuration and needs the CA reachable plus one challenge path: HTTP-01 (port 80 reachable from the CA), TLS-ALPN-01 (port 443 reachable) or DNS-01 (an API credential for your DNS provider, and the only way to get wildcard certificates).
 
-Preserve the resolver's account and certificate storage with restrictive permissions and a tested backup. Do not assume a shared writable storage file is a supported high-availability coordination mechanism for multiple Traefik instances.
+The resolver stores its account key and certificates in a JSON file (`storage`). Keep it on persistent storage with mode 600 and back it up; losing it means reissuing every certificate, and a fast reissue can hit the CA's rate limits. Traefik Proxy cannot share ACME duties between several instances, because there is no way to make the CA's challenge reach the instance that asked. For several replicas, issue certificates with [cert-manager](/docs/cert_manager/) and let Traefik read them.
 
-Use the CA's staging environment for commissioning and monitor issuance errors before real certificates approach expiry. Renewal success requires the complete challenge path, not just outbound access from the proxy.
-
-For a local private CA, document how clients obtain trust. A certificate issued successfully by that CA is not automatically trusted by browsers, pods, or command-line clients.
+Use the CA's staging directory (`caServer`) while you set up, and alert on renewal errors well before expiry. For a private ACME CA, clients must already trust that CA; a certificate it issues is not trusted by browsers, pods or command-line tools until you distribute the root.
 
 ## Require Mutual TLS
 
-A TLS option can require a client certificate from an approved issuer. This is authentication; resource authorization remains a separate decision.
-
-Define an option in the file provider:
+Mutual TLS makes the client prove possession of a private key whose certificate chains to a CA you trust. Choosing that CA, the certificate fields and rotation belongs to the [mTLS and X.509 Field Manual](/docs/mtls_x509/). In Traefik, a **TLS option** in routing configuration requests and verifies the client certificate:
 
 ```yaml
 tls:
@@ -277,22 +286,22 @@ tls:
         clientAuthType: RequireAndVerifyClientCert
 ```
 
-Reference it from the intended router:
+Reference it from the router:
 
 ```yaml
 tls:
   options: field-client-auth@file
 ```
 
-Test valid, missing, expired, and untrusted client credentials. If multiple routers share a hostname, inspect how TLS options are associated with that name; HTTP path selection happens after the TLS handshake.
+TLS options apply during the handshake, before Traefik reads the path, so they attach to a host name, not a router. If two routers on the same entry point serve the same host with different TLS options, Traefik logs a conflict and falls back to the `default` TLS options, which silently drops the client certificate requirement. Set `core.strictTLSOptions: true` in the install configuration (available since v3.7.11) so a conflict disables the routers instead, and give every router for a host the same TLS options.
 
-Do not assume a path-specific router can request a different client certificate after a connection has already been established.
+Test a valid client, no certificate, an expired certificate and one from an unrelated CA. Only the first may succeed.
 
 ## Verify Backend TLS Separately
 
-The proxy-to-backend connection has its own identity check. Use a named servers transport to supply the trust bundle and expected name.
+The connection from Traefik to an HTTPS backend has its own certificate check. A **servers transport** holds the CA bundle and the name to verify.
 
-Define the transport under `http`:
+Define it under `http` in routing configuration:
 
 ```yaml
 serversTransports:
@@ -302,7 +311,7 @@ serversTransports:
       - /certs/backend-ca.pem
 ```
 
-Select it from the load-balancer service:
+Select it from the service:
 
 ```yaml
 loadBalancer:
@@ -311,13 +320,13 @@ loadBalancer:
     - url: https://192.0.2.20:8443
 ```
 
-Qualify the transport with `@file` when referencing it from another provider. Keep certificate verification on. An insecure transport can make a broken trust configuration look healthy while allowing the wrong backend identity.
+Reference it as `field-backend@file` from another provider. Leave `insecureSkipVerify` off: it makes a broken trust setup look healthy and accepts any backend. Since v3.8.0, `peerCertSANs` checks that the backend certificate carries specific DNS or URI names, such as a SPIFFE ID, and replaces the deprecated `peerCertURI`. Since v3.8.1, an unreadable `rootCAs` file makes the transport reject every backend instead of being skipped.
 
 ## Bound Health Checks and Timeouts
 
-Service health checks should test a stable readiness contract. Keep the request small and bounded; do not make every proxy periodically execute an expensive end-to-end transaction.
+Health checks remove failing servers from a service. Point them at a cheap readiness endpoint, not an end-to-end transaction; the [HAProxy Field Manual](/docs/haproxy/#make-health-checks-answer-the-right-question) explains why.
 
-For a file-provider HTTP service, add:
+Add a check under the service's `loadBalancer`:
 
 ```yaml
 healthCheck:
@@ -326,82 +335,121 @@ healthCheck:
   timeout: 3s
 ```
 
-Place this under the service's `loadBalancer`. Confirm the endpoint accepts the proxy's host and transport behavior. A health endpoint that requires a browser session may cause every backend to be removed from service.
+The defaults are a check every 30 seconds with a 5-second timeout, and any 2xx or 3xx status counts as healthy. `path` must be relative. If the endpoint requires a login or a specific Host header, every server fails the check and the service has no servers.
 
-Set forwarding timeouts on the appropriate transport and incoming timeouts on the entry point. A streaming connection needs idle behavior compatible with its heartbeat and cancellation design, not arbitrarily large values.
+Timeouts live in two places. The entry point's `transport.respondingTimeouts` bound the client side: `readTimeout` (default 60 seconds) covers reading the entire request, body included, `writeTimeout` (default none) covers writing the response, and `idleTimeout` (default 180 seconds) closes idle keep-alive connections. A servers transport's `forwardingTimeouts` bound the backend side. Since v3.8.0 a router can override the entry point values with its own `respondingTimeouts`. Size them for your largest legitimate upload and your streams' heartbeat interval, not with arbitrarily large values.
 
 ## Keep the Dashboard Private
 
-The dashboard and API expose routing and service information. Do not use insecure dashboard mode as a production shortcut. A private management router with explicit authentication is a separate administrative surface.
+The dashboard and its API show every router, service and middleware, which maps your platform for anyone who can reach them. `api.insecure: true` publishes both on a dedicated `traefik` entry point (port 8080) with no authentication; use it only on a disposable lab.
 
-Enable the API in installation configuration only when needed, then route to `api@internal` through the intended protected management path. Include both dashboard and API paths in that router's rule, and test refusals from outside the management boundary.
+For a real deployment, set `api.dashboard: true` in install configuration and route to the internal service `api@internal` through a router whose rule covers both paths, such as ``Host(`traefik.example.internal`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))``, with an authentication middleware and an entry point only the management network reaches. Test that a request from outside that network is refused.
 
-A dashboard that lists a router proves discovery, not successful backend traffic. Keep an independent application probe in the acceptance checklist.
+A router listed in the dashboard proves Traefik loaded it, not that traffic reaches the backend. Keep an application request in every check.
 
 ## Make Logs Useful Without Leaking Credentials
 
-Use access records to correlate router, service, downstream status, upstream status, and duration. Keep Authorization and cookie headers out of routine logs. Diagnostic logging can reveal more than normal access records.
+Access logs record the router, service, status from the backend, status sent to the client and duration of each request. By default the access log drops request headers (`accessLog.fields.headers.defaultMode: drop`); if you keep any, set `Authorization` and `Cookie` to `drop` or `redact`. Debug logging shows far more, so turn it on for a short window only.
 
-For a package-managed service, inspect recent messages:
+Show recent messages for a package-managed service:
 
 ```console
-$ journalctl -u traefik -n 100 --no-pager
+$ sudo journalctl -u traefik -n 100 --no-pager
 ```
 
-For a Compose service, use its actual service name:
+Show recent messages for a Compose service named `traefik`:
 
 ```console
 $ docker compose logs --tail 100 traefik
 ```
 
-Compare a single bounded request with provider errors at the same time. Increasing log verbosity across a busy fleet can create a second incident through storage pressure. Limit its scope and restore the normal level.
+Match one request's access log record with provider errors logged at the same time. Raising log verbosity across a busy fleet can fill disks and start a second incident.
 
 ## Upgrade the Controller and Configuration Together
 
-Read minor-version migration notes as well as major-version guides. Configuration schemas, rule syntax, provider behavior, and API permissions can change independently of the application's own image.
+Read the migration notes for every version between yours and the target, patch releases included. The v3 migration guide lists each change by version; for example, v3.6.4 began rejecting encoded characters such as `%2F` in paths by default, v3.6.7 reverted that default to allow them, and v3.8.0 requires new Gateway API CRDs. Rule syntax options from v2 (`core.defaultRuleSyntax` and the router `ruleSyntax` option) are deprecated and disappear in the next major version.
 
-Keep the previous image, installation configuration, routing configuration, certificate storage, and compatible Kubernetes resource definitions together. Test on one instance with normal traffic and negative authorization cases.
+Keep the previous binary or image, install configuration, routing configuration, ACME storage file and CRD versions together as one rollback set. Upgrade one instance first and run normal requests plus refused ones. File-provider changes apply live; install-configuration changes need a restart, so plan the restart and the spare capacity to cover it.
 
-For a file-provider change, prove that the update was accepted and the rollback document is accepted too. For an installation change, plan the process restart and redundant serving capacity explicitly.
+## When It Breaks
 
-## Troubleshoot by Symptom
+Decide which object failed from what you observe, then fix that object. The access log record names the router and service, or shows that none matched.
 
-Choose the layer from the observation before editing a configuration object.
+### 404 Page Not Found From Traefik
 
-| Symptom | First Check | Next Check |
-| --- | --- | --- |
-| 404 | Entry point, Host, and router rule | Provider load errors and priority |
-| 502 | Service URL and target port | Backend TLS and container network |
-| 503 | Healthy servers available | Readiness contract and EndpointSlices |
-| Default certificate | SNI and supplied certificate names | File mount and router TLS |
-| Redirect loop | Scheme seen by the app | Trusted forwarded headers and app URL |
-| Old route persists | Watched directory and file replacement | Provider log and complete document |
-| Dashboard works, app fails | Dashboard is not an app probe | Selected service and backend request |
+No router matched. Check that the request arrives on the router's entry point, that the Host header and path fit the rule, and that the provider loaded the router without errors in the log. A rejected file, a missing `traefik.enable=true` label or a router referencing a middleware that does not exist all remove the router.
+
+### 502 Bad Gateway
+
+Traefik could not reach the server or the TLS handshake to it failed. Check the service URL and port, whether Traefik and the container share a network, and for HTTPS backends the servers transport's CA and server name.
+
+### 503 Service Unavailable
+
+The service has no healthy servers. Check the health check endpoint, path and host, and in Kubernetes the Service's EndpointSlices.
+
+### Browser Shows TRAEFIK DEFAULT CERT
+
+No loaded certificate matches the requested name. Check the SNI the client sends, the names in your certificate, file visibility inside the container and, for ACME, the resolver's errors in the log.
+
+### Client Certificate No Longer Required
+
+Two routers serve the same host with different TLS options, and Traefik fell back to the defaults. Search the log for the TLS options conflict, align the routers' options and set `core.strictTLSOptions: true`.
+
+### Redirect Loop After Adding HTTPS
+
+The backend sees plain HTTP and redirects to HTTPS again. Check the `X-Forwarded-Proto` the backend receives, the trusted IPs on the entry point if another proxy sits in front, and the application's configured public URL.
+
+### Large Uploads Fail After 60 Seconds
+
+The entry point's `readTimeout`, 60 seconds by default, covers the whole request body. Raise it on that entry point, or on the upload router with `respondingTimeouts` on v3.8.
+
+### Requests With Encoded Slashes Return 400
+
+The entry point rejects encoded characters in the path, either because you set an `encodedCharacters` option to false or because you run v3.6.4 to v3.6.6, which rejected them by default. Allow only the characters your application needs.
+
+### File Change Has No Effect
+
+Traefik never saw the new file, or rejected it. Check that the directory, not a single file, is mounted, and read the log for a parse error. Changes to install configuration need a restart.
+
+### Dashboard Works but the Application Fails
+
+The dashboard shows loaded configuration, not traffic. Send a request to the application and follow its access log record to the router and service.
+
+## Choosing nginx, HAProxy or Traefik
+
+All three proxies terminate TLS, route by host and path, balance across backends and check backend health, so the choice is rarely about a missing feature. Choose by where your routes come from and what else the proxy must do. nginx suits a host that also serves static files, caches responses or carries many hand-written virtual hosts; see the [nginx Field Manual](/docs/nginx/). HAProxy suits a dedicated load balancer: TCP and HTTP balancing with detailed health checks, connection queues, stick-table rate limits and a runtime API that drains or adds servers without a reload; see the [HAProxy Field Manual](/docs/haproxy/). Traefik suits platforms where services appear and disappear, because it builds routes from container labels or Kubernetes resources and can obtain ACME certificates itself; the price is that routing lives in labels, custom resources and provider state rather than in one file you read top to bottom. If your team already runs one of them well, staying with it usually beats switching for a single feature.
 
 ## Quick Reference
-
-Use these inspection commands with the actual service and namespace names.
 
 | Task | Command |
 | --- | --- |
 | Version | `traefik version` |
-| Available options | `traefik --help` |
-| Local route probe | `curl -H 'Host: app.example.internal' http://127.0.0.1:8080/` |
-| Compose state | `docker compose ps` |
-| Shared network | `docker network inspect field-proxy` |
-| Kubernetes API types | `kubectl api-resources` |
+| All install options | `traefik --help` |
+| Run with a configuration file | `traefik --configFile=<file>` |
+| Probe a route | `curl --resolve app.example.internal:8080:127.0.0.1 http://app.example.internal:8080/` |
+| Shared Docker network | `docker network inspect <network>` |
+| Kubernetes resource types | `kubectl api-resources` |
 | Ingress classes | `kubectl get ingressclass` |
-| Package logs | `journalctl -u traefik -n 100 --no-pager` |
+| Service logs | `sudo journalctl -u traefik -n 100 --no-pager` |
 
-## Sources and Next Reading
+| Setting | Default | Where |
+| --- | --- | --- |
+| `providers.file.watch` | true | Install |
+| `providers.docker.exposedByDefault` | true | Install |
+| `respondingTimeouts.readTimeout` | 60s, whole request | Entry point |
+| `respondingTimeouts.idleTimeout` | 180s | Entry point |
+| `healthCheck.interval` / `timeout` | 30s / 5s | Service |
+| `core.strictTLSOptions` | false | Install |
+| Router priority | Length of the rule | Router |
 
-Use these public versioned references with the migration guide for your installed release. A successful YAML parse is not a Traefik semantic check.
+## Sources
 
-- [File routing structure](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/other-providers/file/).
-- [HTTP routers](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/routing/router/).
-- [Services and checks](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/load-balancing/service/).
-- [Docker discovery](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/providers/docker/).
-- [API and dashboard](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/api-dashboard/).
-- [ACME resolver](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/tls/certificate-resolvers/acme/).
-
-Read *mTLS and X.509* for certificate lifecycle design and *Platform Triage* for diagnosing dependencies outside the proxy. The shared edition uses Saira, Chakra Petch, and IBM Plex Mono with their bundled open font licenses.
+- [Traefik releases](https://github.com/traefik/traefik/releases) and [release support policy](https://doc.traefik.io/traefik/deprecation/releases/): versions, dates and support windows.
+- [v3 migration notes](https://doc.traefik.io/traefik/v3.8/migrate/v3/): per-version changes, including `strictTLSOptions`, `trustForwardHeader`, StripPrefix, encoded characters and `peerCertSANs`.
+- [File provider](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/providers/others/file/) and [Docker provider](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/providers/docker/): `directory`, `watch`, `exposedByDefault` and `network`.
+- [Routers](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/routing/router/) and [rules and priority](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/routing/rules-and-priority/): matchers and default priority.
+- [Services](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/load-balancing/service/) and [servers transport](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/load-balancing/serverstransport/): health check fields and defaults, backend TLS.
+- [TLS options](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-options/) and [TLS certificates](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/tls/tls-certificates/): client authentication, option conflicts and the certificate store.
+- [Entry points](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/entrypoints/): timeouts and forwarded-header trust.
+- [ACME resolver](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/tls/certificate-resolvers/acme/): challenges, storage and the multiple-instance limitation.
+- [API and dashboard](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/api-dashboard/) and [ForwardAuth](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/middlewares/forwardauth/): exposing the dashboard and authentication middleware options.
