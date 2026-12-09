@@ -18,11 +18,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Kubernetes Security | Who may do what, and what a pod may do: RBAC, service accounts, Pod Security, and NetworkPolicy by command | [Read](/docs/kubernetes_security/) | [Download](/field-manuals/kubernetes_security.pdf) | [Download](/field-manuals/epub/kubernetes_security.epub) |
 | Helm | Install, template, diff, roll back, and debug charts and releases | [Read](/docs/helm/) | [Download](/field-manuals/helm.pdf) | [Download](/field-manuals/epub/helm.epub) |
 | Istio | Install profiles, sidecar and ambient debugging, mTLS checks, and traffic rules | [Read](/docs/istio/) | [Download](/field-manuals/istio.pdf) | [Download](/field-manuals/epub/istio.epub) |
-| Traefik | Route services, manage certificates, and inspect dynamic configuration | [Read](/docs/traefik/) | [Download](/field-manuals/traefik.pdf) | [Download](/field-manuals/epub/traefik.epub) |
-| HAProxy | Balance traffic, check backends, and drain connections deliberately | [Read](/docs/haproxy/) | [Download](/field-manuals/haproxy.pdf) | [Download](/field-manuals/epub/haproxy.epub) |
-| nginx | Serve, proxy, cache, and diagnose HTTP with explicit trust boundaries | [Read](/docs/nginx/) | [Download](/field-manuals/nginx.pdf) | [Download](/field-manuals/epub/nginx.epub) |
-| etcd | etcdctl fluency, the Kubernetes data store, snapshot recovery, and quorum math under pressure | [Read](/docs/etcd/) |  | [Download](/field-manuals/epub/etcd.epub) |
-| CoreDNS | Corefile anatomy, the plugins that matter, Kubernetes service discovery, forwarding, and debugging a resolver with dig and the log plugin | [Read](/docs/coredns/) |  | [Download](/field-manuals/epub/coredns.epub) |
+| etcd | etcdctl fluency, the Kubernetes data store, snapshot recovery, and quorum math under pressure | [Read](/docs/etcd/) | [Download](/field-manuals/etcd.pdf) | [Download](/field-manuals/epub/etcd.epub) |
 
 ## Runtime
 
@@ -30,10 +26,23 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | --- | --- | --- | --- | --- |
 | Docker | Build, run, inspect, clean, and rescue containers and images from the command line | [Read](/docs/docker/) | [Download](/field-manuals/docker.pdf) | [Download](/field-manuals/epub/docker.epub) |
 | Podman | Rootless containers, pods, and Quadlet systemd units, daemonless and offline | [Read](/docs/podman/) | [Download](/field-manuals/podman.pdf) | [Download](/field-manuals/epub/podman.epub) |
-| Cilium | Follow packets, enforce policy, and diagnose broken paths | [Read](/docs/cilium/) | [Download](/field-manuals/cilium.pdf) | [Download](/field-manuals/epub/cilium.epub) |
 | Longhorn | Operate persistent storage and prove that backups restore | [Read](/docs/longhorn/) | [Download](/field-manuals/longhorn.pdf) | [Download](/field-manuals/epub/longhorn.epub) |
 | Velero | Back up, restore, migrate, and drill Kubernetes workloads against any S3-compatible store | [Read](/docs/velero/) | [Download](/field-manuals/velero.pdf) | [Download](/field-manuals/epub/velero.epub) |
-| containerd | ctr, crictl, and nerdctl on a containerd node: images, namespaces, registries, and ImagePullBackOff from the inside | [Read](/docs/containerd/) |  | [Download](/field-manuals/epub/containerd.epub) |
+| containerd | ctr, crictl, and nerdctl on a containerd node: images, namespaces, registries, and ImagePullBackOff from the inside | [Read](/docs/containerd/) | [Download](/field-manuals/containerd.pdf) | [Download](/field-manuals/epub/containerd.epub) |
+
+## Networking
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
+| Networking | Subnetting, DNS, routing, WireGuard, packet capture, and firewall triage | [Read](/docs/networking/) | [Download](/field-manuals/networking.pdf) | [Download](/field-manuals/epub/networking.epub) |
+| SSH | OpenSSH keys, config, agent forwarding, jump hosts, tunnels, and the hardening and debugging that keep remote access working | [Read](/docs/ssh/) | [Download](/field-manuals/ssh.pdf) | [Download](/field-manuals/epub/ssh.epub) |
+| WireGuard | Keys, wg-quick, AllowedIPs, and persistent keepalive; a hand-built three-node mesh; and a decision table across Tailscale, Headscale, NetBird, Nebula, and ZeroTier | [Read](/docs/wireguard/) | [Download](/field-manuals/wireguard.pdf) | [Download](/field-manuals/epub/wireguard.epub) |
+| NetBird | Enroll peers, restrict access, and keep a mesh useful when links fail | [Read](/docs/netbird/) | [Download](/field-manuals/netbird.pdf) | [Download](/field-manuals/epub/netbird.epub) |
+| CoreDNS | Corefile anatomy, the plugins that matter, Kubernetes service discovery, forwarding, and debugging a resolver with dig and the log plugin | [Read](/docs/coredns/) | [Download](/field-manuals/coredns.pdf) | [Download](/field-manuals/epub/coredns.epub) |
+| nginx | Serve, proxy, cache, and diagnose HTTP with explicit trust boundaries | [Read](/docs/nginx/) | [Download](/field-manuals/nginx.pdf) | [Download](/field-manuals/epub/nginx.epub) |
+| HAProxy | Balance traffic, check backends, and drain connections deliberately | [Read](/docs/haproxy/) | [Download](/field-manuals/haproxy.pdf) | [Download](/field-manuals/epub/haproxy.epub) |
+| Traefik | Route services, manage certificates, and inspect dynamic configuration | [Read](/docs/traefik/) | [Download](/field-manuals/traefik.pdf) | [Download](/field-manuals/epub/traefik.epub) |
+| Cilium | Follow packets, enforce policy, and diagnose broken paths | [Read](/docs/cilium/) | [Download](/field-manuals/cilium.pdf) | [Download](/field-manuals/epub/cilium.epub) |
 
 ## Provisioning
 
@@ -59,7 +68,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | mTLS and X.509 | Issue identities, enforce mutual trust, and rotate certificates without surprises | [Read](/docs/mtls_x509/) | [Download](/field-manuals/mtls_x509.pdf) | [Download](/field-manuals/epub/mtls_x509.epub) |
 | Keycloak | Realms, clients, users, OIDC flows, and kcadm.sh administration offline | [Read](/docs/keycloak/) | [Download](/field-manuals/keycloak.pdf) | [Download](/field-manuals/epub/keycloak.epub) |
 | Ory | Operate identity, OAuth, access decisions, and recovery as separate services | [Read](/docs/ory/) | [Download](/field-manuals/ory.pdf) | [Download](/field-manuals/epub/ory.epub) |
-| oauth2-proxy | The sidecar-auth pattern: provider config, cookies, header trust, nginx and Traefik integration, and redirect-loop debugging | [Read](/docs/oauth2_proxy/) |  | [Download](/field-manuals/epub/oauth2_proxy.epub) |
+| oauth2-proxy | The sidecar-auth pattern: provider config, cookies, header trust, nginx and Traefik integration, and redirect-loop debugging | [Read](/docs/oauth2_proxy/) | [Download](/field-manuals/oauth2_proxy.pdf) | [Download](/field-manuals/epub/oauth2_proxy.epub) |
 | Linux Hardening | Accounts, SSH, firewall, MAC, audit, updates, and integrity on a container host | [Read](/docs/linux_hardening/) | [Download](/field-manuals/linux_hardening.pdf) | [Download](/field-manuals/epub/linux_hardening.epub) |
 
 ## App Definition and Delivery
@@ -76,11 +85,11 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
-| Kafka | KRaft setup, topics and partitions, consumer group lag, access control, and the failures that cost the most hours | [Read](/docs/kafka/) |  | [Download](/field-manuals/epub/kafka.epub) |
+| Kafka | KRaft setup, topics and partitions, consumer group lag, access control, and the failures that cost the most hours | [Read](/docs/kafka/) | [Download](/field-manuals/kafka.pdf) | [Download](/field-manuals/epub/kafka.epub) |
 | NATS | Move messages between sites and prove recovery after disconnection | [Read](/docs/nats/) | [Download](/field-manuals/nats.pdf) | [Download](/field-manuals/epub/nats.epub) |
-| MQTT | A minimal authenticated Mosquitto broker, QoS and retained messages, ACLs, bridging, and the failures that cost the most hours | [Read](/docs/mqtt/) |  | [Download](/field-manuals/epub/mqtt.epub) |
-| Zenoh | The put/get/storage model, key expressions, a minimal router with mTLS and access control, and the failures the fabric will not tell you about | [Read](/docs/zenoh/) |  | [Download](/field-manuals/epub/zenoh.epub) |
-| Event-Driven Architecture | Queue, pub/sub, log and key-value models; delivery guarantees; the outbox, CDC, event sourcing and saga patterns; a transport decision table; and running brokers on Kubernetes | [Read](/docs/event_driven/) |  | [Download](/field-manuals/epub/event_driven.epub) |
+| MQTT | A minimal authenticated Mosquitto broker, QoS and retained messages, ACLs, bridging, and the failures that cost the most hours | [Read](/docs/mqtt/) | [Download](/field-manuals/mqtt.pdf) | [Download](/field-manuals/epub/mqtt.epub) |
+| Zenoh | The put/get/storage model, key expressions, a minimal router with mTLS and access control, and the failures the fabric will not tell you about | [Read](/docs/zenoh/) | [Download](/field-manuals/zenoh.pdf) | [Download](/field-manuals/epub/zenoh.epub) |
+| Event-Driven Architecture | Queue, pub/sub, log and key-value models; delivery guarantees; the outbox, CDC, event sourcing and saga patterns; a transport decision table; and running brokers on Kubernetes | [Read](/docs/event_driven/) | [Download](/field-manuals/event_driven.pdf) | [Download](/field-manuals/epub/event_driven.epub) |
 
 ## Observability and Analysis
 
@@ -88,8 +97,8 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | --- | --- | --- | --- | --- |
 | Observability | PromQL, alert rules, exporters, Loki queries, and the OpenTelemetry Collector | [Read](/docs/observability/) | [Download](/field-manuals/observability.pdf) | [Download](/field-manuals/epub/observability.epub) |
 | OpenTelemetry | Instrument services and bound telemetry loss when links fail | [Read](/docs/opentelemetry/) | [Download](/field-manuals/opentelemetry.pdf) | [Download](/field-manuals/epub/opentelemetry.epub) |
-| Prometheus | Scrape config, PromQL for operators, rules, Alertmanager routing, federation, remote write, and cardinality discipline | [Read](/docs/prometheus/) |  | [Download](/field-manuals/epub/prometheus.epub) |
-| Grafana | Provisioning as code, the dashboard JSON model, variables, alerting, reverse proxy, and backing-store backup | [Read](/docs/grafana/) |  | [Download](/field-manuals/epub/grafana.epub) |
+| Prometheus | Scrape config, PromQL for operators, rules, Alertmanager routing, federation, remote write, and cardinality discipline | [Read](/docs/prometheus/) | [Download](/field-manuals/prometheus.pdf) | [Download](/field-manuals/epub/prometheus.epub) |
+| Grafana | Provisioning as code, the dashboard JSON model, variables, alerting, reverse proxy, and backing-store backup | [Read](/docs/grafana/) | [Download](/field-manuals/grafana.pdf) | [Download](/field-manuals/epub/grafana.epub) |
 | Platform Triage | Find the failing layer, preserve evidence, and verify recovery | [Read](/docs/platform_triage/) | [Download](/field-manuals/platform_triage.pdf) | [Download](/field-manuals/epub/platform_triage.epub) |
 
 ## General Platform Engineering
@@ -97,13 +106,9 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
 | Linux and systemd | Units, journals, disks, processes, users, and host triage on any distribution | [Read](/docs/linux_systemd/) | [Download](/field-manuals/linux_systemd.pdf) | [Download](/field-manuals/epub/linux_systemd.epub) |
-| Networking | Subnetting, DNS, routing, WireGuard, packet capture, and firewall triage | [Read](/docs/networking/) | [Download](/field-manuals/networking.pdf) | [Download](/field-manuals/epub/networking.epub) |
-| NetBird | Enroll peers, restrict access, and keep a mesh useful when links fail | [Read](/docs/netbird/) | [Download](/field-manuals/netbird.pdf) | [Download](/field-manuals/epub/netbird.epub) |
-| WireGuard | Keys, wg-quick, AllowedIPs, and persistent keepalive; a hand-built three-node mesh; and a decision table across Tailscale, Headscale, NetBird, Nebula, and ZeroTier | [Read](/docs/wireguard/) |  | [Download](/field-manuals/epub/wireguard.epub) |
-| Shell and Coreutils | Bash as the reference shell: pipes, exit codes, find, grep, sed, awk, xargs, and the one-liners you actually type | [Read](/docs/shell_coreutils/) |  | [Download](/field-manuals/epub/shell_coreutils.epub) |
-| SSH | OpenSSH keys, config, agent forwarding, jump hosts, tunnels, and the hardening and debugging that keep remote access working | [Read](/docs/ssh/) |  | [Download](/field-manuals/epub/ssh.epub) |
-| tmux | Sessions, windows, panes, copy mode, and the persistence that keeps a remote shell alive through a flaky link | [Read](/docs/tmux/) |  | [Download](/field-manuals/epub/tmux.epub) |
-| jq and yq | jq filters from select to group_by, twenty expressions against kubectl output, and yq for surgical YAML edits | [Read](/docs/jq_yq/) |  | [Download](/field-manuals/epub/jq_yq.epub) |
-| Platform Engineering | What a platform is, the product stance, golden paths, layering, day-2 operations, and how to measure a platform | [Read](/docs/platform_engineering/) |  | [Download](/field-manuals/epub/platform_engineering.epub) |
-| Open Source Repos | Licenses, DCO, signed releases, SECURITY.md, review discipline, CI gates, and governance for a public repository | [Read](/docs/open_source_repos/) |  | [Download](/field-manuals/epub/open_source_repos.epub) |
-| PR Review | Triage a backlog, find work that already landed, test the merged tree, and check blast radius before you approve | [Read](/docs/pr_review/) |  | [Download](/field-manuals/epub/pr_review.epub) |
+| Shell and Coreutils | Bash as the reference shell: pipes, exit codes, find, grep, sed, awk, xargs, and the one-liners you actually type | [Read](/docs/shell_coreutils/) | [Download](/field-manuals/shell_coreutils.pdf) | [Download](/field-manuals/epub/shell_coreutils.epub) |
+| tmux | Sessions, windows, panes, copy mode, and the persistence that keeps a remote shell alive through a flaky link | [Read](/docs/tmux/) | [Download](/field-manuals/tmux.pdf) | [Download](/field-manuals/epub/tmux.epub) |
+| jq and yq | jq filters from select to group_by, twenty expressions against kubectl output, and yq for surgical YAML edits | [Read](/docs/jq_yq/) | [Download](/field-manuals/jq_yq.pdf) | [Download](/field-manuals/epub/jq_yq.epub) |
+| Platform Engineering | What a platform is, the product stance, golden paths, layering, day-2 operations, and how to measure a platform | [Read](/docs/platform_engineering/) | [Download](/field-manuals/platform_engineering.pdf) | [Download](/field-manuals/epub/platform_engineering.epub) |
+| Open Source Repos | Licenses, DCO, signed releases, SECURITY.md, review discipline, CI gates, and governance for a public repository | [Read](/docs/open_source_repos/) | [Download](/field-manuals/open_source_repos.pdf) | [Download](/field-manuals/epub/open_source_repos.epub) |
+| PR Review | Triage a backlog, find work that already landed, test the merged tree, and check blast radius before you approve | [Read](/docs/pr_review/) | [Download](/field-manuals/pr_review.pdf) | [Download](/field-manuals/epub/pr_review.epub) |
