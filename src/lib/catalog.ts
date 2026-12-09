@@ -11,7 +11,7 @@ export type Module = {
   description: string;
 };
 
-export async function loadCatalog(): Promise<{ modules: Module[]; pdfs: string[] }> {
+export async function loadCatalog(): Promise<{ modules: Module[]; pdfs: string[]; epubs: string[] }> {
   const docs = await getCollection('docs');
   const modules: Module[] = docs
     .filter((e) => {
@@ -30,5 +30,7 @@ export async function loadCatalog(): Promise<{ modules: Module[]; pdfs: string[]
     .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()));
   const pdfs = readdirSync(join(process.cwd(), 'public', 'field-manuals'))
     .filter((f) => f.endsWith('.pdf'));
-  return { modules, pdfs };
+  const epubs = readdirSync(join(process.cwd(), 'public', 'field-manuals', 'epub'))
+    .filter((f) => f.endsWith('.epub'));
+  return { modules, pdfs, epubs };
 }
