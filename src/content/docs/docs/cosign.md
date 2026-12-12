@@ -3,7 +3,7 @@ title: "Cosign and Sigstore Field Manual"
 description: "Sign container images, attestations and files with a key or a CI identity, verify them anywhere, and enforce signatures at cluster admission."
 sidebar:
   label: "Cosign"
-  order: 52
+  order: 54
 ---
 
 Download the [Cosign PDF](/field-manuals/cosign.pdf) for offline use, the [EPUB](/field-manuals/epub/cosign.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cosign-and-sigstore-field-manual).

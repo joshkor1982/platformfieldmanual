@@ -3,7 +3,7 @@ title: "Longhorn Field Manual"
 description: "Run Longhorn block storage on Kubernetes: prepare nodes, provision replicated volumes, back up to an external target, and prove the restore."
 sidebar:
   label: "Longhorn"
-  order: 12
+  order: 13
 ---
 
 Download the [Longhorn PDF](/field-manuals/longhorn.pdf) for offline use, the [EPUB](/field-manuals/epub/longhorn.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#longhorn-field-manual).

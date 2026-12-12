@@ -3,7 +3,7 @@ title: "Helm Field Manual"
 description: "Install, upgrade, render, roll back, and debug Helm charts and releases with the Helm 4 CLI."
 sidebar:
   label: "Helm"
-  order: 4
+  order: 5
 ---
 
 Download the [Helm PDF](/field-manuals/helm.pdf) for offline use, the [EPUB](/field-manuals/epub/helm.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#helm-field-manual).

@@ -3,7 +3,7 @@ title: "Aster Field Manual"
 description: "Evaluate Aster, an offline-first data mesh, in a lab: build it from source, run two nodes that publish while disconnected and catch up on contact, understand its identity and protection model, and read the failures you will meet."
 sidebar:
   label: "Aster"
-  order: 84
+  order: 86
 ---
 
 Download the [Aster PDF](/field-manuals/aster.pdf) for offline use, the [EPUB](/field-manuals/epub/aster.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#aster-field-manual).

@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 111 field manuals, one page per tool."
+description: "The online edition of all 112 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 111 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 112 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 111 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 112 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -71,6 +71,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
+| Bare Metal and Hypervisors | Choose how Kubernetes runs on servers you own, pick a hypervisor, node operating system and distribution, describe clusters as data with Cluster API and OpenTofu, and fix nodes that will not boot, join or migrate | [Read](/docs/bare_metal_hypervisors/) |  |  |
 | Terraform | Provision infrastructure from code with Terraform or OpenTofu: plan and apply safely, keep state healthy, adopt existing resources, and recover when a run goes wrong | [Read](/docs/terraform/) | [Download](/field-manuals/terraform.pdf) | [Download](/field-manuals/epub/terraform.epub) |
 | Ansible | Configure the machines you run with Ansible: inventory, ad hoc commands, playbook runs, variables, vault, collections offline, upgrades, and the debugging flags that matter | [Read](/docs/ansible/) | [Download](/field-manuals/ansible.pdf) | [Download](/field-manuals/epub/ansible.epub) |
 | Harbor | Install, secure, replicate, scan, sign, back up, and repair a private Harbor registry, on Kubernetes or a single disconnected host | [Read](/docs/harbor/) | [Download](/field-manuals/harbor.pdf) | [Download](/field-manuals/epub/harbor.epub) |

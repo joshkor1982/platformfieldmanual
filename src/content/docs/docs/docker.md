@@ -3,7 +3,7 @@ title: "Docker Field Manual"
 description: "What containers and images are, and the Docker commands to build, run, network, store, ship, clean up and rescue them from the command line."
 sidebar:
   label: "Docker"
-  order: 10
+  order: 11
 ---
 
 Download the [Docker PDF](/field-manuals/docker.pdf) for offline use, the [EPUB](/field-manuals/epub/docker.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#docker-field-manual).

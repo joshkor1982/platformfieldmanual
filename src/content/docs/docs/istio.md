@@ -3,7 +3,7 @@ title: "Istio Field Manual"
 description: "Install Istio in sidecar or ambient mode, onboard workloads, prove mTLS, route and authorize traffic, upgrade by revision, and debug the proxies."
 sidebar:
   label: "Istio"
-  order: 5
+  order: 6
 ---
 
 Download the [Istio PDF](/field-manuals/istio.pdf) for offline use, the [EPUB](/field-manuals/epub/istio.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#istio-field-manual).

@@ -3,7 +3,7 @@ title: "Cilium Field Manual"
 description: "Install Cilium in a lab cluster, prove pod connectivity, enforce and observe network policy with Hubble, and find where packets stop."
 sidebar:
   label: "Cilium"
-  order: 25
+  order: 26
 ---
 
 Download the [Cilium PDF](/field-manuals/cilium.pdf) for offline use, the [EPUB](/field-manuals/epub/cilium.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cilium-field-manual).

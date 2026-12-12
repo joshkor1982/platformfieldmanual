@@ -3,7 +3,7 @@ title: "Linkerd Field Manual"
 description: "Install Linkerd, inject the proxy, prove mutual TLS by default, route and retry traffic, read the golden metrics, and choose it against Istio."
 sidebar:
   label: "Linkerd"
-  order: 7
+  order: 8
 ---
 
 Download the [Linkerd PDF](/field-manuals/linkerd.pdf) for offline use, the [EPUB](/field-manuals/epub/linkerd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#linkerd-field-manual).

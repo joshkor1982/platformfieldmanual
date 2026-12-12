@@ -3,7 +3,7 @@ title: "Kubernetes RBAC and Pod Security Field Manual"
 description: "Who may do what, and what a pod may do: authentication, RBAC, service accounts, Pod Security Admission, NetworkPolicy, audit logging and control plane hardening, by command."
 sidebar:
   label: "Kubernetes Security"
-  order: 3
+  order: 4
 ---
 
 Download the [Kubernetes Security PDF](/field-manuals/kubernetes_security.pdf) for offline use, the [EPUB](/field-manuals/epub/kubernetes_security.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubernetes-rbac-and-pod-security-field-manual).
