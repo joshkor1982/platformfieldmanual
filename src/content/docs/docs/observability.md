@@ -3,14 +3,14 @@ title: "Observability Field Manual"
 description: "Choose what to measure, set SLOs and error budgets, and design alerts that page only for real user pain."
 sidebar:
   label: "Observability"
-  order: 88
+  order: 93
 ---
 
 Download the [Observability PDF](/field-manuals/observability.pdf) for offline use, the [EPUB](/field-manuals/epub/observability.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#observability-field-manual).
 
 ## About This Manual
 
-This manual covers the goals of observability rather than one tool: what to measure, how to turn measurements into service level objectives, how to alert on them so that a page means real user pain, how to probe services from outside, how to query logs, and how to know your monitoring still works. It also deploys the pieces no other manual owns: the Loki log store and the blackbox_exporter probe. The tool manuals own the rest: [Prometheus](/docs/prometheus/) for metrics, PromQL (the Prometheus query language), rules and Alertmanager routing; [Grafana](/docs/grafana/) for dashboards; [OpenTelemetry](/docs/opentelemetry/) for instrumentation, traces and the OpenTelemetry Collector. It is for engineers who run services and are on call, or soon will be. If you are on call now, go to [When It Breaks](#when-it-breaks). To add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos), then [Alert on Burn Rate](#alert-on-burn-rate). To install Loki or blackbox_exporter, go to [Deploy the Observability Stack](#deploy-the-observability-stack).
+This manual covers the goals of observability rather than one tool: what to measure, how to turn measurements into service level objectives, how to alert on them so that a page means real user pain, how to probe services from outside, how to query logs, how to control what telemetry costs, and how to know your monitoring still works. It also deploys the pieces no other manual owns: the Loki log store and the blackbox_exporter probe. The tool manuals own the rest: [Prometheus](/docs/prometheus/) for metrics, PromQL (the Prometheus query language), rules and Alertmanager routing; [Grafana](/docs/grafana/) for dashboards; [OpenTelemetry](/docs/opentelemetry/) for instrumentation, traces and the OpenTelemetry Collector. It is for engineers who run services and are on call, or soon will be. If you are on call now, go to [When It Breaks](#when-it-breaks). To add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos), then [Alert on Burn Rate](#alert-on-burn-rate). To install Loki or blackbox_exporter, go to [Deploy the Observability Stack](#deploy-the-observability-stack).
 
 The practices come from Google's Site Reliability Engineering (SRE) book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The deploy steps pin the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules also run unchanged on the Prometheus 3.13 long-term support line. You need a running Prometheus to try the rules; [the Prometheus manual](/docs/prometheus/) sets one up and helps you choose between the two lines, and [the Grafana manual](/docs/grafana/) deploys Grafana. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`.
 
@@ -540,6 +540,145 @@ List the streams a selector matches. This is how you check the cardinality of Lo
 $ logcli series '{job="nginx"}'
 ```
 
+## Control Metrics Cost and Label Cardinality
+
+Every signal in this manual costs memory, disk and query time, and the cost grows without anyone deciding it should. For metrics the cost driver is cardinality, defined in [What Observability Is](#what-observability-is): the number of distinct label combinations. For logs it is bytes, and for traces it is the number of traces kept. This section shows how to count the cost before you add it, how to find what costs the most today, and how to cut it at the point where data enters each store. [The Capacity Math manual](/docs/capacity_math/#estimate-log-and-metrics-volume) turns these counts into disk sizes.
+
+### Count the Series Before You Add a Label
+
+The number of series a metric produces is the product of the number of values of each of its labels. Take a request latency histogram, `http_request_duration_seconds`, with these labels:
+
+| Label | Distinct Values |
+| --- | --- |
+| `method` | 4 (GET, POST, PUT, DELETE) |
+| `route` | 25 route templates, such as `/orders/{id}` |
+| `code` | 5 (200, 201, 400, 404, 500) |
+
+That is up to 4 x 25 x 5 = 500 label combinations. A classic histogram stores one series per bucket plus a `_sum` and a `_count` series. With 12 buckets (11 bounds plus `+Inf`), each combination costs 14 series, so the metric costs 500 x 14 = 7,000 series per pod. Prometheus adds an `instance` label for each scrape target, so 20 pods cost 140,000 series.
+
+Scraped every 30 seconds, 140,000 series are 4,667 samples per second. At the 1 to 2 bytes per sample that the Prometheus storage documentation gives, 15 days of retention needs up to about 12 GB of disk for this one metric.
+
+Now someone adds a `customer_id` label with 2,000 customers. Every existing combination can now appear once per customer, so the worst case is 140,000 x 2,000 = 280 million series. No Prometheus server holds that. This is why labels must have a small, fixed set of values: the multiplication happens on every label at once.
+
+Two changes shrink the count without losing the question you want to answer. Use the route template (`/orders/{id}`), never the raw path (`/orders/12345`). And consider native histograms, which store all buckets of one label combination in a single series; the [Prometheus manual](/docs/prometheus/#scrape-native-histograms) covers turning them on.
+
+### Find the Metrics and Labels That Cost the Most
+
+When a Prometheus server already grows, find the biggest contributors before you change anything. The Prometheus web interface shows them on the **TSDB Status** page, at `/tsdb-status` on the server, under the Status menu. TSDB (time series database) is Prometheus's storage engine. The page lists the metric names with the most series and the labels with the most distinct values. [The Prometheus manual](/docs/prometheus/#control-cardinality) shows the same data from the `/api/v1/status/tsdb` endpoint with `curl` and `jq`.
+
+These PromQL queries answer the same questions from the Graph page. The metric names with the most series:
+
+```text
+topk(10, count by (__name__) ({__name__=~".+"}))
+```
+
+The scrape jobs that contribute the most series:
+
+```text
+topk(10, count by (job) ({__name__=~".+"}))
+```
+
+The number of distinct values of one label on one metric, here `route` on `http_requests_total`:
+
+```text
+count(count by (route) (http_requests_total))
+```
+
+The targets that return the most samples per scrape. Prometheus records `scrape_samples_scraped` for every target, and `scrape_samples_post_metric_relabeling` for the count that remains after the rules in the next section:
+
+```text
+topk(10, scrape_samples_scraped)
+```
+
+Queries that match every series are expensive. Run them when you investigate, not from a dashboard that refreshes every few seconds.
+
+### Drop Series at Scrape Time
+
+The cheapest series is one Prometheus never stores. `metric_relabel_configs` in a scrape job run after the scrape and before storage, so they can drop whole metrics or remove a label. [The Prometheus manual](/docs/prometheus/#keep-or-drop-targets-labels-and-metrics) shows the `drop` and `labeldrop` actions. When a target exposes hundreds of metrics and you use a few, an allowlist with `keep` is shorter. This job stores only the request counter and the latency histogram:
+
+```yaml
+scrape_configs:
+  - job_name: checkout
+    static_configs:
+      - targets: [192.0.2.21:8080]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "http_requests_total|http_request_duration_seconds_(bucket|sum|count)"
+        action: keep
+```
+
+Prometheus still records `up` and the other `scrape_*` series for the target, because it creates them itself after the relabel step.
+
+Remove a label only when the remaining labels still tell the series apart. If two series differ only in the label you drop, they become one series with the same name and labels, and the values you query from it are wrong. Fixing the instrumentation in the application is the long-term fix; a relabel rule is the immediate protection.
+
+### Cap What One Target Can Send
+
+A single deploy that adds a bad label can multiply series within minutes. Scrape limits stop one target from taking the whole server down with it. Each can be set in the `global` block or per scrape job, and each defaults to 0, which means no limit:
+
+| Setting | What It Limits |
+| --- | --- |
+| `sample_limit` | Samples per scrape, counted after `metric_relabel_configs` |
+| `label_limit` | Labels per sample |
+| `label_name_length_limit` | Length of a label name, in bytes |
+| `label_value_length_limit` | Length of a label value, in bytes |
+| `target_limit` | Targets per scrape job, after target relabeling (marked experimental) |
+
+When a scrape breaks `sample_limit` or one of the label limits, Prometheus treats the whole scrape as failed and stores none of its samples. The target shows `health=down` with the error `sample limit exceeded`, `up` drops to 0, and `prometheus_target_scrapes_exceeded_sample_limit_total` increases. That is louder than a slow memory climb, so you notice it. Set `sample_limit` to about twice what the target sends today, read from `scrape_samples_post_metric_relabeling`, and alert on `up == 0` as usual:
+
+```yaml
+scrape_configs:
+  - job_name: checkout
+    sample_limit: 20000
+    label_limit: 30
+    static_configs:
+      - targets: [192.0.2.21:8080]
+```
+
+### Keep Aggregates With Recording Rules
+
+Dashboards often need only a total per service, not a series per pod. A recording rule, introduced in [Define SLIs and SLOs](#define-slis-and-slos), computes the aggregate on a schedule and stores the small result:
+
+```yaml
+groups:
+  - name: http-aggregates
+    rules:
+      - record: job_route_code:http_requests:rate5m
+        expr: sum by (job, route, code) (rate(http_requests_total[5m]))
+```
+
+The rule drops the `instance` label, so 20 pods' series collapse into one per route and code. Dashboards and alerts that read the recorded series load faster.
+
+A recording rule does not remove the raw series; Prometheus still stores them. It saves query cost, not storage. To save storage too, send only the recorded series to long-term storage and keep the raw series on the local server. Prometheus applies one retention period to every series it stores, so the split between short-lived raw data and long-lived aggregates happens between two stores. [The Prometheus manual](/docs/prometheus/#remote-write) covers `remote_write` and its `write_relabel_configs`, which choose what leaves the server.
+
+### Control Log Volume and Retention
+
+Log cost grows with bytes, so cut bytes at the source first. Lower the log level of chatty services, stop logging successful health checks, and drop lines you never query at the agent before they cross the network. [The Fluent Bit manual](/docs/fluent_bit/#filter-and-enrich-records-in-flight) shows filters that drop records.
+
+Loki also has a cardinality limit, because each distinct label set is a stream. In Loki 3.7.11 the defaults allow 5,000 active streams per tenant (`max_global_streams_per_user`) and 15 labels per stream (`max_label_names_per_series`). Loki refuses lines that would go over and counts them in `loki_discarded_samples_total`. Keep request IDs and user IDs in the log line, never in labels.
+
+Loki keeps logs forever by default (`retention_period: 0s`). Retention runs only when the compactor has it turned on. The compactor needs a store for delete requests, and the index period must be 24 hours, as the schema in [Deploy the Observability Stack](#deploy-the-observability-stack) sets. This configuration keeps all logs for 31 days and logs from the `dev` namespace for 1 day:
+
+```yaml
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+limits_config:
+  retention_period: 744h
+  retention_stream:
+    - selector: '{namespace="dev"}'
+      priority: 1
+      period: 24h
+```
+
+A `retention_stream` period must be at least 24 hours. When rules overlap, the higher `priority` wins. This is Loki's native configuration format, as in the Compose deployment. With the Helm chart, put the same keys under `loki.compactor` and `loki.limits_config` in `values.yaml`, and set `working_directory` to a path on the chart's volume, such as `/var/loki/compactor`.
+
+Sampling logs means keeping a fixed share and discarding the rest. The OpenTelemetry Collector's `probabilistic_sampler` processor can do it for logs (its log support is alpha). Use it only for repetitive, high-volume lines such as access logs of successful requests. Never sample error logs or audit logs, because the one line you need may be the one you discarded.
+
+### Sample Traces
+
+Traces are usually the largest signal by volume, so most systems keep only a share of them. Head sampling decides at the start of a request and is cheap. Tail sampling decides after the trace completes, so it can keep every trace with an error or high latency, and it costs Collector memory. [Sample With an Explicit Loss Budget](/docs/opentelemetry/#sample-with-an-explicit-loss-budget) in the OpenTelemetry manual configures both. Keep request-rate and error-rate metrics beside sampled traces, so a sparse trace view is never mistaken for low traffic.
+
 ## Monitor the Monitoring
 
 Every monitoring system can fail without raising an alert. A stopped Prometheus sends no alerts, and that looks exactly like a healthy system. These checks tell you when the monitoring itself has stopped working.
@@ -593,7 +732,7 @@ $ amtool alert add alertname=PipelineTest severity=page --annotation=summary='Sc
 
 ## When It Breaks
 
-Each entry below starts from what you see. The first three are about alerts, the next three about metrics and probes, then two about Loki and one about traces.
+Each entry below starts from what you see. The first three are about alerts, the next four about metrics and probes, then two about Loki and one about traces.
 
 ### Pages Nobody Acts On
 
@@ -696,7 +835,23 @@ Symptom: Prometheus memory and disk use climb, queries slow down, and `prometheu
 topk(10, count by (__name__) ({__name__!=""}))
 ```
 
-Drop the label at scrape time and fix the instrumentation. [The Prometheus manual](/docs/prometheus/) covers the status API of the time series database (TSDB) and `metric_relabel_configs`. If the data arrives through the OpenTelemetry Collector, fix the attribute at the source as [the OpenTelemetry manual](/docs/opentelemetry/) describes.
+Drop the label at scrape time and fix the instrumentation. [Control Metrics Cost and Label Cardinality](#control-metrics-cost-and-label-cardinality) shows how to find the label, drop it with `metric_relabel_configs` and cap each target with `sample_limit`. [The Prometheus manual](/docs/prometheus/) covers the status API of the time series database (TSDB). If the data arrives through the OpenTelemetry Collector, fix the attribute at the source as [the OpenTelemetry manual](/docs/opentelemetry/) describes.
+
+### A Target Shows Down With Sample Limit Exceeded
+
+Symptom: a target that answers in a browser shows `down` on the Prometheus targets page with the error `sample limit exceeded`, its `up` series is 0, and its graphs have a gap that starts at a deploy.
+
+The target now returns more samples than the job's `sample_limit` allows, so Prometheus discards the whole scrape. The usual cause is a new metric or a new label in the deploy; less often, the limit was set too close to normal traffic. See how many samples the target sent before the limit tripped, and how many times it tripped:
+
+```text
+scrape_samples_post_metric_relabeling{job="<job>"}
+```
+
+```text
+increase(prometheus_target_scrapes_exceeded_sample_limit_total[1h])
+```
+
+Fetch the target's `/metrics` page and compare it with the previous release to find the new metric or label. Drop it with `metric_relabel_configs` or fix the instrumentation, as [Control Metrics Cost and Label Cardinality](#control-metrics-cost-and-label-cardinality) shows. Raise `sample_limit` only when the new series are expected and you have checked that the server has memory for them.
 
 ### Loki Pod Stays Pending or Keeps Restarting After the Helm Install
 
@@ -800,6 +955,19 @@ Everyday commands:
 | Follow logs live | `logcli query --tail '<selector>'` |
 | Check Loki label cardinality | `logcli series '<selector>'` |
 
+Cost and cardinality controls:
+
+| Task | Setting or Query |
+| --- | --- |
+| Metric names with the most series | `topk(10, count by (__name__) ({__name__=~".+"}))` |
+| Samples each target sends | `topk(10, scrape_samples_scraped)` |
+| Cardinality page in the web interface | `/tsdb-status` on the Prometheus server |
+| Keep only listed metrics | `metric_relabel_configs` with `action: keep` |
+| Cap samples per scrape | `sample_limit` (0 = no limit; over the limit fails the whole scrape) |
+| Cap labels per sample | `label_limit` |
+| Loki stream limit per tenant | `max_global_streams_per_user` (default 5,000) |
+| Loki retention | `compactor.retention_enabled: true` and `limits_config.retention_period` (default `0s`, keep forever) |
+
 Default ports:
 
 | Component | Port |
@@ -837,4 +1005,8 @@ Alert checklist:
 - [`grafana-community/loki` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/loki) and [Loki's monolithic Helm install guide](https://grafana.com/docs/loki/latest/setup/install/helm/install-monolithic/): the Helm chart, its deployment modes and the filesystem-storage values used above.
 - [`prometheus-community/prometheus-blackbox-exporter` on Artifact Hub](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter): the Helm chart for blackbox_exporter and its default `http_2xx` module.
 - [Loki Docker image](https://hub.docker.com/r/grafana/loki) and [configuration file reference](https://grafana.com/docs/loki/latest/configure/): the official container image and the native configuration format used in the Compose deployment, and the [image's Dockerfile](https://github.com/grafana/loki/blob/main/cmd/loki/Dockerfile), which shows a distroless base with no shell or `wget`.
+- [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/) and [storage](https://prometheus.io/docs/prometheus/latest/storage/): `metric_relabel_configs`, `sample_limit` and the other scrape limits with their defaults, bytes per sample and the single retention period.
+- [Prometheus jobs and instances](https://prometheus.io/docs/concepts/jobs_instances/): `up`, `scrape_samples_scraped`, `scrape_samples_post_metric_relabeling` and the other series Prometheus records for each scrape.
+- [Loki retention](https://grafana.com/docs/loki/latest/operations/storage/retention/): compactor retention settings, `retention_period`, `retention_stream` and its 24-hour minimum.
+- [OpenTelemetry Collector probabilistic sampler](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/probabilisticsamplerprocessor/README.md): sampling for logs and traces and the stability of each.
 - [OpenTelemetry signals](https://opentelemetry.io/docs/concepts/signals/) and [Collector internal telemetry](https://opentelemetry.io/docs/collector/internal-telemetry/): signal definitions and Collector failure metrics.

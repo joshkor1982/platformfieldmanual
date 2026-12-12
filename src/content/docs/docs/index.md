@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 113 field manuals, one page per tool."
+description: "The online edition of all 119 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 113 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 119 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 113 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 119 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -22,11 +22,13 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | --- | --- | --- | --- | --- |
 | Kubernetes | The core Kubernetes objects and kubectl: install, contexts, reading and changing objects, rollouts, debugging pods and nodes, and cluster triage by symptom | [Read](/docs/kubernetes/) | [Download](/field-manuals/kubernetes.pdf) | [Download](/field-manuals/epub/kubernetes.epub) |
 | Kubernetes Security | Who may do what, and what a pod may do: authentication, RBAC, service accounts, Pod Security Admission, NetworkPolicy, audit logging and control plane hardening, by command | [Read](/docs/kubernetes_security/) | [Download](/field-manuals/kubernetes_security.pdf) | [Download](/field-manuals/epub/kubernetes_security.epub) |
+| Multi-Tenancy | Share one Kubernetes cluster between teams or customers: build a tenant boundary from namespaces, RBAC, quotas, network policy and Pod Security, add Capsule or vCluster when namespaces are not enough, and prove that one tenant cannot see, change or starve another | [Read](/docs/multi_tenancy/) |  |  |
 | Helm | Install, upgrade, render, roll back, and debug Helm charts and releases with the Helm 4 CLI | [Read](/docs/helm/) | [Download](/field-manuals/helm.pdf) | [Download](/field-manuals/epub/helm.epub) |
 | Istio | Install Istio in sidecar or ambient mode, onboard workloads, prove mTLS, route and authorize traffic, upgrade by revision, and debug the proxies | [Read](/docs/istio/) | [Download](/field-manuals/istio.pdf) | [Download](/field-manuals/epub/istio.epub) |
 | etcd | Run, inspect, compact, back up and restore etcd with etcdctl and etcdutl, standalone or under kubeadm and k3s, and keep quorum through failures | [Read](/docs/etcd/) | [Download](/field-manuals/etcd.pdf) | [Download](/field-manuals/epub/etcd.epub) |
 | Linkerd | Install Linkerd, inject the proxy, prove mutual TLS by default, route and retry traffic, read the golden metrics, and choose it against Istio | [Read](/docs/linkerd/) |  |  |
 | KEDA | Install KEDA, scale a Deployment on Kafka or NATS lag and a Prometheus query, run a ScaledJob per message, and read why a ScaledObject did or did not scale | [Read](/docs/keda/) |  |  |
+| Cluster Autoscaling | Add and remove Kubernetes nodes automatically with Cluster Autoscaler, Karpenter or a managed cloud autoscaler, keep the right pods safe during scale-down, and find out why a node was or was not added | [Read](/docs/cluster_autoscaling/) |  |  |
 | KubeVirt | Run virtual machines on Kubernetes with KubeVirt: install the operator, import disk images with CDI, create and access VMs with virtctl, live migrate them, and find where a VM fails to start | [Read](/docs/kubevirt/) |  |  |
 
 ## Runtime
@@ -53,6 +55,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | nginx | Run nginx as a web server and reverse proxy: request routing, upstreams, TLS, streaming, caching, rate limits, safe reloads and the failures you meet most | [Read](/docs/nginx/) | [Download](/field-manuals/nginx.pdf) | [Download](/field-manuals/epub/nginx.epub) |
 | HAProxy | Run HAProxy as a TCP and HTTP load balancer: backend pools, health checks, TLS, client addresses, rate limits, draining servers through the runtime API, and the failures you meet most | [Read](/docs/haproxy/) | [Download](/field-manuals/haproxy.pdf) | [Download](/field-manuals/epub/haproxy.epub) |
 | Traefik | Run Traefik Proxy v3: install and routing configuration, the file, Docker and Kubernetes providers, certificates and ACME, mutual TLS, backend TLS, upgrades and the failures you meet most | [Read](/docs/traefik/) | [Download](/field-manuals/traefik.pdf) | [Download](/field-manuals/epub/traefik.epub) |
+| Caddy | Run Caddy as a web server and reverse proxy with automatic HTTPS: write a Caddyfile, get certificates from ACME or a local CA, balance and health-check backends, deploy with Docker Compose or Kubernetes, run it disconnected, and fix the failures you meet most | [Read](/docs/caddy/) |  |  |
 | Cilium | Install Cilium in a lab cluster, prove pod connectivity, enforce and observe network policy with Hubble, and find where packets stop | [Read](/docs/cilium/) | [Download](/field-manuals/cilium.pdf) | [Download](/field-manuals/epub/cilium.epub) |
 | Multus and SR-IOV | Give a Kubernetes pod a second network interface on a physical VLAN with Multus, or a hardware slice of a network card with SR-IOV, on RKE2, K3s or any cluster, and find the fault when the interface does not appear | [Read](/docs/multus_sriov/) |  |  |
 | Envoy | Configure Envoy's listeners, routes and clusters, terminate TLS, read its admin stats, deploy it standalone, and know when Envoy Gateway is the better fit | [Read](/docs/envoy/) |  |  |
@@ -72,6 +75,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
+| Choosing Your Automation Layer | Decide which automation tool owns each layer of a platform, from firmware to applications, connect the tools at clean hand-off points, and stop two tools from fighting over the same resource | [Read](/docs/automation_layer/) |  |  |
 | Bare Metal and Hypervisors | Choose how Kubernetes runs on servers you own, pick a hypervisor, node operating system and distribution, describe clusters as data with Cluster API and OpenTofu, and fix nodes that will not boot, join or migrate | [Read](/docs/bare_metal_hypervisors/) |  |  |
 | Terraform | Provision infrastructure from code with Terraform or OpenTofu: plan and apply safely, keep state healthy, adopt existing resources, and recover when a run goes wrong | [Read](/docs/terraform/) | [Download](/field-manuals/terraform.pdf) | [Download](/field-manuals/epub/terraform.epub) |
 | Ansible | Configure the machines you run with Ansible: inventory, ad hoc commands, playbook runs, variables, vault, collections offline, upgrades, and the debugging flags that matter | [Read](/docs/ansible/) | [Download](/field-manuals/ansible.pdf) | [Download](/field-manuals/epub/ansible.epub) |
@@ -120,6 +124,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Git | Commit, branch, rebase, search history, undo mistakes, sign your work and recover lost commits with Git 2.56, offline and from the command line | [Read](/docs/git/) | [Download](/field-manuals/git.pdf) | [Download](/field-manuals/epub/git.epub) |
 | GitLab | Write GitLab 19.6 pipelines, run and register runners, drive GitLab from glab and the REST API, and back up and upgrade a self-managed instance | [Read](/docs/gitlab/) | [Download](/field-manuals/gitlab.pdf) | [Download](/field-manuals/epub/gitlab.epub) |
 | CI/CD Pipelines | How CI/CD pipelines work in any system, then GitHub Actions and Tekton in depth: triggers, jobs, runners, caching, secrets and OIDC, and debugging failed runs | [Read](/docs/pipelines/) | [Download](/field-manuals/pipelines.pdf) | [Download](/field-manuals/epub/pipelines.epub) |
+| Golden Path to Production | Build one reusable path that takes every change from a commit to production the same safe way: build once, test, scan, sign, deploy by GitOps, promote the same digest, verify, and roll back | [Read](/docs/golden_path/) |  |  |
 | Argo CD | Install Argo CD, then create, sync, diff, roll back, and debug GitOps Applications with the argocd CLI | [Read](/docs/argocd/) | [Download](/field-manuals/argocd.pdf) | [Download](/field-manuals/epub/argocd.epub) |
 | Flux | Bootstrap Flux, then reconcile, suspend, trace, upgrade, and debug GitOps delivery from the flux CLI | [Read](/docs/flux/) | [Download](/field-manuals/flux.pdf) | [Download](/field-manuals/epub/flux.epub) |
 | Backstage | Stand up Backstage's software catalog, scaffold a service with a template, render its docs, sign users in, and deploy, upgrade and back it up in production | [Read](/docs/backstage/) |  |  |
@@ -194,6 +199,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
 | PR Review | Review a pull request by checking its claims yourself: triage a backlog, find work that already landed, test main plus the change, and size the blast radius before you approve | [Read](/docs/pr_review/) | [Download](/field-manuals/pr_review.pdf) | [Download](/field-manuals/epub/pr_review.epub) |
+| Executable Standards | Turn written engineering rules and coding-agent instructions into checks that block a bad change, and protect those checks so nobody can skip them quietly | [Read](/docs/executable_standards/) |  |  |
 | Testing | How to test platform code so a green build means something: the test pyramid, test doubles, table-driven and property tests, coverage and mutation testing, infrastructure tests, CI gating, and flaky test triage | [Read](/docs/testing/) | [Download](/field-manuals/testing.pdf) | [Download](/field-manuals/epub/testing.epub) |
 | Software Teams | Agile and XP without the ceremony: what each practice buys, Scrum versus Kanban, trunk-based development, review as teaching, the five DORA metrics, team topologies, and how team practice fails | [Read](/docs/software_teams/) | [Download](/field-manuals/software_teams.pdf) | [Download](/field-manuals/epub/software_teams.epub) |
 | Open Source Repos | Run a public repository strangers can build, trust and contribute to: licenses, DCO, signed releases, SECURITY.md, repository rules, CI hardening and governance | [Read](/docs/open_source_repos/) | [Download](/field-manuals/open_source_repos.pdf) | [Download](/field-manuals/epub/open_source_repos.epub) |

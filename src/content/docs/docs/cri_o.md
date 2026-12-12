@@ -3,7 +3,7 @@ title: "CRI-O Field Manual"
 description: "Install and configure CRI-O as a kubeadm node's container runtime, read it with crictl, manage images and registry mirrors, and align upgrades with the Kubernetes minor version."
 sidebar:
   label: "CRI-O"
-  order: 16
+  order: 18
 ---
 
 Download the [CRI-O PDF](/field-manuals/cri_o.pdf) for offline use, the [EPUB](/field-manuals/epub/cri_o.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cri-o-field-manual).

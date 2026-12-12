@@ -3,14 +3,14 @@ title: "Secrets Management Field Manual"
 description: "Keep credentials out of git, images and logs: encrypt them in git, pull them from a store, or inject them at runtime, then rotate without an outage."
 sidebar:
   label: "Secrets"
-  order: 50
+  order: 54
 ---
 
 Download the [Secrets PDF](/field-manuals/secrets.pdf) for offline use, the [EPUB](/field-manuals/epub/secrets.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#secrets-management-field-manual).
 
 ## About This Manual
 
-This manual covers storing and delivering credentials on a Kubernetes platform: finding where secrets leak, hardening Kubernetes Secrets, and running the tools that keep plaintext out of git and etcd. Those tools are Sealed Secrets, SOPS with age, External Secrets Operator, OpenBao and HashiCorp Vault (which share a command surface), the Secrets Store CSI Driver and Reloader. It assumes you know [Kubernetes](/docs/kubernetes/) objects and [Helm](/docs/helm/). Signing keys for container images are covered in the [Cosign Field Manual](/docs/cosign/), TLS certificate issuance in the [cert-manager Field Manual](/docs/cert_manager/), and replacing static credentials with workload identity in the [SPIRE Field Manual](/docs/spire/). If a secret has leaked, go first to [A Secret Was Committed to Git](#a-secret-was-committed-to-git). To pick a tool, start at [Choose a Delivery Pattern](#choose-a-delivery-pattern). If an application still uses an old value, go to [Pod Gets a Stale Secret](#pod-gets-a-stale-secret).
+This manual covers storing and delivering credentials on a Kubernetes platform: finding where secrets leak, hardening Kubernetes Secrets, and running the tools that keep plaintext out of git and etcd. Those tools are Sealed Secrets, SOPS with age, External Secrets Operator, OpenBao and HashiCorp Vault (which share a command surface), the Secrets Store CSI Driver and Reloader. It assumes you know [Kubernetes](/docs/kubernetes/) objects and [Helm](/docs/helm/). Signing keys for container images are covered in the [Cosign Field Manual](/docs/cosign/), TLS certificate issuance in the [cert-manager Field Manual](/docs/cert_manager/), and replacing static credentials with workload identity in the [SPIRE Field Manual](/docs/spire/). If a secret has leaked, go first to [A Secret Was Committed to Git](#a-secret-was-committed-to-git). To pick a tool, start at [Choose a Delivery Pattern](#choose-a-delivery-pattern); if Flux or Argo CD applies your configuration from Git, continue to [Choose a Pattern When Your Configuration Lives in Git](#choose-a-pattern-when-your-configuration-lives-in-git). If an application still uses an old value, go to [Pod Gets a Stale Secret](#pod-gets-a-stale-secret).
 
 It was written against **External Secrets Operator v2.15.0** (released 2026-11-10, Helm chart 2.15.0), **Sealed Secrets v0.41.2** (2026-10-26, Helm chart 2.22.0), **SOPS v3.13.3** (2026-07-23), **age v1.4.0** (2026-12-01), **OpenBao v2.7.3** (2026-11-19, Helm chart 0.30.8), **Vault 2.2.2** (2026-11-12, Helm chart 0.35.0), **Secrets Store CSI Driver v1.6.2** (2026-11-05, Helm chart 1.6.2) and **Reloader v1.4.25** (2026-11-20, Helm chart 2.2.21). Every command, flag and configuration key was checked against each project's official documentation and repository on 2026-12-12. Every value shown as `<password>`, `<token>` or `<api-key>` is a placeholder. The `$` is the shell prompt; do not type it.
 
@@ -218,6 +218,51 @@ Kubernetes Secrets alone leave two gaps: the value must come from somewhere, and
 **Inject at runtime** when the secret must never sit in etcd. This pattern requires that the application reads files, and it makes Pod startup depend on the store being reachable. The Secrets Store CSI Driver is a Container Storage Interface (CSI) driver: a volume plugin that fetches values from the store and mounts them as files.
 
 Most platforms run two patterns: a store with ESO for most credentials, and encrypt-in-git for the bootstrap secrets that the store itself needs before it can start.
+
+## Choose a Pattern When Your Configuration Lives in Git
+
+GitOps is the practice of keeping the desired state of a cluster in a Git repository and letting a controller, such as [Flux](/docs/flux/) or [Argo CD](/docs/argocd/), apply what Git holds. Everything the cluster runs must then come from Git, including the reference to every secret. Git must never hold a secret as plain text, because every clone keeps every commit forever. So each pattern answers one question differently: what goes into Git in place of the secret?
+
+This section compares the tools in this manual for that case. Each row links to the section that sets the tool up. The terms used in the tables:
+
+- **What Git holds**: the file you commit.
+- **Plaintext lives in**: every place the readable value exists while the system runs.
+- **Who can decrypt**: who can turn what Git holds, or what the cluster holds, back into the value.
+
+| Pattern | What Git Holds | Plaintext Lives In | Who Can Decrypt |
+| --- | --- | --- | --- |
+| [Sealed Secrets](#sealed-secrets) | A `SealedSecret`: ciphertext for one cluster | etcd, as a Kubernetes Secret | The controller, with its private key; anyone holding a key backup; anyone who can read the resulting Secret |
+| [SOPS decrypted by Flux](#decrypt-sops-files-in-flux) | Manifests with encrypted values | etcd, as a Kubernetes Secret | Every age recipient: the people listed in `.sops.yaml` and the cluster's identity |
+| SOPS with the helm-secrets plugin | Encrypted Helm values files | The machine that runs `helm upgrade`, the Helm release Secret, and etcd | Every age recipient; anyone who can read the release Secret with `helm get values` |
+| [SOPS or other plugins in Argo CD](#decrypt-sops-files-in-argo-cd) | Encrypted files, or placeholders a plugin fills | The Argo CD repo server and its Redis cache, and etcd | Every recipient; the repo server; anyone with access to the repo server's API or its Redis cache |
+| [External Secrets Operator](#external-secrets-operator) with a store | An `ExternalSecret` that names a store path; no secret material | The store and etcd | Anyone the store's policies allow; ESO's service account; anyone who can read the resulting Secret |
+| [Secrets Store CSI Driver](#secrets-store-csi-driver) | A `SecretProviderClass` that names a store path | The store and a memory-backed volume in the Pod; etcd only if syncing is on | Anyone the store's policies allow; anyone who can run `kubectl exec` in the Pod |
+| [Vault or OpenBao Agent injection](#inject-secrets-with-an-agent-sidecar) | Pod annotations that name a role and a store path | The store and a memory-backed volume in the Pod | Anyone the store's policies allow; anyone who can run `kubectl exec` in the Pod |
+
+The helm-secrets plugin decrypts SOPS-encrypted values files at the moment Helm reads them, for example `helm upgrade <release> <chart> -f secrets://secrets.yaml`. Under Helm 4 it installs as three signed plugins (`secrets`, `secrets-getter` and `secrets-post-renderer`), version 4.7.11 on 2026-12-12; its installation page lists the URLs. Because Helm stores every value in the release Secret, a value decrypted this way also sits in that Secret, as [Secrets in Logs and Helm Releases](#secrets-in-logs-and-helm-releases) explains.
+
+The second table compares what each pattern costs to run:
+
+| Pattern | Rotate a Value | Recover After Losing the Cluster | Fit for an Air-Gapped Network |
+| --- | --- | --- | --- |
+| Sealed Secrets | Seal the new value and commit it | Restore the sealing key backup first, or every `SealedSecret` in Git is lost | Works fully offline |
+| SOPS with Flux or helm-secrets | `sops set` or `sops edit`, then commit | Keep at least two people's identities and a backup of the cluster identity; Git holds everything else | Works fully offline |
+| SOPS or plugins in Argo CD | The same as SOPS, plus a sync | The same as SOPS, plus the plugin setup on the repo server | Works offline; the plugin images must be mirrored |
+| External Secrets Operator | Write the store; the Secret changes within `refreshInterval` | Restore the store from its backup; Git rebuilds the `ExternalSecret` objects | Needs a store inside the network and mirrored images |
+| Secrets Store CSI Driver | Write the store; files change only if rotation is on, after `rotationPollInterval` | Restore the store from its backup | Needs a store inside the network and mirrored images; Pods cannot start while the store is down |
+| Agent injection | Write the store; the agent renders static secrets again every 5 minutes by default and renews leased ones before they expire | Restore the store from its backup | Needs a store inside the network and mirrored images; Pods cannot start while the store is down |
+
+No pattern restarts the application for you. Every rotation still ends with the steps in [Rotate a Credential Without an Outage](#rotate-a-credential-without-an-outage).
+
+How to choose:
+
+- **One cluster, small team, no store:** Sealed Secrets or SOPS with Flux. Choose SOPS when people need to read or edit values offline, or when the same files serve more than one cluster. Choose Sealed Secrets when nobody should be able to decrypt outside the cluster.
+- **Several clusters, or credentials that other systems also use:** External Secrets Operator with a store. Git then holds no secret material at all, and the store keeps one audit trail.
+- **A value must never sit in etcd:** the CSI driver or agent injection, and only for applications that read files.
+- **Argo CD:** prefer a pattern that creates the Secret in the cluster (Sealed Secrets, ESO or the CSI driver). Argo CD's own documentation recommends against plugins that decrypt while it renders manifests, because the rendered plaintext stays in its cache.
+- **A disconnected network:** Sealed Secrets and SOPS need nothing outside the cluster. ESO, the CSI driver and agent injection need a store inside the network, as [Run Without Internet Access](#run-without-internet-access-air-gapped) describes.
+
+Whichever pattern you choose, the store or the encryption keys are now the most valuable thing on the platform. Back them up first: [Back Up and Renew the Sealing Keys](#back-up-and-renew-the-sealing-keys) for Sealed Secrets, at least two recipients for SOPS as [Add or Remove People and Rotate the Data Key](#add-or-remove-people-and-rotate-the-data-key) describes, and [Audit Requests and Back Up the Server](#audit-requests-and-back-up-the-server) for OpenBao.
 
 ## Sealed Secrets
 
@@ -1408,6 +1453,7 @@ The commands an operator returns to most, by tool:
 | New age identity, print its recipient | `age-keygen -o keys.txt`, `age-keygen -y keys.txt` |
 | Encrypt or edit in place | `sops encrypt -i <file>`, `sops edit <file>` |
 | Sync recipients, rotate data key | `sops updatekeys <file>`, `sops rotate -i <file>` |
+| Install with SOPS-encrypted values (helm-secrets) | `helm upgrade <release> <chart> -f secrets://<file>` |
 | Deploy ESO | `helm install external-secrets external-secrets/external-secrets --version 2.15.0 -n external-secrets --create-namespace -f values.yaml` |
 | Check an ESO store | `kubectl describe clustersecretstore <name>` |
 | Force an ESO refresh | `kubectl annotate es <name> force-sync=$(date +%s) --overwrite` |
@@ -1443,8 +1489,10 @@ Settings to remember:
 - [SOPS documentation](https://getsops.io/docs/) and [SOPS repository](https://github.com/getsops/sops) (usage, configuration, key groups, post-quantum age keys; v3.13.3, 2026-07-23)
 - [age](https://github.com/FiloSottile/age) and [age v1.4.0 release notes](https://github.com/FiloSottile/age/releases/tag/v1.4.0) (post-quantum default keys, `age-keygen -pq=false`; 2026-12-01)
 - [Ansible Vault guide](https://docs.ansible.com/projects/ansible/latest/vault_guide/vault.html) (file and single-value encryption, vault passwords, `rekey`)
+- [helm-secrets](https://github.com/jkroepke/helm-secrets), its [installation page](https://github.com/jkroepke/helm-secrets/wiki/Installation) and [releases](https://github.com/jkroepke/helm-secrets/releases) (decrypting values files with `secrets://`, the three signed Helm 4 plugins, v4.7.11 of 2026-11-12)
+- [Vault Agent templates](https://developer.hashicorp.com/vault/docs/agent-and-proxy/agent/template) (`static_secret_render_interval` default of 5 minutes and renewal of leased secrets)
 - [Flux SOPS guide](https://fluxcd.io/flux/guides/mozilla-sops/) (age key Secret, Kustomization decryption)
-- [Argo CD secret management](https://argo-cd.readthedocs.io/en/stable/operator-manual/secret-management/) and [KSOPS](https://github.com/viaduct-ai/kustomize-sops) (destination-cluster tools, KSOPS generator)
+- [Argo CD secret management](https://argo-cd.readthedocs.io/en/stable/operator-manual/secret-management/) and [KSOPS](https://github.com/viaduct-ai/kustomize-sops) (destination-cluster tools, why plugins expose secrets through the repo server and Redis, KSOPS generator)
 - [External Secrets Operator](https://external-secrets.io/latest/) (installation, ExternalSecret, stores, Vault and Kubernetes providers, refresh and creation policies; v2.15.0, 2026-11-10)
 - [`external-secrets/external-secrets` on Artifact Hub](https://artifacthub.io/packages/helm/external-secrets-operator/external-secrets) (the official chart)
 - [OpenBao documentation](https://openbao.org/docs/) and [releases](https://github.com/openbao/openbao/releases) (server, operator, kv, policies, Kubernetes auth, audit, raft, seals, agent; v2.7.3, 2026-11-19)

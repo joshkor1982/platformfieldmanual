@@ -3,7 +3,7 @@ title: "nginx Field Manual"
 description: "Run nginx as a web server and reverse proxy: request routing, upstreams, TLS, streaming, caching, rate limits, safe reloads and the failures you meet most."
 sidebar:
   label: "nginx"
-  order: 23
+  order: 25
 ---
 
 Download the [nginx PDF](/field-manuals/nginx.pdf) for offline use, the [EPUB](/field-manuals/epub/nginx.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#nginx-field-manual).

@@ -3,7 +3,7 @@ title: "STIGs in Practice Field Manual"
 description: "Get the right STIG and SCAP content, scan hosts and images with OpenSCAP, turn results into STIG Viewer checklists, apply and verify fixes, write exceptions an assessor accepts, and keep fixed findings from coming back."
 sidebar:
   label: "STIGs in Practice"
-  order: 61
+  order: 65
 ---
 
 Download the [STIGs in Practice PDF](/field-manuals/stigs.pdf) for offline use, the [EPUB](/field-manuals/epub/stigs.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#stigs-in-practice-field-manual).

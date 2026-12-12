@@ -3,14 +3,14 @@ title: "Helm Field Manual"
 description: "Install, upgrade, render, roll back, and debug Helm charts and releases with the Helm 4 CLI."
 sidebar:
   label: "Helm"
-  order: 5
+  order: 6
 ---
 
 Download the [Helm PDF](/field-manuals/helm.pdf) for offline use, the [EPUB](/field-manuals/epub/helm.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#helm-field-manual).
 
 ## About This Manual
 
-This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug one. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). New to Helm? Read [What Helm Is](#what-helm-is), then [Deploy a Chart](#deploy-a-chart). A release is failing now? Go to [When It Breaks](#when-it-breaks). For the commands you use every day, see [Quick Reference](#quick-reference).
+This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug a chart and validate its values. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). New to Helm? Read [What Helm Is](#what-helm-is), then [Deploy a Chart](#deploy-a-chart). A release is failing now? Go to [When It Breaks](#when-it-breaks). For the commands you use every day, see [Quick Reference](#quick-reference).
 
 It was checked against the official Helm documentation, most recently on 2026-12-12, and written against **Helm 4.3**. The newest patch on that date was 4.3.3, a security release published 2026-12-06, so install that patch or later. Helm 4.0.0 shipped on 2025-11-12. Helm 3 is in maintenance: its final feature release, 3.22.0, shipped in September 2026, and security fixes end on 2027-02-10. Where a Helm 3 flag was renamed, the manual says so inline.
 
@@ -424,6 +424,171 @@ Diff a pending upgrade against the deployed release:
 $ helm diff upgrade <release> <repo>/<chart> -f values.yaml
 ```
 
+## Validate Values With a JSON Schema
+
+Rendering catches a template that breaks. It does not catch a value that renders into valid YAML but is wrong: a replica count of `"3"` as a string, a Service type spelled `Loadbalancer`, a key misspelled as `replicaCont` that the chart silently ignores. A values schema catches these before anything reaches the cluster.
+
+A values schema is a file named `values.schema.json` in the chart's root directory, beside `values.yaml`. It uses JSON Schema, a standard format for describing what a JSON document may contain: which keys are required, what type each value has, which values are allowed. Helm converts the values to JSON and checks them against the schema. If they do not match, Helm stops and prints every mismatch.
+
+### When Helm Checks the Schema
+
+Helm checks the final values, after it merges the chart defaults, every `-f` file and every `--set` flag. So a bad `--set` fails the same way as a bad values file.
+
+| Command | Checks the Schema |
+| --- | --- |
+| `helm install`, including `--dry-run` | Yes, before anything is applied |
+| `helm upgrade`, including `--dry-run` | Yes, before anything is applied |
+| `helm template` | Yes |
+| `helm lint` | Yes |
+| `helm package` | No; it packages a chart even when its own defaults fail the schema |
+
+When a chart has subcharts, Helm checks the values against every subchart's schema too. A parent chart cannot pass a value that a subchart's schema forbids.
+
+To turn validation off for one command, add `--skip-schema-validation`. The Helm documentation names one valid reason: a schema that refers to other schemas by URL (`$ref` with an `https://` address) cannot load them on a disconnected network. Copy the referenced schemas into the chart instead, so you do not need the flag.
+
+### Write a Schema for a Small Chart
+
+This example uses a small chart named `web` with these defaults in `values.yaml`:
+
+```yaml
+replicaCount: 2
+image:
+  repository: registry.example.test/web
+  tag: "1.0.0"
+service:
+  type: ClusterIP
+  port: 8080
+```
+
+Save this schema as `web/values.schema.json`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["replicaCount", "image", "service"],
+  "additionalProperties": false,
+  "properties": {
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 }
+      }
+    },
+    "service": {
+      "type": "object",
+      "required": ["type", "port"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    }
+  }
+}
+```
+
+The keywords that do most of the work:
+
+- `type` sets the JSON type: `string`, `integer`, `number`, `boolean`, `object` or `array`. `integer` rejects `"3"` in quotes and `2.5`.
+- `required` lists the keys that must be present in an object.
+- `enum` lists the only values allowed, such as the three Service types.
+- `minimum`, `maximum` and `minLength` set bounds. `minLength: 1` rejects an empty string.
+- `additionalProperties: false` rejects any key the schema does not list, which is what catches a misspelled key. Leave it out of objects where users may add their own keys, such as `podAnnotations`.
+- `$schema` names the JSON Schema version. Helm 4 accepts the 2020-12 version shown here; the Helm documentation's own example uses draft-07, which also works.
+
+### Make a Value Required
+
+A required key with a default in `values.yaml` is always present after the merge, so `required` never fails for it. To force every user to supply a value, such as the image repository, set its default to `null` or leave the key out of `values.yaml`. Helm drops keys whose value is `null` when it merges values, so the `required` check then fails until the user sets the key:
+
+```yaml
+image:
+  repository: null   # required: set it with -f or --set
+  tag: "1.0.0"
+```
+
+The chart's own defaults then fail `helm lint`. Lint such a chart with a values file that sets the key, as [Test the Schema in CI](#test-the-schema-in-ci) shows.
+
+### Read a Validation Error
+
+Helm lists every mismatch with a JSON pointer, the path to the value inside the values tree, such as `/service/port`. The order of the lines can change from run to run. Here is a values file with three mistakes, saved as `bad-values.yaml`:
+
+```yaml
+replicaCount: "3"
+service:
+  type: Ingress
+  port: 70000
+```
+
+Render the chart with it. `helm template` needs no cluster; `KUBECONFIG=/dev/null` makes sure it never reads your real kubeconfig:
+
+```console
+$ KUBECONFIG=/dev/null helm template demo ./web -f bad-values.yaml
+```
+
+The command exits with status 1 and prints:
+
+```text
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+web:
+- at '/replicaCount': got string, want integer
+- at '/service': validation failed
+  - at '/service/port': maximum: got 70,000, want 65,535
+  - at '/service/type': value must be one of 'ClusterIP', 'NodePort', 'LoadBalancer'
+```
+
+The same mistakes from `helm install` start with `Error: INSTALLATION FAILED:`, and `helm lint` reports them as `[ERROR] values.yaml:` lines. Other messages you will see:
+
+| Message | Meaning |
+| --- | --- |
+| `missing property 'repository'` | A required key is absent or `null` |
+| `additional properties 'replicaCont' not allowed` | A key the schema does not list, usually a misspelling |
+| `minLength: got 0, want 1` | An empty string, often from `--set image.tag=` with no value |
+| `got string, want integer` | A number in quotes, or a number passed with `--set-string` |
+
+`--set replicaCount=3` passes, because `--set` turns `3` into an integer. `--set-string replicaCount=3` fails, because it keeps `"3"` a string.
+
+Lint the chart with its own defaults. A chart whose defaults match the schema prints `1 chart(s) linted, 0 chart(s) failed`:
+
+```console
+$ KUBECONFIG=/dev/null helm lint ./web
+```
+
+### Generate a Starting Schema
+
+For a chart with many values, writing the schema by hand from an empty file is slow. A generator reads `values.yaml` and writes a schema with the type of every default. You then add what a generator cannot know: which keys are required, which enums apply and what the bounds are.
+
+One generator is the third-party `helm-values-schema-json` plugin (MIT license; version 2.6.1 released 2026-11-15). Its `helm schema` command reads `values.yaml` and writes `values.schema.json` in JSON Schema 2020-12 by default. `--no-additional-properties` sets `additionalProperties: false` on every object, and `--draft 7` writes draft-07 instead. The plugin publishes no provenance files, so Helm 4 refuses to install it unless you pass `--verify=false`; read [Plugins and helm-diff](#plugins-and-helm-diff) and review the plugin's source before you do. Generate the schema once, then edit it by hand and keep it in Git with the chart.
+
+### Test the Schema in CI
+
+A schema is code, and it needs tests in both directions: every real values file must pass, and known bad values must fail. Keep one values file per environment, such as `values/dev.yaml` and `values/prod.yaml`, and a folder of small files that must fail, such as `tests/invalid/port-zero.yaml` with `service.port: 0`. These steps work in any CI system; here they are as GitHub Actions steps:
+
+```yaml
+- name: Lint with every environment's values
+  run: |
+    for f in values/*.yaml; do
+      helm lint ./web -f "$f" || exit 1
+    done
+- name: Invalid values must fail the schema
+  run: |
+    for f in tests/invalid/*.yaml; do
+      if helm template ci ./web -f "$f" > /dev/null 2>&1; then
+        echo "schema accepted $f"
+        exit 1
+      fi
+    done
+```
+
+The second step fails the job when the schema accepts a file it should reject, for example after someone loosens a rule. Neither step needs a cluster. [The Testing manual](/docs/testing/#order-tests-in-ci-by-cost-and-speed) covers where checks like these sit in a pipeline.
+
 ## Roll Back a Release
 
 When an upgrade goes wrong, rollback re-applies an earlier revision's templates and values as a new revision. Pick the target from the history first.
@@ -682,6 +847,18 @@ $ helm template <release> <repo>/<chart> -f values.yaml --debug
 
 Fix the key name, nesting or indentation in your values file and render again until the render succeeds.
 
+### Values Don't Meet the Specifications of the Schema
+
+Symptom: `helm install`, `helm upgrade`, `helm template` or `helm lint` stops with `values don't meet the specifications of the schema(s) in the following chart(s):`, followed by lines such as `- at '/service/port': maximum: got 70,000, want 65,535`. Nothing was applied to the cluster.
+
+The chart's `values.schema.json` rejected the merged values. Each line names the path of one bad value and the rule it broke. The usual causes: a number in quotes, a value outside an allowed list, a misspelled key, or a required key you did not set. Render locally to see every error at once, without a cluster:
+
+```console
+$ KUBECONFIG=/dev/null helm template <release> <repo>/<chart> -f values.yaml
+```
+
+Fix each value at the path the error names; [Read a Validation Error](#read-a-validation-error) explains each message. If the error is from the chart's own defaults, or the schema loads a `$ref` URL your network cannot reach, the chart is at fault: report it to the chart's maintainers, and use `--skip-schema-validation` only for that one command.
+
 ### Upgrade Failed and the Release Shows Failed
 
 Symptom: `helm list` shows the release `failed`; the workload may be part old version, part new version. The upgrade stopped partway, often because of a timeout or an error from the API server.
@@ -879,6 +1056,8 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 | Preview against the cluster | add `--dry-run=server` |
 | Render locally | `helm template <release> <chart> -f values.yaml` |
 | Show a render error in detail | `helm template <release> <chart> -f values.yaml --debug` |
+| Check values against the chart's schema | `helm lint <chart-dir> -f values.yaml` |
+| Skip the values schema for one command | add `--skip-schema-validation` |
 | Diff an upgrade | `helm diff upgrade <release> <chart> -f values.yaml` (helm-diff plugin) |
 | List releases | `helm list -A` (`--failed`, `--pending`) |
 | Release history | `helm history <release> -n <namespace>` |
@@ -906,6 +1085,9 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 - [Installing Helm](https://helm.sh/docs/intro/install/) (package managers, binary releases, checksum and signature verification)
 - [Helm releases](https://github.com/helm/helm/releases) (4.3.3 and 4.0.0 release dates, 3.22.0 as the final Helm 3 minor)
 - [Helm source, v4.3.3](https://github.com/helm/helm/tree/v4.3.3) (exact error text for name reuse, pending operations, wait timeouts and YAML parse errors)
+- [Charts: schema files](https://helm.sh/docs/topics/charts/#schema-files) (`values.schema.json`, the commands that validate it, subchart schemas and `--skip-schema-validation`)
+- [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) (the `type`, `required`, `enum`, bounds and `additionalProperties` keywords)
+- [helm-values-schema-json](https://github.com/losisin/helm-values-schema-json) and [its releases](https://github.com/losisin/helm-values-schema-json/releases) (third-party schema generator, its flags and defaults, version 2.6.1 and its release assets)
 - [Chart hooks](https://helm.sh/docs/topics/charts_hooks/) (hook annotations, run points and delete policies)
 - [Chart tests](https://helm.sh/docs/topics/chart_tests/) (test hooks run by `helm test`)
 - [Custom resource definitions best practices](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/) (CRDs installed once, never upgraded or deleted)

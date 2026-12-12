@@ -3,7 +3,7 @@ title: "Rook Field Manual"
 description: "Run Ceph storage on Kubernetes with the Rook operator: install with Helm, provision block, shared filesystem and object storage, use the toolbox, size OSDs, and recover from failures."
 sidebar:
   label: "Rook"
-  order: 17
+  order: 19
 ---
 
 Download the [Rook PDF](/field-manuals/rook.pdf) for offline use, the [EPUB](/field-manuals/epub/rook.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#rook-field-manual).

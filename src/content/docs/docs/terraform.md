@@ -3,14 +3,14 @@ title: "Terraform Field Manual"
 description: "Provision infrastructure from code with Terraform or OpenTofu: plan and apply safely, keep state healthy, adopt existing resources, and recover when a run goes wrong."
 sidebar:
   label: "Terraform"
-  order: 36
+  order: 40
 ---
 
 Download the [Terraform PDF](/field-manuals/terraform.pdf) for offline use, the [EPUB](/field-manuals/epub/terraform.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#terraform-field-manual).
 
 ## About This Manual
 
-This manual covers the Terraform command line in daily work: installing it, the init, plan and apply cycle, variables and outputs, state and how to repair it, workspaces, managing a Helm release from Terraform, providers on a disconnected network, and the failures you meet most. It also covers OpenTofu, the open source fork, and says where the two differ. It leaves out writing providers, HCP Terraform, and Terraform Stacks. You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the vocabulary of the most common one), and your configuration in version control (see [the Git manual](/docs/git/)).
+This manual covers the Terraform command line in daily work: installing it, the init, plan and apply cycle, variables and outputs, state and how to repair it, drift and state locks, workspaces, managing a Helm release from Terraform, providers on a disconnected network, and the failures you meet most. It also covers OpenTofu, the open source fork, and says where the two differ. It leaves out writing providers, HCP Terraform, and Terraform Stacks. You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the vocabulary of the most common one), and your configuration in version control (see [the Git manual](/docs/git/)).
 
 It was checked against official documentation on 2026-12-09. It was written against **Terraform 1.17** (1.17.3, released 2026-12-02) and **OpenTofu 1.13** (1.13.11, released 2026-11-30). The [Manage a Helm Release From Terraform](#manage-a-helm-release-from-terraform) section pins the [`hashicorp/helm` provider](https://registry.terraform.io/providers/hashicorp/helm/latest) version 3.3.0, checked against the provider's own releases on 2026-12-12. Recent features carry the version that introduced them. Placeholders sit in angle brackets; `<addr>` is a resource address, defined in the next section. If a run failed, go to [When It Breaks](#when-it-breaks). If you are new to Terraform, read [What It Is](#what-it-is) and then [Plan and Apply](#plan-and-apply). For the commands you use every day, go to [Quick Reference](#quick-reference).
 
@@ -624,6 +624,150 @@ Delete a workspace you are not currently on:
 $ terraform workspace delete staging
 ```
 
+## Keep State Accurate: Drift and Lock Contention
+
+Once several people and pipelines share one state, two problems appear. The state stops matching the real infrastructure, which is called drift. And two runs try to write the same state at the same time, which is called lock contention. This section shows how to detect each one, how to recover, and how to arrange state so both happen less often.
+
+### What Drift Is
+
+Drift is any difference between the real infrastructure and what the state records. It happens when someone changes an object outside Terraform: an engineer edits a firewall rule in the cloud console, an autoscaler changes an instance count, or another tool adds a tag. For example, the state says a security group allows port 443 only, and someone adds port 22 by hand. The next `terraform plan` refreshes the state, sees port 22, and proposes to remove it. Nobody asked for that change in code, so the plan surprises the reviewer.
+
+### Detect Drift With a Refresh-Only Plan
+
+A refresh-only plan reads every object from the API and compares it with the state. It does not propose any change to the infrastructure, so it shows drift on its own, without the changes your code would make.
+
+Show drift without proposing fixes:
+
+```console
+$ terraform plan -refresh-only
+```
+
+The output starts with `Note: Objects have changed outside of Terraform` and lists each changed object, for example `# aws_security_group.web has been changed` or `# local_file.motd has been deleted`. When nothing drifted, it prints `No changes. Your infrastructure still matches the configuration.`
+
+Add `-detailed-exitcode` to use the result in a script. The exit code is 0 for no drift, 1 for an error and 2 for drift:
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode
+```
+
+### Check for Drift on a Schedule
+
+Drift that nobody looks for appears in the middle of an unrelated change, when the reviewer is least ready for it. Run the refresh-only plan on a schedule instead, for example every night, and alert on exit code 2. The [Pipelines manual](/docs/pipelines/#actions-choose-what-starts-a-workflow) shows the `schedule` trigger for GitHub Actions.
+
+A scheduled drift job needs read access to the state and to every API the configuration reads. It never needs write access, because it never applies. Give it its own read-only role, separate from the role that applies.
+
+A refresh-only plan still takes the state lock while it runs, so a slow drift check can block a real apply. Add `-lock-timeout` to both jobs, so each one waits for the other instead of failing:
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m
+```
+
+### Decide Which Side Wins
+
+Every drift report needs a decision: does the real infrastructure win, or does the code win? Ask who made the change and why before you run anything.
+
+- **The code wins** when the change was a mistake or a temporary fix that is no longer needed. Run a normal `terraform plan` and `terraform apply`. Terraform changes the object back to match the code.
+- **The real infrastructure wins** when the change was correct and must stay, such as an emergency firewall rule. Update the configuration to match it first. Then run `terraform plan` and confirm it reports no changes for that object.
+- **Record the change in state only** when you want the state to show the real values before the code catches up. Run `terraform apply -refresh-only`, as [Plan Shows Changes Nobody Made](#plan-shows-changes-nobody-made) shows. The next normal plan still proposes to undo the change until the code matches.
+
+### When `ignore_changes` Helps and When It Hides a Problem
+
+The `lifecycle` block's `ignore_changes` argument tells Terraform to ignore differences in the listed attributes when it plans an update. Terraform still uses those attributes when it creates the object. `ignore_changes = all` ignores every attribute, so Terraform creates and destroys the object but never updates it.
+
+Use it when another system owns an attribute by design. A common case is the desired count of an autoscaling group that an autoscaler changes all day:
+
+```hcl
+resource "aws_autoscaling_group" "web" {
+  # ...
+  desired_capacity = 2
+
+  lifecycle {
+    ignore_changes = [desired_capacity]
+  }
+}
+```
+
+`ignore_changes` is a warning sign when it covers an attribute that a person changes by hand. Each new entry then hides drift instead of fixing its cause, and the code no longer describes the real object. If a list grows every month, or if it contains `all`, find out who changes those attributes and move that work into code or into the system that owns it.
+
+### How State Locking Works
+
+A state lock is a marker that says "one run is writing this state now". Terraform takes the lock automatically for `plan`, `apply`, the `state` commands and every other operation that could write state, and releases it when the operation ends. A second run that finds the lock fails at once with `Error acquiring the state lock`, unless you add `-lock-timeout`, which makes it wait. Without the lock, two runs could each write their own version of the state, and the second write would lose the first run's changes.
+
+Each backend stores the lock in its own way. When a run dies without releasing the lock, this is what stays behind:
+
+| Backend | Where the Lock Lives | What a Stuck Lock Looks Like |
+| --- | --- | --- |
+| Local | An operating system lock on the state file, plus `.terraform.tfstate.lock.info` beside it | The lock ends when the process ends; a stuck local lock means the process still runs |
+| S3 with `use_lockfile = true` | An object named after the state key plus `.tflock`, such as `network/terraform.tfstate.tflock` | That `.tflock` object remains in the bucket |
+| S3 with `dynamodb_table` | An item in the DynamoDB table whose `LockID` is `<bucket>/<key>` and whose `Info` attribute holds the lock details | That item remains in the table |
+| `azurerm` | An infinite lease on the state blob, with the lock details in the blob metadata key `terraformlockid` | The blob shows a lease state of leased |
+| `gcs` | An object named `<prefix>/<workspace>.tflock`, such as `network/default.tflock` | That `.tflock` object remains in the bucket |
+
+Terraform deprecates DynamoDB locking for the S3 backend and recommends `use_lockfile`. During a move from one to the other, you can set both: a run must then take both locks. OpenTofu supports both S3 methods and has no plan to deprecate DynamoDB locking.
+
+The S3 lock file needs its own permissions. The role that runs Terraform needs `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on the `.tflock` object, not only on the state object.
+
+### Recognize a Stuck Lock
+
+Every lock error prints the same block of lock information. This is one from a second run that started while an apply was still running:
+
+```text
+Error: Error acquiring the state lock
+
+Error message: resource temporarily unavailable
+Lock Info:
+  ID:        a98944e6-0044-4180-81d2-f4d73a78ff07
+  Path:      terraform.tfstate
+  Operation: OperationTypeApply
+  Who:       ci@runner-7
+  Version:   1.17.3
+  Created:   2026-12-12 19:57:44.530109501 +0000 UTC
+  Info:
+```
+
+The `Error message` line depends on the backend; the block below it is the same for all of them. `ID` identifies this lock. `Operation` says what the holder was doing, `Who` names the user and host, and `Created` says when it started. A lock that is a few minutes old and belongs to a running CI job is normal contention: wait. A lock that is hours old and belongs to a CI job that was cancelled, or to a laptop that went to sleep, is a stuck lock.
+
+To read a stuck DynamoDB lock directly, fetch its item. Replace the bucket and key with your own:
+
+```console
+$ aws dynamodb get-item --table-name <lock-table> --key '{"LockID": {"S": "example-tfstate/network/terraform.tfstate"}}'
+```
+
+### When It Is Safe to Release a Lock by Hand
+
+`terraform force-unlock` removes a lock from the backend. It does not touch the infrastructure or the state contents. The Terraform documentation says to use it only to release your own lock when automatic release failed, because releasing a lock that a live run holds lets two runs write the state at once.
+
+Release a lock only after all three of these are true:
+
+1. The process named in `Who` has stopped. Check the CI job's status, or ask the person.
+2. No other run started after it. Check CI for queued or running jobs on the same state.
+3. You have a fresh backup of the state, taken with `terraform state pull`.
+
+Then release it with the ID from the error message:
+
+```console
+$ terraform force-unlock <lock-id>
+```
+
+The command asks for confirmation; `-force` skips the question. The lock ID works as a one-time token: the backend releases only the lock with that ID, so an ID copied from an old error does not release a newer lock.
+
+`force-unlock` does not work on the local backend from another process. The operating system releases a local lock when the process that holds it exits. If a local state stays locked, find and stop that process.
+
+If the stopped run was an apply, it may have changed real objects without saving them to state. After you release the lock, run `terraform plan` and read it closely before any apply. [Apply Failed Partway Through](#apply-failed-partway-through) covers the cleanup.
+
+### Split State to Reduce Contention
+
+One lock covers one state. When one state holds the network, the cluster and every application, any change to any of them blocks all the others, and every plan refreshes every object. Splitting the configuration into several root modules, each with its own state key, gives each part its own lock and a shorter refresh.
+
+Split along lines where change rates and owners differ. A common split has three states: `network/terraform.tfstate` changes a few times a year, `cluster/terraform.tfstate` changes monthly, and one state per application changes daily. A slow application apply then never blocks an urgent network fix. A smaller state also limits what one bad apply can damage.
+
+Splitting adds one cost: one state now needs values from another, such as a subnet ID. Two ways to pass them:
+
+- Publish the value somewhere the consumer can read it, such as a DNS record, a parameter store entry or an object in a bucket, and read it with a data source. The Terraform documentation recommends this.
+- Read the other state's root outputs with the `terraform_remote_state` data source. This works, but the reader needs read access to the whole state, which often holds secrets, as [A Secret Appears in Plan Output or State](#a-secret-appears-in-plan-output-or-state) explains.
+
+To move existing resources from one state to another without re-creating them, use a `removed` block with `destroy = false` in the old configuration and an `import` block in the new one. Both go through plan and review. [Edit the State: Move, Forget and Adopt Resources](#edit-the-state-move-forget-and-adopt-resources) shows both blocks.
+
 ## Destroy Infrastructure
 
 Destroy is plan and apply in reverse: it deletes everything the state tracks. Use it to remove a test environment you no longer need. Preview it before you run it, and check the directory and workspace first.
@@ -851,6 +995,8 @@ Release the dead lock using the ID from the error:
 $ terraform force-unlock <lock-id>
 ```
 
+[When It Is Safe to Release a Lock by Hand](#when-it-is-safe-to-release-a-lock-by-hand) lists the checks to make first, and [How State Locking Works](#how-state-locking-works) shows where each backend keeps its lock. If locks collide every day, split the state as [Split State to Reduce Contention](#split-state-to-reduce-contention) describes.
+
 ### Plan Shows Changes Nobody Made
 
 Symptom: plan wants to change attributes you did not touch. The two causes: someone changed the real infrastructure outside Terraform (this is called drift), or a provider upgrade changed a default.
@@ -867,7 +1013,7 @@ Accept the real values into state when the manual change should stay. Then edit 
 $ terraform apply -refresh-only
 ```
 
-If the configuration should win instead, run a normal apply and Terraform reverts the drift. Decide which side is correct before running either. If nothing changed in the real infrastructure, compare `terraform version` against the last good run and read the provider's changelog.
+If the configuration should win instead, run a normal apply and Terraform reverts the drift. Decide which side is correct before running either; [Decide Which Side Wins](#decide-which-side-wins) walks through the choice. If nothing changed in the real infrastructure, compare `terraform version` against the last good run and read the provider's changelog.
 
 ### Plan Wants to Replace a Resource
 
@@ -1043,6 +1189,8 @@ A secret that reached a state file others could read is leaked: rotate it. [The 
 | CI change gate (exit 2 = changes) | `terraform plan -detailed-exitcode` |
 | Show drift only | `terraform plan -refresh-only` |
 | Accept drift into state | `terraform apply -refresh-only` |
+| Scheduled drift check (exit 2 = drift) | `terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m` |
+| Wait for a held lock instead of failing | add `-lock-timeout=<duration>` |
 | Replace one resource | `terraform plan -replace=<addr>` |
 | Preview a destroy | `terraform plan -destroy` |
 | Read an output in a script | `terraform output -raw <name>` |
@@ -1081,7 +1229,11 @@ For OpenTofu, replace `terraform` with `tofu` and `registry.terraform.io` with `
 - [The lifecycle meta-argument](https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle): `prevent_destroy`, `create_before_destroy` and `ignore_changes`.
 - [State and state commands](https://developer.hashicorp.com/terraform/cli/state): state inspection, surgery, lineage and push rules.
 - [Import blocks](https://developer.hashicorp.com/terraform/language/import) and [refactoring with moved and removed blocks](https://developer.hashicorp.com/terraform/language/modules/develop/refactoring): declarative state changes.
-- [S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3): `use_lockfile` and the deprecated DynamoDB locking.
+- [S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3): `use_lockfile`, the `.tflock` object and its permissions, and the deprecated DynamoDB locking.
+- [State locking](https://developer.hashicorp.com/terraform/language/state/locking): when Terraform locks, the lock ID, and when to release a lock by hand. The `force-unlock` page in the CLI command reference adds that another process cannot release a local state lock.
+- [The `terraform_remote_state` data source](https://developer.hashicorp.com/terraform/language/state/remote-state-data): full state access for readers and the recommendation to publish shared values elsewhere.
+- [`azurerm` backend](https://developer.hashicorp.com/terraform/language/backend/azurerm), [`gcs` backend](https://developer.hashicorp.com/terraform/language/backend/gcs) and the [backend source code](https://github.com/hashicorp/terraform/tree/main/internal/backend/remote-state): blob lease locking with `terraformlockid` metadata, the GCS `.tflock` object and the DynamoDB `LockID` item.
+- [OpenTofu S3 backend](https://opentofu.org/docs/language/settings/backends/s3/): S3 lock files, DynamoDB locking kept without deprecation, and both methods together.
 - [Dependency lock file](https://developer.hashicorp.com/terraform/language/files/dependency-lock) and [CLI configuration file](https://developer.hashicorp.com/terraform/cli/config/config-file): lock file behavior, provider mirrors and `provider_installation`.
 - [Debugging Terraform](https://developer.hashicorp.com/terraform/internals/debugging): `TF_LOG`, `TF_LOG_CORE`, `TF_LOG_PROVIDER` and `TF_LOG_PATH`.
 - [Provisioners](https://developer.hashicorp.com/terraform/language/provisioners): HashiCorp's guidance to exhaust alternatives before using provisioners.

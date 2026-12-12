@@ -3,7 +3,7 @@ title: "KEDA Field Manual"
 description: "Install KEDA, scale a Deployment on Kafka or NATS lag and a Prometheus query, run a ScaledJob per message, and read why a ScaledObject did or did not scale."
 sidebar:
   label: "KEDA"
-  order: 9
+  order: 10
 ---
 
 Download the [KEDA PDF](/field-manuals/keda.pdf) for offline use, the [EPUB](/field-manuals/epub/keda.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#keda-field-manual).
@@ -20,7 +20,7 @@ The Kubernetes HorizontalPodAutoscaler (HPA) changes the replica count of a Depl
 
 KEDA adds two things that a plain HPA does not do:
 
-- **Scale to zero and back.** KEDA stops every pod of a workload when there is no work and starts the workload again when work arrives. An HPA alone cannot do this, because its minimum is one replica.
+- **Scale to zero and back.** KEDA stops every pod of a workload when there is no work and starts the workload again when work arrives. Before Kubernetes 1.37 an HPA alone could not do this, because its minimum was one replica. From 1.37 the HPAScaleToZero feature is beta and on by default, so an HPA can scale to zero, but only on an object or external metric, which still needs an adapter that serves that metric. KEDA provides the event sources and that adapter in one install.
 - **One Job per unit of work.** A separate object, `ScaledJob`, starts a Kubernetes Job for each piece of work instead of scaling a long-running Deployment.
 
 Here is a concrete example. A Deployment reads orders from a Kafka topic. Its **lag** is the number of orders written to the topic that the consumers have not processed yet. With a plain HPA, you need a separate adapter to read the lag, and the Deployment can never drop to zero replicas at night when no orders arrive. With KEDA, one `ScaledObject` reads the lag directly from Kafka, adds replicas as the lag grows, and scales the Deployment to zero when the lag is zero.
@@ -756,6 +756,7 @@ Symptom: `kubectl apply -f keda-<version>.yaml` without `--server-side` fails wi
 
 ## Sources
 
+- [Kubernetes v1.37: Scale Workloads to Zero with HorizontalPodAutoscaler](https://kubernetes.io/blog/2026/09/02/kubernetes-v1-37-hpa-scale-to-zero-beta/): HPAScaleToZero beta and on by default in 1.37; needs an object or external metric.
 - [KEDA 2.21.1 release](https://github.com/kedacore/keda/releases/tag/v2.21.1): the release date, its manifest bundle assets and changelog.
 - [CNCF announces KEDA graduation](https://www.cncf.io/announcements/2023/08/22/cloud-native-computing-foundation-announces-graduation-of-kubernetes-autoscaler-keda/): the 2023-08-22 graduation date and criteria.
 - [Deploying KEDA](https://keda.sh/docs/2.21/deploy/): the Helm and manifest install commands, the core bundle without webhooks, `--server-side`, uninstalling, and removing finalizers.
