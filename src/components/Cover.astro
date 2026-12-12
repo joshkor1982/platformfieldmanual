@@ -4,9 +4,29 @@
 // thumbnails follow the theme control with no script and no flash. Wrapped in a
 // span so overlap and sizing rules target a stable element, not whichever img
 // happens to be visible.
+//
+// Each URL carries a short content fingerprint (?v=<hash>), computed at build
+// time, so a regenerated cover gets a new URL and browsers never keep showing a
+// cached older design under the same filename.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 const { slug, loading = 'lazy' } = Astro.props;
+
+function versioned(path) {
+  try {
+    const bytes = readFileSync(join(process.cwd(), 'public', path));
+    return `${path}?v=${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}`;
+  } catch {
+    return path;
+  }
+}
+
+const light = versioned(`/field-manuals/covers-light/${slug}.png`);
+const dark = versioned(`/field-manuals/covers-dark/${slug}.png`);
 ---
 <span class="cover">
-  <img class="cover-l" src={`/field-manuals/covers-light/${slug}.png`} alt="" width="570" height="900" loading={loading} decoding="async" />
-  <img class="cover-d" src={`/field-manuals/covers-dark/${slug}.png`} alt="" width="570" height="900" loading={loading} decoding="async" />
+  <img class="cover-l" src={light} alt="" width="570" height="900" loading={loading} decoding="async" />
+  <img class="cover-d" src={dark} alt="" width="570" height="900" loading={loading} decoding="async" />
 </span>
