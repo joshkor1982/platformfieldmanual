@@ -50,3 +50,26 @@ export const groupsIn = (areaKey) => {
 
 export const costLabel = (c) =>
   ({ 'open source': 'Open Source', free: 'Free', freemium: 'Freemium', paid: 'Paid' }[c] || c);
+
+// Each pick's icon, chosen from its group name; falls back to its area's icon.
+const ICON_RULES = [
+  [/context|namespace|switch/i, 'p-switch'], [/terminal ui|desktop ui|emulator|multiplexer/i, 'p-window'],
+  [/\blogs?\b|log tools/i, 'p-logs'], [/krew|plugin manager/i, 'p-plug'], [/alias|color|prompt|history|defaults|fzf|fuzzy/i, 'p-terminal'],
+  [/kubectl/i, 'p-terminal'], [/linter|checker|validation|policy/i, 'p-check'], [/kustomize|helm/i, 'p-layers'],
+  [/dashboard/i, 'p-chart'], [/as code|grafonnet/i, 'p-code'], [/alert/i, 'p-bell'], [/slo/i, 'p-target'],
+  [/promql|logql/i, 'p-search'], [/load testing/i, 'p-gauge'], [/chaos/i, 'p-flame'], [/incident|on-call|postmortem|runbook/i, 'p-siren'],
+  [/status|uptime/i, 'p-pulse'], [/profiling/i, 'p-flamegraph'], [/ebpf/i, 'p-bee'], [/secret/i, 'p-key'],
+  [/local kubernetes|cluster/i, 'p-server'], [/inner-loop|development/i, 'p-bolt'], [/catalog/i, 'p-search'], [/iac|infrastructure as code/i, 'p-code'],
+  [/dependency|update bot/i, 'p-trend'], [/inspection|image helper/i, 'p-scan'], [/image|container/i, 'p-box'], [/gitops|git\b|github/i, 'p-git'],
+  [/portal/i, 'p-window'], [/diagram/i, 'p-diagram'], [/time saver|other/i, 'p-bolt'], [/lab/i, 'p-flask'], [/certification|cka|ckad/i, 'p-cap'],
+  [/roadmap/i, 'p-map'], [/book|learning path|learning\b/i, 'p-book'], [/awesome|curated|list/i, 'p-tag'], [/communit|reference/i, 'p-people'],
+  [/newsletter|podcast/i, 'p-mic'], [/mcp|model|server|infrastructure|access/i, 'p-bot'], [/safety|security/i, 'p-shield'],
+  [/observability/i, 'p-chart'], [/cloud/i, 'p-cloud'], [/browser/i, 'p-globe'], [/database/i, 'p-db'], [/self-advocacy|career/i, 'p-trend'],
+  [/decision/i, 'p-note'], [/knowledge|notes/i, 'p-note'], [/focus|calendar/i, 'p-clock'], [/burnout|wellbeing|health/i, 'p-heart'],
+  [/writing|docs/i, 'p-pen'], [/research/i, 'p-chart'], [/search/i, 'p-search'], [/environment|version|task runner/i, 'p-terminal'],
+  [/json|yaml/i, 'p-code'], [/http/i, 'p-globe'], [/dotfile/i, 'p-note'], [/cheat sheet/i, 'p-note'], [/ssh/i, 'p-key'],
+];
+export const iconFor = (pick) => {
+  for (const [re, icon] of ICON_RULES) if (re.test(pick.group)) return icon;
+  return AREAS.find((a) => a.key === pick.areaKey)?.icon || 'res-cli';
+};
