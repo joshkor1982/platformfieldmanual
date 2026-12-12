@@ -3,7 +3,7 @@ title: "Argo CD Field Manual"
 description: "Install Argo CD, then create, sync, diff, roll back, and debug GitOps Applications with the argocd CLI."
 sidebar:
   label: "Argo CD"
-  order: 57
+  order: 62
 ---
 
 Download the [Argo CD PDF](/field-manuals/argocd.pdf) for offline use, the [EPUB](/field-manuals/epub/argocd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#argo-cd-field-manual).

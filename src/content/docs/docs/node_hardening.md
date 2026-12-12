@@ -1,0 +1,1006 @@
+---
+title: "Node and VM Hardening Field Manual"
+description: "Harden a fleet of Kubernetes nodes and virtual machines: build signed golden images, choose a node OS, automate CIS and STIG baselines, check kubelets with kube-bench, coordinate reboots, and protect disks, boot and metadata."
+sidebar:
+  label: "Node and VM Hardening"
+  order: 58
+---
+
+Download the [Node and VM Hardening PDF](/field-manuals/node_hardening.pdf) for offline use, the [EPUB](/field-manuals/epub/node_hardening.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#node-and-vm-hardening-field-manual).
+
+## About This Manual
+
+This manual covers hardening machines by the fleet: the Kubernetes nodes and virtual machines a platform team owns by the dozen or the thousand. It covers golden images built with Packer, choosing a node operating system, applying CIS and STIG baselines with ComplianceAsCode and Ansible Lockdown, detecting drift, kubelet settings, kube-bench, reboot coordination with kured, unattended disk decryption and boot integrity, application allowlisting with fapolicyd, and VM controls such as cloud-init hygiene and metadata protection. Hardening one host (accounts, SSH, firewall, AppArmor and SELinux, auditd, sysctl, updates, AIDE, time, disk encryption basics) belongs to the [Linux Hardening Field Manual](/docs/linux_hardening/); read it first, because this manual assumes those controls and shows how to apply them at scale. The compliance process belongs to the [Compliance Field Manual](/docs/compliance/), cluster RBAC and Pod Security to the [Kubernetes RBAC and Pod Security Field Manual](/docs/kubernetes_security/), image and runtime confinement to the [Container Security Field Manual](/docs/container_security/), and the runtimes to the [containerd Field Manual](/docs/containerd/) and the [CRI-O Field Manual](/docs/cri_o/). You need the [Ansible Field Manual](/docs/ansible/) for remediation roles and a disposable lab cluster.
+
+Every version, flag, default and command was checked against official documentation, release pages and source on 2026-12-12. Versions: **Packer 1.16.3** (released 2026-11-25) with the QEMU plugin 1.1.8 and Ansible plugin 1.1.6, **kube-bench 0.17.0**, **kured 1.23.0** with Helm chart 6.1.0, **ComplianceAsCode 0.1.83**, **OpenSCAP 1.4.6**, the Ansible Lockdown **UBUNTU24-CIS 1.9.0** role, **Clevis 25**, **Tang 16**, **fapolicyd 2.0.2**, **Kubernetes v1.37**, and **RKE2** and **k3s v1.37.3**. Node operating systems: **RHEL 9.9 and 10.3**, **Ubuntu 24.04 and 26.04 LTS**, **Debian 13.8**, **Talos Linux 1.14.8**, **Flatcar** Stable 4757.2.4 and LTS 4081.3.12, and **Bottlerocket 1.71.0**. kured is a CNCF Sandbox project and Flatcar a CNCF Incubating project; kube-bench and Packer are not CNCF projects. The `$` is the shell prompt; do not type it.
+
+## What It Is
+
+Hardening one host is a checklist you run by hand. Hardening a fleet is a system that keeps hundreds of hosts at one known state without anyone logging in. The controls are the same; four things change.
+
+**Baselines.** A baseline is the written list of settings every node of a role must have, usually a CIS Benchmark or STIG profile plus your documented exceptions. In a fleet it lives in code, because code is the only thing that applies it the same way on node 1 and node 400.
+
+**Drift.** Drift is the gap that opens between the baseline and a running node: a setting changed during an incident, a package that rewrote a file, a node built before the baseline changed. A fleet drifts by default, so you need a scheduled check that finds drift and a way to remove it.
+
+**Scale.** A ten-minute manual step becomes two working weeks across 500 hosts. Anything manual gets automated or stops happening.
+
+**Nodes nobody can touch.** Edge nodes, nodes in a locked cage and nodes on a disconnected network have no person nearby to type a disk passphrase or read a console. They must boot, decrypt, patch and report on their own.
+
+A concrete example: a cluster has 40 workers. During an incident an engineer sets worker 17's kubelet to `authorization.mode: AlwaysAllow` to debug a probe, and forgets to revert it. A one-host checklist never catches this, because nobody reruns it on worker 17. In a fleet model, the nightly scan flags worker 17 as the only node with the wrong mode, and the fix is not to log in and edit it back: you drain worker 17 and replace it with a fresh node from the current image, which cannot carry the change.
+
+The manual builds that model in order: pick an operating system, bake the baseline into a versioned image, enforce and measure it at runtime, harden the kubelet, run the in-cluster checks, patch and reboot without outages, protect the disk and boot chain, restrict what may execute, and close the VM-specific gaps.
+
+## Base Operating Systems for Nodes
+
+The operating system decides how much there is to harden and how you change it, so choose it first. Node operating systems fall into two families.
+
+A **general-purpose distribution** (RHEL, Ubuntu, Debian) has a package manager, a shell, SSH and every tool you know. You harden it by removing and configuring, and the baseline tooling in this manual targets it directly. You keep full flexibility and take on the whole attack surface.
+
+An **immutable node OS** (Talos Linux, Flatcar, Bottlerocket) ships the system as a signed, read-only image you replace as a unit. There is little to configure and almost nothing to drift. You give up the package manager, usually the shell, and often the CIS and STIG content auditors expect.
+
+### General-Purpose Distributions
+
+**RHEL** has a ten-year life cycle per major release (about five years of Full Support, then about five of Maintenance Support), extendable on eligible minor releases. RHEL 9.9 and 10.3 shipped on 2026-11-11. It includes SELinux enforcing, fapolicyd, Clevis, and `scap-security-guide` with CIS and DISA STIG profiles, which makes it the easiest base for a fleet that must prove STIG compliance.
+
+**Ubuntu LTS** gets five years of standard security maintenance: to May 2029 for 24.04 and May 2031 for 26.04. Ubuntu Pro extends coverage to ten years across the whole archive and adds Kernel Livepatch (kernel fixes without a reboot), FIPS 140 modules and the Ubuntu Security Guide (USG) for CIS and DISA STIG; the Legacy add-on reaches fifteen years. Pro is free for personal use on up to five machines.
+
+**Debian** gives each stable release about three years of full support and two of Long Term Support. Debian 13 is at 13.8 (2026-11-21), and Debian 12 LTS ends 2028-06-30. CIS publishes Debian benchmarks, but there is no vendor compliance tooling.
+
+### Immutable Node Operating Systems
+
+**Talos Linux** exists only to run Kubernetes. It has no shell, no SSH and no passwords; you manage it through a declarative API with `talosctl`. It runs from a signed SquashFS image that is never modified, and its writable partitions hold only reconstructable state. It supports Secure Boot through a Unified Kernel Image (UKI: one signed file holding the kernel, initramfs and command line) and encrypts its state partitions with TPM-sealed or network-held keys. You give up anything outside Kubernetes on the node and every host tool that assumes a shell, including kube-bench's node checks.
+
+**Flatcar Container Linux** is a minimal container host and the successor to CoreOS Container Linux. `/usr` is read-only and verified with dm-verity (a kernel feature that checks every block against a signed hash tree). There are two `/usr` partitions: updates land on the inactive one and a reboot swaps them, so a bad update rolls back by booting the other side. You configure it at first boot with Ignition and add software as systemd system extensions. It runs Docker and containerd, with or without Kubernetes.
+
+**Bottlerocket** is an AWS-sponsored container OS. Its root filesystem is read-only and verified with dm-verity, SELinux is always enforcing, and non-developer builds ship no shell, no SSH server and no interpreters. Settings change through an API, usually as TOML in user data, and debugging access goes through a control container (enabled by default) and an admin container. Supported variants target Amazon EKS, Amazon ECS and VMware; bare metal Kubernetes variants are no longer supported.
+
+[Choosing a Node OS](#choosing-a-node-os) near the end compares what each locks down and what it costs.
+
+## Build Golden Images With Packer
+
+With an OS chosen, stop configuring nodes after they boot and build them hardened. A **golden image** is a versioned machine image (a QCOW2 disk, an AMI, a VMware template) that already carries the baseline, so every node starts identical. Building an image is a build, not a deploy: it runs in a pipeline, produces an artifact and touches no cluster.
+
+Packer builds images from a template written in HCL (HashiCorp Configuration Language). It boots a temporary VM from a base image, connects over SSH, runs provisioners (shell, Ansible), shuts the VM down and saves the disk. Plugins target each platform: `qemu` for local disks, `amazon-ebs` for AMIs, others for vSphere and the clouds. The [Terraform Field Manual](/docs/terraform/) covers HCL itself. Immutable systems skip this step: Talos, Flatcar and Bottlerocket images come signed from the vendor and take declarative configuration at boot.
+
+### Write the Template
+
+The example builds an Ubuntu 24.04 node image: it patches a dated cloud image, applies CIS Level 1 Server with the Ansible Lockdown role, cleans per-instance state, and writes a checksum and manifest. Next to the template sit a cloud-init seed (`seed/user-data`, plus a `seed/meta-data` holding only an `instance-id`) that creates a temporary build user, and the Ansible files.
+
+Generate the throwaway key pair the build logs in with, and put the public half in the seed:
+
+```console
+$ ssh-keygen -t ed25519 -N '' -f build_key -C packer-build
+```
+
+The seed puts the `packer` user in an `ssh-users` group, which matters once the baseline restricts SSH to that group. Write `seed/user-data`:
+
+```yaml
+#cloud-config
+groups:
+  - ssh-users
+users:
+  - name: packer
+    groups: [ssh-users]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleBuildKeyOnlyReplaceMe packer-build
+```
+
+Write `node-image.pkr.hcl`:
+
+```hcl
+packer {
+  required_version = ">= 1.16.0"
+  required_plugins {
+    qemu = {
+      source  = "github.com/hashicorp/qemu"
+      version = "~> 1.1.8"
+    }
+    ansible = {
+      source  = "github.com/hashicorp/ansible"
+      version = "~> 1.1.6"
+    }
+  }
+}
+
+variable "base_release" {
+  type        = string
+  description = "Dated Ubuntu cloud image release to build from."
+  default     = "release-20261017"
+}
+
+variable "image_version" {
+  type        = string
+  description = "Version stamped on the output image, for example 2026.12.1."
+}
+
+variable "ssh_private_key_file" {
+  type        = string
+  description = "Private key that matches the public key in seed/user-data."
+  default     = "build_key"
+}
+
+locals {
+  base_url = "https://cloud-images.ubuntu.com/releases/noble/${var.base_release}"
+  name     = "node-ubuntu2404-cis-${var.image_version}"
+}
+
+source "qemu" "node" {
+  iso_url              = "${local.base_url}/ubuntu-24.04-server-cloudimg-amd64.img"
+  iso_checksum         = "file:${local.base_url}/SHA256SUMS"
+  disk_image           = true
+  format               = "qcow2"
+  disk_size            = "20G"
+  disk_compression     = true
+  accelerator          = "kvm"
+  headless             = true
+  memory               = 4096
+  cpus                 = 2
+  cd_files             = ["./seed/user-data", "./seed/meta-data"]
+  cd_label             = "cidata"
+  ssh_username         = "packer"
+  ssh_private_key_file = var.ssh_private_key_file
+  ssh_timeout          = "15m"
+  shutdown_command     = "sudo sh -c 'userdel --force --remove packer; shutdown -P now'"
+  output_directory     = "output/${local.name}"
+  vm_name              = "${local.name}.qcow2"
+}
+
+build {
+  name    = "node-image"
+  sources = ["source.qemu.node"]
+
+  provisioner "shell" {
+    inline = [
+      "cloud-init status --wait",
+      "sudo apt-get update",
+      "sudo DEBIAN_FRONTEND=noninteractive apt-get -y full-upgrade",
+    ]
+  }
+
+  provisioner "ansible" {
+    playbook_file    = "./ansible/harden.yml"
+    galaxy_file      = "./ansible/requirements.yml"
+    user             = "packer"
+    extra_arguments  = ["--tags", "level1-server"]
+    ansible_env_vars = ["ANSIBLE_HOST_KEY_CHECKING=False"]
+  }
+
+  provisioner "shell" {
+    inline = [
+      "echo '${var.image_version}' | sudo tee /etc/node-image-version",
+      "sudo rm -f /etc/ssh/ssh_host_*",
+      "sudo cloud-init clean --logs --seed --machine-id",
+    ]
+  }
+
+  post-processor "manifest" {
+    output     = "output/${local.name}/manifest.json"
+    strip_path = true
+  }
+
+  post-processor "checksum" {
+    checksum_types = ["sha256"]
+    output         = "output/${local.name}/${local.name}.{{.ChecksumType}}"
+  }
+}
+```
+
+The choices that matter:
+
+- `base_release` pins a dated cloud image, and `iso_checksum = "file:..."` verifies it against the published `SHA256SUMS`. The moving `release` directory gives you a different base every week and no way to rebuild an old image.
+- `image_version` has no default, so every build is stamped. The value lands in `/etc/node-image-version`, which is how a fleet report finds nodes on an old image.
+- The last shell step removes what must be unique per node. `cloud-init clean --machine-id` sets `/etc/machine-id` to `uninitialized` so each clone generates its own, and deleting the SSH host keys makes each node generate new ones.
+- The `shutdown_command` deletes the build user in the same command that powers off, because the build is logged in as that user until the end.
+
+### Bake the Baseline In
+
+The Ansible provisioner applies CIS Level 1 Server during the build. Pin the role in `ansible/requirements.yml`:
+
+```yaml
+---
+roles:
+  - name: UBUNTU24-CIS
+    src: https://github.com/ansible-lockdown/UBUNTU24-CIS.git
+    scm: git
+    version: "1.9.0"
+
+collections:
+  - name: community.general
+  - name: community.crypto
+  - name: ansible.posix
+```
+
+A baseline written for a general server breaks a Kubernetes node in specific places, so the playbook records each exception as a variable instead of editing the role. Write `ansible/harden.yml`:
+
+```yaml
+---
+- name: Harden the node image to CIS Level 1 Server
+  hosts: all
+  become: true
+  vars:
+    # Level 1 only; the --tags argument in the Packer template matches this.
+    ubtu24cis_level_2: false
+    # Kubernetes nodes route pod traffic, so keep IP forwarding on.
+    ubtu24cis_is_router: true
+    # The node firewall is managed per role, not by the image baseline.
+    ubtu24cis_firewall_package: "none"
+    # Only members of this group may log in over SSH. The build user is a member.
+    ubtu24cis_sshd_allow_groups: "ssh-users"
+  roles:
+    - role: UBUNTU24-CIS
+```
+
+`ubtu24cis_is_router: true` skips rule 3.3.1, which sets `net.ipv4.ip_forward=0`; a node that cannot forward cannot route pod traffic. `ubtu24cis_firewall_package: "none"` skips the section that installs UFW with default deny, because node firewall rules depend on the CNI and role, as the [Linux Hardening Field Manual](/docs/linux_hardening/) shows. Each exception is a commented line in version control, which is the record an assessor asks for.
+
+### Validate and Build
+
+Download the plugins the template names:
+
+```console
+$ packer init .
+```
+
+Check formatting; a non-zero exit means `packer fmt` would change the files:
+
+```console
+$ packer fmt -check .
+```
+
+Validate the template without building:
+
+```console
+$ packer validate -var image_version=2026.12.1 .
+The configuration is valid.
+```
+
+Build the image on a Linux host with KVM and Ansible; it takes tens of minutes:
+
+```console
+$ packer build -var image_version=2026.12.1 .
+```
+
+The output directory holds the QCOW2 disk, its `.sha256` file and `manifest.json`. On RHEL, `oscap xccdf generate fix --fix-type blueprint` or `--fix-type kickstart` turns a ComplianceAsCode profile into an image builder blueprint or kickstart file, a second route to baking the baseline in. For AMIs, the `amazon-ebs` builder's `imds_support = "v2.0"` marks the image IMDSv2-only, which [Harden Virtual Machines](#harden-virtual-machines) explains.
+
+### Sign the Image and Record Provenance
+
+A checksum proves the file did not change, not who built it. Sign the image so provisioning can refuse anything your pipeline did not produce; the [Cosign and Sigstore Field Manual](/docs/cosign/) covers keys, keyless signing and offline use. Sign with the pipeline's key:
+
+```console
+$ cosign sign-blob --yes --key cosign.key --bundle node-ubuntu2404-cis-2026.12.1.qcow2.sigstore.json node-ubuntu2404-cis-2026.12.1.qcow2
+```
+
+Verify before you import the image anywhere:
+
+```console
+$ cosign verify-blob --key cosign.pub --bundle node-ubuntu2404-cis-2026.12.1.qcow2.sigstore.json node-ubuntu2404-cis-2026.12.1.qcow2
+```
+
+Provenance is the record of how the image was made: template commit, base image checksum, role version, build time. Attach it with `cosign attest-blob`, using a predicate built from `manifest.json` and pipeline metadata, and store the bundles beside the image.
+
+### Roll Nodes Instead of Patching in Place
+
+The point of an image is that you replace nodes instead of repairing them. When the baseline, a package or the kubelet changes, build a new version, then for each node add a replacement, drain the old node and delete it. Cluster API machine deployments, cloud autoscaling groups with instance refresh, and Terraform with a new image ID all automate this loop. A replaced node cannot carry drift, and rollback means pointing at the previous version. In-place patching still covers security updates between builds and nodes you cannot replace; [Patch the Fleet and Coordinate Reboots](#patch-the-fleet-and-coordinate-reboots) covers it. Rebuild at least as often as you patch, so the two never diverge for long.
+
+## Automate STIG and CIS Baselines at Scale
+
+The image carries the baseline at boot; runtime tooling keeps it there. You need content that encodes the baseline, a tool that applies it, and a scheduled check for drift. The [Compliance Field Manual](/docs/compliance/) explains what the rules are and how results become evidence; this section runs them across a fleet.
+
+### ComplianceAsCode and OpenSCAP
+
+ComplianceAsCode is the upstream project behind `scap-security-guide`. Each release ships SCAP data streams per product with CIS, STIG and other profiles, plus generated remediation as Bash, Ansible, kickstart and image blueprints; the release archive's `ansible/` directory holds one playbook per profile, such as `rhel10-playbook-stig.yml`. Release 0.1.83 (2026-11-27) moved the RHEL 9 STIG profile to DISA V2R10 and RHEL 10 to V1R3.
+
+OpenSCAP (`oscap`) evaluates a host against a profile; the [Linux Hardening Field Manual](/docs/linux_hardening/) shows a single-host scan. A fleet needs two more features.
+
+**Tailoring** records your exceptions once, in a file every scan uses. `autotailor`, in the `openscap-utils` package, copies a profile and removes rules. This copies the RHEL 10 CIS Level 2 Server profile (`cis`) for Kubernetes nodes and drops the IP forwarding rule:
+
+```console
+$ autotailor --unselect sysctl_net_ipv4_ip_forward --tailored-profile-id cis_k8s_node --output k8s-node-tailoring.xml /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml cis
+```
+
+**Remediation** comes two ways. `oscap xccdf eval --remediate` runs each failed rule's fix on the live host during the scan, which the man page says to use only with trusted content. A fleet wants a generated playbook you review, commit and run through your Ansible pipeline:
+
+```console
+$ oscap xccdf generate fix --fix-type ansible --tailoring-file k8s-node-tailoring.xml --profile xccdf_org.ssgproject.content_profile_cis_k8s_node --output k8s-node-fix.yml /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml
+```
+
+### Ansible Lockdown Roles
+
+Ansible Lockdown is a set of open-source remediation roles maintained by MindPoint Group, one repository per benchmark and OS, each with an optional audit companion. Current releases, all active in December 2026: `UBUNTU24-CIS` 1.9.0, `UBUNTU24-STIG` 1.6.0, `RHEL9-CIS` 2.5.0, `RHEL9-STIG` 2.9.1, `RHEL10-CIS` 1.2.0 and `RHEL10-STIG` 1.2.2. Before you point one at a fleet:
+
+- The roles change systems; they are not auditors. Check mode is not supported: `--check` completes without errors and proves nothing.
+- Each release tracks one benchmark version. `UBUNTU24-CIS` 1.9.0 implements CIS Ubuntu 24.04 v1.0.0, while its development branch tracks v2.0.0, which renumbers many controls. Pin releases and read the changelog before moving.
+- Every control has a toggle named after its ID (`ubtu24cis_rule_1_1_1_1`), and `--tags level1-server` selects a level. Do not exclude Level 2 with `--skip-tags`: a control tagged Level 1 Server and Level 2 Workstation would be skipped too.
+- Disruptive controls (PAM changes, password aging on existing accounts) run only when the role's `disruption_high` variable is true.
+
+### Detect Drift on a Schedule
+
+A baseline applied once is a baseline you hope still holds. Run the scan from a systemd timer on every node. Write `/etc/systemd/system/oscap-drift.service`:
+
+```ini
+[Unit]
+Description=OpenSCAP drift scan against the node baseline
+
+[Service]
+Type=oneshot
+StateDirectory=oscap
+ExecStart=/usr/bin/oscap xccdf eval --tailoring-file /etc/oscap/k8s-node-tailoring.xml --profile xccdf_org.ssgproject.content_profile_cis_k8s_node --results-arf /var/lib/oscap/results-arf.xml /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml
+```
+
+Write `/etc/systemd/system/oscap-drift.timer`; the random delay keeps a fleet from scanning at the same second:
+
+```ini
+[Unit]
+Description=Nightly OpenSCAP drift scan
+
+[Timer]
+OnCalendar=*-*-* 01:30:00
+RandomizedDelaySec=45m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Turn the timer on:
+
+```console
+$ sudo systemctl enable --now oscap-drift.timer
+```
+
+`oscap` exits 2 when any rule fails, so the service ends `failed` on a drifted node, and monitoring that alerts on failed units (such as the Prometheus node exporter's systemd collector) turns drift into an alert. Because the tailoring file removes accepted exceptions, a clean node passes and a failure means something changed. Collect the ARF (Asset Reporting Format) file as evidence. Fix drift in the image or playbook, then replace or rerun; never by hand.
+
+## Harden the Kubelet
+
+The OS baseline does not cover Kubernetes. The kubelet, the agent on every node that starts pods, serves an API on port 10250 that reads logs and runs commands in containers; a kubelet that accepts anonymous or unauthorized requests hands every pod on the node to any caller. The [Kubernetes RBAC and Pod Security Field Manual](/docs/kubernetes_security/) lists the flags to check; this section sets them across a fleet and proves they stayed set.
+
+Configure the kubelet through a `KubeletConfiguration` file rather than command-line flags, most of which are deprecated:
+
+```yaml
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+authentication:
+  anonymous:
+    enabled: false
+  webhook:
+    enabled: true
+  x509:
+    clientCAFile: /etc/kubernetes/pki/ca.crt
+authorization:
+  mode: Webhook
+readOnlyPort: 0
+rotateCertificates: true
+serverTLSBootstrap: true
+protectKernelDefaults: true
+seccompDefault: true
+tlsMinVersion: VersionTLS12
+```
+
+| Field | File Default | What It Does |
+| --- | --- | --- |
+| `authentication.anonymous.enabled` | `false` | When true, callers with no credentials get in as `system:anonymous`. |
+| `authorization.mode` | `Webhook` | Asks the API server whether each caller may do each action; `AlwaysAllow` permits everything. |
+| `readOnlyPort` | `0` | Nonzero opens an unauthenticated port listing pods and node data. |
+| `rotateCertificates` | `false` | Renews the kubelet's client certificate before it expires. |
+| `serverTLSBootstrap` | `false` | Gets the serving certificate from the cluster CA instead of self-signing. |
+| `protectKernelDefaults` | `false` | Exits if kernel settings differ from what the kubelet expects, instead of changing them. |
+| `seccompDefault` | `false` | Runs every container with the runtime's default seccomp profile. |
+
+Two caveats. These safe defaults belong to the file; the old flags default to anonymous access on, `AlwaysAllow` and read-only port 10255, so a kubelet started with flags and no file is open. And `serverTLSBootstrap` creates certificate signing requests that core Kubernetes deliberately never approves for serving certificates; turn it on only with an approver that checks each request comes from the node it names, or `kubectl logs` and `kubectl exec` fail on new nodes. The [TLS and Certificates Field Manual](/docs/tls_certificates/) explains signing requests.
+
+`protectKernelDefaults` checks six kernel values and refuses to start if any differ. Bake them into the image as `/etc/sysctl.d/90-kubelet.conf` before you turn it on:
+
+```ini
+vm.overcommit_memory = 1
+vm.panic_on_oom = 0
+kernel.panic = 10
+kernel.panic_on_oops = 1
+kernel.keys.root_maxkeys = 1000000
+kernel.keys.root_maxbytes = 25000000
+```
+
+Where the file lives depends on the installer. kubeadm keeps the cluster-wide configuration in the `kubelet-config` ConfigMap in `kube-system` and writes it to `/var/lib/kubelet/config.yaml`, so a hand edit on a node is overwritten by the next `kubeadm upgrade`; change the ConfigMap. A kubelet started with `--config-dir` also merges `.conf` drop-in files in name order, which suits per-role overrides baked into an image.
+
+Read the configuration a running kubelet uses, through the API server:
+
+```console
+$ kubectl get --raw "/api/v1/nodes/<node-name>/proxy/configz" | jq '.kubeletconfig | {anonymous: .authentication.anonymous.enabled, authz: .authorization.mode, readOnlyPort, rotateCertificates, protectKernelDefaults}'
+```
+
+A field at its zero value can print as `null`; for `readOnlyPort` that means 0. Loop it over `kubectl get nodes -o name` and worker 17 from the opening example stands out.
+
+### RKE2 and k3s
+
+Distributions ship their own hardening, and it beats hand-tuning. **RKE2** has a CIS mode: `profile: "cis"` in `/etc/rancher/rke2/config.yaml` checks host prerequisites, runs etcd as a dedicated `etcd` user, tightens file permissions to 600, applies default NetworkPolicies, enforces Pod Security `restricted` outside a few system namespaces, sets `protect-kernel-defaults` and turns on API audit logging. Before the first start, the host needs the `etcd` user and the profile's kernel settings file copied into `/etc/sysctl.d/`, exactly as the RKE2 hardening guide lists. **k3s** has no profile switch; its hardening guide lists `protect-kernel-defaults: true`, `secrets-encryption: true`, API server arguments for Pod Security admission, audit logging and the `NodeRestriction` and `EventRateLimit` plugins, and the kernel settings above. Both publish self-assessment guides that map each CIS check to the command that proves it on their file layout.
+
+## Deploy Node Hardening Checks
+
+Two hardening pieces run inside the cluster: kube-bench, a Job that checks each node's Kubernetes components against the CIS Kubernetes Benchmark, and kured, a DaemonSet that reboots nodes safely after patches. kured has an official Helm chart; kube-bench has no official chart and deploys from the project's manifest. Docker Compose does not apply: both tools inspect or reboot Kubernetes nodes through the Kubernetes API and host mounts. A Packer image build is a build, not a deploy, as [Build Golden Images With Packer](#build-golden-images-with-packer) explains.
+
+### On Kubernetes With Helm
+
+Use the chart for kured so its schedule and safeguards live in a reviewed values file. The project publishes the official chart, [`kured/kured` on Artifact Hub](https://artifacthub.io/packages/helm/kured/kured), from the [kubereboot charts repository](https://github.com/kubereboot/charts); chart 6.1.0 deploys kured 1.23.0. kube-bench has only community charts (the most visible, from Delivery Hero, still ships kube-bench 0.8.0), so it uses manifests below.
+
+Add the chart repository:
+
+```console
+$ helm repo add kubereboot https://kubereboot.github.io/charts
+```
+
+Refresh the index:
+
+```console
+$ helm repo update
+```
+
+Write `kured-values.yaml`:
+
+```yaml
+configuration:
+  # How often each node checks whether it needs a reboot.
+  period: "1h"
+  # Reboot only inside this window, in this time zone.
+  startTime: "02:00"
+  endTime: "05:00"
+  timeZone: "UTC"
+  rebootDays: [mo, tu, we, th]
+  # One node at a time. Higher values reboot several nodes with no workload safeguards.
+  concurrency: 1
+  # Give up on a drain that takes longer than this, and leave the node cordoned.
+  drainTimeout: "30m"
+  forceReboot: false
+  # Do not reboot a node that runs pods with this label.
+  blockingPodSelector:
+    - "reboot-blocker=true"
+  # Record reboot state on the node objects.
+  annotateNodes: true
+  # RHEL-family nodes: uncomment to replace the Debian-style sentinel file.
+  # rebootSentinelCommand: 'sh -c "! needs-restarting --reboothint"'
+
+# Control plane nodes need reboots too; tolerate their taint.
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+```
+
+Install the chart pinned to its version:
+
+```console
+$ helm upgrade --install kured kubereboot/kured --version 6.1.0 -n kured --create-namespace -f kured-values.yaml
+```
+
+kured runs privileged so it can enter the host's mount namespace and reboot it, which the `baseline` and `restricted` Pod Security levels reject. Label the namespace before the pods can start:
+
+```console
+$ kubectl label namespace kured pod-security.kubernetes.io/enforce=privileged
+```
+
+Confirm a pod runs on every node:
+
+```console
+$ kubectl -n kured rollout status daemonset/kured
+```
+
+Read the first log lines, which print the reboot schedule, the lock annotation and the sentinel kured watches:
+
+```console
+$ kubectl -n kured logs daemonset/kured --tail=10
+```
+
+### On Kubernetes With Manifests
+
+kube-bench publishes a Job manifest per release, and the tag pins both the manifest and the image (`docker.io/aquasec/kube-bench:v0.17.0`). It mounts host paths read-only and uses the host process table, so it needs a namespace that allows privileged pods. Write `kube-bench-namespace.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kube-bench
+  labels:
+    # kube-bench reads host paths and the host process table, which the
+    # baseline and restricted Pod Security levels reject.
+    pod-security.kubernetes.io/enforce: privileged
+```
+
+Create the namespace:
+
+```console
+$ kubectl apply -f kube-bench-namespace.yaml
+```
+
+Run the official Job, which scans whichever one node the scheduler picks:
+
+```console
+$ kubectl apply -n kube-bench -f https://raw.githubusercontent.com/aquasecurity/kube-bench/v0.17.0/job.yaml
+```
+
+Wait for it:
+
+```console
+$ kubectl -n kube-bench wait --for=condition=complete job/kube-bench --timeout=5m
+```
+
+Print the report:
+
+```console
+$ kubectl -n kube-bench logs job/kube-bench
+```
+
+A fleet needs every node scanned. This manifest pins a Job to one named node, names the benchmark, and deletes itself a day after finishing. Probes do not apply to a Job that runs once, and the container runs as root because the files it checks are root-only; every mount is read-only. Write `kube-bench-node-job.yaml`, keeping the literal `NODE_NAME`, which the loop replaces:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kube-bench-NODE_NAME
+  namespace: kube-bench
+  labels:
+    app.kubernetes.io/name: kube-bench
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kube-bench
+    spec:
+      # Pin the scan to one node; the loop that applies this file sets the name.
+      nodeName: NODE_NAME
+      hostPID: true
+      restartPolicy: Never
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: kube-bench
+          image: docker.io/aquasec/kube-bench:v0.17.0
+          command: ["kube-bench", "run", "--targets", "node", "--benchmark", "cis-2.0"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            # Root reads the kubelet's root-owned files; every mount is read-only.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: var-lib-kubelet
+              mountPath: /var/lib/kubelet
+              readOnly: true
+            - name: etc-systemd
+              mountPath: /etc/systemd
+              readOnly: true
+            - name: lib-systemd
+              mountPath: /lib/systemd
+              readOnly: true
+            - name: etc-kubernetes
+              mountPath: /etc/kubernetes
+              readOnly: true
+            - name: usr-bin
+              mountPath: /usr/local/mount-from-host/bin
+              readOnly: true
+      volumes:
+        - name: var-lib-kubelet
+          hostPath:
+            path: /var/lib/kubelet
+        - name: etc-systemd
+          hostPath:
+            path: /etc/systemd
+        - name: lib-systemd
+          hostPath:
+            path: /lib/systemd
+        - name: etc-kubernetes
+          hostPath:
+            path: /etc/kubernetes
+        - name: usr-bin
+          hostPath:
+            path: /usr/bin
+```
+
+Create one Job per node (a node name longer than about 50 characters needs a shorter suffix, because Job names are limited to 63):
+
+```console
+$ for node in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do sed "s/NODE_NAME/${node}/g" kube-bench-node-job.yaml | kubectl apply -f -; done
+```
+
+Wait for every scan:
+
+```console
+$ kubectl -n kube-bench wait --for=condition=complete job -l app.kubernetes.io/name=kube-bench --timeout=10m
+```
+
+Print each node's summary:
+
+```console
+$ for job in $(kubectl -n kube-bench get jobs -l app.kubernetes.io/name=kube-bench -o name); do echo "${job}"; kubectl -n kube-bench logs "${job}" | grep -A4 '== Summary node =='; done
+```
+
+To scan on a schedule, wrap the pod template in a CronJob per node pool, or rerun the loop after each image rollout.
+
+### Read kube-bench Results
+
+kube-bench prints one line per check, prefixed `[PASS]`, `[FAIL]`, `[WARN]` or `[INFO]` with its CIS number, then remediations for every failed and warned check, then a summary in this shape:
+
+```text
+== Summary node ==
+<n> checks PASS
+<n> checks FAIL
+<n> checks WARN
+<n> checks INFO
+```
+
+`FAIL` is an automated check that found a wrong value; fix it in the image or kubelet configuration. `WARN` usually means a manual check or a setting the tool could not read, which is a review item, not a pass. In `cis-2.0`, node checks 4.2.1, 4.2.2, 4.2.4, 4.2.10 and 4.2.14 cover anonymous authentication, the authorization mode, the read-only port, certificate rotation and `seccompDefault`.
+
+Know which benchmark ran. CIS publishes the Kubernetes Benchmark at v2.1.0, while kube-bench 0.17.0's newest generic mapping is `cis-2.0`, which it uses for Kubernetes 1.34, 1.35 and anything newer. Name it with `--benchmark` so reports stay comparable across kube-bench upgrades. kube-bench's benchmarks newer than `cis-1.23`, including the newest RKE2 and k3s ones, no longer check `protectKernelDefaults`; RKE2's CIS profile and the k3s guide still set it, and it is worth keeping. The [Kubernetes RBAC and Pod Security Field Manual](/docs/kubernetes_security/) covers `--json` output and pipeline gates.
+
+These steps are a lab starting point. For production, mirror both images into your own registry, keep kube-bench output as evidence beside the OpenSCAP results, and keep any kured notification URL in a Secret, as the [Secrets Management Field Manual](/docs/secrets/) describes.
+
+## Patch the Fleet and Coordinate Reboots
+
+Between image builds, nodes still take security updates, and a kernel update needs a reboot. The [Linux Hardening Field Manual](/docs/linux_hardening/) turns on automatic updates with automatic reboots off for cluster nodes, which leaves a patched kernel on disk and an old one running. Rebooting a node safely is four steps: cordon (mark unschedulable), drain (evict pods so they restart elsewhere), reboot, and uncordon. The drain is the step that fails, so know it by hand:
+
+```console
+$ kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data --timeout=30m
+```
+
+`kubectl drain` cordons first; after the reboot, `kubectl uncordon <node-name>` returns the node to service.
+
+kured (Kubernetes Reboot Daemon) runs those steps for you. Every `period` (one hour by default) each kured pod checks whether its node needs a reboot, by default by looking for `/var/run/reboot-required`, which Ubuntu and Debian create after a kernel or library update. Inside the window, the pod takes a cluster-wide lock (an annotation on the kured DaemonSet), drains its node, runs `systemctl reboot` on the host, uncordons the node when it returns, and releases the lock. One node holds the lock at a time unless you raise `concurrency`, which the kured documentation warns is not safe for production.
+
+The safeguards in the values file are the ones that matter:
+
+- **The window.** `startTime`, `endTime`, `rebootDays` and `timeZone` confine reboots. The defaults are every day, all day, in UTC.
+- **Blocking pods.** `blockingPodSelector` skips any node running a matching pod.
+- **Blocking alerts.** With `prometheusUrl` set, any active alert blocks reboots. If you alert on pending reboots, exclude that alert with `alertFilterRegexp`, or it blocks the reboot that would clear it.
+- **Drain timeout.** A PodDisruptionBudget (a limit on how many replicas may be down at once) can stall a drain forever. `drainTimeout` gives up and leaves the node cordoned; `forceReboot: true` reboots anyway, defeating the budget.
+
+RHEL-family nodes create no sentinel file. Set `rebootSentinelCommand`, which kured runs on the host, treating exit status 0 as "reboot needed"; `needs-restarting --reboothint` exits 1 when a reboot is needed, so the documented command inverts it.
+
+Immutable systems bring their own coordinators. Flatcar's `locksmithd` reboots right after an update by default; on Kubernetes, Flatcar recommends the Flatcar Linux Update Operator, or kured with `locksmithd.service` masked. Bottlerocket has an update operator, and Talos upgrades run node by node with `talosctl upgrade`. The rule is the same everywhere: one node at a time, drained first, inside a window.
+
+Show which node holds the kured lock, if any:
+
+```console
+$ kubectl -n kured get daemonset kured -o jsonpath='{.metadata.annotations.weave\.works/kured-node-lock}'
+```
+
+## Unattended Disk Decryption and Boot Integrity
+
+Patching protects the running node; disk encryption protects data when the node stops. The [Linux Hardening Field Manual](/docs/linux_hardening/) shows LUKS (Linux Unified Key Setup) on one host with a TPM (Trusted Platform Module) binding. At fleet scale the questions are how hundreds of encrypted nodes boot with nobody to type a passphrase, and what each method defends against.
+
+### Clevis, Tang and the TPM
+
+Clevis binds a LUKS key slot to a **pin**, a policy that must be satisfied to release the key, and runs the pin in the initramfs at boot. Three pins matter:
+
+- **tpm2** seals the key in the TPM, released only when the platform configuration registers (PCRs), which hold measurements of firmware and boot chain, match their values at binding time.
+- **tang** derives the key through an exchange with a Tang server. The server never sees or stores the key; the node can rebuild it only while it reaches the server. This is NBDE (Network-Bound Disk Encryption).
+- **sss** (Shamir's Secret Sharing) splits the key across other pins with a threshold `t`: at least `t` of them must succeed.
+
+Run two or more Tang servers per site. Install the `tang` package and start the socket, which listens on port 80 and generates keys on first start:
+
+```console
+$ sudo systemctl enable --now tangd.socket
+```
+
+On a RHEL node, install `clevis-luks` and `clevis-dracut` (Ubuntu: `clevis-luks` and `clevis-initramfs`). Bind the volume so it opens only when either Tang server answers and the TPM's Secure Boot measurement (PCR 7) is unchanged:
+
+```console
+$ sudo clevis luks bind -d /dev/<device> sss '{"t":2,"pins":{"sss":{"t":1,"pins":{"tang":[{"url":"http://tang1.example.test"},{"url":"http://tang2.example.test"}]}},"tpm2":{"pcr_bank":"sha256","pcr_ids":"7"}}}'
+```
+
+The outer threshold of 2 requires both the network and the same hardware; the inner threshold of 1 lets either Tang server answer. Binding uses a free key slot and asks for an existing passphrase; keep that slot as your recovery path. The initramfs must bring up the network to reach Tang: on RHEL, put `hostonly_cmdline=yes` in a file under `/etc/dracut.conf.d/` so dracut adds `rd.neednet=1` for Tang bindings, then regenerate every initramfs:
+
+```console
+$ sudo dracut -fv --regenerate-all
+```
+
+Rotate Tang keys on a schedule: generate new keys, rename the old ones with a leading dot so the server stops advertising them while still answering old bindings, run `clevis luks regen` on each node, and delete the old keys only when no node uses them. Back up the key directory (`/var/db/tang` by default) as a secret; losing every Tang server's keys means passphrases on every node.
+
+### Secure Boot and Measured Boot
+
+**Secure Boot** enforces: firmware refuses a boot loader or kernel not signed by a trusted key. **Measured boot** records: each stage hashes the next into TPM PCRs (PCR 7 holds the Secure Boot state; by systemd convention PCR 11 holds the measured UKI) and blocks nothing. The record is used two ways: a TPM-sealed disk key is released only if measurements match, and a remote verifier can check a signed quote of the PCRs before trusting the node. Keylime, a CNCF Sandbox project, does this remote attestation for fleets. Talos combines all three by default: a signed UKI under Secure Boot, and disk keys bound to PCR 7 plus a signed PCR 11 policy, so signed upgrades keep decrypting.
+
+### What Each Control Defends Against
+
+| Control | Defends Against | Does Not Defend Against |
+| --- | --- | --- |
+| LUKS with a passphrase | A disk or powered-off node leaving your control | The running node; needs a person at every boot |
+| LUKS with the TPM (PCR 7) | A disk moved to another machine; unsigned boot components | The whole node stolen and booted: the key is released and login controls are the only barrier |
+| LUKS with Tang | A node or disk taken off your network | An attacker on your network with the node, or with a Tang server too |
+| `sss` with Tang and TPM, `t=2` | Both of the above | The running node |
+| Secure Boot | Unsigned boot loaders, kernels and modules | Signed but vulnerable code; compromise after boot |
+| Measured boot with attestation | A changed boot chain going unnoticed | Nothing by itself; something must act on the report |
+
+None of these protects a running, compromised node; the rest of the hardening is for that.
+
+## Allowlist Applications With fapolicyd
+
+Boot controls decide what may start the system; application allowlisting decides what may run afterward. fapolicyd (File Access Policy Daemon) uses the kernel's fanotify interface to allow or deny each execution and file open based on trust. A file is trusted if it is in the RPM database (on RHEL-family systems) or in a file trust list you maintain. The default rules allow trusted programs, libraries and scripts, and deny with an audit event any untrusted executable, so a binary dropped into `/tmp` is denied even for root.
+
+Start in permissive mode, which logs without enforcing: set `permissive = 1` in `/etc/fapolicyd/fapolicyd.conf`, then start the daemon:
+
+```console
+$ sudo systemctl enable --now fapolicyd
+```
+
+Run the node's real workload for a while, then read what would have been denied; denials are audit events of type `FANOTIFY`:
+
+```console
+$ sudo ausearch -m FANOTIFY -ts recent -i
+```
+
+For live debugging, stop the service and run the daemon in the foreground, printing only denials:
+
+```console
+$ sudo fapolicyd --permissive --debug-deny
+```
+
+When the list is clean, set `permissive = 0` and restart. `fapolicyd-cli --check-status` reports daemon health.
+
+### Where It Bites on Nodes
+
+fapolicyd trusts what the package manager installed, and a Kubernetes node runs plenty it did not: Kubernetes binaries from tarballs (a downloaded `kubelet`, RKE2's tarball install in `/usr/local/bin`, the single `k3s` binary), CNI plugins that a DaemonSet copies into `/opt/cni/bin`, statically built agents, and automation (Ansible copies Python module files to a temporary directory on the node, which the default rules treat as untrusted). Prefer RPM installs, which RKE2 and most runtimes publish. For the rest, add files to a named trust file under `/etc/fapolicyd/trust.d/`:
+
+```console
+$ sudo fapolicyd-cli --file add /opt/cni/bin/ --trust-file cni
+```
+
+The daemon does not notice trust file changes on its own; reload the trust database:
+
+```console
+$ sudo fapolicyd-cli --update
+```
+
+Trust follows the `integrity` setting. With the default `none`, a listed path is trusted whatever its contents; `size` compares sizes; `ima` and `sha256` compare hashes, and then every plugin or agent upgrade needs a trust update in the same change. Containers raise one more question: fapolicyd watches only the filesystem types in `watch_fs` (by default `ext2,ext3,ext4,tmpfs,xfs,vfat,iso9660,btrfs`), and container root filesystems mount as `overlay`. Test what your container processes are subject to before assuming they are covered or exempt; the [Container Security Field Manual](/docs/container_security/) covers confining containers.
+
+## Harden Virtual Machines
+
+Everything so far applies to bare metal and VMs alike. VMs add the hypervisor below the guest and cloud services around it (metadata, user data, consoles), each with its own controls.
+
+### Hypervisor and Guest Isolation
+
+The hypervisor is the boundary between guests, so treat its host as the most sensitive machine in the rack: patch it first, run nothing else on it, and keep its management interface on a separate network. On KVM with libvirt, keep sVirt on; it labels each QEMU process separately with SELinux or AppArmor, so a guest that escapes into its QEMU process still cannot reach another guest's disk. Give guests only the devices they use: no host shared folders, no USB or sound on servers, no device passthrough without an IOMMU (the hardware that confines a device's memory access to its guest). Keep guests of different trust levels, such as internet-facing ingress and nodes holding secrets, on different hosts. Where the threat model includes the host operator, confidential VMs (AMD SEV-SNP, Intel TDX) encrypt guest memory against the host. The [KubeVirt Field Manual](/docs/kubevirt/) covers VMs inside Kubernetes.
+
+### cloud-init Hygiene
+
+cloud-init configures a VM at first boot from **user data** supplied at launch, and user data is not secret. Anyone who can describe the instance in the cloud API can read it, so can any process on the VM that reaches the metadata service, cloud-init keeps a copy in `/var/lib/cloud/instance/user-data.txt`, `cloud-init collect-logs` puts that copy in support bundles, and anything a script prints lands in `/var/log/cloud-init-output.log`.
+
+Keep secrets out. Give the VM an identity (a cloud IAM role, a workload identity, a short-lived bootstrap token) and fetch secrets from the secret store at boot, as the [Secrets Management Field Manual](/docs/secrets/) describes. A Kubernetes join token in user data is tolerable only because a kubeadm bootstrap token expires after 24 hours by default. The Packer template above already runs `cloud-init clean --logs --seed --machine-id`, so no build-time data ships in the image.
+
+### Instance Metadata Protection
+
+Every major cloud serves instance metadata at the link-local address `169.254.169.254`, including user data and, on AWS, temporary credentials for the instance's IAM role. A server-side request forgery bug in any pod can turn that into stolen cloud credentials.
+
+On AWS, IMDSv2 requires a session token obtained with a `PUT` request, which most request-forgery bugs cannot send, and the token response carries a hop limit: at 1, a pod behind a network hop cannot complete the exchange, while host processes can. Require IMDSv2 with a hop limit of 1:
+
+```console
+$ aws ec2 modify-instance-metadata-options --instance-id <instance-id> --http-tokens required --http-put-response-hop-limit 1 --http-endpoint enabled
+```
+
+Confirm nothing still uses IMDSv1 first; the CloudWatch metric `MetadataNoToken` counts those calls. AWS suggests a hop limit of 2 for containers that need metadata; prefer giving those pods their own cloud identity and keeping 1. Set the same options in launch templates and on the image (`imds_support = "v2.0"` in Packer's `amazon-ebs` builder) so no node starts open. On clouds without a token mechanism, block pod egress to the address with a NetworkPolicy in each workload namespace:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-cloud-metadata
+  namespace: <namespace>
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+```
+
+NetworkPolicies add together, so another policy allowing `0.0.0.0/0` in the namespace reopens the address, and your CNI must enforce NetworkPolicy at all.
+
+### Serial Console and Out-of-Band Access
+
+Consoles bypass network controls, which is why you need them in an outage and why they need their own controls. The EC2 serial console, for example, is off by default per account and Region, is authorized per user and instance through IAM, and needs a password-based OS user on Linux, which a hardened image lacks. Keep account access off, grant it during an incident with IAM scoped to the affected instances, and keep a break-glass account whose password lives in your secret store.
+
+On bare metal, the BMC (baseboard management controller, reached through IPMI or Redfish) can power-cycle the server, mount media and read its console. Put BMCs on a separate management network reachable only from a jump host, give each a unique credential from the secret store, patch their firmware, turn off unused protocols (IPMI over LAN when you manage through Redfish), and send their logs to your collector. Hypervisor consoles (VNC, SPICE) should listen only on localhost and be reached through an authenticated tunnel.
+
+## Operate Disconnected
+
+Nodes nobody can touch are often on networks nobody can reach. Everything above works offline if you plan the dependencies:
+
+- **Content.** Mirror the kube-bench and kured images into an internal registry (`registry.example.test`), mirror OS repositories and `scap-security-guide`, and pin Lockdown roles from an internal Git mirror.
+- **Images.** Build and sign outside, carry the image, bundle and provenance in together, and verify before import.
+- **Tang.** Run at least two Tang servers inside each site so a cut-off site still boots.
+- **Time.** TPM quotes, certificates and scan evidence assume correct clocks; run local NTS sources as the Linux Hardening manual describes.
+- **Results.** Queue scan output locally and forward it when the link returns, so evidence has no gaps.
+
+## When It Breaks
+
+### Node Hangs at Boot Waiting for a Passphrase
+
+Symptom: a node never rejoins after a reboot, and the console shows a LUKS passphrase prompt.
+
+Likely causes, in order: the initramfs cannot reach any Tang server (network not up in early boot, a firewall change, Tang down); the TPM refused the key because PCR 7 changed (firmware update, Secure Boot key or MOK enrollment); the initramfs was rebuilt without the Clevis module. Type the recovery passphrase to get the node up, then list its bindings:
+
+```console
+$ sudo clevis luks list -d /dev/<device>
+```
+
+Test whether Tang answers from the node:
+
+```console
+$ curl -sf http://tang1.example.test/adv
+```
+
+A JSON advertisement means Tang is reachable now, which points at early-boot networking: check for `rd.neednet=1` in `/proc/cmdline` and rerun `sudo dracut -fv --regenerate-all`. No answer points at Tang or the path. If only the TPM pin failed after a firmware update, rebind it with `sudo clevis luks regen -d /dev/<device> -s <slot>`. Roll firmware updates through a canary node first.
+
+### kube-bench Fails Checks the Distribution Already Handles
+
+Symptom: dozens of `FAIL` lines on an RKE2, k3s or managed cluster you know is hardened, often about missing manifest or kubelet service files.
+
+The generic `cis-*` benchmarks expect kubeadm's layout (`/etc/kubernetes/manifests`, the kubelet systemd drop-in). RKE2 and k3s keep configuration under `/var/lib/rancher` and `/etc/rancher`, and managed services hide the control plane. kube-bench picks a distribution benchmark only when it recognizes the platform, and an explicit `--benchmark`, like the one in the per-node Job, overrides detection. Confirm which benchmark ran by rerunning with `--json` and reading its `version` field:
+
+```console
+$ kubectl -n kube-bench logs job/kube-bench-<node-name> | jq -r '.Controls[].version'
+```
+
+Run the distribution's benchmark instead: in kube-bench 0.17.0 the newest are `rke2-cis-1.9` and `k3s-cis-1.11`, and job files exist for EKS, GKE and AKS. Add mounts for the distribution's paths, and treat its self-assessment guide as the authority; RKE2's and k3s's guides reach CIS 2.0, newer than kube-bench maps for them, so record remaining differences with the guide's audit command as evidence.
+
+### fapolicyd Blocks a Container Runtime
+
+Symptom: after enforcing fapolicyd, pods stay in `ContainerCreating`, the kubelet logs `permission denied` running a CNI plugin, or the runtime fails to start.
+
+Read the denials; each names the program and file:
+
+```console
+$ sudo ausearch -m FANOTIFY -ts recent -i
+```
+
+The usual finds are CNI plugins copied into `/opt/cni/bin` or a runtime or Kubernetes binary from a tarball. Confirm a file is absent from the trust database:
+
+```console
+$ sudo fapolicyd-cli --dump-db | grep /opt/cni/bin
+```
+
+Install from RPM where you can; otherwise run `fapolicyd-cli --file add <path> --trust-file <name>` and `fapolicyd-cli --update`. With `integrity` set to `sha256` or `ima`, the next upgrade of those files breaks again, so put the trust update in the same change as the upgrade.
+
+### kured Never Reboots a Node That Needs It
+
+Symptom: nodes show a pending reboot for days and kured does nothing.
+
+Check in order: the time is outside `startTime`, `endTime` or `rebootDays` in the configured `timeZone`; an active Prometheus alert blocks reboots; a pod matching `blockingPodSelector` runs on the node; another node holds a stuck lock; on RHEL, `rebootSentinelCommand` is unset so no sentinel ever appears. Show the lock holder:
+
+```console
+$ kubectl -n kured get daemonset kured -o jsonpath='{.metadata.annotations.weave\.works/kured-node-lock}'
+```
+
+A lock naming a healthy, uncordoned node is stale; the `lockTtl` setting releases locks after a duration you choose. The kured pod on the affected node logs why it did not act: `kubectl -n kured logs <kured-pod>`.
+
+### A Drain Hangs and the Node Stays Cordoned
+
+Symptom: kured or a manual drain never finishes, and the node stays `SchedulingDisabled`.
+
+A PodDisruptionBudget allows zero disruptions, usually because a single-replica workload has a budget requiring one available. List budgets and their allowed disruptions:
+
+```console
+$ kubectl get pdb -A
+```
+
+A budget with `0` under `ALLOWED DISRUPTIONS` is the blocker. Scale the workload to two replicas or fix the budget; do not force a drain on stateful workloads. If kured timed out, uncordon the node once the budget is fixed.
+
+### Nodes Built From the New Image Go NotReady
+
+Symptom: nodes from a new image version join but stay `NotReady`, or their pods cannot reach other nodes.
+
+The baseline changed something Kubernetes needs. Check forwarding on a new node:
+
+```console
+$ sysctl net.ipv4.ip_forward
+```
+
+`0` means the CIS forwarding rule ran; set the router exception or tailor the rule out. Other usual finds: a firewall package with default deny, `protectKernelDefaults` on without the kernel settings file (`journalctl -u kubelet` names the value that differs), or SSH restricted to a group your automation account is not in. Fix the image, build a new version, and keep the previous one until the new one passes.
+
+### Pods Lose Cloud Credentials After Requiring IMDSv2
+
+Symptom: right after requiring IMDSv2 or lowering the hop limit, a pod that calls the cloud API times out or finds no credentials.
+
+The pod used the node's role through the metadata service, which a hop limit of 1 blocks behind a network hop. Confirm from the node, where a token request still works:
+
+```console
+$ curl -sf -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 60"
+```
+
+A token on the node and a timeout in the pod confirm the hop limit. Give the pod its own cloud identity, or raise the hop limit to 2 for that node pool and accept that every pod on it can reach the node's credentials.
+
+## Choosing a Node OS
+
+The choice is between controlling everything and having less to control:
+
+| If You Need | Choose | What It Locks Down | What You Give Up |
+| --- | --- | --- | --- |
+| STIG evidence with vendor tooling, FIPS and long support | RHEL | SELinux enforcing, fapolicyd, crypto policies, SCAP content included | You harden and maintain everything; subscription cost |
+| A familiar general-purpose base with long paid coverage | Ubuntu LTS with Pro | AppArmor, Livepatch, USG for CIS and STIG, ten years (fifteen with Legacy) | The same configuration burden; Pro for compliance tooling |
+| A community base with no subscription | Debian | What you configure yourself | Vendor compliance tooling; a shorter window |
+| Kubernetes only, smallest surface, API-only management | Talos Linux | No shell, SSH or passwords; signed read-only OS; Secure Boot and TPM disk keys | Host tooling, kube-bench node checks, non-Kubernetes workloads |
+| A minimal container host with A/B updates, Kubernetes or not | Flatcar | Read-only `/usr` with dm-verity, A/B rollback, Ignition-only configuration | Packages; changes go through system extensions and reprovisioning |
+| Container nodes on AWS or VMware with vendor updates | Bottlerocket | dm-verity root, SELinux always enforcing, no shell or interpreters | Bare metal Kubernetes support; host access only through control and admin containers |
+
+A common split: an immutable OS for workers that run only pods, and RHEL or Ubuntu for nodes that must carry STIG evidence, run non-container agents, or sit under support contracts. Whichever you pick, every control here has an equivalent; on an immutable OS it is usually a setting rather than a script.
+
+## Quick Reference
+
+### Fleet Hardening Checklist
+
+1. OS chosen per node role, with its support end date recorded.
+2. Golden image from a pinned, checksum-verified base by a versioned Packer template; `packer validate` in CI.
+3. Baseline baked in, every exception a commented variable or tailoring entry.
+4. Image signed and verified before import; nodes report `/etc/node-image-version` and are replaced, not repaired.
+5. Nightly drift scan with a tailoring file; failures alert.
+6. Kubelet: anonymous off, `Webhook` authorization, read-only port 0, certificate rotation, `protectKernelDefaults` with its kernel settings, `seccompDefault`.
+7. kube-bench on every node with a named benchmark; failures fixed in the image.
+8. kured or the OS's update operator: one node at a time, in a window, with budgets that allow a disruption.
+9. Disks bound with Clevis to Tang and the TPM; recovery passphrase and Tang keys backed up.
+10. Secure Boot on; attestation where the threat model needs it.
+11. fapolicyd enforcing on RHEL nodes, unpackaged binaries trusted deliberately.
+12. No secrets in user data; IMDSv2 with hop limit 1 or metadata egress blocked; consoles and BMCs off by default and scoped.
+
+### Commands
+
+| Task | Command |
+| --- | --- |
+| Validate a template | `packer validate -var image_version=<v> .` |
+| Build an image | `packer build -var image_version=<v> .` |
+| Sign an image | `cosign sign-blob --yes --key cosign.key --bundle <image>.sigstore.json <image>` |
+| Write a tailoring file | `autotailor --unselect <rule> --tailored-profile-id <id> --output <file> <datastream> <profile>` |
+| Generate an Ansible fix | `oscap xccdf generate fix --fix-type ansible --tailoring-file <file> --profile <id> --output <playbook> <datastream>` |
+| Read a kubelet's live config | `kubectl get --raw "/api/v1/nodes/<node-name>/proxy/configz"` |
+| Run kube-bench once | `kubectl apply -n kube-bench -f https://raw.githubusercontent.com/aquasecurity/kube-bench/v0.17.0/job.yaml` |
+| Read kube-bench output | `kubectl -n kube-bench logs job/kube-bench` |
+| Install kured | `helm upgrade --install kured kubereboot/kured --version 6.1.0 -n kured --create-namespace -f kured-values.yaml` |
+| Check kured | `kubectl -n kured rollout status daemonset/kured` |
+| Drain a node | `kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data` |
+| List disk bindings | `clevis luks list -d /dev/<device>` |
+| Trust unpackaged binaries | `fapolicyd-cli --file add <path> --trust-file <name>`, then `fapolicyd-cli --update` |
+| Read fapolicyd denials | `ausearch -m FANOTIFY -ts recent -i` |
+| Require IMDSv2 | `aws ec2 modify-instance-metadata-options --instance-id <id> --http-tokens required --http-put-response-hop-limit 1 --http-endpoint enabled` |
+
+## Sources
+
+- [Packer documentation](https://developer.hashicorp.com/packer/docs) and [Packer releases](https://releases.hashicorp.com/packer/) (HCL templates, `init`, `fmt`, `validate`, post-processors; version 1.16.3)
+- [Packer QEMU plugin](https://developer.hashicorp.com/packer/integrations/hashicorp/qemu), [Ansible plugin](https://developer.hashicorp.com/packer/integrations/hashicorp/ansible) and [Amazon plugin](https://github.com/hashicorp/packer-plugin-amazon) (`disk_image`, `cd_files`, `galaxy_file`, `imds_support`)
+- [Ubuntu cloud images](https://cloud-images.ubuntu.com/releases/noble/) (dated releases and `SHA256SUMS`)
+- [cloud-init CLI reference](https://docs.cloud-init.io/en/latest/reference/cli.html) (`clean --machine-id`, `collect-logs` contents)
+- [ComplianceAsCode content](https://github.com/ComplianceAsCode/content) and [0.1.83 release](https://github.com/ComplianceAsCode/content/releases/tag/v0.1.83) (profiles, generated playbooks, STIG versions)
+- [OpenSCAP manual pages](https://github.com/OpenSCAP/openscap/tree/main/utils) (`--remediate`, fix types, tailoring, `autotailor`)
+- [Ansible Lockdown UBUNTU24-CIS](https://github.com/ansible-lockdown/UBUNTU24-CIS) and [Ansible Lockdown organization](https://github.com/ansible-lockdown) (cautions, variables, tags, releases)
+- [Kubelet configuration reference](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/) and [types.go at v1.37.4](https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/kubelet/config/v1beta1/types.go) (field defaults)
+- [Kubelet TLS bootstrapping](https://kubernetes.io/docs/reference/access-authn-authz/kubelet-tls-bootstrapping/) (serving certificates are not auto-approved)
+- [Kubelet configuration file](https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/) and [reconfiguring a kubeadm cluster](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-reconfigure/) (`--config-dir`, `configz`, the `kubelet-config` ConfigMap)
+- [Kubelet kernel tunables in source](https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/cm/container_manager_linux.go) (the six values `protectKernelDefaults` checks)
+- [kube-bench repository](https://github.com/aquasecurity/kube-bench) and [v0.17.0 job manifest](https://github.com/aquasecurity/kube-bench/blob/v0.17.0/job.yaml) (benchmark mapping, node checks, output format)
+- [CIS Kubernetes Benchmarks](https://www.cisecurity.org/benchmark/kubernetes) (version 2.1.0) and [CIS Debian benchmarks](https://www.cisecurity.org/benchmark/debian_linux)
+- [RKE2 CIS hardening guide](https://docs.rke2.io/security/hardening_guide) and [k3s CIS hardening guide](https://docs.k3s.io/security/hardening-guide) (`profile: cis`, host steps, settings)
+- [kured configuration](https://kured.dev/docs/configuration/), [`kured/kured` on Artifact Hub](https://artifacthub.io/packages/helm/kured/kured) and [kured on cncf.io](https://www.cncf.io/projects/kured/) (window, lock, sentinel command, chart 6.1.0, Sandbox status)
+- [Flatcar update strategies](https://www.flatcar.org/docs/latest/updates-releases/releases/update-strategies/), [disk layout](https://www.flatcar.org/docs/latest/devguide/sdk-disk-partitions/), [releases](https://www.flatcar.org/releases) and [Flatcar on cncf.io](https://www.cncf.io/projects/flatcar/) (A/B `/usr`, dm-verity, update operator, Incubating status)
+- [Talos philosophy](https://docs.siderolabs.com/talos/v1.14/learn-more/philosophy), [disk encryption](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/storage-and-disk-management/disk-encryption) and [Secure Boot](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/secureboot) (no shell or SSH, SquashFS, PCR 7 and 11)
+- [Bottlerocket repository](https://github.com/bottlerocket-os/bottlerocket) and [security features](https://github.com/bottlerocket-os/bottlerocket/blob/develop/SECURITY_FEATURES.md) (variants, dm-verity, SELinux, control and admin containers)
+- [RHEL life cycle](https://access.redhat.com/support/policy/updates/errata) and [RHEL 10.3 and 9.9 announcement](https://developers.redhat.com/articles/2026/11/11/new-for-developers-in-rhel-10-3-and-9-9) (support phases, release date)
+- [Ubuntu release cycle](https://ubuntu.com/about/release-cycle) and [Ubuntu Pro](https://ubuntu.com/pro) (5, 10 and 15 year coverage; free tier)
+- [Debian releases](https://www.debian.org/releases/) (Debian 13.8, Debian 12 LTS end)
+- [Clevis](https://github.com/latchset/clevis) and [Tang](https://github.com/latchset/tang) (pins, `sss` thresholds, Tang socket and key rotation)
+- [RHEL 10 policy-based decryption](https://docs.redhat.com/en/documentation/Red_Hat_Enterprise_Linux/10/html/security_hardening/configuring-automated-unlocking-of-encrypted-volumes-by-using-policy-based-decryption) (`clevis-dracut`, `hostonly_cmdline`, `rd.neednet=1`)
+- [Keylime on cncf.io](https://www.cncf.io/projects/keylime/) (remote attestation, Sandbox status)
+- [fapolicyd](https://github.com/linux-application-whitelisting/fapolicyd) (trust sources, debugging, `fapolicyd-cli`, `watch_fs` and `integrity`)
+- [EC2 instance metadata options](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-IMDS-existing-instances.html) and [accessing instance metadata](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html) (IMDSv2, hop limit, containers, `MetadataNoToken`)
+- [EC2 Serial Console access](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configure-access-to-serial-console.html) (off by default, IAM scoping, password-based user)

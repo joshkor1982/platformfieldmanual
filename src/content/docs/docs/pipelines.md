@@ -3,7 +3,7 @@ title: "CI/CD Pipelines Field Manual"
 description: "How CI/CD pipelines work in any system, then GitHub Actions and Tekton in depth: triggers, jobs, runners, caching, secrets and OIDC, and debugging failed runs."
 sidebar:
   label: "CI/CD Pipelines"
-  order: 56
+  order: 61
 ---
 
 Download the [CI/CD Pipelines PDF](/field-manuals/pipelines.pdf) for offline use, the [EPUB](/field-manuals/epub/pipelines.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cicd-pipelines-field-manual).

@@ -3,7 +3,7 @@ title: "Trivy Field Manual"
 description: "Scan images, code, configuration, and clusters, then gate the pipeline on what you find."
 sidebar:
   label: "Trivy"
-  order: 46
+  order: 49
 ---
 
 Download the [Trivy PDF](/field-manuals/trivy.pdf) for offline use, the [EPUB](/field-manuals/epub/trivy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#trivy-field-manual).

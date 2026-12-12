@@ -3,7 +3,7 @@ title: "Vitess Field Manual"
 description: "Scale MySQL horizontally with Vitess: keyspaces, shards and VSchema, vtgate and vttablet, the topology service, resharding with MoveTables and Reshard, and backup and restore."
 sidebar:
   label: "Vitess"
-  order: 69
+  order: 74
 ---
 
 Download the [Vitess PDF](/field-manuals/vitess.pdf) for offline use, the [EPUB](/field-manuals/epub/vitess.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#vitess-field-manual).

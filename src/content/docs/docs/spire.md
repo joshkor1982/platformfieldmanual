@@ -3,7 +3,7 @@ title: "SPIFFE and SPIRE Field Manual"
 description: "Give every workload a short-lived, attested identity: run SPIRE servers and agents, register workloads, rotate SVIDs, and federate trust domains."
 sidebar:
   label: "SPIRE"
-  order: 38
+  order: 41
 ---
 
 Download the [SPIRE PDF](/field-manuals/spire.pdf) for offline use, the [EPUB](/field-manuals/epub/spire.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#spiffe-and-spire-field-manual).

@@ -3,7 +3,7 @@ title: "Platform Engineering Field Manual"
 description: "What an internal platform is, how to run it as a product, golden paths, layering, declarative convergence, day-2 operations, build versus buy, and how to tell whether the platform is working."
 sidebar:
   label: "Platform Engineering"
-  order: 94
+  order: 100
 ---
 
 Download the [Platform Engineering PDF](/field-manuals/platform_engineering.pdf) for offline use, the [EPUB](/field-manuals/epub/platform_engineering.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#platform-engineering-field-manual).

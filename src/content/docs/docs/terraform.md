@@ -3,7 +3,7 @@ title: "Terraform Field Manual"
 description: "Provision infrastructure from code with Terraform or OpenTofu: plan and apply safely, keep state healthy, adopt existing resources, and recover when a run goes wrong."
 sidebar:
   label: "Terraform"
-  order: 28
+  order: 31
 ---
 
 Download the [Terraform PDF](/field-manuals/terraform.pdf) for offline use, the [EPUB](/field-manuals/epub/terraform.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#terraform-field-manual).

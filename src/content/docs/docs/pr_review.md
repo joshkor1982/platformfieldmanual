@@ -3,7 +3,7 @@ title: "Reviewing Pull Requests Field Manual"
 description: "Review a pull request by checking its claims yourself: triage a backlog, find work that already landed, test main plus the change, and size the blast radius before you approve."
 sidebar:
   label: "PR Review"
-  order: 95
+  order: 101
 ---
 
 Download the [PR Review PDF](/field-manuals/pr_review.pdf) for offline use, the [EPUB](/field-manuals/epub/pr_review.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#reviewing-pull-requests-field-manual).

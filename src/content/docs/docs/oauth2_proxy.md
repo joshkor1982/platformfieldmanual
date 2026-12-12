@@ -3,7 +3,7 @@ title: "oauth2-proxy Field Manual"
 description: "Put an OIDC login in front of any web app: provider setup, cookies, who gets in, header trust, nginx and Traefik integration, and redirect-loop debugging."
 sidebar:
   label: "oauth2-proxy"
-  order: 37
+  order: 40
 ---
 
 Download the [oauth2-proxy PDF](/field-manuals/oauth2_proxy.pdf) for offline use, the [EPUB](/field-manuals/epub/oauth2_proxy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#oauth2-proxy-field-manual).

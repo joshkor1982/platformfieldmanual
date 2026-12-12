@@ -3,7 +3,7 @@ title: "Ory Field Manual"
 description: "Run the open source Ory stack (Kratos, Hydra, Keto and Oathkeeper) as separate services: identities, OAuth 2.0 and OIDC, permissions, migrations, backup and recovery."
 sidebar:
   label: "Ory"
-  order: 36
+  order: 39
 ---
 
 Download the [Ory PDF](/field-manuals/ory.pdf) for offline use, the [EPUB](/field-manuals/epub/ory.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#ory-field-manual).

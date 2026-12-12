@@ -3,7 +3,7 @@ title: "Pulumi Field Manual"
 description: "Provision infrastructure from real code with Pulumi: projects and stacks, state backends for disconnected work, config and secrets, previews and updates, import, policy as code, and testing."
 sidebar:
   label: "Pulumi"
-  order: 32
+  order: 35
 ---
 
 Download the [Pulumi PDF](/field-manuals/pulumi.pdf) for offline use, the [EPUB](/field-manuals/epub/pulumi.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#pulumi-field-manual).

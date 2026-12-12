@@ -3,7 +3,7 @@ title: "Git Field Manual"
 description: "Commit, branch, rebase, search history, undo mistakes, sign your work and recover lost commits with Git 2.56, offline and from the command line."
 sidebar:
   label: "Git"
-  order: 54
+  order: 59
 ---
 
 Download the [Git PDF](/field-manuals/git.pdf) for offline use, the [EPUB](/field-manuals/epub/git.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#git-field-manual).

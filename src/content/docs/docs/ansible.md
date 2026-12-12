@@ -3,7 +3,7 @@ title: "Ansible Field Manual"
 description: "Configure the machines you run with Ansible: inventory, ad hoc commands, playbook runs, variables, vault, collections offline, upgrades, and the debugging flags that matter."
 sidebar:
   label: "Ansible"
-  order: 29
+  order: 32
 ---
 
 Download the [Ansible PDF](/field-manuals/ansible.pdf) for offline use, the [EPUB](/field-manuals/epub/ansible.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#ansible-field-manual).

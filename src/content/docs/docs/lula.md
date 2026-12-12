@@ -3,7 +3,7 @@ title: "Lula Field Manual"
 description: "Keep compliance controls as YAML in Git and flag pull requests that touch compliance-relevant code with the current Lula, and check OSCAL component definitions against real systems with Lula 1, gating CI on the evaluate step that catches drift."
 sidebar:
   label: "Lula"
-  order: 53
+  order: 56
 ---
 
 Download the [Lula PDF](/field-manuals/lula.pdf) for offline use, the [EPUB](/field-manuals/epub/lula.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#lula-field-manual).

@@ -3,7 +3,7 @@ title: "CloudEvents Field Manual"
 description: "Write portable event envelopes with the CloudEvents specification: required and optional attributes, the HTTP binary and structured modes, the Kafka, NATS and MQTT protocol bindings, official SDKs, and schema and versioning advice."
 sidebar:
   label: "CloudEvents"
-  order: 75
+  order: 80
 ---
 
 Download the [CloudEvents PDF](/field-manuals/cloudevents.pdf) for offline use, the [EPUB](/field-manuals/epub/cloudevents.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cloudevents-field-manual).

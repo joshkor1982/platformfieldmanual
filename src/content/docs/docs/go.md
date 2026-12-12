@@ -3,7 +3,7 @@ title: "Go Field Manual"
 description: "Interfaces, error values, goroutines and channels, the runtime and profiler, through a hands-on HTTP service, to writing Go a reviewer approves and deploying it."
 sidebar:
   label: "Go"
-  order: 85
+  order: 91
 ---
 
 Download the [Go PDF](/field-manuals/go.pdf) for offline use, the [EPUB](/field-manuals/epub/go.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#go-field-manual).

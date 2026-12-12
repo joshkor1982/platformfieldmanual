@@ -3,7 +3,7 @@ title: "Dapr Field Manual"
 description: "Deploy the Dapr control plane, run an application with an injected sidecar, and use Dapr's building blocks for service invocation, state, pub/sub, bindings, secrets and resiliency."
 sidebar:
   label: "Dapr"
-  order: 61
+  order: 66
 ---
 
 Download the [Dapr PDF](/field-manuals/dapr.pdf) for offline use, the [EPUB](/field-manuals/epub/dapr.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#dapr-field-manual).

@@ -3,7 +3,7 @@ title: "Kafka Field Manual"
 description: "Run Apache Kafka 4.4 in KRaft mode: a working broker, topic and partition design, consumer lag, access control, quotas, and the failures that cost the most hours."
 sidebar:
   label: "Kafka"
-  order: 70
+  order: 75
 ---
 
 Download the [Kafka PDF](/field-manuals/kafka.pdf) for offline use, the [EPUB](/field-manuals/epub/kafka.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kafka-field-manual).

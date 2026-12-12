@@ -3,7 +3,7 @@ title: "Flux Field Manual"
 description: "Bootstrap Flux, then reconcile, suspend, trace, upgrade, and debug GitOps delivery from the flux CLI."
 sidebar:
   label: "Flux"
-  order: 58
+  order: 63
 ---
 
 Download the [Flux PDF](/field-manuals/flux.pdf) for offline use, the [EPUB](/field-manuals/epub/flux.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#flux-field-manual).

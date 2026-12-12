@@ -3,7 +3,7 @@ title: "Managing an Open Source Repository Field Manual"
 description: "Run a public repository strangers can build, trust and contribute to: licenses, DCO, signed releases, SECURITY.md, repository rules, CI hardening and governance."
 sidebar:
   label: "Open Source Repos"
-  order: 98
+  order: 104
 ---
 
 Download the [Open Source Repos PDF](/field-manuals/open_source_repos.pdf) for offline use, the [EPUB](/field-manuals/epub/open_source_repos.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#managing-an-open-source-repository-field-manual).

@@ -3,7 +3,7 @@ title: "cert-manager Field Manual"
 description: "Install cert-manager, issue certificates from ACME and private CAs, distribute trust, renew without outages, and trace a stuck certificate to the resource that failed."
 sidebar:
   label: "cert-manager"
-  order: 39
+  order: 42
 ---
 
 Download the [cert-manager PDF](/field-manuals/cert_manager.pdf) for offline use, the [EPUB](/field-manuals/epub/cert_manager.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cert-manager-field-manual).

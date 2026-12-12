@@ -3,7 +3,7 @@ title: "Platform Triage Field Manual"
 description: "A method for the first hour of a platform failure: find the failing layer, keep the evidence, change one thing, and prove recovery."
 sidebar:
   label: "Platform Triage"
-  order: 80
+  order: 86
 ---
 
 Download the [Platform Triage PDF](/field-manuals/platform_triage.pdf) for offline use, the [EPUB](/field-manuals/epub/platform_triage.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#platform-triage-field-manual).

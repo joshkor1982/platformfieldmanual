@@ -3,7 +3,7 @@ title: "Zarf Field Manual"
 description: "Package Kubernetes software on a connected network, carry one file across an air gap, and deploy, sign, verify, and upgrade it on the far side."
 sidebar:
   label: "Zarf"
-  order: 31
+  order: 34
 ---
 
 Download the [Zarf PDF](/field-manuals/zarf.pdf) for offline use, the [EPUB](/field-manuals/epub/zarf.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#zarf-field-manual).
