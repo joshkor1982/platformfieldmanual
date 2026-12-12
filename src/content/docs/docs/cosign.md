@@ -3,7 +3,7 @@ title: "Cosign and Sigstore Field Manual"
 description: "Sign container images, attestations and files with a key or a CI identity, verify them anywhere, and enforce signatures at cluster admission."
 sidebar:
   label: "Cosign"
-  order: 47
+  order: 50
 ---
 
 Download the [Cosign PDF](/field-manuals/cosign.pdf) for offline use, the [EPUB](/field-manuals/epub/cosign.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cosign-and-sigstore-field-manual).
@@ -619,7 +619,7 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
+        resources: ["pods", "pods/ephemeralcontainers"]
   matchImageReferences:
     - glob: "registry.example.test/*"
   attestors:
@@ -633,11 +633,11 @@ spec:
           url: https://rekor.sigstore.dev
   validations:
     - expression: >-
-        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
+        (images.containers + images.initContainers + images.ephemeralContainers).map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
       message: image must be signed by the release workflow
 ```
 
-Kyverno's documentation does not state which cosign signature formats each release reads, and its release notes show ongoing fixes for cosign v2 and v3 differences. Sign a test image with your cosign version and run it through your Kyverno version in `Audit` mode before you enforce.
+Kyverno 1.20 reads cosign v3 signatures stored as bundles attached as OCI referrers, so this policy verifies images signed with cosign v3 defaults. Its release notes still show fixes for differences between cosign v2 and v3, so sign a test image with your cosign version and run it through your Kyverno version in `Audit` mode before you enforce. Match the `pods/ephemeralcontainers` subresource as well as `pods`, as this policy does: `kubectl debug` adds a debug container through that subresource, and a policy that matches only `pods` lets an unsigned image from any registry run.
 
 ## Deploy Policy-Controller
 
