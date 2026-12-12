@@ -1,7 +1,7 @@
 /* Platform Field Manual: the professional theme.
    One token source for the landing page and the Starlight docs pages.
    Light by default, with a full dark theme. The palette is the book covers':
-   a gold hex-compass mark, a cyan-blue secondary, and near-navy ink. */
+   a red hex-compass mark, red accents, and neutral ink. */
 
 /* ---------- Tokens ---------- */
 :root {
@@ -30,12 +30,12 @@
   --c-white:     #ffffff;
 
   /* Primitives: brand gold and blue, with contrast-safe variants */
-  --c-gold:      #f2ca71;  /* the cover gold: for dark surfaces */
-  --c-gold-rule: #c79a3a;  /* decorative rule on light (>=3:1 on white) */
-  --c-gold-deep: #8a640f;  /* gold text on white (>=4.5:1) */
-  --c-blue:      #89dcf5;  /* the cover cyan: for dark surfaces */
-  --c-blue-deep: #0f6fb3;  /* link blue on white (>=4.5:1) */
-  --c-blue-700:  #0a567f;  /* link hover on white */
+  --c-gold:      #e05549;  /* the cover gold: for dark surfaces */
+  --c-gold-rule: #b8453f;  /* decorative rule on light (>=3:1 on white) */
+  --c-gold-deep: #9b1c1c;  /* gold text on white (>=4.5:1) */
+  --c-blue:      #e05549;  /* the cover cyan: for dark surfaces */
+  --c-blue-deep: #9b1c1c;  /* link blue on white (>=4.5:1) */
+  --c-blue-700:  #7f1818;  /* link hover on white */
 
   --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
   --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 72px;
@@ -57,14 +57,14 @@
   --rule-gold:     var(--c-gold-rule);   /* decorative bars and ticks */
   --brand-gold:    var(--c-gold-deep);   /* gold-toned text (kickers) */
 
-  --btn-primary-bg:    var(--c-gold);    /* the gold key action, both themes */
-  --btn-primary-bg-hi: #f7d78c;
-  --btn-primary-ink:   #0b0f14;
+  --btn-primary-bg:    var(--c-gold-rule);    /* the gold key action, both themes */
+  --btn-primary-bg-hi: #ea6f62;
+  --btn-primary-ink: #ffffff;
 
   --cover-shadow: 0 10px 24px rgb(10 16 23 / .14);
   --card-shadow:  0 1px 2px rgb(10 16 23 / .05), 0 6px 20px rgb(10 16 23 / .05);
-  --hero-glow-1:  rgba(242, 202, 113, 0.20);
-  --hero-glow-2:  rgba(137, 220, 245, 0.22);
+  --hero-glow-1:  rgba(224, 85, 73, 0.20);
+  --hero-glow-2:  rgba(224, 85, 73, 0.22);
   --hero-dot:     rgba(10, 16, 23, 0.05);
 
   --font-sans: 'Saira', ui-sans-serif, system-ui, sans-serif;
@@ -88,18 +88,18 @@
   --line-soft:  color-mix(in srgb, var(--c-slate-700) 72%, transparent);
 
   --accent:        var(--c-blue);
-  --accent-hover:  #ace7fb;
+  --accent-hover:  #ea6f62;
   --rule-gold:     var(--c-gold);
   --brand-gold:    var(--c-gold);
 
-  --btn-primary-bg:    var(--c-gold);
-  --btn-primary-bg-hi: #f7d78c;
-  --btn-primary-ink:   #0b0f14;
+  --btn-primary-bg:    var(--c-gold-rule);
+  --btn-primary-bg-hi: #ea6f62;
+  --btn-primary-ink: #ffffff;
 
   --cover-shadow: 0 10px 26px rgb(0 0 0 / .5);
   --card-shadow:  0 1px 2px rgb(0 0 0 / .4);
-  --hero-glow-1:  rgba(242, 202, 113, 0.10);
-  --hero-glow-2:  rgba(137, 220, 245, 0.11);
+  --hero-glow-1:  rgba(224, 85, 73, 0.10);
+  --hero-glow-2:  rgba(224, 85, 73, 0.11);
   --hero-dot:     rgba(232, 237, 242, 0.05);
 }
 
@@ -186,21 +186,24 @@ body.pfm {
 .pfm .topnav .nav-github { display: inline-flex; align-items: center; gap: 6px; }
 .pfm .topnav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
 
-/* ---------- Theme toggle ---------- */
-.pfm .theme-toggle {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 38px; height: 38px; margin-left: var(--space-1);
+/* ---------- Theme control (light / dark / system) ---------- */
+.pfm .theme-seg {
+  display: inline-flex; align-items: center; margin-left: var(--space-1);
   border: 1px solid var(--line-color); border-radius: var(--radius-s);
-  background: var(--bg-surface); color: var(--fg-body); cursor: pointer;
-  transition: color var(--speed), background var(--speed), border-color var(--speed);
+  background: var(--bg-surface); overflow: hidden;
 }
-.pfm .theme-toggle:hover { color: var(--fg-strong); border-color: var(--fg-muted); background: var(--bg-hover); }
-.pfm .theme-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-/* Show the sun in dark mode (tap for light), the moon in light mode (tap for dark). */
-.pfm .theme-toggle .i-sun { display: none; }
-.pfm .theme-toggle .i-moon { display: block; }
-:root[data-theme='dark'] .pfm .theme-toggle .i-sun { display: block; }
-:root[data-theme='dark'] .pfm .theme-toggle .i-moon { display: none; }
+.pfm .theme-seg button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 30px; padding: 0;
+  background: transparent; border: 0; border-left: 1px solid var(--line-color);
+  color: var(--fg-muted); cursor: pointer;
+  transition: color var(--speed), background var(--speed);
+}
+.pfm .theme-seg button:first-child { border-left: 0; }
+.pfm .theme-seg button:hover { color: var(--fg-strong); background: var(--bg-hover); }
+.pfm .theme-seg button[aria-pressed='true'] { color: var(--accent); background: var(--bg-hover); }
+.pfm .theme-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pfm .theme-seg svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Hero ---------- */
 .pfm .hero {
@@ -469,4 +472,4 @@ body.pfm {
 }
 
 /* Starlight docs pages: match the landing focus ring */
-:focus-visible { outline-color: var(--sl-color-accent, #0f6fb3); }
+:focus-visible { outline-color: var(--sl-color-accent, #9b1c1c); }

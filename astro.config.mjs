@@ -35,6 +35,7 @@ export default defineConfig({
         },
       },
       social: [
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/joshkor1982' },
       ],
       editLink: {
         // baseUrl: 'https://github.com/<you>/platformfieldmanual/edit/main/',
