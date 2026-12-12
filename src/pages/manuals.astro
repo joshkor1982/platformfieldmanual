@@ -21,6 +21,19 @@ const shelf = modules
     };
   })
   .sort((a, b) => a.short.toLowerCase().localeCompare(b.short.toLowerCase()));
+
+// Group the shelf by first letter so the page reads as A to Z sections, not one wall.
+const groups = [];
+for (const b of shelf) {
+  const ch = b.short[0].toUpperCase();
+  const letter = /[A-Z]/.test(ch) ? ch : '#';
+  const last = groups[groups.length - 1];
+  if (last && last.letter === letter) last.books.push(b);
+  else groups.push({ letter, books: [b] });
+}
+const present = new Set(groups.map((g) => g.letter));
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+let n = 0;
 ---
 <!doctype html>
 <html lang="en" class="pfm" data-theme="light">
@@ -45,24 +58,56 @@ const shelf = modules
             <span class="rule" aria-hidden="true"></span>
             <span class="band-link">{shelf.length} Manuals, A to Z</span>
           </div>
-          <div class="shelf-grid">
-            {shelf.map((b, i) => (
-              <article class="vol">
-                <a class="vol-cover" href={b.url} aria-label={`Read the ${b.short} Field Manual`}>
-                  <Cover slug={b.cover} loading={i < 12 ? 'eager' : 'lazy'} />
-                </a>
-                <h3>{b.short}</h3>
-                <div class="vol-actions">
-                  <a href={b.url} aria-label={`Read the ${b.short} Field Manual`}>Read</a>
-                  {b.pdf && <a href={b.pdf} download aria-label={`Download the ${b.short} Field Manual PDF`}>PDF</a>}
-                  {b.epub && <a href={b.epub} download aria-label={`Download the ${b.short} Field Manual EPUB`}>EPUB</a>}
-                </div>
-              </article>
-            ))}
-          </div>
+          <nav class="az-jump" aria-label="Jump to a letter">
+            {alphabet.map((l) => present.has(l)
+              ? <a href={`#letter-${l}`}>{l}</a>
+              : <span aria-hidden="true">{l}</span>)}
+          </nav>
+          {groups.map((g) => (
+            <div class="az-group" id={`letter-${g.letter}`}>
+              <div class="az-head">
+                <h3>{g.letter}</h3>
+                <span class="rule" aria-hidden="true"></span>
+                <span class="az-count">{g.books.length} {g.books.length === 1 ? 'Manual' : 'Manuals'}</span>
+              </div>
+              <div class="shelf-grid">
+                {g.books.map((b) => (
+                  <article class="vol">
+                    <a class="vol-cover" href={b.url} aria-label={`Read the ${b.short} Field Manual`}>
+                      <Cover slug={b.cover} loading={n++ < 12 ? 'eager' : 'lazy'} />
+                    </a>
+                    <h3>{b.short}</h3>
+                    <div class="vol-actions">
+                      <a href={b.url} aria-label={`Read the ${b.short} Field Manual`}>Read</a>
+                      {b.pdf && <a href={b.pdf} download aria-label={`Download the ${b.short} Field Manual PDF`}>PDF</a>}
+                      {b.epub && <a href={b.epub} download aria-label={`Download the ${b.short} Field Manual EPUB`}>EPUB</a>}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          ))}
         </section>
       </div>
     </main>
     <SiteFooter />
   </body>
 </html>
+
+<style>
+  .az-jump { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 26px; }
+  .az-jump a, .az-jump span {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 34px; padding: 0; border-radius: var(--radius-s);
+    font-family: var(--font-display); font-weight: 600; font-size: 15px;
+  }
+  .az-jump a { background: var(--btn-primary-bg); color: var(--btn-primary-ink); text-decoration: none; }
+  .az-jump a:hover { background: var(--btn-primary-bg-hi); }
+  .az-jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .az-jump span { color: var(--fg-muted); opacity: .45; border: 1px solid var(--line-color); }
+  .az-group { scroll-margin-top: 80px; margin-bottom: 34px; }
+  .az-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .az-head h3 { margin: 0; font-family: var(--font-display); font-size: 28px; color: var(--accent); min-width: 1.2em; }
+  .az-head .rule { flex: 1; height: 2px; background: var(--line-color); }
+  .az-count { color: var(--fg-muted); font-size: 14px; white-space: nowrap; }
+</style>
