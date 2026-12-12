@@ -4,6 +4,13 @@
 // category's icon from its key.
 export const CATEGORIES = [
   {
+    key: 'start',
+    title: 'Start Here',
+    blurb: 'Platform Engineering: what a platform is, how to run it as a product, and the habits every other manual builds on. Read this one first.',
+    slugs: ['platform_engineering'],
+    featured: true,
+  },
+  {
     key: 'orchestration',
     title: 'Orchestration and Management',
     blurb: 'Kubernetes and everything that schedules, routes and connects workloads.',
@@ -91,7 +98,7 @@ export const CATEGORIES = [
     key: 'practice',
     title: 'Engineering Practice',
     blurb: 'How platform teams work: reviewing, testing, running a platform as a product, and working in the open.',
-    slugs: ['platform_engineering', 'pr_review', 'testing', 'software_teams', 'open_source_repos', 'cncf_landscape'],
+    slugs: ['pr_review', 'testing', 'software_teams', 'open_source_repos', 'cncf_landscape'],
   },
   {
     key: 'ai',

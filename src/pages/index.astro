@@ -13,7 +13,8 @@ import { CATEGORIES } from '../lib/categories.mjs';
 
 const { modules } = await loadCatalog();
 const bySlug = new Map(modules.map((m) => [m.url.replace(/^\/docs\//, '').replace(/\/$/, ''), m]));
-const tiles = CATEGORIES.map((c) => ({
+const start = CATEGORIES.find((c) => c.featured);
+const tiles = CATEGORIES.filter((c) => !c.featured).map((c) => ({
   ...c,
   count: c.slugs.filter((s) => bySlug.has(s)).length,
 }));
@@ -58,6 +59,15 @@ const description = 'The field manual library for platform engineers: one manual
             <span class="rule" aria-hidden="true"></span>
             <a class="btn btn-primary btn-small" href="/manuals/">View All {bySlug.size} Manuals</a>
           </div>
+          {start && (
+            <div class="start-row">
+              <a class="tile tile-start" href={`/category/${start.key}/`}>
+                <CategoryIcon name={start.key} />
+                <h3>{start.title}</h3>
+                <p>{start.blurb}</p>
+              </a>
+            </div>
+          )}
           <div class="tiles">
             {tiles.map((t) => (
               <a class="tile" href={`/category/${t.key}/`}>
