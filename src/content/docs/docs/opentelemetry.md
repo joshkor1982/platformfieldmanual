@@ -3,16 +3,16 @@ title: "OpenTelemetry Field Manual"
 description: "Instrument services, run the Collector, and prove what happens to telemetry when the backend is unreachable."
 sidebar:
   label: "OpenTelemetry"
-  order: 57
+  order: 77
 ---
 
 Download the [OpenTelemetry PDF](/field-manuals/opentelemetry.pdf) for offline use, the [EPUB](/field-manuals/epub/opentelemetry.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#opentelemetry-field-manual).
 
 ## About This Manual
 
-This manual covers OpenTelemetry from the service outward: instrumenting an application, installing and configuring the OpenTelemetry Collector, sending a test span through it, exporting to a backend, keeping data through a backend outage, sampling traces, and watching the Collector itself. It leaves out backend products (trace stores, log stores, vendor platforms) and language-specific SDK tutorials. It is for engineers who run telemetry pipelines and need to know where data goes missing. Read [the Observability manual](/docs/observability/) first for what to measure and how to alert on it; [the Prometheus manual](/docs/prometheus/) covers the metrics backend most Collector setups feed.
+This manual covers OpenTelemetry from the service outward: instrumenting an application, installing and configuring the OpenTelemetry Collector, deploying it with Helm, the Operator or Docker Compose, sending a test span through it, exporting to a backend, keeping data through a backend outage, sampling traces, and watching the Collector itself. It leaves out backend products (trace stores, log stores, vendor platforms) and language-specific SDK tutorials. It is for engineers who run telemetry pipelines and need to know where data goes missing. Read [the Observability manual](/docs/observability/) first for what to measure and how to alert on it; [the Prometheus manual](/docs/prometheus/) covers the metrics backend most Collector setups feed.
 
-Collector examples target **OpenTelemetry Collector Contrib 0.166.0** (released 2026-11-24), the newest distribution release on the date this manual was checked against the official OpenTelemetry documentation, specification and release pages: 2026-12-09. The Collector core repository tagged v0.167.0 the same day; its changes that matter to operators are called out where they apply. You need `curl`, Python 3 and an `otelcol-contrib` binary of the same version for the lab sections.
+Collector examples target **OpenTelemetry Collector Contrib 0.166.0** (released 2026-11-24), the newest distribution release on the date this manual was checked against the official OpenTelemetry documentation, specification and release pages: 2026-12-09. The Collector core repository tagged v0.167.0 the same day; its changes that matter to operators are called out where they apply. The Deploy the Collector section pins the [`open-telemetry/opentelemetry-collector` chart](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-collector) version 0.184.3 (the same Contrib 0.166.0 image) and the [`open-telemetry/opentelemetry-operator` chart](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-operator) version 0.131.0 (Operator app version 0.165.0), checked against those charts on 2026-12-12. You need `curl`, Python 3 and an `otelcol-contrib` binary of the same version for the lab sections.
 
 ## What OpenTelemetry Is
 
@@ -122,6 +122,132 @@ List every component compiled into the binary. A component missing here needs a 
 ```console
 $ otelcol-contrib components
 ```
+
+## Deploy the Collector
+
+The package install above suits one host running under systemd. On Kubernetes, or on a single host you would rather run as a container, use one of these paths.
+
+### On Kubernetes With Helm
+
+The project publishes two official charts for the Collector. Choose [`open-telemetry/opentelemetry-collector`](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-collector) when you know the pipeline up front and want to manage it as one Helm release, as a `Deployment` for central collection or a `DaemonSet` for per-node collection. Choose [`open-telemetry/opentelemetry-operator`](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-operator) when you want collectors and SDK sidecar injection managed as Kubernetes custom resources (`OpenTelemetryCollector`, `Instrumentation`) instead of Helm releases.
+
+Add the chart repository:
+
+```console
+$ helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+```
+
+Fetch the current index:
+
+```console
+$ helm repo update
+```
+
+The chart has no usable default: `mode` and `image.repository` are both empty, and installing without them fails validation. Point it at the Contrib distribution this manual uses, as a `Deployment`:
+
+```yaml
+# values.yaml
+mode: deployment            # or daemonset for one collector per node
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.166.0"
+
+config:
+  extensions:
+    health_check: {}
+  service:
+    extensions: [health_check]
+```
+
+Install chart version 0.184.3, which pins Collector Contrib 0.166.0, the version this manual is checked against:
+
+```console
+$ helm upgrade --install otel-collector open-telemetry/opentelemetry-collector --version 0.184.3 --namespace observability --create-namespace -f values.yaml
+```
+
+Confirm the pod is running:
+
+```console
+$ kubectl -n observability get pods
+```
+
+For CRD-managed collectors instead, install the Operator chart. It self-signs its own webhook certificate by default, so it needs no separate [cert-manager](/docs/cert_manager/) install for a lab:
+
+```console
+$ helm upgrade --install otel-operator open-telemetry/opentelemetry-operator --version 0.131.0 --namespace opentelemetry-operator-system --create-namespace
+```
+
+Confirm the Operator is running, then create an `OpenTelemetryCollector` resource to have it manage a collector for you; the [Collector distributions](https://opentelemetry.io/docs/collector/distributions/) page covers that resource's fields:
+
+```console
+$ kubectl -n opentelemetry-operator-system get pods
+```
+
+### On Kubernetes With Manifests
+
+The project ships no plain-manifest bundle for the Collector; the Helm chart and the Operator above are the only supported Kubernetes installation paths. Render the chart to static YAML if your pipeline applies plain manifests instead of running `helm install` directly:
+
+```console
+$ helm template otel-collector open-telemetry/opentelemetry-collector --version 0.184.3 --namespace observability -f values.yaml > otel-collector-manifests.yaml
+```
+
+### With Docker Compose
+
+For a single host, run the Contrib image from a `compose.yaml` instead of the package install, with the `health_check` extension so Compose can see whether the process is actually accepting data, and a named volume for the persistent sending queue described in [Bound Exporter Outages](#bound-exporter-outages):
+
+```yaml
+# compose.yaml
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    volumes:
+      - ./collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - otel-queue:/var/lib/otelcol/file_storage
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:13133/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  otel-queue:
+```
+
+Add `health_check` and `file_storage` to the `collector.yaml` from [Run a Local Receiver](#run-a-local-receiver) below so the healthcheck and the volume above have something to check and mount:
+
+```yaml
+extensions:
+  health_check: {}
+  file_storage:
+    directory: /var/lib/otelcol/file_storage
+service:
+  extensions: [health_check, file_storage]
+```
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm the health extension answers:
+
+```console
+$ curl -s http://localhost:13133/
+```
+
+These three paths are a lab starting point. For production, size the persistent queue from the outage arithmetic in [Size the Queue for a Long Outage](#size-the-queue-for-a-long-outage), run more than one collector replica behind the `load_balancing` exporter for tail sampling, and keep exporter tokens out of `values.yaml` and `collector.yaml`; [the Secrets manual](/docs/secrets/) covers where those belong.
 
 ## Run a Local Receiver
 
@@ -483,6 +609,12 @@ Not every service needs a large Collector topology. A small system can send OTLP
 
 Symptom: each service's spans appear, but as separate traces, or child spans have no parent. Likely causes, most likely first: the services use different propagators; a proxy or message queue in between strips the `traceparent` header; a hand-written client does not inject context. Compare `OTEL_PROPAGATORS` on both sides, then capture the outgoing request headers and look for `traceparent`. Fix the propagator setting, configure the proxy to forward the header, or inject context in the client code.
 
+### The Helm Install Fails Validation
+
+Symptom: `helm upgrade --install` fails before anything is created, with an error naming `mode` or `image.repository`.
+
+Cause: the chart ships no default for either; it refuses to guess whether you want a `Deployment` or a `DaemonSet`, or which distribution to run. Confirm both are set in `values.yaml` as the Deploy the Collector section shows, then retry.
+
 ### The Collector Will Not Start: Unknown Type
 
 Symptom: `validate` or startup reports an unknown type for a receiver, processor, exporter or extension. Likely causes: the distribution does not include the component (Core has no `file_storage`); the component was removed (`logging`) or renamed without an alias; the binary is older than the configuration. Run `otelcol-contrib components` and `otelcol-contrib --version`, then search the changelog for the component name. Switch distribution, rename the component, or build a custom distribution with `ocb`.
@@ -529,6 +661,9 @@ Commands:
 
 | Task | Command |
 | --- | --- |
+| Install the Collector chart | `helm upgrade --install otel-collector open-telemetry/opentelemetry-collector --version 0.184.3 -n observability --create-namespace -f values.yaml` |
+| Install the Operator chart | `helm upgrade --install otel-operator open-telemetry/opentelemetry-operator --version 0.131.0 -n opentelemetry-operator-system --create-namespace` |
+| Start the Compose stack | `docker compose up -d` |
 | Show version | `otelcol-contrib --version` |
 | List compiled components | `otelcol-contrib components` |
 | Validate a configuration | `otelcol-contrib validate --config=<file>` |
@@ -559,6 +694,7 @@ Pipeline checklist:
 
 ## Sources
 
+- [`opentelemetry-collector` on Artifact Hub](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-collector) and [`opentelemetry-operator` on Artifact Hub](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-operator): the official Helm charts, their required `mode` and `image` settings, and the Operator's self-signed webhook certificate default.
 - [OpenTelemetry concepts: signals](https://opentelemetry.io/docs/concepts/signals/): traces, metrics, logs and their roles.
 - [Specification status summary](https://opentelemetry.io/docs/specs/status/): stability of each signal, including profiles in development.
 - [OTLP specification](https://opentelemetry.io/docs/specs/otlp/): ports 4317 and 4318, URL paths, JSON encoding, partial success and retryable status codes.

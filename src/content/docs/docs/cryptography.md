@@ -3,7 +3,7 @@ title: "Cryptography Field Manual"
 description: "What hashing, encryption and signing each prove, which algorithms to pick, how to store passwords, where randomness comes from, what post-quantum means today, and the openssl command for each."
 sidebar:
   label: "Cryptography"
-  order: 38
+  order: 43
 ---
 
 Download the [Cryptography PDF](/field-manuals/cryptography.pdf) for offline use, the [EPUB](/field-manuals/epub/cryptography.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cryptography-field-manual).

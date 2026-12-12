@@ -3,7 +3,7 @@ title: "Backup and Recovery Field Manual"
 description: "The rules that make backups real (3-2-1, RPO and RTO, restore drills), with restic, PostgreSQL dumps and WAL archiving, and LVM and ZFS snapshots worked end to end."
 sidebar:
   label: "Backup and Recovery"
-  order: 49
+  order: 67
 ---
 
 Download the [Backup and Recovery PDF](/field-manuals/backup_recovery.pdf) for offline use, the [EPUB](/field-manuals/epub/backup_recovery.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#backup-and-recovery-field-manual).

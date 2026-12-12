@@ -3,7 +3,7 @@ title: "Trivy Field Manual"
 description: "Scan images, code, configuration, and clusters, then gate the pipeline on what you find."
 sidebar:
   label: "Trivy"
-  order: 27
+  order: 46
 ---
 
 Download the [Trivy PDF](/field-manuals/trivy.pdf) for offline use, the [EPUB](/field-manuals/epub/trivy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#trivy-field-manual).
@@ -12,7 +12,7 @@ Download the [Trivy PDF](/field-manuals/trivy.pdf) for offline use, the [EPUB](/
 
 This manual covers Trivy for finding vulnerabilities, misconfigurations, secrets, and license problems in container images, source trees, infrastructure code, and SBOMs, turning those findings into pipeline gates, and running the Trivy Operator inside a cluster. It is for engineers who own a build pipeline or a cluster's security posture. You need a shell and, for image scans, a container engine or registry access; the [Pipelines manual](/docs/pipelines/) covers the CI systems the gate examples plug into.
 
-It was checked against the official documentation on 2026-12-09 and written against **Trivy v0.77.0** (released 2026-12-01), the Trivy Operator 0.37.0 with its Helm chart 0.39.0 (2026-12-07), and `trivy-action` v0.36.0 (2026-04-22). Trivy is pre-1.0 and flags marked experimental change between releases, so recheck them with `trivy <command> --help` after an upgrade.
+It was checked against the official documentation on 2026-12-12 and written against **Trivy v0.77.0** (released 2026-12-01), the Trivy Operator 0.37.0 with its Helm chart 0.39.0 (2026-12-07), and `trivy-action` v0.36.0 (2026-04-22). Trivy is pre-1.0 and flags marked experimental change between releases, so recheck them with `trivy <command> --help` after an upgrade.
 
 ## What It Is
 
@@ -934,76 +934,44 @@ container_scanning:
 
 The image ships its templates under `/contrib`, so `@/contrib/gitlab.tpl` resolves inside the container. `gitlab-codequality.tpl` produces a Code Quality report for editions without the container scanning widget.
 
-## Client-Server Mode
+## Deploy Trivy
 
-A Trivy server holds the vulnerability database and refreshes it in the background; clients send it package lists and get findings back. Use it when many hosts scan and you do not want each one downloading a database, or when a fleet behind a wall should see exactly one copy of the data.
+Scanning in CI covers what you are about to ship; two long-running forms of Trivy cover what else a fleet needs. The Trivy Operator runs inside a cluster and keeps scanning what is already running, including images that were clean months ago and have new CVEs today. A Trivy server holds the vulnerability database for a fleet of clients so each host does not download its own copy. Deploy the Operator on Kubernetes; deploy the server however your hosts run, including with Compose.
 
-Start a server on all interfaces (the default is `localhost:4954`):
+### On Kubernetes With Helm
 
-```console
-$ trivy server --listen 0.0.0.0:4954 --token <token>
-```
-
-Scan an image through the server (the scheme is required):
-
-```console
-$ trivy image --server http://scan.example.test:4954 --token <token> registry.example.test/app:1.4.2
-```
-
-Scan a filesystem, a rootfs, or a repository the same way:
-
-```console
-$ trivy fs --server http://scan.example.test:4954 --token <token> .
-```
-
-Check the server is up (no authentication needed):
-
-```console
-$ curl -s http://scan.example.test:4954/healthz
-```
-
-A healthy server prints:
-
-```text
-ok
-```
-
-Read the server's version and database freshness, including `UpdatedAt` and `NextUpdate`:
-
-```console
-$ curl -s http://scan.example.test:4954/version
-```
-
-What runs where: vulnerability and license matching happen on the server; misconfiguration and secret scanning happen on the client, which sends the server only results (with secrets masked), and the client still needs the checks bundle (or its embedded copy). `trivy config` and `trivy k8s` do not use the server.
-
-Run several servers, or a server plus standalone scanners, against one Redis so they share the scan cache:
-
-```console
-$ trivy server --listen 0.0.0.0:4954 --cache-backend redis://cache.example.test:6379 --redis-tls
-```
-
-:::caution
-The token gates the scan and cache APIs together; any client that holds it can write and delete shared cache entries that other clients' scans depend on. The server speaks plain HTTP. Put a TLS-terminating proxy in front of it, restrict the network, and run separate servers with separate cache storage for client populations that do not trust each other.
-:::
-
-## The Trivy Operator
-
-Scanning in CI covers what you are about to ship; the Trivy Operator covers what is already running, including images that were scanned clean months ago and have new CVEs today. It runs inside a [Kubernetes](/docs/kubernetes/) cluster, watches workloads, scans the image of every current ReplicaSet (and other controllers) as it appears, audits the workload specification, and stores the results as custom resources next to the workload. You read security state with `kubectl`, and reports disappear with the workload they belong to because the operator sets owner references.
+Choose the Trivy Operator, not the CLI, when you need standing security state for workloads already deployed. It watches every [Kubernetes](/docs/kubernetes/) workload, scans the image of every current ReplicaSet (and other controllers) as it appears, audits the workload specification, and stores the results as custom resources next to the workload. You read security state with `kubectl`, and reports disappear with the workload they belong to because the operator sets owner references. The project publishes the official chart, [`aqua/trivy-operator` on Artifact Hub](https://artifacthub.io/packages/helm/trivy-operator/trivy-operator).
 
 Add the chart repository:
 
 ```console
-$ helm repo add aqua https://aquasecurity.github.io/helm-charts/ && helm repo update
+$ helm repo add aqua https://aquasecurity.github.io/helm-charts/
+```
+
+Refresh the index:
+
+```console
+$ helm repo update
 ```
 
 :::caution
 The install creates a namespace, cluster roles, and scan jobs that pull and unpack every image in the namespaces it watches. Check the kubeconfig context first, and start with a namespace selector if the cluster is large.
 :::
 
-Install the operator into its own namespace, pinned to a chart version:
+Save the settings you are likely to change as `values.yaml`:
+
+```yaml
+trivy:
+  ignoreUnfixed: true          # mirrors --ignore-unfixed on the CLI
+  severity: "HIGH,CRITICAL"    # mirrors --severity
+operator:
+  builtInTrivyServer: false    # true runs a bundled server instead of Standalone mode
+```
+
+Install the operator into its own namespace, pinned to the chart version this manual checked:
 
 ```console
-$ helm install trivy-operator aqua/trivy-operator --namespace trivy-system --create-namespace --version 0.39.0
+$ helm install trivy-operator aqua/trivy-operator --namespace trivy-system --create-namespace --version 0.39.0 -f values.yaml
 ```
 
 The operator documentation also names an OCI location, `oci://ghcr.io/aquasecurity/helm-charts/trivy-operator`, but on 2026-12-09 that repository held chart versions only up to 0.32.1. Install current charts from the chart repository above.
@@ -1019,6 +987,76 @@ Read the operator log if it is not:
 ```console
 $ kubectl logs deployment/trivy-operator -n trivy-system
 ```
+
+### On Kubernetes With Manifests
+
+Use the static bundle only where Helm is not an option; it has no values file, so every setting above becomes a manifest edit instead. The project builds one from the same source as the chart, tagged to the Operator's own release:
+
+```console
+$ kubectl apply -f https://raw.githubusercontent.com/aquasecurity/trivy-operator/v0.37.0/deploy/static/trivy-operator.yaml
+```
+
+This installs into `trivy-system` and scans every namespace except `kube-system` and `trivy-system`, the same defaults as the chart. Confirm the deployment the same way as after a Helm install.
+
+### With Docker Compose
+
+Choose a Trivy server for a fleet of hosts or CI runners that should share one vulnerability database instead of each downloading its own, as [The Databases and the Cache](#the-databases-and-the-cache) describes. Generate a token and put it where Compose reads variables from, not in the compose file itself:
+
+```console
+$ echo "TRIVY_TOKEN=$(openssl rand -hex 32)" > .env
+```
+
+Save this as `compose.yaml`, in the same directory as `.env`:
+
+```yaml
+services:
+  trivy-server:
+    image: aquasec/trivy:0.77.0
+    command: ["server", "--listen", "0.0.0.0:4954", "--token", "${TRIVY_TOKEN}"]
+    ports:
+      - "4954:4954"
+    volumes:
+      - trivy_cache:/root/.cache/trivy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4954/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  trivy_cache:
+```
+
+`docker compose` reads `.env` automatically and substitutes `${TRIVY_TOKEN}` before the container starts, so the token itself never appears in `compose.yaml`. Keep `.env` out of git. Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is running and healthy:
+
+```console
+$ docker compose ps
+```
+
+Check the server answers:
+
+```console
+$ curl -s http://127.0.0.1:4954/healthz
+```
+
+Point a client at it from another host, with the same token:
+
+```console
+$ trivy image --server http://scan.example.test:4954 --token "$(grep -oP '(?<=TRIVY_TOKEN=).*' .env)" registry.example.test/app:1.4.2
+```
+
+What runs where: vulnerability and license matching happen on the server; misconfiguration and secret scanning happen on the client, which sends the server only results (with secrets masked), and the client still needs the checks bundle (or its embedded copy). `trivy config` and `trivy k8s` do not use the server. Run several servers, or a server plus standalone scanners, against one Redis so they share the scan cache, with `--cache-backend redis://cache.example.test:6379 --redis-tls` added to the `command` list.
+
+:::caution
+The token gates the scan and cache APIs together; any client that holds it can write and delete shared cache entries that other clients' scans depend on. The server speaks plain HTTP. Put a TLS-terminating proxy in front of it, restrict the network, and run separate servers with separate cache storage for client populations that do not trust each other.
+:::
 
 ### Read the Reports
 
@@ -1085,6 +1123,8 @@ Or let the chart run the server for you by setting `operator.builtInTrivyServer=
 :::caution
 `helm uninstall` leaves the CRDs in place, and deleting a CRD deletes every report of that kind. Export the reports you need before removing `vulnerabilityreports.aquasecurity.github.io` and its siblings.
 :::
+
+Both of these are a lab starting point. Run the Operator with more than one replica only where its leader election is configured, run the Compose server behind the TLS proxy named above before it crosses any network you do not control, and see the [Secrets manual](/docs/secrets/) for keeping the server token and any registry credentials out of git.
 
 ## When It Breaks
 
@@ -1259,6 +1299,9 @@ The commands you reach for most, in the order this manual presents them. Replace
 | `trivy image --server http://<host>:4954 --token <t> <image>` | Scan through the server |
 | `trivy image --skip-db-update --offline-scan <image>` | Scan with no network |
 | `trivy --generate-default-config` | Dump every config key to `trivy-default.yaml` |
+| `helm install trivy-operator aqua/trivy-operator -n trivy-system --create-namespace --version 0.39.0` | Deploy the Operator |
+| `kubectl apply -f https://raw.githubusercontent.com/aquasecurity/trivy-operator/v0.37.0/deploy/static/trivy-operator.yaml` | Deploy the Operator without Helm |
+| `docker compose up -d` (Trivy server) | Deploy a shared server for a fleet |
 | `kubectl get vuln,configaudit -A` | Operator reports across the cluster |
 
 ## Sources
@@ -1284,6 +1327,8 @@ The commands you reach for most, in the order this manual presents them. Replace
 - [https://github.com/aquasecurity/trivy-action](https://github.com/aquasecurity/trivy-action) (GitHub Action v0.36.0 inputs and examples)
 - [https://github.com/aquasecurity/trivy-db](https://github.com/aquasecurity/trivy-db) (database build interval)
 - [https://aquasecurity.github.io/trivy-operator/latest/](https://aquasecurity.github.io/trivy-operator/latest/) (Trivy Operator install, CRDs, vulnerability scanner settings)
+- [https://artifacthub.io/packages/helm/trivy-operator/trivy-operator](https://artifacthub.io/packages/helm/trivy-operator/trivy-operator) (the official Operator chart listing)
+- [https://aquasecurity.github.io/trivy-operator/latest/getting-started/installation/kubectl/](https://aquasecurity.github.io/trivy-operator/latest/getting-started/installation/kubectl/) (the static manifest install)
 - [https://github.com/aquasecurity/trivy/releases/tag/v0.77.0](https://github.com/aquasecurity/trivy/releases/tag/v0.77.0) and [https://github.com/aquasecurity/trivy/blob/v0.77.0/CHANGELOG.md](https://github.com/aquasecurity/trivy/blob/v0.77.0/CHANGELOG.md) (v0.77.0, 2026-12-01; crypto scanner history)
 - [https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) (security advisory for the March 2026 compromise: affected versions, exposure windows, safe references, verification steps)
 - [https://www.aquasec.com/blog/trivy-supply-chain-attack-what-you-need-to-know/](https://www.aquasec.com/blog/trivy-supply-chain-attack-what-you-need-to-know/) (Aqua's summary of the same incident)

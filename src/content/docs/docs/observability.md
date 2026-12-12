@@ -3,16 +3,16 @@ title: "Observability Field Manual"
 description: "Choose what to measure, set SLOs and error budgets, and design alerts that page only for real user pain."
 sidebar:
   label: "Observability"
-  order: 56
+  order: 76
 ---
 
 Download the [Observability PDF](/field-manuals/observability.pdf) for offline use, the [EPUB](/field-manuals/epub/observability.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#observability-field-manual).
 
 ## About This Manual
 
-This manual covers the goals of observability rather than any one tool: what to measure, how to turn measurements into service level objectives, how to alert on them so a page means real user pain, how to probe services from outside, how to query logs, and how to know your monitoring still works. It summarizes and links the tool manuals instead of repeating them: [Prometheus](/docs/prometheus/) for metrics, PromQL, rules and Alertmanager routing; [Grafana](/docs/grafana/) for dashboards; [OpenTelemetry](/docs/opentelemetry/) for instrumentation, traces and the Collector. This manual also covers logs with Loki, the node and blackbox exporters, and SLO alerting rules. It is for engineers who run services and carry the pager, or are about to.
+This manual covers the goals of observability rather than any one tool: what to measure, how to turn measurements into service level objectives, how to alert on them so a page means real user pain, how to probe services from outside, how to query logs, and how to know your monitoring still works. It summarizes and links the tool manuals instead of repeating them: [Prometheus](/docs/prometheus/) for metrics, PromQL, rules and Alertmanager routing; [Grafana](/docs/grafana/) for dashboards; [OpenTelemetry](/docs/opentelemetry/) for instrumentation, traces and the Collector. This manual also covers logs with Loki, deploying Loki and the blackbox exporter, the node exporter, and SLO alerting rules. It is for engineers who run services and carry the pager, or are about to.
 
-The practices come from Google's Site Reliability Engineering book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The rules here also run unchanged on the Prometheus 3.13 LTS line; [the Prometheus manual](/docs/prometheus/) covers choosing between the two, and [the Grafana manual](/docs/grafana/) covers the Grafana release. You need a running Prometheus to try the rules; the Prometheus manual sets one up. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`.
+The practices come from Google's Site Reliability Engineering book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The Deploy the Observability Stack section pins the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11, matching the line above) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules here also run unchanged on the Prometheus 3.13 LTS line; [the Prometheus manual](/docs/prometheus/) covers choosing between the two, deploying Prometheus, and [the Grafana manual](/docs/grafana/) covers the Grafana release and deploying Grafana. You need a running Prometheus to try the rules; the Prometheus manual sets one up. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`.
 
 ## What Observability Is
 
@@ -266,6 +266,162 @@ Rules that keep paging honest:
 - **Group related alerts** by service or cluster in Alertmanager so one outage sends one notification, and use inhibition so a cluster-down alert suppresses the hundred service alerts it causes. [The Prometheus manual](/docs/prometheus/) covers routing, grouping, inhibition and silences.
 - **Review pages regularly.** Delete or demote any alert that fired without anyone needing to act.
 
+## Deploy the Observability Stack
+
+This manual teaches what to measure and how to alert on it; the tool manuals own installing each piece. [The Prometheus manual](/docs/prometheus/) covers deploying Prometheus and Alertmanager with Helm, Kubernetes manifests or Docker Compose, and [the Grafana manual](/docs/grafana/) covers deploying Grafana the same three ways. This section covers what this manual owns instead: Loki, the log store the next section queries, and the node_exporter and blackbox_exporter collectors introduced above.
+
+node_exporter does not need its own deployment step here: [the Prometheus manual's kube-prometheus-stack chart](/docs/prometheus/#on-kubernetes-with-helm) already installs it as a DaemonSet on every node. blackbox_exporter has its own small chart for sites that add outside probing; [`prometheus-community/prometheus-blackbox-exporter`](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) (chart 12.1.1, app version v0.30.0) installs it the same way `kube-prometheus-stack` installs everything else:
+
+```console
+$ helm install blackbox-exporter prometheus-community/prometheus-blackbox-exporter --version 12.1.1 --namespace monitoring
+```
+
+### On Kubernetes With Helm
+
+Loki's chart moved with the rest of the Grafana charts in 2026; add the current repository, not the deprecated `grafana/helm-charts` one:
+
+```console
+$ helm repo add grafana-community https://grafana-community.github.io/helm-charts
+```
+
+```console
+$ helm repo update
+```
+
+The chart defaults to a scalable topology split across several components. For a lab, run it as one process (Loki calls this Monolithic mode) against local disk instead of object storage, and zero out the replica counts of the components Monolithic mode does not use:
+
+```yaml
+# values.yaml
+loki:
+  commonConfig:
+    replication_factor: 1       # only valid with a single replica
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  storage:
+    type: filesystem             # local disk instead of S3, GCS or Azure
+
+deploymentMode: Monolithic
+singleBinary:
+  replicas: 1
+
+# The chart's defaults assume a scalable deployment; zero every
+# component Monolithic mode does not use, or the install fails.
+backend: { replicas: 0 }
+read: { replicas: 0 }
+write: { replicas: 0 }
+ingester: { replicas: 0 }
+querier: { replicas: 0 }
+queryFrontend: { replicas: 0 }
+queryScheduler: { replicas: 0 }
+distributor: { replicas: 0 }
+compactor: { replicas: 0 }
+indexGateway: { replicas: 0 }
+bloomPlanner: { replicas: 0 }
+bloomBuilder: { replicas: 0 }
+bloomGateway: { replicas: 0 }
+```
+
+Install chart version 22.0.1, which pins Loki 3.7.11, the version this manual is checked against:
+
+```console
+$ helm upgrade --install loki grafana-community/loki --version 22.0.1 --namespace loki --create-namespace -f values.yaml
+```
+
+Confirm the pod is running:
+
+```console
+$ kubectl -n loki get pods
+```
+
+### On Kubernetes With Manifests
+
+Loki ships no plain-manifest bundle; the chart above is the project's own packaging. Render it to static YAML if your pipeline applies plain manifests instead of running `helm install` directly:
+
+```console
+$ helm template loki grafana-community/loki --version 22.0.1 --namespace loki -f values.yaml > loki-manifests.yaml
+```
+
+### With Docker Compose
+
+For a single host, run Loki from its own configuration file instead of the chart's. This is the same filesystem storage and single-process topology as the Helm values above, written as Loki's native configuration format:
+
+```yaml
+# loki-config.yaml
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+
+common:
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: "2024-04-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: loki_index_
+        period: 24h
+```
+
+```yaml
+# compose.yaml
+services:
+  loki:
+    image: grafana/loki:3.7.11
+    volumes:
+      - ./loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3100/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  loki-data:
+```
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm Loki answers:
+
+```console
+$ curl -s http://localhost:3100/ready
+```
+
+Filesystem storage and a single replica are a lab starting point only; `replication_factor: 1` means losing the one process loses unflushed logs. For production, point `loki.storage` at S3, GCS or Azure object storage as the chart's `object_store` settings describe, run more than one replica, and keep storage credentials out of `values.yaml`; [the Secrets manual](/docs/secrets/) covers where those belong.
+
 ## Query Logs With Loki
 
 When metrics say something is wrong, logs usually say what. Loki is the log store from Grafana Labs. It indexes only a small set of labels per stream and keeps the log text compressed and unindexed, which makes it cheap to run but means every query must start by narrowing to a stream with a label selector. Keep labels low-cardinality (job, namespace, host), never request IDs; filter on content after the selector. Grafana displays Loki results; `logcli` queries it from a terminal.
@@ -429,6 +585,22 @@ $ sudo chronyc makestep
 
 Then find out why the host drifted. [The Platform Triage manual](/docs/platform_triage/) covers time sync failures. If clocks are fine, check that panels compared side by side use the same `rate()` window and step.
 
+### Loki Pod Stays Pending or CrashLoops After the Helm Install
+
+Symptom: `kubectl -n loki get pods` shows the Loki pod `Pending` or restarting right after `helm upgrade --install`.
+
+Likely causes, in order: `singleBinary.replicas` is still at its default while another component's replica count is also nonzero, which the chart refuses as a mixed topology; no default `StorageClass` for the chart's `PersistentVolumeClaim`; or `loki.schemaConfig` is missing, which fails config validation at startup. Read the pod's events and its first log lines:
+
+```console
+$ kubectl -n loki describe pod -l app.kubernetes.io/component=single-binary
+```
+
+```console
+$ kubectl -n loki logs -l app.kubernetes.io/component=single-binary --tail=50
+```
+
+Zero every component Monolithic mode does not use, confirm a default storage class exists, and confirm `values.yaml` sets `loki.schemaConfig` as the Deploy the Observability Stack section shows.
+
 ### Recent Logs Are Missing From Loki
 
 Symptom: log agents report HTTP 429 and recent logs are absent. Loki's per-tenant ingestion limit rejected them; the error text includes `ingestion rate limit exceeded`. Confirm and see the reason from Loki's own metrics:
@@ -493,6 +665,15 @@ What to measure:
 | RED | Request-driven services | Rate, errors, duration |
 | USE | Resources (CPU, disk, pools) | Utilization, saturation, errors |
 
+Deploy commands:
+
+| Task | Command |
+| --- | --- |
+| Install Loki with Helm | `helm upgrade --install loki grafana-community/loki --version 22.0.1 -n loki --create-namespace -f values.yaml` |
+| Check the Loki pod | `kubectl -n loki get pods` |
+| Start Loki with Compose | `docker compose up -d` |
+| Install blackbox_exporter with Helm | `helm install blackbox-exporter prometheus-community/prometheus-blackbox-exporter --version 12.1.1 -n monitoring` |
+
 Default ports:
 
 | Component | Port |
@@ -527,4 +708,7 @@ Alert checklist:
 - [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/): grouping, inhibition and silences.
 - [node_exporter](https://github.com/prometheus/node_exporter) and [blackbox_exporter](https://github.com/prometheus/blackbox_exporter): collectors, flags, the multi-target scrape pattern and `debug=true`.
 - [Loki LogQL](https://grafana.com/docs/loki/latest/query/), [logcli](https://grafana.com/docs/loki/latest/query/logcli/) and [Loki configuration](https://grafana.com/docs/loki/latest/configure/): query syntax, logcli defaults, ingestion limits and runtime configuration.
+- [`grafana-community/loki` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/loki) and [Loki's monolithic Helm install guide](https://grafana.com/docs/loki/latest/setup/install/helm/install-monolithic/): the Helm chart, its deployment modes and the filesystem-storage values used above.
+- [`prometheus-community/prometheus-blackbox-exporter` on Artifact Hub](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter): the Helm chart for the blackbox exporter.
+- [Loki Docker image](https://hub.docker.com/r/grafana/loki) and [configuration file reference](https://grafana.com/docs/loki/latest/configure/): the official container image and the native configuration format used in the Compose deployment.
 - [OpenTelemetry signals](https://opentelemetry.io/docs/concepts/signals/) and [Collector internal telemetry](https://opentelemetry.io/docs/collector/internal-telemetry/): signal definitions and Collector failure metrics.

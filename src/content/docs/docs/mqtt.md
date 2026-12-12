@@ -3,7 +3,7 @@ title: "MQTT Field Manual"
 description: "Run an authenticated Mosquitto 2.1 broker: TLS, passwords and ACLs, QoS and retained messages, bridging a site to a hub, and the failures that cost the most hours."
 sidebar:
   label: "MQTT"
-  order: 53
+  order: 72
 ---
 
 Download the [MQTT PDF](/field-manuals/mqtt.pdf) for offline use, the [EPUB](/field-manuals/epub/mqtt.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#mqtt-field-manual).
@@ -12,7 +12,7 @@ Download the [MQTT PDF](/field-manuals/mqtt.pdf) for offline use, the [EPUB](/fi
 
 This manual covers MQTT from the broker operator's side: installing Mosquitto, a minimal authenticated setup, the few protocol ideas behind almost every design decision, access control, bridging, monitoring, and the failures you meet most. It is for an engineer who runs the broker that devices connect to, not for firmware developers. You need a Debian or Ubuntu host and a CA, server certificate and key for TLS; [the TLS Certificates manual](/docs/tls_certificates/) shows how to make them, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service.
 
-**Mosquitto** is the reference broker throughout: a single small binary with no clustering to operate, which makes it the common choice for one broker per site. The manual was written against **Mosquitto 2.1.4**, released 2026-11-17, and checked against the official Mosquitto documentation and the OASIS MQTT specifications on 2026-12-09. Distribution packages often carry an older 2.0 release; where 2.0 behaves differently, the text says so.
+**Mosquitto** is the reference broker throughout: a single small binary with no clustering to operate, which makes it the common choice for one broker per site. The manual was written against **Mosquitto 2.1.4**, released 2026-11-17, and checked against the official Mosquitto documentation, the OASIS MQTT specifications and the official `eclipse-mosquitto` Docker Hub image on 2026-12-12. Distribution packages often carry an older 2.0 release; where 2.0 behaves differently, the text says so. The container and Kubernetes examples pin the image to the `2.1.4-alpine` tag, the current release Docker Hub also aliases as `latest`.
 
 ## What It Is
 
@@ -64,9 +64,371 @@ mosquitto -h | head -n 1
 
 The Debian and Ubuntu packages run the broker as the `mosquitto` user under the `mosquitto` systemd unit. The main file, `/etc/mosquitto/mosquitto.conf`, already sets `persistence true`, `persistence_location /var/lib/mosquitto/` and a log file, and then includes every `.conf` file in `/etc/mosquitto/conf.d/`. Put your settings in that directory and leave the main file alone.
 
+## Deploy Mosquitto
+
+The apt package above installs Mosquitto directly on a host, which is a legitimate way to run one broker per site. This section covers the other common ways to run the same broker: as a container with Docker Compose, or on Kubernetes by hand or with a Helm chart (a package manager for Kubernetes that the [Helm Field Manual](/docs/helm/) covers). All three apply, because the Eclipse Foundation publishes an official `eclipse-mosquitto` image on Docker Hub alongside the apt and Debian packages; nothing about Mosquitto ties it to one host or one packaging format. [The Kubernetes manual](/docs/kubernetes/) and [the Docker manual](/docs/docker/) cover the platforms themselves; this section covers only what is specific to Mosquitto on them.
+
+Inside the image, the broker's own configuration lives at `/mosquitto/config/mosquitto.conf`, it persists to `/mosquitto/data`, and it logs to `/mosquitto/log`. The shipped default listens on plain port 1883 with `allow_anonymous true`, which every example below replaces. Docker Hub has no plain `2.1.4` tag for the image; the current release is published as `2.1.4-alpine`, the same build also tagged `latest`, `alpine`, `2.1-alpine` and `2`. Pin `2.1.4-alpine` everywhere below, not an alias that moves. The image also creates a `mosquitto` user and group at UID and GID 1883, but its Dockerfile has no `USER` instruction and its entrypoint script never switches user, so the container runs as root unless you set the user yourself; each method below sets it explicitly.
+
+Every example needs a password file and an ACL file for the same two lab users as [Quick Start: Authenticated Mosquitto](#quick-start-authenticated-mosquitto) below, plus the CA certificate, broker certificate and broker key that section also uses. Create the password file locally, in batch mode so it does not prompt:
+
+```console
+$ mosquitto_passwd -b -c passwd sensor-01 example-password
+```
+
+Add the second user:
+
+```console
+$ mosquitto_passwd -b passwd consumer-01 example-password
+```
+
+Save the matching ACL rules as a local file named `acl`:
+
+```text
+user sensor-01
+topic write site-a/sensor-1/#
+
+user consumer-01
+topic read site-a/+/readings
+topic read site-a/+/status
+topic read $SYS/#
+```
+
+Keep `passwd`, `acl`, and the CA certificate, broker certificate and broker key (`ca.pem`, `broker.pem`, `broker.key`) together in one local directory. The Kubernetes manifests and the Compose file below mount these same files; the Helm chart manages credentials through its own Secret shape instead, noted in that subsection.
+
+### On Kubernetes With Helm
+
+Choose Helm when you want the broker's install, upgrades and rollbacks managed the same way as the rest of a cluster's workloads, through a versioned release instead of a stack of files you track by hand. The Eclipse Foundation does not publish an official Mosquitto chart; neither Artifact Hub nor the `eclipse-mosquitto` GitHub organization lists one. Of the many community charts on Artifact Hub, this section uses the [`mosquitto` chart from HelmForge](https://artifacthub.io/packages/helm/helmforge/mosquitto), maintained by Maicon Berlofa, because it tracks the official image directly and has settings for TLS, password and ACL secrets built in.
+
+Add the chart repository:
+
+```console
+$ helm repo add helmforge https://repo.helmforge.dev
+```
+
+Refresh it:
+
+```console
+$ helm repo update helmforge
+```
+
+Create the namespace first, so the secrets below have somewhere to go:
+
+```console
+$ kubectl create namespace mqtt
+```
+
+The chart expects the certificate and key under the keys Kubernetes' own TLS secrets use, plus a separate CA key:
+
+```console
+$ kubectl create secret generic mosquitto-tls -n mqtt --from-file=tls.crt=broker.pem --from-file=tls.key=broker.key --from-file=ca.crt=ca.pem
+```
+
+The chart's `auth` setting manages one broker-wide username and password through a plain Secret, not Quick Start's hashed `passwd` file, so give it the `sensor-01` credential as plaintext:
+
+```console
+$ kubectl create secret generic mosquitto-auth -n mqtt --from-literal=username=sensor-01 --from-literal=password=example-password
+```
+
+Save `acl-helm`, the one rule that matches the single user the chart's `auth` setting creates:
+
+```text
+user sensor-01
+topic write site-a/sensor-1/#
+```
+
+Load it into a ConfigMap under the key the chart expects:
+
+```console
+$ kubectl create configmap mosquitto-acl -n mqtt --from-file=aclfile=acl-helm
+```
+
+Save the settings a reader actually changes as `values.yaml`:
+
+```yaml
+# values.yaml
+broker:
+  persistence:
+    size: 4Gi
+    storageClass: "<storage-class>"
+  tls:
+    enabled: true
+    certSecretName: mosquitto-tls
+    caFile: ca.crt
+
+auth:
+  enabled: true
+  existingSecret: mosquitto-auth
+
+acl:
+  enabled: true
+  existingConfigMap: mosquitto-acl
+
+service:
+  type: ClusterIP
+```
+
+Install the chart, pinned to a chart version:
+
+```console
+$ helm install mosquitto helmforge/mosquitto --version 1.6.1 -n mqtt --create-namespace -f values.yaml
+```
+
+Confirm the broker pod is ready:
+
+```console
+$ kubectl -n mqtt get pods -l app.kubernetes.io/instance=mosquitto
+```
+
+Check the release's own status:
+
+```console
+$ helm status mosquitto -n mqtt
+```
+
+### On Kubernetes With Manifests
+
+Write manifests by hand when you want to see and version every object yourself, or when cluster policy forbids installing charts. A StatefulSet, not a Deployment, is the right workload kind here: `persistence true` keeps retained messages and session state on disk, and a StatefulSet gives the single replica a stable identity and its own PVC (PersistentVolumeClaim, Kubernetes' request for durable storage) through a `volumeClaimTemplate`.
+
+Create the namespace:
+
+```console
+$ kubectl create namespace mqtt
+```
+
+Load the certificate files into a Secret:
+
+```console
+$ kubectl create secret generic mosquitto-certs -n mqtt --from-file=ca.pem=ca.pem --from-file=broker.pem=broker.pem --from-file=broker.key=broker.key
+```
+
+Load the password and ACL files into a second Secret:
+
+```console
+$ kubectl create secret generic mosquitto-auth -n mqtt --from-file=passwd=passwd --from-file=acl=acl
+```
+
+Save the ConfigMap, Service and StatefulSet as `mqtt-manifests.yaml`. The ConfigMap holds the same `mosquitto.conf` and `field.conf` shape as the apt install; the Service exposes only 8883, the TLS listener `field.conf` defines, so add a plain `1883` port and a matching `listener 1883` block only if you also want unencrypted access. There is no HTTP health endpoint to probe, and `mosquitto_sub` and `mosquitto_pub` exist in the image but need the broker's own TLS certificate and a valid password to connect, which is not something a readiness probe should carry, so both probes use a plain TCP socket check on the listener port instead. The security context matches the UID and GID the image's `mosquitto` user and group use, 1883, and `fsGroup: 1883` so the PVC the volume plugin creates is writable by that UID before the container starts:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mosquitto-conf
+  namespace: mqtt
+data:
+  mosquitto.conf: |
+    persistence true
+    persistence_location /mosquitto/data/
+    log_dest file /mosquitto/log/mosquitto.log
+
+    include_dir /mosquitto/config/conf.d
+  field.conf: |
+    listener 8883
+    cafile /mosquitto/certs/ca.pem
+    certfile /mosquitto/certs/broker.pem
+    keyfile /mosquitto/certs/broker.key
+    require_certificate false
+
+    allow_anonymous false
+    password_file /mosquitto/config/passwd
+    acl_file /mosquitto/config/acl
+
+    max_queued_messages 1000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mosquitto
+  namespace: mqtt
+spec:
+  clusterIP: None
+  selector:
+    app: mosquitto
+  ports:
+    - name: mqtts
+      port: 8883
+      targetPort: 8883
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mosquitto
+  namespace: mqtt
+spec:
+  serviceName: mosquitto
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mosquitto
+  template:
+    metadata:
+      labels:
+        app: mosquitto
+    spec:
+      securityContext:
+        runAsUser: 1883
+        runAsGroup: 1883
+        runAsNonRoot: true
+        fsGroup: 1883
+      containers:
+        - name: mosquitto
+          image: eclipse-mosquitto:2.1.4-alpine
+          ports:
+            - name: mqtts
+              containerPort: 8883
+          volumeMounts:
+            - name: conf
+              mountPath: /mosquitto/config/mosquitto.conf
+              subPath: mosquitto.conf
+              readOnly: true
+            - name: conf
+              mountPath: /mosquitto/config/conf.d/field.conf
+              subPath: field.conf
+              readOnly: true
+            - name: auth
+              mountPath: /mosquitto/config/passwd
+              subPath: passwd
+              readOnly: true
+            - name: auth
+              mountPath: /mosquitto/config/acl
+              subPath: acl
+              readOnly: true
+            - name: certs
+              mountPath: /mosquitto/certs
+              readOnly: true
+            - name: data
+              mountPath: /mosquitto/data
+            - name: log
+              mountPath: /mosquitto/log
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            tcpSocket:
+              port: 8883
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8883
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: conf
+          configMap:
+            name: mosquitto-conf
+        - name: auth
+          secret:
+            secretName: mosquitto-auth
+        - name: certs
+          secret:
+            secretName: mosquitto-certs
+        - name: log
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: "<storage-class>"
+        resources:
+          requests:
+            storage: 4Gi
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f mqtt-manifests.yaml
+```
+
+Confirm the pod reaches Ready, which depends on the TCP probe above, not on authentication:
+
+```console
+$ kubectl -n mqtt get pods -l app=mosquitto
+```
+
+Subscribe from inside the pod in one terminal:
+
+```console
+$ kubectl -n mqtt exec mosquitto-0 -- mosquitto_sub -h localhost -p 8883 --cafile /mosquitto/certs/ca.pem -u consumer-01 -P 'example-password' -t 'site-a/+/readings' -C 1 -W 10
+```
+
+Publish from another terminal:
+
+```console
+$ kubectl -n mqtt exec mosquitto-0 -- mosquitto_pub -h localhost -p 8883 --cafile /mosquitto/certs/ca.pem -u sensor-01 -P 'example-password' -t site-a/sensor-1/readings -m 'test' -q 1
+```
+
+### With Docker Compose
+
+Choose Compose for a single host running a few containers together, without a Kubernetes control plane to operate. Save `compose.yaml` in the same directory as `passwd`, `acl`, and the `config/` and `certs/` directories from the setup above (`config/mosquitto.conf`, `config/conf.d/field.conf`, `certs/ca.pem`, `certs/broker.pem`, `certs/broker.key`):
+
+```yaml
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.1.4-alpine
+    restart: unless-stopped
+    user: "1883:1883"
+    ports:
+      - "8883:8883"
+    volumes:
+      - ./config:/mosquitto/config:ro
+      - ./certs:/mosquitto/certs:ro
+      - mosquitto-data:/mosquitto/data
+      - mosquitto-log:/mosquitto/log
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8883"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  mosquitto-data:
+  mosquitto-log:
+```
+
+`mosquitto_sub` and `mosquitto_pub` are both in the image, but a healthcheck that called either one against this TLS-and-password listener would put the test password in the container's inspectable healthcheck command, so the healthcheck above is a bare TCP check with `nc`, also in the image, instead; prove message delivery separately with the pub and sub commands below. Start the broker:
+
+```console
+$ docker compose up -d
+```
+
+Confirm it reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Subscribe inside the container in one terminal:
+
+```console
+$ docker compose exec mosquitto mosquitto_sub -h localhost -p 8883 --cafile /mosquitto/certs/ca.pem -u consumer-01 -P 'example-password' -t 'site-a/+/readings' -v
+```
+
+Publish from another terminal:
+
+```console
+$ docker compose exec mosquitto mosquitto_pub -h localhost -p 8883 --cafile /mosquitto/certs/ca.pem -u sensor-01 -P 'example-password' -t site-a/sensor-1/readings -m 'test' -q 1
+```
+
+The subscriber prints the message. Stop the stack when you are done testing:
+
+```console
+$ docker compose down
+```
+
+These three methods are a lab starting point. Before production, move the password, ACL and certificate material into whatever your platform uses for [secrets](/docs/secrets/) instead of local files, raise the PVC size and the resource limits for your real traffic, and decide whether one broker replica is enough or the site needs a bridge to a hub, as [Bridging](#bridging) covers. The TLS and ACL configuration in the next section applies the same way regardless of deployment method: generate the certificate, password and ACL file content there, then mount it through the same ConfigMap, Secret or bind mount shown above instead of `/etc/mosquitto/`.
+
 ## Quick Start: Authenticated Mosquitto
 
-This section builds a broker that accepts only TLS connections from named users, and limits each user to its own topics. It assumes the CA certificate, broker certificate and broker key are in `/etc/mosquitto/certs/`, readable by the `mosquitto` user.
+This section builds a broker that accepts only TLS connections from named users, and limits each user to its own topics, whether that broker is the apt-installed service or a container or pod from the previous section. The paths below assume the apt layout, with the CA certificate, broker certificate and broker key in `/etc/mosquitto/certs/`, readable by the `mosquitto` user; for Compose or Kubernetes, use the `/mosquitto/certs/` paths from the previous section instead.
 
 Create a password file with a first user. `-c` creates the file and overwrites any existing one, so use it only for the first user. The command prompts for the password:
 
@@ -324,6 +686,24 @@ grep -r max_packet_size /etc/mosquitto/
 
 Raise the limit only if large messages are part of the design. Otherwise use a claim check: publish a small message that carries a reference (a URL or an object key), and move the payload over a transport built for it, such as [object storage](/docs/object_storage/).
 
+### A Container or Pod Loops on a Persistence Error
+
+Symptom: a container exits right after it starts, or a Kubernetes pod never reaches Ready, and the log shows a permission or database error from the persistence file; `docker compose ps` shows repeated restarts, or `kubectl -n <namespace> get pods` shows `CrashLoopBackOff`.
+
+Cause: the official image creates its `mosquitto` user and group at UID and GID 1883, but its Dockerfile has no `USER` instruction and its entrypoint script never switches user, so the container runs as root unless you set the user yourself. Once you do, by setting `user: "1883:1883"` in Compose or a Kubernetes `securityContext` with `runAsUser: 1883`, the mounted data volume must already be writable by that UID, because the entrypoint only chowns it when it starts as root.
+
+Confirm the volume's ownership:
+
+```console
+$ docker compose exec --user root mosquitto ls -la /mosquitto/data
+```
+
+Fix: add `fsGroup: 1883` to the pod's `securityContext` in Kubernetes so the volume plugin chowns the PVC before the container starts, or chown the Compose volume once as root and restart:
+
+```console
+$ docker compose exec --user root mosquitto chown -R 1883:1883 /mosquitto/data
+```
+
 ## Choosing MQTT
 
 Choose MQTT when devices already speak it, the topology is hub and spoke, clients are small and numerous, and one broker per site is enough. Mosquitto handles a site on a few megabytes of RAM; move to EMQX or HiveMQ when you need clustering across broker nodes. Choose something else when consumers need replay beyond a single retained value ([Kafka](/docs/kafka/) or [NATS JetStream](/docs/nats/)), when nodes should talk to each other without a broker in the path ([Zenoh](/docs/zenoh/), which can also take MQTT devices in through its MQTT bridge), or when you need queue semantics with dead-lettering (RabbitMQ). [The Event-Driven Architecture manual](/docs/event_driven/) compares the options side by side.
@@ -345,6 +725,10 @@ Choose MQTT when devices already speak it, the topology is hub and spoke, client
 | Clear a retained message | `mosquitto_pub ... -t <topic> -n -r` |
 | Run the broker in the foreground, verbose | `mosquitto -c <conf> -v` |
 | Watch broker counters | `mosquitto_sub ... -t '$SYS/#' -v` |
+| Install the Helm chart | `helm install mosquitto helmforge/mosquitto --version 1.6.1 -n mqtt --create-namespace -f values.yaml` |
+| Apply the hand-written manifests | `kubectl apply -f mqtt-manifests.yaml` |
+| Start the Compose broker | `docker compose up -d` |
+| Check container or pod health | `docker compose ps` or `kubectl -n mqtt get pods` |
 
 | Setting | Default | Notes |
 | --- | --- | --- |
@@ -365,3 +749,5 @@ Choose MQTT when devices already speak it, the topology is hub and spoke, client
 - [OASIS MQTT 5.0 specification](https://docs.oasis-open.org/mqtt/mqtt/v5.0/mqtt-v5.0.html): reason codes, session expiry, shared subscriptions and topic aliases.
 - [OASIS MQTT 3.1.1 specification](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html): QoS levels, retained messages and clean sessions.
 - [Debian mosquitto package](https://tracker.debian.org/pkg/mosquitto) and [Ubuntu mosquitto package](https://launchpad.net/ubuntu/+source/mosquitto): the versions shipped by each distribution release.
+- [`eclipse-mosquitto` on Docker Hub](https://hub.docker.com/_/eclipse-mosquitto): the official image's supported tags, default configuration and data paths, and exposed ports.
+- [`mosquitto` chart on Artifact Hub](https://artifacthub.io/packages/helm/helmforge/mosquitto): the community Helm chart this manual installs, maintained by Maicon Berlofa (HelmForge), with its full values schema.

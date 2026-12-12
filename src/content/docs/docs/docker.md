@@ -3,7 +3,7 @@ title: "Docker Field Manual"
 description: "What containers and images are, and the Docker commands to build, run, network, store, ship, clean up and rescue them from the command line."
 sidebar:
   label: "Docker"
-  order: 7
+  order: 10
 ---
 
 Download the [Docker PDF](/field-manuals/docker.pdf) for offline use, the [EPUB](/field-manuals/epub/docker.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#docker-field-manual).
@@ -12,7 +12,7 @@ Download the [Docker PDF](/field-manuals/docker.pdf) for offline use, the [EPUB]
 
 This manual explains what containers, images and registries are, then covers the Docker commands that carry a working day: building and running images, networks, volumes, Compose, registries, disk hygiene, a few security defaults, rootless mode, and the failures you meet most. It is also the series' introduction to container concepts: the [Podman Field Manual](/docs/podman/) and the [containerd Field Manual](/docs/containerd/) build on the ideas defined here. It leaves out Swarm, Docker Desktop's graphical tools, and running containers under an orchestrator (see the [Kubernetes Field Manual](/docs/kubernetes/)). You need a Linux shell and `sudo`; the [Linux and systemd Field Manual](/docs/linux_systemd/) covers both.
 
-It was written against **Docker Engine 29.10.1** (released 2026-11-24) and **Docker Compose 5.8.1** (released 2026-11-27), the `docker compose` plugin. Engine 29.0 changed several defaults, and those changes are flagged inline. Commands were checked against docs.docker.com and the Engine release notes on 2026-12-09. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets, and example registries use `registry.example.test`.
+It was written against **Docker Engine 29.10.2** (released 2026-12-10) and **Docker Compose 5.8.1** (released 2026-11-27), the `docker compose` plugin. Engine 29.0 changed several defaults, and those changes are flagged inline. Commands were checked against docs.docker.com and the Engine release notes on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets, and example registries use `registry.example.test`.
 
 ## What It Is
 
@@ -467,14 +467,53 @@ Remove a volume:
 $ docker volume rm <vol>
 ```
 
-## Compose Essentials
+## Deploy Docker
 
-Real applications are several containers with their networks and volumes. **Compose** describes them in one YAML file, `compose.yaml`, and manages the whole stack as one unit. Compose 5 is the current major version; it skipped 3 and 4 to avoid confusion with the old `version: "3"` file formats, and the command is still `docker compose`. The standalone `docker-compose` (with a hyphen) is Compose v1, which is retired.
+Running one container by hand does not describe a real application: most services need their own network, a volume for anything that must survive a restart, and often a sibling container such as a database. **Compose** describes all of that in one YAML file, `compose.yaml`, and manages the whole stack as one unit. Compose is the only one of the series' three deployment methods, Kubernetes with Helm, Kubernetes with plain manifests, or Docker Compose, that applies here: Docker runs containers on one host and has no Kubernetes integration of its own, so deploying an application onto a Kubernetes cluster goes through the kubelet and containerd instead, not through the Docker Engine (see the [containerd Field Manual](/docs/containerd/) and the [Kubernetes Field Manual](/docs/kubernetes/)).
+
+Compose 5 is the current major version; it skipped 3 and 4 to avoid confusion with the old `version: "3"` file formats, and the command is still `docker compose`. The standalone `docker-compose` (with a hyphen) is Compose v1, which is retired. The Compose Specification file has no top-level `version:` key; Compose accepts one for backward compatibility but ignores it with a warning.
+
+### With Docker Compose
+
+This stack runs one web server with a named volume for its content, a health check, and a restart policy, the parts a Compose file needs beyond the image itself. Save it as `compose.yaml`:
+
+```yaml
+services:
+  web:
+    image: nginx:1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - web-content:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  web-content:
+```
+
+The pinned tag (`nginx:1.27`, never `latest`) and the restart policy carry over from a plain `docker run` as shown in [Running Containers](#running-containers). The named volume `web-content` outlives the container, the same role a volume plays outside Compose in [Volumes and Bind Mounts](#volumes-and-bind-mounts). The `healthcheck` block runs `curl` inside the container on the interval shown and marks it `unhealthy` after three failures in a row, so `docker compose ps` reports more than "running".
 
 Start the stack in the background:
 
 ```console
 $ docker compose up -d
+```
+
+Confirm the container reports healthy, not only running:
+
+```console
+$ docker compose ps
+```
+
+Prove the service answers:
+
+```console
+$ curl --fail http://127.0.0.1:8080/
 ```
 
 Rebuild images and start:
@@ -497,12 +536,6 @@ Tear down everything including volumes:
 
 ```console
 $ docker compose down --volumes
-```
-
-Show the stack's containers and their state:
-
-```console
-$ docker compose ps
 ```
 
 Follow one service's log:
@@ -556,6 +589,8 @@ $ docker compose -f compose.yaml -f compose.prod.yaml up -d
 ```
 
 Later files win on conflicts. Check the merge result with `docker compose config` before trusting it.
+
+This stack is a lab starting point. For production, put TLS in front of the service instead of publishing it in plain HTTP (see the [TLS Certificates manual](/docs/tls_certificates/)), pass credentials through an environment file or a secrets manager rather than inline values (see the [Secrets manual](/docs/secrets/)), and decide how the named volume's data is backed up (see the [Backup and Recovery manual](/docs/backup_recovery/)).
 
 ## Registry Work
 
@@ -985,6 +1020,22 @@ On SELinux hosts (Fedora, RHEL), relabel by adding `:z` (shared between containe
 $ docker run -d -v /srv/appdata:/data:Z <image>
 ```
 
+### Compose Cannot Find a Configuration File
+
+Symptom: `no configuration file provided: not found` from any `docker compose` command.
+
+Compose searches the current directory and its parents for `compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml`, and stops at the first one it finds. The error means none exists anywhere in that chain, usually a typo in the file name or a shell sitting in the wrong directory tree. Confirm the file is where you expect it:
+
+```console
+$ ls compose.yaml
+```
+
+Or name it explicitly from anywhere:
+
+```console
+$ docker compose -f /path/to/compose.yaml up -d
+```
+
 ## Quick Reference
 
 | Task | Command |
@@ -1002,6 +1053,7 @@ $ docker run -d -v /srv/appdata:/data:Z <image>
 | User network | `docker network create <net>` |
 | Named volume | `docker run -d --mount type=volume,src=<vol>,dst=<path> <image>` |
 | Stack up and down | `docker compose up -d` and `docker compose down` |
+| Compose health and status | `docker compose ps` |
 | Merged Compose file | `docker compose config` |
 | Push | `docker login <registry>` then `docker push <registry>/<repo>:<tag>` |
 | Disk use | `docker system df -v` |

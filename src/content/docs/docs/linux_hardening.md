@@ -3,7 +3,7 @@ title: "Linux Hardening Field Manual"
 description: "Lock down a Linux host that runs containers: accounts, SSH, firewall, mandatory access control, audit, updates, integrity, encryption, logging and a CIS self-check, on Ubuntu and RHEL."
 sidebar:
   label: "Linux Hardening"
-  order: 37
+  order: 48
 ---
 
 Download the [Linux Hardening PDF](/field-manuals/linux_hardening.pdf) for offline use, the [EPUB](/field-manuals/epub/linux_hardening.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#linux-hardening-field-manual).

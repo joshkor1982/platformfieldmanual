@@ -3,7 +3,7 @@ title: "SPIFFE and SPIRE Field Manual"
 description: "Give every workload a short-lived, attested identity: run SPIRE servers and agents, register workloads, rotate SVIDs, and federate trust domains."
 sidebar:
   label: "SPIRE"
-  order: 30
+  order: 38
 ---
 
 Download the [SPIRE PDF](/field-manuals/spire.pdf) for offline use, the [EPUB](/field-manuals/epub/spire.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#spiffe-and-spire-field-manual).
@@ -12,7 +12,7 @@ Download the [SPIRE PDF](/field-manuals/spire.pdf) for offline use, the [EPUB](/
 
 This manual covers giving workloads a cryptographic identity with SPIFFE and SPIRE: standing up a server and agents on Linux hosts and on Kubernetes, attesting nodes, registering workloads, fetching and rotating identities, federating trust domains, feeding identities to Envoy and Istio, and running SPIRE in production. It assumes you can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)); the [mTLS and X.509 Field Manual](/docs/mtls_x509/) owns CA hierarchy design and mutual TLS enforcement, and this manual links to it rather than repeating it. For Kubernetes installs you need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/).
 
-It was written against **SPIRE 1.16.0** (released 2026-11-05), the `spire` Helm chart **0.31.1** from `spiffe/helm-charts-hardened` (released 2026-11-27, which deploys SPIRE 1.16.0), and **spire-controller-manager 0.8.1** (released 2026-10-31). Every command, flag and configuration key was checked against the SPIRE 1.16.0 repository documentation, the chart's values and spiffe.io on 2026-12-09. Example trust domains are `example.org` and `partner.example`. The `$` is the shell prompt; do not type it.
+It was written against **SPIRE 1.16.0** (released 2026-11-05), the `spire` Helm chart **0.31.1** from `spiffe/helm-charts-hardened` (released 2026-11-27, which deploys SPIRE 1.16.0), and **spire-controller-manager 0.8.1** (released 2026-10-31). Every command, flag and configuration key was checked against the SPIRE 1.16.0 repository documentation, the chart's values and spiffe.io on 2026-12-12. The official `ghcr.io/spiffe/spire-server` and `ghcr.io/spiffe/spire-agent` container images were checked at the same tag, `1.16.0`, on the same date. Example trust domains are `example.org` and `partner.example`. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
@@ -293,7 +293,11 @@ $ sudo /opt/spire/bin/spire-server agent list
 
 The agent's own ID contains the token, which changes if the node ever re-joins. The alias `spiffe://example.org/node/host01` stays the same, so use it as the parent ID of every workload entry you create for this host.
 
-## Install on Kubernetes
+## Deploy SPIRE
+
+SPIRE is not tied to Kubernetes: [Install on a Single Host](#install-on-a-single-host) above runs it with systemd, and both binaries also ship as containers, so it runs under Docker Compose too. On Kubernetes, the hardened Helm chart is the only path the project documents; plain manifests do not apply there.
+
+### On Kubernetes With Helm
 
 The supported path on Kubernetes is the `spire` umbrella chart from `spiffe/helm-charts-hardened`. It deploys the server as a StatefulSet, the agent as a DaemonSet (one agent per node), the SPIFFE CSI driver that mounts the agent socket into pods, the controller manager that turns custom resources into registration entries, and an OIDC discovery provider for JWT-SVIDs. Node attestation is `k8s_psat` and workload attestation is `k8s` out of the box, so no join tokens are needed.
 
@@ -335,6 +339,10 @@ spire-server:
 - `<2>` Turns on the production recommendations: the split namespace layout, Pod Security Standard labels, security contexts, Prometheus exporters, and a strict check that `trustDomain` is no longer the sample value.
 - `<3>` Creates the `spire-server` and `spire-system` namespaces.
 - `<4>` SQLite on a PersistentVolume is the default and is fine for one replica. Two or more server replicas share one external database; the [Databases Field Manual](/docs/databases/) covers running it. Supply the password from a Secret rather than a values file in git, as the [Secrets Management Field Manual](/docs/secrets/) explains.
+
+:::caution
+With `recommendations.enabled: true`, the chart's strict mode refuses to render while `trustDomain`, `clusterName`, or `caSubject.organization` and `caSubject.commonName` still hold the chart's own sample values (`example.org`, `example-cluster`, `Example`). `helm template` and `helm install` both fail with `<field> must be set`. Replace every placeholder above with the real value for your estate before you run either command; this manual's own example values trigger the check on purpose, to show what it catches.
+:::
 
 Install or upgrade the stack:
 
@@ -387,6 +395,104 @@ spec:
 :::note
 The driver mounts the directory, not the socket file, so a pod that starts before the agent on its node still sees the socket appear once the agent is ready. A pod that lists the directory and finds it empty is waiting on the agent, not misconfigured.
 :::
+
+### On Kubernetes With Manifests
+
+Skip plain manifests on Kubernetes. The hardened chart is the only path `spiffe/helm-charts-hardened` documents, and it is what applies the production recommendations (split namespaces, Pod Security Standard labels, security contexts) that a hand-written StatefulSet and DaemonSet would otherwise have to reproduce by hand.
+
+### With Docker Compose
+
+Choose Compose to try federation, registration, or the Workload API without a Kubernetes cluster, using the same two binaries as the single-host install, each in its own container. The project publishes official images at `ghcr.io/spiffe/spire-server` and `ghcr.io/spiffe/spire-agent`, tagged to the release.
+
+Create the configuration directories and reuse the `server.conf` and `agent.conf` from [Install on a Single Host](#install-on-a-single-host), with two changes: `bind_address` stays `0.0.0.0` as already shown, and the agent's `server_address` becomes the Compose service name, `spire-server`, instead of `127.0.0.1`. Save them as `conf/server/server.conf` and `conf/agent/agent.conf` under your working directory.
+
+Save this as `compose.yaml`:
+
+```yaml
+services:
+  spire-server:
+    image: ghcr.io/spiffe/spire-server:1.16.0
+    command: ["-config", "/opt/spire/conf/server/server.conf"]
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./conf/server:/opt/spire/conf/server:ro
+      - spire_server_data:/opt/spire/data/server   # CA keys and the registration datastore
+    healthcheck:
+      test: ["CMD", "/opt/spire/bin/spire-server", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  spire-agent:
+    image: ghcr.io/spiffe/spire-agent:1.16.0
+    command: ["-config", "/opt/spire/conf/agent/agent.conf", "-joinTokenFile", "/opt/spire/conf/agent/join_token"]
+    depends_on:
+      spire-server:
+        condition: service_healthy
+    volumes:
+      - ./conf/agent:/opt/spire/conf/agent:ro
+      - spire_agent_data:/opt/spire/data/agent      # the agent's own SVID, so it survives a recreate
+      - spire_agent_socket:/tmp/spire-agent/public  # the Workload API socket, shared with workload containers
+    healthcheck:
+      test: ["CMD", "/opt/spire/bin/spire-agent", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  spire_server_data:
+  spire_agent_data:
+  spire_agent_socket:
+```
+
+The images have no shell, so the `command` list is appended to the image's own entrypoint (`spire-server run` or `spire-agent run`) rather than replacing it. Start the server first, since the agent needs its bundle and a join token before it can attest:
+
+```console
+$ docker compose up -d spire-server
+```
+
+Export the trust bundle the agent uses to authenticate the server on first contact:
+
+```console
+$ docker compose exec spire-server /opt/spire/bin/spire-server bundle show > conf/agent/bootstrap.crt
+```
+
+Add `trust_bundle_path = "/opt/spire/conf/agent/bootstrap.crt"` to `agent.conf` if it is not already there from the single-host version. Generate a join token, naming the agent so later workload entries have a stable parent ID:
+
+```console
+$ docker compose exec spire-server /opt/spire/bin/spire-server token generate -spiffeID spiffe://example.org/node/lab-1
+```
+
+Write the printed token to the file the agent reads:
+
+```console
+$ echo "<token>" > conf/agent/join_token
+```
+
+Start the agent:
+
+```console
+$ docker compose up -d spire-agent
+```
+
+Confirm both containers are healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm the agent attested from the server's side:
+
+```console
+$ docker compose exec spire-server /opt/spire/bin/spire-server agent list
+```
+
+A workload container that needs an SVID joins by mounting the `spire_agent_socket` volume read-only as a third Compose service, the same role the CSI driver plays on Kubernetes.
+
+Both of these are a lab starting point. Move the datastore to PostgreSQL or MySQL before a second server replica, back up the datastore and the `disk` KeyManager's key file as [Air-Gapped Operation](#air-gapped-operation) describes, and keep database credentials and any upstream authority material out of a values file or `compose.yaml` in git, as the [Secrets manual](/docs/secrets/) explains.
 
 ## Node Attestation
 
@@ -1182,6 +1288,13 @@ The chart's agent socket is `spire-agent.sock`, and the chart's `socketAlternate
 
 ## Quick Reference
 
+Deploy:
+
+| Task | Command |
+| --- | --- |
+| Install the Kubernetes chart | `helm upgrade --install -n spire-mgmt spire spire --repo https://spiffe.github.io/helm-charts-hardened/ -f values.yaml` |
+| Start the Compose lab | `docker compose up -d spire-server`, then `docker compose up -d spire-agent` after the token and bundle are in place |
+
 Server, from the server host or `kubectl exec -n spire-server spire-server-0 -c spire-server -- ./bin/spire-server <subcommand>`:
 
 | Command | Purpose |
@@ -1248,6 +1361,7 @@ Defaults to remember:
 - [SPIRE upgrade and compatibility policy](https://github.com/spiffe/spire/blob/v1.16.0/doc/upgrading.md) (version skew and upgrade order)
 - [SPIRE 1.16.0 release notes](https://github.com/spiffe/spire/releases/tag/v1.16.0) (released 2026-11-05; agent ID path, `bootstrap_bundle_path`, `k8s_psat` UID check)
 - [helm-charts-hardened `spire` chart](https://github.com/spiffe/helm-charts-hardened/tree/spire-0.31.1/charts/spire) (chart 0.31.1, production values, namespace layout, controller manager class name)
+- [SPIFFE downloads](https://spiffe.io/downloads/) (official `ghcr.io/spiffe/spire-server` and `ghcr.io/spiffe/spire-agent` container images, used for the Compose lab)
 - [spire-controller-manager documentation](https://github.com/spiffe/spire-controller-manager/tree/v0.8.1/docs) (`ClusterSPIFFEID`, `ClusterStaticEntry` and `ClusterFederatedTrustDomain`)
 - [SPIFFE CSI driver](https://github.com/spiffe/spiffe-csi) (ephemeral inline socket volume)
 - [go-spiffe](https://github.com/spiffe/go-spiffe) (the v2 library and its mTLS examples)

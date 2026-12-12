@@ -12,7 +12,7 @@ Download the [Helm PDF](/field-manuals/helm.pdf) for offline use, the [EPUB](/fi
 
 This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug one. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/).
 
-It was checked against the official Helm documentation on 2026-12-09 and written against **Helm 4.3**. The newest patch on that date was 4.3.3, a security release published 2026-12-06, so install that patch or later. Helm 4.0.0 shipped on 2025-11-12. Helm 3 is in maintenance: its final feature release, 3.22.0, shipped in September 2026, and security fixes end on 2027-02-10. Where a Helm 3 flag was renamed, the manual says so inline.
+It was checked against the official Helm documentation, most recently on 2026-12-12, and written against **Helm 4.3**. The newest patch on that date was 4.3.3, a security release published 2026-12-06, so install that patch or later. Helm 4.0.0 shipped on 2025-11-12. Helm 3 is in maintenance: its final feature release, 3.22.0, shipped in September 2026, and security fixes end on 2027-02-10. Where a Helm 3 flag was renamed, the manual says so inline.
 
 ## What Helm Is
 
@@ -79,6 +79,74 @@ $ helm version --short
 ```
 
 The GitHub release page also publishes a GPG signature (`.asc`) for each tarball. The Helm install guide shows how to import the maintainers' keys and check it with `gpg --verify`.
+
+## Deploy a Chart
+
+Every other example in this manual uses placeholders (`<repo>/<chart>`) because the commands apply to any chart. This section installs one real, actively maintained chart end to end, so you have a working release to practice the rest of the manual against.
+
+The chart is [`podinfo/podinfo` on Artifact Hub](https://artifacthub.io/packages/helm/podinfo/podinfo), maintained by its author Stefan Prodan at `https://github.com/stefanprodan/podinfo`. podinfo is a small HTTP service built specifically to exercise Helm and GitOps workflows, so it is a safe stand-in for any chart you install this way, and it ships hook-based tests you can run after install.
+
+Add the chart repository:
+
+```console
+$ helm repo add podinfo https://stefanprodan.github.io/podinfo
+```
+
+Refresh the index:
+
+```console
+$ helm repo update
+```
+
+Confirm the version you are about to pin is still published:
+
+```console
+$ helm search repo podinfo/podinfo --versions
+```
+
+The newest line reads `podinfo/podinfo  7.0.0  7.0.0  Podinfo Helm chart for Kubernetes` (chart version 7.0.0, app version 7.0.0, as of 2026-12-12).
+
+Save this as `values.yaml`. These are the three settings most readers change first: how many pods run, which app version they run, and how much they may use:
+
+```yaml
+# Pods to run.
+replicaCount: 2
+image:
+  # Pin a specific app version instead of floating on the chart default.
+  tag: "7.0.0"
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+```
+
+Install it, pinned to the version you just confirmed, into its own namespace:
+
+```console
+$ helm upgrade --install podinfo podinfo/podinfo --version 7.0.0 -n pfm-demo --create-namespace -f values.yaml
+```
+
+Confirm both pods came up:
+
+```console
+$ kubectl get pods -n pfm-demo
+```
+
+Run the chart's own test hooks, which start a Pod that calls the running service and reports pass or fail:
+
+```console
+$ helm test podinfo -n pfm-demo
+```
+
+Read the release's recorded status:
+
+```console
+$ helm status podinfo -n pfm-demo
+```
+
+This install has two replicas, default resource limits and no persistence, which suits a lab. Before you run any chart in production, read its full default values for TLS, persistence and resource limits with `helm show values`, and keep real credentials out of values files committed to git; [the Secrets manual](/docs/secrets/) covers where they belong instead. [Uninstall](#uninstall) covers removing the release cleanly when you are done with it.
 
 ## Helm 3 to Helm 4 Differences
 
@@ -745,6 +813,7 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 | Task | Command |
 | --- | --- |
 | Install or upgrade | `helm upgrade --install <release> <chart> -n <ns> --create-namespace -f values.yaml --version <x.y.z>` |
+| Run a chart's tests | `helm test <release> -n <ns>` |
 | Wait for readiness | add `--wait=watcher --timeout 10m` |
 | Roll back on failure | add `--rollback-on-failure` (Helm 3: `--atomic`) |
 | Preview against the cluster | add `--dry-run=server` |
@@ -779,3 +848,4 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 - [Registries](https://helm.sh/docs/topics/registries/) (OCI registry support)
 - [Provenance and integrity](https://helm.sh/docs/topics/provenance/) (provenance files and keyring formats)
 - [helm-diff](https://github.com/databus23/helm-diff) (third-party diff plugin and its signed Helm 4 install)
+- [podinfo on Artifact Hub](https://artifacthub.io/packages/helm/podinfo/podinfo) and [podinfo chart repository](https://github.com/stefanprodan/podinfo) (the chart installed end to end in Deploy a Chart, its values and test hooks)

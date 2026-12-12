@@ -3,16 +3,16 @@ title: "Ory Field Manual"
 description: "Run the open source Ory stack (Kratos, Hydra, Keto and Oathkeeper) as separate services: identities, OAuth 2.0 and OIDC, permissions, migrations, backup and recovery."
 sidebar:
   label: "Ory"
-  order: 35
+  order: 36
 ---
 
 Download the [Ory PDF](/field-manuals/ory.pdf) for offline use, the [EPUB](/field-manuals/epub/ory.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#ory-field-manual).
 
 ## About This Manual
 
-This manual shows you how to operate an identity system built from the self-hosted, open source Ory components: which service owns which decision, how to inspect a failed login, how to register OAuth clients and check permissions, and how to keep identities safe through migrations, backups and outages. It leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, plus HTTP, TLS, SQL backup and reverse proxy basics (see the [nginx Field Manual](/docs/nginx/) and the [Backup and Recovery Field Manual](/docs/backup_recovery/)).
+This manual shows you how to deploy and operate an identity system built from the self-hosted, open source Ory components: which service owns which decision, how to inspect a failed login, how to register OAuth clients and check permissions, and how to keep identities safe through migrations, backups and outages. It leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, plus HTTP, TLS, SQL backup and reverse proxy basics (see the [nginx Field Manual](/docs/nginx/) and the [Backup and Recovery Field Manual](/docs/backup_recovery/)).
 
-Every command, port and API path was checked on 2026-12-09 against the official Ory documentation and the source of the **v26.2.0** release of Kratos, Hydra, Keto and Oathkeeper (all four released 2026-03-20, still the current release on the check date). Examples use `https://identity.example.org` for Kratos and `https://login.example.org` as the Hydra issuer, with administrative ports on loopback. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders, and keep secret-bearing files and API responses private.
+Every command, port and API path was checked on 2026-12-12 against the official Ory documentation and the source of the **v26.2.0** release of Kratos, Hydra, Keto and Oathkeeper (all four released 2026-03-20, still the current release on the check date). [Deploy the Ory Stack](#deploy-the-ory-stack) also pins the official Helm charts at `k8s.ory.sh/helm/charts`, chart version **0.65.0** with `appVersion` v26.2.0, matching the release this manual is written against. Examples use `https://identity.example.org` for Kratos and `https://login.example.org` as the Hydra issuer, with administrative ports on loopback. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders, and keep secret-bearing files and API responses private.
 
 ## What It Is
 
@@ -43,6 +43,308 @@ $ sudo ss -ltnp
 ```
 
 Then test from outside the management network that the admin ports refuse connections. A firewall rule on paper is not the same as a refused connection.
+
+## Deploy the Ory Stack
+
+Each component is a stateless Go binary backed by its own database, so the same binary runs the same way on Kubernetes or in a container. Kubernetes gets an official Helm chart per component; Ory publishes no plain Kubernetes manifests, so a hand-written Deployment would be a worse copy of what the chart already renders. Docker Compose has no single official multi-service file for the whole stack, but each component's image is official, so a lab can combine them directly.
+
+### On Kubernetes With Helm
+
+Choose Helm on Kubernetes; it is the only path Ory documents. The project publishes one official chart repository, [`k8s.ory.sh/helm/charts`](https://k8s.ory.sh/helm/charts), with a chart for each component: [`ory/kratos`](https://artifacthub.io/packages/helm/ory/kratos), [`ory/hydra`](https://artifacthub.io/packages/helm/ory/hydra), [`ory/keto`](https://artifacthub.io/packages/helm/ory/keto) and [`ory/oathkeeper`](https://artifacthub.io/packages/helm/ory/oathkeeper), all at chart version 0.65.0 with `appVersion` v26.2.0, matching this manual. Add the repository and update it:
+
+```console
+$ helm repo add ory https://k8s.ory.sh/helm/charts
+```
+
+```console
+$ helm repo update ory
+```
+
+Save the settings a lab actually changes for Kratos; the DSN points at a PostgreSQL instance you already run (see the [Databases Field Manual](/docs/databases/)), and `automigration.enabled` runs the same migration the [Migrate Databases as a Separate Operation](#migrate-databases-as-a-separate-operation) section describes, once, at startup:
+
+```yaml
+# kratos-values.yaml
+kratos:
+  automigration:
+    enabled: true
+  config:
+    dsn: postgres://kratos:<password>@postgres.ory.svc:5432/kratos?sslmode=disable
+    serve:
+      public:
+        base_url: https://identity.example.org/
+      admin:
+        base_url: http://kratos-admin.ory.svc:4434/
+    courier:
+      smtp:
+        connection_uri: smtps://user:<password>@mail.example.org:465
+ingress:
+  public:
+    enabled: false   # Front it with your own Ingress and TLS instead; see the TLS Certificates manual.
+  admin:
+    enabled: false   # Never expose the admin API through an Ingress.
+```
+
+Install Kratos, pinned, into its own namespace:
+
+```console
+$ helm install kratos ory/kratos --version 0.65.0 --namespace ory --create-namespace -f kratos-values.yaml
+```
+
+Confirm the pod is running:
+
+```console
+$ kubectl get pods -n ory -l app.kubernetes.io/name=kratos
+```
+
+Hydra, Keto and Oathkeeper install the same way, each with its own `helm install <release> ory/<chart> --version 0.65.0 -n ory -f <chart>-values.yaml` and its own `config` block in that chart's values (Hydra needs `urls.self.issuer` and a DSN; Keto needs its namespace configuration; Oathkeeper needs its access rules repository). Keep every admin service on `ClusterIP` only, as [Draw the Request and Administrative Paths](#draw-the-request-and-administrative-paths) requires; none of these charts puts an admin port behind an Ingress by default, and this manual does not change that.
+
+### On Kubernetes With Manifests
+
+Ory ships no plain manifests for any of the four components; the Helm charts above are the only path the project documents and tests. Writing Deployments and Services by hand here would only reproduce what the chart templates already generate, with none of its version pinning or upgrade testing.
+
+### With Docker Compose
+
+Ory's own quickstart files cover one component at a time and favor an embedded SQLite database, which does not show the production path. This `compose.yaml` runs all four components against PostgreSQL, with the official images pinned to v26.2.0. Each service that needs a database gets a one-shot migration container first, matching the `migrate sql up` step in [Migrate Databases as a Separate Operation](#migrate-databases-as-a-separate-operation); Compose starts the long-running service only after its migration exits `0`.
+
+Save the database init script that creates one schema per component on a single PostgreSQL instance:
+
+```sql
+-- init-multi-db.sql
+CREATE DATABASE kratos;
+CREATE DATABASE hydra;
+CREATE DATABASE keto;
+```
+
+Kratos refuses to start without an identity schema, the JSON Schema that [Model Identity Traits Without Granting Privilege](#model-identity-traits-without-granting-privilege) describes. Save a minimal one with a single `email` trait as the login identifier:
+
+```json
+{
+  "$id": "https://schemas.ory.sh/presets/kratos/identity.email.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Person",
+  "type": "object",
+  "properties": {
+    "traits": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "title": "E-Mail",
+          "ory.sh/kratos": {
+            "credentials": {
+              "password": {
+                "identifier": true
+              }
+            }
+          }
+        }
+      },
+      "required": ["email"],
+      "additionalProperties": false
+    }
+  }
+}
+```
+
+Unlike Kratos and Hydra, Keto does not read its database connection from a bare `DSN` environment variable; it needs a config file, as the project's own Docker Compose example shows. Save it with the namespaces the [Add Authorization at the Resource Boundary](#add-authorization-at-the-resource-boundary) section's examples use:
+
+```yaml
+# keto.yml
+version: v0.8.0-alpha.2
+
+namespaces:
+  - id: 0
+    name: User
+  - id: 1
+    name: Document
+
+serve:
+  read:
+    host: 0.0.0.0
+    port: 4466
+  write:
+    host: 0.0.0.0
+    port: 4467
+
+dsn: postgres://ory:<password>@postgres:5432/keto?sslmode=disable
+```
+
+Save the Oathkeeper access rule that proxies one path to a backend, so the proxy has something to serve:
+
+```json
+[
+  {
+    "id": "demo-rule",
+    "upstream": { "url": "http://backend.example.test:8080" },
+    "match": { "url": "http://<ory-oathkeeper-example>/<.*>", "methods": ["GET"] },
+    "authenticators": [{ "handler": "noop" }],
+    "authorizer": { "handler": "allow" },
+    "mutators": [{ "handler": "noop" }]
+  }
+]
+```
+
+Every authenticator, authorizer and mutator named in a rule is disabled by default, and a rule that names a disabled one fails every request it matches with a `500`, not a clear configuration error at startup. The compose file below enables the three this demo rule uses (`noop`, `allow` and `noop` again) directly as environment variables.
+
+Save the compose file:
+
+```yaml
+# compose.yaml
+services:
+  postgres:
+    image: postgres:19.0
+    environment:
+      POSTGRES_USER: ory
+      POSTGRES_PASSWORD: "<password>"
+      POSTGRES_DB: postgres
+    volumes:
+      - ory-db:/var/lib/postgresql
+      - ./init-multi-db.sql:/docker-entrypoint-initdb.d/init-multi-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ory"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  kratos-migrate:
+    image: oryd/kratos:v26.2.0
+    environment:
+      DSN: postgres://ory:<password>@postgres:5432/kratos?sslmode=disable
+    command: ["migrate", "sql", "up", "-e", "--yes"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  kratos:
+    image: oryd/kratos:v26.2.0
+    environment:
+      DSN: postgres://ory:<password>@postgres:5432/kratos?sslmode=disable
+      SERVE_PUBLIC_BASE_URL: http://127.0.0.1:4433/
+      SERVE_ADMIN_BASE_URL: http://127.0.0.1:4434/
+      SELFSERVICE_DEFAULT_BROWSER_RETURN_URL: http://127.0.0.1:4433/
+      IDENTITY_DEFAULT_SCHEMA_ID: default
+      IDENTITY_SCHEMAS: '[{"id":"default","url":"file:///etc/config/identity.schema.json"}]'
+    volumes:
+      - ./identity.schema.json:/etc/config/identity.schema.json:ro
+    command: ["serve", "--watch-courier"]
+    ports:
+      - "127.0.0.1:4433:4433"
+      - "127.0.0.1:4434:4434"
+    depends_on:
+      kratos-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4434/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  hydra-migrate:
+    image: oryd/hydra:v26.2.0
+    environment:
+      DSN: postgres://ory:<password>@postgres:5432/hydra?sslmode=disable
+    command: ["migrate", "sql", "up", "-e", "--yes"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  hydra:
+    image: oryd/hydra:v26.2.0
+    environment:
+      DSN: postgres://ory:<password>@postgres:5432/hydra?sslmode=disable
+      URLS_SELF_ISSUER: http://127.0.0.1:4444/
+      URLS_LOGIN: http://127.0.0.1:3000/login
+      URLS_CONSENT: http://127.0.0.1:3000/consent
+      SECRETS_SYSTEM: "<32-byte-random-secret>"
+    command: ["serve", "all", "--dev"]
+    ports:
+      - "127.0.0.1:4444:4444"
+      - "127.0.0.1:4445:4445"
+    depends_on:
+      hydra-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4445/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  keto-migrate:
+    image: oryd/keto:v26.2.0
+    volumes:
+      - ./keto.yml:/home/ory/keto.yml:ro
+    command: ["migrate", "up", "--yes"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keto:
+    image: oryd/keto:v26.2.0
+    volumes:
+      - ./keto.yml:/home/ory/keto.yml:ro
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:4466:4466"
+      - "127.0.0.1:4467:4467"
+    depends_on:
+      keto-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4467/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  oathkeeper:
+    image: oryd/oathkeeper:v26.2.0
+    environment:
+      ACCESS_RULES_REPOSITORIES: file:///etc/config/access-rules.json
+      # Every authenticator, authorizer and mutator a rule names must be
+      # enabled explicitly; a disabled one fails every request matching it.
+      AUTHENTICATORS_NOOP_ENABLED: "true"
+      AUTHORIZERS_ALLOW_ENABLED: "true"
+      MUTATORS_NOOP_ENABLED: "true"
+    volumes:
+      - ./access-rules.json:/etc/config/access-rules.json:ro
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:4455:4455"
+      - "127.0.0.1:4456:4456"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4456/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  ory-db:
+```
+
+Bring the stack up:
+
+```console
+$ docker compose up -d
+```
+
+Confirm every long-running service is healthy (the three `-migrate` containers show `Exited (0)`, which is their success state):
+
+```console
+$ docker compose ps
+```
+
+Confirm Kratos answers from its own admin port:
+
+```console
+$ curl -s http://127.0.0.1:4434/health/ready
+```
+
+These three paths are a lab starting point. Before production, move every secret (`SECRETS_SYSTEM`, database passwords, SMTP credentials) out of the compose file and into a secret store (see the [Secrets Field Manual](/docs/secrets/)), put real TLS in front of every public listener (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), and replace Hydra's `--dev` flag, which disables its own TLS and cookie security checks.
 
 ## Establish a Reproducible Baseline
 
@@ -283,6 +585,18 @@ For each site, record which components stay local: identity, database, authoriza
 
 Capture one failing flow with a disposable identity before you change anything, and avoid collecting unbounded logs that contain real sessions and personal data.
 
+### A Component Never Starts After `docker compose up`
+
+Symptom: `kratos`, `hydra` or `keto` sits absent from `docker compose ps`, while its `-migrate` sibling shows a non-zero exit code. The long-running service's `depends_on: condition: service_completed_successfully` waits for that exact migration container to exit `0`, so a failed migration blocks the service from starting at all, with no restart loop to notice.
+
+Read the migration container's own log, not the service it was supposed to unblock:
+
+```console
+$ docker compose logs kratos-migrate
+```
+
+Fix the DSN, the database's reachability, or a schema conflict the log names, then bring the stack up again; Compose reruns a migration container that previously failed, and `migrate sql up` and `migrate up` are both safe to repeat against an already-current schema.
+
 ### Login Loops Back to the Login Page
 
 The user submits the form and lands on the login page again. The browser did not store the session cookie, or the cookie is scoped to a different host than the app. Read the cookie attributes and redirect target:
@@ -361,6 +675,10 @@ Users cannot sign in, or OAuth clients see them as new accounts, after a restore
 
 | Task | Command or Endpoint |
 | --- | --- |
+| Add the Helm repo | `helm repo add ory https://k8s.ory.sh/helm/charts` |
+| Install one component | `helm install <release> ory/<chart> --version 0.65.0 -n ory --create-namespace -f <chart>-values.yaml` |
+| Start the Compose lab | `docker compose up -d` |
+| Component health | `curl -s http://127.0.0.1:<admin-port>/health/ready` |
 | Kratos version | `kratos version` |
 | Hydra version | `hydra version` |
 | Migration state | `kratos migrate sql status -e`, `hydra migrate sql status -e` |
@@ -387,6 +705,10 @@ Users cannot sign in, or OAuth clients see them as new accounts, after a restore
 ## Sources
 
 - [Kratos](https://github.com/ory/kratos/releases), [Hydra](https://github.com/ory/hydra/releases), [Keto](https://github.com/ory/keto/releases) and [Oathkeeper](https://github.com/ory/oathkeeper/releases) releases: v26.2.0 release dates and notes; the configuration schemas at that tag give the default ports and `strategies.access_token`.
+- [Ory Helm charts](https://k8s.ory.sh/helm/charts) and their Artifact Hub pages ([`kratos`](https://artifacthub.io/packages/helm/ory/kratos), [`hydra`](https://artifacthub.io/packages/helm/ory/hydra), [`keto`](https://artifacthub.io/packages/helm/ory/keto), [`oathkeeper`](https://artifacthub.io/packages/helm/ory/oathkeeper)): chart version 0.65.0 and its matching `appVersion`.
+- [Running Ory with Docker](https://www.ory.com/docs/integrates-with/containerization/docker): the official `oryd/*` image names this manual's Compose file pins.
+- [`ory/x` healthx package source](https://github.com/ory/x/blob/master/healthx/handler.go): the `/health/alive` and `/health/ready` paths every component exposes.
+- [Keto CLI `migrate up`](https://github.com/ory/keto/blob/v26.2.0/cmd/migrate/up.go): the `--yes` flag this manual's migration container uses.
 - [Kratos configuration reference](https://www.ory.com/docs/kratos/reference/configuration): public and admin URLs, cookies and courier settings.
 - [Identity schemas](https://www.ory.com/docs/kratos/manage-identities/identity-schema) and [self-service flows](https://www.ory.com/docs/kratos/self-service): traits, identifiers, browser and API flows.
 - [Session management](https://www.ory.com/docs/kratos/session-management/overview): `/sessions/whoami` and session lifetimes.

@@ -3,7 +3,7 @@ title: "Longhorn Field Manual"
 description: "Run Longhorn block storage on Kubernetes: prepare nodes, provision replicated volumes, back up to an external target, and prove the restore."
 sidebar:
   label: "Longhorn"
-  order: 9
+  order: 12
 ---
 
 Download the [Longhorn PDF](/field-manuals/longhorn.pdf) for offline use, the [EPUB](/field-manuals/epub/longhorn.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#longhorn-field-manual).
@@ -12,7 +12,7 @@ Download the [Longhorn PDF](/field-manuals/longhorn.pdf) for offline use, the [E
 
 This manual covers Longhorn with its default V1 data engine: preparing nodes, installing with Helm, provisioning a volume, taking snapshots, sending backups to an external backup target, scheduling them, restoring into a new volume, and testing node failure, upgrades and air-gapped installs. It leaves out V2 data engine tuning and the internals of ReadWriteMany volumes. It is for engineers who run stateful workloads on clusters they operate. You need working knowledge of [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/) and Linux hosts ([the Linux and systemd manual](/docs/linux_systemd/)). Backup principles (the 3-2-1 rule, recovery objectives, restore drills) belong to [the Backup and Recovery manual](/docs/backup_recovery/), and backing up Kubernetes objects belongs to [the Velero manual](/docs/velero/).
 
-Commands, settings and defaults were checked on 2026-12-09 against the documentation and Helm chart for **Longhorn v1.13.0**, the current release, published 2026-09-29. It requires Kubernetes v1.34 or later. Patch releases for older lines shipped since then: v1.12.2 on 2026-11-09 and v1.10.5 on 2026-11-27.
+Commands, settings and defaults were checked, most recently on 2026-12-12, against the documentation and Helm chart for **Longhorn v1.13.0**, the current release, published 2026-09-29. It requires Kubernetes v1.34 or later. Patch releases for older lines shipped since then: v1.12.2 on 2026-11-09 and v1.10.5 on 2026-11-27.
 
 ## What It Is
 
@@ -103,9 +103,13 @@ $ ./longhornctl check preflight
 
 Each node reports `info` lines for what passed and `warn` or `error` lines for what did not. Fix every error before you install. A warning that `multipathd.service is running` matters: see [Volume Attaches but the Pod Cannot Mount It](#volume-attaches-but-the-pod-cannot-mount-it).
 
-## Install With Helm
+## Deploy Longhorn
 
-With the nodes ready, install Longhorn from its Helm chart. Pin the chart version so every cluster gets the same release.
+With the nodes ready, install Longhorn. Docker Compose does not apply: Longhorn is a CSI (Container Storage Interface) driver and a set of controllers that watch the Kubernetes API, so it only runs inside a cluster. Helm is the path the project recommends and the one most of this manual assumes; the project also ships a plain manifest built from the same chart, for a cluster that manages nothing else with Helm.
+
+### On Kubernetes With Helm
+
+Choose Helm when the cluster already manages its other applications that way, so Longhorn's upgrades and settings go through the same values files as everything else. The project publishes the official chart, [`longhorn/longhorn` on Artifact Hub](https://artifacthub.io/packages/helm/longhorn/longhorn), at the chart repository below. Pin the chart version so every cluster gets the same release.
 
 Confirm which cluster you are about to change:
 
@@ -144,6 +148,30 @@ $ kubectl -n longhorn-system get nodes.longhorn.io
 ```
 
 The chart creates a StorageClass named `longhorn`. To change defaults such as the data path or the replica count for the default class, pass a values file at install time; the chart's `defaultSettings` and `persistence` keys hold them.
+
+### On Kubernetes With Manifests
+
+The project renders the same chart into one plain manifest per release and publishes it alongside the source, for a cluster where adding a Helm release is not an option. Pick it up at the exact tag you install; it has no values file, so you set initial options by editing the ConfigMaps in the downloaded file before applying it.
+
+Download the manifest for v1.13.0:
+
+```console
+$ curl -sSfLo longhorn.yaml https://raw.githubusercontent.com/longhorn/longhorn/v1.13.0/deploy/longhorn.yaml
+```
+
+Apply it. The file is large (it carries every CustomResourceDefinition Longhorn needs), so apply it server-side to avoid the client-side annotation size limit Helm's CRD handling runs into for the same reason:
+
+```console
+$ kubectl apply --server-side -f longhorn.yaml
+```
+
+Watch the pods come up, and check the nodes, the same way as the Helm install:
+
+```console
+$ kubectl -n longhorn-system get pods
+```
+
+A cluster still on Kubernetes versions before v1.25 also needs a PodSecurityPolicy manifest from the same release; the installation requirements page names it.
 
 ## Provision a Volume
 
@@ -705,7 +733,8 @@ Longhorn suits clusters that have local disks on three or more nodes and need re
 | Task | Command |
 | --- | --- |
 | Check node prerequisites | `./longhornctl check preflight` |
-| Install | `helm install longhorn longhorn/longhorn --namespace longhorn-system --create-namespace --version 1.13.0` |
+| Install (Helm) | `helm install longhorn longhorn/longhorn --namespace longhorn-system --create-namespace --version 1.13.0` |
+| Install (manifest) | `kubectl apply --server-side -f longhorn.yaml` |
 | Longhorn pods | `kubectl -n longhorn-system get pods` |
 | Nodes and disks | `kubectl -n longhorn-system get nodes.longhorn.io` |
 | Volumes and robustness | `kubectl -n longhorn-system get volumes.longhorn.io` |
@@ -732,7 +761,7 @@ Longhorn suits clusters that have local disks on three or more nodes and need re
 - [Longhorn v1.13.0 release notes](https://github.com/longhorn/longhorn/releases/tag/v1.13.0): release date, Kubernetes v1.34 minimum, V2 data engine status, age-based retention, `longhorn-global-manager`.
 - [Longhorn releases](https://github.com/longhorn/longhorn/releases): v1.12.2 and v1.10.5 patch release dates.
 - [Installation requirements](https://longhorn.io/docs/1.13.0/deploy/install/): node packages, `open-iscsi` 2.1.12 warning, `longhornctl` preflight.
-- [Install with Helm](https://longhorn.io/docs/1.13.0/deploy/install/install-with-helm/) and [air-gap installation](https://longhorn.io/docs/1.13.0/deploy/install/airgap/): chart commands, image list, `privateRegistry.registryUrl`.
+- [Install with Helm](https://longhorn.io/docs/1.13.0/deploy/install/install-with-helm/), [install with kubectl](https://longhorn.io/docs/1.13.0/deploy/install/install-with-kubectl/) and [air-gap installation](https://longhorn.io/docs/1.13.0/deploy/install/airgap/): chart commands, the plain manifest, image list, `privateRegistry.registryUrl`.
 - [Architecture and concepts](https://longhorn.io/docs/1.13.0/concepts/): engines, replicas, snapshots and backups.
 - [StorageClass parameters](https://longhorn.io/docs/1.13.0/references/storage-class-parameters/) and [settings reference](https://longhorn.io/docs/1.13.0/references/settings/): defaults quoted in Quick Reference.
 - [Setting a backup target](https://longhorn.io/docs/1.13.0/snapshots-and-backups/backup-and-restore/set-backup-target/): URL format, Secret keys, the ban on backupstore retention rules.

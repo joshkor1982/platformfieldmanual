@@ -3,7 +3,7 @@ title: "Moving Data Field Manual"
 description: "Move bytes reliably and prove they arrived intact: rsync as the worked example, scp and sftp, bad links, checksum manifests, object stores with rclone and s5cmd, air gaps, and big files."
 sidebar:
   label: "Moving Data"
-  order: 50
+  order: 68
 ---
 
 Download the [Moving Data PDF](/field-manuals/moving_data.pdf) for offline use, the [EPUB](/field-manuals/epub/moving_data.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#moving-data-field-manual).

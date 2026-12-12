@@ -3,7 +3,7 @@ title: "cert-manager Field Manual"
 description: "Install cert-manager, issue certificates from ACME and private CAs, distribute trust, renew without outages, and trace a stuck certificate to the resource that failed."
 sidebar:
   label: "cert-manager"
-  order: 29
+  order: 39
 ---
 
 Download the [cert-manager PDF](/field-manuals/cert_manager.pdf) for offline use, the [EPUB](/field-manuals/epub/cert_manager.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cert-manager-field-manual).
@@ -12,7 +12,7 @@ Download the [cert-manager PDF](/field-manuals/cert_manager.pdf) for offline use
 
 This manual covers running cert-manager on Kubernetes: installing it, issuing certificates from a private CA and from Let's Encrypt, requesting certificates from Ingress and Gateway resources, distributing trust with trust-manager, making applications pick up renewed certificates, rotating a CA issuer, monitoring, backup, running disconnected, and tracing a failed issuance. It assumes you can read a certificate with `openssl`, as taught in the [TLS and Certificates Field Manual](/docs/tls_certificates/), and that you know [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/). CA hierarchy design and client certificates belong to the [mTLS and X.509 Field Manual](/docs/mtls_x509/); workload identity at scale belongs to the [SPIRE Field Manual](/docs/spire/).
 
-It was written against **cert-manager 1.21.3**, released 2026-10-23. The 1.21 series (first released 2026-07-08) supports Kubernetes 1.33 to 1.36; the 1.20 series (1.20.5, released 2026-10-28) remains supported for Kubernetes 1.32 to 1.35 until 1.22 ships. It also uses **cmctl 2.6.2** (released 2026-10-27) and **trust-manager 0.26.0** (released 2026-10-27). Every command, field and Helm value was checked against the cert-manager documentation and release notes on 2026-12-09. The private CA examples are a lab starting point; a production CA needs the design work in the mTLS manual. The `$` is the shell prompt; do not type it.
+It was written against **cert-manager 1.21.3**, released 2026-10-23. The 1.21 series (first released 2026-07-08) supports Kubernetes 1.33 to 1.36; the 1.20 series (1.20.5, released 2026-10-28) remains supported for Kubernetes 1.32 to 1.35 until 1.22 ships. It also uses **cmctl 2.6.2** (released 2026-10-27) and **trust-manager 0.26.0** (released 2026-10-27). Every command, field and Helm value was checked against the cert-manager documentation and release notes on 2026-12-12. The private CA examples are a lab starting point; a production CA needs the design work in the mTLS manual. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
@@ -39,9 +39,13 @@ These defaults shape every Certificate you write:
 - Without `usages`, the controller requests `digital signature` and `key encipherment`. The usage guide also lists `server auth` as a default, but the 1.21 API reference and controller do not add it, so set `usages` explicitly whenever the purpose matters.
 - Only one old CertificateRequest is kept per Certificate (`revisionHistoryLimit` defaults to 1 since 1.18).
 
-## Installing cert-manager
+## Deploy cert-manager
 
-Install cert-manager once per cluster, from its own pinned chart, and never as a subchart of an application; two copies fight over the same resources and webhooks. Confirm your Kubernetes version is in the supported range above before you start.
+Install cert-manager once per cluster, from its own pinned chart or its own static bundle, and never as a subchart of an application; two copies fight over the same resources and webhooks. cert-manager is a Kubernetes controller, so it runs only on Kubernetes; Docker Compose does not apply. Confirm your Kubernetes version is in the supported range above before you start.
+
+### On Kubernetes With Helm
+
+Choose Helm for every normal install and upgrade; it is the path the project documents and tests releases against. The project publishes the official chart, [`cert-manager` on Artifact Hub](https://artifacthub.io/packages/helm/cert-manager/cert-manager), also mirrored at the OCI registry used below.
 
 Install the chart from the OCI registry, with its custom resource definitions (CRDs):
 
@@ -64,6 +68,22 @@ $ cmctl check api --wait=2m
 Running pods are not enough: the API is ready only when the webhook answers admission requests. If the check times out, go to Applying a cert-manager Object Times Out in When It Breaks.
 
 Before an upgrade, read the release notes for every minor version you cross. For example, 1.21 removed the Helm values `prometheus.servicemonitor.targetPort`, `prometheus.servicemonitor.path` and `prometheus.podmonitor.path`, and the chart's schema rejects leftover keys, so an upgrade with an old values file fails validation. Helm uninstall keeps the CRDs, and with them every Certificate and Issuer, since 1.15.
+
+### On Kubernetes With Manifests
+
+Use the static bundle where Helm is not available. The project attaches it to every GitHub release, with the CRDs, the controller, the webhook, and the cainjector all in one file:
+
+```console
+$ kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml
+```
+
+Confirm the API is ready the same way as after a Helm install, with `cmctl check api --wait=2m`. There is no values file, so every setting you would otherwise pass with `--set` is a manifest edit instead, and an upgrade means downloading and reapplying the new version's bundle; move to Helm before your first cross-minor-version upgrade.
+
+### With Docker Compose
+
+Skip Compose. cert-manager's controller, webhook, and cainjector talk to the Kubernetes API server and to each other over its admission and conversion webhooks, so none of them has a meaning outside a Kubernetes cluster.
+
+Both forms above are a lab starting point. Scale the controller for availability, keep CA private keys and ACME account keys backed up as [Backing Up and Restoring](#backing-up-and-restoring) describes, and see the [Secrets manual](/docs/secrets/) for keeping DNS-01 provider credentials out of a values file in git.
 
 ## Issuing From a Private CA
 
@@ -537,6 +557,7 @@ Symptom: `helm upgrade` to 1.21 fails with `additional properties` errors. Your 
 | Task | Command |
 | --- | --- |
 | Install | `helm install cert-manager oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 --namespace cert-manager --create-namespace --set crds.enabled=true` |
+| Install without Helm | `kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml` |
 | Check the API | `cmctl check api --wait=2m` |
 | All Certificates | `kubectl get certificate -A` |
 | One Certificate's chain | `cmctl status certificate <name> -n <namespace>` |
@@ -567,6 +588,8 @@ Symptom: `helm upgrade` to 1.21 fails with `additional properties` errors. Your 
 - [cert-manager supported releases](https://cert-manager.io/docs/releases/): release dates, support windows and supported Kubernetes versions.
 - [cert-manager v1.21.3 release](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.3) and [release list](https://github.com/cert-manager/cert-manager/releases): current versions, the 1.21 breaking Helm changes, ARI support and the 1.18 default changes.
 - [Helm installation](https://cert-manager.io/docs/installation/helm/) and [verifying the installation](https://cert-manager.io/docs/installation/verify/): install command, CRD handling and `cmctl check api`.
+- [`cert-manager` on Artifact Hub](https://artifacthub.io/packages/helm/cert-manager/cert-manager): the official chart listing, current and past chart versions.
+- [cert-manager v1.21.3 release assets](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.3): the static `cert-manager.yaml` and `cert-manager.crds.yaml` bundles.
 - [Certificate resource](https://cert-manager.io/docs/usage/certificate/): defaults for duration, renewal, key rotation and usages.
 - [SelfSigned](https://cert-manager.io/docs/configuration/selfsigned/) and [CA](https://cert-manager.io/docs/configuration/ca/) issuers: CA bootstrap, subject requirement, no CA rotation and no leaf lifetime check.
 - [ACME issuer](https://cert-manager.io/docs/configuration/acme/) and [DNS-01](https://cert-manager.io/docs/configuration/acme/dns01/): solvers, the `profile` field, built-in DNS providers, CNAME delegation and self-check nameserver flags.

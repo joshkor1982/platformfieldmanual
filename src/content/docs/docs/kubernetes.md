@@ -12,7 +12,7 @@ Download the [Kubernetes PDF](/field-manuals/kubernetes.pdf) for offline use, th
 
 This manual covers the core Kubernetes objects and the `kubectl` commands you use to run and debug them: installing `kubectl`, contexts, discovery, reading and changing objects, rollouts, scaling, debugging pods, nodes, Services, storage, access checks, and triage by symptom. It is for an engineer who has a cluster to operate and needs the exact commands. It leaves out building a cluster, RBAC and Pod Security design ([the Kubernetes Security manual](/docs/kubernetes_security/)), etcd operation and backup ([the etcd manual](/docs/etcd/)), packaging with [Helm](/docs/helm/), and container networking plugins such as [Cilium](/docs/cilium/). You should know what a container image is; [the Docker manual](/docs/docker/) covers that.
 
-It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08. The supported release lines on that date are v1.35, v1.36 and v1.37, and v1.38 is planned for 2026-12-16. `kubectl` works against a control plane within one minor version in either direction, so a v1.37 client talks to v1.36, v1.37 and v1.38 clusters. Commands were checked against the official `kubectl` reference and release notes on 2026-12-09, and version-dependent behavior is flagged inline.
+It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08. The supported release lines on that date are v1.35, v1.36 and v1.37, and v1.38 is planned for 2026-12-16. `kubectl` works against a control plane within one minor version in either direction, so a v1.37 client talks to v1.36, v1.37 and v1.38 clusters. Commands were checked against the official `kubectl` reference and release notes, most recently on 2026-12-12, and version-dependent behavior is flagged inline.
 
 ## What It Is
 
@@ -173,6 +173,108 @@ Use another kubeconfig for one command:
 
 ```console
 $ kubectl --kubeconfig <path> get nodes
+```
+
+## Deploy a Workload
+
+Kubernetes has no install step the way a chart or a container image does. What you actually come here to do is run your own work, and that means writing a handful of objects and applying them. Every workload needs at minimum a Deployment and a Service, plus the probes that tell Kubernetes when a pod can safely take traffic. This section builds one complete, production-shaped example and proves it answers; the sections after it cover reading, changing, scaling and debugging whatever you deploy this way.
+
+Save this as `web-deploy.yaml`. It pins the image tag, requests resources so the scheduler can place the pod sensibly, runs as a non-root user, and adds both probes:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pfm-web
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: pfm-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      securityContext:
+        runAsNonRoot: true          # <1>
+      containers:
+        - name: web
+          image: nginx/nginx-unprivileged:1.29.8
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m              # <2>
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 2    # <3>
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 5    # <4>
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: pfm-web
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 8080
+```
+
+- `<1>` `nginx/nginx-unprivileged` listens on an unprivileged port so the container can run as a non-root user; the stock `nginx` image binds port 80 and needs root to do it.
+- `<2>` A request without a limit lets the pod use spare CPU on the node; the memory limit is set because an unbounded memory limit lets one pod starve its node.
+- `<3>` The readiness probe decides whether the pod receives Service traffic right now. A short initial delay is fine here because this image starts in well under two seconds.
+- `<4>` The liveness probe decides whether the kubelet restarts the container. Give it a longer delay and period than the readiness probe, so a slow start never looks like a hang; see [Pod Keeps Restarting](#pod-keeps-restarting-crashloopbackoff) for what happens when this probe fails.
+
+Apply it:
+
+```console
+$ kubectl apply -f web-deploy.yaml
+```
+
+Wait for the rollout to finish:
+
+```console
+$ kubectl rollout status deployment/web -n pfm-web
+```
+
+Confirm both pods are ready:
+
+```console
+$ kubectl get pods -n pfm-web -o wide
+```
+
+Prove the Service answers, from a throwaway pod inside the cluster:
+
+```console
+$ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -n pfm-web -- wget -qO- --timeout=3 http://web/
+```
+
+Treat this manifest as a lab starting point. A workload bound for production adds a PodDisruptionBudget, pulls its credentials from [the Secrets manual](/docs/secrets/) instead of the image, and serves TLS instead of plain HTTP; [the TLS Certificates manual](/docs/tls_certificates/) covers issuing the certificate. Delete the namespace when you are done with the example; it removes every object in it:
+
+```console
+$ kubectl delete namespace pfm-web
 ```
 
 ## Discovery
@@ -1076,3 +1178,6 @@ A dead port means the control plane or your path to it is down: check the VPN or
 - [https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/) (DNS debugging, agnhost test image)
 - [https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/) (EndpointSlices, Endpoints deprecation)
 - [https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/) (cordon, drain, PodDisruptionBudgets)
+- [https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) (readiness versus liveness probe behavior)
+- [https://kubernetes.io/docs/tasks/configure-pod-container/security-context/](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/) (`runAsNonRoot` and `allowPrivilegeEscalation`)
+- [https://github.com/nginx/docker-nginx-unprivileged](https://github.com/nginx/docker-nginx-unprivileged) (the non-root nginx image used in the Deploy a Workload example)

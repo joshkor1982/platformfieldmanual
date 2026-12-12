@@ -3,7 +3,7 @@ title: "Kyverno Field Manual"
 description: "Validate, mutate, generate, and verify images at admission, then prove it with reports."
 sidebar:
   label: "Kyverno"
-  order: 26
+  order: 44
 ---
 
 Download the [Kyverno PDF](/field-manuals/kyverno.pdf) for offline use, the [EPUB](/field-manuals/epub/kyverno.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kyverno-field-manual).
@@ -12,7 +12,7 @@ Download the [Kyverno PDF](/field-manuals/kyverno.pdf) for offline use, the [EPU
 
 This manual covers Kyverno for the engineer who has to make a Kubernetes cluster refuse bad resources, fix sloppy ones, stamp out per-namespace defaults, verify image signatures, and prove all of it with reports. It covers installing, writing each policy type, exceptions, testing with the CLI, reports, safe rollout, performance, and migrating classic policies; it does not cover the Envoy and JSON (non-Kubernetes) uses of the engine. You need a working cluster and `kubectl`; the [Kubernetes Security manual](/docs/kubernetes_security/) explains the API request path and Pod Security Admission this manual builds on.
 
-It was checked against the official documentation and the v1.20.0 custom resource definitions on 2026-12-09 and written against **Kyverno v1.20.0** (released 2026-11-12) and its Helm chart 3.10.0.
+It was checked against the official documentation and the v1.20.0 custom resource definitions on 2026-12-12 and written against **Kyverno v1.20.0** (released 2026-11-12) and its Helm chart 3.10.0.
 
 ## What It Is
 
@@ -51,9 +51,13 @@ List the webhooks Kyverno currently has registered:
 $ kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations
 ```
 
-## Install With Helm
+## Deploy Kyverno
 
-With the moving parts named, install them. Kyverno runs in its own namespace, `kyverno`, and must not share one with other applications or with `kube-system`. The 3.10.0 chart installs v1.20.0 and declares Kubernetes `>=1.25.0-0`, but the project tests and supports v1.20 only on Kubernetes v1.34 to v1.37. The [Helm manual](/docs/helm/) covers chart repositories and values files.
+With the moving parts named, install them. Kyverno is a Kubernetes admission controller, so it runs only on Kubernetes; Docker Compose does not apply. Helm is the supported path, and the project also ships a static manifest bundle for clusters that cannot run Helm.
+
+### On Kubernetes With Helm
+
+Choose Helm for every normal install and upgrade; it is the only path the project tests for upgrades. Kyverno runs in its own namespace, `kyverno`, and must not share one with other applications or with `kube-system`. The project publishes the official chart, [`kyverno/kyverno` on Artifact Hub](https://artifacthub.io/packages/helm/kyverno/kyverno). The 3.10.0 chart installs v1.20.0 and declares Kubernetes `>=1.25.0-0`, but the project tests and supports v1.20 only on Kubernetes v1.34 to v1.37. The [Helm manual](/docs/helm/) covers chart repositories and values files.
 
 Add the chart repository:
 
@@ -87,8 +91,6 @@ Confirm every controller is up before you apply a policy:
 $ kubectl -n kyverno get pods
 ```
 
-Without Helm, `kubectl create -f` the `install.yaml` attached to the v1.20.0 GitHub release; upgrades through YAML are not supported, so plan to reinstall.
-
 :::caution
 `helm upgrade` to 3.10.0 is blocked by default when any legacy `kyverno.io` policy exists in the cluster, because the upgrade would silently stop enforcing them. [Migrate From ClusterPolicy](#migrate-from-clusterpolicy) covers the check and the acknowledgement flag. Do not pass the flag until the legacy policies are converted or you have accepted that they stop enforcing.
 :::
@@ -114,6 +116,28 @@ $ helm uninstall kyverno -n kyverno
 :::caution
 If the webhook configurations outlive the deployment, every matching request fails closed with no backend to answer. After any uninstall, list `validatingwebhookconfigurations` and `mutatingwebhookconfigurations` and delete the `kyverno-*` entries that remain.
 :::
+
+### On Kubernetes With Manifests
+
+Use the static bundle only where Helm itself is unavailable; it has no supported upgrade path. The project attaches an `install.yaml` to every GitHub release, built from the same chart with its default values:
+
+```console
+$ kubectl create -f https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml
+```
+
+Confirm every controller comes up, the same way as after a Helm install:
+
+```console
+$ kubectl -n kyverno get pods
+```
+
+Moving to a newer release means deleting and reapplying the bundle, which drops any values you set by hand; plan to migrate to Helm before you need your first upgrade.
+
+### With Docker Compose
+
+Skip Compose. Kyverno is a dynamic admission controller: the Kubernetes API server calls its webhooks over the cluster network as part of every matching request, so it has no meaning outside a Kubernetes cluster.
+
+Start in `Audit` mode on a narrow namespace selector, as [Roll Out a Policy Safely](#roll-out-a-policy-safely) describes, before you enforce anything cluster-wide. Scale the admission controller to three replicas for high availability as shown above, and see the [Secrets manual](/docs/secrets/) for keeping registry and webhook credentials that policies reference out of values files in git.
 
 ## Policy Anatomy
 
@@ -1061,6 +1085,7 @@ Repeat until it prints `yes`. Watch for the wrong controller (generation is the 
 | Task | Command or Field |
 | --- | --- |
 | Install HA | `helm install kyverno kyverno/kyverno --version 3.10.0 -n kyverno --create-namespace --set admissionController.replicas=3` |
+| Install from the static bundle | `kubectl create -f https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml` |
 | Controllers and policies ready | `kubectl -n kyverno get pods`, then `kubectl get vpol,mpol,gpol,ivpol,dpol` |
 | Audit / Deny / Warn | `spec.validationActions: [Audit]`, `[Deny]`, `[Audit, Warn]` |
 | Fail open / closed, timeout | `spec.failurePolicy: Ignore` / `Fail` (default); `spec.webhookConfiguration.timeoutSeconds: 10` (1 to 30) |
@@ -1087,7 +1112,8 @@ Repeat until it prints `yes`. Watch for the wrong controller (generation is the 
 
 - [https://kyverno.io/docs/](https://kyverno.io/docs/) (Kyverno documentation, v1.20.0)
 - [https://kyverno.io/docs/introduction/how-kyverno-works/](https://kyverno.io/docs/introduction/how-kyverno-works/) (controllers, webhooks, reports)
-- [https://kyverno.io/docs/installation/installation/](https://kyverno.io/docs/installation/installation/) (Helm commands, chart 3.10.0, HA replica counts)
+- [https://kyverno.io/docs/installation/installation/](https://kyverno.io/docs/installation/installation/) (Helm commands, chart 3.10.0, HA replica counts, the static `install.yaml` bundle)
+- [https://artifacthub.io/packages/helm/kyverno/kyverno](https://artifacthub.io/packages/helm/kyverno/kyverno) (the official chart listing, current and past chart versions)
 - [https://kyverno.io/docs/installation/releases/](https://kyverno.io/docs/installation/releases/) (supported Kubernetes versions v1.34 to v1.37, patch support window)
 - [https://www.cncf.io/announcements/2026/03/24/cloud-native-computing-foundation-announces-kyvernos-graduation/](https://www.cncf.io/announcements/2026/03/24/cloud-native-computing-foundation-announces-kyvernos-graduation/) (CNCF graduation)
 - [https://kyverno.io/docs/installation/customization/](https://kyverno.io/docs/installation/customization/) (container flags, resource filters, webhook selectors, aggregated roles)

@@ -3,16 +3,16 @@ title: "Prometheus Field Manual"
 description: "Run Prometheus 3.x: scrape configuration, PromQL for operators, recording and alerting rules, Alertmanager routing, federation, remote write and cardinality control."
 sidebar:
   label: "Prometheus"
-  order: 58
+  order: 78
 ---
 
 Download the [Prometheus PDF](/field-manuals/prometheus.pdf) for offline use, the [EPUB](/field-manuals/epub/prometheus.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#prometheus-field-manual).
 
 ## About This Manual
 
-This manual covers running Prometheus as a platform operator: what it is, a minimal server, scrape configuration, the PromQL you write under pressure, recording and alerting rules, Alertmanager routing, federation and remote write, cardinality control, upgrades, and the failures you meet most. It owns PromQL and alerting rules for the series. Dashboards, data sources and provisioning belong to [the Grafana manual](/docs/grafana/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` (see [the jq and yq manual](/docs/jq_yq/)); the Kubernetes examples assume [the Kubernetes manual](/docs/kubernetes/).
+This manual covers running Prometheus as a platform operator: what it is, a minimal server, deploying it with Helm, Kubernetes manifests or Docker Compose, scrape configuration, the PromQL you write under pressure, recording and alerting rules, Alertmanager routing, federation and remote write, cardinality control, upgrades, and the failures you meet most. It owns PromQL and alerting rules for the series. Dashboards, data sources and provisioning belong to [the Grafana manual](/docs/grafana/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` (see [the jq and yq manual](/docs/jq_yq/)); the Kubernetes examples assume [the Kubernetes manual](/docs/kubernetes/).
 
-It was written against **Prometheus 3.16.0** (released 2026-11-05) and the **Prometheus 3.13 long-term support (LTS) line** (3.13.7, released 2026-12-09, supported until 2027-07-31), with **Alertmanager 0.35.1** (released 2026-11-24). Every version, flag, default and command was checked against the official Prometheus documentation and GitHub releases on 2026-12-09. Examples use documentation addresses (192.0.2.0/24) and `example.org` names; placeholders sit in angle brackets.
+It was written against **Prometheus 3.16.0** (released 2026-11-05) and the **Prometheus 3.13 long-term support (LTS) line** (3.13.7, released 2026-12-09, supported until 2027-07-31), with **Alertmanager 0.35.1** (released 2026-11-24). Prometheus 3.17.0 became the current stable release on 2026-12-10; the Deploy Prometheus section's Helm chart installs it by default, with a note on pinning back to 3.16.0 to match the rest of this manual. Every version, flag, default and command was checked against the official Prometheus documentation, the [`kube-prometheus-stack` chart](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack) (version 96.2.1) and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and `example.org` names; placeholders sit in angle brackets.
 
 ## What Prometheus Is
 
@@ -67,7 +67,149 @@ Confirm the server is up and report its version:
 $ curl -s http://localhost:9090/api/v1/status/buildinfo | jq '.data.version'
 ```
 
-For hosts without containers, the release tarballs on GitHub ship the `prometheus` and `promtool` binaries; run them under a systemd unit as described in [the Linux systemd manual](/docs/linux_systemd/). On Kubernetes, most teams install the Prometheus Operator through Helm (see [the Helm manual](/docs/helm/)), which generates the scrape configuration from `ServiceMonitor` and `PodMonitor` objects; the PromQL and rules below are the same either way.
+For hosts without containers, the release tarballs on GitHub ship the `prometheus` and `promtool` binaries; run them under a systemd unit as described in [the Linux systemd manual](/docs/linux_systemd/). The PromQL and rules below are the same wherever the server runs.
+
+## Deploy Prometheus
+
+The container command above is enough to learn PromQL, but it has no Alertmanager, no Operator-managed scrape discovery, and nothing that survives a host rebuild. For a cluster or a host you keep around, use one of these paths instead.
+
+### On Kubernetes With Helm
+
+Choose Helm when Prometheus runs on Kubernetes and you want scrape targets discovered from `ServiceMonitor` and `PodMonitor` objects instead of a hand-maintained `prometheus.yml`. prometheus-community, the CNCF-recognized home for the project's Helm charts, publishes the de facto standard chart for this: [`prometheus-community/kube-prometheus-stack`](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack). It installs the Prometheus Operator, a `Prometheus` custom resource, Alertmanager, node_exporter and kube-state-metrics together, and it also bundles Grafana, which you do not need here; [the Grafana manual](/docs/grafana/) covers deploying Grafana on its own. If you want a server with no Operator and no custom resource definitions (CRDs), the lighter [`prometheus-community/prometheus`](https://artifacthub.io/packages/helm/prometheus-community/prometheus) chart installs Prometheus and Alertmanager straight from a `prometheus.yml` you manage by hand, closer to the minimal server above.
+
+Add the chart repository:
+
+```console
+$ helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+```
+
+Fetch the current index:
+
+```console
+$ helm repo update
+```
+
+Save the settings you actually need to change. `grafana.enabled: false` skips the bundled Grafana; `prometheus.prometheusSpec.retention` matches the retention you set by hand earlier:
+
+```yaml
+# values.yaml
+prometheus:
+  prometheusSpec:
+    retention: 30d
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+grafana:
+  enabled: false
+```
+
+Install chart version 96.2.1 into its own namespace. This version pins the Prometheus Operator at v0.95.2 and defaults its managed Prometheus to 3.17.0 and Alertmanager to 0.35.1, the Alertmanager version this manual already targets; to match this manual's 3.16.0 Prometheus baseline instead, add `prometheus.prometheusSpec.image.tag: v3.16.0-distroless` to the values file:
+
+```console
+$ helm upgrade --install prometheus prometheus-community/kube-prometheus-stack --version 96.2.1 --namespace monitoring --create-namespace -f values.yaml
+```
+
+Confirm every pod is running:
+
+```console
+$ kubectl -n monitoring get pods
+```
+
+Confirm the Operator reconciled the `Prometheus` custom resource:
+
+```console
+$ kubectl -n monitoring get prometheus
+```
+
+### On Kubernetes With Manifests
+
+The chart above packages [kube-prometheus](https://github.com/prometheus-operator/kube-prometheus), which also publishes ready-to-apply manifests for the same stack: the Operator, its CRDs, `Prometheus`, Alertmanager, node_exporter and kube-state-metrics. Clone a tagged release rather than `main`, which the project calls experimental, and apply the setup directory first so the CRDs exist before anything that depends on them:
+
+```console
+$ git clone --depth 1 --branch release-0.19 https://github.com/prometheus-operator/kube-prometheus.git
+```
+
+```console
+$ kubectl apply --server-side -f kube-prometheus/manifests/setup
+```
+
+Wait for the CRDs to register:
+
+```console
+$ kubectl wait --for=condition=Established --all CustomResourceDefinition --namespace=monitoring
+```
+
+Apply the rest:
+
+```console
+$ kubectl apply -f kube-prometheus/manifests/
+```
+
+Confirm every pod is running, the same check as the Helm path:
+
+```console
+$ kubectl -n monitoring get pods
+```
+
+Writing a bare Deployment for Prometheus by hand loses the Operator's config reload and the generated scrape configuration that `ServiceMonitor` objects depend on; use the generated manifests above or the Helm chart rather than a hand-written copy.
+
+### With Docker Compose
+
+For a single host with no Kubernetes, run the same image from a `compose.yaml` instead of a bare `docker run`, with a named volume for the TSDB and a healthcheck. This reuses the `prometheus.yml` from [Run a Minimal Server](#run-a-minimal-server) above.
+
+```yaml
+# compose.yaml
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+```
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm the server answers and report its version:
+
+```console
+$ curl -s http://localhost:9090/api/v1/status/buildinfo | jq '.data.version'
+```
+
+Add Alertmanager to the same file as its own service once you have written an `alertmanager.yml`; [Alertmanager Routing](#alertmanager-routing) below covers that file.
+
+These three paths are a lab starting point. For production, add persistent storage sized from your real retention and query load, run Alertmanager with its own replicas and routing, and keep credentials for remote write and notification receivers out of the values file; [the Secrets manual](/docs/secrets/) covers where those belong.
 
 ## Scrape Configuration
 
@@ -619,6 +761,18 @@ Confirm the query you are staring at evaluates the way you think. `-G` with `--d
 $ curl -s -G http://192.0.2.10:9090/api/v1/query --data-urlencode 'query=up{job="<job>"}' | jq
 ```
 
+### Pods Stay Pending After the Helm Install
+
+Symptom: `kubectl -n monitoring get pods` shows the Prometheus or Alertmanager pod stuck `Pending` after `helm upgrade --install`.
+
+Likely causes, in order: no node satisfies the chart's default resource requests, no default `StorageClass` exists for the Operator-managed `PersistentVolumeClaim`, or a `PodMonitor` or `ServiceMonitor` CRD from an older install conflicts with the chart's version. Check the reason Kubernetes gives:
+
+```console
+$ kubectl -n monitoring describe pod -l app.kubernetes.io/name=prometheus
+```
+
+Lower the requests in `values.yaml` to fit the node, confirm `kubectl get storageclass` lists a default, or run `kubectl get crd | grep monitoring.coreos.com` and delete CRDs left by an unrelated, older Operator install before retrying.
+
 ### A Target Shows Down
 
 Symptom: `up{job="<job>"} == 0`, and the targets API shows a `lastError`.
@@ -745,6 +899,9 @@ If the route is right and nothing arrived, check for an active silence or inhibi
 
 | Task | Command |
 | --- | --- |
+| Install the Helm chart | `helm upgrade --install prometheus prometheus-community/kube-prometheus-stack --version 96.2.1 -n monitoring --create-namespace -f values.yaml` |
+| Check Helm-installed pods | `kubectl -n monitoring get pods` |
+| Start the Compose stack | `docker compose up -d` |
 | Validate config | `promtool check config prometheus.yml` |
 | Validate rules | `promtool check rules rules/*.yml` |
 | Unit test rules | `promtool test rules tests/http_test.yml` |
@@ -772,6 +929,9 @@ If the route is right and nothing arrived, check for an active silence or inhibi
 
 ## Sources
 
+- [`kube-prometheus-stack` on Artifact Hub](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack): the Helm chart that installs the Prometheus Operator, Prometheus, Alertmanager and node_exporter together.
+- [kube-prometheus](https://github.com/prometheus-operator/kube-prometheus): the pre-built Kubernetes manifests the Deploy Prometheus section applies directly.
+- [Prometheus Docker image](https://hub.docker.com/r/prom/prometheus): the official container image used in the minimal server and the Compose deployment.
 - Prometheus overview and concepts: [https://prometheus.io/docs/introduction/overview/](https://prometheus.io/docs/introduction/overview/)
 - Configuration reference, including scrape, relabel, remote write and TSDB retention settings and their defaults: [https://prometheus.io/docs/prometheus/latest/configuration/configuration/](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)
 - PromQL functions, including `histogram_quantile` special cases: [https://prometheus.io/docs/prometheus/latest/querying/functions/](https://prometheus.io/docs/prometheus/latest/querying/functions/)

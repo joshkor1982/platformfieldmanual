@@ -3,7 +3,7 @@ title: "Cilium Field Manual"
 description: "Install Cilium in a lab cluster, prove pod connectivity, enforce and observe network policy with Hubble, and find where packets stop."
 sidebar:
   label: "Cilium"
-  order: 20
+  order: 25
 ---
 
 Download the [Cilium PDF](/field-manuals/cilium.pdf) for offline use, the [EPUB](/field-manuals/epub/cilium.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cilium-field-manual).
@@ -12,7 +12,7 @@ Download the [Cilium PDF](/field-manuals/cilium.pdf) for offline use, the [EPUB]
 
 This manual covers Cilium as the network layer of a Kubernetes cluster: installing it in a lab, proving a known-good request, restricting it with network policy, watching the verdicts with Hubble, and finding the point where packets stop. It leaves out migrating a running cluster from another network plugin, BGP and multi-cluster design in depth, and Cilium's service mesh features beyond a summary; the [Istio Field Manual](/docs/istio/) owns service mesh. Read the [Networking Field Manual](/docs/networking/) and the [Kubernetes Field Manual](/docs/kubernetes/) first. You need a disposable Linux Kubernetes cluster, cluster administrator access, and a way into the nodes that does not depend on the pod network.
 
-It was written against **Cilium 1.20.5** (released 2026-11-17) and **cilium CLI 0.20.3** (released 2026-11-12). The 1.20, 1.19 and 1.18 branches all received patch releases on 2026-11-17. Examples use Kubernetes NetworkPolicy `networking.k8s.io/v1` and CiliumNetworkPolicy `cilium.io/v2`. Every command, Helm value and policy field was checked against the official Cilium documentation and release pages on 2026-12-09. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+It was written against **Cilium 1.20.5** (released 2026-11-17) and **cilium CLI 0.20.3** (released 2026-11-12). The 1.20, 1.19 and 1.18 branches all received patch releases on 2026-11-17. Examples use Kubernetes NetworkPolicy `networking.k8s.io/v1` and CiliumNetworkPolicy `cilium.io/v2`. Every command, Helm value and policy field was checked against the official Cilium documentation and release pages on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
 ## What It Is
 
@@ -31,7 +31,7 @@ Policy in Cilium is built on identity, not addresses. Cilium groups pods that sh
 
 Cilium and a service mesh overlap. Cilium enforces L3 and L4 policy (addresses, identities, ports) for every pod, can enforce some L7 HTTP rules through an Envoy proxy it runs on each node, offers Gateway API ingress, and can encrypt node-to-node traffic with WireGuard or IPsec. Its mutual authentication feature is beta in 1.20. A mesh such as Istio gives each workload a certificate identity, mTLS between workloads, and rich L7 routing and authorization. Many clusters run both: Cilium as the CNI and network policy engine, Istio for workload identity and L7. [Running Cilium Beside Istio](#running-cilium-beside-istio) covers the settings that combination needs.
 
-## Install Cilium in a Lab Cluster
+## Set Up a Lab Cluster
 
 Installing a CNI is the one step that can cut every pod off the network, so start on a new cluster built without a CNI. Cilium needs Linux kernel 5.10 or later (or a distribution kernel with the same features, such as 4.18 on RHEL 8.10) on AMD64 or AArch64 nodes.
 
@@ -77,34 +77,73 @@ The nodes report `NotReady` until a CNI is installed. Confirm the context points
 $ kubectl config current-context
 ```
 
+## Deploy Cilium
+
+Cilium is a CNI plugin, so it runs only on Kubernetes: Docker Compose does not apply, and
+Cilium ships no plain-manifest install path, only its Helm chart (optionally rendered through
+the cilium CLI), so Kubernetes with Manifests does not apply either.
+
+### On Kubernetes With Helm
+
+The project publishes the official chart, [`cilium/cilium` on Artifact
+Hub](https://artifacthub.io/packages/helm/cilium/cilium). The cilium CLI, installed next, is a
+thin wrapper that renders this same chart for your cluster; use it for day-to-day install and
+status, and Helm directly when you need full control over values or GitOps.
+
 Install the cilium CLI from its GitHub releases. The CLI release is separate from the Cilium release; the download URL pattern is `https://github.com/cilium/cilium-cli/releases/download/<cli-version>/cilium-linux-amd64.tar.gz`, with a `.sha256sum` file beside it. Verify the checksum, then extract the binary into `/usr/local/bin`:
 
 ```console
 $ sudo tar xzvfC cilium-linux-amd64.tar.gz /usr/local/bin
 ```
 
-Install a pinned Cilium release:
+Install a pinned Cilium release through the CLI:
 
 ```console
 $ cilium install --version 1.20.5
 ```
 
-The CLI renders the official Helm chart for your cluster. To manage Cilium with Helm directly, add the chart repository:
+To manage Cilium with Helm directly instead, add the chart repository:
 
 ```console
 $ helm repo add cilium https://helm.cilium.io/
 ```
 
-Then install the same release from the chart, with your saved values file:
+Update it:
 
 ```console
-$ helm install cilium cilium/cilium --version 1.20.5 --namespace kube-system -f values.yaml
+$ helm repo update cilium
+```
+
+Save a `values.yaml` with the settings you actually change. Cilium always installs into
+`kube-system`, the namespace every cluster already has:
+
+```yaml
+# values.yaml
+kubeProxyReplacement: "false"   # leave kube-proxy in place; required when running beside Istio
+hubble:
+  relay:
+    enabled: true                # deploy Hubble Relay for `hubble observe`
+cni:
+  exclusive: true                # set false only when another CNI plugin shares the node
+```
+
+Install the same release from the chart, pinned to the chart version you rendered, with
+`--create-namespace` as a harmless no-op since `kube-system` already exists:
+
+```console
+$ helm install cilium cilium/cilium --version 1.20.5 --namespace kube-system --create-namespace -f values.yaml
 ```
 
 Wait until every component reports ready:
 
 ```console
 $ cilium status --wait
+```
+
+Confirm the agent DaemonSet is running on every node:
+
+```console
+$ kubectl -n kube-system get pods -l k8s-app=cilium -o wide
 ```
 
 Run the built-in connectivity test. It creates its own test namespace, deploys client and server pods, and generates traffic, so run it only on a lab cluster:
@@ -116,6 +155,12 @@ $ cilium connectivity test
 Read every result, including skipped tests. Tests that probe the internet fail in an isolated lab without a local stand-in; record which failures are expected. If the test pods fail with "too many open files", raise the host's inotify limits (`fs.inotify.max_user_instances` and `fs.inotify.max_user_watches`).
 
 For a disconnected install, mirror every image the chart enables (agent, operator, Envoy, Hubble Relay and UI) and pin them by digest in your values file. A successful install on a node with warm image caches does not prove an offline rebuild works; the [Zarf Field Manual](/docs/zarf/) covers packaging for disconnected sites.
+
+Running a single, hand-tuned `values.yaml` is a lab starting point. For production, review
+Cluster Mesh and BGP settings against your actual topology, keep the Hubble Relay and any
+mTLS material out of the chart's defaults as [the Secrets manual](/docs/secrets/) describes,
+and prove the upgrade and rollback path in [Upgrade and Recover](#upgrade-and-recover) before
+you depend on it.
 
 ## Prove a Baseline Request
 
@@ -513,6 +558,7 @@ Symptom: pods in an ambient namespace fail readiness probes after you add a defa
 
 | Command | Purpose |
 | --- | --- |
+| `helm install cilium cilium/cilium --version 1.20.5 -n kube-system --create-namespace -f values.yaml` | Deploy with the official Helm chart |
 | `cilium status --wait` | Wait for every Cilium component to be ready |
 | `cilium connectivity test` | Run the built-in end-to-end tests (lab only) |
 | `cilium hubble enable` | Enable Hubble and Relay (restarts agents) |
@@ -547,6 +593,7 @@ Symptom: pods in an ambient namespace fail readiness probes after you add a defa
 
 - [Cilium releases](https://github.com/cilium/cilium/releases) and [cilium CLI releases](https://github.com/cilium/cilium-cli/releases): versions and release dates.
 - [Cilium quick installation](https://docs.cilium.io/en/stable/gettingstarted/k8s-install-default/): CLI install, `cilium install`, `cilium status --wait` and the connectivity test.
+- [`cilium/cilium` Helm chart](https://artifacthub.io/packages/helm/cilium/cilium): the official chart the CLI renders, and the values it exposes directly.
 - [System requirements](https://docs.cilium.io/en/stable/operations/system_requirements/): kernel version, architectures and firewall ports.
 - [Policy enforcement modes](https://docs.cilium.io/en/stable/security/policy/intro/): `default`, `always`, `never` and `enableDefaultDeny`.
 - [Deny policies](https://docs.cilium.io/en/stable/security/policy/deny/): `ingressDeny` and `egressDeny` precedence.

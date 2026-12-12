@@ -3,7 +3,7 @@ title: "Harbor Field Manual"
 description: "Install, secure, replicate, scan, sign, back up, and repair a private Harbor registry, on Kubernetes or a single disconnected host."
 sidebar:
   label: "Harbor"
-  order: 23
+  order: 30
 ---
 
 Download the [Harbor PDF](/field-manuals/harbor.pdf) for offline use, the [EPUB](/field-manuals/epub/harbor.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#harbor-field-manual).
@@ -12,7 +12,7 @@ Download the [Harbor PDF](/field-manuals/harbor.pdf) for offline use, the [EPUB]
 
 This manual covers running Harbor as a private registry: installing it with Helm or the offline installer, carving it into projects, feeding it from CI, replicating between sites, scanning and signing what it holds, reclaiming disk, backing it up, and repairing it when a pull fails at two in the morning. It leaves out P2P preheat, webhooks, and building Harbor from source. You should know how to push and pull images with [Docker](/docs/docker/) or [Podman](/docs/podman/), and, for the Kubernetes install, how to run [Helm](/docs/helm/).
 
-It was written against **Harbor v2.16.0** (released 2026-11-10), with notes where the maintenance line **v2.15.5** (released 2026-11-12) differs, and against the Helm chart **v1.20.0** (released 2026-12-09), the first chart that installs Harbor v2.16.0. Every command, flag, and configuration key was checked against the official documentation at [goharbor.io/docs/2.16.0](https://goharbor.io/docs/2.16.0/), the v2.16.0 API specification and source templates, and the chart's `values.yaml` on 2026-12-09. Sample output appears only where it is deterministic.
+It was written against **Harbor v2.16.0** (released 2026-11-10), with notes where the maintenance line **v2.15.5** (released 2026-11-12) differs, and against the Helm chart **v1.20.0** (released 2026-12-09), the first chart that installs Harbor v2.16.0. Every command, flag, and configuration key was checked against the official documentation at [goharbor.io/docs/2.16.0](https://goharbor.io/docs/2.16.0/), the v2.16.0 API specification and source templates, and the chart's `values.yaml` on 2026-12-12. Sample output appears only where it is deterministic.
 
 ## What It Is
 
@@ -41,7 +41,11 @@ Harbor has no `harbor version` command; read the running version from the API:
 $ curl -s https://registry.example.test/api/v2.0/systeminfo
 ```
 
-## Install on Kubernetes With Helm
+## Deploy Harbor
+
+Harbor publishes both an official Helm chart and an official Docker Compose based offline installer, so both deployment methods in this series apply. It has no supported plain-manifest install: the chart is the only path Harbor documents for Kubernetes, and hand-written manifests would drift from it as soon as a component changes. Choose Helm for a cluster that already runs other software this way; choose the offline installer for a single host that must carry Harbor's own images in rather than reach Docker Hub.
+
+### On Kubernetes With Helm
 
 The official chart at `https://helm.goharbor.io` deploys every component into one namespace. It needs Kubernetes 1.20 or later and Helm 3.2.0 or later. The bundled PostgreSQL, cache, and volumes suit a single-replica install; production high availability needs an external PostgreSQL, an external cache, and shared storage, covered at the end of this section.
 
@@ -120,7 +124,7 @@ The chart sets the ingress annotations `nginx.ingress.kubernetes.io/proxy-body-s
 
 For high availability, set `database.type: external` and `redis.type: external`, give the registry shared storage (`persistence.persistentVolumeClaim.registry.accessMode: ReadWriteMany`, or `persistence.imageChartStorage.type` set to an object store such as S3; see [the Object Storage manual](/docs/object_storage/)), and raise `core.replicas`, `portal.replicas`, `jobservice.replicas`, and `registry.replicas` to two or more. Harbor does not support Redis Cluster or TLS to the cache.
 
-## Install on One Host With the Offline Installer
+### With Docker Compose
 
 The offline installer is one tarball that holds every Harbor image and the Compose files, for a host that cannot reach Docker Hub. The host needs at least 2 CPUs, 4 GB of memory, and 40 GB of disk (4 CPUs, 8 GB, and 160 GB recommended), Docker Engine newer than 20.10, Docker Compose newer than 2.3, and ports 80 and 443 free.
 
@@ -199,6 +203,12 @@ Check that every container is `Up`:
 $ sudo docker compose ps
 ```
 
+Confirm the API answers; the response reports `healthy` only when every component is:
+
+```console
+$ curl -s https://registry.example.test/api/v2.0/health
+```
+
 Log in once as `admin` with the initial password, then push a test image (see [Push and Pull](#push-and-pull)). Container logs land in `/var/log/harbor/`, one file per component (`core.log`, `registry.log`, `jobservice.log`, `trivy-adapter.log`).
 
 ### Reconfigure a Single-Host Install
@@ -254,6 +264,8 @@ $ sudo docker run -it --rm -v /:/hostfs goharbor/prepare:v2.16.0 migrate -i /bac
 ```
 
 Copy the migrated `harbor.yml` into the new `harbor/` directory and run `./install.sh` as before. A failed schema migration shows in `core.log`. Harbor does not support downgrades, so the rollback is: `docker compose down`, remove the new directory, restore the backed-up directory and `/data/database`, and run the old `./install.sh`.
+
+Either install is a lab or single-site starting point. For production, move the chart to an external PostgreSQL and cache and shared registry storage as [On Kubernetes With Helm](#on-kubernetes-with-helm) describes, put a certificate from a real CA in front of Harbor instead of a self-signed one (see [TLS and a Private CA](#tls-and-a-private-ca)), and keep credentials, the database password, and `harbor_admin_password` out of files committed to Git (see the [Secrets manual](/docs/secrets/)).
 
 ## Projects and Robot Accounts
 
@@ -883,6 +895,18 @@ $ curl -s -u admin:<password> 'https://registry.example.test/api/v2.0/audit-logs
 Three habits save hours. A repository name that contains a slash must be URL-encoded twice when it appears in the path, so `tools/app` becomes `tools%252Fapp`. List calls return 10 items by default; pass `page_size` and follow the `Link` header or `X-Total-Count`. Booleans and numbers in `configurations` and project `metadata` are often quoted strings; the API accepts both.
 
 ## When It Breaks
+
+### Pods Stay Pending After the Helm Install
+
+Symptom: `kubectl get pods -n harbor` shows one or more pods stuck `Pending` after `helm install` or `helm upgrade`.
+
+The chart's PersistentVolumeClaims are the usual cause: no default StorageClass, a `storageClass` you named that does not exist, or a size the backing storage cannot grant. Read the reason:
+
+```console
+$ kubectl -n harbor describe pvc
+```
+
+Fix the storage class or size in your values file and run `helm upgrade` again; a typo on first install needs this fix rather than a reinstall, since the chart does not recreate existing PVCs.
 
 ### Pull Fails With 401 Unauthorized
 

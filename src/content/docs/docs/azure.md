@@ -3,7 +3,7 @@ title: "Azure Field Manual"
 description: "Microsoft Azure in plain words: how tenants, subscriptions, resource groups and RBAC fit together, the services you meet every week, the az CLI, the bills that surprise you, and the same service on AWS and Google Cloud."
 sidebar:
   label: "Azure"
-  order: 46
+  order: 64
 ---
 
 Download the [Azure PDF](/field-manuals/azure.pdf) for offline use, the [EPUB](/field-manuals/epub/azure.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#azure-field-manual).

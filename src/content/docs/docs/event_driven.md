@@ -3,7 +3,7 @@ title: "Event-Driven Architecture Field Manual"
 description: "Queues, pub/sub, logs and key-value watches; delivery guarantees and idempotent consumers; event contracts; the outbox, CDC, event sourcing and saga patterns; choosing a transport; and running brokers on Kubernetes or a single node."
 sidebar:
   label: "Event-Driven Architecture"
-  order: 55
+  order: 74
 ---
 
 Download the [Event-Driven Architecture PDF](/field-manuals/event_driven.pdf) for offline use, the [EPUB](/field-manuals/epub/event_driven.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#event-driven-architecture-field-manual).

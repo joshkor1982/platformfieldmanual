@@ -3,16 +3,16 @@ title: "Terraform Field Manual"
 description: "Provision infrastructure from code with Terraform or OpenTofu: plan and apply safely, keep state healthy, adopt existing resources, and recover when a run goes wrong."
 sidebar:
   label: "Terraform"
-  order: 21
+  order: 28
 ---
 
 Download the [Terraform PDF](/field-manuals/terraform.pdf) for offline use, the [EPUB](/field-manuals/epub/terraform.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#terraform-field-manual).
 
 ## About This Manual
 
-This manual covers the Terraform command line in daily work: installing it, the init, plan and apply cycle, state and how to repair it, workspaces, providers on a disconnected network, and the failures you meet most. It also covers OpenTofu, the open source fork, and says where the two differ. It leaves out writing providers, HCP Terraform, and Terraform Stacks. You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the vocabulary of the most common one), and your configuration in version control (see [the Git manual](/docs/git/)).
+This manual covers the Terraform command line in daily work: installing it, the init, plan and apply cycle, state and how to repair it, workspaces, managing a Helm release from Terraform, providers on a disconnected network, and the failures you meet most. It also covers OpenTofu, the open source fork, and says where the two differ. It leaves out writing providers, HCP Terraform, and Terraform Stacks. You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the vocabulary of the most common one), and your configuration in version control (see [the Git manual](/docs/git/)).
 
-It was written against **Terraform 1.17** (1.17.3, released 2026-12-02) and **OpenTofu 1.13** (1.13.11, released 2026-11-30), and checked against their official documentation on 2026-12-09. Recent features carry the version that introduced them. Placeholders sit in angle brackets; `<addr>` is a resource address, defined in the next section.
+It was written against **Terraform 1.17** (1.17.3, released 2026-12-02) and **OpenTofu 1.13** (1.13.11, released 2026-11-30), and checked against their official documentation on 2026-12-09. The Manage a Helm Release From Terraform section pins the [`hashicorp/helm` provider](https://registry.terraform.io/providers/hashicorp/helm/latest) version 3.3.0, checked against the provider's own releases on 2026-12-12. Recent features carry the version that introduced them. Placeholders sit in angle brackets; `<addr>` is a resource address, defined in the next section.
 
 ## What It Is
 
@@ -504,6 +504,66 @@ $ echo 'cidrsubnet("10.20.0.0/16", 8, 4)' | terraform console
 
 Console is the fastest way to test a `for` expression, a function call, or what a resource attribute contains, without running a plan.
 
+## Manage a Helm Release From Terraform
+
+Terraform provisions the cluster; [the Helm manual](/docs/helm/) covers installing charts into it with the `helm` command. Sometimes you want a chart release itself tracked in the same state, plan and review as the cluster it runs on, instead of a separate `helm install` step outside Terraform's plan. The official `hashicorp/helm` provider, built on `terraform-provider-helm`, does that by exposing a chart release as a `helm_release` resource.
+
+Pin the provider in the same `required_providers` block as any other:
+
+```hcl
+terraform {
+  required_providers {
+    helm = {
+      source  = "hashicorp/helm"
+      version = "~> 3.3"
+    }
+  }
+}
+```
+
+Point the provider at the cluster the way you already point `kubectl`:
+
+```hcl
+provider "helm" {
+  kubernetes = {
+    config_path = "~/.kube/config"
+  }
+}
+```
+
+A `helm_release` resource takes the same chart, repository and version you would otherwise pass to `helm install`:
+
+```hcl
+resource "helm_release" "podinfo" {
+  name       = "podinfo"
+  repository = "https://stefanprodan.github.io/podinfo"
+  chart      = "podinfo"
+  version    = "7.0.0"
+  namespace  = "pfm-demo"
+
+  create_namespace = true
+
+  set = [
+    {
+      name  = "replicaCount"
+      value = "2"
+    }
+  ]
+}
+```
+
+Plan and apply it like any other resource:
+
+```console
+$ terraform plan -out=release.tfplan
+```
+
+```console
+$ terraform apply release.tfplan
+```
+
+The provider's 3.x line rewrote its schema: `kubernetes` and `set` moved from repeated blocks to the attribute and list-of-objects syntax above, so moving a configuration from provider 2.x takes more than a version bump. Terraform's plan for a `helm_release` is coarser than `helm diff`: it shows that `version` or `set` changed, not a line-by-line diff of the rendered manifests, and a chart that fails to template fails at apply, not at plan. For a cluster with many interdependent charts, or where you need that finer diff, prefer driving Helm directly as [the Helm manual](/docs/helm/) describes, or an Ansible playbook with the `kubernetes.core.helm` module (see [the Ansible manual](/docs/ansible/#manage-a-helm-release-from-ansible)), and keep Terraform to the infrastructure the chart runs on.
+
 ## Formatting, Validation and Tests
 
 These checks run without cloud credentials, so they belong at the front of every pipeline.
@@ -789,6 +849,18 @@ If init cannot reach the backend at all, debug it as a client problem (credentia
 $ TF_LOG=DEBUG terraform init
 ```
 
+### A Helm Release Is Stuck Pending
+
+Symptom: `terraform apply` on a `helm_release` resource times out or fails with the release stuck in a `pending-install` or `pending-upgrade` state, and the next apply fails the same way.
+
+The underlying Helm release lock was not cleared, usually because a previous apply was interrupted mid-install. Terraform's state still shows the resource as unapplied, so it is not safe to `terraform state rm` it. Check the release's real status with Helm itself:
+
+```console
+$ helm status <release-name> -n <namespace>
+```
+
+Roll the release back to its last good revision, or uninstall it, before retrying the Terraform apply; [the Helm manual](/docs/helm/) covers both commands. Fix the condition that interrupted the first apply (a plan that took longer than a CI timeout, a cancelled run) so the next apply does not strand the release again.
+
 ### Secrets in State
 
 Symptom: a credential, key or password appears in plan output or in the state file.
@@ -806,6 +878,7 @@ Terraform stores every attribute in state, including ones marked sensitive; `sen
 | Task | Command |
 | --- | --- |
 | Prepare a directory | `terraform init` |
+| Plan and apply a Helm release | `terraform plan -out=release.tfplan`, `terraform apply release.tfplan` |
 | Init for CI | `terraform init -input=false -lockfile=readonly` |
 | Change backend and keep state | `terraform init -migrate-state` |
 | Plan and save | `terraform plan -out=release.tfplan` |
@@ -838,6 +911,8 @@ For OpenTofu, replace `terraform` with `tofu` and `registry.terraform.io` with `
 
 ## Sources
 
+- [`hashicorp/helm` provider documentation](https://registry.terraform.io/providers/hashicorp/helm/latest/docs): the `helm_release` resource, the provider's 3.x schema and its kubeconfig options.
+- [terraform-provider-helm releases](https://github.com/hashicorp/terraform-provider-helm/releases): provider version history, including the 3.0 schema rewrite.
 - [Terraform CLI command reference](https://developer.hashicorp.com/terraform/cli/commands): every command and flag in this manual.
 - [Terraform releases](https://github.com/hashicorp/terraform/releases) and [changelog](https://github.com/hashicorp/terraform/blob/main/CHANGELOG.md): version numbers, release dates, and the versions that introduced each feature.
 - [Install Terraform](https://developer.hashicorp.com/terraform/install) and [release archives](https://releases.hashicorp.com/terraform/): packages, archives and checksums.

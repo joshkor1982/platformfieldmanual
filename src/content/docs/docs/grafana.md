@@ -3,16 +3,16 @@ title: "Grafana Field Manual"
 description: "Run Grafana 13: data sources and dashboards provisioned as code, the dashboard JSON model, variables, Grafana alerting, reverse proxy setup and database backup."
 sidebar:
   label: "Grafana"
-  order: 59
+  order: 79
 ---
 
 Download the [Grafana PDF](/field-manuals/grafana.pdf) for offline use, the [EPUB](/field-manuals/epub/grafana.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#grafana-field-manual).
 
 ## About This Manual
 
-This manual covers running Grafana as a platform operator: what it is, a minimal server, API access with service accounts, provisioning data sources and dashboards as code, the dashboard JSON model, variables, Grafana-managed alerting, dashboard design rules worth enforcing, running behind a reverse proxy, and backing up the database that holds everything provisioning does not. It owns dashboards, data sources and provisioning for the series. PromQL and Prometheus alerting rules belong to [the Prometheus manual](/docs/prometheus/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` (see [the jq and yq manual](/docs/jq_yq/)).
+This manual covers running Grafana as a platform operator: what it is, a minimal server, deploying it with Helm or Docker Compose, API access with service accounts, provisioning data sources and dashboards as code, the dashboard JSON model, variables, Grafana-managed alerting, dashboard design rules worth enforcing, running behind a reverse proxy, and backing up the database that holds everything provisioning does not. It owns dashboards, data sources and provisioning for the series. PromQL and Prometheus alerting rules belong to [the Prometheus manual](/docs/prometheus/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` (see [the jq and yq manual](/docs/jq_yq/)).
 
-It was written against **Grafana 13.4.0** (released 2026-12-08), the current stable release; the same day brought patch releases for the 13.3, 13.2, 13.1, 13.0 and 12.4 lines. Every setting, endpoint and command was checked against the official Grafana documentation and GitHub releases on 2026-12-09. Examples use documentation addresses (192.0.2.0/24) and the name `grafana.example.org`; placeholders sit in angle brackets.
+It was written against **Grafana 13.4.0** (released 2026-12-08), the current stable release; the same day brought patch releases for the 13.3, 13.2, 13.1, 13.0 and 12.4 lines. The Deploy Grafana section pins the [`grafana-community/grafana` Helm chart](https://artifacthub.io/packages/helm/grafana-community/grafana) version 15.0.0, which installs that same 13.4.0 app version; the chart moved out of the legacy `grafana/helm-charts` repository earlier in 2026, so use `grafana-community` for new installs. Every setting, endpoint and command was checked against the official Grafana documentation, that chart and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and the name `grafana.example.org`; placeholders sit in angle brackets.
 
 ## What Grafana Is
 
@@ -40,13 +40,114 @@ $ docker run -d --name grafana -p 3000:3000 -v grafana-storage:/var/lib/grafana 
 
 `grafana/grafana` is the open source edition; Grafana Labs also publishes `grafana/grafana-enterprise`, which is free to run and recommended by the Grafana documentation, with paid features unlocked by a license. Open `http://localhost:3000`, sign in as `admin` with password `admin`, and set a new password at the prompt.
 
-Configuration lives in `grafana.ini` (`/etc/grafana/grafana.ini` for deb and rpm packages). Every setting can also come from an environment variable named `GF_<SECTION>_<KEY>`, uppercase, with dots and dashes turned into underscores; `[server] root_url` becomes `GF_SERVER_ROOT_URL`. Environment variables suit containers and keep secrets out of the file. Package installs run as the `grafana-server` systemd unit (see [the Linux systemd manual](/docs/linux_systemd/)), and on Kubernetes most teams use the official Grafana Helm chart (see [the Helm manual](/docs/helm/)).
+Configuration lives in `grafana.ini` (`/etc/grafana/grafana.ini` for deb and rpm packages). Every setting can also come from an environment variable named `GF_<SECTION>_<KEY>`, uppercase, with dots and dashes turned into underscores; `[server] root_url` becomes `GF_SERVER_ROOT_URL`. Environment variables suit containers and keep secrets out of the file. Package installs run as the `grafana-server` systemd unit (see [the Linux systemd manual](/docs/linux_systemd/)).
 
 Confirm the server is up, its version, and whether it can reach its database:
 
 ```console
 $ curl -s http://192.0.2.30:3000/api/health
 ```
+
+## Deploy Grafana
+
+The container command above proves Grafana runs; it keeps nothing if the container is removed. Pick one of these paths for anything you want to keep.
+
+### On Kubernetes With Helm
+
+Choose Helm when Grafana runs on Kubernetes. The chart moved in 2026: the legacy `grafana/helm-charts` repository is deprecated, and the current chart is published from the community-maintained successor, [`grafana-community/grafana` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/grafana). Add that repository, not the old `grafana.github.io/helm-charts` one:
+
+```console
+$ helm repo add grafana-community https://grafana-community.github.io/helm-charts
+```
+
+Fetch the current index:
+
+```console
+$ helm repo update
+```
+
+Save the settings you actually change: persistent storage for the database described in [Back Up and Restore the Database](#back-up-and-restore-the-database), and the external URL from [Running Behind a Reverse Proxy](#running-behind-a-reverse-proxy):
+
+```yaml
+# values.yaml
+persistence:
+  enabled: true              # without this, grafana.db lives only in the pod
+  size: 10Gi
+
+"grafana.ini":
+  server:
+    root_url: "https://grafana.example.org/"
+```
+
+Install chart version 15.0.0, which pins app version 13.4.0, the release this manual is written against:
+
+```console
+$ helm upgrade --install grafana grafana-community/grafana --version 15.0.0 --namespace monitoring --create-namespace -f values.yaml
+```
+
+Confirm the pod is running:
+
+```console
+$ kubectl -n monitoring get pods -l app.kubernetes.io/name=grafana
+```
+
+The chart generates a random admin password in a Secret named after the release. Read it back:
+
+```console
+$ kubectl -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+### On Kubernetes With Manifests
+
+Grafana ships no official plain-manifest bundle; the Helm chart above is the project's own packaging of the Deployment, Service, ConfigMaps and Secret a hand-written manifest set would otherwise duplicate. Use the Helm path, or render the chart to static YAML for a GitOps pipeline that applies plain manifests instead of running `helm install` directly:
+
+```console
+$ helm template grafana grafana-community/grafana --version 15.0.0 --namespace monitoring -f values.yaml > grafana-manifests.yaml
+```
+
+### With Docker Compose
+
+For a single host, run the same image from a `compose.yaml` instead of a bare `docker run`, with a named volume and a healthcheck:
+
+```yaml
+# compose.yaml
+services:
+  grafana:
+    image: grafana/grafana:13.4.0
+    volumes:
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  grafana-data:
+```
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm the server answers:
+
+```console
+$ curl -s http://localhost:3000/api/health
+```
+
+These three paths are a lab starting point. For production, point `persistence` or the bind-mounted volume at real backed-up storage, switch the database to PostgreSQL or MySQL as [Back Up and Restore the Database](#back-up-and-restore-the-database) describes, set `root_url` to the address users actually reach, and keep the admin password and any OAuth or SMTP secrets out of `values.yaml`; [the Secrets manual](/docs/secrets/) covers where those belong.
 
 ## Authenticate to the API
 
@@ -524,6 +625,18 @@ Symptom: signing in returns to the login page, or an OAuth sign-in never complet
 
 `root_url` does not match what the browser requested, so Grafana sets a cookie or issues a redirect for the wrong origin. Confirm `root_url`, `serve_from_sub_path`, and the proxy's `Host` and `X-Forwarded-Proto` headers agree. A frequent mismatch is `https://` in `root_url` while the proxy forwards plain HTTP without `X-Forwarded-Proto`.
 
+### Pods Stay Pending After the Helm Install
+
+Symptom: `kubectl -n monitoring get pods -l app.kubernetes.io/name=grafana` shows the pod stuck `Pending` after `helm upgrade --install`.
+
+Likely causes, in order: `persistence.enabled: true` but no default `StorageClass` exists for the `PersistentVolumeClaim`, or the pod's resource requests do not fit any node. Check the reason Kubernetes gives:
+
+```console
+$ kubectl -n monitoring describe pod -l app.kubernetes.io/name=grafana
+```
+
+Confirm a default storage class exists, or set `persistence.enabled: false` for a disposable lab instance; lower the chart's `resources.requests` to fit the node otherwise.
+
 ### "Database Is Locked" Errors
 
 Symptom: intermittent `database is locked` errors in the Grafana log or in the UI.
@@ -534,6 +647,9 @@ SQLite allows one writer at a time, so contention appears as concurrent editors 
 
 | Task | Command |
 | --- | --- |
+| Install the Helm chart | `helm upgrade --install grafana grafana-community/grafana --version 15.0.0 -n monitoring --create-namespace -f values.yaml` |
+| Read the generated admin password | `kubectl -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' \| base64 -d` |
+| Start the Compose stack | `docker compose up -d` |
 | Health and version | `curl -s http://<host>:3000/api/health` |
 | Data source health | `curl -s -H "Authorization: Bearer <token>" .../api/datasources/uid/<uid>/health` |
 | Reload dashboards | `curl -X POST ... .../api/admin/provisioning/dashboards/reload` |
@@ -559,6 +675,8 @@ SQLite allows one writer at a time, so contention appears as concurrent editors 
 
 ## Sources
 
+- [`grafana-community/grafana` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/grafana): the current Helm chart, its values and the `grafana-community/helm-charts` repository it replaced `grafana/helm-charts` with.
+- [Helm repository migration announcement](https://community.grafana.com/t/helm-repository-migration-grafana-community-charts/160983): why the chart moved and the new repository URL.
 - Provisioning reference (data sources, dashboard providers, environment variables, `prune`, folder depth): [https://grafana.com/docs/grafana/latest/administration/provisioning/](https://grafana.com/docs/grafana/latest/administration/provisioning/)
 - Dashboard JSON model, classic and v2: [https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/)
 - What's new in Grafana 13 (dynamic dashboards, Git Sync, `/api` deprecation): [https://grafana.com/docs/grafana/latest/whatsnew/whats-new-in-v13/whats-new-in-v13-0/](https://grafana.com/docs/grafana/latest/whatsnew/whats-new-in-v13/whats-new-in-v13-0/)

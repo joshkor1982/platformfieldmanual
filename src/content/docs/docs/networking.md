@@ -3,7 +3,7 @@ title: "Networking Field Manual"
 description: "How a packet leaves a Linux host and why it fails: addressing, subnets, routing, DNS, the connectivity ladder, sockets, packet capture, firewalls and NAT."
 sidebar:
   label: "Networking"
-  order: 12
+  order: 17
 ---
 
 Download the [Networking PDF](/field-manuals/networking.pdf) for offline use, the [EPUB](/field-manuals/epub/networking.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#networking-field-manual).

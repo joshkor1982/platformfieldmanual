@@ -3,7 +3,7 @@ title: "NetBird Field Manual"
 description: "Enroll NetBird peers, write access policies, reach private networks through routing peers, run the self-hosted management plane, and tell direct, relayed and DNS failures apart."
 sidebar:
   label: "NetBird"
-  order: 15
+  order: 20
 ---
 
 Download the [NetBird PDF](/field-manuals/netbird.pdf) for offline use, the [EPUB](/field-manuals/epub/netbird.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#netbird-field-manual).
@@ -19,10 +19,12 @@ first if routes and NAT (network address translation) are new to you. To follow 
 need administrator access to a test account and two disposable Linux machines.
 
 It was written against **NetBird v0.85.0**, released on 7 December 2026, and checked against
-the official documentation on 2026-12-09. NetBird ships often, and v0.83.0 and v0.84.0
+the official documentation on 2026-12-12. NetBird ships often, and v0.83.0 and v0.84.0
 both changed client behavior; [Upgrade Without Losing the Recovery Path](#upgrade-without-losing-the-recovery-path)
 lists what changed. Names under `example.com` and the documentation address ranges describe
-a lab, not a reachable service.
+a lab, not a reachable service. [Deploy NetBird](#deploy-netbird) pins `netbirdio/netbird-server:0.85.0`
+and `netbirdio/dashboard:v2.35.0` in its Compose example, and names the community `netbird`
+chart in KitStream/helms, version 0.1.1, for the Kubernetes option.
 
 ## What It Is
 
@@ -448,25 +450,112 @@ profile setting, which is useful for testing the relay path on purpose. If a pat
 unexpectedly, check outbound UDP, NAT behavior and relay reachability. Do not disable the
 whole firewall as a diagnostic shortcut.
 
-## Run a Self-Hosted Management Plane
+## Deploy NetBird
 
 Everything so far works the same against the hosted service. Self-hosting puts management,
 signal, relay, the dashboard and the identity provider under your control, which matters for
-a site that must keep working without internet access.
+a site that must keep working without internet access. NetBird's own self-hosting path is
+Docker Compose. Kubernetes with Helm applies only through a community chart; Kubernetes with
+Manifests does not apply, since nothing, official or community, ships a plain-manifest install
+for the control plane.
 
-The current quickstart runs on one Linux VM with a public domain name. It needs TCP 443 and
-UDP 3478 reachable, and port 80 free for the bundled Traefik reverse proxy. It deploys a
-combined `netbird-server` container (management, signal, relay and STUN, configured in
-`config.yaml`), the dashboard, and an embedded identity provider based on Dex, so an
-external provider is optional. The advanced guide covers separate services and external
-providers. Choose the identity model before you automate the install.
+### On Kubernetes With Helm
 
-Deploy from the release's own files as a unit. Do not assemble a stack from unrelated
-dashboard, management, relay and identity examples. Record image tags or digests, the
-database type, volume names, public URLs and the login recovery method. For Compose itself,
-see [the Docker manual](/docs/docker/).
+NetBird does not publish an official chart for self-hosting its control plane; its own
+Kubernetes integration is a separate [`netbird-operator`
+chart](https://docs.netbird.io/manage/integrations/kubernetes) that lets a NetBird network
+reach a cluster's Services, not a way to run the management plane inside one. A community
+chart exists for that instead: [`netbird` in
+KitStream/helms](https://github.com/KitStream/helms), maintained by KitStream, not the NetBird
+project. It packages the same management, signal, dashboard and relay components the Compose
+path below installs.
 
-In the deployment directory, list the services:
+Install it from its OCI registry, pinned to the chart version you rendered, into a named
+namespace:
+
+```console
+$ helm install netbird oci://ghcr.io/kitstream/helms/netbird --version 0.1.1 --namespace netbird --create-namespace -f my-values.yaml
+```
+
+Read the chart's own README for the values it exposes; because it is a third-party packaging
+of a fast-moving project, confirm which NetBird release it currently pins before you rely on
+it. Confirm the pods are running:
+
+```console
+$ kubectl -n netbird get pods
+```
+
+### On Kubernetes With Manifests
+
+Skip this. Neither NetBird nor a community project ships plain manifests for the control
+plane; the only paths are the community Helm chart above and the official Compose installer
+below.
+
+### With Docker Compose
+
+The project's official self-hosting method generates its own Compose file rather than handing
+you one to copy. Clone the tagged release and run the installer from it, instead of assembling
+a stack from unrelated examples:
+
+```console
+$ curl -fsSL https://github.com/netbirdio/netbird/releases/latest/download/getting-started.sh | bash
+```
+
+Answer its prompts for the domain, the reverse proxy (Traefik by default, labeled
+`recommended`, with automatic TLS through Let's Encrypt) and the identity provider (an
+embedded one based on Dex, unless you already run an external one); choose the identity model
+before you automate the install, since the advanced guide's separate-services path assumes it
+from the start. The script needs TCP 443 and UDP 3478 reachable, and port 80 free when it
+installs its bundled Traefik. It writes a `docker-compose.yml`, `config.yaml` and
+`dashboard.env` into the current directory.
+
+For a deployment where a reverse proxy already runs elsewhere, the script's exposed-ports
+variant produces a Compose file close to this shape, with the server and dashboard images
+pinned to the versions this manual covers:
+
+```yaml
+services:
+  dashboard:
+    image: netbirdio/dashboard:v2.35.0
+    restart: unless-stopped
+    env_file: ./dashboard.env
+    ports:
+      - "127.0.0.1:8080:80"
+    networks:
+      - netbird
+
+  netbird-server:
+    image: netbirdio/netbird-server:0.85.0
+    restart: unless-stopped
+    command: ["--config", "/etc/netbird/config.yaml"]
+    ports:
+      - "127.0.0.1:8081:80"
+      - "3478:3478/udp"
+    volumes:
+      - netbird_data:/var/lib/netbird
+      - ./config.yaml:/etc/netbird/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/80"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+networks:
+  netbird:
+
+volumes:
+  netbird_data:
+```
+
+The dashboard image versions independently of the NetBird release; `v2.35.0` is the current
+tag at this check. The server image has no `curl` or `wget`, so the healthcheck opens a TCP
+connection to the management API with `bash`'s `/dev/tcp` instead of requesting a path.
+`config.yaml` and `dashboard.env` come from the installer; do not hand-write them, since their
+fields are account-specific secrets and identity provider settings, not static configuration.
+
+Record image tags or digests, the database type, volume names, public URLs and the login
+recovery method. For Compose itself, see [the Docker manual](/docs/docker/). In the deployment
+directory, list the services:
 
 ```console
 $ docker compose ps
@@ -478,6 +567,11 @@ secrets:
 ```console
 $ docker compose config --quiet
 ```
+
+Each deployment path here is a lab starting point. For production, put `config.yaml`,
+`dashboard.env` and the store encryption key in [the Secrets manual](/docs/secrets/)'s
+patterns rather than a plain file on disk, and prove the restore in [Prove a Backup Can Restore
+an Account](#prove-a-backup-can-restore-an-account) before you depend on this instance.
 
 ### Prove a Backup Can Restore an Account
 
@@ -689,6 +783,8 @@ selection or service state need the preparation in their sections.
 | Which resolver? | `resolvectl status` |
 | Support bundle? | `netbird debug bundle --anonymize --system-info` |
 | Self-hosted services up? | `docker compose ps` |
+| Run the official self-hosting installer | `curl -fsSL https://github.com/netbirdio/netbird/releases/latest/download/getting-started.sh \| bash` |
+| Deploy the community Helm chart | `helm install netbird oci://ghcr.io/kitstream/helms/netbird --version 0.1.1 -n netbird --create-namespace -f my-values.yaml` |
 
 | Fact | Value |
 | --- | --- |
@@ -708,6 +804,11 @@ selection or service state need the preparation in their sections.
   the v0.83.0 and v0.84.0 changes.
 - [How NetBird works](https://docs.netbird.io/about-netbird/how-netbird-works): client,
   management, signal and relay roles, ICE, and the overlay range.
+- [NetBird on Kubernetes](https://docs.netbird.io/manage/integrations/kubernetes): the official
+  `netbird-operator` chart, which connects a cluster to a network rather than self-hosting the
+  control plane.
+- [KitStream/helms](https://github.com/KitStream/helms): the community `netbird` chart used in
+  [On Kubernetes With Helm](#on-kubernetes-with-helm), its version and install command.
 - [CLI reference](https://docs.netbird.io/get-started/cli): `up`, `status`, `networks`,
   `service` and `debug` commands and flags.
 - [Linux installation](https://docs.netbird.io/get-started/install/linux): package

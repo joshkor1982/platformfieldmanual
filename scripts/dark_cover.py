@@ -32,7 +32,7 @@ body {{ width:570px; height:900px; background:{P['bg']}; color:{P['body']}; font
 .top b {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:11.5px; letter-spacing:.14em; color:{P['top_b']}; }}
 .top span {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:10px; letter-spacing:.14em; color:{P['top_s']}; }}
 .mark {{ display:block; margin:135px auto 0; width:330px; }}
-.block {{ position:absolute; left:40px; right:40px; top:560px; }}
+.block {{ position:absolute; left:40px; right:40px; bottom:152px; }}
 .title {{ font-family:Saira; font-weight:800; font-size:{big}px; line-height:1.06; color:{P['title']}; letter-spacing:.01em; }}
 .rule {{ margin:18px 0 0; height:4px; width:150px; background:{RED}; }}
 .sub {{ margin:18px 0 0; font-family:'IBM Plex Mono'; font-weight:500; font-size:15px; letter-spacing:.08em; color:{P['sub']}; text-transform:uppercase; }}

@@ -3,7 +3,7 @@ title: "Zenoh Field Manual"
 description: "Install a Zenoh router, design key expressions, lock it down with mTLS and access control, add storage where replay matters, and diagnose the failures that report success."
 sidebar:
   label: "Zenoh"
-  order: 54
+  order: 73
 ---
 
 Download the [Zenoh PDF](/field-manuals/zenoh.pdf) for offline use, the [EPUB](/field-manuals/epub/zenoh.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#zenoh-field-manual).
@@ -12,7 +12,7 @@ Download the [Zenoh PDF](/field-manuals/zenoh.pdf) for offline use, the [EPUB](/
 
 This manual covers Zenoh from the operator's side: the data model, router, peer and client topology, key expression design, installing the `zenohd` router, a minimal router with mutual TLS and access control, storage and replay, bridging MQTT devices in, and the failures you meet most. It is for an engineer who runs the routers that applications connect to. It does not cover application programming with the Zenoh client libraries, `zenoh-pico` firmware, or the ROS 2 middleware. You need a Debian or Ubuntu host, OpenSSL and a working idea of certificates; [the TLS Certificates manual](/docs/tls_certificates/) and [the mTLS and X.509 manual](/docs/mtls_x509/) cover the certificate side, and [the Linux and systemd manual](/docs/linux_systemd/) covers managing the service.
 
-The manual was written against **Zenoh 1.10.2**, released 28 October 2026, and checked against the official Zenoh documentation, the 1.10.2 reference configuration file and the `zenohd` source on 2026-12-09. Zenoh 1.0 changed both the wire protocol and the configuration format, so 0.x nodes do not interoperate with 1.x nodes; if you inherit a 0.x configuration, rewrite it against the 1.x reference file rather than patch it.
+The manual was written against **Zenoh 1.10.2**, released 28 October 2026, and checked against the official Zenoh documentation, the 1.10.2 reference configuration file, the `zenohd` source and the `eclipse/zenoh:1.10.2` container image on 2026-12-12. Zenoh 1.0 changed both the wire protocol and the configuration format, so 0.x nodes do not interoperate with 1.x nodes; if you inherit a 0.x configuration, rewrite it against the 1.x reference file rather than patch it.
 
 ## What It Is
 
@@ -107,11 +107,208 @@ Confirm the installed version:
 $ zenohd --version
 ```
 
-The `zenohd` package creates a `zenohd` system user, installs its configuration at `/etc/zenohd/zenohd.json5` and installs a `zenohd.service` systemd unit that runs `zenohd -c /etc/zenohd/zenohd.json5`. The unit is installed disabled, so nothing listens until you configure and enable it. For other platforms, or an air-gapped site, mirror the `.deb` files or the container image `eclipse/zenoh:1.10.2` ahead of time and pin the same version everywhere.
+The `zenohd` package creates a `zenohd` system user, installs its configuration at `/etc/zenohd/zenohd.json5` and installs a `zenohd.service` systemd unit that runs `zenohd -c /etc/zenohd/zenohd.json5`. The unit is installed disabled, so nothing listens until you configure and enable it. For other platforms, or an air-gapped site, mirror the `.deb` files or the container image `eclipse/zenoh:1.10.2` ahead of time and pin the same version everywhere; [With Docker Compose](#with-docker-compose) in the next section runs that same image directly.
+
+## Deploy Zenoh
+
+The Debian package above installs `zenohd` directly on a host and runs it under systemd. A container or a Kubernetes Deployment runs the identical binary with the identical `-c <file>` flag, so this section is about delivery, not a different router. No current Helm chart covers Zenoh, so that method is skipped below; plain Kubernetes manifests and Docker Compose both apply, because the router has no official operator and nothing here needs a chart's templating.
+
+### On Kubernetes With Helm
+
+The Eclipse Zenoh project does not publish a Helm chart. Artifact Hub lists no `zenoh` chart, the `eclipse-zenoh` GitHub organization has no `helm-charts` repository, and the Eclipse Foundation's own shared chart repository, Eclipse IoT Packages, carries charts for Ditto, Hawkbit and Cloud2Edge but not Zenoh. No community chart found elsewhere was current enough to recommend. This fits how the rest of this manual treats `zenohd`: a per-site service you configure directly, not a workload with its own operator. Skip Helm and use the manifests or Compose option below.
+
+### On Kubernetes With Manifests
+
+Use plain manifests when a site already runs its workloads on Kubernetes and wants the router managed the same way, with its configuration and certificates delivered as cluster objects instead of files on a host. A Zenoh router keeps no routing state between restarts, so the Deployment below needs no PersistentVolumeClaim; only a storage with a persistent backend, covered in [Storage and Replay](#storage-and-replay), needs its own volume, sized and backed up for the backend you pick.
+
+The ConfigMap below holds the same `zenohd.json5` shape that [A Minimal Router With mTLS and Access Control](#a-minimal-router-with-mtls-and-access-control) builds next: a TLS listener that requires a client certificate. Generate the certificate authority, router certificate and key the way that section's [Certificates](#certificates) shows, then base64 encode them into the Secret instead of copying them to `/etc/zenohd/tls` on a host. Save this as `zenoh-router.yaml`:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zenoh-router-config
+  namespace: zenoh
+data:
+  zenohd.json5: |
+    {
+      mode: "router",
+      listen: { endpoints: ["tls/0.0.0.0:7447"] },
+      scouting: { multicast: { enabled: false } },
+      transport: {
+        link: {
+          protocols: ["tls"],
+          tls: {
+            root_ca_certificate: "/etc/zenohd/tls/ca.pem",
+            listen_private_key: "/etc/zenohd/tls/router.key",
+            listen_certificate: "/etc/zenohd/tls/router.pem",
+            enable_mtls: true,
+            close_link_on_expiration: true,
+          },
+        },
+      },
+      adminspace: {
+        enabled: true,
+        permissions: { read: true, write: false },
+      },
+    }
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: zenoh-router-tls
+  namespace: zenoh
+type: Opaque
+data:
+  ca.pem: <base64-encoded-ca.pem>
+  router.pem: <base64-encoded-router.pem>
+  router.key: <base64-encoded-router.key>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zenoh-router
+  namespace: zenoh
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zenoh-router
+  template:
+    metadata:
+      labels:
+        app: zenoh-router
+    spec:
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        runAsNonRoot: true
+      containers:
+        - name: zenohd
+          image: eclipse/zenoh:1.10.2
+          args: ["-c", "/etc/zenohd/zenohd.json5"]
+          ports:
+            - name: tls
+              containerPort: 7447
+            - name: rest
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            tcpSocket:
+              port: 7447
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 7447
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          volumeMounts:
+            - name: config
+              mountPath: /etc/zenohd/zenohd.json5
+              subPath: zenohd.json5
+              readOnly: true
+            - name: tls
+              mountPath: /etc/zenohd/tls
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: zenoh-router-config
+        - name: tls
+          secret:
+            secretName: zenoh-router-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zenoh-router
+  namespace: zenoh
+spec:
+  selector:
+    app: zenoh-router
+  ports:
+    - name: tls
+      port: 7447
+      targetPort: 7447
+    - name: rest
+      port: 8000
+      targetPort: 8000
+  type: ClusterIP
+```
+
+The image's own Dockerfile sets no `USER`, so by default the container runs as root; but the `zenohd` binary and its plugin libraries inside the image are world-executable, so `runAsUser: 65534` (the `nobody` account already in the image's `/etc/passwd`) runs the router as a non-root user, as the manifest above sets. There is no documented HTTP health endpoint for the router itself, only the optional REST plugin's admin space, so both probes use a TCP socket check on port 7447 instead of inventing a path. That check only proves the listener accepts a connection, not that mTLS is enforced; see [A Pod or Container Is Ready, but mTLS Is Not Enforced](#a-pod-or-container-is-ready-but-mtls-is-not-enforced) in When It Breaks. The Service exposes 7447, the TLS listener, and 8000, the REST plugin; keep the REST port `ClusterIP` only and never expose it publicly, the same loopback-only rule the configuration itself gives the plugin on a host.
+
+Scale this past one router only by connecting the extra routers to each other in the configuration, not by raising `replicas`: Kubernetes load balances across replicas as if they were interchangeable, but two Zenoh routers that do not know about each other do not share subscriptions or routes.
+
+Confirm the objects render before applying them:
+
+```console
+$ kubectl apply --dry-run=client -f zenoh-router.yaml
+```
+
+Apply them for real, then confirm the pod reaches `Ready`:
+
+```console
+$ kubectl get pods -n zenoh -l app=zenoh-router
+```
+
+### With Docker Compose
+
+Use Compose for a single host or a lab where Kubernetes is not involved. This reuses the same configuration and certificates as the manifests above instead of a second set. Save this as `compose.yaml` beside a `zenohd.json5` and a `tls/` directory holding `ca.pem`, `router.pem` and `router.key`:
+
+```yaml
+services:
+  zenohd:
+    image: eclipse/zenoh:1.10.2
+    command: ["-c", "/etc/zenohd/zenohd.json5"]
+    user: "65534:65534"
+    ports:
+      - "7447:7447"
+    volumes:
+      - ./zenohd.json5:/etc/zenohd/zenohd.json5:ro
+      - ./tls:/etc/zenohd/tls:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 7447 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+```
+
+The image ships BusyBox, which provides `nc` but no `curl`, so the healthcheck uses `nc -z` as its TCP check. That check opens and closes the connection without completing a TLS handshake, so the router logs a harmless `tls handshake eof` warning each time the healthcheck runs.
+
+Bring the router up:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Prove the TLS listener answers with the router's certificate:
+
+```console
+$ openssl s_client -connect localhost:7447 -CAfile tls/ca.pem -brief </dev/null
+```
+
+The output shows `CONNECTION ESTABLISHED` and `Verification: OK`, the same proof [Run and Verify](#run-and-verify) uses for a packaged install.
+
+These manifests and this Compose file are a lab starting point. For production, size and back up any storage you add behind its own volume, as [the Backup and Recovery manual](/docs/backup_recovery/) covers, and manage the certificate and key material with [the Secrets manual](/docs/secrets/) and [the TLS Certificates manual](/docs/tls_certificates/) rather than checking it into a repository. The mTLS and access control configuration in the next section applies the same way regardless of how you started the router: mount the same `zenohd.json5` and certificate files, whether that mount is `/etc/zenohd` on a host, a ConfigMap and Secret in a pod, or a bind mount in Compose.
 
 ## A Minimal Router With mTLS and Access Control
 
-The packaged configuration listens on plain TCP and accepts anyone. This section replaces it with a router that accepts only TLS, requires every client to present a certificate (**mutual TLS**, or mTLS), and allows each client only the keys it needs.
+The default configuration, whether installed from the package above or run as shown in [Deploy Zenoh](#deploy-zenoh), listens on plain TCP and accepts anyone. This section replaces it with a router that accepts only TLS, requires every client to present a certificate (**mutual TLS**, or mTLS), and allows each client only the keys it needs.
 
 ### Certificates
 
@@ -473,6 +670,26 @@ $ zenohd --version
 
 Pin one release across the fabric, including bridges and client libraries, and upgrade the fleet together.
 
+### A Pod or Container Is Ready, but mTLS Is Not Enforced
+
+Symptom: a Kubernetes readiness or liveness probe reports the pod healthy, `docker compose ps` shows the container `healthy`, and a client's TLS handshake succeeds, but a client that presents no certificate also connects.
+
+Cause: the probes in [Deploy Zenoh](#deploy-zenoh) use a TCP check on port 7447, which only proves the listener accepts a connection. It cannot see whether the `zenohd.json5` the router actually loaded still has `enable_mtls: true`, or whether that one key was dropped from a copy of the ConfigMap or the bind-mounted file. A router missing only that key still starts, still serves TLS, and still passes every probe you have.
+
+Read the configuration `zenohd` reports at startup, not the file you intended to ship. On Kubernetes:
+
+```console
+$ kubectl logs -n zenoh -l app=zenoh-router | grep -o '"enable_mtls":[a-z]*'
+```
+
+On a Compose host:
+
+```console
+$ docker compose logs zenohd | grep -o '"enable_mtls":[a-z]*'
+```
+
+Then repeat the no-certificate connection test from [Run and Verify](#run-and-verify) against the pod or container, and confirm the router answers with `tlsv13 alert certificate required` instead of accepting the session.
+
 ## Choosing Zenoh
 
 Pick Zenoh when the data is live and high-rate, the links are unreliable, nodes on a LAN should talk directly instead of through a broker, and you want one protocol from a microcontroller (`zenoh-pico`) to the core. Pick something else when you need a durable log with consumer groups ([Kafka](/docs/kafka/) or [NATS JetStream](/docs/nats/)), when your devices already speak MQTT and one broker per site is enough ([MQTT](/docs/mqtt/)), or when one producer feeds exactly one consumer and a plain TCP connection would do.
@@ -491,6 +708,9 @@ Pick Zenoh when the data is live and high-rate, the links are unreliable, nodes 
 | Read router status | `curl -s http://127.0.0.1:8000/@/local/router \| jq` |
 | Query a storage | `curl -s 'http://127.0.0.1:8000/<key-expr>'` |
 | Bridge MQTT clients | `zenoh-bridge-mqtt -c <config.json5>` |
+| Run the router in a container | `docker run -v <config.json5>:/etc/zenohd/zenohd.json5:ro eclipse/zenoh:1.10.2 -c /etc/zenohd/zenohd.json5` |
+| Validate a Compose file | `docker compose -f compose.yaml config` |
+| Apply the Kubernetes manifests | `kubectl apply -f zenoh-router.yaml` |
 
 | Setting | Default | Notes |
 | --- | --- | --- |
@@ -516,3 +736,6 @@ Pick Zenoh when the data is live and high-rate, the links are unreliable, nodes 
 - [Zenoh REST plugin](https://github.com/eclipse-zenoh/zenoh/tree/1.10.2/plugins/zenoh-plugin-rest): the `http_port` setting and HTTP to Zenoh mapping.
 - [InfluxDB backend](https://github.com/eclipse-zenoh/zenoh-backend-influxdb): time-series storage and `_time` range queries.
 - [MQTT plugin and `zenoh-bridge-mqtt`](https://github.com/eclipse-zenoh/zenoh-plugin-mqtt): bridge defaults, packages and container image.
+- [Zenoh quick test with Docker](https://zenoh.io/docs/getting-started/quick-test/): the official `eclipse/zenoh` image, its ports and the plugins volume mount.
+- [`eclipse/zenoh` image tags on Docker Hub](https://hub.docker.com/r/eclipse/zenoh/tags): the published tags, including `1.10.2`.
+- No official or current community Helm chart exists for Zenoh as of 2026-12-12: Artifact Hub lists none, the `eclipse-zenoh` GitHub organization has no chart repository, and the [Eclipse IoT Packages chart index](https://eclipse.dev/packages/charts/index.yaml) does not include it.

@@ -3,16 +3,16 @@ title: "oauth2-proxy Field Manual"
 description: "Put an OIDC login in front of any web app: provider setup, cookies, who gets in, header trust, nginx and Traefik integration, and redirect-loop debugging."
 sidebar:
   label: "oauth2-proxy"
-  order: 36
+  order: 37
 ---
 
 Download the [oauth2-proxy PDF](/field-manuals/oauth2_proxy.pdf) for offline use, the [EPUB](/field-manuals/epub/oauth2_proxy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#oauth2-proxy-field-manual).
 
 ## About This Manual
 
-This manual shows you how to put oauth2-proxy in front of an application that has no login of its own: connecting it to an identity provider, choosing a deployment mode, setting cookies and sessions, deciding who gets in, trusting identity headers safely, wiring it into nginx and Traefik, and fixing the failures you meet most. It leaves out the non-OIDC providers and the alpha YAML configuration format. You need the OAuth 2.0 and OpenID Connect terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, a working identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS, and Docker or another container runtime.
+This manual shows you how to deploy oauth2-proxy and put it in front of an application that has no login of its own: connecting it to an identity provider, choosing a deployment mode, setting cookies and sessions, deciding who gets in, trusting identity headers safely, wiring it into nginx and Traefik, and fixing the failures you meet most. It leaves out the non-OIDC providers and the alpha YAML configuration format. You need the OAuth 2.0 and OpenID Connect terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, a working identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS, and Docker or another container runtime.
 
-Every flag, default, endpoint and log message was checked on 2026-12-09 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+Every flag, default, endpoint and log message was checked on 2026-12-12 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). [Deploy oauth2-proxy](#deploy-oauth2-proxy) pins the project's official Helm chart, **`oauth2-proxy/oauth2-proxy` 10.7.4**, whose `appVersion` matches v7.15.6 exactly. Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
 ## What It Is
 
@@ -154,6 +154,241 @@ $ openssl rand -base64 32 | tr -- '+/' '-_'
 :::caution
 Rotating the cookie secret invalidates every existing session at once; every user re-authenticates on their next request. Rotate in a planned window, never as a side effect of an unrelated redeploy.
 :::
+
+## Deploy oauth2-proxy
+
+The `docker run` commands above prove a configuration works; this section runs it as a standing service. All three methods apply: oauth2-proxy is a stateless HTTP process with no database of its own, so it runs equally well as a Kubernetes Deployment or a Compose service.
+
+### On Kubernetes With Helm
+
+Choose Helm for the normal case: oauth2-proxy has no operator and no plain manifests of its own, so Helm is the project's only packaged install path. The project publishes the official chart, [`oauth2-proxy/oauth2-proxy` on Artifact Hub](https://artifacthub.io/packages/helm/oauth2-proxy/oauth2-proxy), from the `oauth2-proxy/manifests` repository.
+
+Add the chart repository:
+
+```console
+$ helm repo add oauth2-proxy https://oauth2-proxy.github.io/manifests
+```
+
+Update the local chart index:
+
+```console
+$ helm repo update oauth2-proxy
+```
+
+Create the Secret the chart expects instead of putting credentials in values, with keys `client-id`, `client-secret` and `cookie-secret`:
+
+```console
+$ kubectl create secret generic oauth2-proxy-creds -n app --from-literal=client-id=app-proxy --from-literal=client-secret='<client-secret>' --from-literal=cookie-secret='<cookie-secret>'
+```
+
+Save `values.yaml` with the settings a reader actually changes: which Secret to read, the provider configuration (everything `OAUTH2_PROXY_*` maps to inside `config.configFile`), and the ingress that gets traffic to the proxy:
+
+```yaml
+config:
+  # A Secret you create yourself, with keys client-id, client-secret and
+  # cookie-secret; the chart never stores them in the values file.
+  existingSecret: oauth2-proxy-creds
+  configFile: |
+    provider = "keycloak-oidc"
+    oidc_issuer_url = "https://auth.example.org/realms/demo"
+    redirect_url = "https://app.example.org/oauth2/callback"
+    code_challenge_method = "S256"
+    email_domains = [ "*" ]
+    upstreams = [ "http://app.example.org.svc.cluster.local:8080" ]
+
+extraArgs:
+  # Any flag without its own values.yaml key goes here.
+  reverse-proxy: "true"
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - app.example.org
+```
+
+Install the chart, pinned to the release this manual checked, into its own namespace:
+
+```console
+$ helm install app-proxy oauth2-proxy/oauth2-proxy --version 10.7.4 --namespace app --create-namespace -f values.yaml
+```
+
+Confirm the pod is running:
+
+```console
+$ kubectl get pods -n app -l app.kubernetes.io/instance=app-proxy
+```
+
+Confirm the gateway verdict endpoint answers from inside the cluster:
+
+```console
+$ kubectl run -n app curl-test --rm -it --image=curlimages/curl --restart=Never -- curl -s -o /dev/null -w '%{http_code}\n' http://app-proxy-oauth2-proxy.app.svc.cluster.local/ping
+```
+
+The chart has no `--upstream` or `--email-domain` value keys of its own; both go into `config.configFile` or `extraArgs`, as shown above.
+
+### On Kubernetes With Manifests
+
+Skip hand-written manifests unless a cluster policy forbids Helm: oauth2-proxy publishes no manifests of its own, so anything you apply directly is a Deployment and Service you maintain yourself, with none of the chart's upgrade or templating support. Where that tradeoff is acceptable, pin the image, set resource requests, and probe `/ready` and `/ping`, the same endpoints the chart's own probes use:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy
+  namespace: app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app: oauth2-proxy
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          args:
+            - --config=/etc/oauth2-proxy/oauth2_proxy.cfg
+          env:
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: oauth2-proxy-creds
+                  key: client-id
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: oauth2-proxy-creds
+                  key: client-secret
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: oauth2-proxy-creds
+                  key: cookie-secret
+          ports:
+            - name: http
+              containerPort: 4180
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: config
+              mountPath: /etc/oauth2-proxy
+      volumes:
+        - name: config
+          configMap:
+            name: oauth2-proxy-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth2-proxy
+  namespace: app
+spec:
+  selector:
+    app: oauth2-proxy
+  ports:
+    - port: 4180
+      targetPort: http
+```
+
+The `ConfigMap` it mounts holds the same `oauth2_proxy.cfg` content shown in the Helm values above; create it and the credentials Secret the same way:
+
+```console
+$ kubectl create configmap oauth2-proxy-config -n app --from-file=oauth2_proxy.cfg
+```
+
+Apply the Deployment and Service:
+
+```console
+$ kubectl apply -f oauth2-proxy.yaml
+```
+
+### With Docker Compose
+
+Choose Compose for a lab or a single host without Kubernetes. The default image has no shell, `curl` or `wget`, so a container-exec healthcheck needs the `-alpine` variant of the same release instead. This `compose.yaml` reuses the `proxy.env` file from [Configure the Provider](#configure-the-provider) and adds a Redis session store, so a restart does not force every user to sign in again:
+
+```yaml
+services:
+  redis:
+    image: redis:8.2
+    command: ["redis-server", "--requirepass", "<redis-password>"]
+    volumes:
+      - oauth2-proxy-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "<redis-password>", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6-alpine
+    env_file: proxy.env
+    environment:
+      OAUTH2_PROXY_SESSION_STORE_TYPE: redis
+      OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://redis:6379
+      OAUTH2_PROXY_REDIS_PASSWORD: "<redis-password>"
+    volumes:
+      - ./client-secret:/run/secrets/client-secret:ro
+    ports:
+      - "127.0.0.1:4180:4180"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4180/ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  oauth2-proxy-redis:
+```
+
+Bring the stack up:
+
+```console
+$ docker compose up -d
+```
+
+Confirm both containers are healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm the proxy answers:
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4180/ping
+```
+
+Point `OAUTH2_PROXY_UPSTREAMS` in `proxy.env` at your application's own Compose service and add it to this file to complete a reverse-proxy mode lab.
+
+These three paths are a starting point for a lab. Before production, move `client-secret`, the cookie secret and the Redis password into a secret store rather than files and environment variables (see the [Secrets Field Manual](/docs/secrets/)), terminate real TLS in front of the proxy (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), and run at least two replicas behind a load balancer so a restart never drops every session at once.
 
 ## Cookie and Session Settings
 
@@ -419,10 +654,23 @@ Users are signed out roughly once an hour with no other symptom. The refresh is 
 
 The browser shows a `401` or `403` page with a "Found." link. The gateway kept an error status on what should have been a redirect. Use the named-location pattern for nginx and the root-address pattern (or `statusRewrites`) for Traefik, as shown above.
 
+### The Pod Crash Loops Right After the Helm Install
+
+The Deployment the chart created restarts every few seconds, and `kubectl logs` shows the same configuration error repeating. The proxy validates its configuration and contacts the issuer once at startup, so a missing Secret key or an unreachable issuer fails every attempt the same way. Read the error, not just the restart count:
+
+```console
+$ kubectl logs -n app -l app.kubernetes.io/instance=app-proxy --tail=20
+```
+
+A `could not read client secret file` or `no such key` names a Secret the chart's `config.existingSecret` points at that is missing the `client-id`, `client-secret` or `cookie-secret` key; a DNS or TLS error names an issuer the pod's network cannot reach. Fix the Secret or the issuer URL in `values.yaml` and let the Deployment restart on its own.
+
 ## Quick Reference
 
 | Command | Purpose |
 | --- | --- |
+| `helm install app-proxy oauth2-proxy/oauth2-proxy --version 10.7.4 -n app --create-namespace -f values.yaml` | Install the official chart. |
+| `kubectl apply -f oauth2-proxy.yaml` | Apply hand-written Deployment and Service manifests. |
+| `docker compose up -d` | Start the Compose lab (proxy plus Redis). |
 | `docker run --rm quay.io/oauth2-proxy/oauth2-proxy:v7.15.6 --version` | Version of the image. |
 | `docker run --rm quay.io/oauth2-proxy/oauth2-proxy:v7.15.6 --help` | Every flag and its default. |
 | `docker run --rm --env-file proxy.env <image> --config-test` | Validate a configuration and exit. |
@@ -447,6 +695,7 @@ The browser shows a `401` or `403` page with a "Found." link. The gateway kept a
 
 ## Sources
 
+- [`oauth2-proxy/oauth2-proxy` chart on Artifact Hub](https://artifacthub.io/packages/helm/oauth2-proxy/oauth2-proxy): the official chart, its version, `appVersion` and `config`/`extraArgs` keys.
 - [oauth2-proxy configuration overview](https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview): every flag and default above, environment variable naming, cookie secret generation, `--trusted-proxy-ip` and `--config-test`.
 - [oauth2-proxy endpoints](https://oauth2-proxy.github.io/oauth2-proxy/features/endpoints): `/oauth2/*` paths, `/ready`, the `202` and `401` contract and sign-out with `{id_token}`.
 - [nginx integration](https://oauth2-proxy.github.io/oauth2-proxy/configuration/integrations/nginx): the `auth_request` configuration, the named-location redirect and multi-part cookies.

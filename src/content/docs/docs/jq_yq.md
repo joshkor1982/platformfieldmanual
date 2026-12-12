@@ -3,7 +3,7 @@ title: "jq and yq Field Manual"
 description: "Query and reshape JSON with jq and edit YAML in place with yq: the filter language, output modes, twenty expressions for kubectl output, and safe multi-document manifest edits."
 sidebar:
   label: "jq and yq"
-  order: 64
+  order: 90
 ---
 
 Download the [jq and yq PDF](/field-manuals/jq_yq.pdf) for offline use, the [EPUB](/field-manuals/epub/jq_yq.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#jq-and-yq-field-manual).

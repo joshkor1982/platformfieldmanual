@@ -3,7 +3,7 @@ title: "GitLab Field Manual"
 description: "Write GitLab 19.6 pipelines, run and register runners, drive GitLab from glab and the REST API, and back up and upgrade a self-managed instance."
 sidebar:
   label: "GitLab"
-  order: 40
+  order: 55
 ---
 
 Download the [GitLab PDF](/field-manuals/gitlab.pdf) for offline use, the [EPUB](/field-manuals/epub/gitlab.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#gitlab-field-manual).
@@ -12,7 +12,7 @@ Download the [GitLab PDF](/field-manuals/gitlab.pdf) for offline use, the [EPUB]
 
 This manual covers daily GitLab work from a terminal: the `.gitlab-ci.yml` pipeline file, runners, the `glab` command-line tool, the REST API, the container registry, and backing up and upgrading a self-managed instance. It is for an engineer who writes pipelines or runs GitLab. It assumes you know Git ([the Git manual](/docs/git/)) and the general ideas of CI/CD, which [the CI/CD Pipelines manual](/docs/pipelines/) teaches across systems; this manual covers how GitLab implements them. Code review practice is in [the Reviewing Pull Requests manual](/docs/pr_review/).
 
-The manual was checked against the official GitLab documentation on 2026-12-09 and written against **GitLab 19.6**, released 2026-11-19 (patch releases through 19.6.3), **GitLab Runner 19.6**, and **`glab` 1.138.0**. Self-managed commands assume the Linux package installation, formerly called Omnibus. Examples use `https://gitlab.example.com`, project ID `42`, and `<token>` for a personal access token.
+The manual was checked against the official GitLab documentation on 2026-12-12 and written against **GitLab 19.6**, released 2026-11-19 (patch releases through 19.6.3), **GitLab Runner 19.6**, and **`glab` 1.138.0**. [Deploy GitLab](#deploy-gitlab) also pins the official Helm chart, `gitlab/gitlab` **10.6.4**, which installs GitLab 19.6.3. Self-managed commands assume the Linux package installation, formerly called Omnibus. Examples use `https://gitlab.example.com`, project ID `42`, and `<token>` for a personal access token.
 
 ## What It Is
 
@@ -27,6 +27,181 @@ CI/CD in GitLab has three parts:
 A concrete example: you push a branch and open a merge request. GitLab reads `.gitlab-ci.yml`, creates a pipeline with `build`, `test` and `deploy` jobs, and queues them. A runner whose tags match picks up `build`, runs `make build` in a container, and uploads `dist/` as an artifact. `test` then runs with that artifact. `deploy` waits for someone to click it.
 
 `glab` is GitLab's official command-line tool. It does from the terminal what the web interface does: merge requests, pipelines, job logs and configuration checks.
+
+## Deploy GitLab
+
+GitLab Self-Managed runs as either a Kubernetes release or a single Docker container; which one fits depends on whether you already operate a cluster. Kubernetes has one official path, the Helm chart; GitLab ships no plain manifests of its own, because the chart's templates are what the project tests and documents. Docker Compose is the project's own path for a single host.
+
+### On Kubernetes With Helm
+
+Choose Helm when you already run a Kubernetes cluster and want GitLab's own components (Gitaly, Puma, Sidekiq, the registry) managed as one release. The project publishes the official chart, [`gitlab/gitlab` on charts.gitlab.io](https://charts.gitlab.io/), maintained by GitLab itself; its version numbering tracks the application version through a published mapping, not a shared major number. Chart **10.6.4** installs **GitLab 19.6.3**, the patch this manual is written against. Add the repository and update it:
+
+```console
+$ helm repo add gitlab https://charts.gitlab.io/
+```
+
+```console
+$ helm repo update gitlab
+```
+
+Since chart v10.0.0 the bundled PostgreSQL, Redis and MinIO subcharts are gone; the chart only runs GitLab's own application components and expects PostgreSQL, Redis and S3-compatible object storage you already run (see the [Databases Field Manual](/docs/databases/) and the [Object Storage Field Manual](/docs/object_storage/)). Create the two application Secrets the chart reads by name, and a separate one for the container registry, which configures its storage independently of the rest of the application:
+
+```console
+$ kubectl create secret generic gitlab-postgres -n gitlab --from-literal=password='<password>'
+```
+
+```console
+$ kubectl create secret generic gitlab-redis -n gitlab --from-literal=password='<password>'
+```
+
+Save the connection details for the application's object storage (artifacts, LFS, uploads and packages), pointing at the S3-compatible endpoint from the Object Storage Field Manual:
+
+```yaml
+# object-storage.yaml
+provider: AWS
+region: us-east-1
+endpoint: https://object-storage.example.test
+aws_access_key_id: <access-key>
+aws_secret_access_key: <secret-key>
+path_style: true
+```
+
+```console
+$ kubectl create secret generic gitlab-object-storage -n gitlab --from-file=connection=object-storage.yaml
+```
+
+Save the registry's own storage driver configuration; it uses the registry's native format, not the `appConfig.object_store` form above:
+
+```yaml
+# registry-storage.yaml
+s3:
+  accesskey: <access-key>
+  secretkey: <secret-key>
+  bucket: gitlab-registry
+  region: us-east-1
+  regionendpoint: https://object-storage.example.test
+  v4auth: true
+```
+
+```console
+$ kubectl create secret generic registry-storage -n gitlab --from-file=config=registry-storage.yaml
+```
+
+Save the settings a lab actually changes. Point `global.hosts.domain` at a real DNS name you control, because the chart issues certificates and builds URLs from it, and point the database and cache hosts at the services you already run:
+
+```yaml
+# values.yaml
+global:
+  hosts:
+    domain: gitlab.example.test
+  edition: ce          # Community Edition; set "ee" if you hold an Enterprise license.
+  psql:
+    host: postgres.gitlab.svc.cluster.local
+    password:
+      secret: gitlab-postgres
+      key: password
+  redis:
+    host: redis.gitlab.svc.cluster.local
+    password:
+      secret: gitlab-redis
+      key: password
+  appConfig:
+    object_store:
+      enabled: true
+      connection:
+        secret: gitlab-object-storage
+        key: connection
+  registry:
+    bucket: gitlab-registry
+registry:
+  storage:
+    secret: registry-storage
+    key: config
+certmanager-issuer:
+  email: admin@example.test   # cert-manager's ACME account email for the Let's Encrypt issuer the chart installs.
+gitlab-runner:
+  install: false        # Register runners separately; see Runners below.
+```
+
+Install the chart, pinned to the version that matches the GitLab release in this manual:
+
+```console
+$ helm install gitlab gitlab/gitlab --version 10.6.4 --namespace gitlab --create-namespace -f values.yaml
+```
+
+Confirm every component came up; a first install takes several minutes while migrations run against the external database:
+
+```console
+$ kubectl get pods -n gitlab
+```
+
+Read the generated `root` password once the Toolbox pod finishes migrations:
+
+```console
+$ kubectl get secret gitlab-gitlab-initial-root-password -n gitlab -o jsonpath='{.data.password}' | base64 --decode
+```
+
+GitLab Runner has its own chart in the same repository, [`gitlab/gitlab-runner`](https://charts.gitlab.io/), for registering Kubernetes executor runners against this instance or against GitLab.com; [Runners](#runners) covers registration and tags, which apply the same way regardless of chart or package install.
+
+### On Kubernetes With Manifests
+
+Skip hand-written manifests: the Helm chart is the only Kubernetes install GitLab documents and tests, and reproducing its Gitaly StatefulSet, Puma and Sidekiq Deployments, and the dozen Secrets and ConfigMaps it generates by hand would only trail the chart's own templates.
+
+### With Docker Compose
+
+Choose Compose for a single host without Kubernetes; this is the path the Linux package install elsewhere in this manual replaces when you prefer containers to a system package. The official image bakes in every bundled service the same way the package does, configured through one block of Omnibus settings. Omnibus derives nginx's listen port from `external_url`, so the URL below names the published port directly; a plain `http://` scheme also skips the built-in Let's Encrypt flow a `https://` URL would trigger, which cannot complete for a lab domain nobody can resolve:
+
+```yaml
+# compose.yaml
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:19.6.3-ce.0
+    hostname: gitlab.example.test
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://gitlab.example.test:8929'
+        gitlab_rails['gitlab_shell_ssh_port'] = 2224
+    ports:
+      - "127.0.0.1:8929:8929"
+      - "127.0.0.1:2224:22"
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+    shm_size: "256m"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8929/-/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    restart: unless-stopped
+
+volumes:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:
+```
+
+Use `gitlab/gitlab-ee:19.6.3-ee.0` instead if you hold an Enterprise license; both tags publish on the same schedule. Bring the container up; the first start takes several minutes to run `gitlab-ctl reconfigure` on its own:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm the application answers, including its dependent services:
+
+```console
+$ docker compose exec gitlab curl -sf 'http://localhost:8929/-/readiness?all=1'
+```
+
+These three paths are a lab starting point. Before production, move the generated root password and OAuth secrets into a secret store (see the [Secrets Field Manual](/docs/secrets/)), put real TLS in front of the HTTPS port (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), and move PostgreSQL, Redis and object storage to services you back up and scale independently of the GitLab release itself; [Self-Managed Administration](#self-managed-administration) covers backup either way.
 
 ## Anatomy of `.gitlab-ci.yml`
 
@@ -607,6 +782,22 @@ $ sudo gitlab-rake gitlab:background_migrations:list
 
 ## When It Breaks
 
+### Toolbox Pod Crash Loops After a Helm Install
+
+Symptom: the `gitlab-toolbox` or a `-migrations` Job pod crash loops right after `helm install`, and `kubectl get pods -n gitlab` never reaches a steady state. Likely causes, in order: the external PostgreSQL host in `global.psql.host` is unreachable from the cluster, the password Secret's key does not match `global.psql.password.key`, or the database does not exist yet. Read the pod's own error, which names the connection it tried:
+
+```console
+$ kubectl logs -n gitlab job/gitlab-migrations
+```
+
+Confirm the Secret has the key the chart expects:
+
+```console
+$ kubectl get secret gitlab-postgres -n gitlab -o jsonpath='{.data}'
+```
+
+Fix the host, the Secret key, or create the database, then let Helm retry the Job on the next `helm upgrade` rather than deleting pods by hand.
+
 ### Pipeline Not Triggering
 
 You push and no pipeline appears. Lint the configuration first:
@@ -693,6 +884,10 @@ Push fails with `You are not allowed to push code to protected branches on this 
 
 | Task | Command or Keyword |
 | --- | --- |
+| Install with Helm | `helm install gitlab gitlab/gitlab --version 10.6.4 -n gitlab --create-namespace -f values.yaml` |
+| Install with Compose | `docker compose up -d` |
+| Initial root password (Helm) | `kubectl get secret gitlab-gitlab-initial-root-password -n gitlab -o jsonpath='{.data.password}' \| base64 --decode` |
+| Readiness check | `curl -sf 'http://<host>/-/readiness?all=1'` |
 | Validate `.gitlab-ci.yml` | `glab ci lint` |
 | Decide whether a pipeline exists | `workflow:rules` |
 | Decide whether a job runs | `rules:` with `if`, `changes`, `exists` |
@@ -724,6 +919,11 @@ Push fails with `You are not allowed to push code to protected branches on this 
 ## Sources
 
 - [GitLab 19.6 release notes](https://docs.gitlab.com/releases/19/gitlab-19-6-released/): the release, its date and the Runner 19.6 changes.
+- [GitLab Helm chart](https://docs.gitlab.com/charts/) and [chart quickstart](https://docs.gitlab.com/charts/quickstart/): the official `gitlab/gitlab` chart, its repository and the minimal install flags.
+- [Bundled chart migration](https://docs.gitlab.com/charts/installation/migration/bundled_chart_migration/) and [external object storage](https://docs.gitlab.com/charts/advanced/external-object-storage/): why chart v10.0.0 requires external PostgreSQL, Redis and object storage, and the `registry.storage` keys.
+- [GitLab Runner Helm chart](https://charts.gitlab.io/): the separate `gitlab/gitlab-runner` chart for Kubernetes executor runners.
+- [Install GitLab in a Docker container](https://docs.gitlab.com/install/docker/installation): the official Compose example, `GITLAB_OMNIBUS_CONFIG` and the image tag pattern.
+- [GitLab health check endpoints](https://docs.gitlab.com/administration/monitoring/health_check/): `/-/readiness`, `/-/liveness` and `/-/health`.
 - [CI/CD YAML syntax reference](https://docs.gitlab.com/ci/yaml/): every `.gitlab-ci.yml` keyword in this manual.
 - [CI/CD variables](https://docs.gitlab.com/ci/variables/): precedence, protected, masked and hidden variables, file variables, and the minimum role for pipeline variables.
 - [Variables troubleshooting](https://docs.gitlab.com/ci/variables/variables_troubleshooting/): `CI_DEBUG_TRACE` and its exposure of secrets.

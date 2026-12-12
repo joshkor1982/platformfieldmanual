@@ -3,7 +3,7 @@ title: "Flux Field Manual"
 description: "Bootstrap Flux, then reconcile, suspend, trace, upgrade, and debug GitOps delivery from the flux CLI."
 sidebar:
   label: "Flux"
-  order: 43
+  order: 58
 ---
 
 Download the [Flux PDF](/field-manuals/flux.pdf) for offline use, the [EPUB](/field-manuals/epub/flux.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#flux-field-manual).
@@ -12,7 +12,7 @@ Download the [Flux PDF](/field-manuals/flux.pdf) for offline use, the [EPUB](/fi
 
 This manual covers Flux 2 from the `flux` CLI: bootstrapping a cluster from Git, defining sources, Kustomizations and Helm releases, day-to-day reconcile and suspend, image automation, upgrades, and diagnosing the failures you meet most. It does not cover multi-tenancy lockdown, sharding or the Flux Operator in depth. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/).
 
-It was checked against the official Flux documentation on 2026-12-09 and written against **Flux 2.10**. Version 2.10.0 shipped on 2026-10-26, and the newest patch on the check date was 2.10.1 (2026-11-20). Flux 2.10 supports Kubernetes 1.35 (1.35.2 or later), 1.36 (1.36.1 or later) and 1.37; the project supports only the three newest Kubernetes minors. Upgrade warnings for 2.9 and 2.10 are in [Upgrading Flux](#upgrading-flux).
+It was checked against the official Flux documentation on 2026-12-12 and written against **Flux 2.10**. Version 2.10.0 shipped on 2026-10-26, and the newest patch on the check date was 2.10.2 (2026-12-10). Flux 2.10 supports Kubernetes 1.35 (1.35.2 or later), 1.36 (1.36.1 or later) and 1.37; the project supports only the three newest Kubernetes minors. Upgrade warnings for 2.9 and 2.10 are in [Upgrading Flux](#upgrading-flux). [Deploy Flux](#deploy-flux) covers installing the controllers with plain manifests, the official path, or with the community Helm chart `fluxcd-community/flux2` **2.20.0** (controller `appVersion` 2.10.0); Docker Compose does not apply, because Flux runs only as Kubernetes controllers.
 
 ## What Flux Is
 
@@ -32,11 +32,9 @@ A concrete example: a `GitRepository` named `fleet` tracks `main` every minute, 
 
 [Argo CD](/docs/argocd/) implements the same GitOps principles. Pick Flux when you want lightweight per-cluster controllers configured only through Kubernetes objects, with no UI or API server to run; pick Argo CD when teams want a web UI, SSO-backed RBAC and one control plane that deploys to many clusters.
 
-## Install and Bootstrap
+## Deploy Flux
 
-You need the `flux` CLI on your machine, then a cluster with the controllers running. Bootstrap does both cluster steps at once: it installs the controllers, commits the Flux manifests to a Git repository, and points the cluster at that repository so Flux manages its own upgrades from Git. Running it again is safe; it upgrades the controllers when the CLI is newer.
-
-Install the CLI with Homebrew:
+Flux runs only as a set of controllers on a Kubernetes cluster, so Docker Compose does not apply. Both methods below need the `flux` CLI on your machine first. Install it with Homebrew:
 
 ```console
 $ brew install fluxcd/tap/flux
@@ -59,6 +57,96 @@ Check cluster prerequisites before touching anything:
 ```console
 $ flux check --pre
 ```
+
+### On Kubernetes With Helm
+
+Choose Helm when your platform already deploys everything through Helm and you want flux-system managed the same way; most teams instead use the CLI's native install, covered next, because `flux bootstrap` wires the result to Git in one step. The Flux project itself publishes no Helm chart for its own controllers. A community chart, [`fluxcd-community/flux2` on Artifact Hub](https://artifacthub.io/packages/helm/fluxcd-community/flux2), maintained by the fluxcd-community on a best-effort basis, installs the same controllers. Its current release, chart 2.20.0, ships controller appVersion 2.10.0; a community chart release can lag the CLI's own patch version, so confirm the appVersion before you rely on a specific patch. The [Flux Operator](https://fluxoperator.dev/), a separate project this manual does not cover in depth, publishes its own official chart for teams that want declarative lifecycle management of the controllers instead.
+
+Add the chart repository:
+
+```console
+$ helm repo add fluxcd-community https://fluxcd-community.github.io/helm-charts
+```
+
+Update the local chart index:
+
+```console
+$ helm repo update fluxcd-community
+```
+
+Save a values file with the controllers a lab needs; the image automation controllers stay off until you reach [Image Automation](#image-automation):
+
+```yaml
+# values.yaml
+watchAllNamespaces: true   # Reconcile custom resources in every namespace, not only flux-system.
+installCRDs: true          # Install the Flux CRDs with the chart.
+sourceController:
+  create: true
+kustomizeController:
+  create: true
+helmController:
+  create: true
+notificationController:
+  create: true
+imageAutomationController:
+  create: false             # Set true and add imageReflectionController.create to follow Image Automation.
+imageReflectionController:
+  create: false
+multitenancy:
+  enabled: false            # Set true to apply the multi-tenancy lockdown this manual does not cover.
+```
+
+Install the chart, pinned, into its own namespace:
+
+```console
+$ helm install flux-system fluxcd-community/flux2 --version 2.20.0 --namespace flux-system --create-namespace -f values.yaml
+```
+
+Confirm every controller pod is running:
+
+```console
+$ kubectl get pods -n flux-system
+```
+
+Run the same health check the CLI path uses:
+
+```console
+$ flux check
+```
+
+### On Kubernetes With Manifests
+
+This is the official path, and the one `flux bootstrap` uses underneath, so prefer it unless something in your platform already standardized on Helm. Export the install manifests for a pinned version instead of hand-writing Deployments for each controller:
+
+```console
+$ flux install --version=v2.10.2 --namespace=flux-system --export > flux-system.yaml
+```
+
+Apply them:
+
+```console
+$ kubectl apply -f flux-system.yaml
+```
+
+Confirm every controller pod is running:
+
+```console
+$ kubectl get pods -n flux-system
+```
+
+Run Flux's own health check, which confirms the API versions, controller versions and cluster compatibility all agree:
+
+```console
+$ flux check
+```
+
+`flux bootstrap`, covered next, performs this same manifest install and then commits the manifests to a Git repository, so the cluster's install becomes self-managing. Running `flux install` directly, without bootstrap, suits a cluster where something else (this platform's own GitOps layer, or a packaging pipeline) already owns the Git side.
+
+A lab install has no persistence to size and no replicas to raise; production hardening for Flux is mostly about the Git side it reconciles against, not the controllers themselves. Protect the deploy key or token bootstrap uses, as [the Secrets manual](/docs/secrets/) covers, and decrypt Secrets at apply time with SOPS rather than committing them in the clear, as [Kustomizations](#kustomizations) shows.
+
+## Bootstrap a Cluster From Git
+
+With the controllers reachable by one of the methods above, or installed fresh by the command below, bootstrap wires the cluster to a Git repository so Flux manages its own upgrades from Git. Running it again is safe; it upgrades the controllers when the CLI is newer.
 
 Export a GitHub personal access token for bootstrap:
 
@@ -102,25 +190,13 @@ Grant the deploy key write access when image automation will push commits:
 $ flux bootstrap github --owner=<org> --repository=<repo> --path=clusters/<cluster> --read-write-key
 ```
 
-Install the controllers without any Git wiring:
-
-```console
-$ flux install
-```
-
-Write the install manifests to a file instead of applying them, for review or an airgapped transfer:
-
-```console
-$ flux install --export > flux-system.yaml
-```
-
 Verify a finished installation:
 
 ```console
 $ flux check
 ```
 
-The Flux Operator is a supported alternative to `flux bootstrap`: it manages the Flux installation declaratively and can upgrade the controllers on its own. This manual uses the CLI bootstrap path.
+The Flux Operator is a supported alternative to `flux bootstrap`: it manages the Flux installation declaratively and can upgrade the controllers on its own. This manual uses the CLI bootstrap path; [Deploy Flux](#deploy-flux) covers installing the controllers without wiring them to Git.
 
 :::caution
 `flux uninstall` deletes the Flux components, CRDs, and every Flux custom resource on the cluster. Workloads already deployed keep running, but nothing reconciles them afterward.
@@ -562,6 +638,24 @@ $ flux check
 
 ## When It Breaks
 
+### Install Fails Because a CRD Already Exists
+
+Symptom: `flux install`, `flux bootstrap`, or a Helm install of the community chart fails with `CustomResourceDefinition "kustomizations.kustomize.toolkit.fluxcd.io" already exists`, usually after switching install methods on the same cluster.
+
+Check which tool owns the CRDs:
+
+```console
+$ kubectl get crd kustomizations.kustomize.toolkit.fluxcd.io -o jsonpath='{.metadata.labels}'
+```
+
+A Helm-owned CRD carries `app.kubernetes.io/managed-by: Helm`; a manifest install carries Flux's own labels instead. Pick one installer per cluster. To move from a manifest install to the Helm chart, uninstall with the same method that created the resources first:
+
+```console
+$ flux uninstall --namespace=flux-system
+```
+
+Then install with the other method on a clean namespace, rather than layering one on top of the other.
+
 ### Kustomization Stuck Not Ready
 
 Symptom: `READY False` with a message such as `health check failed after 2m0s` or `dependency 'flux-system/infra' is not ready`, and the message never changes.
@@ -725,7 +819,10 @@ Then upgrade the controllers by running your bootstrap command again. Keep that 
 | Task | Command |
 | --- | --- |
 | Check prerequisites | `flux check --pre` |
+| Install with manifests, pinned | `flux install --version=v2.10.2 --namespace=flux-system --export \| kubectl apply -f -` |
+| Install with Helm | `helm install flux-system fluxcd-community/flux2 --version 2.20.0 -n flux-system --create-namespace -f values.yaml` |
 | Bootstrap | `flux bootstrap github --owner=<org> --repository=<repo> --path=clusters/<cluster>` |
+| Verify the install | `flux check` |
 | Everything not ready | `flux get all -A --status-selector ready=false` |
 | Reconcile now | `flux reconcile kustomization <name> --with-source` |
 | Pause and resume | `flux suspend kustomization <name>`, `flux resume kustomization <name>` |
@@ -756,5 +853,8 @@ Then upgrade the controllers by running your bootstrap command again. Keep that 
 - [ImageUpdateAutomation API](https://fluxcd.io/flux/components/image/imageupdateautomations/) (commit template data and marker comments)
 - [Flux 2.10.0 release notes](https://github.com/fluxcd/flux2/releases/tag/v2.10.0) (Kubernetes compatibility, notification v1, RBAC and image storage breaking changes)
 - [Flux 2.9.0 release notes](https://github.com/fluxcd/flux2/releases/tag/v2.9.0) (removal of `v1beta2` image and notification APIs)
-- [Flux releases](https://github.com/fluxcd/flux2/releases) (2.10.0 and 2.10.1 release dates)
+- [Flux releases](https://github.com/fluxcd/flux2/releases) (2.10.0, 2.10.1 and 2.10.2 release dates)
+- [`flux install` reference](https://fluxcd.io/flux/cmd/flux_install/) (`--version`, `--components-extra`, `--export` and the `ghcr.io/fluxcd` registry default)
+- [`flux2` chart on Artifact Hub](https://artifacthub.io/packages/helm/fluxcd-community/flux2) (community chart version, controller appVersion and toggles)
+- [Flux Operator](https://fluxoperator.dev/) (the separate, officially referenced lifecycle-management alternative to `flux bootstrap`)
 - [OpenGitOps principles](https://opengitops.dev/) (the four GitOps principles)
