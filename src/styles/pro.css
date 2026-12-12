@@ -293,6 +293,7 @@ body.pfm {
 .pfm .btn-primary { background: var(--btn-primary-bg); color: var(--btn-primary-ink); box-shadow: 0 1px 2px rgb(10 16 23 / .12); }
 .pfm .btn-primary:hover { background: var(--btn-primary-bg-hi); transform: translateY(-1px); }
 .pfm .btn-small { height: 32px; padding: 0 14px; font-size: 13px; }
+.pfm .btn-star { width: 16px; height: 16px; fill: currentColor; flex: none; }
 
 /* ---------- Sections ---------- */
 .pfm section.band { padding: var(--space-7) 0; }
@@ -552,7 +553,7 @@ body.pfm {
 .docs-nav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
 .header .site-title img { height: 26px; width: auto; }
 
-/* ---------- Start Here: one centered tile above the category grid ---------- */
+/* ---------- Start Here: one tile in the middle column above the category grid ---------- */
 /* Same tile, same size: the row uses the category grid and the tile sits in the middle column. */
 .pfm .start-row { display: grid; gap: var(--space-4); grid-template-columns: repeat(3, 1fr); margin-bottom: var(--space-4); }
 .pfm .start-row .tile-start { grid-column: 2; }
@@ -560,3 +561,11 @@ body.pfm {
   .pfm .start-row { display: flex; justify-content: center; }
   .pfm .start-row .tile-start { width: min(100%, calc(50% - var(--space-4) / 2)); min-width: min(100%, 300px); }
 }
+
+/* ---------- Figures in manuals: a light and a dark drawing, shown by theme ---------- */
+.pfm-fig { margin: 1.6rem 0; }
+.pfm-fig img { display: block; width: 100%; height: auto; border-radius: 12px; }
+.pfm-fig img.fig-d { display: none; }
+:root[data-theme='dark'] .pfm-fig img.fig-l { display: none; }
+:root[data-theme='dark'] .pfm-fig img.fig-d { display: block; }
+.pfm-fig figcaption { margin-top: .55rem; font-size: .88rem; color: var(--fg-muted); text-align: center; }
