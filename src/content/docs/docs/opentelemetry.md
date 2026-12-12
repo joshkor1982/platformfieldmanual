@@ -3,7 +3,7 @@ title: "OpenTelemetry Field Manual"
 description: "Instrument services, run the Collector, and prove what happens to telemetry when the backend is unreachable."
 sidebar:
   label: "OpenTelemetry"
-  order: 83
+  order: 86
 ---
 
 Download the [OpenTelemetry PDF](/field-manuals/opentelemetry.pdf) for offline use, the [EPUB](/field-manuals/epub/opentelemetry.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#opentelemetry-field-manual).

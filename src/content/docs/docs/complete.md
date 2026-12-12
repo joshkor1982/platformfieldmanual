@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 108 field manuals on one page, grouped by category."
+description: "All 111 field manuals on one page, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,7 +9,7 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 108 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
+All 111 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
 
 ## Contents
 
@@ -53,6 +53,8 @@ All 108 field manuals on one page, grouped the same way the library is organized
 - [Edge Hardware Field Manual](#edge-hardware-field-manual)
 - [Servers and Out-of-Band Management Field Manual](#servers-and-out-of-band-management-field-manual)
 - [Network Switches Field Manual](#network-switches-field-manual)
+- [Power Field Manual](#power-field-manual)
+- [Capacity Math Field Manual](#capacity-math-field-manual)
 
 **Provisioning**
 
@@ -87,6 +89,7 @@ All 108 field manuals on one page, grouped the same way the library is organized
 - [Kubescape Field Manual](#kubescape-field-manual)
 - [Pepr Field Manual](#pepr-field-manual)
 - [Compliance Field Manual](#compliance-field-manual)
+- [STIGs in Practice Field Manual](#stigs-in-practice-field-manual)
 - [Lula Field Manual](#lula-field-manual)
 - [Container Security Field Manual](#container-security-field-manual)
 - [Node and VM Hardening Field Manual](#node-and-vm-hardening-field-manual)
@@ -23702,6 +23705,1824 @@ The same switching chips run both, so the choice is about support and features. 
 - [Netplan reference](https://netplan.readthedocs.io/en/stable/netplan-yaml/): bond, VLAN and MTU keys for the node configuration.
 
 
+### Power Field Manual
+
+#### About This Manual
+
+This manual covers electrical power for computers outside a well-run data center: edge sites, field deployments, small server rooms and kits shipped between countries, from power units and plugs to UPS sizing, generators, coordinated shutdown with Network UPS Tools (NUT), UPS monitoring and shipping batteries. It leaves out building wiring and three-phase design (an electrician's work), small-board power and watchdogs ([the Edge Hardware manual](/docs/edge_hardware/)), BMC power control ([the Servers and Out-of-Band Management manual](/docs/servers_oob/)) and Prometheus itself ([the Prometheus manual](/docs/prometheus/)). It is for platform engineers who run hardware where power is unreliable or unfamiliar; [the Linux and systemd manual](/docs/linux_systemd/) covers the service management the shutdown sections assume.
+
+Every command, configuration key, default and shipping limit was checked against official sources on 2026-12-12. It was written against **Network UPS Tools 2.8.5** (released 2026-04-03), the Prometheus exporter **nut_exporter 3.3.0** (released 2026-05-15, image `ghcr.io/druggeri/nut_exporter:3.3.0`) with its Helm chart **nut-exporter 1.0.1**, and the **67th edition (2026) of the IATA Dangerous Goods Regulations**. Neither NUT nor the exporter is a CNCF project. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+
+:::caution
+You are not an electrician, and this manual does not make you one. Anything behind a wall plate, inside a breaker panel, UPS or generator, or wired to a battery bank larger than a portable unit is work for a qualified electrician under local code. This manual teaches you to plan, measure, plug in and monitor safely, and to know when to call one.
+:::
+
+#### What It Is
+
+Every computer turns electrical energy into computation and heat. Between the wall and the processor sits a chain: the utility or a generator, a breaker, a socket, a cord, often a UPS (uninterruptible power supply, a battery that carries the load through an outage) and a PDU (power distribution unit, a rack power strip), and the power supply unit (PSU) in each device, which turns alternating current into the low-voltage direct current the electronics use. A failure anywhere in the chain stops the machine, and an abrupt stop can corrupt a filesystem, a database or a cluster's quorum.
+
+In the field, the grid browns out (sags below normal voltage), a generator drifts off frequency, a breaker trips when ten servers start at once, a UPS battery quietly ages out, or a kit built for one country is plugged into another. Each has a cheap fix if you plan for it and an expensive one if you discover it on site.
+
+Four ideas carry the rest of this manual:
+
+| Idea | Plain Meaning | Example |
+| --- | --- | --- |
+| Power is a budget | Devices draw watts; circuits, UPSes and generators each supply a limited number. | A 15 A circuit at 120 V cannot run a 2,000 W rack. |
+| Heat equals power | Every watt drawn becomes heat the room must remove. | A rack drawing 1,500 W is a 1,500 W heater. |
+| Batteries buy time, not uptime | A UPS gives minutes: enough to ride through dips and shut down cleanly. | A 15-minute UPS does not survive a 2-hour outage. |
+| Shutdown and recovery are designed | Hosts stop in order before the battery dies and start in order when power returns. | Storage stops after the workloads that write to it, and starts before them. |
+
+#### First Moves in a Power Event
+
+When power goes wrong, a few decisions matter in the first minutes. This table gives them in order of urgency, each with the section that explains it.
+
+| You See | First Move | Read Next |
+| --- | --- | --- |
+| Smoke, a burning smell, a hot cord or plug | Cut power at the source if it is safe to reach. Do not touch damaged equipment. Call an electrician. | [Distribute Power in the Rack](#distribute-power-in-the-rack) |
+| The UPS is beeping | Check its status: `upsc <ups>@localhost ups.status`. `OB` means on battery, `OVER` means overloaded. | [The UPS Shows Overload](#the-ups-shows-overload) |
+| On battery with no generator coming | Shut down what you do not need, workloads first, so the battery lasts for what matters. Do not wait for the low-battery alarm. | [Shut Down and Recover in Order](#shut-down-and-recover-in-order) |
+| The generator has started | Watch whether the UPS returns to line power and stays there. If it keeps switching back to battery, the generator's power is too rough for it. | [The Generator Keeps Sending the UPS to Battery](#the-generator-keeps-sending-the-ups-to-battery) |
+| Power came back after an outage | Confirm every host powered on. Start network, then storage, then workloads. | [Hosts Stay Off After Power Returns](#hosts-stay-off-after-power-returns) |
+| A breaker tripped as the rack powered up | Do not reset it again and again. Start devices a few at a time. | [A Breaker Trips When the Rack Powers Up](#a-breaker-trips-when-the-rack-powers-up) |
+| You are packing a kit for another country | Read the input rating on every power supply, pack local cords, and check battery shipping limits. | [Power Around the World](#power-around-the-world) |
+
+#### Power Basics in Plain Terms
+
+Every later section uses a handful of units, defined here once.
+
+- **Volts (V)** measure electrical pressure. Mains power is 100 V to 240 V depending on the country.
+- **Amps (A)** measure current, how much electricity flows. Breakers, cords and sockets are rated in amps, and exceeding the rating heats the copper.
+- **Watts (W)** measure real power: the rate a device uses energy and turns it into work and heat.
+- **Volt-amperes (VA)** measure apparent power, volts multiplied by amps. In alternating current, voltage and current do not always rise and fall together, so VA can exceed W.
+- **Power factor (PF)** is W divided by VA, between 0 and 1. A supply with active power factor correction (active PFC) keeps it near 1; the 80 PLUS efficiency program requires 0.9 or higher.
+- **Watt-hours (Wh) and kilowatt-hours (kWh)** measure energy, power multiplied by time. Batteries are rated in Wh, utility bills in kWh.
+- **Hertz (Hz)** measures how many times per second alternating current reverses: 50 or 60.
+
+For single-phase power:
+
+```text
+VA = V x A
+W  = V x A x PF
+PF = W / VA
+Wh = W x hours
+```
+
+**Worked example.** A server's power supply label reads `100-240V~ 50/60Hz 7.4-3.7A`. Through a plug-in power meter on a 230 V socket, it shows 1.6 A, 350 W and 368 VA. Its power factor is 350 / 368 = 0.95. Running all day, it uses 350 W x 24 h = 8.4 kWh. The label's 3.7 A is the supply's maximum input current, not what this server draws today.
+
+Three-phase power, common in larger rooms, uses different arithmetic and safety rules; have an electrician size it.
+
+#### Power Around the World
+
+A kit that works in one country can fail, or burn, in another. This section covers what changes at the border.
+
+##### Voltage, Frequency and Plugs
+
+The world splits into two voltage families: 100 V to 127 V (North America, Japan and a few others) and 220 V to 240 V (most of the rest). IEC 60038, the standard for nominal voltages, sets 230 V for most low-voltage systems. Frequency is 60 Hz in the Americas and parts of Asia and 50 Hz in most other places; Japan uses 50 Hz in the east and 60 Hz in the west. North American server rooms also offer 208 V or 240 V circuits, where server supplies draw less current and run slightly more efficiently.
+
+Wall sockets differ by country. IEC TR 60083 documents the plug systems standardized in IEC member countries, and engineers name them by letter, Type A through Type N. The device end is universal: IEC 60320 standardizes the couplers between a cord and a device, up to 250 V and 16 A.
+
+| Connector | Rating Under IEC 60320 | Typical Use |
+| --- | --- | --- |
+| C13 cord into C14 inlet | 10 A | Servers, switches, monitors |
+| C19 cord into C20 inlet | 16 A | High-power and GPU servers, PDU inputs |
+| C14 to C13 jumper | 10 A | From a PDU outlet to a device |
+| C5 or C7 | 2.5 A | Laptop bricks and small adapters |
+
+North American listings often rate the same connectors higher (C13 up to 15 A, C19 up to 20 A); use the lowest rating among cord, connector and socket. Because the device end is universal, moving a server between countries usually means changing only the cord.
+
+| Region or Country | Nominal Voltage | Frequency | Common Socket Types |
+| --- | --- | --- | --- |
+| United States, Canada | 120 V (208 V and 240 V in server rooms) | 60 Hz | A, B |
+| Japan | 100 V | 50 Hz east, 60 Hz west | A, B |
+| Most of continental Europe | 230 V | 50 Hz | C, F (E in France and Belgium) |
+| United Kingdom, Ireland | 230 V | 50 Hz | G |
+| Australia, New Zealand | 230 V | 50 Hz | I |
+| China | 220 V | 50 Hz | A, C, I |
+| India | 230 V | 50 Hz | C, D, M |
+| Brazil | 127 V or 220 V, by city | 60 Hz | C, N |
+| South Korea | 220 V | 60 Hz | C, F |
+
+Treat this table as a planning start. Voltage and sockets vary within some countries and between buildings, so ask for a photo of the actual sockets and PDU labels before you ship.
+
+##### Auto-Ranging Supplies, Transformers and Adapters
+
+Read the input line on every power supply before you pack. `100-240V~ 50/60Hz` marks an **auto-ranging** supply that accepts either family and frequency and needs only the right cord. Almost all server, switch and laptop supplies are auto-ranging. A single voltage, such as `120V~ 60Hz`, marks **fixed-voltage** gear: some small UPSes, monitors, chargers, fans and older appliances.
+
+A **plug adapter** changes only the plug's shape, never the voltage: a 120 V-only device on a 230 V socket gets nearly double its rated voltage and usually dies within seconds. A **step-up or step-down transformer** changes voltage but not frequency; rate it well above the load in VA. Better, replace fixed-voltage gear with a local or auto-ranging equivalent, and buy a UPS for the destination's voltage.
+
+#### Budget a Kit
+
+Before a kit ships you need two numbers: the most it can draw at once, which sizes circuits, UPS and generator, and what it draws most of the time, which sets runtime, cooling and energy.
+
+##### Measure Real Draw, Not the Nameplate
+
+The **nameplate** on the label is a ceiling, not a forecast: a server with two 800 W supplies does not draw 1,600 W, because redundant supplies share the load. Measure each device idle and under its heaviest realistic load:
+
+- A **plug-in power meter** reads W, VA, PF and accumulated kWh for any device. Pack one.
+- A **metered PDU** shows the total current on a feed.
+- The **BMC** (baseboard management controller, the out-of-band computer on a server's motherboard) reports the server's own draw. [The Servers and Out-of-Band Management manual](/docs/servers_oob/) covers connecting to it.
+
+Read a server's power over IPMI with the DCMI (Data Center Manageability Interface) extension:
+
+```console
+$ ipmitool -I lanplus -H <bmc-address> -U <bmc-user> -E dcmi power reading
+```
+
+Over Redfish, current BMCs report it as `PowerWatts` in the chassis's `EnvironmentMetrics` resource:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u <bmc-user> https://<bmc-address>/redfish/v1/Chassis/<chassis-id>/EnvironmentMetrics | jq '.PowerWatts.Reading'
+```
+
+Older BMCs offer only the deprecated `Power` resource, where the number is `PowerControl[0].PowerConsumedWatts`.
+
+##### Inrush and the 80 Percent Rule
+
+When a power supply connects, it charges its input capacitors and for a few milliseconds draws far more than its running current. Twenty servers starting together when power returns can trip a breaker. Under IEC 60898-1, the standard for household circuit breakers, a Type B breaker trips instantly at 3 to 5 times its rating, Type C at 5 to 10 times and Type D at 10 to 20 times. Sites with many supplies on one circuit need staggered startup, covered in [Shut Down and Recover in Order](#shut-down-and-recover-in-order).
+
+A breaker is not meant to carry its full rating all day. In North America the National Electrical Code (NFPA 70) sizes circuits at 125 percent of any continuous load (one lasting three hours or more), so a continuous load may use only 80 percent of the breaker rating. Servers are continuous loads. Use 80 percent as your planning limit everywhere unless a local electrician gives you another number.
+
+| Circuit | Raw Capacity | 80 Percent Planning Limit |
+| --- | --- | --- |
+| 120 V, 15 A | 1,800 VA | 1,440 VA |
+| 120 V, 20 A | 2,400 VA | 1,920 VA |
+| 208 V, 30 A | 6,240 VA | 4,992 VA |
+| 230 V, 10 A | 2,300 VA | 1,840 VA |
+| 230 V, 16 A | 3,680 VA | 2,944 VA |
+
+##### The Power Budget Is the Cooling Budget
+
+All the power a device draws becomes heat. One watt is 3.412 BTU per hour (the unit air conditioners are rated in), and one "ton" of cooling is 12,000 BTU per hour, about 3.5 kW. A sealed cabinet, small room or vehicle has a cooling limit the same way a circuit has a current limit. [The Edge Hardware manual](/docs/edge_hardware/) covers thermal throttling in small devices.
+
+**Worked example.** A kit has three servers, a switch and a router, measured under heavy load at 400 W per server, 60 W and 20 W:
+
+```text
+Peak power       = 3 x 400 W + 60 W + 20 W       = 1,280 W
+Apparent power   = 1,280 W / 0.95 (measured PF)  = about 1,350 VA
+Current at 120 V = 1,350 VA / 120 V              = about 11.2 A
+Current at 230 V = 1,350 VA / 230 V              = about 5.9 A
+Heat             = 1,280 W x 3.412               = about 4,370 BTU/h (0.36 ton)
+Energy per day at a typical 900 W = 0.9 kW x 24 h = 21.6 kWh
+```
+
+On a 120 V, 15 A circuit, 1,350 VA fits the 1,440 VA planning limit with almost no room to grow; on a 230 V, 16 A circuit it uses under half. To roll these totals up across many racks, see [the Capacity Math manual](/docs/capacity_math/).
+
+#### Choose and Size a UPS
+
+A UPS keeps devices running through short dips and gives them time to shut down cleanly in long outages. This section covers the designs, sizing, runtime, batteries and testing.
+
+##### The Three UPS Designs
+
+IEC 62040-3, the UPS performance standard, classifies UPSes by how much of the input's behavior reaches the load:
+
+| Design | IEC 62040-3 Class | How It Works | Choose It For |
+| --- | --- | --- | --- |
+| Standby (offline) | VFD: output follows input voltage and frequency | The load runs on filtered mains; a relay switches it to the inverter when mains fails. | A modem or a single small device |
+| Line-interactive | VI: voltage regulated, frequency follows input | Adds an autotransformer that boosts low and trims high voltage without the battery. | Small racks on a reasonably clean grid |
+| Online double-conversion | VFI: output independent of input voltage and frequency | Converts all input to DC and back to AC continuously, so there is no switchover. | Generators, dirty power, anything critical |
+
+Standby and line-interactive units switch over in a few milliseconds, which most supplies ride through. An online unit isolates the load from drift and noise, at higher cost and heat; turn off its "eco" bypass mode on generator power. Buy "pure sine wave" output, for the reason in [Survive Generators and Dirty Power](#survive-generators-and-dirty-power).
+
+##### Size It in Both W and VA
+
+A UPS has two ratings, for example 1500 VA / 1350 W, and the load must fit under both. Cheaper units often rate far fewer watts than VA, such as 1500 VA / 900 W. The worked example's kit, 1,280 W and 1,350 VA, fits the first unit and overloads the second, though both say "1500 VA" on the box. Keep the steady load at or below about 80 percent of the watt rating, so inrush and growth do not overload it.
+
+Many UPSes have battery-backed outlets and surge-only outlets. Gear on a surge-only outlet loses power the instant mains fails, so label which is which.
+
+##### Estimate Runtime
+
+The vendor's runtime chart, measured for that model at each load, is the authority. Use this estimate to check it:
+
+```text
+Battery energy (Wh) = battery voltage x capacity (Ah) x number of batteries
+Runtime (hours)     = battery Wh x usable fraction x inverter efficiency / load W
+```
+
+**Worked example.** A UPS holds two 12 V, 9 Ah lead-acid batteries: 12 x 9 x 2 = 216 Wh. A lead-acid battery's Ah rating is measured over a slow 20-hour discharge, and it delivers much less at a UPS's fast rate; assume a usable fraction of 0.6 and an inverter efficiency of 0.90, and take real figures from the battery's constant-power table. For a 400 W load:
+
+```text
+Runtime = 216 Wh x 0.6 x 0.90 / 400 W = 0.29 hours, about 17 minutes
+```
+
+For lead-acid, halving the load usually more than doubles the runtime. Measure the real runtime once in a planned test and compare it with what NUT reports as `battery.runtime`.
+
+##### Battery Chemistry and Aging
+
+Most UPSes use **VRLA** (valve-regulated lead-acid) batteries: sealed, cheap and tolerant of constant charging. Schneider Electric gives its VRLA batteries a 3 to 5 year forecast life at 25 C, and its rule of thumb is that life halves for every 8.3 C above that: a battery good for 4 years at 25 C lasts about 2 years at 33 C. The inside of a UPS is warmer than the room.
+
+**Lithium iron phosphate (LiFePO4)** batteries are lighter, tolerate more cycles and usually carry a longer rated life, but cost more, often refuse to charge below freezing, and are dangerous goods to ship.
+
+Record each battery's install date, and replace on the vendor's schedule or when the UPS reports `RB` (replace battery), whichever comes first.
+
+##### Test the Battery
+
+A self-test briefly runs the load on battery and reports whether it held. Run one after installing or moving a UPS and on a schedule. With NUT installed, list the commands your UPS supports:
+
+```console
+$ upscmd -l rack-ups@localhost
+```
+
+Start a quick test as a NUT user allowed instant commands (`upsadmin` in [Deploy NUT and Power Monitoring](#deploy-nut-and-power-monitoring)):
+
+```console
+$ upscmd -u upsadmin rack-ups@localhost test.battery.start.quick
+```
+
+Read the result when it finishes:
+
+```console
+$ upsc rack-ups@localhost ups.test.result
+```
+
+A deep test (`test.battery.start.deep`) runs the battery down to recalibrate the runtime estimate and leaves little reserve until it recharges, so run it only in a maintenance window.
+
+#### Survive Generators and Dirty Power
+
+Grid power at many field sites, and nearly all generator power, is "dirty": voltage that sags and surges, frequency that wanders, and spikes from motors. This section explains what each does to computers.
+
+| Problem | What Happens | Protection |
+| --- | --- | --- |
+| Brownout | Supplies draw more current; weak ones reset; a line-interactive UPS boosts, then goes to battery. | Line-interactive or online UPS |
+| Surge or spike | A short overvoltage from lightning or switching damages input stages. | Surge protection, UPS input protection, a grounded site |
+| Frequency drift | Generators slow under sudden load and speed up when it drops. | Online double-conversion UPS |
+| Distortion and noise | The waveform is not a clean sine wave, and some supplies and UPSes reject it. | Online UPS, pure sine wave inverter, larger generator |
+
+##### Why Generators Trip Line-Interactive UPSes
+
+A line-interactive UPS goes to battery when input voltage or frequency leaves its acceptance window. A small or loosely regulated generator wanders outside that window as the load changes, so the UPS flips between battery and line and drains the battery while the generator runs fine. Fix it, in order of preference, with an online double-conversion UPS, a larger and better-regulated generator, or the UPS's low-sensitivity or wide-input setting. Compare the generator's frequency regulation with the UPS's input range before you pair them, and size the generator generously above the UPS following both vendors' guidance. Connecting a generator to building wiring needs a transfer switch so it can never feed the utility lines: an electrician's job every time.
+
+##### Simulated Sine Waves and Active PFC
+
+An inverter turns battery DC into AC. Cheap inverters and many small UPSes produce a **simulated** (or modified, or stepped) **sine wave**. CyberPower documents that the gap in a simulated sine wave can make active PFC power supplies shut down when the UPS goes to battery. Servers, switches and most recent computers use active PFC, so buy pure sine wave UPSes and inverters for IT gear.
+
+#### Run Off Grid and From Vehicles
+
+Some sites have no grid. This section covers what you need to plan the kit and brief the installer.
+
+##### Battery Banks and Inverters
+
+Size the inverter's continuous rating above the kit's peak watts and its surge rating above the inrush. Choose a higher bank voltage for larger loads: 600 W is 50 A at 12 V but 12.5 A at 48 V, and lower current means thinner, cooler cables. Size the bank from daily energy and the days of autonomy (how long the kit runs with no charging):
+
+```text
+Bank energy (Wh) = daily energy (Wh) x days of autonomy / usable depth of discharge
+```
+
+Usable depth of discharge is the fraction of the bank you plan to use; lead-acid ages fast when discharged deeply, LiFePO4 tolerates more. Take it from the datasheet.
+
+:::danger
+A battery bank delivers enough current into a short circuit to weld tools and start fires. Every bank needs a fuse or breaker on the positive conductor close to the battery, correctly sized cable and a disconnect. Have a qualified installer build anything larger than a portable power station.
+:::
+
+##### Solar and a Daily Energy Budget
+
+A panel's watt rating is its output under standard test conditions. Real output depends on the site's **peak sun hours**, the hours per day of sunlight equivalent to that condition, which vary by place and season. NREL's PVWatts calculator gives estimates for any location and uses a default of 14 percent for system losses such as soiling, shading and wiring (temperature losses come on top).
+
+**Worked example.** A kit averages 150 W all day:
+
+```text
+Daily energy    = 150 W x 24 h                                   = 3,600 Wh
+Panel watts     = 3,600 Wh / (4 sun hours x 0.86 after losses)  = about 1,050 W
+After battery and inverter losses (assume 0.85 combined)        = about 1,240 W
+Bank for 2 days = 3,600 Wh x 2 / 0.8 usable (LiFePO4 assumption) = 9,000 Wh
+```
+
+The 4 sun hours, 0.85 and 0.8 are assumptions. Use your site's worst month, not the yearly average; winter decides whether the kit survives.
+
+##### Vehicle Power
+
+An alternator charges the starter battery only while the engine runs, and an inverter on the starter battery can leave you unable to start. Use a separate auxiliary battery charged through a DC-to-DC charger, which isolates it from the starter battery, and a low-voltage disconnect that cuts the load before the battery is damaged. Budget the kit against the auxiliary battery's Wh as you would a UPS.
+
+#### Distribute Power in the Rack
+
+Inside the rack, power reaches each device through PDUs and cords. This section covers PDUs, dual feeds, cords and grounding.
+
+##### PDU Types
+
+| Type | What It Adds | Use It For |
+| --- | --- | --- |
+| Basic | Outlets and a breaker | Simple, low-cost racks |
+| Metered | Total current on a display or network interface | Knowing how close a feed is to its limit |
+| Monitored per outlet | Current per outlet | Measuring each device |
+| Switched | Remote on, off and cycle per outlet, often with startup sequencing | Rebooting a device with no BMC, staggered startup |
+
+A switched PDU is a second out-of-band path; secure its management port as you would a BMC's.
+
+##### A and B Feeds
+
+Servers with two power supplies survive losing one feed only if the feeds are independent: supply 1 to PDU A, supply 2 to PDU B, on different circuits and ideally different UPSes. When feed A fails, feed B carries everything, so size each feed to carry the whole load within its planning limit. In normal operation each side then runs at no more than half its limit. A rack that loads both sides to 70 percent works every day until feed A fails, then trips feed B. Alert on lost power supply redundancy with the BMC monitoring in [the Servers and Out-of-Band Management manual](/docs/servers_oob/).
+
+##### Cords
+
+Replace any cord that is warm, discolored or cut. Do not chain power strips, run cords under rugs or through doors, or leave a heavily loaded cord coiled, which sheds heat poorly.
+
+##### Grounding and Earthing
+
+The ground (earth) conductor gives fault current a path back to the breaker, so a fault trips the breaker instead of making the chassis live, and gives surge protectors somewhere to send a spike. Power supplies also leak a small current to ground by design.
+
+A missing ground, from a two-pin adapter, a broken socket or a site with no earth, shows up as a tingle from a chassis, surge protection that does nothing, and errors or damaged ports on copper cables between devices on different grounds. Check every unfamiliar socket with a plug-in socket tester for that socket type, and never use an adapter that drops the ground pin. Between buildings, which may sit at different ground potentials, use fiber rather than copper.
+
+A residual current device (RCD, called a GFCI in North America) trips when current leaks to ground. Each supply's small leakage adds up, so a full rack on one RCD-protected circuit can trip it at power-on with nothing faulty. Spread the load across circuits and ask an electrician.
+
+:::caution
+Call an electrician when a socket tests wrong, a breaker or RCD trips repeatedly, a cord or plug is hot, you need a new circuit or socket, a generator must connect to building wiring, or anything smells of burning. Do not open a PDU, UPS or power supply.
+:::
+
+#### Shut Down and Recover in Order
+
+A UPS buys minutes, and what you do with them decides whether the site comes back cleanly. This section designs the shutdown and the recovery; [Deploy NUT and Power Monitoring](#deploy-nut-and-power-monitoring) turns the design into configuration.
+
+##### How NUT Coordinates a Shutdown
+
+Network UPS Tools (NUT) is the standard open-source software for this job, in three layers:
+
+| Part | Runs On | What It Does |
+| --- | --- | --- |
+| Driver, such as `usbhid-ups` | The host cabled to the UPS | Talks to the UPS over USB, serial or network and reads its variables. |
+| `upsd` | The same host | Shares the UPS's status with authorized clients on TCP port 3493. |
+| `upsmon` | Every host the UPS feeds | Watches the status and shuts its host down when the UPS becomes critical. |
+
+One host's `upsmon` is the **primary**: cabled to the UPS, last to shut down, and the one that tells the UPS to cut power. Every other host runs a **secondary**. NUT 2.8.0 replaced the old master and slave names with primary and secondary; the old keywords still work.
+
+When mains fails, the UPS reports `OB` (on battery). When it reports `LB` (low battery), or crosses thresholds you set, it is critical and this runs:
+
+1. The primary sets the forced shutdown flag (`FSD`) on the UPS.
+2. Every secondary sees `FSD`, logs out of `upsd` and shuts its host down.
+3. The primary waits up to `HOSTSYNC` seconds (default 15) for the secondaries to log out, then shuts itself down. A secondary logs out when its shutdown starts, not when it finishes.
+4. The primary writes the power-down flag file (`POWERDOWNFLAG`, usually `/etc/killpower`). At the very end of its shutdown, the `nutshutdown` hook that NUT installs for systemd sees the flag and runs `upsdrvctl shutdown`, which tells the UPS to cut its output after `offdelay` seconds.
+5. The UPS cuts power to everything it feeds. When mains returns, it waits `ondelay` seconds and restores power, and every host starts as if it had been unplugged.
+
+Cutting power in step 5 is deliberate: a host that shut itself down cleanly otherwise waits for its power button.
+
+##### Order the Shutdown: Workloads, Storage, Network
+
+Stop what writes data before what stores it, and what stores it before the network that connects them:
+
+1. **Workloads first.** Application and compute hosts shut down after a few minutes on battery, using NUT's `upssched` timer, which saves battery and leaves storage idle.
+2. **Storage next.** Storage and database hosts shut down when the UPS goes critical, after their clients are gone.
+3. **The NUT primary last.** The UPS then cuts power after `offdelay`.
+4. **Network gear at the end.** Switches have nothing to shut down, but they must be on the UPS: secondaries reach `upsd` through them, and a secondary that loses contact while on battery treats the UPS as critical after `DEADTIME` (default 15 seconds) and shuts down.
+
+Because the primary does not wait for secondaries to finish, the slowest secondary's shutdown must fit inside the primary's own shutdown plus `offdelay`. Set the low-battery threshold from the same budget:
+
+```text
+Low-battery runtime threshold >= slowest host's shutdown time + offdelay + safety margin
+```
+
+A storage host that needs 4 minutes, an `offdelay` of 180 seconds and a 3-minute margin give a threshold of at least 600 seconds.
+
+##### Make Shutdown Safe for Data
+
+A clean shutdown protects data only if every layer finishes inside the budget:
+
+- **Databases** flush and close on the service manager's stop signal, unless a stop timeout (`TimeoutStopSec=` in systemd) runs past the battery. [The Databases manual](/docs/databases/) covers how PostgreSQL recovers from its write-ahead log after an abrupt stop.
+- **Kubernetes nodes** stop their pods during shutdown only when the kubelet's graceful node shutdown is configured: the feature is enabled, but both settings default to zero, which turns it off. Add them to each node's kubelet configuration file, with the total inside your battery budget. The kubelet then holds a systemd inhibitor lock to delay shutdown; [the Kubernetes manual](/docs/kubernetes/) covers the file.
+
+  ```yaml
+  # Added to the existing KubeletConfiguration file on each node.
+  # Total time the node delays shutdown to stop its pods.
+  shutdownGracePeriod: 120s
+  # The last part of that time, reserved for critical pods.
+  shutdownGracePeriodCriticalPods: 30s
+  ```
+
+- **Disks and controllers** can hold acknowledged writes in volatile cache. Prefer SSDs with power-loss protection for state, and never force a RAID controller's write-back cache on when its battery has failed ([the Servers and Out-of-Band Management manual](/docs/servers_oob/) explains why).
+- **Backups** are the last line; [the Backup and Recovery manual](/docs/backup_recovery/) covers testing the restore.
+
+##### Power On After the Outage
+
+Set every host to power on when power returns, or the UPS's power cycle does nothing. On servers, the BMC's power restore policy is `PowerRestorePolicy` in Redfish, with values `AlwaysOn`, `AlwaysOff` and `LastState`. Use `AlwaysOn` for hosts NUT shuts down: NUT turned them off before the power cut, so `LastState` keeps them off. With IPMI:
+
+```console
+$ ipmitool -I lanplus -H <bmc-address> -U <bmc-user> -E chassis policy always-on
+```
+
+On small boxes the same option is in firmware setup, named something like "Restore on AC Power Loss".
+
+##### Start in Reverse Order, a Few at a Time
+
+Bring power back in the reverse order of shutdown, spreading the inrush: network, then storage, then workloads. A switched PDU's per-outlet sequencing, a BMC power-on delay (Redfish defines `PowerOnDelaySeconds`, and many firmwares offer a fixed or random delay), and service dependencies that make a workload wait for its storage all serve this.
+
+#### Deploy NUT and Power Monitoring
+
+This section installs what the previous section designed. NUT runs from the operating system's packages on each host, because its driver needs the UPS's cable and `upsmon` must be able to shut the host down, which a container cannot do reliably. The Prometheus exporter for NUT is a stateless network service, so Kubernetes with Helm, Kubernetes with manifests and Docker Compose all apply to it.
+
+The examples use one UPS named `rack-ups`, a NUT primary at `192.0.2.10`, and secondaries on the same management network. Debian and Ubuntu keep the configuration in `/etc/nut`; Fedora and RHEL packages use `/etc/ups`.
+
+##### On the Hosts With Packages
+
+Install the server and client on the NUT primary:
+
+```console
+$ sudo apt install nut-server nut-client
+```
+
+Install only the client on each secondary:
+
+```console
+$ sudo apt install nut-client
+```
+
+With the UPS's USB cable connected to the primary, find it and print a ready-made `ups.conf` section:
+
+```console
+$ sudo nut-scanner -U
+```
+
+Write `/etc/nut/ups.conf` on the primary. `ignorelb` and the `override` lines make NUT declare low battery from your thresholds instead of the UPS's own warning, which many units raise too late:
+
+```ini
+maxretry = 3
+
+[rack-ups]
+    driver = usbhid-ups
+    port = auto
+    desc = "Rack UPS feeding three hosts and the switch"
+    # Declare low battery from these thresholds, not the UPS's own late flag.
+    ignorelb
+    override.battery.charge.low = 30
+    override.battery.runtime.low = 600
+    # After the kill-power command, wait this many seconds before cutting output.
+    offdelay = 180
+    # When mains returns, wait this many seconds before restoring output.
+    # Keep ondelay greater than offdelay.
+    ondelay = 240
+```
+
+The driver's defaults are 20 seconds for `offdelay` and 30 for `ondelay`. Many CyberPower models divide these delays by 60 and round down, so read the `usbhid-ups` manual page for your model.
+
+Write `/etc/nut/upsd.conf` so `upsd` answers on loopback and on the management address. Name specific addresses: `0.0.0.0` beside `127.0.0.1` makes `upsd` fail to start, because the wildcard already covers loopback.
+
+```ini
+LISTEN 127.0.0.1 3493
+LISTEN 192.0.2.10 3493
+```
+
+Write `/etc/nut/upsd.users` with one account per role. The `upsmon` line grants a monitor's actions, and `instcmds` lets the admin start battery tests:
+
+```ini
+[upsmon-primary]
+    password = <primary-password>
+    upsmon primary
+
+[upsmon-secondary]
+    password = <secondary-password>
+    upsmon secondary
+
+[upsadmin]
+    password = <admin-password>
+    instcmds = test.battery.start.quick
+    instcmds = test.battery.start.deep
+```
+
+Write `/etc/nut/upsmon.conf` on the primary. `HOSTSYNC` gives secondaries longer than the default to start their shutdown:
+
+```ini
+MONITOR rack-ups@localhost 1 upsmon-primary <primary-password> primary
+MINSUPPLIES 1
+SHUTDOWNCMD "/sbin/shutdown -h +0"
+POWERDOWNFLAG "/etc/killpower"
+HOSTSYNC 60
+FINALDELAY 5
+NOTIFYFLAG ONBATT SYSLOG+WALL
+NOTIFYFLAG ONLINE SYSLOG+WALL
+NOTIFYFLAG LOWBATT SYSLOG+WALL
+NOTIFYFLAG FSD SYSLOG+WALL
+NOTIFYFLAG REPLBATT SYSLOG+WALL
+```
+
+Write `/etc/nut/nut.conf` on the primary. `MODE=netserver` starts the driver, `upsd` and `upsmon` and allows network clients. `POWEROFF_WAIT` handles the power race in [Hosts Stay Off After Power Returns](#hosts-stay-off-after-power-returns): if the UPS never cuts power, the host reboots after this wait instead of staying halted. Set it longer than the battery could last.
+
+```ini
+MODE=netserver
+POWEROFF_WAIT=15m
+```
+
+The files hold passwords, so give them to root and the `nut` group:
+
+```console
+$ sudo chown root:nut /etc/nut/nut.conf /etc/nut/ups.conf /etc/nut/upsd.conf /etc/nut/upsd.users /etc/nut/upsmon.conf
+```
+
+Remove access for everyone else:
+
+```console
+$ sudo chmod 640 /etc/nut/nut.conf /etc/nut/ups.conf /etc/nut/upsd.conf /etc/nut/upsd.users /etc/nut/upsmon.conf
+```
+
+On systemd hosts NUT runs one driver service per UPS section, named `nut-driver@<section>.service`. Register `rack-ups`:
+
+```console
+$ sudo upsdrvsvcctl resync
+```
+
+Restart the server and the monitor:
+
+```console
+$ sudo systemctl restart nut-server.service nut-monitor.service
+```
+
+Confirm the UPS reports `OL` (on line), usually with `CHRG` (charging):
+
+```console
+$ upsc rack-ups@localhost ups.status
+```
+
+Allow TCP port 3493 on the primary from the management network only.
+
+On each secondary, set `MODE=netclient` in `/etc/nut/nut.conf`, and write `/etc/nut/upsmon.conf` pointing at the primary:
+
+```ini
+MONITOR rack-ups@192.0.2.10 1 upsmon-secondary <secondary-password> secondary
+MINSUPPLIES 1
+SHUTDOWNCMD "/sbin/shutdown -h +0"
+NOTIFYFLAG ONBATT SYSLOG+WALL
+NOTIFYFLAG ONLINE SYSLOG+WALL
+```
+
+Restrict both files as on the primary, then restart the monitor:
+
+```console
+$ sudo systemctl restart nut-monitor.service
+```
+
+Confirm the secondary reads the UPS across the network:
+
+```console
+$ upsc rack-ups@192.0.2.10 ups.status
+```
+
+###### Shut Workload Hosts Down Early
+
+Workload hosts should not wait for low battery. NUT's `upssched` runs timers on UPS events. On each workload secondary, add these lines to `upsmon.conf` so `upsmon` hands the two events to `upssched`:
+
+```ini
+NOTIFYCMD /usr/sbin/upssched
+NOTIFYFLAG ONBATT SYSLOG+WALL+EXEC
+NOTIFYFLAG ONLINE SYSLOG+WALL+EXEC
+```
+
+Write `/etc/nut/upssched.conf`:
+
+```ini
+CMDSCRIPT /usr/local/sbin/upssched-cmd
+PIPEFN /run/nut/upssched.pipe
+LOCKFN /run/nut/upssched.lock
+
+# Five minutes on battery: shut this host down early.
+AT ONBATT * START-TIMER early-shutdown 300
+# Mains came back first: cancel the timer.
+AT ONLINE * CANCEL-TIMER early-shutdown
+```
+
+Write `/usr/local/sbin/upssched-cmd` and make it executable (`sudo chmod 755`). It runs as the unprivileged `nut` user and cannot call `shutdown` itself, so it asks the local `upsmon` to run the shutdown with `upsmon -c fsd`. On a secondary this shuts down only that host and leaves the UPS alone. Never use it on the primary, where it shuts down every host on the UPS and cuts the UPS's power.
+
+```sh
+#!/bin/sh
+# upssched passes the expired timer's name as the first argument.
+case "$1" in
+  early-shutdown)
+    logger -t upssched-cmd "On battery for 5 minutes, shutting this host down early"
+    /usr/sbin/upsmon -c fsd
+    ;;
+  *)
+    logger -t upssched-cmd "Unrecognized timer: $1"
+    ;;
+esac
+```
+
+Reload `upsmon` to pick up the change:
+
+```console
+$ sudo systemctl reload nut-monitor.service
+```
+
+###### Rehearse a Power Failure
+
+Never trust a shutdown chain you have not watched work. First rehearse on a lab VM with NUT's `dummy-ups` driver, which reads UPS variables from a text file. Point the lab's `ups.conf` at it:
+
+```ini
+[rack-ups]
+    driver = dummy-ups
+    port = rack-ups.dev
+    desc = "Simulated UPS for rehearsals"
+```
+
+Create `/etc/nut/rack-ups.dev` with the UPS on line power:
+
+```text
+ups.status: OL CHRG
+battery.charge: 100
+battery.runtime: 1800
+ups.load: 35
+```
+
+Set the lab's `SHUTDOWNCMD` to `"/usr/bin/logger -t upsmon SHUTDOWN"` so nothing powers off. Edit the file to `ups.status: OB DISCHRG` (on battery, discharging) to watch `upssched` timers start, then to `ups.status: OB DISCHRG LB` to watch the primary set `FSD` and call its shutdown command. Follow it in the journal:
+
+```console
+$ journalctl -u nut-monitor.service -f
+```
+
+Then rehearse with the real UPS in a maintenance window, with current backups: unplug it from the wall, time each host's shutdown and return, and compare the times with your low-battery threshold.
+
+##### On Kubernetes With Helm
+
+Choose Helm when the cluster already runs Prometheus with it. The exporter's author publishes the chart from the project repository, [`charts/` in DRuggeri/nut_exporter](https://github.com/DRuggeri/nut_exporter/tree/master/charts), served from `https://druggeri.github.io/nut_exporter`; it is not listed on Artifact Hub. The exporter is maintained, Apache 2.0 licensed, and reads any UPS `upsd` serves.
+
+Add the chart repository:
+
+```console
+$ helm repo add nut-exporter https://druggeri.github.io/nut_exporter
+```
+
+Update your local copy of the chart index:
+
+```console
+$ helm repo update nut-exporter
+```
+
+Save `values.yaml`. Three settings fix defaults that fail as shipped: chart 1.0.1's default image tag (its `appVersion`, 3.2.6) was never published, its sample Secret holds a placeholder password, and its probes query the UPS, restarting the pod whenever `upsd` is briefly unreachable.
+
+```yaml
+image:
+  # Pin a published release. The chart's default tag, its appVersion 3.2.6,
+  # does not exist in the registry, so leaving this empty fails the image pull.
+  tag: "3.3.0"
+
+# The chart ships a sample password here. Reading UPS variables from upsd
+# needs no login, so remove the sample Secret entirely.
+envSecret: null
+
+env:
+  # The NUT server (upsd) that owns the UPS. Use its management address.
+  - name: NUT_EXPORTER_SERVER
+    value: "192.0.2.10"
+  # Variables to export. Add any your UPS reports; `upsc <ups>` lists them.
+  - name: NUT_EXPORTER_VARIABLES
+    value: "battery.charge,battery.runtime,battery.voltage,input.voltage,input.frequency,output.voltage,ups.load,ups.realpower,ups.status"
+
+# Probe the exporter's own endpoint. The chart default probes /ups_metrics,
+# which fails (and restarts the pod) whenever upsd is unreachable or serves
+# more than one UPS.
+livenessProbe:
+  httpGet:
+    path: /metrics
+    port: http
+readinessProbe:
+  httpGet:
+    path: /metrics
+    port: http
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+```
+
+Install the chart, pinned to the version this manual checked:
+
+```console
+$ helm upgrade --install nut-exporter nut-exporter/nut-exporter --version 1.0.1 --namespace power-monitoring --create-namespace -f values.yaml
+```
+
+Wait for the pod to report ready:
+
+```console
+$ kubectl get pods --namespace power-monitoring
+```
+
+In a separate terminal, forward the exporter's port to your workstation:
+
+```console
+$ kubectl port-forward --namespace power-monitoring svc/nut-exporter 9199:9199
+```
+
+Ask the exporter for the UPS's metrics:
+
+```console
+$ curl -s 'http://127.0.0.1:9199/ups_metrics?ups=rack-ups'
+```
+
+A working exporter returns lines such as `network_ups_tools_battery_runtime 1800` and `network_ups_tools_ups_status{flag="OL"} 1`. The pods need network reach to TCP 3493 on the primary.
+
+##### On Kubernetes With Manifests
+
+The exporter needs no operator, so plain YAML works as well. Its image runs as root unless told otherwise; this manifest sets a non-root user, which the exporter supports. Save it as `nut-exporter.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: power-monitoring
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nut-exporter
+  namespace: power-monitoring
+  labels:
+    app: nut-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nut-exporter
+  template:
+    metadata:
+      labels:
+        app: nut-exporter
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: nut-exporter
+          image: ghcr.io/druggeri/nut_exporter:3.3.0
+          env:
+            # The NUT server (upsd) that owns the UPS.
+            - name: NUT_EXPORTER_SERVER
+              value: "192.0.2.10"
+            - name: NUT_EXPORTER_VARIABLES
+              value: "battery.charge,battery.runtime,battery.voltage,input.voltage,input.frequency,output.voltage,ups.load,ups.realpower,ups.status"
+          ports:
+            - name: http
+              containerPort: 9199
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nut-exporter
+  namespace: power-monitoring
+  labels:
+    app: nut-exporter
+spec:
+  selector:
+    app: nut-exporter
+  ports:
+    - name: http
+      port: 9199
+      targetPort: http
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f nut-exporter.yaml
+```
+
+Wait for the rollout to finish:
+
+```console
+$ kubectl rollout status deployment/nut-exporter --namespace power-monitoring
+```
+
+Prove it answers with the `port-forward` and `curl` commands from the Helm subsection.
+
+##### With Docker Compose
+
+Compose fits a single host outside Kubernetes, such as the NUT primary or a small monitoring box at the site. The exporter keeps no state, so it needs no volume. Save this as `compose.yaml`:
+
+```yaml
+services:
+  nut-exporter:
+    image: ghcr.io/druggeri/nut_exporter:3.3.0
+    environment:
+      # The NUT server (upsd) that owns the UPS. Use an address upsd LISTENs on.
+      NUT_EXPORTER_SERVER: "192.0.2.10"
+      NUT_EXPORTER_VARIABLES: "battery.charge,battery.runtime,battery.voltage,input.voltage,input.frequency,output.voltage,ups.load,ups.realpower,ups.status"
+    ports:
+      - "9199:9199"
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9199/metrics"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+```
+
+The image is built on Alpine Linux, whose BusyBox provides the healthcheck's `wget`. Even on the primary, point `NUT_EXPORTER_SERVER` at the management address: inside the container, `127.0.0.1` is the container itself.
+
+Start the deployment:
+
+```console
+$ docker compose up -d
+```
+
+Check its status; `STATUS` reads `healthy` once the healthcheck passes:
+
+```console
+$ docker compose ps
+```
+
+Confirm it reads the UPS:
+
+```console
+$ curl -s 'http://localhost:9199/ups_metrics?ups=rack-ups'
+```
+
+##### Scrape and Alert From Prometheus
+
+The exporter reads the UPS only when scraped, one UPS per scrape, named in the `ups` parameter. Add one job per UPS to `prometheus.yml`; use `127.0.0.1:9199` as the target for Compose:
+
+```yaml
+scrape_configs:
+  - job_name: nut
+    metrics_path: /ups_metrics
+    params:
+      ups: [rack-ups]
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["nut-exporter.power-monitoring.svc:9199"]
+        labels:
+          ups: rack-ups
+rule_files:
+  - ups-alerts.yml
+```
+
+Save the alert rules as `ups-alerts.yml`. Each status flag is its own series, 1 when set:
+
+```yaml
+groups:
+  - name: ups
+    rules:
+      - alert: UPSOnBattery
+        expr: network_ups_tools_ups_status{flag="OB"} == 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS {{ $labels.ups }} is on battery"
+      - alert: UPSLowBattery
+        expr: network_ups_tools_ups_status{flag="LB"} == 1
+        labels:
+          severity: critical
+        annotations:
+          summary: "UPS {{ $labels.ups }} reports low battery; shutdown is imminent"
+      - alert: UPSRuntimeShort
+        expr: network_ups_tools_battery_runtime < 600
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS {{ $labels.ups }} estimates under 10 minutes of runtime"
+      - alert: UPSReplaceBattery
+        expr: network_ups_tools_ups_status{flag="RB"} == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS {{ $labels.ups }} asks for a battery replacement"
+      - alert: UPSLoadHigh
+        expr: network_ups_tools_ups_load > 80 or network_ups_tools_ups_status{flag="OVER"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "UPS {{ $labels.ups }} load is above 80 percent"
+      - alert: UPSMonitoringDown
+        expr: up{job="nut"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus cannot read UPS {{ $labels.ups }} through NUT"
+```
+
+Check the configuration and the rules it loads:
+
+```console
+$ promtool check config prometheus.yml
+```
+
+When the exporter cannot reach `upsd`, the scrape fails with HTTP 500, `up` drops to 0 and `UPSMonitoringDown` fires. Not every UPS reports every flag; watch yours through one rehearsal to learn which it sets. [The Prometheus manual](/docs/prometheus/) covers routing alerts.
+
+These deployments are a lab starting point. For production, add TLS and basic authentication to the exporter with `--web.config.file` if anything besides Prometheus can reach it ([the TLS Certificates manual](/docs/tls_certificates/)), move NUT passwords into your secret store ([the Secrets manual](/docs/secrets/)), and keep `upsd` reachable only from the management network.
+
+#### Ship a Kit and Its Batteries
+
+Batteries are the part of a kit regulators care about: lithium cells can enter thermal runaway, a self-sustaining fire, and the air rules change often. This section summarizes the rules in force on 2026-12-12. Confirm with the carrier or airline before every shipment; they may be stricter.
+
+##### UN Numbers and Air Cargo
+
+Dangerous goods carry a UN number that tells every handler what is in the box. **UN3480** is lithium-ion batteries shipped alone, such as spare UPS packs. **UN3481** is lithium-ion batteries packed with or contained in equipment, such as a UPS with spare packs in the same box, or a laptop. **UN3090** and **UN3091** are the lithium metal equivalents. Every lithium battery offered for air transport must be of a type that passed the UN Manual of Tests and Criteria, Part III, subsection 38.3; ask the vendor for the test summary before you buy.
+
+Under the 67th edition of the IATA Dangerous Goods Regulations, in force from 1 January 2026:
+
+- **UN3480** is forbidden as cargo on passenger aircraft, must carry a Cargo Aircraft Only label, and ships at a state of charge (SoC) of at most 30 percent.
+- **UN3481 packed with equipment** must ship at most at 30 percent SoC for batteries above 2.7 Wh, mandatory since 1 January 2026.
+- **UN3481 contained in equipment**: IATA strongly recommends 30 percent SoC but does not require it.
+
+Fully regulated shipments need a trained shipper, approved packaging, labels and a dangerous goods declaration. Plan weeks ahead and use a freight forwarder certified for dangerous goods. Lead-acid UPS batteries follow different rules; ask the forwarder.
+
+##### Batteries in Passenger Baggage
+
+IATA's passenger guidance (revised 31 March 2026) and the US FAA's PackSafe guidance (updated 11 August 2026) agree on the core limits:
+
+| Lithium-Ion Battery | Carry-On | Checked | Airline Approval |
+| --- | --- | --- | --- |
+| Up to 100 Wh, in a device | Yes | Yes, fully off | No |
+| Up to 100 Wh, spare | Yes | No | No |
+| Over 100 Wh to 160 Wh, in a device | Yes | Yes | Yes |
+| Over 100 Wh to 160 Wh, spare | Yes, at most two | No | Yes |
+| Over 160 Wh | No: ship as cargo | No | Not applicable |
+
+Power banks now have their own rule. Under the ICAO addendum of 27 March 2026, which IATA applies, a passenger may carry at most two power banks of 100 Wh or less, in carry-on only, and may not recharge them in flight; IATA forbids power banks above 100 Wh. FAA guidance still treats power banks as spare batteries, so the rules differ for a 100 to 160 Wh power bank. Follow the stricter rule on any international trip. The 68th edition of the IATA regulations takes effect on 1 January 2027 with these power bank changes.
+
+When a label shows only amp-hours, compute watt-hours:
+
+```text
+Wh = Ah x V      (mAh / 1000 x V)
+Example: 10,000 mAh at 3.7 V = 10 Ah x 3.7 V = 37 Wh
+```
+
+Tape exposed terminals or bag each spare, and keep spares and power banks with you if a carry-on is checked at the gate.
+
+##### What to Pack
+
+- C13 and C19 cords with the destination's plugs, and C13-to-C14 jumpers.
+- A plug-in power meter and a socket tester for the destination's socket type.
+- A spare power supply for each server model and each small device.
+- The UPS's USB or serial data cable, which NUT needs and which often goes missing.
+- Spare UPS batteries only when you can ship them legally and the site can store them cool.
+- A printed First Moves table and the site's shutdown order.
+
+#### When It Breaks
+
+Each entry gives the symptom, likely causes in order, the command that tells them apart, and the fix. Commands use the UPS `rack-ups` and the primary at `192.0.2.10`.
+
+##### The UPS Shows Overload
+
+Symptom: the UPS beeps continuously, shows overload, or NUT reports `OVER`.
+
+Causes, most likely first: the load exceeds the watt rating though it fits the VA rating; inrush after power returned; a device added without updating the budget; a printer or heater plugged into the UPS. Read the load as a percentage of capacity:
+
+```console
+$ upsc rack-ups@localhost ups.load
+```
+
+Many UPSes also report `ups.realpower` in watts; compare it with the watt rating. Move non-critical devices off, split the load across a second UPS, or replace the UPS with a larger watt rating. An overloaded UPS on battery shuts off far sooner than its chart says.
+
+##### Runtime Is Far Shorter Than Calculated
+
+Symptom: the UPS reaches low battery minutes after mains fails.
+
+Causes, most likely first: aged batteries, especially in a warm room; an estimate based on the 20-hour Ah rating; load growth; an uncalibrated runtime estimate. Read every battery variable, including charge, runtime and dates:
+
+```console
+$ upsc rack-ups@localhost | grep -E '^battery\.'
+```
+
+Run a quick test and read `ups.test.result`. Replace batteries that are past their rated life or fail, then run a deep test in a maintenance window and recompute the low-battery threshold from the measured runtime.
+
+##### Hosts Power Off Hard When Mains Fails
+
+Symptom: the instant mains drops, some hosts lose power with no NUT shutdown.
+
+Causes, most likely first: the host is on a surge-only outlet; the UPS battery is dead or disconnected; a simulated sine wave UPS and an active PFC supply; an overload that tripped the UPS on transfer. Check whether the UPS wants a new battery:
+
+```console
+$ upsc rack-ups@localhost ups.status
+```
+
+`RB` means replace the battery. Trace each cord to a battery-backed outlet. If hosts drop while the UPS stays up, check the datasheet for pure sine wave output, and replace the UPS if it is not.
+
+##### Gear Dies When Moved to a New Country
+
+Symptom: a device that worked at home will not power on, trips the breaker, or smells burnt.
+
+Causes, most likely first: a fixed-voltage device (often a UPS, monitor, charger or fan) on the wrong voltage through a plug adapter; an undersized transformer; frequency-sensitive gear. Read the device's input label: a single voltage that differs from the site's confirms it. Do not power a damaged unit again; replace it with a local or auto-ranging model and add every power label to the packing checklist.
+
+##### The Generator Keeps Sending the UPS to Battery
+
+Symptom: on generator power, the UPS switches between battery and line, and the battery drains while the generator runs.
+
+Causes, most likely first: generator frequency or voltage outside a line-interactive UPS's window; a generator too small for the load plus the UPS's charging; heavy loads on the same generator. Follow the transfers as they happen:
+
+```console
+$ journalctl -u nut-monitor.service -f
+```
+
+In another terminal, read the input frequency, if the UPS reports it:
+
+```console
+$ upsc rack-ups@localhost input.frequency
+```
+
+A frequency swinging away from 50 or 60 Hz confirms it. Use an online UPS on generator power, move heavy loads off the generator, use a larger or better-regulated generator, or, as a stopgap, set the UPS to low sensitivity.
+
+##### Hosts Stay Off After Power Returns
+
+Symptom: mains is back and the UPS is on line, but hosts stay off until someone presses their power buttons.
+
+Causes, most likely first: a power restore policy of `LastState` or `AlwaysOff`; mains returned during the shutdown, so the UPS never cycled power (the "power race"); a UPS that does not restore its output automatically. Read the host's policy from its BMC; the output names the `Power Restore Policy`:
+
+```console
+$ ipmitool -I lanplus -H <bmc-address> -U <bmc-user> -E chassis status
+```
+
+Set it to `always-on` as [Power On After the Outage](#power-on-after-the-outage) shows. For the power race, set `POWEROFF_WAIT` in the primary's `nut.conf`. Read the primary's `upsmon` log from the previous boot to confirm it reached the forced shutdown (the journal must be persistent):
+
+```console
+$ journalctl -b -1 -u nut-monitor.service
+```
+
+The final step, commanding the UPS off, runs after the journal stops and prints only to the console, so watch the primary's console during the next rehearsal.
+
+##### A Breaker Trips When the Rack Powers Up
+
+Symptom: the breaker or RCD trips as power returns or the rack starts, and holds when devices start a few at a time.
+
+Causes, most likely first: combined inrush on one circuit; summed leakage tripping an RCD; a steady load over the limit; a faulty device. Start devices one at a time with a plug-in meter on the feed. If the steady total fits and only startup trips, stagger startup with PDU sequencing or BMC power-on delays. If an RCD trips with a healthy load, spread the rack across circuits and call an electrician. If one device trips it alone, take it out of service.
+
+##### `upsc` Reports "Driver Not Connected" or "Data Stale"
+
+Symptom: `upsc` prints `Error: Driver not connected` or `Error: Data stale`.
+
+Causes, most likely first: the driver service stopped or crashed; a loose or unplugged USB cable; the driver lacks permission on the USB device; another program, such as `apcupsd` or a vendor agent, owns the UPS. Read the driver service's status and recent log:
+
+```console
+$ systemctl status nut-driver@rack-ups.service
+```
+
+Reseat the cable, run `sudo upsdrvsvcctl resync` and restart the driver. Remove any other UPS agent; only one program can own the UPS. `apcupsd` serves only APC units and its last release, 3.14.14, dates from 2016; NUT's `usbhid-ups` supports APC USB models.
+
+##### Secondaries Do Not Shut Down With the Primary
+
+Symptom: in a test, the primary shuts down but some secondaries run until the UPS cuts their power.
+
+Causes, most likely first: the secondary cannot reach `upsd` (no `LISTEN` on the management address, or a firewall on TCP 3493); credentials that do not match `upsd.users`; a switch that is not on the UPS; `upsmon` not running. From the secondary, read the status across the network:
+
+```console
+$ upsc rack-ups@192.0.2.10 ups.status
+```
+
+A connection error points at `LISTEN` or the firewall. If `upsc` works, read the secondary's `nut-monitor` journal for login errors, compare its `MONITOR` line with `upsd.users`, and confirm the switch is on a battery-backed outlet.
+
+##### The Exporter Scrape Fails With an HTTP 500 Error
+
+Symptom: the `nut` target is down, and `/ups_metrics` returns `An error has occurred while serving metrics`.
+
+Causes, most likely first: the exporter cannot reach `upsd` (the error ends in `connect: connection refused` or a timeout); `upsd` serves several UPSes and the scrape named none; a wrong UPS name. Fetch the endpoint and read the error:
+
+```console
+$ curl -s 'http://<exporter-address>:9199/ups_metrics?ups=rack-ups'
+```
+
+Fix `NUT_EXPORTER_SERVER`, allow the exporter's network in `upsd`'s `LISTEN` addresses and the firewall, or add the `ups` parameter to the scrape job. In Kubernetes, a network policy can also block the pod's egress.
+
+#### Quick Reference
+
+| Quantity | Formula or Value |
+| --- | --- |
+| Apparent and real power | VA = V x A; W = V x A x PF |
+| Power factor | PF = W / VA |
+| Energy | Wh = W x hours; kWh = Wh / 1000 |
+| Battery energy | Wh = Ah x V |
+| Heat | BTU/h = W x 3.412; 1 ton = 12,000 BTU/h, about 3.5 kW |
+| Continuous circuit limit | 80 percent of the breaker rating |
+| A/B feeds | The total load fits on one feed's planning limit |
+| UPS runtime estimate | hours = battery Wh x usable fraction x inverter efficiency / load W |
+| Low-battery threshold | runtime >= slowest shutdown + offdelay + margin |
+| Solar panel watts | daily Wh / (sun hours x (1 - losses)) / battery and inverter efficiency |
+| IEC 60320 ratings | C13/C14 10 A; C19/C20 16 A |
+
+| Task | Command |
+| --- | --- |
+| Find a USB UPS | `sudo nut-scanner -U` |
+| Register driver services | `sudo upsdrvsvcctl resync` |
+| Restart NUT on the primary | `sudo systemctl restart nut-server.service nut-monitor.service` |
+| Read all or one UPS variable | `upsc <ups>@<host>`, `upsc <ups>@<host> ups.status` |
+| List instant commands | `upscmd -l <ups>@<host>` |
+| Quick battery test | `upscmd -u <user> <ups>@<host> test.battery.start.quick` |
+| Reload `upsmon` | `sudo systemctl reload nut-monitor.service` |
+| Follow `upsmon` | `journalctl -u nut-monitor.service -f` |
+| Server power reading | `ipmitool -I lanplus -H <bmc> -U <user> -E dcmi power reading` |
+| Power on after AC loss | `ipmitool -I lanplus -H <bmc> -U <user> -E chassis policy always-on` |
+| Install the exporter chart | `helm upgrade --install nut-exporter nut-exporter/nut-exporter --version 1.0.1 --namespace power-monitoring --create-namespace -f values.yaml` |
+| Apply the exporter manifests | `kubectl apply -f nut-exporter.yaml` |
+| Start the exporter with Compose | `docker compose up -d` |
+| Read UPS metrics | `curl -s 'http://<exporter>:9199/ups_metrics?ups=<ups>'` |
+
+| Flag | Meaning |
+| --- | --- |
+| `OL`, `OB`, `LB` | On line, on battery, low battery |
+| `RB` | Replace battery |
+| `CHRG` | Charging |
+| `OVER` | Overloaded |
+| `FSD` | Forced shutdown in progress |
+
+| NUT Setting | Default |
+| --- | --- |
+| `upsd` port | TCP 3493 |
+| `DEADTIME`, `HOSTSYNC`, `FINALDELAY` | 15, 15 and 5 seconds |
+| `usbhid-ups` `offdelay`, `ondelay` | 20 and 30 seconds (60 and 120 for CyberPower) |
+| `POWERDOWNFLAG` on Debian | `/etc/killpower` |
+
+#### Sources
+
+- [NUT v2.8.5 release](https://github.com/networkupstools/nut/releases/tag/v2.8.5) and [release notes](https://github.com/networkupstools/nut/blob/v2.8.5/NEWS.adoc): the release, and the primary and secondary names introduced in 2.8.0.
+- NUT manual pages for [upsmon.conf](https://networkupstools.org/docs/man/upsmon.conf.html), [nut.conf](https://networkupstools.org/docs/man/nut.conf.html), [usbhid-ups](https://networkupstools.org/docs/man/usbhid-ups.html), [upsd.users](https://networkupstools.org/docs/man/upsd.users.html), [upssched](https://networkupstools.org/docs/man/upssched.html) and [dummy-ups](https://networkupstools.org/docs/man/dummy-ups.html): every directive, default and mode used here, including `POWEROFF_WAIT` and the CyberPower delay behavior.
+- [NUT FAQ](https://networkupstools.org/docs/FAQ.html): power races and shutdown behavior.
+- [nut_exporter repository](https://github.com/DRuggeri/nut_exporter) and [v3.3.0 release](https://github.com/DRuggeri/nut_exporter/releases/tag/v3.3.0): flags, environment variables, `/ups_metrics`, status flag metrics, license and images.
+- [nut_exporter chart source](https://github.com/DRuggeri/nut_exporter/tree/master/charts) and [chart repository index](https://druggeri.github.io/nut_exporter/index.yaml): chart 1.0.1, its default values and `appVersion`.
+- [Kubernetes graceful node shutdown](https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/): `shutdownGracePeriod`, `shutdownGracePeriodCriticalPods` and their zero defaults.
+- [DMTF Redfish schemas](https://redfish.dmtf.org/schemas/v1/): `EnvironmentMetrics.PowerWatts`, the deprecated `Power` resource, `PowerRestorePolicy` and `PowerOnDelaySeconds`.
+- [IATA guidance for passengers with lithium batteries](https://www.iata.org/contentassets/6fea26dd84d24b26a7a1fd5788561d6e/passengers_travelling_with_lithium_batteries.pdf): passenger Wh limits and power bank rules, revised 31 March 2026.
+- [IATA guidance to operators on power banks](https://www.iata.org/contentassets/90f8038b0eea42069554b2f4530f49ea/guidance-to-operators---power-banks.pdf): the ICAO addendum of 27 March 2026 and the 68th edition date.
+- [IATA lithium battery guidance document](https://www.iata.org/contentassets/05e6d8742b0047259bf3a700bc9d42b9/lithium-battery-guidance-document.pdf): UN3480 and UN3481 cargo rules and 2026 state of charge limits.
+- [FAA PackSafe: lithium batteries](https://www.faa.gov/hazmat/packsafe/lithium-batteries): US passenger limits and the Wh calculation.
+- [IEC 60320-1:2021](https://webstore.iec.ch/en/publication/64901), [IEC TR 60083:2015](https://webstore.iec.ch/en/publication/23628) and [IEC 62040-3:2021](https://webstore.iec.ch/en/publication/60140): appliance couplers up to 250 V and 16 A, plug systems by country, and UPS performance classes.
+- [ABB: MCB trip curves](https://library.e.abb.com/public/b5acf03b2a1f42e3b08ed2fc27672c30/What%20you%20need%20to%20know%20about%20MCB%20trip%20curves.pdf): IEC 60898-1 Type B, C and D trip ranges.
+- [NFPA 70, National Electrical Code](https://www.nfpa.org/codes-and-standards/nfpa-70-standard-development/70): continuous loads and the sizing rule behind the 80 percent limit.
+- [NIST Special Publication 811](https://www.nist.gov/pml/special-publication-811): the BTU per hour to watt conversion.
+- [80 PLUS program details](https://www.clearesult.com/80plus/program-details): the 0.9 power factor requirement.
+- [NREL PVWatts](https://pvwatts.nrel.gov/): solar estimates and the 14 percent default system losses.
+- [Schneider Electric: VRLA battery life and temperature](https://www.se.com/ww/en/faqs/FA158934/): 3 to 5 year forecast life and halving per 8.3 C above 25 C.
+- [CyberPower: active PFC compatibility](https://www.cyberpowersystems.com/glossary/active-pfc-compatibility/): why simulated sine wave output can shut down active PFC supplies.
+- [apcupsd stable releases](https://sourceforge.net/projects/apcupsd/files/apcupsd%20-%20Stable/): the last release, 3.14.14, from 2016.
+
+
+### Capacity Math Field Manual
+
+#### About This Manual
+
+This manual is the sizing arithmetic a platform engineer needs in a planning meeting or in the middle of an incident: units, disk and retention, usable capacity under RAID, ZFS, Ceph and Longhorn, IOPS and latency, memory and CPU on a Kubernetes node, node and pod counts, network transfer time, GPU memory, power and heat, and growth. Each topic gives the question, the formula, a worked example, the common mistake and a rule of thumb. The tools themselves belong to their manuals: [Kubernetes](/docs/kubernetes/) for objects and `kubectl`, [Prometheus](/docs/prometheus/) for metrics, [Rook](/docs/rook/) and [Longhorn](/docs/longhorn/) for replicated storage, [Networking](/docs/networking/) for how packets travel, and [Backup and Recovery](/docs/backup_recovery/) for backup policy. You need basic shell use and a rough idea of what a pod and a node are. This manual has no deployable software, so it has no deploy section.
+
+Kubernetes defaults (eviction thresholds, allocatable, maximum pods, CPU quota period, resource units) were checked against the **Kubernetes v1.37** documentation, whose newest patch is v1.37.4, on 2026-12-12. Linux behavior was checked against the kernel documentation and man7.org pages, Ceph defaults against the current Ceph documentation, and ZFS against the OpenZFS documentation (current release **OpenZFS 2.4.5**) on the same date; the shell examples were run with GNU coreutils 9.12 and Python 3. Figures labeled rough are orders of magnitude for planning; replace them with your own measurements before you buy.
+
+#### What It Is
+
+Capacity math answers four questions: will it fit, how long will it last, how big a box do I order, and how long will it take. Every answer has the same shape: a demand (bytes per day, pods, requests per second), a capacity (disk, memory, link speed), and the headroom you keep between them so that one bad day does not become an outage.
+
+Three ideas carry the whole manual:
+
+| Idea | What It Means |
+| --- | --- |
+| Raw versus usable | Raw is what you bought. Usable is what remains after redundancy, filesystem overhead, reserved space and the fill limit the software enforces. Plan with usable. |
+| Rate times time | Most storage and network questions are a rate (GB per day, Mbps) multiplied or divided by a time. Make the units agree first. |
+| Headroom | The gap you keep on purpose: for spikes, for a failed node's work, for a rebuild, and for the weeks it takes to buy more. |
+
+A concrete example: a team plans "30 days of logs at 100 GB a day, so a 3 TB disk." The disk holds 2.73 TiB as the operating system counts it, the storage keeps three replicas, the filesystem reserves space, and the storage refuses new replicas well before full. The real requirement is over four times the first answer. The sections below show where each factor comes from.
+
+#### Fast Answers
+
+These are the numbers to have in your head. Each one is derived in the linked section.
+
+| Question | Fast Answer |
+| --- | --- |
+| How many GiB is a 1 TB disk? | About 931 GiB ([Units](#units-that-trip-people)) |
+| How fast is 1 Gbps in bytes? | 125 MB/s on the wire, about 117 MB/s of TCP payload ([Network](#network)) |
+| How much does 100 Mbps move in a day? | About 1 TB; 1 Gbps moves about 10 TB ([Network](#network)) |
+| How long to move 2 TB over 100 Mbps? | About two days, not two hours ([Transfer Time](#transfer-time)) |
+| Usable space of a three-replica store? | Raw divided by 3, then times the fill limit ([Redundancy](#storage-redundancy)) |
+| How full can a disk get? | Plan to 75 to 80 percent ([Disk](#size-a-volume-from-a-write-rate)) |
+| Disk at 92 percent: how long is left? | Free space to the stop point divided by net daily growth ([Time Until Full](#time-until-full)) |
+| Will this pod fit on a node? | Its requests must fit in allocatable minus what is already requested ([Memory](#what-a-node-has-to-hold)) |
+| How many nodes? | The largest of CPU, memory and pod-count need, plus one ([Nodes](#how-many-nodes)) |
+| Heat from a rack? | Watts times 3.412 equals BTU per hour ([Power](#power-and-heat)) |
+
+#### Units That Trip People
+
+Most wrong capacity answers start with a unit mistake, so settle units before any formula.
+
+##### Bits and Bytes
+
+A byte is 8 bits. Network speeds are in bits per second (lowercase b: Mbps, Gbps); file and disk sizes are in bytes (uppercase B: MB, GB). Divide a link speed by 8 for bytes per second: 100 Mbps is 12.5 MB/s, 1 Gbps is 125 MB/s, and 10 Gbps is 1.25 GB/s.
+
+Common mistake: reading "100 Mbps" as "100 MB a second" and promising a transfer eight times faster than the link allows.
+
+##### Decimal and Binary Prefixes
+
+Decimal prefixes (k, M, G, T) are powers of 1000. Binary prefixes, standardized by the IEC (International Electrotechnical Commission), are powers of 1024 and carry an "i": KiB, MiB, GiB, TiB. Drive makers label in decimal. Many tools report binary values, some with decimal-looking letters. The gap grows with each step: 2.4 percent at K, 4.9 at M, 7.4 at G, 10.0 at T and 12.6 at P.
+
+A "4 TB" drive holds 4,000,000,000,000 bytes, which is 3.64 TiB. On Linux, `df -h` prints powers of 1024 labeled `G` and `T`, and `df -H` prints powers of 1000. Windows reports binary values labeled GB; macOS Finder reports decimal. Convert a byte count to binary units with `numfmt` from GNU coreutils:
+
+```console
+$ numfmt --to=iec 4000000000000
+3.7T
+```
+
+The filesystem takes more before you write anything. ext4 reserves 5 percent of blocks for root by default (the `-m` option of `mke2fs`), so a 2 TB ext4 volume shows about 100 GB less to ordinary processes.
+
+Rule of thumb: a drive shows about 9 percent less in TiB than its TB label, and ext4 hides another 5 percent from applications.
+
+##### Kubernetes Quantities
+
+Kubernetes memory is in bytes with decimal suffixes (`k`, `M`, `G`, `T`) or binary ones (`Ki`, `Mi`, `Gi`, `Ti`). CPU is in cores, where `m` means thousandths of a core: `250m` is a quarter of a core, and `1m` is the finest precision allowed.
+
+The trap is the lowercase `m`. On CPU it means millicores; on memory it means millibytes, so `memory: 400m` asks for 0.4 bytes.
+
+| Written | Means |
+| --- | --- |
+| `cpu: 500m` | Half a core |
+| `memory: 512Mi` | 536,870,912 bytes |
+| `memory: 512M` | 512,000,000 bytes (4.9 percent less) |
+| `memory: 512m` | 0.512 bytes, almost certainly a typo |
+
+Check a binary quantity in bytes:
+
+```console
+$ numfmt --from=iec-i 512Mi
+536870912
+```
+
+Rule of thumb: use `Mi` and `Gi` for memory and `m` only for CPU, everywhere, so values compare at a glance.
+
+#### Disk and Retention
+
+With units settled, the first real question is usually storage: how much disk a data set needs for its retention period, and how long what you have will last.
+
+##### Size a Volume From a Write Rate
+
+```text
+raw disk = data per day x retention days x copies x overhead / target fill
+```
+
+Data per day is what lands on disk after compression. Copies is the replica count or erasure coding factor from [Storage Redundancy](#storage-redundancy). Overhead covers indexes, metadata, write-ahead logs and compaction; use 1.1 to 1.3 until you measure it. Target fill is the fullest you plan to run.
+
+Worked example: 120 GB a day after compression, kept 30 days, three replicas, 10 percent overhead, planned to 75 percent full:
+
+```console
+$ python3 -c 'daily_gb, days, copies, overhead, fill = 120, 30, 3, 1.1, 0.75; print(f"{daily_gb * days * copies * overhead / fill:,.0f} GB raw")'
+15,840 GB raw
+```
+
+That is 15.8 TB of raw disk for 3.6 TB of data. Never plan to 100 percent, because software stops well before it:
+
+| System | What Happens Before Full |
+| --- | --- |
+| Kubernetes kubelet | Evicts pods below 10 percent free on the node filesystem or 15 percent on the image filesystem (default hard thresholds, Linux) |
+| Ceph | Warns at 85 percent (`mon_osd_nearfull_ratio`), stops backfill at 90 (`mon_osd_backfillfull_ratio`), blocks writes at 95 (`mon_osd_full_ratio`) |
+| Longhorn | Stops scheduling replicas on a disk below 25 percent free (`storage-minimal-available-percentage`) |
+| ZFS | OpenZFS advises keeping pool free space above 10 percent; below that the allocator slows and IOPS drop |
+| ext4 | Ordinary processes see a full disk at 95 percent, because 5 percent is reserved for root |
+
+Common mistake: sizing from the average day. Size from a busy day and from the longest retention anyone will ask for.
+
+Rule of thumb: plan to 75 percent for replicated or copy-on-write storage and 80 percent for a plain filesystem.
+
+##### Estimate Log and Metrics Volume
+
+Logs and metrics are the data sets that grow without anyone deciding they should. For Prometheus, the project's storage documentation gives the formula and says it stores an average of 1 to 2 bytes per sample:
+
+```text
+disk = retention seconds x samples per second x bytes per sample
+```
+
+Samples per second is active series divided by the scrape interval. Worked example: 500,000 series scraped every 30 seconds is 16,667 samples per second; 15 days (the default retention, 1,296,000 seconds) at 2 bytes per sample is 43.2 GB. Memory usually limits Prometheus before disk, because it scales with active series; [the Prometheus manual](/docs/prometheus/) covers cardinality.
+
+For logs: lines per second x average line size x 86,400 / compression ratio. Worked example: 2,000 lines a second at 300 bytes is 51.8 GB a day before compression. Measure the ratio on a sample of your own logs rather than guessing; count the compressed bytes and divide the file size by the result:
+
+```console
+$ zstd -c sample.log | wc -c
+```
+
+[The Observability manual](/docs/observability/#query-logs-with-loki) covers Loki, which stores compressed chunks plus a small label index.
+
+Common mistake: estimating from a quiet hour. Debug logging during an incident can multiply volume on the day you most need the disk.
+
+##### Time Until Full
+
+The incident question: the disk is at 92 percent, how long do you have?
+
+```text
+days left = (capacity x stop point - used) / net growth per day
+```
+
+Net growth is writes minus deletions. Worked example: a 2 TB volume at 92 percent has 160 GB free and grows 25 GB a day net. It reaches 100 percent in 6.4 days but the 95 percent point, where many systems block writes, in 3.2. Use the stop point.
+
+Take growth from the trend, not a guess. Prometheus projects it with `predict_linear`; [the Prometheus manual](/docs/prometheus/#the-ten-queries-that-answer-most-questions) shows the disk fill forecast.
+
+Rule of thumb: alert when the projected time to the stop point is shorter than the time it takes you to add capacity, not at a fixed percentage.
+
+##### Snapshots and Backups
+
+Snapshots and backups cost space in proportion to change, not size:
+
+```text
+snapshot space = daily change x days of snapshots kept
+backup store = full size x fulls kept + daily change x incrementals kept
+```
+
+Worked example: a 1 TB volume changing 3 percent a day with 14 daily snapshots holds up to 1,000 x 0.03 x 14 = 420 GB of snapshot data when changes do not overlap. Copy-on-write storage (ZFS, LVM thin, Ceph RBD) charges that to the same pool as the data, so the fill limits apply to both together. Deduplicating tools such as restic store less; measure after two weeks. [The Backup and Recovery manual](/docs/backup_recovery/) owns retention policy.
+
+Common mistake: forgetting that a compaction or a database rewriting its files looks like 100 percent churn to a snapshot.
+
+#### Storage Redundancy
+
+Retention math needs a copy count, and that comes from how the storage protects data. Every layout trades raw capacity for surviving failures.
+
+##### Usable Capacity by Layout
+
+For N disks of size S:
+
+| Layout | Usable | Survives |
+| --- | --- | --- |
+| RAID 1 (two-disk mirror) | S | 1 disk |
+| RAID 5 (3 or more disks) | (N - 1) x S | 1 disk |
+| RAID 6 (4 or more disks) | (N - 2) x S | 2 disks |
+| RAID 10 | N x S / 2 | 1 disk per mirror pair |
+| ZFS two-way mirror vdevs | S per vdev | 1 disk per vdev |
+| ZFS RAIDZ1, Z2, Z3 (P = 1, 2, 3) | about (N - P) x S | P disks |
+| Ceph replicated, size 3 (the default) | raw / 3 | 2 copies; I/O pauses below `min_size` 2 |
+| Ceph erasure coded k+m | raw x k / (k + m) | m chunks; needs k + m failure domains |
+| Longhorn, r replicas | raw / r | r - 1 replicas |
+
+RAIDZ parity is per block, so small blocks waste more. The OpenZFS documentation shows a three-disk RAIDZ1 with 4 KiB sectors storing a 4 KiB block at 50 percent efficiency, the same as a mirror, and a 128 KiB block at 66 percent. Ceph's documentation gives erasure coding an overhead factor of (k + m) / k, 1.5 for a 4+2 profile against 3.0 for three replicas, and warns that it costs write and recovery performance, especially on HDDs.
+
+Worked example: six 8 TB disks (48 TB raw) give 40 TB under RAID 5, 32 TB under RAID 6 or RAIDZ2 (less for small blocks), and 24 TB under RAID 10. Three nodes with six 8 TB disks each give Ceph 144 TB raw: 48 TB of data at size 3, and about 40.8 TB at the 85 percent nearfull warning.
+
+##### Leave Room to Heal
+
+A replicated store heals by copying a failed node's data onto the survivors, so they need room for it:
+
+```text
+safe fill before a failure = (N - 1) / N x the system's full ratio
+```
+
+Worked example: four Ceph nodes and the 95 percent full ratio give 3/4 x 0.95 = 71 percent. Above that, losing one node fills the rest. With three nodes and three replicas there is nowhere to re-replicate, so the cluster stays degraded until the node returns.
+
+Common mistake: treating the nearfull warning as the plan. It is the alarm.
+
+##### Rebuild Time
+
+Redundancy is reduced until a rebuild completes, so rebuild time is exposure time:
+
+```text
+rebuild time = data to rebuild / sustained rebuild rate
+```
+
+Worked example: a 20 TB disk rebuilt at a sustained 100 MB/s takes 200,000 seconds, about 55.6 hours. Linux software RAID (md) bounds the rate with `/proc/sys/dev/raid/speed_limit_min` and `speed_limit_max`, whose kernel defaults are 1,000 and 200,000 KiB/s. At the maximum, the same disk takes about 27 hours; when other I/O is present, md slows recovery toward the minimum to protect the applications.
+
+A RAID 5 or 6 rebuild reads every surviving disk in full. Replicated and erasure coded stores rebuild across the network: [the Longhorn manual](/docs/longhorn/#plan-capacity-and-rebuild-traffic) shows 100 GiB over 100 Mbit/s taking about 2.4 hours.
+
+Rule of thumb: on large HDDs, use double parity (RAID 6, RAIDZ2) or three replicas, because a second failure during a multi-day rebuild is what loses data.
+
+#### IOPS, Throughput and Latency
+
+Capacity says whether data fits; performance says whether the disk keeps up. Three numbers describe it: **IOPS** (input/output operations per second), **throughput** (bytes per second, which is IOPS x block size), and **latency** (how long one operation takes). Queue depth, the number of operations in flight at once, ties them together through Little's law:
+
+```text
+throughput = IOPS x block size
+IOPS = queue depth / latency
+```
+
+Worked example: 10,000 IOPS at 4 KiB is about 39 MiB/s. At queue depth 32 and 0.5 ms latency, a device delivers 64,000 IOPS; at queue depth 1, the same latency allows 2,000. Datasheet figures are measured at high queue depth, and most applications run far lower.
+
+Rough figures for planning (check your drive's datasheet and measure):
+
+| Media | Random 4 KiB IOPS (rough) | Where the Limit Comes From |
+| --- | --- | --- |
+| 7,200 rpm HDD | 75 to 150 | A rotation is 8.33 ms, so the average rotational wait is 4.17 ms; add seek time and you get about 80 per second |
+| SATA SSD | tens of thousands | The 6 Gb/s SATA link uses 8b/10b encoding, capping it at 600 MB/s |
+| NVMe SSD | hundreds of thousands and up | PCIe lanes; datasheets quote high queue depth |
+
+Latency matters more than peak, because many workloads wait for one operation before starting the next. A database commit waits for `fsync` (the call that forces data to stable storage): at 2 ms per `fsync`, one connection commits at most 500 times a second whatever the IOPS rating says. Replicated storage adds a network round trip to every write.
+
+Measure with `fio`, the flexible I/O tester. This run does 4 KiB random writes at queue depth 1 with an `fsync` after each, close to what a database commit sees; it writes a 1 GiB test file you delete afterward:
+
+```console
+$ fio --name=commit-latency --filename=/var/tmp/fio.test --size=1G --rw=randwrite --bs=4k --iodepth=1 --fsync=1 --ioengine=psync --runtime=60 --time_based --group_reporting
+```
+
+Read the completion latency percentiles (`clat percentiles`), not only the average.
+
+Common mistake: buying on IOPS and throughput without checking p99 latency, the latency that 99 percent of operations beat.
+
+#### Memory
+
+Storage questions repeat for every node, but the questions that page you at night are usually memory, because memory cannot be throttled: when it runs out, something is killed.
+
+##### What a Node Has to Hold
+
+```text
+host memory = OS and system daemons + Kubernetes daemons + eviction threshold + sum of pod requests + headroom
+```
+
+Kubernetes turns the first three into **allocatable**, the amount the scheduler can give to pods:
+
+```text
+allocatable = capacity - kubeReserved - systemReserved - eviction threshold
+```
+
+`kubeReserved` sets resources aside for the kubelet and container runtime; `systemReserved` does the same for the operating system. Both are unset in the kubelet by default, so on a plain install allocatable memory is capacity minus only the 100 MiB default eviction threshold, and pods can starve the node. Many distributions and managed services set reservations for you. The Kubernetes documentation's own example: 32 GiB and 16 CPUs, minus `kubeReserved` of 1 CPU and 2 GiB, `systemReserved` of 0.5 CPU and 1 GiB and a 500 MiB eviction threshold, leaves 14.5 CPUs and 28.5 GiB allocatable.
+
+Worked example for a 64 GiB, 16-core node:
+
+| Item | CPU | Memory |
+| --- | --- | --- |
+| Capacity | 16 | 64 GiB |
+| `systemReserved` plus `kubeReserved` | 500m | 3 GiB |
+| Eviction threshold | none | 500 MiB |
+| Allocatable | 15.5 | 60.5 GiB |
+| DaemonSets (logging, monitoring, network) | 500m | 2.5 GiB |
+| Left for application pods | 15 | 58 GiB |
+
+Read the real values from a node; the `Capacity`, `Allocatable` and `Allocated resources` sections decide whether a pod fits:
+
+```console
+$ kubectl describe node <node-name>
+```
+
+##### Requests, Limits and Page Cache
+
+A **request** is what the scheduler reserves for a container; a **limit** is the ceiling the kernel enforces. The scheduler places a pod only where its requests fit in allocatable minus requests already placed; actual use does not count. A container may use more than its request when the node has room, and is OOM (out of memory) killed if it passes its memory limit while memory is short. Under node memory pressure, the kubelet evicts pods using more than their requests first, and pods with no requests at all (the BestEffort quality of service class) before anything else.
+
+Linux uses spare memory as page cache for recently read files. `free` shows it under `buff/cache`, and its `available` column estimates what new programs can get. The kubelet's `memory.available` eviction signal comes from the cgroup working set and excludes inactive file pages, which it treats as reclaimable; active file pages count, so a container that reads many files can look larger than its heap.
+
+Rule of thumb: set the memory request to measured steady-state use and the limit at or near the request. A wide gap is a bet that neighbors will not all grow at once.
+
+##### Databases and JVM Heaps
+
+Applications that manage their own memory need the math done for them.
+
+- **PostgreSQL**: the documentation suggests `shared_buffers` at 25 percent of RAM as a starting point on a dedicated server and says more than 40 percent is unlikely to help. Each sort or hash may use up to `work_mem` (default 4 MB), several times per query and per session, so connections multiply memory. [The Databases manual](/docs/databases/) covers PostgreSQL operations.
+- **JVM**: the default maximum heap is 25 percent of the memory the JVM sees (`-XX:MaxRAMPercentage`), which in a container is the memory limit. Metaspace, thread stacks, direct buffers and the code cache sit outside the heap. Measure them with native memory tracking (`-XX:NativeMemoryTracking=summary`, then `jcmd <pid> VM.native_memory summary`).
+
+Common mistake: setting `-Xmx` equal to the container limit. The heap fits; the non-heap memory pushes the container over, and it is killed.
+
+##### Signals That Memory Ran Out
+
+| You See | It Means |
+| --- | --- |
+| Container restarts with `OOMKilled`, exit code 137 | The container passed its own memory limit |
+| Pod status `Evicted`, message names memory | The node ran short and the kubelet removed pods |
+| Node condition `MemoryPressure` is true | `memory.available` is below the eviction threshold |
+| `Out of memory: Killed process` in the kernel log | The kernel OOM killer acted |
+
+[The Kubernetes manual](/docs/kubernetes/#container-killed-for-memory-oomkilled) walks through confirming an OOM kill.
+
+#### CPU
+
+CPU is the opposite of memory: running out makes things slow, not dead, because the kernel can always make a process wait. That makes CPU problems quieter and harder to see.
+
+##### Cores, Threads and Millicores
+
+A core is an independent processor. Simultaneous multithreading (SMT, Intel's Hyper-Threading) presents each core as two hardware threads that share its execution units. Kubernetes counts one CPU as one physical core on bare metal or one virtual core in a VM, and a node reports each hardware thread as one CPU: a 16-core host with SMT shows `cpu: 32`, though two threads on one core do not do twice the work of one. A request of `250m` is the same amount of compute on a 4-core or a 64-core node.
+
+##### Limits and Throttling
+
+The kernel enforces a CPU limit with CFS (Completely Fair Scheduler) bandwidth control: in each period, a cgroup may run for its quota, then waits for the next period. The kubelet's default period is 100 ms (`cpuCFSQuotaPeriod`), and quota is `limit x period`.
+
+Worked example: a `500m` limit allows 50 ms of CPU per 100 ms. Four threads working on one request use that in 12.5 ms of wall time, then all wait 87.5 ms. Average use over a minute stays low while that request takes far longer than its work. This is how a service shows 20 percent average CPU and terrible p99 latency.
+
+Measure throttling, not usage. From the cAdvisor metrics, the fraction of throttled periods is:
+
+```text
+rate(container_cpu_cfs_throttled_periods_total[5m]) / rate(container_cpu_cfs_periods_total[5m])
+```
+
+Rule of thumb: set CPU requests from measured use. Set CPU limits only when you need a hard cap, such as noisy batch work, and well above the request for latency-sensitive services.
+
+##### Overcommit and Load Average
+
+Overcommit means promising more than exists. The scheduler never overcommits requests, but limits can sum to more than the node has. CPU overcommit is usually safe because CPU is compressible: when everyone wants it at once, everyone gets slower. It hurts when many pods peak together and latency matters. Memory overcommit is riskier because memory is not compressible: the kubelet evicts or the kernel kills.
+
+Load average is the number of tasks running or waiting to run plus tasks waiting on disk I/O (state `D`), averaged over 1, 5 and 15 minutes. Compare it with the CPU count: 8 is light on a 32-thread host and queuing on a 4-thread one. A high load with idle CPUs points at storage or a hung network filesystem; check `vmstat 1` for the `wa` (I/O wait) column.
+
+Rule of thumb: overcommit CPU limits for workloads whose peaks do not line up; keep memory limits close to requests on nodes that run anything you would be paged for.
+
+#### Nodes and Pods
+
+Memory and CPU per node lead to the cluster question: how many nodes a workload needs, and whether it still fits when one fails.
+
+##### How Many Nodes
+
+Compute each dimension, divide by a target fill (0.8 is common), and take the largest:
+
+```text
+nodes = max(CPU requests / CPU per node, memory requests / memory per node, pods / max pods per node)
+```
+
+Worked example: 180 pods, each requesting `250m` CPU and `768Mi` memory, on the node from [What a Node Has to Hold](#what-a-node-has-to-hold) with 15 CPUs and 58 GiB left for applications:
+
+| Dimension | Demand | Per Node at 80 Percent | Nodes |
+| --- | --- | --- | --- |
+| CPU | 45 cores | 12 | 3.75 |
+| Memory | 135 GiB | 46.4 GiB | 2.9 |
+| Pods | 180 | 110 | 1.6 |
+
+CPU decides: round up to 4, then add one for failure headroom, for 5.
+
+##### Max Pods and Pod Addresses
+
+The kubelet runs at most 110 pods per node by default (`maxPods`), and Kubernetes v1.37 is designed for no more than 110 pods per node, 5,000 nodes, 150,000 pods and 300,000 containers per cluster.
+
+Each pod needs an IP address. When the controller manager allocates node ranges, each node gets a slice of the cluster pod CIDR (Classless Inter-Domain Routing, an address block written like `10.244.0.0/16`); the default slice is `/24` for IPv4 (`--node-cidr-mask-size`):
+
+```text
+node ranges = 2 ^ (node mask - cluster mask)
+addresses per node = 2 ^ (32 - node mask)
+```
+
+Worked example: a `/16` pod CIDR with `/24` slices gives 256 node ranges of 256 addresses. A `/20` gives only 16, and the 17th node never gets pod addresses. Many network plugins allocate their own way ([the Cilium manual](/docs/cilium/) covers one), and some cloud plugins cap pods per node by instance type. [The Networking manual](/docs/networking/#subnetting-without-a-calculator) covers subnet arithmetic.
+
+Common mistake: carrying a small lab pod CIDR into production, where changing it means rebuilding the cluster.
+
+##### N+1 Headroom
+
+N+1 means the cluster still fits its workload after losing one node:
+
+```text
+(nodes - 1) x usable per node >= total requests
+```
+
+From the example: 4 surviving nodes x 15 CPUs = 60, which covers 45. When nodes span zones, the unit of failure is a zone: with three zones, two must hold everything, so run at no more than about two thirds of capacity.
+
+Rule of thumb: on small clusters N+1 is expensive (one node in four is 25 percent). Pay it, or decide in writing which workloads may wait during a failure and give them a lower priority class.
+
+#### Network
+
+Nodes and disks meet across the network, where the gap between planned and actual time is widest.
+
+##### Transfer Time
+
+```text
+time = size in bytes x 8 / (link bits per second x efficiency)
+```
+
+Efficiency covers protocol overhead, other traffic and the slowest link in the path; 0.9 is optimistic. Worked example, 2 TB over 100 Mbps:
+
+```console
+$ python3 -c 'size_bytes = 2e12; link_bps = 100e6; efficiency = 0.9; print(f"{size_bytes * 8 / (link_bps * efficiency) / 3600:.1f} hours")'
+49.4 hours
+```
+
+Two days. Doing it in an hour would need about 4.4 Gbps sustained end to end; shipping disks can beat that. [The Moving Data manual](/docs/moving_data/) covers resumable transfers and checksums.
+
+Rule of thumb: 100 Mbps moves about 1 TB a day; 1 Gbps about 10 TB.
+
+##### Protocol Overhead
+
+On Ethernet with a 1500-byte MTU (maximum transmission unit), a full packet occupies 1,538 bytes on the wire once the Ethernet header, frame check, preamble and inter-frame gap are added, and carries 1,460 bytes of TCP payload (1,448 with TCP timestamps). That is 94 to 95 percent efficiency: 1 Gbps carries about 117 MB/s of payload. Tunnels add headers and lower the MTU; [the WireGuard manual](/docs/wireguard/#mtu) gives WireGuard's 60 to 80 bytes.
+
+##### Latency and the Bandwidth-Delay Product
+
+A TCP connection can have one window of unacknowledged data in flight, so its speed is bounded by the window divided by the round-trip time (RTT):
+
+```text
+max throughput per connection = window / RTT
+bandwidth-delay product = link speed x RTT
+```
+
+The bandwidth-delay product (BDP) is the window needed to fill the link: 1 Gbps at 50 ms RTT needs 6.25 MB in flight. A connection limited to a 4 MiB window reaches 1.68 Gbps at 20 ms but only 56 Mbps at 600 ms, on any link speed. Linux autotunes buffers up to the `tcp_rmem` and `tcp_wmem` maximums, whose defaults depend on kernel version and memory. Read the receive limits (min, default, max in bytes):
+
+```console
+$ sysctl net.ipv4.tcp_rmem
+```
+
+If the maximum is below the BDP, one connection cannot fill the link; raise it or use parallel streams.
+
+A geostationary satellite orbits 35,786 km up; a request and its reply each go up and down, so 4 x 35,786 km at the speed of light gives a 477 ms minimum RTT before any processing. On high-latency links, window size, chatty protocols and TLS handshakes dominate, so test with the real RTT.
+
+##### Replication Bandwidth
+
+Asynchronous replication must keep up with the average change rate or fall behind forever:
+
+```text
+required bandwidth = data changed / time allowed to send it
+```
+
+Worked example: 300 GB of daily change sent within an 8-hour window needs 83.3 Mbps sustained, before overhead; spread over 24 hours, 27.8 Mbps on average, though the link must still absorb the busiest hour. Synchronous replication adds the RTT to every write, which is why [the Longhorn manual](/docs/longhorn/) keeps synchronous replicas inside one site.
+
+#### GPU Memory
+
+GPUs add one more memory budget, usually the one that decides which card to buy for model serving:
+
+```text
+GPU memory = parameters x bytes per parameter + KV cache (tokens x bytes per token) + working buffer
+```
+
+A 7.6 billion parameter model at 2 bytes per parameter needs about 15 GB for weights alone, so it does not fit a 16 GB card once the KV cache (the attention state kept for each active sequence) is added. [The Generative AI on Kubernetes manual](/docs/genai_kubernetes/#size-a-model-to-a-gpu) works the full KV cache arithmetic for a real model.
+
+#### Power and Heat
+
+Every box you size draws power and turns it into heat; the room has to supply one and remove the other.
+
+```text
+wall watts = DC load / power supply efficiency
+BTU per hour = watts x 3.412
+amps = watts / volts
+```
+
+One watt is 3.412 BTU (British thermal units) per hour, from the NIST factor of 0.2930711 W per BTU/h. Cooling is often rated in BTU/h, so convert before asking facilities for space.
+
+Worked example: four servers measured at 450 W and a 150 W switch total 1,950 W, which is 6,653 BTU/h. On 230 V that draws 8.5 A; on 120 V, 16.3 A.
+
+Use measured draw from the BMC (baseboard management controller), not the power supply rating, which is the supply's maximum output. [The Servers and Out-of-Band Management manual](/docs/servers_oob/) shows how to read it, [the Edge Hardware manual](/docs/edge_hardware/#budget-power-and-heat) covers small devices, and [the Power manual](/docs/power/) covers UPS sizing and runtime.
+
+#### Growth and Headroom
+
+Every formula above gives today's answer. Growth turns it into a date, and the date tells you when to buy.
+
+```text
+linear: periods until ceiling = (ceiling - used) / growth per period
+compound: periods until ceiling = ln(ceiling / used) / ln(1 + growth rate)
+```
+
+Worked example: a store holds 18 TB, its ceiling is 34 TB (85 percent of 40 TB usable), and it grows 6 percent a month:
+
+```console
+$ python3 -c 'import math; used, ceiling, growth = 18, 34, 0.06; print(f"{math.log(ceiling / used) / math.log(1 + growth):.1f} months")'
+10.9 months
+```
+
+A linear guess from this month's 1.08 TB of growth says 14.8 months, four months too late.
+
+| Headroom | Covers | Typical Size |
+| --- | --- | --- |
+| Fill limit | Software stop points and rebuild space | 15 to 25 percent of usable |
+| Failure headroom | One node, disk or zone lost | One unit of failure (N+1) |
+| Lead time | Weeks between deciding and running | Growth over lead time plus install time |
+
+Order when time until the ceiling equals purchase lead time plus installation plus a safety margin. If hardware takes 12 weeks to arrive and 2 to install, the example store's order goes in around month 7.
+
+Rule of thumb: recompute growth monthly from measured data; a forecast nobody refreshes becomes a surprise.
+
+#### When It Breaks
+
+Each entry starts with what you see, then the likely causes, the command that tells them apart, and the fix.
+
+##### The Disk Filled Faster Than Planned
+
+Symptom: a volume planned for months is at 92 percent after weeks, or `df` reports full while `du` finds far less.
+
+Causes, most likely first: a new source of writes (debug logging, a retry loop, a failed compaction); deleted files still held open by a process; snapshots on the same pool; or retention not running. Find which directory grew:
+
+```console
+$ sudo du -xh --max-depth=1 /var | sort -h
+```
+
+If `df` and `du` disagree, list deleted files a process still holds open:
+
+```console
+$ sudo lsof +L1
+```
+
+Restart the process holding deleted files, fix the writer, and recompute [time until full](#time-until-full) from the new growth rate.
+
+##### Pods Stay Pending With `Insufficient memory` but the Node Looks Half Empty
+
+Symptom: `FailedScheduling` with `Insufficient memory` (or `cpu`), while monitoring shows nodes using half their memory.
+
+Cause: the scheduler places pods by requests, not use. Pods that request more than they use reserve memory nobody touches, and reservations and DaemonSets make allocatable smaller than capacity. Compare requests with allocatable:
+
+```console
+$ kubectl describe nodes
+```
+
+Requests near 100 percent in `Allocated resources` confirm it. Lower oversized requests to measured use, scale out, or use larger nodes. Do not delete requests; that makes pods BestEffort and first to be evicted.
+
+##### Latency Spikes From CPU Throttling While Average CPU Is Low
+
+Symptom: poor p99 latency or timeouts while the container sits at 20 to 30 percent of its CPU limit.
+
+Cause: CFS throttling. A multithreaded process spends its quota early in each 100 ms period and waits out the rest. Read the counters inside the container (cgroup v2):
+
+```console
+$ kubectl exec <pod-name> -- cat /sys/fs/cgroup/cpu.stat
+```
+
+`nr_throttled` rising alongside `nr_periods` confirms it. Raise or remove the limit for latency-sensitive services, or cap the thread count to what the limit can run in parallel.
+
+##### A One-Hour Transfer Takes a Day
+
+Symptom: a copy planned for an hour is still running the next morning.
+
+Causes, most likely first: the plan confused bits and bytes; the slowest link in the path is slower than the local interface; one TCP connection is capped by its window over a high-RTT path; or a disk at either end is the bottleneck. Measure the path with four parallel streams, then again without `-P 4` for a single stream:
+
+```console
+$ iperf3 -c <receiver-host> -t 30 -P 4
+```
+
+If parallel is much faster than single, the window is the limit: raise the TCP buffer maximums or use a parallel transfer tool. If both are slow, the path is. Redo the [transfer time](#transfer-time) math with the measured rate before promising a new time.
+
+##### The RAID Rebuild Takes Days
+
+Symptom: a replaced disk has been rebuilding for days and the estimate keeps growing.
+
+Cause: production I/O has slowed md recovery toward its minimum, or large HDDs make a full rebuild take days even when idle. Read progress, speed and estimated finish:
+
+```console
+$ cat /proc/mdstat
+```
+
+If the speed sits near the minimum, move load off the array for the rebuild, or raise `/proc/sys/dev/raid/speed_limit_min` and accept slower applications. For the future, use double parity on large disks.
+
+##### The New Disk Shows Less Space Than the Label
+
+Symptom: an "8 TB" disk shows `7.3T` in `df -h`, with less free than expected.
+
+Cause: the label is decimal and `df -h` is binary (8 TB is 7.28 TiB), and ext4 reserves 5 percent for root. Nothing is missing. Show the filesystem in decimal units:
+
+```console
+$ df -H /data
+```
+
+On a data volume that only non-root services write to, you can lower the reserve with `tune2fs -m`; keep a reserve on the root filesystem.
+
+#### Quick Reference
+
+| Question | Formula |
+| --- | --- |
+| Bits to bytes | bytes/s = bits/s / 8 |
+| TB to TiB | TiB = TB x 0.9095 |
+| Raw disk for retention | daily data x days x copies x overhead / target fill |
+| Prometheus disk | retention seconds x samples per second x 1 to 2 bytes |
+| Log volume per day | lines/s x bytes per line x 86,400 / compression ratio |
+| Time until full | (capacity x stop point - used) / net growth per day |
+| Snapshot space | daily change x snapshots kept |
+| RAID 5, 6, 10 usable | (N - 1) x S, (N - 2) x S, N x S / 2 |
+| RAIDZ usable | about (N - P) x S, less for small blocks |
+| Replicated, erasure coded usable | raw / replicas, raw x k / (k + m) |
+| Safe fill before a node failure | (N - 1) / N x full ratio |
+| Rebuild time | data to rebuild / sustained rebuild rate |
+| Throughput, Little's law | IOPS x block size; IOPS = queue depth / latency |
+| Commits per connection | at most 1 / fsync latency |
+| Allocatable | capacity - kubeReserved - systemReserved - eviction threshold |
+| CPU quota per period | limit x 100 ms |
+| Nodes needed | max(CPU, memory, pods) / target fill, rounded up, plus 1 |
+| Node ranges in a pod CIDR | 2 ^ (node mask - cluster mask) |
+| Transfer time | bytes x 8 / (bits per second x efficiency) |
+| Per-connection TCP limit | window / RTT |
+| Replication bandwidth | data changed / time window |
+| GPU memory | parameters x bytes + KV cache + buffer |
+| Heat and current | BTU/h = watts x 3.412; amps = watts / volts |
+| Compound growth | periods = ln(ceiling / used) / ln(1 + rate) |
+
+| Default | Value | Where |
+| --- | --- | --- |
+| Hard eviction, Linux | `memory.available<100Mi`, `nodefs.available<10%`, `imagefs.available<15%`, `nodefs.inodesFree<5%`, `imagefs.inodesFree<5%` | kubelet, v1.37 |
+| `kubeReserved`, `systemReserved` | Unset | kubelet, v1.37 |
+| `maxPods` | 110 | kubelet, v1.37 |
+| `cpuCFSQuotaPeriod` | 100 ms | kubelet, v1.37 |
+| Node CIDR mask | `/24` IPv4, `/64` IPv6 | kube-controller-manager, v1.37 |
+| Ceph pool size; nearfull, backfillfull, full | 3; 0.85, 0.90, 0.95 | Ceph |
+| ext4 reserved blocks | 5 percent | `mke2fs` |
+| md rebuild speed limits | 1,000 and 200,000 KiB/s | Linux md |
+| JVM maximum heap | 25 percent of available memory | `-XX:MaxRAMPercentage` |
+
+#### Sources
+
+- [Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/): CPU and memory units, the `400m` memory trap, and limit enforcement.
+- [Reserve Compute Resources for System Daemons](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/): the allocatable calculation and its worked example.
+- [Node-pressure Eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/): default hard eviction thresholds and how `memory.available` is computed.
+- [Kubelet Configuration (v1beta1)](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/): defaults for `maxPods`, `cpuCFSQuotaPeriod`, `kubeReserved` and `systemReserved`.
+- [Considerations for Large Clusters](https://kubernetes.io/docs/setup/best-practices/cluster-large/): per-node and per-cluster design limits.
+- [kube-controller-manager reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/): default node CIDR mask sizes.
+- [CFS Bandwidth Control](https://docs.kernel.org/scheduler/sched-bwc.html): quota, period and throttling.
+- [md(4)](https://man7.org/linux/man-pages/man4/md.4.html): rebuild speed limits and how recovery slows under load.
+- [IP Sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_rmem` defaults and buffer autotuning.
+- [proc_loadavg(5)](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html), [df(1)](https://man7.org/linux/man-pages/man1/df.1.html) and [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): load average, `df` units and the ext4 reserve.
+- [NIST: Prefixes for Binary Multiples](https://physics.nist.gov/cuu/Units/binary.html) and [NIST Guide to the SI, Appendix B.9](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9): binary prefixes and the BTU per hour conversion.
+- [Ceph Monitor Config Reference](https://docs.ceph.com/en/latest/rados/configuration/mon-config-ref/) and [Ceph Erasure Code](https://docs.ceph.com/en/latest/rados/operations/erasure-code/): full ratios and erasure coding overhead.
+- [OpenZFS RAIDZ](https://openzfs.github.io/openzfs-docs/Basic%20Concepts/Pool%20Structure/RAIDZ.html) and [OpenZFS Workload Tuning](https://openzfs.github.io/openzfs-docs/Performance%20and%20Tuning/Workload%20Tuning.html): RAIDZ space efficiency and the 10 percent free space advice.
+- [Prometheus Storage](https://prometheus.io/docs/prometheus/latest/storage/): the disk sizing formula and bytes per sample.
+- [cAdvisor Prometheus metrics](https://github.com/google/cadvisor/blob/master/docs/storage/prometheus.md): CPU throttling metric names.
+- [PostgreSQL Resource Consumption](https://www.postgresql.org/docs/current/runtime-config-resource.html) and [the java command (JDK 25)](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html): `shared_buffers`, `work_mem` and the default heap size.
+- [fio documentation](https://fio.readthedocs.io/en/latest/fio_doc.html): the I/O test options used here.
+
+
 ## Provisioning
 
 ### Terraform Field Manual
@@ -43912,9 +45733,9 @@ Before any of them, check whether the API server can do it in-process. CRD OpenA
 
 #### About This Manual
 
-This manual covers getting and keeping a US Government Authority to Operate from the builder's side rather than the auditor's. It treats four things as one subject: the Risk Management Framework (RMF) that federal and Department of Defense (DoD) systems run to earn permission to operate, the Authority to Operate (ATO) decision it produces, STIG and FIPS 140 hardening evidence, and OSCAL, the machine-readable format for that evidence. It shows the tools a platform engineer runs (OpenSCAP and the OSCAL command-line tool) and leaves out eMASS procedures, classified overlays, and FedRAMP and privacy controls in depth. Host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), cluster controls to [the Kubernetes Security manual](/docs/kubernetes_security/), algorithms and keys to [the Cryptography manual](/docs/cryptography/) and [the TLS Certificates manual](/docs/tls_certificates/), and the compliance-as-code tool to [the Lula manual](/docs/lula/). It is for a platform or DevSecOps engineer who has been handed a control list for the first time; read the Linux Hardening and Kubernetes Security manuals first.
+This manual covers getting and keeping a US Government Authority to Operate from the builder's side rather than the auditor's. It treats four things as one subject: the Risk Management Framework (RMF) that federal and Department of Defense (DoD) systems run to earn permission to operate, the Authority to Operate (ATO) decision it produces, STIG and FIPS 140 hardening evidence, and OSCAL, the machine-readable format for that evidence. It also covers the two regimes beside RMF that pull platform teams in: FedRAMP certification of commercial cloud services with the DoD Impact Levels, and NIST SP 800-171 with CMMC for contractor systems that hold Controlled Unclassified Information. It shows the tools a platform engineer runs (OpenSCAP and the OSCAL command-line tool) and leaves out eMASS procedures, classified overlays, privacy controls in depth, and contract interpretation; for what a specific contract requires, confirm with your contracting officer or assessor. Host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), cluster controls to [the Kubernetes Security manual](/docs/kubernetes_security/), algorithms and keys to [the Cryptography manual](/docs/cryptography/) and [the TLS Certificates manual](/docs/tls_certificates/), and the compliance-as-code tool to [the Lula manual](/docs/lula/). It is for a platform or DevSecOps engineer who has been handed a control list for the first time; read the Linux Hardening and Kubernetes Security manuals first.
 
-Every version, date and command here was checked against NIST, DISA, DoD CIO and project sources on 2026-12-12; re-check them before you quote them in a deliverable. It was written against **NIST SP 800-37 Revision 2** (December 2018), **NIST SP 800-53 Revision 5, release 5.2.0** (finalized 2025-08-27; SP 800-53B baselines unchanged by that release), **FIPS 140-3** (every FIPS 140-2 certificate moved to the Historical list on 2026-09-21), **OSCAL 1.2.3** (2026-08-07) with NIST **oscal-content 1.6.0** (2026-10-22), the DISA **Kubernetes STIG V2R6** (benchmark date 01 Apr 2026), **RKE2 STIG V2R7** (01 Jul 2026), **RHEL 9 STIG V2R10**, and the DISA CCI list dated 2025-01-23. The tooling examples use **OpenSCAP 1.3.16** as shipped in RHEL 9.9 (upstream is 1.4.6, released 2026-10-22), **ComplianceAsCode content 0.1.83** (2026-11-27), **oscal-cli 3.2.0** (2026-05-15) and **Go 1.27.5**. The `$` is the shell prompt; do not type it.
+Every version, date and command here was checked against NIST, DISA, DoD CIO, FedRAMP, Federal Register and project sources on 2026-12-12; re-check them before you quote them in a deliverable. It was written against **NIST SP 800-37 Revision 2** (December 2018), **NIST SP 800-53 Revision 5, release 5.2.0** (finalized 2025-08-27; SP 800-53B baselines unchanged by that release), **FIPS 140-3** (every FIPS 140-2 certificate moved to the Historical list on 2026-09-21), **OSCAL 1.2.3** (2026-08-07) with NIST **oscal-content 1.6.0** (2026-10-22), the DISA **Kubernetes STIG V2R6** (benchmark date 01 Apr 2026), **RKE2 STIG V2R7** (01 Jul 2026), **RHEL 9 STIG V2R10**, and the DISA CCI list dated 2025-01-23. The contractor and cloud sections follow the **CMMC Program rule, 32 CFR Part 170** (effective 2024-12-16), the **DFARS CMMC acquisition rule** (effective 2025-11-10), **NIST SP 800-171 Revision 2** (the revision CMMC assesses) and **Revision 3** (May 2024), **NIST SP 800-172** (February 2021), and the **FedRAMP Consolidated Rules for 2026**. The tooling examples use **OpenSCAP 1.3.16** as shipped in RHEL 9.9 (upstream is 1.4.6, released 2026-10-22), **ComplianceAsCode content 0.1.83** (2026-11-27), **oscal-cli 3.2.0** (2026-05-15) and **Go 1.27.5**. The `$` is the shell prompt; do not type it.
 
 #### What It Is
 
@@ -43929,6 +45750,8 @@ Three kinds of artifact carry that evidence, and the rest of this manual connect
 - **Evidence** says it is true right now: scanner results, configuration files, certificate numbers for cryptographic modules, and a plan for whatever is still open.
 
 The engineer's job is to keep those three linked, so that a scanner failure on one host lands on the right control in the package and gets a fix date, and so that a control in the package can be traced down to the command that proves it.
+
+The same controls apply when the government does not run the system: commercial clouds are certified through FedRAMP, and contractors protect sensitive contract data under NIST SP 800-171 and CMMC. [Cloud Services: FedRAMP and DoD Impact Levels](#cloud-services-fedramp-and-dod-impact-levels) and [Contractor Systems: NIST SP 800-171 and CMMC](#contractor-systems-nist-sp-800-171-and-cmmc) cover them.
 
 #### The Vocabulary You Must Speak
 
@@ -43947,6 +45770,8 @@ The documents carry the evidence. These three, plus a risk assessment and the de
 The decisions name the outcome. **ATO** is Authority to Operate. **IATT** is Interim Authorization to Test, used when testing needs the live environment. **DATO** is Denial of Authorization to Operate: stop and disconnect.
 
 The DoD-specific terms show up in every platform job posting. **eMASS** (Enterprise Mission Assurance Support Service) is the DISA-hosted system of record where packages, control status, POA&Ms and decisions live; it needs a DoD smart card and an account in the right instance. A **STIG** (Security Technical Implementation Guide) is DISA's product-specific configuration ruleset, and an **SRG** (Security Requirements Guide) is the technology-class requirement a STIG implements. A **CCI** (Control Correlation Identifier) is a DISA identifier that breaks one 800-53 control into a single testable statement; it is the link that turns a STIG finding into a control finding. **cATO** is continuous ATO, and **ConMon** is continuous monitoring.
+
+Contractor and cloud work adds five more terms. **CUI** (Controlled Unclassified Information) is unclassified government information that a law, regulation or government-wide policy says must be safeguarded, such as export-controlled engineering drawings. **FCI** (Federal Contract Information) is non-public information provided by or generated for the government under a contract, such as a non-public statement of work, but not simple transactional data such as payment details. **SPRS** (Supplier Performance Risk System) is the DoD system where contractors post assessment results and the DoD checks them before award. A **C3PAO** (CMMC Third-Party Assessment Organization) is a company accredited to perform CMMC certification assessments. An **IL** (Impact Level) is the DoD's rating, IL2, IL4, IL5 or IL6, for how sensitive the data a cloud service may hold is.
 
 #### The RMF Process End to End
 
@@ -44175,9 +46000,133 @@ A cATO does not expire while that posture holds, and it is revoked for poor post
 On 2025-09-24 the DoD CIO announced the **Cybersecurity Risk Management Construct** (CSRMC), a five-phase lifecycle (design, build, test, onboard, operations) with ten strategic tenets, meant to replace RMF's point-in-time checkpoints with continuous, automated risk management. As of 2026-12-12, DoDI 8510.01 (July 2022) remains the published DoD RMF instruction, so programs still produce RMF artifacts while CSRMC guidance matures. The skills here carry over; CSRMC raises the bar on automation.
 :::
 
+#### Cloud Services: FedRAMP and DoD Impact Levels
+
+An ATO covers a system the government runs, but most platforms sit on a commercial cloud whose data centers and managed services fall inside your boundary. FedRAMP (the Federal Risk and Authorization Management Program, run by the General Services Administration) assesses a cloud service once so that every agency can reuse the evidence. The DoD adds its own layer on top, the Impact Levels.
+
+##### What FedRAMP Certifies
+
+FedRAMP evaluates a commercial cloud service offering, not your system. Each agency still categorizes its own system, reviews the provider's package, and has its AO sign the ATO. The FedRAMP Consolidated Rules for 2026 (CR26), the program's single published ruleset, make this explicit with new names: a FedRAMP authorization is now a **FedRAMP Certification**, and the provider's continuous monitoring is **Ongoing Certification**. Office of Management and Budget (OMB) Memorandum M-24-15 (July 25, 2024) rescinded the policy that created the Joint Authorization Board (JAB) and its provisional ATOs (P-ATOs), so read "JAB P-ATO" in older packages as history.
+
+CR26 describes every certification with three choices:
+
+| Term | Values | What It Means |
+| --- | --- | --- |
+| Certification Type | 20x or Rev5 | 20x proves security outcomes with measurements; Rev5 is the legacy approach built on documented NIST SP 800-53 Rev 5 controls |
+| Certification Class | A, B, C, D | How much assurance evidence the provider commits to supply, from minimal (A) to significant (D) |
+| Certification Path | Program or Agency | Program: FedRAMP certifies directly, with no sponsor. Agency: an agency authorizes and sponsors the service first; Rev5 only |
+
+Classes replaced the Low, Moderate and High labels, and FedRAMP states that they are not one-for-one replacements: the impact level still describes the agency's system, while the class describes the provider's evidence. FedRAMP presumes Class B adequate for most Low systems, Class C for most Low and Moderate systems, and Class D for most systems at any impact level; no class covers classified systems. Older documents, including the DoD's, still say "FedRAMP Moderate" and "FedRAMP High." The CR26 control references list 155 controls and enhancements for Rev5 Class B, 322 for Class C and 409 for Class D, carrying forward the former Low, Moderate and High baselines.
+
+##### FedRAMP Today: Rules and Deadlines in Effect
+
+FedRAMP 20x, announced in March 2025, replaces narrative control write-ups with **Key Security Indicators** (KSIs): outcome claims that the provider proves with measurements, where the assessor checks both the capability and the automation that produces the result. It suits cloud-native services built on FedRAMP-certified infrastructure; a provider that runs its own infrastructure, or needs Class D today, still uses Rev5. The state of play on 2026-12-12:
+
+- 20x Program Certification is open for Classes A, B and C. The pipelines opened on August 3, 2026 (Class A) and August 31, 2026 (Classes B and C), and the first full CR26 Class C certification came in October 2026. A 20x Class D is planned for 2027.
+- CR26 has applied to new 20x applications since July 4, 2026. From January 1, 2027 it applies to new Rev5 applications and to every active 20x service.
+- FedRAMP accepts no new Rev5 applications after June 11, 2027. Grace periods end on February 1, 2028, and existing Rev5 certifications remain active until at least December 31, 2028 unless FedRAMP is directed otherwise.
+- Rev5 packages move from Word and Excel templates to JSON data (OSCAL is optional in some cases), and POA&Ms give way to a list of Accepted Weaknesses.
+
+##### DoD Impact Levels
+
+The DoD treats FedRAMP as its minimum and adds requirements through DISA's Cloud Computing Security Requirements Guide (CC SRG), now published as a Cloud Service Provider SRG and a Mission Owner SRG. DISA grants a cloud service a DoD **Provisional Authorization** (PA) at an Impact Level; your own AO still signs your ATO. **FedRAMP+** means the DoD-specific controls and parameters added above the FedRAMP baseline:
+
+| Level | Data It May Hold | Builds On |
+| --- | --- | --- |
+| IL2 | Non-controlled unclassified information, including public information | FedRAMP Moderate, with no extra DoD assessment |
+| IL4 | CUI | FedRAMP Moderate plus FedRAMP+ |
+| IL5 | Higher-sensitivity CUI, mission-critical data and unclassified national security systems | FedRAMP High plus FedRAMP+ |
+| IL6 | Classified information up to SECRET | FedRAMP High plus FedRAMP+ and the CNSSI 1253 classified overlay |
+
+DISA folded the old levels 1 and 3 into IL2 and IL4. The higher levels carry design constraints: provider staff with access to IL4 and IL5 data must be US citizens, US nationals or US persons; IL5 needs physical separation from tenants outside the federal government; and IL4 and IL5 workloads reach DoD networks through a Cloud Access Point. Agree on the IL with the AO before you choose a region or a service.
+
+##### Inheriting Controls From a Certified Cloud
+
+Inheritance works like [common and hybrid controls](#controls-baselines-and-inheritance): the provider's package says, control by control, what the provider does, what is shared and what the customer must do, and your SSP claims only your part. Work it in four steps:
+
+1. Request the package through the provider's FedRAMP Marketplace listing.
+2. Confirm that every service you use is inside the certified boundary (and the DoD PA at your IL). A service outside it inherits nothing.
+3. Sort controls into inherited (PE, physical security), shared (AU: the provider logs its control plane, you log your workloads) and yours (CM-6 on the nodes you run).
+4. Implement each customer responsibility and the provider's **Secure Configuration Guide**, and record the provider under `leveraged-authorizations` in the OSCAL SSP.
+
+The cloud covers its own layer only. The operating systems and clusters you run on it still need STIG checklists for a DoD ATO; [the STIGs in Practice manual](/docs/stigs/) works through them.
+
+#### Contractor Systems: NIST SP 800-171 and CMMC
+
+A company that builds things for the DoD runs its own email, file shares, pipelines and clusters. Those are not federal systems, and the CMMC rule states that it does not apply to federal systems a contractor operates for the government. When the company's own systems hold FCI or CUI, the contract requires a published standard, and CMMC is how the DoD checks it.
+
+##### Where the Requirements Come From
+
+Two contract clauses carry the obligation. **FAR 52.204-21** sets 15 basic safeguarding requirements for systems that hold FCI. **DFARS 252.204-7012** covers CUI: implement NIST SP 800-171, report cyber incidents to the DoD within 72 hours of discovery, and use only cloud services that meet security requirements equivalent to the FedRAMP Moderate baseline.
+
+**NIST SP 800-171** is derived from SP 800-53. NIST starts from the 800-53B MODERATE baseline, because CUI is categorized at no less than moderate confidentiality, and removes what is primarily the government's job, what does not protect the confidentiality of CUI, and what other requirements already cover. Two revisions matter:
+
+| Revision | Published | Requirements | Status |
+| --- | --- | --- | --- |
+| Rev 2 | February 2020, updated January 2021 | 110 | Withdrawn by NIST on 2024-05-14, but still what DFARS 252.204-7012 and CMMC require |
+| Rev 3 | May 2024 | 97, in 17 families | Current at NIST; not what CMMC assesses |
+
+Build and score against **Rev 2**: 32 CFR Part 170 incorporates it by reference, and the 7012 clause in the current DoD class deviation names Revision 2. Map your evidence to Rev 3 as you go, because the DoD will move eventually.
+
+##### CMMC Levels and Assessments
+
+CMMC (Cybersecurity Maturity Model Certification) adds no controls. It decides who checks the contractor's claim, and how often:
+
+| Level | Protects | Requirements | Who Assesses | How Often |
+| --- | --- | --- | --- | --- |
+| 1 | FCI | The 15 in FAR 52.204-21 | The contractor; no POA&M allowed | Every year |
+| 2 | CUI | The 110 in NIST SP 800-171 Rev 2 | The contractor or a C3PAO, as the contract specifies | Every three years |
+| 3 | CUI facing advanced threats | 24 selected from NIST SP 800-172, on top of a Final Level 2 (C3PAO) | DCMA DIBCAC, the government assessors of the Defense Industrial Base Cybersecurity Assessment Center | Every three years |
+
+Level 3 uses the February 2021 edition of SP 800-172, even though NIST published Rev 3 in May 2026, because that is the edition the rule incorporates. After every assessment, and every year after that, a senior company official affirms continued compliance in SPRS. The result is a **CMMC Status**, such as "Final Level 2 (Self)", and the contract names the status it requires.
+
+##### The SPRS Score in Plain Terms
+
+A Level 2 score starts at 110 and loses each unmet requirement's weight: 5 points where the gap could lead to significant exploitation of the network or exfiltration of CUI (missing multi-factor authentication is one), 3 where the effect is specific and confined, and 1 for the rest. The score can go below zero, and without a current SSP the assessment cannot be completed at all. The score also sets the rules for open items:
+
+- A **Conditional** status needs at least 80 percent, which is 88 of 110, and only 1-point requirements on the POA&M.
+- The one 3-point exception is CUI encryption that is in place but not FIPS-validated, which is why the [FIPS 140 section](#fips-140-validated-cryptography) matters to contractors too.
+- Some requirements, including the SSP itself, can never sit on a POA&M.
+- Close the POA&M and post the closeout in SPRS within 180 days, or the Conditional status expires.
+
+##### Where CMMC Stands on 2026-12-12
+
+The **CMMC Program rule, 32 CFR Part 170**, was published on 2024-10-15 and took effect on 2024-12-16. The **DFARS acquisition rule**, which adds clause 252.204-7021 and provision 252.204-7025, was published on 2025-09-10 and took effect on 2025-11-10. That started Phase 1, in which contracts may require Level 1 (Self) or Level 2 (Self). The rule schedules Phase 2 (C3PAO assessments as a condition of award) for 2026-11-10, Phase 3 for 2027-11-10 and full implementation for 2028-11-10.
+
+Phase 2 did not start. On 2026-07-13 the DoD CIO, writing under the department's secondary name, Department of War, suspended the advance to Phase 2, held later milestones in abeyance, and set up a CMMC Reform Task Force for a 60-day review. Class Deviation 2026-O0025, Revision 3 (2026-09-03) tells contracting officers to remove or revise CMMC requirements in solicitations and contracts, still permits Level 1 (Self) and Level 2 (Self), and keeps NIST SP 800-171 Rev 2 compliance under DFARS 252.204-7012. On 2026-12-12 the DoD had published no date for resuming Phase 2.
+
+The pause did not change the rule text or the duty to protect CUI: self-assessments, SPRS scores, annual affirmations and the 7012 clause still apply. Stay ready for a C3PAO, and confirm the current phase with your contracting officer before you plan around a date.
+
+##### Scope the CUI Environment First
+
+Every asset in scope must meet the requirements, so scope is where a platform team saves or loses the most money. The CMMC rule sorts Level 2 assets into five categories:
+
+| Category | What It Is | Assessed Against |
+| --- | --- | --- |
+| CUI Assets | Process, store or transmit CUI | All Level 2 requirements |
+| Security Protection Assets | Provide security functions, such as the identity provider and log pipeline | The requirements relevant to their function |
+| Contractor Risk Managed Assets | Can hold CUI, but policy keeps it off them | SSP review; limited checks |
+| Specialized Assets | IoT, operational technology, test equipment | SSP review only |
+| Out-of-Scope Assets | Separated assets that cannot hold or protect CUI | Nothing; justify the separation |
+
+The usual design is an enclave: dedicated cloud accounts or a dedicated cluster for CUI work, with everything else kept out. Shared identity, logging and scanning services still land in scope as Security Protection Assets. CUI in a cloud service needs a service that is FedRAMP Moderate (or higher) authorized on the Marketplace, or one that meets the DoD's Moderate equivalency standard (the DoD CIO memo of 2023-12-21 asks for 100 percent of the Moderate baseline, assessed by a FedRAMP-recognized assessor), and your SSP must document the provider's customer responsibilities. The rule still uses the Moderate wording, so confirm with your contracting officer or assessor how they treat a 20x class certification.
+
+The assessor receives an asset inventory, a scope diagram, an SSP answering all 110 requirements, evidence for each NIST SP 800-171A assessment objective, and a POA&M within the limits above.
+
+##### RMF, FedRAMP and CMMC Side by Side
+
+The three regimes share a control catalog and differ in who owns the system and who signs:
+
+| | RMF and ATO | FedRAMP | CMMC |
+| --- | --- | --- | --- |
+| Applies to | Systems run by or for the government | Commercial cloud services agencies use | Contractors' own systems holding FCI or CUI |
+| Who decides | The system's Authorizing Official | FedRAMP certifies; each agency still authorizes its own use | The contractor, a C3PAO or DCMA DIBCAC assesses; the contracting officer checks SPRS |
+| What you get | An ATO, IATT or DATO for one system | A FedRAMP Certification on the Marketplace; for DoD, a DISA PA at an IL | A CMMC Status in SPRS, kept by reassessment and annual affirmation |
+| What the platform team produces | SSP statements, STIG checklists, scans, POA&M, OSCAL data | As a customer, SSP entries for what you configure, citing inherited controls | Scoped inventory and diagram, SSP for 110 requirements, objective-level evidence |
+
 #### OSCAL: Compliance as Data
 
-Everything so far produces documents that go stale the week after they are signed. **OSCAL** (Open Security Controls Assessment Language) is NIST's machine-readable format for the same content, in JSON, XML or YAML, so a tool can answer "which controls in this SSP have no implementation" without a human reading anything. FedRAMP's Consolidated Rules for 2026 move cloud authorization packages to machine-readable data, phased in through 2027, which is the job OSCAL was built for.
+Everything so far produces documents that go stale the week after they are signed. **OSCAL** (Open Security Controls Assessment Language) is NIST's machine-readable format for the same content, in JSON, XML or YAML, so a tool can answer "which controls in this SSP have no implementation" without a human reading anything. FedRAMP's Consolidated Rules for 2026 move cloud certification packages off Word and Excel templates to machine-readable data, and OMB M-24-15 directs agencies' compliance tools to read and write OSCAL, which is the job OSCAL was built for.
 
 OSCAL organizes its models into three layers. Each model points at the one before it, which is what lets tooling trace a finding back to a control statement:
 
@@ -44440,6 +46389,7 @@ Run this before you ask for an assessment. It follows the order a package is bui
 8. Go services have `go version -m` output captured in CI, and the deployment environment appears in the certificate's tested list.
 9. A monitoring strategy schedules scans, STIG re-checks and monthly POA&M reviews; for cATO, all three competencies have evidence.
 10. Every OSCAL reference is pinned to a tagged release, every OSCAL file passes `oscal-cli validate`, and any Lula 1 pipeline gates on `lula evaluate`.
+11. Every control inherited from a cloud provider cites a service inside the provider's FedRAMP certified boundary (and DoD PA at your IL), and every customer responsibility from its package is implemented.
 
 #### When It Breaks
 
@@ -44485,6 +46435,14 @@ Monitoring stopped after authorization: scans lapsed, STIG releases moved, POA&M
 
 The program showed a software factory but not active cyber defense or continuous monitoring. Show all three competencies with evidence, including who watches the boundary and how fast they can respond.
 
+##### The Assessor Rejects an Inherited Cloud Control
+
+The service is outside the provider's certified boundary (or the DoD PA at your IL), or a customer responsibility from the Secure Configuration Guide was never implemented. Compare every service you use against the package's service list, walk the customer responsibilities line by line, and either move to covered services or implement the control yourself.
+
+##### The CMMC Assessment Scope Covers the Whole Company
+
+CUI was never mapped, so it landed in shared email, storage or a shared cluster, and everything touching those became a CUI Asset. Trace where CUI enters, rests and leaves. Build an enclave for CUI work, treat shared identity and logging as Security Protection Assets, document Contractor Risk Managed Assets with the policy that keeps CUI off them, and separate the rest.
+
 #### Quick Reference
 
 | Item | Value or Command |
@@ -44512,6 +46470,13 @@ The program showed a software factory but not active cyber defense or continuous
 | OSCAL current release | 1.2.3 (2026-08-07); Control Mapping added in 1.2.0 |
 | OSCAL content pins | `oscal-content` v1.6.0 (OSCAL 1.2.3); v1.4.0 (OSCAL 1.1.3) for Lula 1 |
 | Lula gate | `lula validate` records evidence and exits 0; `lula evaluate` exits 1 on regression |
+| FedRAMP certification profile | Type (20x or Rev5), Path (Program or Agency), Class (A to D) |
+| FedRAMP key dates | CR26 in effect 2026-07-04; mandatory for new Rev5 applications 2027-01-01; no new Rev5 applications after 2027-06-11; grace periods end 2028-02-01 |
+| DoD Impact Levels | IL2 non-controlled (FedRAMP Moderate), IL4 CUI (Moderate plus FedRAMP+), IL5 higher-sensitivity CUI and unclassified national security systems (High plus FedRAMP+), IL6 SECRET |
+| NIST SP 800-171 | Rev 2, 110 requirements, required by CMMC and DFARS 252.204-7012; Rev 3, 97 requirements, current at NIST |
+| CMMC levels | L1 FCI, 15 requirements, annual self; L2 CUI, 110, self or C3PAO every three years; L3, 24 from SP 800-172, DIBCAC every three years |
+| CMMC status on 2026-12-12 | Phase 2 suspended since 2026-07-13; self-assessments, SPRS and DFARS 252.204-7012 still apply |
+| SPRS Level 2 score | Starts at 110, minus 5, 3 or 1 per unmet requirement; Conditional needs 88 or more; POA&M closed within 180 days |
 
 #### Sources
 
@@ -44528,10 +46493,903 @@ The program showed a software factory but not active cyber defense or continuous
 - [RKE2 CIS hardening guide](https://docs.rke2.io/security/hardening_guide), [secrets encryption](https://docs.rke2.io/security/secrets_encryption) and [FIPS support](https://docs.rke2.io/security/fips_support): the `cis` profile, the `aescbc` requirement and FIPS enablement.
 - [OpenSCAP](https://www.open-scap.org/) and [ComplianceAsCode content releases](https://github.com/ComplianceAsCode/content/releases): the scanner and the SCAP Security Guide data streams.
 - [FedRAMP Notice NTC-0009](https://www.fedramp.gov/notices/0009/): the 2026 move to machine-readable authorization data.
+- [FedRAMP Consolidated Rules for 2026](https://www.fedramp.gov/2026/), its [classes](https://www.fedramp.gov/2026/agencies/use/classes/), [paths](https://www.fedramp.gov/2026/providers/start/path/), [deadlines](https://www.fedramp.gov/2026/providers/updating/deadlines/) and [Rev5 control references](https://www.fedramp.gov/2026/providers/rev5/): certification terms, classes and dates.
+- [FedRAMP 20x](https://www.fedramp.gov/20x/) and [OMB M-24-15](https://www.fedramp.gov/2026/authority/m-24-15/): 20x pipelines and Class D plans; the 2024 policy and OSCAL direction.
+- [DoD Cloud Computing SRG library](https://public.cyber.mil/dccs/dccs-documents/): Impact Levels and FedRAMP+ controls.
+- [DoD CIO FedRAMP Moderate equivalency memo](https://dodcio.defense.gov/Portals/0/Documents/Library/FEDRAMP-EquivalencyCloudServiceProviders.pdf): the equivalency standard.
+- [32 CFR Part 170 final rule](https://www.federalregister.gov/documents/2024/10/15/2024-22905/cybersecurity-maturity-model-certification-cmmc-program) and [current text](https://www.ecfr.gov/current/title-32/subtitle-A/chapter-I/subchapter-G/part-170): CMMC levels, phases, scoring, POA&M limits and scoping.
+- [DFARS CMMC acquisition rule](https://www.federalregister.gov/documents/2025/09/10/2025-17359/defense-federal-acquisition-regulation-supplement-assessing-contractor-implementation-of): the CMMC clauses, effective 2025-11-10.
+- [Class Deviation 2026-O0025, Revision 3](https://www.acq.osd.mil/dpap/dars/classdev/DFARS_RFO/Part-240/2026-O0025_Rev3_TAB_A_Deviation_Memo.pdf): the Phase 2 suspension in contracts and the Rev 2 baseline.
+- [CMMC Phase 2 suspension release](https://www.war.gov/News/Releases/Release/Article/4542329/forging-the-arsenal-of-freedom-department-of-war-suspends-cmmc-phase-ii-require/): the 2026-07-13 suspension and Reform Task Force.
+- [NIST SP 800-171 Rev 3](https://csrc.nist.gov/pubs/sp/800/171/r3/final) and [Rev 2](https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final): the CUI requirements, their derivation and the Rev 2 withdrawal.
+- [NIST SP 800-172](https://csrc.nist.gov/pubs/sp/800/172/final) and [Rev 3](https://csrc.nist.gov/pubs/sp/800/172/r3/final): the Level 3 source edition and its May 2026 successor.
+- [CUI Registry](https://www.archives.gov/cui): CUI categories and the 32 CFR Part 2002 definition.
 - [NIST OSCAL](https://pages.nist.gov/OSCAL/) and [OSCAL releases](https://github.com/usnistgov/OSCAL/releases): the models, schemas, and the 1.2.0 and 1.2.3 releases.
 - [usnistgov/oscal-content](https://github.com/usnistgov/oscal-content): the SP 800-53 catalog and baseline profiles in OSCAL, and the v1.4.0 and v1.6.0 tags.
 - [metaschema-framework/oscal-cli](https://github.com/metaschema-framework/oscal-cli): the OSCAL Java command-line tool, its container image and Maven Central zip.
 - [defenseunicorns/lula](https://github.com/defenseunicorns/lula) and [defenseunicorns-labs/lula1](https://github.com/defenseunicorns-labs/lula1): the current Lula and the maintenance-mode Lula 1.
+
+
+### STIGs in Practice Field Manual
+
+#### About This Manual
+
+This manual covers the hands-on STIG work a platform engineer does week to week: finding the current STIG and scanner content, scanning hosts, container images and Kubernetes nodes with OpenSCAP, turning scan results into checklists, applying fixes with generated remediation and Ansible, handling the settings that break things, writing exceptions, and keeping a system green between assessments. It is written for the engineer who opens it the week before an assessment or the morning a scan shows 140 open findings. It leaves the Risk Management Framework, NIST controls, the Authority to Operate (ATO) decision, FIPS 140 cryptography evidence and OSCAL (the machine-readable format for compliance evidence) to [the Compliance manual](/docs/compliance/), which you should read first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding). Single-host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), fleet baselines and golden images to [the Node and VM Hardening manual](/docs/node_hardening/), image supply chain to [the Container Security manual](/docs/container_security/), and compliance as code to [the Lula manual](/docs/lula/).
+
+Every version, file name, flag and command was checked against DISA, NIST and project sources on 2026-12-12, and the scans, conversions, Job and Compose stack shown here were run locally that day. It was written against the DISA **RHEL 9 STIG V2R10** (benchmark date 30 Sep 2026; 445 rules), **Ubuntu 24.04 LTS STIG V1R7** (30 Sep 2026), **Kubernetes STIG V2R6** (01 Apr 2026), **Container Platform SRG V2R5** (30 Sep 2026), **STIG Viewer 3.8.0** with its user guide V1R8 (13 Aug 2026), and DISA's SCAP Compliance Checker, **SCC 5.15**. The tooling is **ComplianceAsCode content 0.1.83** (released 2026-11-27) and its Ansible Galaxy role **RedHatOfficial.rhel9_stig 0.1.83**, **OpenSCAP 1.3.16** as packaged in Red Hat Universal Base Image (UBI) 9.9 (upstream also released 1.4.6 on 2026-10-22) and **OpenSCAP 1.3.9** as packaged in Ubuntu 24.04, **STIG Manager 1.6.21** (2026-12-11) and the **Compliance Operator 1.8.2**. None of these tools is a CNCF project. The `$` is the shell prompt; do not type it.
+
+#### What It Is
+
+A STIG (Security Technical Implementation Guide) is a configuration rulebook for one product, published by DISA (the Defense Information Systems Agency). Each rule says what must be true, how to check it and how to fix it. The RHEL 9 STIG, for example, has a rule that locks an account after three failed logons, with the exact line to look for in `/etc/security/faillock.conf` and the line to add when it is missing. Department of Defense (DoD) systems must meet the STIGs for every product they run, and the checklist that records each rule's status is the core evidence behind a DoD authorization.
+
+Three kinds of guide get confused, so separate them first:
+
+| Guide | Who Publishes It | What It Covers |
+| --- | --- | --- |
+| SRG (Security Requirements Guide) | DISA | A technology class, such as "container platform" or "web server". Requirements, not product settings |
+| STIG | DISA, often written with the vendor | One product, such as RHEL 9 or Kubernetes. Implements an SRG with exact settings |
+| CIS Benchmark | Center for Internet Security | One product, consensus guidance with Level 1 and Level 2 profiles; not a DoD requirement |
+
+When a product has no STIG, you assess it against its SRG. The Kubernetes STIG implements the Container Platform SRG; the RHEL 9 STIG implements the General Purpose Operating System SRG.
+
+Every rule carries a severity, the **CAT** (category): CAT I (XCCDF `high`) directly enables a loss of confidentiality, integrity or availability, CAT II (`medium`) can lead to one, and CAT III (`low`) degrades protections. Open CAT I findings generally block an authorization. Fix CAT I first, then CAT II.
+
+Each rule also carries a chain of identifiers that ends at a NIST SP 800-53 control. Here is the faillock rule from the RHEL 9 STIG V2R10, as the XCCDF file records it:
+
+| ID | Value | Meaning |
+| --- | --- | --- |
+| Vuln ID (Group ID) | `V-258054` | Stable across releases |
+| Rule ID | `SV-258054r958736_rule` | Changes its `r` suffix when the rule text is revised |
+| STIG ID | `RHEL-09-411075` | Product requirement number |
+| SRG ID | `SRG-OS-000329-GPOS-00128` | The SRG requirement it implements |
+| CCI | `CCI-000044`, `CCI-002238` | DISA Control Correlation Identifiers |
+| 800-53 Rev 5 | `AC-7 a`, `AC-7 b` | The controls those CCIs map to in DISA's CCI list |
+
+The Rule ID's revision suffix matters more in daily work than any other field: scanners and checklists match on it, and a mismatch is the most common reason results fail to import. [The Compliance manual](/docs/compliance/#map-stig-rules-to-controls) shows how to follow CCIs to controls across a whole STIG.
+
+#### Get the STIGs and the Scanner Content
+
+You work with two kinds of file: the STIG itself, which a human reads and a checklist is built from, and SCAP content, which a scanner runs. SCAP (Security Content Automation Protocol) is the family of XML formats that encodes automated checks; XCCDF (Extensible Configuration Checklist Description Format) is the part that lists the rules.
+
+DISA publishes everything in the public [STIG library](https://www.cyber.mil/stigs/downloads/). Each STIG is a zip: `U_RHEL_9_V2R10_STIG.zip` holds the manual XCCDF file (`U_RHEL_9_STIG_V2R10_Manual-xccdf.xml`), an overview PDF and the revision history. Products with automated checks also get a SCAP benchmark zip, such as `U_RHEL_9_V2R10_STIG_SCAP_1-3_Benchmark.zip`. DISA updates STIGs in quarterly release cycles, with out-of-cycle releases between them. Every file carries its version (`V2R10`) and benchmark date; record both with your results.
+
+Download the RHEL 9 STIG:
+
+```console
+$ curl -sfLO https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_RHEL_9_V2R10_STIG.zip
+```
+
+A SCAP benchmark rarely automates the whole STIG. DISA's RHEL 9 V2R10 benchmark automates 393 of the 445 rules, so 52 always need a human. The Kubernetes STIG ships as a manual XCCDF file only.
+
+Three sources of scanner content matter:
+
+- **DISA SCAP benchmarks**, the official automated checks, written for [SCC](#scc-and-evaluate-stig) and runnable in OpenSCAP.
+- **SCAP Security Guide**, the content built by the ComplianceAsCode project (BSD-3-Clause). Each release ships one data stream per product (`ssg-rhel9-ds.xml`, `ssg-ubuntu2404-ds.xml`) with a `stig` profile, plus generated Bash and Ansible remediation. Release 0.1.83 aligns RHEL 9 to STIG V2R10, RHEL 10 to V1R3 and Ubuntu 24.04 to V1R6.
+- **NIWC Atlantic content**, the SCAP 1.4 benchmarks the Naval Information Warfare Center publishes for SCC each quarter, including some products DISA ships as manual-only.
+
+Content lags the STIG. On 2026-12-12 the current Ubuntu 24.04 STIG is V1R7, while the newest SCAP Security Guide targets V1R6, and 53 rules changed revision between them. Check which release a profile targets before every scan:
+
+```console
+$ oscap info --profile xccdf_org.ssgproject.content_profile_stig ssg-ubuntu2404-ds.xml
+```
+
+The description line names the STIG release the profile targets, for example `align to the DISA STIG for Canonical Ubuntu 24.04 LTS V1R6`. NIST's [National Checklist Program](https://ncp.nist.gov/repository) indexes the same STIGs and SCAP content if the DISA site is unreachable.
+
+#### Deploy the STIG Tooling
+
+STIG work has two deployable pieces: a scanner and an optional tracker that keeps findings over time. This section packages OpenSCAP as a container image with pinned content, runs it against an image and a host, runs it on Kubernetes as a Job that scans a node, and runs the STIG Manager tracker with Docker Compose. Helm does not apply: OpenSCAP has no chart, and the Compliance Operator (an OpenSCAP-based operator from ComplianceAsCode) is an OpenShift operator whose Helm chart is unpublished and whose STIG profiles cover only OpenShift and Red Hat CoreOS. On other distributions it gives you no STIG content, so this manual skips it.
+
+##### Build the Scanner Image
+
+A scanner image with content baked in gives every scan the same scanner and content release, which an assessor asks you to prove, and it carries into a disconnected site as one artifact. The UBI 9 repositories ship `openscap-scanner` (which includes `oscap-chroot`) but not the SCAP Security Guide, so you add the upstream content.
+
+Download the ComplianceAsCode release and its checksum file:
+
+```console
+$ curl -sfLO https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/scap-security-guide-0.1.83.zip
+```
+
+```console
+$ curl -sfLO https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/scap-security-guide-0.1.83.zip.sha512
+```
+
+Verify it:
+
+```console
+$ shasum -a 512 -c scap-security-guide-0.1.83.zip.sha512
+scap-security-guide-0.1.83.zip: OK
+```
+
+Unpack it and copy the data streams you need beside a new `Dockerfile`:
+
+```console
+$ unzip -q scap-security-guide-0.1.83.zip && cp scap-security-guide-0.1.83/ssg-rhel9-ds.xml scap-security-guide-0.1.83/ssg-rhel10-ds.xml .
+```
+
+Save the `Dockerfile`:
+
+```dockerfile
+# OpenSCAP scanner with pinned ComplianceAsCode content baked in.
+FROM registry.access.redhat.com/ubi9/ubi:9.9
+RUN dnf -y install openscap-scanner \
+ && dnf clean all \
+ && mkdir -p /results /host
+COPY ssg-rhel9-ds.xml ssg-rhel10-ds.xml /content/
+LABEL org.opencontainers.image.title="oscap-scanner" \
+      org.opencontainers.image.version="1.3.16-ssg0.1.83"
+WORKDIR /results
+ENTRYPOINT ["oscap"]
+CMD ["--version"]
+```
+
+Build it with a tag that names both versions:
+
+```console
+$ docker build -t registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 .
+```
+
+Confirm the scanner runs and sees the STIG profile:
+
+```console
+$ docker run --rm registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 info --profiles /content/ssg-rhel9-ds.xml
+```
+
+The output includes `xccdf_org.ssgproject.content_profile_stig:DISA STIG for Red Hat Enterprise Linux 9`. This image scans RHEL-family targets only: the RHEL build of OpenSCAP lacks the `dpkginfo` probe that Ubuntu content needs. For Ubuntu, build a second image `FROM ubuntu:24.04` with `apt-get install -y openscap-scanner`. That package has no `oscap-chroot`, so set `OSCAP_PROBE_ROOT=/host` in the environment, which is all `oscap-chroot` does.
+
+##### Scan a Container Image From Outside
+
+Scanning from outside leaves the image untouched: you unpack its filesystem into a volume and point the scanner at it. Unpacking inside a Linux container keeps the file ownership that ownership rules check.
+
+Create a stopped container from the image you want to scan:
+
+```console
+$ docker create --name scan-target registry.access.redhat.com/ubi9/ubi:9.9
+```
+
+Create a volume for its filesystem:
+
+```console
+$ docker volume create scan-rootfs
+```
+
+Stream the filesystem into the volume, unpacking it as root inside the scanner image:
+
+```console
+$ docker export scan-target | docker run -i --rm --entrypoint tar -v scan-rootfs:/rootfs registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 -xf - -C /rootfs
+```
+
+Scan it with the STIG profile, writing every result format you will need later:
+
+```console
+$ docker run --rm --entrypoint oscap-chroot -v scan-rootfs:/host:ro -v "$PWD/results:/results" registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 /host xccdf eval --profile xccdf_org.ssgproject.content_profile_stig --results /results/results.xml --results-arf /results/arf.xml --report /results/report.html --stig-viewer /results/stig-viewer.xml /content/ssg-rhel9-ds.xml > eval.txt
+```
+
+The command exits `2` because some rules failed. Count the results:
+
+```console
+$ grep '^Result' eval.txt | sort | uniq -c
+   8 Result	fail
+ 404 Result	notapplicable
+   1 Result	notchecked
+  64 Result	pass
+```
+
+Most rules report `notapplicable` because the content marks boot, kernel, audit and service rules as applying to machines, not container filesystems. The eight failures are real image settings, such as no FIPS crypto policy, `localpkg_gpgcheck` off and permissive umasks; two are CAT I. Remove the scratch container and volume when you finish:
+
+```console
+$ docker rm scan-target && docker volume rm scan-rootfs
+```
+
+##### Scan a Linux Host With the Container
+
+The same image scans the host it runs on by mounting `/` read-only. Run it on a RHEL 9 host:
+
+```console
+$ sudo docker run --rm --entrypoint oscap-chroot -v /:/host:ro -v "$PWD/results:/results" registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 /host xccdf eval --profile xccdf_org.ssgproject.content_profile_stig --results-arf /results/host-arf.xml /content/ssg-rhel9-ds.xml
+```
+
+Docker's default capabilities include `SYS_CHROOT` and `DAC_OVERRIDE`, which `oscap-chroot` needs to enter `/host` and read root-only files such as `/etc/shadow`. Some probes cannot run offline (the `uname` probe warns `Requested offline mode is not supported`), so take kernel-dependent results from the packaged `oscap` run on the host, as [the Compliance manual](/docs/compliance/#scan-a-rhel-host-against-the-stig) shows.
+
+##### On Kubernetes With Manifests
+
+A Job pinned to one node scans that node the same way and leaves the results on the node, where a log shipper or your next step collects them. Push the scanner image to your registry first. Save this as `stig-scan.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: stig-scan
+  labels:
+    # hostPath volumes are not allowed under the baseline or restricted levels.
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: stig-scan-node-1
+  namespace: stig-scan
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stig-scan
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: node-1          # the node to scan
+      tolerations:
+        - operator: Exists                      # also scan tainted control plane nodes
+      automountServiceAccountToken: false
+      containers:
+        - name: oscap
+          image: registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              oscap-chroot /host xccdf eval \
+                --profile xccdf_org.ssgproject.content_profile_stig \
+                --results-arf "/results/$(date -u +%Y%m%dT%H%M%SZ)-arf.xml" \
+                /content/ssg-rhel9-ds.xml > /tmp/eval.txt
+              rc=$?
+              grep '^Result' /tmp/eval.txt | sort | uniq -c
+              echo "oscap exit code: $rc"
+              # 0 all rules passed, 2 some rules failed; anything else is a broken scan
+              [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            runAsUser: 0                        # needs root to read files such as /etc/shadow
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["SYS_CHROOT", "DAC_READ_SEARCH"]  # enter /host and read any file in it
+          volumeMounts:
+            - name: host
+              mountPath: /host
+              readOnly: true
+            - name: results
+              mountPath: /results
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: host
+          hostPath:
+            path: /
+            type: Directory
+        - name: results
+          hostPath:
+            path: /var/lib/stig-scans
+            type: DirectoryOrCreate
+        - name: tmp
+          emptyDir: {}
+```
+
+The shell wrapper matters. `oscap` exits `2` whenever a rule fails, which would mark every real scan as a failed Job, and a crash exits with codes such as `134`. The wrapper succeeds on `0` and `2` only. A Job runs once, so it has no readiness or liveness probe, and the capability set grants only the two the scan needs.
+
+Apply it, replacing `node-1` with a node name from `kubectl get nodes`:
+
+```console
+$ kubectl apply -f stig-scan.yaml
+```
+
+Wait for the Job:
+
+```console
+$ kubectl -n stig-scan wait --for=condition=complete job/stig-scan-node-1 --timeout=300s
+```
+
+Read the summary it printed:
+
+```console
+$ kubectl -n stig-scan logs job/stig-scan-node-1
+```
+
+The ARF (Asset Reporting Format) results file lands in `/var/lib/stig-scans/` on the node. Create one Job per node from your pipeline. On a kind (Kubernetes in Docker) test cluster, whose nodes run Debian 12, this Job completed with `477 Result notapplicable` and exit code `0`: the RHEL content found no RHEL to check. [When It Breaks](#the-scan-passes-but-every-rule-is-not-applicable) covers that trap.
+
+##### With Docker Compose
+
+STIG Manager is an open-source web application from the US Navy (NUWC Division Newport) that stores checklist reviews per asset, imports `.ckl`, `.cklb` and XCCDF results, and exports checklists for eMASS, the DoD system of record for authorization packages. Its code is MIT-licensed except the web client, which is GPLv3. The project documents a Compose quick start with Keycloak for sign-in and MySQL for storage; its `stig-manager-auth` image is a demonstration Keycloak realm with sample users, built for amd64 only.
+
+Save this as `compose.yaml`:
+
+```yaml
+# STIG Manager lab: API and web client, a demo Keycloak, and MySQL.
+services:
+  auth:
+    # Demo Keycloak realm with sample users; replace with your own IdP for real use.
+    image: nuwcdivnpt/stig-manager-auth:26.0.6
+    platform: linux/amd64          # the image is published for amd64 only
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  db:
+    image: mysql:8.4.13
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: stigman
+      MYSQL_USER: stigman
+      MYSQL_PASSWORD: ${STIGMAN_DB_PASSWORD:?set STIGMAN_DB_PASSWORD}
+    volumes:
+      - stigman-db:/var/lib/mysql   # every review lives here; back it up
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    image: nuwcdivnpt/stig-manager:1.6.21
+    init: true
+    environment:
+      STIGMAN_CLASSIFICATION: U
+      STIGMAN_DB_HOST: db
+      STIGMAN_DB_PASSWORD: ${STIGMAN_DB_PASSWORD:?set STIGMAN_DB_PASSWORD}
+      STIGMAN_OIDC_PROVIDER: http://auth:8080/realms/stigman
+      # The browser fetches tokens from this address; change it for remote users.
+      STIGMAN_CLIENT_OIDC_PROVIDER: http://localhost:8080/realms/stigman
+    ports:
+      - "127.0.0.1:54000:54000"
+    depends_on:
+      db:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:54000/api/op/configuration"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  stigman-db:
+```
+
+Put the two passwords in a `.env` file beside it, readable only by you:
+
+```ini
+MYSQL_ROOT_PASSWORD=<generated-root-password>
+STIGMAN_DB_PASSWORD=<generated-app-password>
+```
+
+Start the stack:
+
+```console
+$ docker compose up -d
+```
+
+Watch the services until all three report `healthy`; Keycloak takes about a minute:
+
+```console
+$ docker compose ps
+```
+
+Prove the API answers and print its version:
+
+```console
+$ curl -s http://127.0.0.1:54000/api/op/configuration
+{"version":"1.6.21","commit":{"branch":"main","sha":"e1502f1519","tag":"1.6.21","describe":"1.6.21"},"lastMigration":50,"classification":"U"}
+```
+
+Open `http://localhost:54000` and sign in as a demo user listed on the [`stig-manager-auth` image page](https://hub.docker.com/r/nuwcdivnpt/stig-manager-auth). An administrator imports STIGs and creates a collection; users then import scan results into it.
+
+These steps are a lab starting point. For production, replace the demo realm with your identity provider ([the Keycloak manual](/docs/keycloak/)), keep the passwords in a secrets store ([the Secrets manual](/docs/secrets/)), put TLS in front of the API ([the TLS Certificates manual](/docs/tls_certificates/)), and back up the MySQL volume ([the Backup and Recovery manual](/docs/backup_recovery/)). Mirror the scanner image into your own registry and pin it by digest.
+
+#### Read and Tailor a Scan
+
+A scan writes several files, each with one job. Knowing which to keep saves a rescan when an assessor asks for evidence:
+
+| Flag | File | Use It For |
+| --- | --- | --- |
+| `--report` | HTML report | Reading results; each rule links its STIG references and fix text |
+| `--results` | XCCDF results | Machine processing; includes the benchmark, so rule references are inside |
+| `--results-arf` | ARF (Asset Reporting Format) | The evidence file: results, the content that produced them, and the target |
+| `--stig-viewer` | XCCDF results keyed by DISA Rule IDs | Importing into STIG Viewer |
+
+Keep the ARF. It is large (39 MB for the UBI scan above, 2.5 MB gzipped), but it proves what you scanned, with what and when, and regenerates the HTML report at any time:
+
+```console
+$ oscap xccdf generate report --output report.html arf.xml
+```
+
+Each rule ends in one result. `pass` and `fail` are clear. `notapplicable` means the rule's platform condition is false on the target, such as a boot rule on a container. `notchecked` means the content has no automated check, so a human must decide. `error` and `unknown` mean the check could not run; treat them as Not Reviewed, never as a pass. `fixed` appears only after `--remediate`.
+
+##### Tailor the Profile Instead of Editing Content
+
+A tailoring file records your decisions outside the vendor content, so the next content release does not erase them. It can deselect rules and set organization-defined values. This one extends the STIG profile for container images: it drops the resolver rule, because the container runtime writes `/etc/resolv.conf` at start, and sets the shell timeout. Save it as `tailoring.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<xccdf:Tailoring xmlns:xccdf="http://checklists.nist.gov/xccdf/1.2"
+                 id="xccdf_test.example_tailoring_stig_container">
+  <xccdf:version time="2026-12-12T00:00:00">1</xccdf:version>
+  <xccdf:Profile id="xccdf_test.example_profile_stig_container"
+                 extends="xccdf_org.ssgproject.content_profile_stig">
+    <xccdf:title>DISA STIG for RHEL 9, container images</xccdf:title>
+    <!-- The container runtime writes /etc/resolv.conf at start; see the exception record. -->
+    <xccdf:select idref="xccdf_org.ssgproject.content_rule_network_configure_name_resolution"
+                  selected="false"/>
+    <!-- Organization-defined value: interactive session timeout in seconds. -->
+    <xccdf:set-value idref="xccdf_org.ssgproject.content_value_var_accounts_tmout">600</xccdf:set-value>
+  </xccdf:Profile>
+</xccdf:Tailoring>
+```
+
+Scan the unpacked image again with the tailoring file mounted, selecting the new profile ID:
+
+```console
+$ docker run --rm --entrypoint oscap-chroot -v scan-rootfs:/host:ro -v "$PWD/tailoring.xml:/tailoring.xml:ro" -v "$PWD/results:/results" registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 /host xccdf eval --tailoring-file /tailoring.xml --profile xccdf_test.example_profile_stig_container --results-arf /results/tailored-arf.xml /content/ssg-rhel9-ds.xml
+```
+
+Against the UBI image, the failures drop from eight to seven. A deselected rule still needs a checklist status: tailoring removes noise from the scan, not the requirement from the STIG. Keep the file in Git with a note on why each rule is out. `autotailor` writes the same file from the command line, as [the Node and VM Hardening manual](/docs/node_hardening/#automate-stig-and-cis-baselines-at-scale) shows.
+
+#### Turn Results Into a Checklist
+
+Scan results are not the deliverable; the checklist is. A checklist is one STIG applied to one asset, with a status, finding details and comments for every rule. DISA's STIG Viewer builds and edits them.
+
+##### STIG Viewer and Checklist Files
+
+STIG Viewer 3.8.0 is the current release; DISA publishes it for Windows and Linux only. It replaced STIG Viewer 2 and the SRG/STIG Applicability Guide. The two checklist formats:
+
+| Format | Written By | Content |
+| --- | --- | --- |
+| `.ckl` | STIG Viewer 2 | XML; STIG Viewer 3 still imports it (Import V2 Checklist) and exports it |
+| `.cklb` | STIG Viewer 3 | JSON; the native format, which eMASS now imports |
+
+Every rule in a checklist carries these fields, and assessors read all of them:
+
+| Field | What Goes In It |
+| --- | --- |
+| Status | Open, Not a Finding, Not Applicable or Not Reviewed |
+| Finding Details | The evidence: the command you ran, its output, the date and the host |
+| Comments | Context, mitigations, the POA&M (Plan of Action and Milestones) reference, who reviewed it |
+| Severity Override | Low, Medium or High, only with a written Severity Override Reason |
+| Target data | Host name, IP address, MAC address, FQDN and technology area of the asset |
+
+A new checklist starts with every rule Not Reviewed. Your job is to move each one to one of the other three with evidence.
+
+##### Import Scan Results
+
+STIG Viewer imports XCCDF results directly: in a checklist, choose Import, then Import XCCDF or CMRS Results, and load the `--stig-viewer` file. Before it applies anything, it shows three counts: results whose Rule ID and revision both match, results that match the Rule ID but not the revision, and results that match nothing. By default it imports only exact matches. **Include loosely matched results** brings in the rest, and each of those needs a human check, because the rule text changed after the scanner content was written.
+
+The scanner's own vocabulary maps onto checklist statuses like this:
+
+| OpenSCAP Result | Checklist Status |
+| --- | --- |
+| `pass` | Not a Finding |
+| `fail` | Open |
+| `notapplicable` | Not Applicable, with a reason in Comments |
+| `notchecked`, `error`, `unknown`, or no result | Not Reviewed |
+
+A scanner `notapplicable` on an image means the content excluded that platform, not that the rule's condition is absent. Give each one a reason, such as "host control; see the node checklist". Older scanners can also write an empty `--stig-viewer` file; [When It Breaks](#the---stig-viewer-file-has-no-rule-results) covers it.
+
+##### Convert Results Without STIG Viewer
+
+STIG Viewer 3 also imports a CSV file with twelve fixed column headers, listed in its user guide. This script writes that file: it reads a `--results` or ARF file, follows each scanner rule to the DISA Rule IDs it cites, keeps the worst status per DISA rule, and flags revision mismatches. It reads the references from the content, so it works with any OpenSCAP version. Save it as `results_to_checklist.py`:
+
+```python
+"""Turn an OpenSCAP XCCDF results file into a STIG Viewer 3 CSV import file."""
+import csv
+import sys
+import xml.etree.ElementTree as ET
+
+XCCDF12 = "{http://checklists.nist.gov/xccdf/1.2}"
+STATUS = {"pass": "Not a Finding", "fail": "Open", "notapplicable": "Not Applicable"}
+RANK = ["Not Applicable", "Not a Finding", "Not Reviewed", "Open"]
+HEADER = ["Benchmark ID", "Rule ID", "Status", "Comments", "Finding Details",
+          "Severity Override", "Severity Override Reason", "FQDN", "IP Address",
+          "MAC Address", "Host Name", "Technology Area"]
+
+stig_file, results_file, host, out_file = sys.argv[1:5]
+
+
+def base(rule_id):
+    """SV-257821r1286926_rule -> SV-257821, the part that survives revisions."""
+    return rule_id.split("r", 1)[0]
+
+
+# Which DISA rule IDs each scanner rule cites.
+results = ET.parse(results_file).getroot()
+cites = {}
+for rule in results.iter(XCCDF12 + "Rule"):
+    cites[rule.get("id")] = [ref.text for ref in rule.findall(XCCDF12 + "reference")
+                             if ref.text and ref.text.startswith("SV-")]
+
+# Worst status per DISA rule; one DISA rule can map to several scanner rules.
+found = {}
+for rr in results.iter(XCCDF12 + "rule-result"):
+    result = rr.findtext(XCCDF12 + "result")
+    status = STATUS.get(result, "Not Reviewed")
+    for sv in cites.get(rr.get("idref"), []):
+        entry = found.setdefault(base(sv), {"status": status, "cited": sv, "detail": []})
+        entry["detail"].append(f"{rr.get('idref').split('_rule_')[-1]}: {result}")
+        if RANK.index(status) > RANK.index(entry["status"]):
+            entry["status"] = status
+
+stig = ET.parse(stig_file).getroot()
+ns = {"x": stig.tag.split("}")[0].strip("{")}
+counts, loose = {}, 0
+with open(out_file, "w", newline="") as fh:
+    out = csv.writer(fh)
+    out.writerow(HEADER)
+    for group in stig.findall("x:Group", ns):
+        rule_id = group.find("x:Rule", ns).get("id")
+        entry = found.get(base(rule_id))
+        status, details = "Not Reviewed", ""
+        if entry:
+            status = entry["status"]
+            details = "OpenSCAP: " + "; ".join(entry["detail"])
+            if entry["cited"] != rule_id:
+                loose += 1
+                details += f". Scanner content cites {entry['cited']}; review by hand."
+        counts[status] = counts.get(status, 0) + 1
+        out.writerow([stig.get("id"), rule_id, status, "", details,
+                      "", "", "", "", "", host, "Unix OS"])
+
+for status in RANK:
+    print(f"{counts.get(status, 0):4d}  {status}")
+print(f"{loose:4d}  matched to an older rule revision")
+```
+
+Unpack the STIG you downloaded earlier:
+
+```console
+$ unzip -oq U_RHEL_9_V2R10_STIG.zip
+```
+
+Run the script against the manual STIG and the scan of the UBI image:
+
+```console
+$ python3 results_to_checklist.py U_RHEL_9_V2R10_Manual_STIG/U_RHEL_9_STIG_V2R10_Manual-xccdf.xml results/results.xml image-ubi9 ubi9-checklist.csv
+ 366  Not Applicable
+  64  Not a Finding
+   8  Not Reviewed
+   7  Open
+   0  matched to an older rule revision
+```
+
+Run against the Ubuntu image scan and the V1R7 STIG, it reported `53 matched to an older rule revision`, the content lag described earlier. Import the CSV into a checklist built from the same STIG (Import, then Import STIG Viewer CSV Data), then work the Not Reviewed and loosely matched rules by hand.
+
+##### SCC and Evaluate-STIG
+
+Two government tools do the same job, mostly on Windows-heavy estates. **SCC** (SCAP Compliance Checker), from NIWC Atlantic, is a SCAP-validated scanner that runs DISA and NIWC benchmarks and writes XCCDF results; release 5.15 is current and downloads without a smart card. **Evaluate-STIG**, a PowerShell tool from the Naval Surface Warfare Center Crane Division, detects which STIGs apply, evaluates many rules SCAP leaves manual, supports answer files for recurring manual answers, and writes checklists. It is distributed through DoD smart-card sites, not the public library. Both feed the same checklist workflow.
+
+#### Apply the STIG
+
+Scanning tells you what is wrong; remediation changes the system. Make the change in the image or template where you can, so hosts start compliant, and on running hosts through configuration management where you cannot. [The Node and VM Hardening manual](/docs/node_hardening/#build-golden-images-with-packer) builds such golden images.
+
+##### Generate a Fix From Your Own Results
+
+OpenSCAP can write remediation for only the rules that failed in one scan, a smaller change set to review than the profile's full playbook. Generate an Ansible playbook from the ARF:
+
+```console
+$ oscap xccdf generate fix --fix-type ansible --result-id xccdf_org.open-scap_testresult_xccdf_org.ssgproject.content_profile_stig --output failed-fix.yml arf.xml
+```
+
+Find the result ID with `oscap info arf.xml`. In OpenSCAP 1.3.16, `--fix-type` also accepts `bash`, `puppet`, `anaconda`, `ignition`, `kubernetes`, `blueprint` and `bootc`. Read the playbook's `vars:` block before you run it. The one generated above sets `var_system_crypto_policy: FIPS` and `var_accounts_user_umask: 077`, both of which change behavior, as [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig) explains. The playbook needs the `community.general` and `ansible.posix` collections.
+
+##### Remediate in Place, Then Rescan
+
+`oscap xccdf eval --remediate` runs each failed rule's fix during the scan. Use it on throwaway targets and image builds, not on production hosts you have not tested. In a UBI 9 container that ran the scanner against itself, the sequence looked like this:
+
+| Step | fail | pass | Notes |
+| --- | --- | --- | --- |
+| First scan | 8 | 64 | Exit 2 |
+| `--remediate` | 1 | | Seven rules report `fixed`; the resolver rule stays `fail` |
+| Rescan | 1 | 71 | The resolver rule cannot pass in a container |
+| `--remediate` again | 1 | | Only the one remaining rule is attempted |
+
+The rule that never passes is the one the tailoring file removes. That is the cycle you want: fix, rescan, explain what remains.
+
+##### Use Maintained Ansible Content
+
+For running fleets, apply STIG settings through Ansible so each change is reviewed and repeatable; [the Ansible manual](/docs/ansible/) covers running playbooks. Three sources exist:
+
+| Source | What It Is | License |
+| --- | --- | --- |
+| `RedHatOfficial.rhel9_stig` on Ansible Galaxy | A role generated from ComplianceAsCode for each content release (0.1.83 targets V2R10); requires Ansible 2.16 or later | BSD-3-Clause |
+| DISA STIG Ansible zips | `U_RHEL_9_V2R10_STIG_Ansible.zip` in the STIG library: a `rhel9STIG` role, `site.yml` and `enforce.sh` | No license file; DISA publishes it as a resource, with no mandate to use it |
+| Ansible Lockdown | Community roles such as `RHEL9-STIG` and `UBUNTU24-STIG` | Covered in [the Node and VM Hardening manual](/docs/node_hardening/#ansible-lockdown-roles) |
+
+Install the Galaxy role:
+
+```console
+$ ansible-galaxy role install RedHatOfficial.rhel9_stig,0.1.83
+```
+
+The DISA role has one toggle per rule, named for the Vuln ID number, and all 281 of its rules are on by default. Turn rules off or set values in a variables file that you add to `site.yml`:
+
+```yaml
+# vars.yml for the DISA rhel9STIG role
+rhel9STIG_stigrule_258117_Manage: False
+rhel9STIG_stigrule_258107_Manage: True
+rhel9STIG_stigrule_258107__etc_security_pwquality_conf_Line: 'minlen = 20'
+```
+
+Its `stig_xml` callback plugin (enabled in the shipped `ansible.cfg`) writes XCCDF results after a run, but DISA's documentation warns that they measure the role's chosen values, not the STIG. Scan with OpenSCAP or SCC for evidence.
+
+##### Prove the Fix Is Idempotent
+
+An idempotent playbook changes nothing on its second run. Without that, every run reports changes and you cannot tell drift from noise. Run the playbook twice against the same target and compare the recap lines:
+
+```console
+$ ansible-playbook -i "localhost," -c local failed-fix.yml
+```
+
+The second run must show `changed=0`. The playbook generated above did not: three consecutive runs each reported `changed=10`, and every change came from one rule, "Ensure rootfiles tmpfile.d is Configured Correctly", which deletes and rewrites its file on each run. List the tasks that still change on a repeat run:
+
+```console
+$ ansible-playbook -i "localhost," -c local failed-fix.yml | awk '/^TASK/{t=$0} /^changed/{print t}'
+```
+
+Fix or exclude that task, report it upstream, and keep the double run in CI.
+
+#### The STIGs You Will Meet
+
+Most platform work touches the same few STIGs. Knowing their size and shape tells you how long an assessment takes.
+
+| STIG or SRG | Release (Date) | Rules | CAT I / II / III |
+| --- | --- | --- | --- |
+| RHEL 9 STIG | V2R10 (30 Sep 2026) | 445 | 29 / 401 / 15 |
+| Ubuntu 24.04 LTS STIG | V1R7 (30 Sep 2026) | 195 | 17 / 161 / 17 |
+| Kubernetes STIG | V2R6 (01 Apr 2026) | 92 | 18 / 74 / 0 |
+| Container Platform SRG | V2R5 (30 Sep 2026) | 188 | 8 / 177 / 3 |
+
+**Operating system STIGs** carry most of the volume: authentication (faillock, password quality, PAM), audit, cryptography, file systems and mount options, services (SSH, USBGuard, fapolicyd) and banners. [The Linux Hardening manual](/docs/linux_hardening/) explains the controls themselves.
+
+**The Kubernetes STIG** checks the control plane and node components, not your workloads' code. By rule title, about 20 rules cover the API server, 20 the kubelet, 14 etcd, and a handful each the controller manager, scheduler, PKI files, Pod Security Admission and Secrets. Its CAT I rules include anonymous authentication off on the API server and kubelet, the kubelet read-only port disabled, explicit kubelet authorization, Secrets encrypted at rest and not stored in environment variables, and Pod Security Admission configured. Two traps: its check text assumes kubeadm file paths, which RKE2 and k3s do not use, and some rules describe APIs removed from current Kubernetes, covered in [Findings You Cannot Fix](#findings-you-cannot-fix). RKE2 has its own vendor STIG; [the Compliance manual](/docs/compliance/#stigs-from-a-rule-to-a-control-finding) shows its configuration. [The Kubernetes Security manual](/docs/kubernetes_security/) covers the RBAC and Pod Security settings these rules check.
+
+**The Container Platform SRG** is the parent requirement set for Kubernetes distributions. Assess a distribution with no STIG against it, and read it when a STIG rule seems odd: the SRG says what the rule is for.
+
+**Application STIGs** cover the software on top. The library includes web server STIGs (Apache HTTP Server 2.4, Microsoft IIS 10.0, F5 NGINX) under the Web Server SRG V4R4, and database STIGs such as Microsoft SQL Server 2022 and Crunchy Data Postgres 16 V1R3. Application STIGs often split into a server STIG and a site or instance STIG, each needing its own checklist.
+
+#### What Breaks When You Apply a STIG
+
+Some STIG settings break working systems. Apply the profile in a test environment first, and know these before they surprise you.
+
+| Setting | STIG Rule (RHEL 9) | What Breaks | Fix or Exception |
+| --- | --- | --- | --- |
+| FIPS mode | V-258230, CAT I | Cannot be turned on correctly after install | Reinstall with `fips=1` |
+| FIPS crypto policy | V-258241, CAT I | Peers that offer only non-approved algorithms fail to connect | Update the peers |
+| SSH ciphers and MACs | V-257989, V-257991, CAT I | Old clients and tools fail to negotiate | Update clients; never widen the server list |
+| Account lockout | V-258054, V-258055, V-258056 | Three bad passwords lock accounts, including root | Reset with `faillock`; use key-based automation |
+| Shell timeout | V-258068 | Idle shells exit after 600 seconds | Run long work as services, not at a prompt |
+| Audit storage | V-258154, V-258156 | `disk_full_action = HALT` stops the host when audit storage fills | Separate audit partition, off-box logging |
+| `noexec` mounts | V-257867, V-257877, V-257864 | Installers that run from `/tmp` fail | Point the installer at another temporary directory |
+| umask 077 | V-258044, V-258072 | Files created by hand are unreadable to services | Set modes explicitly in automation |
+| Banners | V-257779, V-257981 | Scripts that parse SSH output see banner text | Quiet the client, not the server |
+
+##### FIPS Mode and Crypto Policy
+
+The STIG's fix text is blunt: "If this check fails on an installed system, it is a permanent finding until the system is reinstalled with fips=1 during installation." Build FIPS into the image or kickstart, not a remediation run. The FIPS crypto policy then removes non-approved algorithms from OpenSSL and SSH at the next service start, so peers that offer only those algorithms fail. [The Compliance manual](/docs/compliance/#fips-140-validated-cryptography) owns validated-module evidence; [the Container Security manual](/docs/container_security/#fips-images) covers FIPS in images.
+
+##### SSH Ciphers and MACs
+
+The STIG limits the SSH server to `aes256-gcm@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr`, set through the FIPS crypto policy. Clients pinned to anything else fail with `no matching cipher found`. Print the server's effective list:
+
+```console
+$ sudo sshd -T | grep -i -E '^(ciphers|macs)'
+```
+
+List what a client supports:
+
+```console
+$ ssh -Q cipher
+```
+
+Update the client or its configuration. Widening the server list reopens a CAT I finding. [The SSH manual](/docs/ssh/) covers client configuration.
+
+##### Account Lockout and Session Timeouts
+
+faillock locks an account after three failures in 15 minutes (`deny = 3`, `fail_interval = 900`), and `even_deny_root` includes root, so a script with a stale password locks its account within minutes. See an account's failures:
+
+```console
+$ sudo faillock --user <username>
+```
+
+Clear them:
+
+```console
+$ sudo faillock --user <username> --reset
+```
+
+Keep a tested console path before you apply the profile. `TMOUT=600` is declared read-only in `/etc/profile.d/`, so an idle shell at a prompt exits after ten minutes and users cannot unset it. A running command is not interrupted; long work belongs in a systemd unit, not an idle terminal.
+
+##### Audit Storage That Halts the Host
+
+The STIG wants auditd to act at 75 percent full (`space_left = 25%`) and accepts `HALT`, `SINGLE` or `SYSLOG` for `disk_full_action`. Its fix text and the DISA Ansible role both set `HALT`, so a full audit partition stops the host. Give `/var/log/audit` its own file system sized for a week of records (V-257847, V-258155), forward records off the host, and tune noisy rules as [the Linux Hardening manual](/docs/linux_hardening/#audit-log-fills-the-disk) shows. Where availability matters more, the STIG text allows `SYSLOG` if the decision is documented with the ISSO (Information System Security Officer); record that in Comments.
+
+##### Mount Options, File Modes and Banners
+
+`noexec` on `/tmp`, `/var/tmp` and `/dev/shm` blocks programs from running there, so installers that unpack to `/tmp` fail with `Permission denied`. Point the installer at a root-owned directory on a file system without `noexec` instead of remounting:
+
+```console
+$ sudo env TMPDIR=/opt/install-tmp ./installer.sh
+```
+
+`umask 077` makes new files readable only by their owner, so configuration an administrator copies into place becomes unreadable to the service that needs it. Set owner and mode in every Ansible `copy` and `template` task. Banners rarely break anything, but scripts that parse SSH output can trip on the pre-login text; set `LogLevel ERROR` in those clients' configuration.
+
+#### Findings You Cannot Fix
+
+Some rules cannot be met, and the checklist must say why in a way an assessor accepts. Choose the status first, then write the reason. [The Compliance manual](/docs/compliance/#stigs-from-a-rule-to-a-control-finding) sets the rule this section follows: Not Applicable means the rule's condition does not exist, never "we met it another way".
+
+| Situation | Status | What the Assessor Needs |
+| --- | --- | --- |
+| The condition the rule checks does not exist | Not Applicable | Why it does not exist, with proof |
+| Met another way | Not a Finding | Evidence of the equivalent implementation |
+| Not met, risk reduced | Open | The mitigation and a POA&M entry |
+| Not met, risk accepted | Open | The POA&M entry and the Authorizing Official's acceptance |
+| Met by the platform below you | Not a Finding or Not Applicable | The provider's checklist or control inheritance |
+
+A POA&M entry is the dated plan to fix an open finding; [the Compliance manual](/docs/compliance/#the-vocabulary-you-must-speak) covers it.
+
+Read the check text before you decide. Some rules define their own Not Applicable case. V-258056 (lockout within 15 minutes) says that if the administrator demonstrates approved centralized account management that enforces the same lockout, the requirement is Not Applicable. The Kubernetes STIG's V-242437 checks PodSecurityPolicy objects; its check text is labeled "Pre-version 1.25", and the API no longer exists in current Kubernetes.
+
+A good Not Applicable justification:
+
+```text
+V-242437 (CNTR-K8-002010), Not Applicable.
+The check applies to Kubernetes before 1.25. This cluster runs v1.37, where the
+PodSecurityPolicy API does not exist: `kubectl api-resources | grep -i
+podsecuritypolicy` returns nothing (output attached, 2026-12-12, cluster
+prod-a). Pod security is enforced by Pod Security Admission; see V-254800 and
+V-254801, both Not a Finding.
+```
+
+A bad one:
+
+```text
+V-242437, Not Applicable. We use containers.
+```
+
+The first names the condition, proves it is absent with a command, dates it and points to the rules that cover the intent. The second gives an assessor nothing to check, and a batch written that way is rejected as a batch.
+
+Inherited findings follow the boundary. A container image checklist marks boot loader, kernel and audit daemon rules with a pointer to the node checklist that covers them, such as "Host control; evaluated on the node checklist for node-1, scan of 2026-12-12". The node owner must actually hold a passing result; inheritance from a checklist nobody completed is a finding waiting to be discovered.
+
+A Severity Override lowers or raises a rule's CAT for your system, and the checklist requires a Severity Override Reason. Use it rarely and only with a mitigation the assessor can test, such as a network control that removes the exposure the rule describes.
+
+#### Keep It Green
+
+Passing once is the easy part: settings drift, patches revert files, and DISA revises rules every quarter. Four habits keep a system green.
+
+**Scan in CI and fail only on new findings.** A pipeline that fails on every open finding gets disabled within a week. Store the current Open list as a baseline in Git and fail the build when a rule appears that is not in it. Extract today's open Rule IDs, without the revision suffix so a new STIG release does not flag every rule:
+
+```console
+$ grep ',Open,' checklist.csv | cut -d, -f2 | cut -d r -f1 | sort > open-now.txt
+```
+
+Print rules that are open now but not in the baseline:
+
+```console
+$ comm -13 baseline-open.txt open-now.txt
+```
+
+Fail the job when that prints anything. `comm -23` lists the rules you fixed; update the baseline in the same pull request so it only shrinks. [The Pipelines manual](/docs/pipelines/) covers wiring a gate into CI.
+
+**Scan on a schedule and after every patch.** Package updates rewrite configuration files and can reset settings. Run the node Job or a systemd timer nightly and again after each patch window; [the Node and VM Hardening manual](/docs/node_hardening/#detect-drift-on-a-schedule) has the timer. Treat a scanner exit code `2` on a previously clean host as drift.
+
+**Plan for the quarterly release.** Download the new release, read its revision history PDF, count changed rules with the CSV script, and update the scanner content when ComplianceAsCode catches up.
+
+**Track and export in one place.** STIG Manager keeps every review per asset with who changed it and when, and exports `.ckl`, `.cklb` or XCCDF for an assessor or for eMASS. For the assessor, hand over the checklist, the ARF for each scan (gzipped), the tailoring file and the exceptions record. [The Lula manual](/docs/lula/) shows how to tie controls to automated checks as OSCAL when your program wants machine-readable evidence.
+
+#### Run It Disconnected
+
+Many STIG-governed systems have no internet access, and this whole workflow runs there. Carry in the STIG zips, the ComplianceAsCode release with its `.sha512` file, the scanner image pinned by digest, the Ansible content with its collections, and the STIG Viewer package, and verify each checksum on the far side. [The Zarf manual](/docs/zarf/) packages images and files for transfer.
+
+#### When It Breaks
+
+##### The Scan Passes but Every Rule Is Not Applicable
+
+Symptom: `oscap` exits `0`, or the counts show almost nothing but `notapplicable`. Likely causes, in order: the data stream is for a different OS than the target (RHEL content on a Debian node gave `477 notapplicable` and exit `0`), you scanned a container where machine rules do not apply, or `oscap-chroot` scanned an empty mount. Read the target's release and the profile's platform:
+
+```console
+$ cat /host/etc/os-release
+```
+
+Use the data stream that matches the target, and treat an all-Not-Applicable result as a failed scan in your pipeline.
+
+##### STIG Viewer Imports Fewer Results Than the Scan Had
+
+Symptom: the import dialog reports many rules that do not match the revision, or the checklist stays mostly Not Reviewed. Causes: the scanner content targets an older STIG release than the checklist, or you imported into a checklist built from a different STIG. Compare the profile description from `oscap info --profile` with the checklist's STIG release. Rebuild the checklist from the release the content targets, or import with **Include loosely matched results** and review each loose match by hand.
+
+##### The `--stig-viewer` File Has No Rule Results
+
+Symptom: the file exists but contains no `rule-result` elements. Cause: the scanner does not recognize the DISA reference address in the content; OpenSCAP 1.3.9 from Ubuntu 24.04 behaved this way with content 0.1.83. Count the results:
+
+```console
+$ grep -c '<rule-result' stig-viewer.xml
+```
+
+Use a newer OpenSCAP, or convert the `--results` file with `results_to_checklist.py`, which reads the references itself.
+
+##### Ubuntu Package Rules Report Unknown
+
+Symptom: an Ubuntu scan shows `unknown` results and `W: oscap: OVAL object 'dpkginfo_object' is not supported`. Cause: you ran Ubuntu content with the RHEL build of OpenSCAP. Use an Ubuntu-based scanner image with `OSCAP_PROBE_ROOT` set, as [Build the Scanner Image](#build-the-scanner-image) describes.
+
+##### The Scan Job Completes but Logs `chroot failed`
+
+Symptom: the Kubernetes Job logs `E: oscap: chroot failed: Operation not permitted`. Cause: the container dropped `SYS_CHROOT`; add it as the manifest above does. If the Job still reported Complete, its exit check accepts codes other than `0` and `2`; use the wrapper shown.
+
+##### Every Ansible Run Reports Changes
+
+Symptom: the remediation playbook never reaches `changed=0`, so drift alerts never clear. Cause: a task that rewrites its file on every run. List the tasks that change on a second run with the `awk` filter in [Prove the Fix Is Idempotent](#prove-the-fix-is-idempotent), then fix or exclude that task.
+
+##### Locked Out After Applying the Profile
+
+Symptom: SSH or console logins fail after remediation. Likely causes, in order: faillock locked the account after scripted retries, or the crypto policy removed the algorithms your client uses. Check from a working session or the console:
+
+```console
+$ sudo faillock --user <username>
+```
+
+Reset the lock, or compare `ssh -vv` output with `sudo sshd -T` and fix the client.
+
+##### A Host Halts When Audit Storage Fills
+
+Symptom: the host stops or drops to single-user mode and `/var/log/audit` is full. Cause: `disk_full_action = HALT` with undersized audit storage. Confirm the setting:
+
+```console
+$ sudo grep -E '^(space_left|disk_full_action)' /etc/audit/auditd.conf
+```
+
+Fix it as [Audit Storage That Halts the Host](#audit-storage-that-halts-the-host) describes.
+
+#### Quick Reference
+
+| Task | Command |
+| --- | --- |
+| List profiles and the STIG release a profile targets | `oscap info --profile xccdf_org.ssgproject.content_profile_stig <data-stream>` |
+| Scan an unpacked image or mounted host | `oscap-chroot /host xccdf eval --profile <id> --results-arf arf.xml --stig-viewer sv.xml <data-stream>` |
+| Scan with a tailoring file | `oscap xccdf eval --tailoring-file tailoring.xml --profile <tailored-id> ...` |
+| Regenerate the HTML report from evidence | `oscap xccdf generate report --output report.html arf.xml` |
+| Fix only what failed | `oscap xccdf generate fix --fix-type ansible --result-id <id> --output fix.yml arf.xml` |
+| Remediate during a scan (test targets) | `oscap xccdf eval --remediate --profile <id> <data-stream>` |
+| Convert results to a STIG Viewer CSV | `python3 results_to_checklist.py <stig-xccdf> <results> <host> out.csv` |
+| Scan a node on Kubernetes | `kubectl apply -f stig-scan.yaml`, then `kubectl -n stig-scan logs job/<name>` |
+| Start STIG Manager | `docker compose up -d`, then `curl -s http://127.0.0.1:54000/api/op/configuration` |
+| New findings since the baseline | `comm -13 baseline-open.txt open-now.txt` |
+| Reset a faillock lockout | `sudo faillock --user <username> --reset` |
+| Effective SSH server algorithms | `sudo sshd -T \| grep -i -E '^(ciphers\|macs)'` |
+
+| Item | Value |
+| --- | --- |
+| `oscap` exit codes | `0` all pass, `2` some rule failed, `1` error |
+| Checklist statuses | Open, Not a Finding, Not Applicable, Not Reviewed |
+| Checklist formats | `.ckl` XML (STIG Viewer 2), `.cklb` JSON (STIG Viewer 3, imports into eMASS) |
+| STIG Viewer CSV import | 12 fixed headers, from `Benchmark ID` to `Technology Area` |
+| Severities | CAT I high, CAT II medium, CAT III low |
+| Release cadence | Quarterly cycles plus out-of-cycle releases |
+| Current releases used here | RHEL 9 V2R10, Ubuntu 24.04 V1R7, Kubernetes V2R6, Container Platform SRG V2R5 |
+| Scanner content | ComplianceAsCode 0.1.83: RHEL 9 V2R10, RHEL 10 V1R3, Ubuntu 24.04 V1R6 |
+| Scanner capabilities on Kubernetes | `SYS_CHROOT`, `DAC_READ_SEARCH`, read-only host mount |
+
+#### Sources
+
+- [DISA STIG library](https://www.cyber.mil/stigs/downloads/): the RHEL 9, Ubuntu 24.04, Kubernetes and Container Platform SRG releases, the RHEL 9 SCAP benchmark, the DISA Ansible content and the CCI list used here.
+- [STIG Viewer 3.x User Guide V1R8](https://dl.dod.cyber.mil/wp-content/uploads/stigs/pdf/U_STIG_Viewer_3-x_User_Guide_V1R8.pdf) and [STIG Viewer 3.8.0 release notes](https://dl.dod.cyber.mil/wp-content/uploads/stigs/pdf/STIG_Viewer_3-8-0_Release_Notes.pdf): checklist statuses and fields, XCCDF import with revision matching, the CSV import headers, export formats and eMASS import of `.cklb`.
+- [NIST National Checklist Program](https://ncp.nist.gov/repository): the federal index of STIG and SCAP checklists.
+- [ComplianceAsCode content releases](https://github.com/ComplianceAsCode/content/releases): release 0.1.83, its STIG alignments and checksums.
+- [RedHatOfficial/ansible-role-rhel9-stig](https://github.com/RedHatOfficial/ansible-role-rhel9-stig): the generated Galaxy role, its Ansible requirement and license.
+- [OpenSCAP](https://www.open-scap.org/), its [releases](https://github.com/OpenSCAP/openscap/releases) and the [oscap manual page](https://man.archlinux.org/man/oscap.8.en): `--stig-viewer`, `--results-arf`, `generate fix` types, `--remediate` and exit codes.
+- [Compliance Operator](https://github.com/ComplianceAsCode/compliance-operator) and its [installation guide](https://github.com/ComplianceAsCode/compliance-operator/blob/master/doc/install.md): OpenShift scope and the unpublished Helm chart.
+- [NIWC Atlantic SCAP Compliance Checker archive](https://github.com/niwc-atlantic/scap-scc) and [SCAP content library](https://github.com/niwc-atlantic/scap-content-library): SCC 5.15 and quarterly NIWC benchmarks.
+- [NAVSEA: Evaluate-STIG](https://www.navsea.navy.mil/Media/News/Article-View/Article/1946720/nswc-crane-employee-develops-software-tool-to-increase-cybersecurity-cost-avoid/): the origin and purpose of Evaluate-STIG.
+- [STIG Manager](https://github.com/NUWCDIVNPT/stig-manager), its [documentation](https://stig-manager.readthedocs.io/) and [Docker Hub image](https://hub.docker.com/r/nuwcdivnpt/stig-manager): release 1.6.21, licenses, the Compose quick start and import formats.
+- [NIST SP 800-53 Revision 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): the controls that CCIs map to.
 
 
 ### Lula Field Manual

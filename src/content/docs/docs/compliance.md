@@ -1,18 +1,18 @@
 ---
 title: "Compliance Field Manual"
-description: "Take a system through the Risk Management Framework to an Authority to Operate: categorize it, tailor NIST SP 800-53 controls, harden and scan against STIGs, prove FIPS-validated cryptography, and keep the evidence current as OSCAL data."
+description: "Take a system through the Risk Management Framework to an Authority to Operate: categorize it, tailor NIST SP 800-53 controls, harden and scan against STIGs, prove FIPS-validated cryptography, inherit controls from a FedRAMP-certified cloud, support a contractor's NIST SP 800-171 and CMMC assessment, and keep the evidence current as OSCAL data."
 sidebar:
   label: "Compliance"
-  order: 55
+  order: 57
 ---
 
 Download the [Compliance PDF](/field-manuals/compliance.pdf) for offline use, the [EPUB](/field-manuals/epub/compliance.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#compliance-field-manual).
 
 ## About This Manual
 
-This manual covers getting and keeping a US Government Authority to Operate from the builder's side rather than the auditor's. It treats four things as one subject: the Risk Management Framework (RMF) that federal and Department of Defense (DoD) systems run to earn permission to operate, the Authority to Operate (ATO) decision it produces, STIG and FIPS 140 hardening evidence, and OSCAL, the machine-readable format for that evidence. It shows the tools a platform engineer runs (OpenSCAP and the OSCAL command-line tool) and leaves out eMASS procedures, classified overlays, and FedRAMP and privacy controls in depth. Host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), cluster controls to [the Kubernetes Security manual](/docs/kubernetes_security/), algorithms and keys to [the Cryptography manual](/docs/cryptography/) and [the TLS Certificates manual](/docs/tls_certificates/), and the compliance-as-code tool to [the Lula manual](/docs/lula/). It is for a platform or DevSecOps engineer who has been handed a control list for the first time; read the Linux Hardening and Kubernetes Security manuals first.
+This manual covers getting and keeping a US Government Authority to Operate from the builder's side rather than the auditor's. It treats four things as one subject: the Risk Management Framework (RMF) that federal and Department of Defense (DoD) systems run to earn permission to operate, the Authority to Operate (ATO) decision it produces, STIG and FIPS 140 hardening evidence, and OSCAL, the machine-readable format for that evidence. It also covers the two regimes beside RMF that pull platform teams in: FedRAMP certification of commercial cloud services with the DoD Impact Levels, and NIST SP 800-171 with CMMC for contractor systems that hold Controlled Unclassified Information. It shows the tools a platform engineer runs (OpenSCAP and the OSCAL command-line tool) and leaves out eMASS procedures, classified overlays, privacy controls in depth, and contract interpretation; for what a specific contract requires, confirm with your contracting officer or assessor. Host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), cluster controls to [the Kubernetes Security manual](/docs/kubernetes_security/), algorithms and keys to [the Cryptography manual](/docs/cryptography/) and [the TLS Certificates manual](/docs/tls_certificates/), and the compliance-as-code tool to [the Lula manual](/docs/lula/). It is for a platform or DevSecOps engineer who has been handed a control list for the first time; read the Linux Hardening and Kubernetes Security manuals first.
 
-Every version, date and command here was checked against NIST, DISA, DoD CIO and project sources on 2026-12-12; re-check them before you quote them in a deliverable. It was written against **NIST SP 800-37 Revision 2** (December 2018), **NIST SP 800-53 Revision 5, release 5.2.0** (finalized 2025-08-27; SP 800-53B baselines unchanged by that release), **FIPS 140-3** (every FIPS 140-2 certificate moved to the Historical list on 2026-09-21), **OSCAL 1.2.3** (2026-08-07) with NIST **oscal-content 1.6.0** (2026-10-22), the DISA **Kubernetes STIG V2R6** (benchmark date 01 Apr 2026), **RKE2 STIG V2R7** (01 Jul 2026), **RHEL 9 STIG V2R10**, and the DISA CCI list dated 2025-01-23. The tooling examples use **OpenSCAP 1.3.16** as shipped in RHEL 9.9 (upstream is 1.4.6, released 2026-10-22), **ComplianceAsCode content 0.1.83** (2026-11-27), **oscal-cli 3.2.0** (2026-05-15) and **Go 1.27.5**. The `$` is the shell prompt; do not type it.
+Every version, date and command here was checked against NIST, DISA, DoD CIO, FedRAMP, Federal Register and project sources on 2026-12-12; re-check them before you quote them in a deliverable. It was written against **NIST SP 800-37 Revision 2** (December 2018), **NIST SP 800-53 Revision 5, release 5.2.0** (finalized 2025-08-27; SP 800-53B baselines unchanged by that release), **FIPS 140-3** (every FIPS 140-2 certificate moved to the Historical list on 2026-09-21), **OSCAL 1.2.3** (2026-08-07) with NIST **oscal-content 1.6.0** (2026-10-22), the DISA **Kubernetes STIG V2R6** (benchmark date 01 Apr 2026), **RKE2 STIG V2R7** (01 Jul 2026), **RHEL 9 STIG V2R10**, and the DISA CCI list dated 2025-01-23. The contractor and cloud sections follow the **CMMC Program rule, 32 CFR Part 170** (effective 2024-12-16), the **DFARS CMMC acquisition rule** (effective 2025-11-10), **NIST SP 800-171 Revision 2** (the revision CMMC assesses) and **Revision 3** (May 2024), **NIST SP 800-172** (February 2021), and the **FedRAMP Consolidated Rules for 2026**. The tooling examples use **OpenSCAP 1.3.16** as shipped in RHEL 9.9 (upstream is 1.4.6, released 2026-10-22), **ComplianceAsCode content 0.1.83** (2026-11-27), **oscal-cli 3.2.0** (2026-05-15) and **Go 1.27.5**. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
@@ -27,6 +27,8 @@ Three kinds of artifact carry that evidence, and the rest of this manual connect
 - **Evidence** says it is true right now: scanner results, configuration files, certificate numbers for cryptographic modules, and a plan for whatever is still open.
 
 The engineer's job is to keep those three linked, so that a scanner failure on one host lands on the right control in the package and gets a fix date, and so that a control in the package can be traced down to the command that proves it.
+
+The same controls apply when the government does not run the system: commercial clouds are certified through FedRAMP, and contractors protect sensitive contract data under NIST SP 800-171 and CMMC. [Cloud Services: FedRAMP and DoD Impact Levels](#cloud-services-fedramp-and-dod-impact-levels) and [Contractor Systems: NIST SP 800-171 and CMMC](#contractor-systems-nist-sp-800-171-and-cmmc) cover them.
 
 ## The Vocabulary You Must Speak
 
@@ -45,6 +47,8 @@ The documents carry the evidence. These three, plus a risk assessment and the de
 The decisions name the outcome. **ATO** is Authority to Operate. **IATT** is Interim Authorization to Test, used when testing needs the live environment. **DATO** is Denial of Authorization to Operate: stop and disconnect.
 
 The DoD-specific terms show up in every platform job posting. **eMASS** (Enterprise Mission Assurance Support Service) is the DISA-hosted system of record where packages, control status, POA&Ms and decisions live; it needs a DoD smart card and an account in the right instance. A **STIG** (Security Technical Implementation Guide) is DISA's product-specific configuration ruleset, and an **SRG** (Security Requirements Guide) is the technology-class requirement a STIG implements. A **CCI** (Control Correlation Identifier) is a DISA identifier that breaks one 800-53 control into a single testable statement; it is the link that turns a STIG finding into a control finding. **cATO** is continuous ATO, and **ConMon** is continuous monitoring.
+
+Contractor and cloud work adds five more terms. **CUI** (Controlled Unclassified Information) is unclassified government information that a law, regulation or government-wide policy says must be safeguarded, such as export-controlled engineering drawings. **FCI** (Federal Contract Information) is non-public information provided by or generated for the government under a contract, such as a non-public statement of work, but not simple transactional data such as payment details. **SPRS** (Supplier Performance Risk System) is the DoD system where contractors post assessment results and the DoD checks them before award. A **C3PAO** (CMMC Third-Party Assessment Organization) is a company accredited to perform CMMC certification assessments. An **IL** (Impact Level) is the DoD's rating, IL2, IL4, IL5 or IL6, for how sensitive the data a cloud service may hold is.
 
 ## The RMF Process End to End
 
@@ -273,9 +277,133 @@ A cATO does not expire while that posture holds, and it is revoked for poor post
 On 2025-09-24 the DoD CIO announced the **Cybersecurity Risk Management Construct** (CSRMC), a five-phase lifecycle (design, build, test, onboard, operations) with ten strategic tenets, meant to replace RMF's point-in-time checkpoints with continuous, automated risk management. As of 2026-12-12, DoDI 8510.01 (July 2022) remains the published DoD RMF instruction, so programs still produce RMF artifacts while CSRMC guidance matures. The skills here carry over; CSRMC raises the bar on automation.
 :::
 
+## Cloud Services: FedRAMP and DoD Impact Levels
+
+An ATO covers a system the government runs, but most platforms sit on a commercial cloud whose data centers and managed services fall inside your boundary. FedRAMP (the Federal Risk and Authorization Management Program, run by the General Services Administration) assesses a cloud service once so that every agency can reuse the evidence. The DoD adds its own layer on top, the Impact Levels.
+
+### What FedRAMP Certifies
+
+FedRAMP evaluates a commercial cloud service offering, not your system. Each agency still categorizes its own system, reviews the provider's package, and has its AO sign the ATO. The FedRAMP Consolidated Rules for 2026 (CR26), the program's single published ruleset, make this explicit with new names: a FedRAMP authorization is now a **FedRAMP Certification**, and the provider's continuous monitoring is **Ongoing Certification**. Office of Management and Budget (OMB) Memorandum M-24-15 (July 25, 2024) rescinded the policy that created the Joint Authorization Board (JAB) and its provisional ATOs (P-ATOs), so read "JAB P-ATO" in older packages as history.
+
+CR26 describes every certification with three choices:
+
+| Term | Values | What It Means |
+| --- | --- | --- |
+| Certification Type | 20x or Rev5 | 20x proves security outcomes with measurements; Rev5 is the legacy approach built on documented NIST SP 800-53 Rev 5 controls |
+| Certification Class | A, B, C, D | How much assurance evidence the provider commits to supply, from minimal (A) to significant (D) |
+| Certification Path | Program or Agency | Program: FedRAMP certifies directly, with no sponsor. Agency: an agency authorizes and sponsors the service first; Rev5 only |
+
+Classes replaced the Low, Moderate and High labels, and FedRAMP states that they are not one-for-one replacements: the impact level still describes the agency's system, while the class describes the provider's evidence. FedRAMP presumes Class B adequate for most Low systems, Class C for most Low and Moderate systems, and Class D for most systems at any impact level; no class covers classified systems. Older documents, including the DoD's, still say "FedRAMP Moderate" and "FedRAMP High." The CR26 control references list 155 controls and enhancements for Rev5 Class B, 322 for Class C and 409 for Class D, carrying forward the former Low, Moderate and High baselines.
+
+### FedRAMP Today: Rules and Deadlines in Effect
+
+FedRAMP 20x, announced in March 2025, replaces narrative control write-ups with **Key Security Indicators** (KSIs): outcome claims that the provider proves with measurements, where the assessor checks both the capability and the automation that produces the result. It suits cloud-native services built on FedRAMP-certified infrastructure; a provider that runs its own infrastructure, or needs Class D today, still uses Rev5. The state of play on 2026-12-12:
+
+- 20x Program Certification is open for Classes A, B and C. The pipelines opened on August 3, 2026 (Class A) and August 31, 2026 (Classes B and C), and the first full CR26 Class C certification came in October 2026. A 20x Class D is planned for 2027.
+- CR26 has applied to new 20x applications since July 4, 2026. From January 1, 2027 it applies to new Rev5 applications and to every active 20x service.
+- FedRAMP accepts no new Rev5 applications after June 11, 2027. Grace periods end on February 1, 2028, and existing Rev5 certifications remain active until at least December 31, 2028 unless FedRAMP is directed otherwise.
+- Rev5 packages move from Word and Excel templates to JSON data (OSCAL is optional in some cases), and POA&Ms give way to a list of Accepted Weaknesses.
+
+### DoD Impact Levels
+
+The DoD treats FedRAMP as its minimum and adds requirements through DISA's Cloud Computing Security Requirements Guide (CC SRG), now published as a Cloud Service Provider SRG and a Mission Owner SRG. DISA grants a cloud service a DoD **Provisional Authorization** (PA) at an Impact Level; your own AO still signs your ATO. **FedRAMP+** means the DoD-specific controls and parameters added above the FedRAMP baseline:
+
+| Level | Data It May Hold | Builds On |
+| --- | --- | --- |
+| IL2 | Non-controlled unclassified information, including public information | FedRAMP Moderate, with no extra DoD assessment |
+| IL4 | CUI | FedRAMP Moderate plus FedRAMP+ |
+| IL5 | Higher-sensitivity CUI, mission-critical data and unclassified national security systems | FedRAMP High plus FedRAMP+ |
+| IL6 | Classified information up to SECRET | FedRAMP High plus FedRAMP+ and the CNSSI 1253 classified overlay |
+
+DISA folded the old levels 1 and 3 into IL2 and IL4. The higher levels carry design constraints: provider staff with access to IL4 and IL5 data must be US citizens, US nationals or US persons; IL5 needs physical separation from tenants outside the federal government; and IL4 and IL5 workloads reach DoD networks through a Cloud Access Point. Agree on the IL with the AO before you choose a region or a service.
+
+### Inheriting Controls From a Certified Cloud
+
+Inheritance works like [common and hybrid controls](#controls-baselines-and-inheritance): the provider's package says, control by control, what the provider does, what is shared and what the customer must do, and your SSP claims only your part. Work it in four steps:
+
+1. Request the package through the provider's FedRAMP Marketplace listing.
+2. Confirm that every service you use is inside the certified boundary (and the DoD PA at your IL). A service outside it inherits nothing.
+3. Sort controls into inherited (PE, physical security), shared (AU: the provider logs its control plane, you log your workloads) and yours (CM-6 on the nodes you run).
+4. Implement each customer responsibility and the provider's **Secure Configuration Guide**, and record the provider under `leveraged-authorizations` in the OSCAL SSP.
+
+The cloud covers its own layer only. The operating systems and clusters you run on it still need STIG checklists for a DoD ATO; [the STIGs in Practice manual](/docs/stigs/) works through them.
+
+## Contractor Systems: NIST SP 800-171 and CMMC
+
+A company that builds things for the DoD runs its own email, file shares, pipelines and clusters. Those are not federal systems, and the CMMC rule states that it does not apply to federal systems a contractor operates for the government. When the company's own systems hold FCI or CUI, the contract requires a published standard, and CMMC is how the DoD checks it.
+
+### Where the Requirements Come From
+
+Two contract clauses carry the obligation. **FAR 52.204-21** sets 15 basic safeguarding requirements for systems that hold FCI. **DFARS 252.204-7012** covers CUI: implement NIST SP 800-171, report cyber incidents to the DoD within 72 hours of discovery, and use only cloud services that meet security requirements equivalent to the FedRAMP Moderate baseline.
+
+**NIST SP 800-171** is derived from SP 800-53. NIST starts from the 800-53B MODERATE baseline, because CUI is categorized at no less than moderate confidentiality, and removes what is primarily the government's job, what does not protect the confidentiality of CUI, and what other requirements already cover. Two revisions matter:
+
+| Revision | Published | Requirements | Status |
+| --- | --- | --- | --- |
+| Rev 2 | February 2020, updated January 2021 | 110 | Withdrawn by NIST on 2024-05-14, but still what DFARS 252.204-7012 and CMMC require |
+| Rev 3 | May 2024 | 97, in 17 families | Current at NIST; not what CMMC assesses |
+
+Build and score against **Rev 2**: 32 CFR Part 170 incorporates it by reference, and the 7012 clause in the current DoD class deviation names Revision 2. Map your evidence to Rev 3 as you go, because the DoD will move eventually.
+
+### CMMC Levels and Assessments
+
+CMMC (Cybersecurity Maturity Model Certification) adds no controls. It decides who checks the contractor's claim, and how often:
+
+| Level | Protects | Requirements | Who Assesses | How Often |
+| --- | --- | --- | --- | --- |
+| 1 | FCI | The 15 in FAR 52.204-21 | The contractor; no POA&M allowed | Every year |
+| 2 | CUI | The 110 in NIST SP 800-171 Rev 2 | The contractor or a C3PAO, as the contract specifies | Every three years |
+| 3 | CUI facing advanced threats | 24 selected from NIST SP 800-172, on top of a Final Level 2 (C3PAO) | DCMA DIBCAC, the government assessors of the Defense Industrial Base Cybersecurity Assessment Center | Every three years |
+
+Level 3 uses the February 2021 edition of SP 800-172, even though NIST published Rev 3 in May 2026, because that is the edition the rule incorporates. After every assessment, and every year after that, a senior company official affirms continued compliance in SPRS. The result is a **CMMC Status**, such as "Final Level 2 (Self)", and the contract names the status it requires.
+
+### The SPRS Score in Plain Terms
+
+A Level 2 score starts at 110 and loses each unmet requirement's weight: 5 points where the gap could lead to significant exploitation of the network or exfiltration of CUI (missing multi-factor authentication is one), 3 where the effect is specific and confined, and 1 for the rest. The score can go below zero, and without a current SSP the assessment cannot be completed at all. The score also sets the rules for open items:
+
+- A **Conditional** status needs at least 80 percent, which is 88 of 110, and only 1-point requirements on the POA&M.
+- The one 3-point exception is CUI encryption that is in place but not FIPS-validated, which is why the [FIPS 140 section](#fips-140-validated-cryptography) matters to contractors too.
+- Some requirements, including the SSP itself, can never sit on a POA&M.
+- Close the POA&M and post the closeout in SPRS within 180 days, or the Conditional status expires.
+
+### Where CMMC Stands on 2026-12-12
+
+The **CMMC Program rule, 32 CFR Part 170**, was published on 2024-10-15 and took effect on 2024-12-16. The **DFARS acquisition rule**, which adds clause 252.204-7021 and provision 252.204-7025, was published on 2025-09-10 and took effect on 2025-11-10. That started Phase 1, in which contracts may require Level 1 (Self) or Level 2 (Self). The rule schedules Phase 2 (C3PAO assessments as a condition of award) for 2026-11-10, Phase 3 for 2027-11-10 and full implementation for 2028-11-10.
+
+Phase 2 did not start. On 2026-07-13 the DoD CIO, writing under the department's secondary name, Department of War, suspended the advance to Phase 2, held later milestones in abeyance, and set up a CMMC Reform Task Force for a 60-day review. Class Deviation 2026-O0025, Revision 3 (2026-09-03) tells contracting officers to remove or revise CMMC requirements in solicitations and contracts, still permits Level 1 (Self) and Level 2 (Self), and keeps NIST SP 800-171 Rev 2 compliance under DFARS 252.204-7012. On 2026-12-12 the DoD had published no date for resuming Phase 2.
+
+The pause did not change the rule text or the duty to protect CUI: self-assessments, SPRS scores, annual affirmations and the 7012 clause still apply. Stay ready for a C3PAO, and confirm the current phase with your contracting officer before you plan around a date.
+
+### Scope the CUI Environment First
+
+Every asset in scope must meet the requirements, so scope is where a platform team saves or loses the most money. The CMMC rule sorts Level 2 assets into five categories:
+
+| Category | What It Is | Assessed Against |
+| --- | --- | --- |
+| CUI Assets | Process, store or transmit CUI | All Level 2 requirements |
+| Security Protection Assets | Provide security functions, such as the identity provider and log pipeline | The requirements relevant to their function |
+| Contractor Risk Managed Assets | Can hold CUI, but policy keeps it off them | SSP review; limited checks |
+| Specialized Assets | IoT, operational technology, test equipment | SSP review only |
+| Out-of-Scope Assets | Separated assets that cannot hold or protect CUI | Nothing; justify the separation |
+
+The usual design is an enclave: dedicated cloud accounts or a dedicated cluster for CUI work, with everything else kept out. Shared identity, logging and scanning services still land in scope as Security Protection Assets. CUI in a cloud service needs a service that is FedRAMP Moderate (or higher) authorized on the Marketplace, or one that meets the DoD's Moderate equivalency standard (the DoD CIO memo of 2023-12-21 asks for 100 percent of the Moderate baseline, assessed by a FedRAMP-recognized assessor), and your SSP must document the provider's customer responsibilities. The rule still uses the Moderate wording, so confirm with your contracting officer or assessor how they treat a 20x class certification.
+
+The assessor receives an asset inventory, a scope diagram, an SSP answering all 110 requirements, evidence for each NIST SP 800-171A assessment objective, and a POA&M within the limits above.
+
+### RMF, FedRAMP and CMMC Side by Side
+
+The three regimes share a control catalog and differ in who owns the system and who signs:
+
+| | RMF and ATO | FedRAMP | CMMC |
+| --- | --- | --- | --- |
+| Applies to | Systems run by or for the government | Commercial cloud services agencies use | Contractors' own systems holding FCI or CUI |
+| Who decides | The system's Authorizing Official | FedRAMP certifies; each agency still authorizes its own use | The contractor, a C3PAO or DCMA DIBCAC assesses; the contracting officer checks SPRS |
+| What you get | An ATO, IATT or DATO for one system | A FedRAMP Certification on the Marketplace; for DoD, a DISA PA at an IL | A CMMC Status in SPRS, kept by reassessment and annual affirmation |
+| What the platform team produces | SSP statements, STIG checklists, scans, POA&M, OSCAL data | As a customer, SSP entries for what you configure, citing inherited controls | Scoped inventory and diagram, SSP for 110 requirements, objective-level evidence |
+
 ## OSCAL: Compliance as Data
 
-Everything so far produces documents that go stale the week after they are signed. **OSCAL** (Open Security Controls Assessment Language) is NIST's machine-readable format for the same content, in JSON, XML or YAML, so a tool can answer "which controls in this SSP have no implementation" without a human reading anything. FedRAMP's Consolidated Rules for 2026 move cloud authorization packages to machine-readable data, phased in through 2027, which is the job OSCAL was built for.
+Everything so far produces documents that go stale the week after they are signed. **OSCAL** (Open Security Controls Assessment Language) is NIST's machine-readable format for the same content, in JSON, XML or YAML, so a tool can answer "which controls in this SSP have no implementation" without a human reading anything. FedRAMP's Consolidated Rules for 2026 move cloud certification packages off Word and Excel templates to machine-readable data, and OMB M-24-15 directs agencies' compliance tools to read and write OSCAL, which is the job OSCAL was built for.
 
 OSCAL organizes its models into three layers. Each model points at the one before it, which is what lets tooling trace a finding back to a control statement:
 
@@ -538,6 +666,7 @@ Run this before you ask for an assessment. It follows the order a package is bui
 8. Go services have `go version -m` output captured in CI, and the deployment environment appears in the certificate's tested list.
 9. A monitoring strategy schedules scans, STIG re-checks and monthly POA&M reviews; for cATO, all three competencies have evidence.
 10. Every OSCAL reference is pinned to a tagged release, every OSCAL file passes `oscal-cli validate`, and any Lula 1 pipeline gates on `lula evaluate`.
+11. Every control inherited from a cloud provider cites a service inside the provider's FedRAMP certified boundary (and DoD PA at your IL), and every customer responsibility from its package is implemented.
 
 ## When It Breaks
 
@@ -583,6 +712,14 @@ Monitoring stopped after authorization: scans lapsed, STIG releases moved, POA&M
 
 The program showed a software factory but not active cyber defense or continuous monitoring. Show all three competencies with evidence, including who watches the boundary and how fast they can respond.
 
+### The Assessor Rejects an Inherited Cloud Control
+
+The service is outside the provider's certified boundary (or the DoD PA at your IL), or a customer responsibility from the Secure Configuration Guide was never implemented. Compare every service you use against the package's service list, walk the customer responsibilities line by line, and either move to covered services or implement the control yourself.
+
+### The CMMC Assessment Scope Covers the Whole Company
+
+CUI was never mapped, so it landed in shared email, storage or a shared cluster, and everything touching those became a CUI Asset. Trace where CUI enters, rests and leaves. Build an enclave for CUI work, treat shared identity and logging as Security Protection Assets, document Contractor Risk Managed Assets with the policy that keeps CUI off them, and separate the rest.
+
 ## Quick Reference
 
 | Item | Value or Command |
@@ -610,6 +747,13 @@ The program showed a software factory but not active cyber defense or continuous
 | OSCAL current release | 1.2.3 (2026-08-07); Control Mapping added in 1.2.0 |
 | OSCAL content pins | `oscal-content` v1.6.0 (OSCAL 1.2.3); v1.4.0 (OSCAL 1.1.3) for Lula 1 |
 | Lula gate | `lula validate` records evidence and exits 0; `lula evaluate` exits 1 on regression |
+| FedRAMP certification profile | Type (20x or Rev5), Path (Program or Agency), Class (A to D) |
+| FedRAMP key dates | CR26 in effect 2026-07-04; mandatory for new Rev5 applications 2027-01-01; no new Rev5 applications after 2027-06-11; grace periods end 2028-02-01 |
+| DoD Impact Levels | IL2 non-controlled (FedRAMP Moderate), IL4 CUI (Moderate plus FedRAMP+), IL5 higher-sensitivity CUI and unclassified national security systems (High plus FedRAMP+), IL6 SECRET |
+| NIST SP 800-171 | Rev 2, 110 requirements, required by CMMC and DFARS 252.204-7012; Rev 3, 97 requirements, current at NIST |
+| CMMC levels | L1 FCI, 15 requirements, annual self; L2 CUI, 110, self or C3PAO every three years; L3, 24 from SP 800-172, DIBCAC every three years |
+| CMMC status on 2026-12-12 | Phase 2 suspended since 2026-07-13; self-assessments, SPRS and DFARS 252.204-7012 still apply |
+| SPRS Level 2 score | Starts at 110, minus 5, 3 or 1 per unmet requirement; Conditional needs 88 or more; POA&M closed within 180 days |
 
 ## Sources
 
@@ -626,6 +770,17 @@ The program showed a software factory but not active cyber defense or continuous
 - [RKE2 CIS hardening guide](https://docs.rke2.io/security/hardening_guide), [secrets encryption](https://docs.rke2.io/security/secrets_encryption) and [FIPS support](https://docs.rke2.io/security/fips_support): the `cis` profile, the `aescbc` requirement and FIPS enablement.
 - [OpenSCAP](https://www.open-scap.org/) and [ComplianceAsCode content releases](https://github.com/ComplianceAsCode/content/releases): the scanner and the SCAP Security Guide data streams.
 - [FedRAMP Notice NTC-0009](https://www.fedramp.gov/notices/0009/): the 2026 move to machine-readable authorization data.
+- [FedRAMP Consolidated Rules for 2026](https://www.fedramp.gov/2026/), its [classes](https://www.fedramp.gov/2026/agencies/use/classes/), [paths](https://www.fedramp.gov/2026/providers/start/path/), [deadlines](https://www.fedramp.gov/2026/providers/updating/deadlines/) and [Rev5 control references](https://www.fedramp.gov/2026/providers/rev5/): certification terms, classes and dates.
+- [FedRAMP 20x](https://www.fedramp.gov/20x/) and [OMB M-24-15](https://www.fedramp.gov/2026/authority/m-24-15/): 20x pipelines and Class D plans; the 2024 policy and OSCAL direction.
+- [DoD Cloud Computing SRG library](https://public.cyber.mil/dccs/dccs-documents/): Impact Levels and FedRAMP+ controls.
+- [DoD CIO FedRAMP Moderate equivalency memo](https://dodcio.defense.gov/Portals/0/Documents/Library/FEDRAMP-EquivalencyCloudServiceProviders.pdf): the equivalency standard.
+- [32 CFR Part 170 final rule](https://www.federalregister.gov/documents/2024/10/15/2024-22905/cybersecurity-maturity-model-certification-cmmc-program) and [current text](https://www.ecfr.gov/current/title-32/subtitle-A/chapter-I/subchapter-G/part-170): CMMC levels, phases, scoring, POA&M limits and scoping.
+- [DFARS CMMC acquisition rule](https://www.federalregister.gov/documents/2025/09/10/2025-17359/defense-federal-acquisition-regulation-supplement-assessing-contractor-implementation-of): the CMMC clauses, effective 2025-11-10.
+- [Class Deviation 2026-O0025, Revision 3](https://www.acq.osd.mil/dpap/dars/classdev/DFARS_RFO/Part-240/2026-O0025_Rev3_TAB_A_Deviation_Memo.pdf): the Phase 2 suspension in contracts and the Rev 2 baseline.
+- [CMMC Phase 2 suspension release](https://www.war.gov/News/Releases/Release/Article/4542329/forging-the-arsenal-of-freedom-department-of-war-suspends-cmmc-phase-ii-require/): the 2026-07-13 suspension and Reform Task Force.
+- [NIST SP 800-171 Rev 3](https://csrc.nist.gov/pubs/sp/800/171/r3/final) and [Rev 2](https://csrc.nist.gov/pubs/sp/800/171/r2/upd1/final): the CUI requirements, their derivation and the Rev 2 withdrawal.
+- [NIST SP 800-172](https://csrc.nist.gov/pubs/sp/800/172/final) and [Rev 3](https://csrc.nist.gov/pubs/sp/800/172/r3/final): the Level 3 source edition and its May 2026 successor.
+- [CUI Registry](https://www.archives.gov/cui): CUI categories and the 32 CFR Part 2002 definition.
 - [NIST OSCAL](https://pages.nist.gov/OSCAL/) and [OSCAL releases](https://github.com/usnistgov/OSCAL/releases): the models, schemas, and the 1.2.0 and 1.2.3 releases.
 - [usnistgov/oscal-content](https://github.com/usnistgov/oscal-content): the SP 800-53 catalog and baseline profiles in OSCAL, and the v1.4.0 and v1.6.0 tags.
 - [metaschema-framework/oscal-cli](https://github.com/metaschema-framework/oscal-cli): the OSCAL Java command-line tool, its container image and Maven Central zip.

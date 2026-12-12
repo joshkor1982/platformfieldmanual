@@ -3,7 +3,7 @@ title: "Node and VM Hardening Field Manual"
 description: "Harden a fleet of Kubernetes nodes and virtual machines: build signed golden images, choose a node OS, automate CIS and STIG baselines, check kubelets with kube-bench, coordinate reboots, and protect disks, boot and metadata."
 sidebar:
   label: "Node and VM Hardening"
-  order: 58
+  order: 61
 ---
 
 Download the [Node and VM Hardening PDF](/field-manuals/node_hardening.pdf) for offline use, the [EPUB](/field-manuals/epub/node_hardening.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#node-and-vm-hardening-field-manual).

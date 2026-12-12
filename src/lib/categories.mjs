@@ -24,8 +24,8 @@ export const CATEGORIES = [
   {
     key: 'hardware',
     title: 'Hardware',
-    blurb: 'The metal under the platform: edge devices, rack servers and their management controllers, and the switches that connect them.',
-    slugs: ['edge_hardware', 'servers_oob', 'network_switches'],
+    blurb: 'The metal under the platform: edge devices, rack servers, switches, the power that keeps them running, and the math to size them.',
+    slugs: ['edge_hardware', 'servers_oob', 'network_switches', 'power', 'capacity_math'],
   },
   {
     key: 'provisioning',
@@ -43,7 +43,7 @@ export const CATEGORIES = [
     key: 'policy',
     title: 'Policy and Scanning',
     blurb: 'Enforcing the rules and proving you meet them: admission policy, runtime detection, scanning, signing, hardening and compliance.',
-    slugs: ['kyverno', 'falco', 'trivy', 'cosign', 'linux_hardening', 'opa', 'kubescape', 'pepr', 'compliance', 'lula', 'container_security', 'node_hardening'],
+    slugs: ['kyverno', 'falco', 'trivy', 'cosign', 'linux_hardening', 'opa', 'kubescape', 'pepr', 'compliance', 'stigs', 'lula', 'container_security', 'node_hardening'],
   },
   {
     key: 'delivery',
