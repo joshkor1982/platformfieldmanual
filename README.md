@@ -1,27 +1,28 @@
 <div align="center">
 
-<img src=".github/readme/header-dark.svg?v=5" width="100%" alt="Platform Field Manual: the site's source, built first for platform engineers at the edge"/>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/header-dark.svg?v=6"/><img src=".github/readme/header-light.svg?v=6" width="100%" alt="Platform Field Manual: built first for platform engineers at the edge"/></picture>
 
-<a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-site-dark.svg?v=5"/><img src=".github/readme/chip-site-light.svg?v=5" alt="Site"/></picture></a>
-<a href="https://platformfieldmanual.com/manuals/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-library-dark.svg?v=5"/><img src=".github/readme/chip-library-light.svg?v=5" alt="The Library"/></picture></a>
-<a href="https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-pdf-dark.svg?v=5"/><img src=".github/readme/chip-pdf-light.svg?v=5" alt="The Complete Field Manual PDF"/></picture></a>
-<a href="https://platformfieldmanual.com/field-manuals/epub/complete.epub"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-epub-dark.svg?v=5"/><img src=".github/readme/chip-epub-light.svg?v=5" alt="The Complete Field Manual EPUB"/></picture></a>
+<a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-site-dark.svg?v=6"/><img src=".github/readme/chip-site-light.svg?v=6" alt="Visit the Site"/></picture></a>
+<a href="https://platformfieldmanual.com/manuals/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-library-dark.svg?v=6"/><img src=".github/readme/chip-library-light.svg?v=6" alt="Browse All Manuals"/></picture></a>
+<a href="https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-pdf-dark.svg?v=6"/><img src=".github/readme/chip-pdf-light.svg?v=6" alt="The Complete Field Manual PDF"/></picture></a>
+<a href="https://platformfieldmanual.com/field-manuals/epub/complete.epub"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-epub-dark.svg?v=6"/><img src=".github/readme/chip-epub-light.svg?v=6" alt="The Complete Field Manual EPUB"/></picture></a>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/library-dark.svg?v=5"/><img src=".github/readme/library-light.svg?v=5" width="100%" alt="71 field manuals in 11 categories, readable online, as PDFs and as EPUBs, every book built in CI"/></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/library-dark.svg?v=6"/><img src=".github/readme/library-light.svg?v=6" width="100%" alt="111 field manuals in 17 categories, readable online, as PDFs and as EPUBs, every book built in CI"/></picture>
 
 </div>
 
 Source for [platformfieldmanual.com](https://platformfieldmanual.com): one terse,
 version-checked field manual per tool, written for platform engineers who work where
-the network is slow, hostile, or gone.
+the network is slow, hostile, or gone. New here? Start with the
+[Platform Engineering manual](https://platformfieldmanual.com/docs/platform_engineering/).
 
 ## How It Builds
 
 - The site is [Astro](https://astro.build). `src/lib/categories.mjs` is the single
   source of truth: every category, every manual slug, checked at build time.
-- Every push builds every book in CI before the site deploys: 72 PDFs through pandoc
-  and headless Chrome, 72 EPUBs through pandoc EPUB3, each with its brand cover.
-  No binary ships from a laptop.
+- Every push builds every book in CI before the site deploys: one PDF per manual plus
+  the complete edition through pandoc and headless Chrome, and the same set of EPUBs
+  through pandoc EPUB3, each with its brand cover. No binary ships from a laptop.
 - Covers come from one pipeline (`scripts/dark_cover.py`), so the site, the PDFs and
   the EPUBs carry identical art.
 
@@ -49,10 +50,10 @@ python3 scripts/build_pdfs.py kubernetes
 
 ```
 src/pages/              home, category shelves, the all manuals page
-src/content/docs/       the 71 manuals, the complete edition, about
+src/content/docs/       the manuals, the complete edition, about
 src/lib/categories.mjs  categories and slugs, the single source of truth
 src/styles/             design tokens and page styles
-scripts/                book pipeline: covers, PDFs, EPUBs, these README panels
+scripts/                book pipeline: covers, PDFs, EPUBs, these README panels, brand
 public/field-manuals/   cover art; PDFs and EPUBs are CI-built, not tracked
 .github/workflows/      build the books, build the site, deploy Pages
 ```
