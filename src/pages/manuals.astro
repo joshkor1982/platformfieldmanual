@@ -5,6 +5,7 @@ import '../styles/pro.css';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import ThemeBoot from '../components/ThemeBoot.astro';
+import Cover from '../components/Cover.astro';
 import { loadCatalog } from '../lib/catalog';
 
 const { modules, pdfs, epubs } = await loadCatalog();
@@ -16,7 +17,7 @@ const shelf = modules
       short: m.title.replace(/\s*Field Manual$/, ''),
       pdf: pdfs.includes(`${slug}.pdf`) ? `/field-manuals/${slug}.pdf` : null,
       epub: epubs.includes(`${slug}.epub`) ? `/field-manuals/epub/${slug}.epub` : null,
-      cover: `/field-manuals/covers-light/${slug}.png`,
+      cover: slug,
     };
   })
   .sort((a, b) => a.short.toLowerCase().localeCompare(b.short.toLowerCase()));
@@ -48,7 +49,7 @@ const shelf = modules
             {shelf.map((b, i) => (
               <article class="vol">
                 <a class="vol-cover" href={b.url} aria-label={`Read the ${b.short} Field Manual`}>
-                  <img src={b.cover} alt="" width="570" height="900" loading={i < 12 ? 'eager' : 'lazy'} decoding="async" />
+                  <Cover slug={b.cover} loading={i < 12 ? 'eager' : 'lazy'} />
                 </a>
                 <h3>{b.short}</h3>
                 <div class="vol-actions">

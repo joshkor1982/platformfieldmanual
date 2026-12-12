@@ -18,7 +18,8 @@ export default defineConfig({
       lastUpdated: false,
       pagination: true,
       logo: {
-        src: './src/assets/pfm-mark.svg',
+        light: './src/assets/pfm-mark-ink.png',
+        dark: './src/assets/pfm-mark.png',
         alt: 'PFM',
       },
       customCss: ['./src/styles/fonts.css', './src/styles/pro.css'],
