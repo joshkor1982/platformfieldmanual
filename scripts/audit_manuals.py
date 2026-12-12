@@ -27,12 +27,20 @@ for f in sorted(D.glob("*.md")):
     about = re.search(r"## About This Manual\n(.+?)\n## ", t, re.S)
     a = about.group(1) if about else ""
     r["version_claim"] = bool(re.search(r"\d+\.\d+", a))
-    m = re.search(r"(20\d\d-\d\d-\d\d)", a)
-    r["checked_date"] = m.group(1) if m else None
+    # The check date is the latest date in a sentence that says "checked" or
+    # "verified"; a release date often comes earlier in the same paragraph.
+    # Fall back to the latest date anywhere in About This Manual.
+    said = [d for sent in re.split(r"(?<=[.!?])\s+", a)
+            if re.search(r"\b(checked|verified)\b", sent, re.I)
+            for d in re.findall(r"20\d\d-\d\d-\d\d", sent)]
+    ds = said or re.findall(r"20\d\d-\d\d-\d\d", a)
+    r["checked_date"] = max(ds) if ds else None
     src = re.search(r"## Sources\n(.+)$", t, re.S)
     r["source_links"] = len(re.findall(r"https?://", src.group(1))) if src else 0
     r["sensitive"] = sorted(set(x.lower() for x in re.findall(SENS, body, re.I)))
-    r["tells"] = sorted(set(x[0].lower() if isinstance(x, tuple) else x.lower() for x in re.findall(TELLS, body, re.I)))
+    # Inline code holds command and flag names (`restic unlock`), not prose.
+    prose = re.sub(r"`[^`\n]*`", "", body)
+    r["tells"] = sorted(set(x[0].lower() if isinstance(x, tuple) else x.lower() for x in re.findall(TELLS, prose, re.I)))
     r["ship_era"] = sorted(set(x.lower() for x in re.findall(SHIP, body, re.I)))
     ips = []
     for ip in set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", t)):
@@ -40,8 +48,10 @@ for f in sorted(D.glob("*.md")):
             a_ = ipaddress.ip_address(ip)
         except ValueError:
             continue
-        doc = any(a_ in ipaddress.ip_network(n) for n in ["192.0.2.0/24","198.51.100.0/24","203.0.113.0/24"])
-        if not (a_.is_private or a_.is_loopback or doc or a_.is_unspecified or a_.is_multicast or a_.is_link_local or ip.startswith(("1.1.1.","8.8.","9.9.9","100.64"))):
+        # Documentation ranges (RFC 5737) and shared address space for
+        # carrier-grade NAT (RFC 6598, 100.64.0.0/10) are not public addresses.
+        doc = any(a_ in ipaddress.ip_network(n) for n in ["192.0.2.0/24","198.51.100.0/24","203.0.113.0/24","100.64.0.0/10"])
+        if not (a_.is_private or a_.is_loopback or doc or a_.is_unspecified or a_.is_multicast or a_.is_link_local or ip.startswith(("1.1.1.","8.8.","9.9.9"))):
             ips.append(ip)
     r["public_ips"] = sorted(ips)
     bad = []

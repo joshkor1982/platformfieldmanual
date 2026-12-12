@@ -10,38 +10,71 @@ Download the [Knative PDF](/field-manuals/knative.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers Knative Serving and Eventing from a shell: installing both with the Knative Operator or with plain release manifests, the Service, Configuration, Revision and Route objects that make a container scale to zero and take traffic, splitting traffic across Revisions, the autoscaler and activator that drive scale to zero and cold starts, and the Broker, Trigger, Source and CloudEvents objects that wire event producers to consumers. It leaves out Knative Functions (a developer-facing layer built on Serving and Eventing), writing a custom Source or Channel, and progressive-delivery tools such as Flagger that build on top of traffic splitting. Read the [Kubernetes Field Manual](/docs/kubernetes/) first; you need a Kubernetes cluster you administer and `kubectl`. The [Event-Driven Architecture Field Manual](/docs/event_driven/) covers the general patterns (queues, delivery guarantees, idempotent consumers) that this manual assumes and does not re-teach.
+This manual shows you how to install Knative Serving and Eventing from a shell, run a container that scales to zero, split traffic between versions, tune cold starts, and route events from a producer to the services that want them. It leaves out Knative Functions, writing your own Source or Channel, and progressive-delivery tools such as Flagger. You need a Kubernetes cluster you administer and `kubectl`; read [the Kubernetes manual](/docs/kubernetes/) first, and [the Event-Driven Architecture manual](/docs/event_driven/) for the general patterns (queues, delivery guarantees, idempotent consumers) that this manual does not re-teach. To get a first Service running, start at [Deploy Knative](#deploy-knative). If a Service is stuck or an event never arrives, go to [When It Breaks](#when-it-breaks).
 
-It was written against **Knative Serving 1.24.2** (released 2026-12-08), **Knative Eventing 1.24.1** (released 2026-12-01), the **Knative Operator 1.24.2** (released 2026-12-01), and **kn CLI 1.24.1** (released 2026-12-01). Knative is a graduated project of the Cloud Native Computing Foundation (CNCF), the open source foundation that hosts Kubernetes itself; CNCF announced the graduation in September 2025, alongside the Knative 1.20 release. Every command, custom resource field, annotation and default in this manual was checked against the official Knative documentation and the project's GitHub releases on 2026-12-12.
+The commands, custom resource fields, annotations and defaults were checked against the official Knative documentation and the project's GitHub releases on 2026-12-12. The manual was written against **Knative Serving 1.24.2** (released 2026-12-08), **Knative Eventing 1.24.1** (released 2026-12-01), the **Knative Operator 1.24.2** (released 2026-12-01) and **kn CLI 1.24.1** (released 2026-12-01). The manual uses `kubectl` throughout; `kn` is an optional Knative CLI that creates and reads the same objects.
 
 ## What It Is
 
-Knative runs two kinds of workload on top of a Kubernetes cluster. The first is a container that should scale to zero pods when nobody is calling it, and come back on the first request: a web hook handler, an internal API that gets traffic in bursts, a cost-sensitive service that should not burn CPU hours overnight. The second is wiring together event producers and consumers (a service that publishes "an order shipped" and several services that react to it) without hand-wiring each pair. Knative ships as **two independently installable components** that answer these two problems:
+Knative adds two kinds of workload to a Kubernetes cluster:
+
+- **A container that scales to zero.** When nobody calls it, it runs zero pods and uses no CPU or memory. The first request starts a pod again. Typical examples are a webhook handler, an internal API with traffic in bursts, or a service that sits idle overnight.
+- **Event routing.** One service publishes an event, for example "an order shipped", and several other services receive it. The producer does not need to know who the consumers are.
+
+Knative ships as **two components that you install independently**, one for each job:
 
 | Component | Answers | Core objects |
 | --- | --- | --- |
 | Serving | How a container becomes a scale-to-zero, request-driven HTTP service | Service, Configuration, Revision, Route |
 | Eventing | How events get from a producer to the consumers that want them | Broker, Trigger, Source, Channel |
 
-You can install either component alone. A platform that only needs scale-to-zero HTTP services never has to touch Eventing, and a platform that only needs event routing between already-running services never has to touch Serving. A third component, **Knative Functions**, builds a developer-facing `func` CLI on top of both; this manual does not cover it.
+You can install either component alone. A platform that needs only scale-to-zero HTTP services never installs Eventing. A platform that needs only event routing between services that already run never installs Serving. A third component, **Knative Functions**, adds a developer-facing `func` CLI on top of both; this manual does not cover it.
 
-Knative had a third component once. **Knative Build** ran container builds from source, before Knative donated that work to a separate project, Tekton Pipelines, in 2019. Current Knative documentation names only Serving, Eventing and Functions as the project's components; Knative Build does not exist in the current release, and a build pipeline today is a separate concern, outside Knative entirely.
+Older articles mention a fourth component, **Knative Build**, which built container images from source. It no longer exists. Its work moved to a separate project, Tekton Pipelines, in 2019, so a build pipeline is outside Knative today.
 
-Eventing's **Sources**, the objects that pull or receive events from something outside Knative and publish them as CloudEvents, are split the same way Kubernetes splits in-tree and out-of-tree storage drivers. A few Sources, including PingSource and ApiServerSource (both covered later in this manual), ship inside Knative Eventing's core release and are enabled the moment you install it. Many others, including the Kafka, RabbitMQ and Redis Sources, live in separate `knative-extensions` repositories and are installed on their own. This split is the current, steady state of the project, not a migration in progress: check a Source's own repository before you assume it ships with core Eventing.
+In Eventing, a **Source** is an object that reads or receives events from something outside Knative and sends them on as CloudEvents (the standard event envelope described in [Wire Events With Brokers, Triggers And Sources](#wire-events-with-brokers-triggers-and-sources)). A few Sources ship inside the core Eventing release and work as soon as you install it, including PingSource and ApiServerSource. Others, such as the Kafka, RabbitMQ and Redis Sources, live in separate `knative-extensions` repositories and you install each one on its own. Check a Source's own repository before you assume it ships with core Eventing.
 
-A concrete example ties Serving and Eventing together. A Service built from a container image, scaled to zero most of the day, receives a CloudEvent through a Trigger whenever a Broker gets an event it is subscribed to; the first event since the last request pays a cold start, and Knative's autoscaler brings the pod back for it. Nothing forces you to combine them. Most platforms start with Serving alone, for the scale-to-zero behavior, and add Eventing only once something needs to fan events out to more than one consumer.
+Here is how the two components work together. A Service runs a container image and sits at zero pods most of the day. An event arrives at a Broker, and a Trigger forwards it to the Service. Knative's autoscaler starts a pod to handle it, so that first event waits for a cold start. You do not have to use both components. Most platforms start with Serving alone for scale to zero and add Eventing when one event must reach more than one consumer.
+
+Knative is a graduated project of the Cloud Native Computing Foundation (CNCF), the open source foundation that also hosts Kubernetes. CNCF announced the graduation in October 2025.
 
 ## Deploy Knative
 
-Knative Serving and Eventing run only inside a Kubernetes cluster. Every object either component adds, from a Service to a Broker, is a Kubernetes custom resource that the Serving or Eventing controllers reconcile against the Kubernetes API, and Serving's data plane needs a networking layer already running in the cluster to route traffic to a Revision. There is no standalone server and no Compose equivalent, so Docker Compose does not apply and this section skips that subsection.
+Knative runs only inside a Kubernetes cluster. Every object it adds, from a Service to a Broker, is a Kubernetes custom resource that the Serving or Eventing controllers act on. There is no standalone server and no Docker Compose setup, so this section covers Kubernetes only.
 
-Knative does not publish a Helm chart that installs Serving or Eventing themselves. What it does publish is an official Helm chart for the **Knative Operator**, a controller you install once that then installs and manages Serving and Eventing from two custom resources, `KnativeServing` and `KnativeEventing`. Helm gets you the Operator's controller pod, not Serving or Eventing directly; you still create those two custom resources afterward, the same way whether the Operator itself arrived by Helm or by its plain manifest. That makes the two real deployment paths the Operator (with a choice of how you install the Operator itself) and the plain release manifests that every Knative release publishes with no operator layer at all. Both need a networking layer, covered in [Choose A Networking Layer](#choose-a-networking-layer); this section uses Kourier, Knative's own lightweight option, because it needs no other project installed first.
+You have two ways to install it:
+
+- **The Knative Operator.** You install one controller, the Operator. You then describe Serving and Eventing in two custom resources, `KnativeServing` and `KnativeEventing`, and the Operator installs and upgrades them. Knative publishes a Helm chart for the Operator, not for Serving or Eventing themselves. Helm (or a plain manifest) installs only the Operator; you still create the two custom resources afterward.
+- **Plain release manifests.** Every Knative release publishes YAML files that you apply with `kubectl`, with no Operator involved.
+
+Serving also needs a networking layer before it can route a request. Choose that first.
+
+### Choose A Networking Layer
+
+A Knative Route says which Revision should get traffic. Something in the cluster must turn that into real proxy configuration. Knative calls this the networking layer, and you choose one. The supported options are:
+
+- **Kourier**, Knative's own small ingress, built only for this job.
+- **Istio**, a full service mesh that can also act as Knative's networking layer.
+- **Contour**, a general-purpose Kubernetes ingress controller.
+- **The Kubernetes Gateway API**, the vendor-neutral successor to Ingress. Knative tests it with the Istio, Contour and Envoy Gateway implementations.
+
+Knative documentation also lists **Higress** as a third-party integration that the Knative project does not maintain.
+
+Kourier, Contour and Istio's ingress gateway all forward traffic through [Envoy](/docs/envoy/), so choosing between them is mostly choosing which control plane programs Envoy. Kourier is an Envoy proxy plus a small controller that programs it from Knative's own objects. It needs nothing else installed first, which is why this manual uses it.
+
+Use these rules to pick one:
+
+- Choose **Istio** when the cluster already runs it as a service mesh. Knative traffic then gets the same mutual TLS, authorization and metrics as the rest of the mesh. [The Istio manual](/docs/istio/) covers running Istio itself.
+- Choose **Contour** when the cluster already uses it for every other Ingress and you do not want two ingress controllers.
+- Choose **Kourier** when Knative is the only reason the cluster needs a networking layer. This is the common case in a lab or a cluster that runs only Knative.
+
+Whichever layer you choose, the `ingress-class` key in the `config-network` ConfigMap tells Knative which one to use. Its default value names Istio, so you must set it for any other layer. If a cluster has two networking layers installed, Knative ignores the one that `ingress-class` does not name.
 
 ### On Kubernetes With The Knative Operator
 
-Choose the Operator when you want one object, `KnativeServing` or `KnativeEventing`, to represent "this version of this component, configured this way," and you want upgrades, networking layer choice and resource sizing handled by reconciling that object instead of re-running a manifest sequence by hand. This is the path the project's own install docs lead with.
+Choose the Operator when you want one object to state "this version of this component, configured this way", and you want upgrades and networking changes to happen by editing that object. The project's own install guide leads with this path.
 
-The project publishes the official chart, [`knative-operator/knative-operator`](https://knative.github.io/operator), maintained by the Knative project itself. Add the chart repository:
+The Knative project maintains the official Helm chart, [`knative-operator/knative-operator`](https://knative.github.io/operator). Add the chart repository:
 
 ```console
 $ helm repo add knative-operator https://knative.github.io/operator
@@ -53,31 +86,37 @@ Refresh the index:
 $ helm repo update
 ```
 
-Install the Operator, pinned to its current chart release. The chart's version can lag the Operator controller's own patch releases, so confirm the version before a real install:
+The chart version can lag behind the Operator's own patch releases. List the chart versions before you pick one:
 
 ```console
 $ helm search repo knative-operator/knative-operator --versions
 ```
 
-Install it into its own namespace:
+Install the Operator into its own namespace, pinned to the chart version you chose:
 
 ```console
 $ helm install knative-operator --create-namespace --namespace knative-operator knative-operator/knative-operator --version 1.24.0
 ```
 
-If you would rather skip Helm, the plain manifest installs the same Operator, pinned by the release tag in the URL:
+If you do not use Helm, the plain manifest installs the same Operator into the same `knative-operator` namespace. The release tag in the URL pins the version:
 
 ```console
 $ kubectl apply -f https://github.com/knative/operator/releases/download/knative-v1.24.2/operator.yaml
 ```
 
-Confirm the Operator's own pod is running before you ask it to install anything:
+Confirm that the Operator pod is running before you ask it to install anything:
 
 ```console
 $ kubectl get pods -n knative-operator
 ```
 
-Install Serving by applying a `KnativeServing` custom resource. Setting `spec.ingress.kourier.enabled: true` tells the Operator to deploy and manage Kourier itself, instead of you applying `net-kourier`'s manifest separately. Save this as `knative-serving.yaml`:
+Now install Serving with a `KnativeServing` custom resource. Three fields matter here:
+
+- `spec.version` names the Serving version. The Operator installs only versions it carries inside its own image, and Operator 1.24.2 carries Serving 1.24.0, not later patch releases. A major.minor value such as `"1.24"` selects the newest 1.24 patch the Operator carries. A patch version it does not carry, such as `"1.24.2"`, makes the Operator stop with an error and install nothing.
+- `spec.ingress.kourier.enabled: true` tells the Operator to deploy and manage Kourier for you, so you do not apply the Kourier manifest yourself.
+- `spec.config` sets values in Serving's ConfigMaps. Here it names Kourier as the ingress class, because the default names Istio. It also sets `example.com` as the domain suffix for Service URLs, which the lab in [Prove A Service Serves A Request](#prove-a-service-serves-a-request) uses.
+
+Save this as `knative-serving.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -91,13 +130,15 @@ metadata:
   name: knative-serving
   namespace: knative-serving
 spec:
-  version: "1.24.2"
+  version: "1.24"
   ingress:
     kourier:
       enabled: true
   config:
     network:
       ingress-class: "kourier.ingress.networking.knative.dev"
+    domain:
+      example.com: ""
 ```
 
 Apply it:
@@ -106,7 +147,7 @@ Apply it:
 $ kubectl apply -f knative-serving.yaml
 ```
 
-Install Eventing the same way, with an empty `KnativeEventing` custom resource; it needs no networking layer of its own. Save this as `knative-eventing.yaml`:
+Install Eventing the same way with a minimal `KnativeEventing` custom resource. Eventing needs no networking layer. Save this as `knative-eventing.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -120,7 +161,7 @@ metadata:
   name: knative-eventing
   namespace: knative-eventing
 spec:
-  version: "1.24.1"
+  version: "1.24"
 ```
 
 Apply it:
@@ -129,41 +170,49 @@ Apply it:
 $ kubectl apply -f knative-eventing.yaml
 ```
 
-Watch the `KnativeServing` object's own status instead of guessing from pod states; `Ready: True` means the Operator considers the install complete:
+Read the `KnativeServing` object's status conditions instead of guessing from pod states. A `Ready` condition with status `True` means the Operator considers the install complete:
 
 ```console
 $ kubectl get knativeserving knative-serving -n knative-serving -o jsonpath='{.status.conditions}'
 ```
 
+The Operator places Kourier's gateway Service in the `knative-serving` namespace. The manifest path in the next section places it in `kourier-system`. Remember this for the port-forward in [Prove A Service Serves A Request](#prove-a-service-serves-a-request).
+
 ### On Kubernetes With Manifests
 
-Choose plain manifests when a GitOps pipeline already applies raw YAML and adding an operator's own reconciliation loop on top is one moving part you would rather not own, or when you want to see exactly which objects a Knative release creates.
+Choose plain manifests when a GitOps pipeline already applies raw YAML and you do not want an Operator reconciling on top of it, or when you want to see every object a Knative release creates.
 
-Install the Serving custom resource definitions (CRDs) first; the core components depend on them existing:
+Install the Serving custom resource definitions (CRDs), the schemas Kubernetes needs before it accepts Knative objects:
 
 ```console
 $ kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-crds.yaml
 ```
 
-Install the Serving core components (the controllers, the autoscaler, the activator and the webhook):
+Install the Serving core components (the controller, the autoscaler, the activator and the webhook):
 
 ```console
 $ kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-core.yaml
 ```
 
-Install Kourier, matched to the same release tag:
+Install Kourier at the matching release tag:
 
 ```console
 $ kubectl apply -f https://github.com/knative-extensions/net-kourier/releases/download/knative-v1.24.2/kourier.yaml
 ```
 
-Tell Serving to route through Kourier instead of waiting for you to pick an ingress by hand:
+Set Kourier as Serving's ingress class, because the default names Istio:
 
 ```console
 $ kubectl patch configmap/config-network --namespace knative-serving --type merge --patch '{"data":{"ingress-class":"kourier.ingress.networking.knative.dev"}}'
 ```
 
-Confirm every Serving pod is running:
+Set `example.com` as the domain suffix for Service URLs. Without an entry here, Knative uses `svc.cluster.local`, a name that exists only inside the cluster. The lab sends requests with a `Host` header instead of real DNS, so any suffix works; `example.com` is reserved for examples:
+
+```console
+$ kubectl patch configmap/config-domain --namespace knative-serving --type merge --patch '{"data":{"example.com":""}}'
+```
+
+Confirm that every Serving pod is running:
 
 ```console
 $ kubectl get pods -n knative-serving
@@ -181,19 +230,19 @@ Install the Eventing core components:
 $ kubectl apply -f https://github.com/knative/eventing/releases/download/knative-v1.24.1/eventing-core.yaml
 ```
 
-A Broker needs a Channel implementation behind it. Install the in-memory Channel; the release itself documents this implementation as not suitable for production, which [Choose A Networking Layer](#choose-a-networking-layer) and [Wire Events With Brokers, Triggers And Sources](#wire-events-with-brokers-triggers-and-sources) return to:
+A Broker stores and forwards events through a Channel, so it needs a Channel implementation behind it. Install the in-memory Channel. It keeps events only in memory, and the Knative release marks it as not suitable for production:
 
 ```console
 $ kubectl apply -f https://github.com/knative/eventing/releases/download/knative-v1.24.1/in-memory-channel.yaml
 ```
 
-Install the Broker implementation that routes through that Channel:
+Install the Broker implementation that uses that Channel:
 
 ```console
 $ kubectl apply -f https://github.com/knative/eventing/releases/download/knative-v1.24.1/mt-channel-broker.yaml
 ```
 
-Confirm every Eventing pod is running:
+Confirm that every Eventing pod is running:
 
 ```console
 $ kubectl get pods -n knative-eventing
@@ -201,7 +250,7 @@ $ kubectl get pods -n knative-eventing
 
 ### Prove A Service Serves A Request
 
-These checks apply whichever path installed Serving. Save this as `hello.yaml`. It is deliberately not the usual Knative sample image, so you are pinning a real, versioned tag instead of `latest`:
+These checks work for either install path. You deploy one small web server as a Knative Service, call it, and watch it scale to zero. The image is a pinned, versioned nginx build that runs as a non-root user and listens on port 8080. Save this as `hello.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -218,7 +267,7 @@ spec:
   template:
     spec:
       containers:
-        - image: nginx/nginx-unprivileged:1.29.8
+        - image: nginxinc/nginx-unprivileged:1.29.8
           ports:
             - containerPort: 8080
 ```
@@ -229,80 +278,84 @@ Apply it:
 $ kubectl apply -f hello.yaml
 ```
 
-Wait for the Service's own `Ready` condition, which only turns true once a Revision exists and the Route can reach it:
+Wait for the Service's `Ready` condition. It turns true only when a Revision exists and the Route can reach it:
 
 ```console
 $ kubectl wait -n pfm-knative --for=condition=Ready ksvc/hello --timeout=120s
 ```
 
-Print the URL Knative assigned it. With no `config-domain` entries active, which is the default, Knative falls back to `example.com` as the route's domain suffix, so expect `http://hello.pfm-knative.example.com`:
+Print the URL Knative assigned. Knative builds it as `<service>.<namespace>.<domain>`, and both install paths set the domain to `example.com`, so expect `http://hello.pfm-knative.example.com`. If you see `svc.cluster.local` instead, the domain step was skipped:
 
 ```console
 $ kubectl get ksvc hello -n pfm-knative -o jsonpath='{.status.url}'
 ```
 
-That hostname is not real DNS, so prove the request by forwarding Kourier's gateway Service to your workstation. The command stays in the foreground:
+That hostname has no DNS record, so forward Kourier's gateway Service to your workstation and send the request there. The command stays in the foreground. This is the manifest path's namespace; after an Operator install, use `-n knative-serving` instead:
 
 ```console
 $ kubectl -n kourier-system port-forward svc/kourier 8080:80
 ```
 
-In a second terminal, request it with the Host header the Route expects:
+In a second terminal, send a request with the `Host` header the Route expects:
 
 ```console
 $ curl -H "Host: hello.pfm-knative.example.com" http://127.0.0.1:8080
 ```
 
-The nginx welcome page comes back. If it does not, [Service Stuck Unknown Or Not Ready](#service-stuck-unknown-or-not-ready) and [Requests 404 At The Gateway](#requests-404-at-the-gateway) in When It Breaks cover the two most common reasons. Confirm the pod actually scaled down once you stop requesting it, which proves scale to zero is working end to end, not just that the first request succeeded:
+The nginx welcome page comes back. If it does not, see [Service Shows READY Unknown Or False](#service-shows-ready-unknown-or-false) and [Requests Return 404 At The Gateway](#requests-return-404-at-the-gateway).
+
+Now prove that scale to zero works. Stop sending requests and watch the pods. With default settings, the pod terminates about one to two minutes after the last request. Press Ctrl+C to stop watching:
 
 ```console
 $ kubectl get pods -n pfm-knative -w
 ```
 
-Treat this lab as a starting point. A Service bound for real traffic needs a real domain in `config-domain` instead of `example.com`, TLS at the networking layer (the [TLS Certificates manual](/docs/tls_certificates/) covers issuing the certificate), and credentials pulled from [the Secrets manual](/docs/secrets/) instead of baked into the image. Delete the namespace when you finish with the example; it removes the Service and its Revisions, not Knative itself:
+Keep the `pfm-knative` namespace and the port-forward. The next sections build on them, and [Clean Up The Lab](#clean-up-the-lab) removes everything at the end.
 
-```console
-$ kubectl delete namespace pfm-knative
-```
+Treat this lab as a starting point, not a production design. A Service for real traffic needs a real domain in `config-domain` instead of `example.com`, TLS at the networking layer ([the TLS Certificates manual](/docs/tls_certificates/) covers issuing the certificate), and credentials from [the Secrets manual](/docs/secrets/) instead of values built into the image.
 
-## Serving's Core Objects
+## What Serving Creates From One Service
 
-Deploying `hello.yaml` created four objects, even though you only wrote one. Knowing what each one does is what makes a stuck rollout or a stale Route diagnosable instead of mysterious.
+You wrote one object in `hello.yaml`, but Knative created four. When a rollout is stuck or traffic goes to the wrong version, you need to know which object to read.
 
 | Object | Kind | What It Is |
 | --- | --- | --- |
-| Service | `Service` (`serving.knative.dev/v1`) | What you write. The top-level object: an image, its configuration, and how traffic should split across versions of it. |
-| Configuration | `Configuration` | The desired state for one version of the Service, derived automatically from the Service's spec. You rarely edit this directly. |
-| Revision | `Revision` | An immutable, point-in-time snapshot of one Configuration. Each Revision gets its own underlying Deployment-like set of pods, scaled independently. |
-| Route | `Route` | Maps incoming traffic to one or more Revisions, by percentage or by name. |
+| Service | `Service` (`serving.knative.dev/v1`) | What you write. It holds the image, its settings, and how traffic splits across versions. `kubectl` calls it `ksvc` to tell it apart from a Kubernetes Service. |
+| Configuration | `Configuration` | The desired state for the current version, copied from the Service's `spec.template`. You rarely edit it directly. |
+| Revision | `Revision` | A snapshot of one Configuration that never changes. Each Revision gets its own Kubernetes Deployment, which scales on its own. |
+| Route | `Route` | Sends incoming traffic to one or more Revisions, by percentage or by name. |
 
-The Service controller creates and owns the Configuration and the Route for you, both named after the Service. **Every time you change the Service's spec, the Configuration gets a new generation and the Service controller stamps out a new Revision for it.** Old Revisions are not deleted automatically; they stay around, scaled to zero, until you remove them or a retention policy does. The Route decides, independently of the Configuration, which of those Revisions actually receive traffic, which is what makes a canary rollout or an instant rollback possible: you are retargeting the Route, not rebuilding anything.
+The Service controller creates the Configuration and the Route and names both after the Service. **Each change to the Service's `spec.template` (the image, environment variables, annotations and so on) creates a new Revision.** Revisions are named after the Service with a number, such as `hello-00001` and `hello-00002`. A change to `spec.traffic` alone does not create a Revision.
 
-List the Revisions a Service has accumulated, newest last:
+Old Revisions stay in the cluster, scaled to zero, until garbage collection removes them. The `config-gc` ConfigMap in `knative-serving` controls this. By default Knative keeps every Revision for 48 hours after creation and 15 hours after it last received traffic, always keeps at least 20 inactive Revisions, and keeps at most 1000. It never removes a Revision that a Route still sends traffic to.
+
+The Route decides which Revisions receive traffic, separately from the Configuration. This is what makes a canary rollout or a fast rollback possible: you point the Route at a different Revision, and nothing is rebuilt.
+
+List the Revisions a Service has, oldest first:
 
 ```console
 $ kubectl get revisions -n pfm-knative -l serving.knative.dev/service=hello
 ```
 
-Read the Route's current traffic allocation directly, rather than inferring it from the Service:
+Read the Route's current traffic split directly, instead of working it out from the Service:
 
 ```console
 $ kubectl get route hello -n pfm-knative -o jsonpath='{.status.traffic}'
 ```
 
-Change the image tag in `hello.yaml` to `nginx/nginx-unprivileged:1.27.5` and reapply it, and a second Revision appears while the first stays exactly as it was: that immutability is why you can always route back to it.
+Change the image tag in `hello.yaml` to `nginxinc/nginx-unprivileged:1.27.5` and apply the file again. A second Revision appears, and the first stays exactly as it was. Because Revisions never change, you can always route traffic back to the first one.
 
 ## Split Traffic Across Revisions
 
-A Route's `spec.traffic` list is how you move live traffic between Revisions without rebuilding anything, which is the mechanism behind a canary rollout, an instant rollback, and a staging URL that never sees production traffic.
+A Service's `spec.traffic` list moves live traffic between Revisions without rebuilding anything. You use it for a canary rollout (a small share of traffic to the new version), a fast rollback, or a test URL that receives no production traffic.
 
-Apply the second image from the previous section if you have not already, so two Revisions exist. List them and note their names; you need the exact Revision name, not the Service name, for a fixed split:
+You need two Revisions. If you skipped the image change at the end of the previous section, make it now. Then list the Revisions with their generation numbers. A fixed split needs the exact Revision name, not the Service name:
 
 ```console
 $ kubectl get revisions -n pfm-knative -l serving.knative.dev/service=hello -o custom-columns=NAME:.metadata.name,GENERATION:.metadata.labels.serving\\.knative\\.dev/configurationGeneration
 ```
 
-Save this as `traffic-split.yaml`, replacing the Revision names with the ones you listed. It sends 80 percent of live traffic to the first Revision, 20 percent to the second, and gives the second Revision its own permanent URL under the `canary` tag regardless of what the live split later becomes:
+Save this as `traffic-split.yaml`, and replace the two placeholders with the Revision names you listed. It sends 80 percent of traffic to the first Revision and 20 percent to the second. The `canary` tag also gives the second Revision its own URL, which keeps working whatever the split becomes later:
 
 ```yaml
 apiVersion: serving.knative.dev/v1
@@ -314,7 +367,7 @@ spec:
   template:
     spec:
       containers:
-        - image: nginx/nginx-unprivileged:1.27.5
+        - image: nginxinc/nginx-unprivileged:1.27.5
           ports:
             - containerPort: 8080
   traffic:
@@ -331,67 +384,108 @@ Apply it:
 $ kubectl apply -f traffic-split.yaml
 ```
 
-`percent` values across every target in the list must add up to 100, or the Service controller rejects the update; Knative does not silently renormalize a partial split. `tag` creates a second, named hostname for that one target, reachable at `canary-hello.pfm-knative.example.com` in this lab, in addition to whatever share of the main `hello` hostname's traffic it receives; a `percent: 0` entry with a tag is the normal way to stage a Revision for testing with no live traffic at all. Prove the split by repeating the baseline request several times through the same port-forward and comparing the `Server` response header, which differs between the two pinned nginx versions:
+Two rules apply to this list:
+
+- The `percent` values must add up to 100, or Knative rejects the update. Knative does not adjust a partial split for you.
+- A `tag` creates an extra hostname for that one target, in the form `<tag>-<route>.<namespace>.<domain>`. In this lab that is `canary-hello.pfm-knative.example.com`. A target with `percent: 0` and a tag is the usual way to test a Revision before it gets any live traffic.
+
+Prove the split through the same port-forward. The `Server` response header shows the nginx version, which differs between the two Revisions. This loop sends ten requests:
 
 ```console
 $ for i in $(seq 1 10); do curl -sI -H "Host: hello.pfm-knative.example.com" http://127.0.0.1:8080 | grep ^Server; done
 ```
 
-Prove the tagged URL always reaches the second Revision, regardless of the live split:
+About eight lines show `nginx/1.29.8` and about two show `nginx/1.27.5`; with only ten requests, the count varies. Prove that the tagged URL always reaches the second Revision:
 
 ```console
 $ curl -sI -H "Host: canary-hello.pfm-knative.example.com" http://127.0.0.1:8080 | grep ^Server
 ```
 
-Set `spec.traffic` to a single entry with `latestRevision: true` to go back to the default behavior, where every new Revision automatically takes 100 percent of traffic the moment it becomes ready. That default is what `hello.yaml` used before this section touched `spec.traffic` at all.
+To return to the default behavior, where each new Revision takes all traffic as soon as it is ready, replace the `traffic` list with one entry:
 
-## Scale To Zero And The Activator
+```yaml
+  traffic:
+    - latestRevision: true
+      percent: 100
+```
 
-Scale to zero is Knative Serving's reason to exist, and it works through two cooperating pieces: the autoscaler, which decides how many pods a Revision should have, and the **activator**, the component that catches a request when the answer is currently zero.
+That default is what `hello.yaml` used before this section added `spec.traffic`.
 
-While a Revision is scaled up, the autoscaler (the Knative Pod Autoscaler, or KPA) watches request concurrency reported by the **queue-proxy**, a sidecar container Knative injects into every Revision pod to measure and enforce concurrency ahead of the application container. When traffic drops to nothing, the Ingress Gateway stops sending requests straight to pods and starts sending them to the activator instead. The activator holds, or buffers, any request that arrives while a Revision has zero ready pods, tells the autoscaler to scale the Revision back up, and forwards the held requests once a pod is ready. That hold is the cold start: the time between a request arriving at zero replicas and a pod being ready to answer it. The queue-proxy can do the same buffering job during a traffic burst between replicas, independent of the activator.
+## Control Scale To Zero And Cold Starts
 
-These annotations, set under `spec.template.metadata.annotations` on the Service (so they apply to the Revision the Service creates), are the ones that matter in a lab:
+Scale to zero is Knative Serving's main feature. Two components make it work. The **autoscaler** decides how many pods a Revision needs. The **activator** receives requests for a Revision that has zero pods. A **cold start** is the wait between a request arriving at a Revision with zero pods and a pod being ready to answer it.
+
+Here is the sequence. Knative adds a sidecar container called the **queue-proxy** to every Revision pod. It sits in front of your application container and reports how many requests are in progress (the concurrency). The autoscaler, called the Knative Pod Autoscaler (KPA), reads those numbers and adds or removes pods. When a Revision has no traffic for the whole stable window (60 seconds by default), the autoscaler scales it to zero. From then on, the networking layer sends requests for that Revision to the activator. The activator holds each request, asks the autoscaler for a pod, and forwards the held requests when the pod is ready. The activator can also buffer requests during a sudden burst, and the queue-proxy queues requests when a pod is already at its concurrency limit.
+
+You tune this with annotations under `spec.template.metadata.annotations` on the Service, so they apply to each Revision it creates. These are the ones you use most:
 
 | Annotation | Default | Meaning |
 | --- | --- | --- |
-| `autoscaling.knative.dev/target` | unset per revision; `100` cluster-wide | Soft concurrency target per pod. The autoscaler adds pods to keep average concurrency near this number. |
-| `autoscaling.knative.dev/target-utilization-percentage` | `70` | What fraction of the target the autoscaler actually aims for, so it scales up before the target is fully reached. |
-| `autoscaling.knative.dev/window` | `60s` | The stable window: how much recent traffic history the autoscaler averages over for normal scaling decisions. |
-| `autoscaling.knative.dev/min-scale` | `0` if scale to zero is enabled and the class is KPA, `1` otherwise | The fewest pods a Revision may have while serving. |
-| `autoscaling.knative.dev/max-scale` | `0`, meaning unlimited | The most pods a Revision may have. |
-| `autoscaling.knative.dev/initial-scale` | `1` | How many pods a brand new Revision starts with, before the autoscaler takes over. |
+| `autoscaling.knative.dev/target` | unset per Revision; `100` cluster-wide | Soft concurrency target per pod. The autoscaler adds pods to keep average concurrency near this number. |
+| `autoscaling.knative.dev/target-utilization-percentage` | `70` | The share of the target the autoscaler aims for, so it adds pods before each pod reaches the target. |
+| `autoscaling.knative.dev/window` | `60s` | The stable window: how much recent traffic the autoscaler averages for normal decisions. A Revision scales to zero only after a full window with no traffic. |
+| `autoscaling.knative.dev/min-scale` | `0` if scale to zero is enabled and the class is KPA, `1` otherwise | The fewest pods a Revision may have while it serves traffic. |
+| `autoscaling.knative.dev/max-scale` | `0`, meaning no limit | The most pods a Revision may have. |
+| `autoscaling.knative.dev/initial-scale` | `1` | How many pods a new Revision starts with, before the autoscaler takes over. |
 | `autoscaling.knative.dev/scale-to-zero-pod-retention-period` | `0s` | The minimum time the last pod stays up after the autoscaler decides to scale to zero. |
 
-Two more settings live in the cluster-wide `config-autoscaler` ConfigMap rather than as per-revision annotations: `enable-scale-to-zero` (default `true`) turns scale to zero off entirely when set to `false`, holding every Revision at a minimum of one pod; `scale-to-zero-grace-period` (default `30s`) is the upper bound on how long the last pod is kept around to finish in-flight work and let routing catch up, before it is removed regardless of the retention period above.
+Two more settings exist only cluster-wide, in the `config-autoscaler` ConfigMap in `knative-serving`:
 
-Set a low minimum so the `hello` Service never shows a cold start, at the cost of an idle pod running at all times. Add this annotation under `spec.template.metadata.annotations` in `hello.yaml` and reapply it:
+- `enable-scale-to-zero` (default `true`). Set it to `false` to turn off scale to zero for every Revision; each one then keeps at least one pod.
+- `scale-to-zero-grace-period` (default `30s`). The longest time Knative keeps the last pod while it waits for the networking layer to send new requests to the activator. It is an upper limit, not a fixed delay. To keep the last pod longer, use `scale-to-zero-pod-retention-period` instead.
+
+To remove cold starts for the `hello` Service, keep one pod running at all times. The cost is one idle pod. Add the annotation to `hello.yaml` so the Service's `spec` starts like this, and apply the file again:
 
 ```yaml
-autoscaling.knative.dev/min-scale: "1"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/min-scale: "1"
 ```
 
-Remove the annotation (or set it back to `"0"`) and reapply, then watch the pod count fall to zero on its own once the grace period passes:
+Remove the annotation, or set it to `"0"`, and apply again. Then watch the pod count fall to zero after the stable window passes with no requests:
 
 ```console
 $ kubectl get pods -n pfm-knative -w
 ```
 
-Time a cold start directly by requesting the Service right after it reaches zero pods and measuring the response:
+Measure a cold start: once the Service has zero pods, send one request through the port-forward and print the total time:
 
 ```console
 $ curl -o /dev/null -s -w 'cold start: %{time_total}s\n' -H "Host: hello.pfm-knative.example.com" http://127.0.0.1:8080
 ```
 
-A larger image, a slow readiness check, or a heavy application init routine all show up directly in that number; raising `min-scale` is the usual fix when a cold start is too slow for a workload's real traffic pattern, not a smaller image alone.
+Run the same command again right away to measure a warm request. The difference is the cold start cost. A large image that the node has not cached, a slow readiness check, or slow application startup all add to it. When a workload cannot accept that wait, set `min-scale` to `1` or more; a smaller image shortens the wait but does not remove it.
 
 ## Wire Events With Brokers, Triggers And Sources
 
-Eventing's job is routing an event from whatever produced it to every consumer that wants it, without the producer knowing who those consumers are. Three objects do that job, and every event they carry uses one envelope format.
+Eventing routes an event from its producer to every consumer that wants it, and the producer does not need to know who those consumers are. Three objects do the work, and every event they carry uses one envelope format.
 
-**CloudEvents** is the CNCF specification for that envelope; the [Event-Driven Architecture manual](/docs/event_driven/#event-contracts) covers the specification itself. Knative delivers every event as an HTTP CloudEvent, so whatever a Source captures arrives at a Trigger's subscriber with the same required attributes (`id`, `source`, `specversion`, `type`) that manual describes.
+**CloudEvents** is the CNCF specification for that envelope; [the CloudEvents manual](/docs/cloudevents/#required-and-optional-attributes) covers its attributes. Knative delivers every event as a CloudEvent over HTTP POST. Each event carries the required attributes `id`, `source`, `specversion` and `type`, and Triggers filter on them.
 
-A **Broker** is the object a Source publishes to and a Trigger subscribes from; think of it as the mailbox between the two. Create one with the default class and configuration, both read from the `config-br-defaults` ConfigMap that the manifests you applied in [Deploy Knative](#deploy-knative) installed:
+The three objects are:
+
+- A **Broker** receives events from producers and forwards each event to every Trigger whose filter matches.
+- A **Trigger** subscribes one consumer, called the subscriber or sink, to events on a Broker that match a filter. A sink is any object with an address Knative can send to, such as a Knative Service.
+- A **Source** produces events, for example on a schedule or from the Kubernetes API, and sends them to a sink such as a Broker.
+
+This lab sends a scheduled event through a Broker to a small Knative Service that prints each event it receives. The consumer is `event_display`, a sample image the Knative project publishes for this purpose. The `hello` nginx Service is not a good consumer: nginx answers a POST to a static page with HTTP 405, so every delivery would fail. Save this as `event-display.yaml`:
+
+```yaml
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: event-display
+  namespace: pfm-knative
+spec:
+  template:
+    spec:
+      containers:
+        - image: gcr.io/knative-releases/knative.dev/eventing/cmd/event_display:v1.24.1
+```
+
+Next, the Broker. It takes its class and settings from the `config-br-defaults` ConfigMap in `knative-eventing`, which [Deploy Knative](#deploy-knative) installed. The default class is `MTChannelBasedBroker`, which uses the in-memory Channel, and the default delivery settings retry a failed delivery 10 times with exponential backoff. Save this as `broker.yaml`:
 
 ```yaml
 apiVersion: eventing.knative.dev/v1
@@ -401,7 +495,7 @@ metadata:
   namespace: pfm-knative
 ```
 
-A **Trigger** subscribes a sink, any Addressable object such as a Knative Service, to events on a Broker that match a filter. This Trigger sends only events of type `dev.knative.sources.ping` to the `hello` Service:
+The Trigger sends only events of type `dev.knative.sources.ping` to the `event-display` Service. Save this as `trigger.yaml`:
 
 ```yaml
 apiVersion: eventing.knative.dev/v1
@@ -418,10 +512,10 @@ spec:
     ref:
       apiVersion: serving.knative.dev/v1
       kind: Service
-      name: hello
+      name: event-display
 ```
 
-A **Source** is what produces the event in the first place. **PingSource** is the simplest one: it emits a CloudEvent on a cron schedule, with no external system behind it, and ships enabled by default in Knative Eventing's core release. This one fires every minute:
+**PingSource** is the simplest Source. It sends a CloudEvent on a cron schedule, with no outside system involved, and it is enabled as soon as you install core Eventing. This one fires every minute. Save this as `pingsource.yaml`:
 
 ```yaml
 apiVersion: sources.knative.dev/v1
@@ -440,21 +534,43 @@ spec:
       name: default
 ```
 
-Apply the Broker, the Trigger and the PingSource, in that order, then watch the `hello` Service's pod count rise on the next minute boundary; that is a cold start caused by an event instead of an HTTP request, which is the same activator path described in [Scale To Zero And The Activator](#scale-to-zero-and-the-activator):
+Apply all four files. `kubectl` applies them in the order given:
 
 ```console
-$ kubectl apply -f broker.yaml -f trigger.yaml -f pingsource.yaml
+$ kubectl apply -f event-display.yaml -f broker.yaml -f trigger.yaml -f pingsource.yaml
 ```
 
-Confirm the Broker is ready; a Broker without a Channel implementation behind it never reaches `Ready: True`:
+Confirm that the Broker is ready. A Broker with no Channel implementation behind it never reaches `READY True`:
 
 ```console
 $ kubectl get broker default -n pfm-knative
 ```
 
-**ApiServerSource** is the other Source that ships in core and is worth knowing exists: instead of a timer, it watches the Kubernetes API server itself and emits a CloudEvent for every matching resource event, such as every Kubernetes Event in a namespace. It needs a ServiceAccount with narrow RBAC, only `get`, `list` and `watch` on the resource it watches:
+Confirm that the Trigger is ready. Its `READY` and `REASON` columns show a missing Broker or a subscriber that does not exist:
+
+```console
+$ kubectl get trigger -n pfm-knative
+```
+
+On the next minute boundary, an `event-display` pod starts. If the Service had scaled to zero, that is a cold start caused by an event delivery instead of a `curl` request, through the same activator path described in [Control Scale To Zero And Cold Starts](#control-scale-to-zero-and-cold-starts). Read the events it printed. Knative names an unnamed application container `user-container`:
+
+```console
+$ kubectl logs -n pfm-knative -l serving.knative.dev/service=event-display -c user-container --tail=20
+```
+
+Each event shows its attributes, including `type: dev.knative.sources.ping` and a `source` of the form `/apis/v1/namespaces/pfm-knative/pingsources/heartbeat`, followed by the JSON data.
+
+### Send Kubernetes API Events With ApiServerSource
+
+**ApiServerSource** is the other Source that ships in core Eventing. Instead of a timer, it watches the Kubernetes API server and sends a CloudEvent for each change to the resources you name, such as every Kubernetes Event in a namespace. It needs a ServiceAccount that may only `get`, `list` and `watch` those resources. Save this as `apiserversource.yaml`; it holds the ServiceAccount, the Role, the RoleBinding and the Source, and sends events to the same Broker:
 
 ```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: event-watcher
+  namespace: pfm-knative
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -464,123 +580,277 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: event-watcher
+  namespace: pfm-knative
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: event-watcher
+subjects:
+  - kind: ServiceAccount
+    name: event-watcher
+    namespace: pfm-knative
+---
+apiVersion: sources.knative.dev/v1
+kind: ApiServerSource
+metadata:
+  name: k8s-events
+  namespace: pfm-knative
+spec:
+  serviceAccountName: event-watcher
+  mode: Reference
+  resources:
+    - apiVersion: v1
+      kind: Event
+  sink:
+    ref:
+      apiVersion: eventing.knative.dev/v1
+      kind: Broker
+      name: default
 ```
 
-Beyond these two, Kafka, RabbitMQ and Redis each have their own Source, and each lives in its own `knative-extensions` repository with its own release cadence, as [What It Is](#what-it-is) covers; install the specific Source's own manifests rather than expecting it alongside core Eventing.
+`mode: Reference` (the default) sends only a reference to the changed object; `mode: Resource` sends the whole object. Apply the file:
 
-## Choose A Networking Layer
+```console
+$ kubectl apply -f apiserversource.yaml
+```
 
-Serving's Route objects need something in the cluster that actually programs a proxy to send traffic to the right Revision's pods; Knative calls this the networking layer, and unlike Serving and Eventing's core objects, you have a real choice here. The current, supported options are **Kourier**, Knative's own lightweight ingress built for nothing but this job; **Istio**, a full service mesh that can also act as Knative's networking layer; **Contour**, a general-purpose Kubernetes ingress controller; and the **Kubernetes Gateway API**, the vendor-neutral successor to Ingress that several of these layers can sit behind. None of the four is called deprecated in current Knative documentation. A fifth option, Higress, exists as a third-party integration the Knative community does not maintain.
+The `ping-trigger` filter passes only PingSource events, so these events reach no consumer yet. A Trigger with no `filter` matches every event on the Broker. Save this as `all-events-trigger.yaml`:
 
-Kourier, Contour and Istio's sidecar and ambient proxies all carry traffic through [Envoy](/docs/envoy/), the proxy that does the actual packet handling underneath each of their control planes; choosing between them is choosing a control plane, not a data plane. Kourier's entire footprint is an Envoy proxy and a small controller that programs it from Knative's own Route and Ingress objects, which is why [Deploy Knative](#deploy-knative) uses it: nothing else needs installing first.
+```yaml
+apiVersion: eventing.knative.dev/v1
+kind: Trigger
+metadata:
+  name: all-events
+  namespace: pfm-knative
+spec:
+  broker: default
+  subscriber:
+    ref:
+      apiVersion: serving.knative.dev/v1
+      kind: Service
+      name: event-display
+```
 
-Choose Istio when the cluster already runs it as a service mesh for other workloads, so Knative's ingress reuses the same mTLS, authorization and observability the rest of the mesh gets; the [Istio Field Manual](/docs/istio/) covers running and debugging Istio itself; this manual does not re-teach it. Choose Contour when the cluster already standardizes on it for every other Kubernetes Ingress and you would rather not run two ingress controllers. Choose Kourier, as this manual does, when Knative is the only reason a networking layer exists in the cluster at all, which is the common case in a lab or a single-purpose Knative cluster.
+Apply it:
 
-Whichever layer you choose, `config-network`'s `ingress-class` key is what tells Knative's own controllers which one is authoritative; [Deploy Knative](#deploy-knative) sets it to Kourier's. A cluster with two networking layers installed but only one named in `ingress-class` behaves as if the other is not there at all.
+```console
+$ kubectl apply -f all-events-trigger.yaml
+```
+
+Read the `event-display` logs again with the same `kubectl logs` command. The new events have types such as `dev.knative.apiserver.ref.add` and `dev.knative.apiserver.ref.update`. Each PingSource event now appears twice, because both Triggers match it.
+
+Kafka, RabbitMQ and Redis each have their own Source in a separate `knative-extensions` repository with its own releases, as [What It Is](#what-it-is) explains. Install that Source's own manifests; it does not come with core Eventing.
+
+### Clean Up The Lab
+
+Delete the namespace when you finish. This deletes the Services, their Revisions, the Broker, the Triggers and the Sources in it. It does not remove Knative itself:
+
+```console
+$ kubectl delete namespace pfm-knative
+```
 
 ## Operate Knative
 
+Once Knative runs, the two recurring jobs are upgrades and, on some sites, running without internet access.
+
 ### Upgrade One Minor Version At A Time
 
-Knative's own upgrade documentation is explicit: upgrade one minor version at a time, never skip one, because a release can carry a one-time migration that the next release assumes already happened. Before upgrading, read that version's release notes for anything calling out a required post-install job; a resource moving from one API version to another, for example, needs one.
+Knative's upgrade guide requires one minor version at a time, for example 1.23 to 1.24 and then 1.24 to 1.25, never 1.23 to 1.25. A release can include a one-time data migration that the next release assumes already ran. Before each step, read that version's release notes for breaking changes and for any required migration job.
 
-With plain manifests, reapply the next minor version's `serving-core.yaml` and `eventing-core.yaml` (and `net-kourier`'s manifest, pinned to the same tag) over the running install:
-
-```console
-$ kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.25.0/serving-core.yaml
-```
-
-Run any post-install job the release notes call for; this is how a stored API version actually gets migrated, not merely accepted:
+Record the pod state first, so you can compare it after the upgrade:
 
 ```console
-$ kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-post-install-jobs.yaml
+$ kubectl get pods -n knative-serving
 ```
 
-Confirm the job finished before moving to the next version:
+With plain manifests, apply every file you installed again at the next minor version: `serving-core.yaml`, `eventing-core.yaml`, `in-memory-channel.yaml`, `mt-channel-broker.yaml` and Kourier's `kourier.yaml`, all at the same tag. The core files include the CRDs. This command upgrades Serving core; replace `<next-version>` with the release you are upgrading to, in the same form as `1.24.2`:
+
+```console
+$ kubectl apply -f https://github.com/knative/serving/releases/download/knative-v<next-version>/serving-core.yaml
+```
+
+When the release notes say a resource moved to a new API version, run the post-install jobs from the same release. They migrate stored objects to the new version. The jobs use generated names, so you must use `kubectl create`; `kubectl apply` refuses them:
+
+```console
+$ kubectl create -f https://github.com/knative/serving/releases/download/knative-v<next-version>/serving-post-install-jobs.yaml
+```
+
+Eventing publishes the equivalent file, `eventing-post-install.yaml`, in its release. Confirm that each job completed before you move to the next version:
 
 ```console
 $ kubectl get jobs -n knative-serving
 ```
 
-Every pod in `knative-serving` and `knative-eventing` restarts during an upgrade, which resets their age; that is expected, not a symptom of failure. With the Operator, the same one-version-at-a-time rule applies, but you express it by editing `spec.version` on the `KnativeServing` and `KnativeEventing` objects and letting the Operator reconcile the change, rather than reapplying manifests yourself.
+Every pod in `knative-serving` and `knative-eventing` restarts during an upgrade, so their ages reset. That is expected. If you keep Knative YAML in Git for GitOps, update the versions there too, or the next sync rolls the upgrade back.
 
-### Running Disconnected
+With the Operator, the same one-minor-at-a-time rule applies. Change `spec.version` on the `KnativeServing` and `KnativeEventing` objects, for example from `"1.23"` to `"1.24"`, and the Operator performs the upgrade. The Operator refuses a jump of more than one minor version. It carries only the last few minor versions, so to reach a newer one you upgrade the Operator itself first.
 
-Upstream Knative documentation does not describe a disconnected or air-gapped install procedure; the install guides assume a cluster that can reach GitHub release assets and public container registries directly, with no mention of image mirroring or a private registry for either the Operator or for Serving and Eventing's own images. Treat this as an area the project has not documented rather than a solved problem. If you run Knative disconnected, you are on your own for mirroring every image the manifests or the Operator's CRs reference, pinning each by digest, and proving the mirror works before you depend on it; the [Zarf Field Manual](/docs/zarf/) covers that packaging discipline in general, and the [Harbor Field Manual](/docs/harbor/) covers running the private registry those images land in.
+### Run Knative Disconnected
 
-## Choosing Knative
+The Knative install guides assume the cluster can download release files from GitHub and images from public registries. They do not give a procedure for a disconnected (air-gapped) cluster. To run there, you mirror every image that the manifests or the Operator reference into a private registry, pin each by digest, and prove the mirror works before you depend on it.
 
-Knative Serving earns its complexity when a workload's traffic is genuinely bursty or idle most of the time, and a cold start of a few hundred milliseconds to a few seconds is acceptable when it happens. A plain Kubernetes Deployment with a HorizontalPodAutoscaler, covered in [the Kubernetes manual](/docs/kubernetes/#scaling), is simpler to operate and never pays a cold start, because it never goes below the replica count you set; it also never goes to zero, so it never stops costing CPU and memory. If a workload's minimum useful replica count is really zero, Knative's Revision and activator model earns the extra objects; if it is really one, a Deployment and an HPA do the same job with one less control plane to run.
-
-Knative's model is also closer to a fully managed FaaS (function as a service) platform than a plain Deployment is, in that both scale a unit of code to zero and bill or cost nothing while idle. The difference is where the infrastructure lives: a FaaS platform runs no infrastructure you operate at all, while Knative still needs a Kubernetes cluster, a networking layer and the Serving or Eventing controllers running continuously, whether or not any Revision is currently scaled up. Choose Knative when portability across any Kubernetes cluster and ownership of that infrastructure matter more than having none of it to run.
+The Operator helps with the last step. The `spec.registry` section of `KnativeServing` and `KnativeEventing` rewrites image references: `default` sets a template such as `registry.example.test/knative/${NAME}:<tag>` for all images, `override` sets a full reference for individual containers, and `imagePullSecrets` names the Secrets used to pull them. With plain manifests, you rewrite the image references in the YAML yourself. [The Zarf manual](/docs/zarf/) covers packaging images and manifests for a disconnected cluster, and [the Harbor manual](/docs/harbor/) covers running the private registry.
 
 ## When It Breaks
 
-### Service Stuck Unknown Or Not Ready
+Start each diagnosis by reading the status of the Knative object closest to the symptom. Knative writes the real reason into status conditions.
 
-Symptom: `kubectl get ksvc` shows the Service's `READY` column as `Unknown` or `False`, sometimes for minutes. Likely causes, in order: the image cannot be pulled, the container fails its readiness check, or the networking layer is not programmed yet. Read the Revision's own conditions, which carry the real reason:
+### Service Shows READY Unknown Or False
+
+Symptom: `kubectl get ksvc` shows the Service's `READY` column as `Unknown` or `False`, sometimes for minutes. Likely causes, in order:
+
+1. The image cannot be pulled (a wrong name or tag, or a private registry without a pull secret).
+2. The container starts but fails its readiness check, or crashes.
+3. The networking layer is not running or not programmed yet.
+
+Read the Revision's conditions, which carry the real reason:
 
 ```console
 $ kubectl describe revision -n <namespace> -l serving.knative.dev/service=<service>
 ```
 
-An image pull failure or a crashing container shows the same symptoms a plain Kubernetes Deployment would, and [the Kubernetes manual's pod triage](/docs/kubernetes/#when-it-breaks) applies directly. If the Revision itself is ready but the Service is not, check whether the networking layer's own pods are running; a Kourier gateway that never started leaves every Route unreachable even though every Revision is healthy.
+An image pull failure or a crashing container looks the same as for a plain Deployment, and [the Kubernetes manual's pod triage](/docs/kubernetes/#when-it-breaks) applies. If the Revision is ready but the Service is not, check the networking layer's pods. A Kourier gateway that never started leaves every Route unreachable even when every Revision is healthy. This command checks the manifest path's namespace; after an Operator install, check `knative-serving`:
 
-### Requests 404 At The Gateway
+```console
+$ kubectl get pods -n kourier-system
+```
 
-Symptom: the port-forwarded gateway answers, but every request returns an HTTP 404 instead of the application's response. Likely causes, in order: the `Host` header does not match the Route's actual hostname, `config-network`'s `ingress-class` does not match the networking layer you actually installed, or the Route has not finished reconciling yet. Confirm the exact hostname the Route expects, rather than guessing it from the Service name:
+### Requests Return 404 At The Gateway
+
+Symptom: the port-forwarded gateway answers, but every request returns HTTP 404 instead of the application's response. Likely causes, in order:
+
+1. The `Host` header does not match the Route's hostname.
+2. `ingress-class` in `config-network` does not name the networking layer you installed.
+3. The Route has not finished reconciling.
+
+Print the exact hostname the Route expects, instead of guessing it from the Service name:
 
 ```console
 $ kubectl get route <service> -n <namespace> -o jsonpath='{.status.url}'
 ```
 
-Confirm the ingress class Serving is actually configured to use:
+Print the ingress class Serving uses:
 
 ```console
 $ kubectl get configmap config-network -n knative-serving -o jsonpath='{.data.ingress-class}'
 ```
 
-A networking layer installed but not named in `ingress-class` leaves Serving waiting on an ingress it never programs; fix the ConfigMap, not the networking layer's own install.
+If the class names a layer you did not install (the default names Istio), Knative waits for an ingress that never gets programmed. Fix the ConfigMap with the patch command from [On Kubernetes With Manifests](#on-kubernetes-with-manifests), or `spec.config.network` on `KnativeServing` for an Operator install. Do not reinstall the networking layer.
 
-### Cold Start Takes Far Longer Than Expected
+### First Request After Idle Is Slow Or Times Out
 
-Symptom: the first request after a quiet period takes several seconds or times out, well past what the image's own startup time should cost. Likely causes, in order: `scale-to-zero-grace-period` or the Revision's own progress deadline is too short for a genuinely slow-starting image, the activator cannot reach the pod due to a NetworkPolicy or a networking layer misconfiguration, or `min-scale` is set to `0` for a workload whose real traffic pattern cannot tolerate any cold start. Time the cold start in isolation, the way [Scale To Zero And The Activator](#scale-to-zero-and-the-activator) shows, then compare it with a warm request to isolate image startup time from routing delay. If a NetworkPolicy blocks the activator's namespace from reaching the Revision's pods, every cold start times out identically regardless of the image; [the Kubernetes Security manual](/docs/kubernetes_security/#networkpolicy) covers writing the allow rule.
+Symptom: the first request after a quiet period takes several seconds or times out, but later requests are fast. Likely causes, in order:
+
+1. Image pull time. A node that has not cached the image downloads it during the cold start.
+2. Slow application startup or a slow readiness check.
+3. A NetworkPolicy blocks traffic from the activator in `knative-serving` to the Revision's pods. In this case every cold start times out the same way, whatever the image.
+
+Measure the cold start and a warm request with the `curl` timing command in [Control Scale To Zero And Cold Starts](#control-scale-to-zero-and-cold-starts). While the new pod is still running, read its events, which show how long the image pull took:
+
+```console
+$ kubectl describe pod -n <namespace> -l serving.knative.dev/service=<service>
+```
+
+A `Pulled` event that reports many seconds points to cause 1. A fast pull and a long gap before the pod is ready points to cause 2. Cold requests that always time out point to cause 3; [the Kubernetes Security manual](/docs/kubernetes_security/#networkpolicy) shows how to write the allow rule. When the workload cannot accept any cold start, set `autoscaling.knative.dev/min-scale: "1"`.
+
+### Service Never Scales To Zero
+
+Symptom: the Service keeps at least one pod long after you stopped calling it. Likely causes, in order:
+
+1. Something still sends requests, such as a load balancer health check, a monitoring probe, or a Source like the lab's PingSource. Any request within each 60-second stable window keeps the pod.
+2. The Revision has a `min-scale` annotation of 1 or more.
+3. `enable-scale-to-zero` is `false` in `config-autoscaler`.
+
+Print the Revision's annotations to check for `min-scale`:
+
+```console
+$ kubectl get revisions -n <namespace> -l serving.knative.dev/service=<service> -o jsonpath='{.items[*].metadata.annotations}'
+```
+
+Print the cluster-wide setting. Empty output means the default, `true`:
+
+```console
+$ kubectl get configmap config-autoscaler -n knative-serving -o jsonpath='{.data.enable-scale-to-zero}'
+```
+
+If neither setting holds the pod, read the application's logs for the requests that keep arriving, and stop or slow the caller.
 
 ### Traffic Split Update Is Rejected
 
-Symptom: `kubectl apply` on a Service with a `spec.traffic` block fails validation instead of updating the Route. Cause: the `percent` values across every target do not add up to 100, or a `revisionName` does not match an existing Revision. List the Revisions that actually exist and their exact names before editing the traffic block again:
+Symptom: `kubectl apply` on a Service with a `spec.traffic` list fails validation instead of updating the Route. Cause: the `percent` values do not add up to 100, or a `revisionName` does not match an existing Revision. List the Revisions that exist and their exact names before you edit the list again:
 
 ```console
 $ kubectl get revisions -n <namespace> -l serving.knative.dev/service=<service>
 ```
 
-Fix the typo or the arithmetic; Knative never silently redistributes a partial split to make it add up.
+Correct the name or the numbers. Knative never adjusts a partial split to make it add up.
 
 ### Trigger Never Delivers An Event
 
-Symptom: a Source is clearly producing events, but the Trigger's subscriber never receives one. Likely causes, in order: the Broker itself is not `Ready` because no Channel implementation is installed behind it, the Trigger's filter attributes do not match what the Source actually sends, or the subscriber Service is not `Ready`. Check the Broker first, since nothing downstream of a not-ready Broker ever gets an event:
+Symptom: a Source produces events, but the Trigger's subscriber never receives one. Likely causes, in order:
+
+1. The Broker is not ready, usually because no Channel implementation is installed.
+2. The Trigger's filter does not match the attributes the Source sends.
+3. The subscriber is not ready, or it answers each delivery with an error (such as nginx returning 405 to a POST), so the Broker retries and then drops the event.
+
+Check the Broker first. Nothing reaches a Trigger behind a Broker that is not ready:
 
 ```console
 $ kubectl get broker <broker> -n <namespace>
 ```
 
-Read the exact attributes a recent event actually carried, which is almost always the mismatch, rather than assuming the filter is right:
+Check the Trigger next. `READY` `False` with a reason names a missing Broker or subscriber:
 
 ```console
-$ kubectl logs -n <namespace> -l eventing.knative.dev/sourceName=<source> --tail=20
+$ kubectl get trigger -n <namespace>
 ```
 
-Correct the filter's `type` (and any other attribute) to match exactly, including case; CloudEvents attribute matching in a Trigger filter is exact-string, not pattern-based.
+To see the attributes the Source really sends, add a Trigger with no filter that points to an `event_display` Service, as in [Send Kubernetes API Events With ApiServerSource](#send-kubernetes-api-events-with-apiserversource). Then read its output:
 
-### Operator Reports The Component Never Becomes Ready
+```console
+$ kubectl logs -n <namespace> -l serving.knative.dev/service=event-display -c user-container --tail=20
+```
 
-Symptom: `kubectl get knativeserving` or `kubectl get knativeeventing` shows `Ready: False` indefinitely after applying the custom resource. Read the condition's message directly instead of guessing from pod states; the Operator surfaces the real failure there:
+Correct the filter's `type`, and any other attribute, to match exactly. Trigger attribute filters compare whole strings and are case-sensitive; they do not match patterns.
+
+### Operator Install Never Becomes Ready
+
+Symptom: `kubectl get knativeserving` or `kubectl get knativeeventing` shows the resource not ready long after you applied it. Read the `Ready` condition's message; the Operator writes the real failure there:
 
 ```console
 $ kubectl get knativeserving knative-serving -n knative-serving -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
 ```
 
-The usual causes are a missing or misspelled `spec.version`, a networking layer the Operator was told to enable but that failed to deploy, or a namespace created with the wrong name (`KnativeServing` must live in `knative-serving`, `KnativeEventing` in `knative-eventing`, regardless of what you name the custom resource itself).
+Likely causes, in order:
+
+1. `spec.version` names a version the Operator does not carry, such as a patch release newer than the Operator. The message says the manifests of the target version are not available. Use a major.minor value such as `"1.24"`, or upgrade the Operator.
+2. `spec.version` skips a minor version during an upgrade. Step through each minor version.
+3. A networking layer you enabled failed to deploy. Check the pods in the custom resource's namespace.
+
+If the message is empty, read the Operator's own log:
+
+```console
+$ kubectl logs -n knative-operator deploy/knative-operator --tail=50
+```
+
+Also check where the custom resource lives. The Operator installs the component and its ConfigMaps into the namespace that holds the custom resource, so a resource created in an unexpected namespace puts Knative there too:
+
+```console
+$ kubectl get knativeserving,knativeeventing -A
+```
+
+## Choosing Knative
+
+Knative Serving is worth its extra objects when a workload is idle most of the time or receives traffic in bursts, and an occasional cold start of a few hundred milliseconds to a few seconds is acceptable.
+
+A plain Kubernetes Deployment with a HorizontalPodAutoscaler (HPA), covered in [the Kubernetes manual](/docs/kubernetes/#scaling), is simpler to run and has no cold starts. It also never scales below the minimum you set, so it always uses some CPU and memory. If the smallest useful pod count for a workload is zero, Knative's Revision and activator model is worth it. If it is one, a Deployment and an HPA do the same job with one less control plane to run. If the work arrives from a queue rather than as HTTP requests, [KEDA](/docs/keda/) can scale an ordinary Deployment to zero based on queue length.
+
+Knative is also close to a managed function-as-a-service (FaaS) platform: both scale code to zero and cost little while idle. The difference is who runs the infrastructure. With a FaaS platform you run none of it. With Knative you run a Kubernetes cluster, a networking layer and the Serving or Eventing controllers all the time, even when every Revision is at zero. Choose Knative when you need it to run the same way on any Kubernetes cluster, and you accept running that infrastructure yourself.
 
 ## Quick Reference
 
@@ -592,43 +862,55 @@ The usual causes are a missing or misspelled `spec.version`, a networking layer 
 | Install Eventing CRDs and core (manifests) | `kubectl apply -f https://github.com/knative/eventing/releases/download/knative-v<version>/eventing-crds.yaml` then `eventing-core.yaml` |
 | Install Kourier | `kubectl apply -f https://github.com/knative-extensions/net-kourier/releases/download/knative-v<version>/kourier.yaml` |
 | Set Kourier as the ingress class | `kubectl patch configmap/config-network -n knative-serving --type merge --patch '{"data":{"ingress-class":"kourier.ingress.networking.knative.dev"}}'` |
+| Set the domain suffix for Service URLs | `kubectl patch configmap/config-domain -n knative-serving --type merge --patch '{"data":{"example.com":""}}'` |
+| Reach Kourier from a workstation | `kubectl -n kourier-system port-forward svc/kourier 8080:80` (`-n knative-serving` after an Operator install) |
 | Get a Service's URL | `kubectl get ksvc <name> -n <namespace> -o jsonpath='{.status.url}'` |
 | List a Service's Revisions | `kubectl get revisions -n <namespace> -l serving.knative.dev/service=<name>` |
 | Read a Route's live traffic split | `kubectl get route <name> -n <namespace> -o jsonpath='{.status.traffic}'` |
-| Check a Broker's readiness | `kubectl get broker <name> -n <namespace>` |
+| Check Broker and Trigger readiness | `kubectl get broker,trigger -n <namespace>` |
+| Read events at an `event_display` Service | `kubectl logs -n <namespace> -l serving.knative.dev/service=event-display -c user-container --tail=20` |
 | Check the Operator's install status | `kubectl get knativeserving <name> -n knative-serving -o jsonpath='{.status.conditions}'` |
+| Run post-install jobs after an upgrade | `kubectl create -f https://github.com/knative/serving/releases/download/knative-v<version>/serving-post-install-jobs.yaml` |
 
 | Annotation Or Key | Default | Scope |
 | --- | --- | --- |
 | `autoscaling.knative.dev/target` | `100` cluster-wide | Soft concurrency target per pod |
-| `autoscaling.knative.dev/target-utilization-percentage` | `70` | Fraction of the target the autoscaler aims for |
-| `autoscaling.knative.dev/window` | `60s` | Stable window for scaling decisions |
+| `autoscaling.knative.dev/target-utilization-percentage` | `70` | Share of the target the autoscaler aims for |
+| `autoscaling.knative.dev/window` | `60s` | Stable window; a full window with no traffic allows scale to zero |
 | `autoscaling.knative.dev/min-scale` | `0` (KPA with scale to zero) | Fewest pods while serving |
-| `autoscaling.knative.dev/max-scale` | `0`, unlimited | Most pods allowed |
+| `autoscaling.knative.dev/max-scale` | `0`, no limit | Most pods allowed |
 | `autoscaling.knative.dev/initial-scale` | `1` | Pods a new Revision starts with |
-| `enable-scale-to-zero` (ConfigMap) | `true` | Whether scale to zero is allowed at all |
-| `scale-to-zero-grace-period` (ConfigMap) | `30s` | Upper bound before the last pod is removed |
-| `autoscaling.knative.dev/scale-to-zero-pod-retention-period` | `0s` | Lower bound the last pod is kept |
+| `autoscaling.knative.dev/scale-to-zero-pod-retention-period` | `0s` | Minimum time the last pod is kept |
+| `enable-scale-to-zero` (`config-autoscaler`) | `true` | Whether scale to zero is allowed at all |
+| `scale-to-zero-grace-period` (`config-autoscaler`) | `30s` | Upper limit on keeping the last pod while the activator takes over |
+| `retain-since-create-time` (`config-gc`) | `48h` | Minimum age before an inactive Revision can be removed |
+| `retain-since-last-active-time` (`config-gc`) | `15h` | Minimum time since last traffic before removal |
+| `min-non-active-revisions` / `max-non-active-revisions` (`config-gc`) | `20` / `1000` | Inactive Revisions always kept / never exceeded |
 
-| Object | Kind | Owns |
+| Object | API Version | Owns Or Does |
 | --- | --- | --- |
-| Service | `serving.knative.dev/v1` | A Configuration and a Route, both named after it |
+| Service | `serving.knative.dev/v1` | Owns a Configuration and a Route, both named after it |
 | Configuration | `serving.knative.dev/v1` | The desired state for the next Revision |
-| Revision | `serving.knative.dev/v1` | One immutable, scalable snapshot |
-| Route | `serving.knative.dev/v1` | Traffic allocation across Revisions |
-| Broker | `eventing.knative.dev/v1` | Nothing; routes events to matching Triggers |
+| Revision | `serving.knative.dev/v1` | One snapshot that never changes, with its own Deployment |
+| Route | `serving.knative.dev/v1` | Traffic split across Revisions |
+| Broker | `eventing.knative.dev/v1` | Receives events and forwards them to matching Triggers |
 | Trigger | `eventing.knative.dev/v1` | A filtered subscription from a Broker to a sink |
+| PingSource, ApiServerSource | `sources.knative.dev/v1` | Produce events on a schedule or from the Kubernetes API |
 
 ## Sources
 
-- [Knative Serving releases](https://github.com/knative/serving/releases) and [Knative Eventing releases](https://github.com/knative/eventing/releases): current versions and release dates.
+- [Knative Serving releases](https://github.com/knative/serving/releases) and [Knative Eventing releases](https://github.com/knative/eventing/releases): current versions, release dates and the release files each version publishes.
 - [Knative Operator releases](https://github.com/knative/operator/releases) and [the Operator's Helm chart index](https://knative.github.io/operator/index.yaml): Operator versions and the chart's own version and app version.
-- [CNCF announces Knative's graduation](https://www.cncf.io/announcements/2025/10/08/cloud-native-computing-foundation-announces-knatives-graduation/): the project's current CNCF maturity level.
-- [Installing Knative](https://knative.dev/docs/install/): the Quickstart, YAML and Operator install paths, and that Helm installs the Operator rather than Serving or Eventing directly.
-- [Install Knative Serving with YAML](https://knative.dev/docs/install/yaml-install/serving/install-serving-with-yaml/) and [Install Knative Eventing with YAML](https://knative.dev/docs/install/yaml-install/eventing/install-eventing-with-yaml/): the exact manifest URLs and commands this manual's manifests path follows.
-- [Install the Knative Operator](https://knative.dev/docs/install/operator/knative-with-operators/): the Helm and manifest install commands for the Operator, and the `KnativeServing`/`KnativeEventing` custom resource shape.
-- [Knative Serving autoscaling: targets](https://knative.dev/docs/serving/autoscaling/autoscaling-targets/), [scale to zero](https://knative.dev/docs/serving/autoscaling/scale-to-zero/), [KPA-specific settings](https://knative.dev/docs/serving/autoscaling/kpa-specific/) and [scale bounds](https://knative.dev/docs/serving/autoscaling/scale-bounds/): every annotation and default this manual cites.
-- [Knative Serving traffic management](https://knative.dev/docs/serving/traffic-management/) and [Knative Serving architecture](https://knative.dev/docs/serving/architecture/): the `spec.traffic` fields and the activator's role in a cold start.
-- [Knative Eventing overview](https://knative.dev/docs/eventing/), [creating a Broker](https://knative.dev/docs/eventing/brokers/create-broker/), [Triggers](https://knative.dev/docs/eventing/triggers/), [PingSource](https://knative.dev/docs/eventing/sources/ping-source/) and [ApiServerSource](https://knative.dev/docs/eventing/sources/apiserversource/): the Broker, Trigger and Source objects and their current status as core, enabled-by-default components.
-- [net-kourier](https://github.com/knative-extensions/net-kourier) and [installing a networking layer](https://knative.dev/docs/install/installing-networking-layer/): Kourier's Envoy-based design and the current set of supported networking layers.
-- [Upgrading Knative with YAML](https://knative.dev/docs/install/upgrade/upgrade-installation/): the one-minor-version-at-a-time rule and post-install jobs.
+- [CNCF announces Knative's graduation](https://www.cncf.io/announcements/2025/10/08/cloud-native-computing-foundation-announces-knatives-graduation/): the project's CNCF maturity level and the announcement date.
+- [Installing Knative](https://knative.dev/docs/install/): the install paths, that Helm installs the Operator rather than Serving or Eventing, and the list of networking layers including the third-party Higress integration.
+- [Install Knative Serving with YAML](https://knative.dev/docs/install/yaml-install/serving/install-serving-with-yaml/) and [Install Knative Eventing with YAML](https://knative.dev/docs/install/yaml-install/eventing/install-eventing-with-yaml/): the manifest URLs and commands this manual's manifest path follows.
+- [Install the Knative Operator](https://knative.dev/docs/install/operator/knative-with-operators/): the Helm and manifest commands for the Operator, the `KnativeServing` and `KnativeEventing` resources, and where the Operator places Kourier.
+- [Configuring the Knative Serving Operator custom resource](https://knative.dev/docs/install/operator/configuring-serving-cr/): how `spec.version` selects a version, the one-minor-version upgrade limit, and the `spec.registry` image settings.
+- [Configure Knative networking](https://knative.dev/docs/serving/config-network-adapters/): the Kourier, Contour, Istio and Gateway API options and the tested Gateway API implementations.
+- [Knative Serving autoscaling: targets](https://knative.dev/docs/serving/autoscaling/autoscaling-targets/), [scale to zero](https://knative.dev/docs/serving/autoscaling/scale-to-zero/), [KPA-specific settings](https://knative.dev/docs/serving/autoscaling/kpa-specific/) and [scale bounds](https://knative.dev/docs/serving/autoscaling/scale-bounds/): every autoscaling annotation and default this manual cites.
+- [Configure domain names](https://knative.dev/docs/serving/using-a-custom-domain/): the `svc.cluster.local` default domain and how `config-domain` replaces it.
+- [Revision administrator configuration options](https://knative.dev/docs/serving/revisions/revision-admin-config-options/): Revision garbage collection and the `config-gc` settings.
+- [Knative Serving traffic management](https://knative.dev/docs/serving/traffic-management/) and [Knative Serving architecture](https://knative.dev/docs/serving/architecture/): the `spec.traffic` fields, tag URLs, and the roles of the activator and queue-proxy.
+- [Knative Eventing overview](https://knative.dev/docs/eventing/), [creating a Broker](https://knative.dev/docs/eventing/brokers/create-broker/), [Triggers](https://knative.dev/docs/eventing/triggers/), [PingSource](https://knative.dev/docs/eventing/sources/ping-source/) and [ApiServerSource](https://knative.dev/docs/eventing/sources/apiserversource/): the Broker, Trigger and Source objects, the `event_display` sample, filter matching rules, and the ApiServerSource RBAC.
+- [net-kourier](https://github.com/knative-extensions/net-kourier): Kourier's Envoy-based design and its release files.
+- [Upgrading Knative with YAML](https://knative.dev/docs/install/upgrade/upgrade-installation/) and [Upgrading with the Knative Operator](https://knative.dev/docs/install/upgrade/upgrade-installation-with-operator/): the one-minor-version-at-a-time rule and the post-install jobs.

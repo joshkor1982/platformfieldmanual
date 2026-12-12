@@ -1,6 +1,6 @@
 ---
 title: "Capacity Math Field Manual"
-description: "Answer will it fit, how long will it last and how big a box to order in minutes: units, disk and retention, storage redundancy, IOPS, memory, CPU, node counts, network transfer time, power and growth."
+description: "Answer will it fit, how long will it last and how much hardware to order in minutes: units, disk and retention, storage redundancy, IOPS, memory, CPU, node counts, network transfer time, power and growth."
 sidebar:
   label: "Capacity Math"
   order: 32
@@ -10,15 +10,15 @@ Download the [Capacity Math PDF](/field-manuals/capacity_math.pdf) for offline u
 
 ## About This Manual
 
-This manual is the sizing arithmetic a platform engineer needs in a planning meeting or in the middle of an incident: units, disk and retention, usable capacity under RAID, ZFS, Ceph and Longhorn, IOPS and latency, memory and CPU on a Kubernetes node, node and pod counts, network transfer time, GPU memory, power and heat, and growth. Each topic gives the question, the formula, a worked example, the common mistake and a rule of thumb. The tools themselves belong to their manuals: [Kubernetes](/docs/kubernetes/) for objects and `kubectl`, [Prometheus](/docs/prometheus/) for metrics, [Rook](/docs/rook/) and [Longhorn](/docs/longhorn/) for replicated storage, [Networking](/docs/networking/) for how packets travel, and [Backup and Recovery](/docs/backup_recovery/) for backup policy. You need basic shell use and a rough idea of what a pod and a node are. This manual has no deployable software, so it has no deploy section.
+This manual is the sizing arithmetic a platform engineer needs in a planning meeting or in the middle of an incident: units, disk and retention, usable capacity under RAID, ZFS, Ceph and Longhorn, IOPS and latency, memory and CPU on a Kubernetes node, node and pod counts, network transfer time, GPU memory, power and heat, and growth. Each topic gives the question, the formula, a worked example, the common mistake and a guideline for planning. The tools themselves belong to their manuals: [Kubernetes](/docs/kubernetes/) for objects and `kubectl`, [Prometheus](/docs/prometheus/) for metrics, [Rook](/docs/rook/) and [Longhorn](/docs/longhorn/) for replicated storage, [Networking](/docs/networking/) for how packets travel, and [Backup and Recovery](/docs/backup_recovery/) for backup policy. You need basic shell use and a rough idea of what a pod and a node are. This manual has no deployable software, so it has no deploy section. When you need a number fast, start at [Fast Answers](#fast-answers); when something is already failing, start at [When It Breaks](#when-it-breaks); every formula is collected in [Quick Reference](#quick-reference).
 
 Kubernetes defaults (eviction thresholds, allocatable, maximum pods, CPU quota period, resource units) were checked against the **Kubernetes v1.37** documentation, whose newest patch is v1.37.4, on 2026-12-12. Linux behavior was checked against the kernel documentation and man7.org pages, Ceph defaults against the current Ceph documentation, and ZFS against the OpenZFS documentation (current release **OpenZFS 2.4.5**) on the same date; the shell examples were run with GNU coreutils 9.12 and Python 3. Figures labeled rough are orders of magnitude for planning; replace them with your own measurements before you buy.
 
 ## What It Is
 
-Capacity math answers four questions: will it fit, how long will it last, how big a box do I order, and how long will it take. Every answer has the same shape: a demand (bytes per day, pods, requests per second), a capacity (disk, memory, link speed), and the headroom you keep between them so that one bad day does not become an outage.
+Capacity math answers four questions: will it fit, how long will it last, how much hardware to order, and how long a transfer or rebuild will take. Every answer has the same shape: a demand (bytes per day, pods, requests per second), a capacity (disk, memory, link speed), and the headroom you keep between them so that one bad day does not become an outage.
 
-Three ideas carry the whole manual:
+The whole manual rests on three ideas:
 
 | Idea | What It Means |
 | --- | --- |
@@ -30,11 +30,11 @@ A concrete example: a team plans "30 days of logs at 100 GB a day, so a 3 TB dis
 
 ## Fast Answers
 
-These are the numbers to have in your head. Each one is derived in the linked section.
+These are the numbers you need most often. The linked section derives each one.
 
 | Question | Fast Answer |
 | --- | --- |
-| How many GiB is a 1 TB disk? | About 931 GiB ([Units](#units-that-trip-people)) |
+| How many GiB is a 1 TB disk? | About 931 GiB ([Units](#get-the-units-right)) |
 | How fast is 1 Gbps in bytes? | 125 MB/s on the wire, about 117 MB/s of TCP payload ([Network](#network)) |
 | How much does 100 Mbps move in a day? | About 1 TB; 1 Gbps moves about 10 TB ([Network](#network)) |
 | How long to move 2 TB over 100 Mbps? | About two days, not two hours ([Transfer Time](#transfer-time)) |
@@ -44,8 +44,9 @@ These are the numbers to have in your head. Each one is derived in the linked se
 | Will this pod fit on a node? | Its requests must fit in allocatable minus what is already requested ([Memory](#what-a-node-has-to-hold)) |
 | How many nodes? | The largest of CPU, memory and pod-count need, plus one ([Nodes](#how-many-nodes)) |
 | Heat from a rack? | Watts times 3.412 equals BTU per hour ([Power](#power-and-heat)) |
+| How much can one circuit carry? | 80 percent of volts times breaker amps ([Power](#power-and-heat)) |
 
-## Units That Trip People
+## Get the Units Right
 
 Most wrong capacity answers start with a unit mistake, so settle units before any formula.
 
@@ -68,7 +69,7 @@ $ numfmt --to=iec 4000000000000
 
 The filesystem takes more before you write anything. ext4 reserves 5 percent of blocks for root by default (the `-m` option of `mke2fs`), so a 2 TB ext4 volume shows about 100 GB less to ordinary processes.
 
-Rule of thumb: a drive shows about 9 percent less in TiB than its TB label, and ext4 hides another 5 percent from applications.
+Guideline: a drive shows about 9 percent less in TiB than its TB label, and ext4 hides another 5 percent from applications.
 
 ### Kubernetes Quantities
 
@@ -90,7 +91,7 @@ $ numfmt --from=iec-i 512Mi
 536870912
 ```
 
-Rule of thumb: use `Mi` and `Gi` for memory and `m` only for CPU, everywhere, so values compare at a glance.
+Guideline: use `Mi` and `Gi` for memory and `m` only for CPU, everywhere, so values compare at a glance.
 
 ## Disk and Retention
 
@@ -115,7 +116,7 @@ That is 15.8 TB of raw disk for 3.6 TB of data. Never plan to 100 percent, becau
 
 | System | What Happens Before Full |
 | --- | --- |
-| Kubernetes kubelet | Evicts pods below 10 percent free on the node filesystem or 15 percent on the image filesystem (default hard thresholds, Linux) |
+| Kubernetes kubelet (the agent on each node) | Evicts pods below 10 percent free on the node filesystem or 15 percent on the image filesystem (default hard thresholds, Linux) |
 | Ceph | Warns at 85 percent (`mon_osd_nearfull_ratio`), stops backfill at 90 (`mon_osd_backfillfull_ratio`), blocks writes at 95 (`mon_osd_full_ratio`) |
 | Longhorn | Stops scheduling replicas on a disk below 25 percent free (`storage-minimal-available-percentage`) |
 | ZFS | OpenZFS advises keeping pool free space above 10 percent; below that the allocator slows and IOPS drop |
@@ -123,7 +124,7 @@ That is 15.8 TB of raw disk for 3.6 TB of data. Never plan to 100 percent, becau
 
 Common mistake: sizing from the average day. Size from a busy day and from the longest retention anyone will ask for.
 
-Rule of thumb: plan to 75 percent for replicated or copy-on-write storage and 80 percent for a plain filesystem.
+Guideline: plan to 75 percent for replicated or copy-on-write storage (storage that writes each change to a new block, such as ZFS) and 80 percent for a plain filesystem.
 
 ### Estimate Log and Metrics Volume
 
@@ -135,7 +136,7 @@ disk = retention seconds x samples per second x bytes per sample
 
 Samples per second is active series divided by the scrape interval. Worked example: 500,000 series scraped every 30 seconds is 16,667 samples per second; 15 days (the default retention, 1,296,000 seconds) at 2 bytes per sample is 43.2 GB. Memory usually limits Prometheus before disk, because it scales with active series; [the Prometheus manual](/docs/prometheus/) covers cardinality.
 
-For logs: lines per second x average line size x 86,400 / compression ratio. Worked example: 2,000 lines a second at 300 bytes is 51.8 GB a day before compression. Measure the ratio on a sample of your own logs rather than guessing; count the compressed bytes and divide the file size by the result:
+For logs: lines per second x average line size x 86,400 / compression ratio. Worked example: 2,000 lines a second at 300 bytes is 51.8 GB a day before compression. Measure the ratio on a sample of your own logs instead of guessing. This command prints the compressed size in bytes; divide the original file size by it to get the ratio:
 
 ```console
 $ zstd -c sample.log | wc -c
@@ -153,11 +154,11 @@ The incident question: the disk is at 92 percent, how long do you have?
 days left = (capacity x stop point - used) / net growth per day
 ```
 
-Net growth is writes minus deletions. Worked example: a 2 TB volume at 92 percent has 160 GB free and grows 25 GB a day net. It reaches 100 percent in 6.4 days but the 95 percent point, where many systems block writes, in 3.2. Use the stop point.
+The stop point is the fill level where the software stops accepting writes or starts evicting, from the table in [Size a Volume From a Write Rate](#size-a-volume-from-a-write-rate); it is lower than 100 percent. Net growth is writes minus deletions. Worked example: a 2 TB volume at 92 percent has 160 GB free and grows 25 GB a day net. It reaches 100 percent in 6.4 days. The 95 percent point, where many systems block writes, is 1,900 GB, only 60 GB above the 1,840 GB in use, so it arrives in 2.4 days. Use the stop point.
 
 Take growth from the trend, not a guess. Prometheus projects it with `predict_linear`; [the Prometheus manual](/docs/prometheus/#the-ten-queries-that-answer-most-questions) shows the disk fill forecast.
 
-Rule of thumb: alert when the projected time to the stop point is shorter than the time it takes you to add capacity, not at a fixed percentage.
+Guideline: alert when the projected time to the stop point is shorter than the time it takes you to add capacity, not at a fixed percentage.
 
 ### Snapshots and Backups
 
@@ -168,13 +169,15 @@ snapshot space = daily change x days of snapshots kept
 backup store = full size x fulls kept + daily change x incrementals kept
 ```
 
-Worked example: a 1 TB volume changing 3 percent a day with 14 daily snapshots holds up to 1,000 x 0.03 x 14 = 420 GB of snapshot data when changes do not overlap. Copy-on-write storage (ZFS, LVM thin, Ceph RBD) charges that to the same pool as the data, so the fill limits apply to both together. Deduplicating tools such as restic store less; measure after two weeks. [The Backup and Recovery manual](/docs/backup_recovery/) owns retention policy.
+Worked example: a 1 TB volume changing 3 percent a day with 14 daily snapshots holds up to 1,000 x 0.03 x 14 = 420 GB of snapshot data when changes do not overlap. Copy-on-write storage (ZFS, LVM thin pools from the Linux Logical Volume Manager, Ceph RBD block images) charges that to the same pool as the data, so the fill limits apply to both together. Deduplicating tools such as restic store less; measure after two weeks. [The Backup and Recovery manual](/docs/backup_recovery/) owns retention policy.
 
 Common mistake: forgetting that a compaction or a database rewriting its files looks like 100 percent churn to a snapshot.
 
 ## Storage Redundancy
 
 Retention math needs a copy count, and that comes from how the storage protects data. Every layout trades raw capacity for surviving failures.
+
+Four kinds of storage appear in this section. **RAID** (redundant array of independent disks) combines the disks inside one server, either as mirrors (full copies) or with parity (extra data computed from the other disks, enough to rebuild a lost one). **ZFS** is a filesystem and volume manager that groups disks into **vdevs** (virtual devices, each a mirror or a RAIDZ parity group) and builds a pool from them. **Ceph** and **Longhorn** keep copies on different servers and send them over the network; [the Rook manual](/docs/rook/) and [the Longhorn manual](/docs/longhorn/) cover running them. Ceph can also use **erasure coding**: it splits each object into k data chunks plus m coding chunks and stores each chunk in a different **failure domain** (a host, rack or zone that can fail on its own), so any k chunks rebuild the object.
 
 ### Usable Capacity by Layout
 
@@ -188,17 +191,17 @@ For N disks of size S:
 | RAID 10 | N x S / 2 | 1 disk per mirror pair |
 | ZFS two-way mirror vdevs | S per vdev | 1 disk per vdev |
 | ZFS RAIDZ1, Z2, Z3 (P = 1, 2, 3) | about (N - P) x S | P disks |
-| Ceph replicated, size 3 (the default) | raw / 3 | 2 copies; I/O pauses below `min_size` 2 |
+| Ceph replicated, size 3 (the default) | raw / 3 | Loss of 2 copies; I/O pauses when fewer than `min_size` (2) copies remain |
 | Ceph erasure coded k+m | raw x k / (k + m) | m chunks; needs k + m failure domains |
 | Longhorn, r replicas | raw / r | r - 1 replicas |
 
-RAIDZ parity is per block, so small blocks waste more. The OpenZFS documentation shows a three-disk RAIDZ1 with 4 KiB sectors storing a 4 KiB block at 50 percent efficiency, the same as a mirror, and a 128 KiB block at 66 percent. Ceph's documentation gives erasure coding an overhead factor of (k + m) / k, 1.5 for a 4+2 profile against 3.0 for three replicas, and warns that it costs write and recovery performance, especially on HDDs.
+RAIDZ parity is per block, so small blocks waste more. The OpenZFS documentation shows a three-disk RAIDZ1 with 4 KiB sectors storing a 4 KiB block at 50 percent efficiency, the same as a mirror, and a 128 KiB block at 66 percent. Ceph's documentation gives erasure coding an overhead factor of (k + m) / k, 1.5 for a 4+2 profile against 3.0 for three replicas, and warns that it costs write and recovery performance, especially on HDDs (hard disk drives, with spinning platters).
 
 Worked example: six 8 TB disks (48 TB raw) give 40 TB under RAID 5, 32 TB under RAID 6 or RAIDZ2 (less for small blocks), and 24 TB under RAID 10. Three nodes with six 8 TB disks each give Ceph 144 TB raw: 48 TB of data at size 3, and about 40.8 TB at the 85 percent nearfull warning.
 
-### Leave Room to Heal
+### Leave Room to Recover From a Node Failure
 
-A replicated store heals by copying a failed node's data onto the survivors, so they need room for it:
+A replicated store recovers by copying a failed node's data onto the survivors, so they need room for it:
 
 ```text
 safe fill before a failure = (N - 1) / N x the system's full ratio
@@ -220,11 +223,11 @@ Worked example: a 20 TB disk rebuilt at a sustained 100 MB/s takes 200,000 secon
 
 A RAID 5 or 6 rebuild reads every surviving disk in full. Replicated and erasure coded stores rebuild across the network: [the Longhorn manual](/docs/longhorn/#plan-capacity-and-rebuild-traffic) shows 100 GiB over 100 Mbit/s taking about 2.4 hours.
 
-Rule of thumb: on large HDDs, use double parity (RAID 6, RAIDZ2) or three replicas, because a second failure during a multi-day rebuild is what loses data.
+Guideline: on large HDDs, use double parity (RAID 6, RAIDZ2) or three replicas, because a second failure during a multi-day rebuild is what loses data.
 
 ## IOPS, Throughput and Latency
 
-Capacity says whether data fits; performance says whether the disk keeps up. Three numbers describe it: **IOPS** (input/output operations per second), **throughput** (bytes per second, which is IOPS x block size), and **latency** (how long one operation takes). Queue depth, the number of operations in flight at once, ties them together through Little's law:
+Capacity says whether data fits; performance says whether the disk keeps up. Three numbers describe it: **IOPS** (input/output operations per second), **throughput** (bytes per second, which is IOPS x block size), and **latency** (how long one operation takes). **Queue depth**, the number of operations in flight at once, ties them together through Little's law, a general rule for any queue: the number of items in a system equals the rate they pass through times the time each one spends there. Applied to storage:
 
 ```text
 throughput = IOPS x block size
@@ -238,8 +241,8 @@ Rough figures for planning (check your drive's datasheet and measure):
 | Media | Random 4 KiB IOPS (rough) | Where the Limit Comes From |
 | --- | --- | --- |
 | 7,200 rpm HDD | 75 to 150 | A rotation is 8.33 ms, so the average rotational wait is 4.17 ms; add seek time and you get about 80 per second |
-| SATA SSD | tens of thousands | The 6 Gb/s SATA link uses 8b/10b encoding, capping it at 600 MB/s |
-| NVMe SSD | hundreds of thousands and up | PCIe lanes; datasheets quote high queue depth |
+| SATA SSD (solid-state drive) | tens of thousands | The 6 Gb/s SATA link uses 8b/10b encoding (10 bits on the wire for every 8 bits of data), capping it at 600 MB/s |
+| NVMe SSD | hundreds of thousands and up | PCIe lanes (the drive sits on the PCI Express expansion bus, not behind a SATA link); datasheets quote high queue depth |
 
 Latency matters more than peak, because many workloads wait for one operation before starting the next. A database commit waits for `fsync` (the call that forces data to stable storage): at 2 ms per `fsync`, one connection commits at most 500 times a second whatever the IOPS rating says. Replicated storage adds a network round trip to every write.
 
@@ -255,7 +258,7 @@ Common mistake: buying on IOPS and throughput without checking p99 latency, the 
 
 ## Memory
 
-Storage questions repeat for every node, but the questions that page you at night are usually memory, because memory cannot be throttled: when it runs out, something is killed.
+Storage questions repeat for every node, but the most urgent alerts usually concern memory, because memory cannot be throttled: when it runs out, something is killed.
 
 ### What a Node Has to Hold
 
@@ -269,7 +272,7 @@ Kubernetes turns the first three into **allocatable**, the amount the scheduler 
 allocatable = capacity - kubeReserved - systemReserved - eviction threshold
 ```
 
-`kubeReserved` sets resources aside for the kubelet and container runtime; `systemReserved` does the same for the operating system. Both are unset in the kubelet by default, so on a plain install allocatable memory is capacity minus only the 100 MiB default eviction threshold, and pods can starve the node. Many distributions and managed services set reservations for you. The Kubernetes documentation's own example: 32 GiB and 16 CPUs, minus `kubeReserved` of 1 CPU and 2 GiB, `systemReserved` of 0.5 CPU and 1 GiB and a 500 MiB eviction threshold, leaves 14.5 CPUs and 28.5 GiB allocatable.
+`kubeReserved` sets resources aside for the kubelet and container runtime; `systemReserved` does the same for the operating system. The **eviction threshold** is the free-memory level at which the kubelet starts removing pods to protect the node. `kubeReserved` and `systemReserved` are unset in the kubelet by default, so on a plain install allocatable memory is capacity minus only the 100 MiB default eviction threshold, and pods can starve the node. Many distributions and managed services set reservations for you. The Kubernetes documentation's own example: 32 GiB and 16 CPUs, minus `kubeReserved` of 1 CPU and 2 GiB, `systemReserved` of 0.5 CPU and 1 GiB and a 500 MiB eviction threshold, leaves 14.5 CPUs and 28.5 GiB allocatable.
 
 Worked example for a 64 GiB, 16-core node:
 
@@ -279,7 +282,7 @@ Worked example for a 64 GiB, 16-core node:
 | `systemReserved` plus `kubeReserved` | 500m | 3 GiB |
 | Eviction threshold | none | 500 MiB |
 | Allocatable | 15.5 | 60.5 GiB |
-| DaemonSets (logging, monitoring, network) | 500m | 2.5 GiB |
+| DaemonSets (one pod per node: logging, monitoring, network) | 500m | 2.5 GiB |
 | Left for application pods | 15 | 58 GiB |
 
 Read the real values from a node; the `Capacity`, `Allocatable` and `Allocated resources` sections decide whether a pod fits:
@@ -292,9 +295,9 @@ $ kubectl describe node <node-name>
 
 A **request** is what the scheduler reserves for a container; a **limit** is the ceiling the kernel enforces. The scheduler places a pod only where its requests fit in allocatable minus requests already placed; actual use does not count. A container may use more than its request when the node has room, and is OOM (out of memory) killed if it passes its memory limit while memory is short. Under node memory pressure, the kubelet evicts pods using more than their requests first, and pods with no requests at all (the BestEffort quality of service class) before anything else.
 
-Linux uses spare memory as page cache for recently read files. `free` shows it under `buff/cache`, and its `available` column estimates what new programs can get. The kubelet's `memory.available` eviction signal comes from the cgroup working set and excludes inactive file pages, which it treats as reclaimable; active file pages count, so a container that reads many files can look larger than its heap.
+Linux uses spare memory as page cache for recently read files. `free` shows it under `buff/cache`, and its `available` column estimates what new programs can get. The kubelet's `memory.available` eviction signal comes from the working set of the pods' **cgroup** (control group, the kernel feature that groups processes and limits their resources) and excludes inactive file pages, which it treats as reclaimable; active file pages count, so a container that reads many files can look larger than its heap.
 
-Rule of thumb: set the memory request to measured steady-state use and the limit at or near the request. A wide gap is a bet that neighbors will not all grow at once.
+Guideline: set the memory request to measured steady-state use and the limit at or near the request. A wide gap between them is safe only while the pods on a node do not all grow at the same time.
 
 ### Databases and JVM Heaps
 
@@ -322,21 +325,21 @@ CPU is the opposite of memory: running out makes things slow, not dead, because 
 
 ### Cores, Threads and Millicores
 
-A core is an independent processor. Simultaneous multithreading (SMT, Intel's Hyper-Threading) presents each core as two hardware threads that share its execution units. Kubernetes counts one CPU as one physical core on bare metal or one virtual core in a VM, and a node reports each hardware thread as one CPU: a 16-core host with SMT shows `cpu: 32`, though two threads on one core do not do twice the work of one. A request of `250m` is the same amount of compute on a 4-core or a 64-core node.
+A core is an independent processor. Simultaneous multithreading (SMT, Intel's Hyper-Threading) presents each core as two hardware threads that share its execution units. The Kubernetes documentation defines one CPU as one physical core on bare metal or one virtual core in a VM. In practice a node reports each hardware thread the operating system sees as one CPU: a 16-core host with SMT shows `cpu: 32`, though two threads on one core do not do twice the work of one. A request of `250m` is the same amount of compute on a 4-core or a 64-core node.
 
 ### Limits and Throttling
 
 The kernel enforces a CPU limit with CFS (Completely Fair Scheduler) bandwidth control: in each period, a cgroup may run for its quota, then waits for the next period. The kubelet's default period is 100 ms (`cpuCFSQuotaPeriod`), and quota is `limit x period`.
 
-Worked example: a `500m` limit allows 50 ms of CPU per 100 ms. Four threads working on one request use that in 12.5 ms of wall time, then all wait 87.5 ms. Average use over a minute stays low while that request takes far longer than its work. This is how a service shows 20 percent average CPU and terrible p99 latency.
+Worked example: a `500m` limit allows 50 ms of CPU per 100 ms. Four threads working on one request use that in 12.5 ms of wall time, then all wait 87.5 ms. Average use over a minute stays low while that request takes far longer than its work. This is how a service shows 20 percent average CPU and poor p99 latency.
 
-Measure throttling, not usage. From the cAdvisor metrics, the fraction of throttled periods is:
+Measure throttling, not usage. The kubelet exposes per-container metrics from cAdvisor (its built-in container monitor), and Prometheus computes the fraction of throttled periods from them:
 
 ```text
 rate(container_cpu_cfs_throttled_periods_total[5m]) / rate(container_cpu_cfs_periods_total[5m])
 ```
 
-Rule of thumb: set CPU requests from measured use. Set CPU limits only when you need a hard cap, such as noisy batch work, and well above the request for latency-sensitive services.
+Guideline: set CPU requests from measured use. Set CPU limits only when you need a hard cap, such as batch work that would slow its neighbors, and well above the request for latency-sensitive services.
 
 ### Overcommit and Load Average
 
@@ -344,7 +347,7 @@ Overcommit means promising more than exists. The scheduler never overcommits req
 
 Load average is the number of tasks running or waiting to run plus tasks waiting on disk I/O (state `D`), averaged over 1, 5 and 15 minutes. Compare it with the CPU count: 8 is light on a 32-thread host and queuing on a 4-thread one. A high load with idle CPUs points at storage or a hung network filesystem; check `vmstat 1` for the `wa` (I/O wait) column.
 
-Rule of thumb: overcommit CPU limits for workloads whose peaks do not line up; keep memory limits close to requests on nodes that run anything you would be paged for.
+Guideline: overcommit CPU limits for workloads whose peaks do not line up; keep memory limits close to requests on nodes that run critical services.
 
 ## Nodes and Pods
 
@@ -352,10 +355,10 @@ Memory and CPU per node lead to the cluster question: how many nodes a workload 
 
 ### How Many Nodes
 
-Compute each dimension, divide by a target fill (0.8 is common), and take the largest:
+Compute the node count for each dimension (CPU, memory and pod count) against a target fill (0.8 is common), take the largest, round up, and add one node for failure headroom. Max pods per node is 110 by default, as [Max Pods and Pod Addresses](#max-pods-and-pod-addresses) explains.
 
 ```text
-nodes = max(CPU requests / CPU per node, memory requests / memory per node, pods / max pods per node)
+nodes = max(CPU requests / (CPU per node x fill), memory requests / (memory per node x fill), pods / (max pods per node x fill)), rounded up, + 1
 ```
 
 Worked example: 180 pods, each requesting `250m` CPU and `768Mi` memory, on the node from [What a Node Has to Hold](#what-a-node-has-to-hold) with 15 CPUs and 58 GiB left for applications:
@@ -364,15 +367,15 @@ Worked example: 180 pods, each requesting `250m` CPU and `768Mi` memory, on the 
 | --- | --- | --- | --- |
 | CPU | 45 cores | 12 | 3.75 |
 | Memory | 135 GiB | 46.4 GiB | 2.9 |
-| Pods | 180 | 110 | 1.6 |
+| Pods | 180 | 88 | 2.05 |
 
-CPU decides: round up to 4, then add one for failure headroom, for 5.
+CPU decides: round up to 4, then add one for failure headroom, for 5. DaemonSet pods also use pod slots, so count them in the pods per node when pod count is close to deciding.
 
 ### Max Pods and Pod Addresses
 
 The kubelet runs at most 110 pods per node by default (`maxPods`), and Kubernetes v1.37 is designed for no more than 110 pods per node, 5,000 nodes, 150,000 pods and 300,000 containers per cluster.
 
-Each pod needs an IP address. When the controller manager allocates node ranges, each node gets a slice of the cluster pod CIDR (Classless Inter-Domain Routing, an address block written like `10.244.0.0/16`); the default slice is `/24` for IPv4 (`--node-cidr-mask-size`):
+Each pod needs an IP address. When the kube-controller-manager (the control-plane process that runs the built-in Kubernetes controllers) allocates node ranges, each node gets a slice of the cluster pod CIDR (Classless Inter-Domain Routing, an address block written like `10.244.0.0/16`); the default slice is `/24` for IPv4 (`--node-cidr-mask-size`):
 
 ```text
 node ranges = 2 ^ (node mask - cluster mask)
@@ -393,13 +396,15 @@ N+1 means the cluster still fits its workload after losing one node:
 
 From the example: 4 surviving nodes x 15 CPUs = 60, which covers 45. When nodes span zones, the unit of failure is a zone: with three zones, two must hold everything, so run at no more than about two thirds of capacity.
 
-Rule of thumb: on small clusters N+1 is expensive (one node in four is 25 percent). Pay it, or decide in writing which workloads may wait during a failure and give them a lower priority class.
+Guideline: on small clusters N+1 is expensive (one node in four is 25 percent). Pay it, or decide in writing which workloads may wait during a failure and give them a lower PriorityClass, so the scheduler removes them first to make room.
 
 ## Network
 
-Nodes and disks meet across the network, where the gap between planned and actual time is widest.
+Data moves between nodes, disks and sites over the network. Transfer and replication times are the estimates most often wrong by a large factor, usually because of a bits and bytes mistake or a slow link in the path.
 
 ### Transfer Time
+
+Transfer time is the size in bits divided by the rate the path really delivers:
 
 ```text
 time = size in bytes x 8 / (link bits per second x efficiency)
@@ -412,9 +417,9 @@ $ python3 -c 'size_bytes = 2e12; link_bps = 100e6; efficiency = 0.9; print(f"{si
 49.4 hours
 ```
 
-Two days. Doing it in an hour would need about 4.4 Gbps sustained end to end; shipping disks can beat that. [The Moving Data manual](/docs/moving_data/) covers resumable transfers and checksums.
+The answer is two days. Doing it in an hour would need about 4.4 Gbps sustained end to end, so sending disks by courier is often faster. [The Moving Data manual](/docs/moving_data/) covers resumable transfers and checksums.
 
-Rule of thumb: 100 Mbps moves about 1 TB a day; 1 Gbps about 10 TB.
+Guideline: 100 Mbps moves about 1 TB a day; 1 Gbps about 10 TB.
 
 ### Protocol Overhead
 
@@ -437,7 +442,7 @@ $ sysctl net.ipv4.tcp_rmem
 
 If the maximum is below the BDP, one connection cannot fill the link; raise it or use parallel streams.
 
-A geostationary satellite orbits 35,786 km up; a request and its reply each go up and down, so 4 x 35,786 km at the speed of light gives a 477 ms minimum RTT before any processing. On high-latency links, window size, chatty protocols and TLS handshakes dominate, so test with the real RTT.
+A geostationary satellite orbits 35,786 km up; a request and its reply each go up and down, so 4 x 35,786 km at the speed of light gives a 477 ms minimum RTT before any processing. On high-latency links, window size, protocols that wait for a reply to each small request, and TLS (Transport Layer Security) handshakes decide the speed, so test with the real RTT.
 
 ### Replication Bandwidth
 
@@ -461,7 +466,7 @@ A 7.6 billion parameter model at 2 bytes per parameter needs about 15 GB for wei
 
 ## Power and Heat
 
-Every box you size draws power and turns it into heat; the room has to supply one and remove the other.
+Every server you size draws power and turns it into heat; the room has to supply the power and remove the heat. Three formulas cover it. The power supply converts wall power to the DC (direct current) power the components use, and loses some as heat on the way, so the wall draw is higher than the component load.
 
 ```text
 wall watts = DC load / power supply efficiency
@@ -469,11 +474,15 @@ BTU per hour = watts x 3.412
 amps = watts / volts
 ```
 
-One watt is 3.412 BTU (British thermal units) per hour, from the NIST factor of 0.2930711 W per BTU/h. Cooling is often rated in BTU/h, so convert before asking facilities for space.
+One watt is 3.412 BTU (British thermal units) per hour, from the NIST (US National Institute of Standards and Technology) factor of 0.2930711 W per BTU/h. Cooling is often rated in BTU/h, so convert watts to BTU/h before you ask the facilities team for cooling.
+
+The formula for amps assumes a power factor close to 1. Power factor is watts divided by volt-amperes (VA); server supplies with active power factor correction keep it near 1, and [the Power manual](/docs/power/#power-basics-in-plain-terms) explains it.
 
 Worked example: four servers measured at 450 W and a 150 W switch total 1,950 W, which is 6,653 BTU/h. On 230 V that draws 8.5 A; on 120 V, 16.3 A.
 
-Use measured draw from the BMC (baseboard management controller), not the power supply rating, which is the supply's maximum output. [The Servers and Out-of-Band Management manual](/docs/servers_oob/) shows how to read it, [the Edge Hardware manual](/docs/edge_hardware/#budget-power-and-heat) covers small devices, and [the Power manual](/docs/power/) covers UPS sizing and runtime.
+A circuit breaker is not meant to carry its full rating all day, so plan each circuit to 80 percent of its rating, as [the Power manual](/docs/power/#inrush-and-the-80-percent-rule) explains. The example's 1,950 W is over the 1,440 VA planning limit of a 120 V, 15 A circuit and the 1,920 VA limit of a 120 V, 20 A circuit, so it needs two circuits there. On a 230 V, 16 A circuit (2,944 VA limit) it fits.
+
+Use measured draw from the BMC (baseboard management controller), not the power supply rating, which is the supply's maximum output. [The Servers and Out-of-Band Management manual](/docs/servers_oob/) shows how to read it, [the Edge Hardware manual](/docs/edge_hardware/#budget-power-and-heat) covers small devices, and the Power manual covers UPS (uninterruptible power supply) sizing and runtime.
 
 ## Growth and Headroom
 
@@ -501,7 +510,7 @@ A linear guess from this month's 1.08 TB of growth says 14.8 months, four months
 
 Order when time until the ceiling equals purchase lead time plus installation plus a safety margin. If hardware takes 12 weeks to arrive and 2 to install, the example store's order goes in around month 7.
 
-Rule of thumb: recompute growth monthly from measured data; a forecast nobody refreshes becomes a surprise.
+Guideline: recompute growth monthly from measured data, because an old forecast gives a wrong order date.
 
 ## When It Breaks
 
@@ -524,6 +533,24 @@ $ sudo lsof +L1
 ```
 
 Restart the process holding deleted files, fix the writer, and recompute [time until full](#time-until-full) from the new growth rate.
+
+### Pods Are Evicted and the Node Reports `DiskPressure`
+
+Symptom: pods end in `Evicted` with a message about ephemeral storage, and the node condition `DiskPressure` is true.
+
+Cause: the node filesystem fell below 10 percent free, or the image filesystem below 15 percent, the default hard eviction thresholds from [Size a Volume From a Write Rate](#size-a-volume-from-a-write-rate). The space usually goes to one of these, most likely first: container images, `emptyDir` volumes (scratch space a pod keeps on the node disk), container logs, or a process outside Kubernetes writing to the same disk. Confirm the condition and read the eviction message:
+
+```console
+$ kubectl describe node <node-name>
+```
+
+Then, on the node, find which directory holds the space. Images live under `/var/lib/containerd` on containerd nodes, `emptyDir` volumes under `/var/lib/kubelet/pods`, and container logs under `/var/log/pods`:
+
+```console
+$ sudo du -xh --max-depth=2 /var/lib /var/log | sort -h | tail -n 15
+```
+
+The kubelet deletes unused images on its own once image disk use passes 85 percent (`imageGCHighThresholdPercent`) and stops at 80 percent (`imageGCLowThresholdPercent`). It rotates each container's log at `containerLogMaxSize` (default `10Mi`) and keeps `containerLogMaxFiles` (default 5), so logs cost at most about 50 MiB per container. If images still fill the disk after collection, the images in use do not fit: [the containerd manual](/docs/containerd/#garbage-collection-and-disk-pressure) shows how to free space by hand and start collection earlier. If `emptyDir` fills it, set `ephemeral-storage` requests and limits on the pods that write scratch data. Then size the node disk again: image space plus 50 MiB per container plus scratch space, divided by a 0.8 target fill.
 
 ### Pods Stay Pending With `Insufficient memory` but the Node Looks Half Empty
 
@@ -553,7 +580,13 @@ $ kubectl exec <pod-name> -- cat /sys/fs/cgroup/cpu.stat
 
 Symptom: a copy planned for an hour is still running the next morning.
 
-Causes, most likely first: the plan confused bits and bytes; the slowest link in the path is slower than the local interface; one TCP connection is capped by its window over a high-RTT path; or a disk at either end is the bottleneck. Measure the path with four parallel streams, then again without `-P 4` for a single stream:
+Causes, most likely first: the plan confused bits and bytes; the slowest link in the path is slower than the local interface; one TCP connection is capped by its window over a high-RTT path; or a disk at either end is the bottleneck. `iperf3` measures the network path alone, without disks. Start it in server mode on the receiving host:
+
+```console
+$ iperf3 -s
+```
+
+From the sending host, measure with four parallel streams, then run the same command again without `-P 4` for a single stream:
 
 ```console
 $ iperf3 -c <receiver-host> -t 30 -P 4
@@ -571,7 +604,13 @@ Cause: production I/O has slowed md recovery toward its minimum, or large HDDs m
 $ cat /proc/mdstat
 ```
 
-If the speed sits near the minimum, move load off the array for the rebuild, or raise `/proc/sys/dev/raid/speed_limit_min` and accept slower applications. For the future, use double parity on large disks.
+If the speed sits near the minimum, move load off the array for the rebuild, or raise the minimum and accept slower applications. This example sets it to 50,000 KiB/s until the next reboot:
+
+```console
+$ sudo sysctl -w dev.raid.speed_limit_min=50000
+```
+
+For the future, use double parity on large disks.
 
 ### The New Disk Shows Less Space Than the Label
 
@@ -583,7 +622,11 @@ Cause: the label is decimal and `df -h` is binary (8 TB is 7.28 TiB), and ext4 r
 $ df -H /data
 ```
 
-On a data volume that only non-root services write to, you can lower the reserve with `tune2fs -m`; keep a reserve on the root filesystem.
+On a data volume that only non-root services write to, you can lower the reserve. Keep a reserve on the root filesystem. This example lowers it to 1 percent:
+
+```console
+$ sudo tune2fs -m 1 /dev/<data-device>
+```
 
 ## Quick Reference
 
@@ -605,20 +648,34 @@ On a data volume that only non-root services write to, you can lower the reserve
 | Commits per connection | at most 1 / fsync latency |
 | Allocatable | capacity - kubeReserved - systemReserved - eviction threshold |
 | CPU quota per period | limit x 100 ms |
-| Nodes needed | max(CPU, memory, pods) / target fill, rounded up, plus 1 |
+| Nodes needed | largest of CPU, memory and pods divided by (per node x target fill), rounded up, plus 1 |
 | Node ranges in a pod CIDR | 2 ^ (node mask - cluster mask) |
 | Transfer time | bytes x 8 / (bits per second x efficiency) |
 | Per-connection TCP limit | window / RTT |
 | Replication bandwidth | data changed / time window |
 | GPU memory | parameters x bytes + KV cache + buffer |
+| Wall draw | DC load / power supply efficiency |
 | Heat and current | BTU/h = watts x 3.412; amps = watts / volts |
+| Circuit planning limit | volts x breaker amps x 0.8 |
 | Compound growth | periods = ln(ceiling / used) / ln(1 + rate) |
+
+| Command | What It Tells You |
+| --- | --- |
+| `numfmt --to=iec <bytes>` | A byte count in binary units |
+| `df -H <path>` | Filesystem size and use in decimal units, as on the drive label |
+| `kubectl describe node <node-name>` | Capacity, allocatable, requests already placed, and pressure conditions |
+| `sudo lsof +L1` | Deleted files a process still holds open |
+| `cat /proc/mdstat` | md RAID rebuild progress, speed and estimated finish |
+| `sysctl net.ipv4.tcp_rmem` | TCP receive buffer limits, to compare with the bandwidth-delay product |
+| `iperf3 -c <receiver-host> -t 30 -P 4` | Real network throughput, with and without parallel streams |
 
 | Default | Value | Where |
 | --- | --- | --- |
 | Hard eviction, Linux | `memory.available<100Mi`, `nodefs.available<10%`, `imagefs.available<15%`, `nodefs.inodesFree<5%`, `imagefs.inodesFree<5%` | kubelet, v1.37 |
 | `kubeReserved`, `systemReserved` | Unset | kubelet, v1.37 |
 | `maxPods` | 110 | kubelet, v1.37 |
+| Image garbage collection | Starts at 85 percent disk use, stops at 80 | kubelet, v1.37 |
+| Container log rotation | `10Mi` per file, 5 files per container | kubelet, v1.37 |
 | `cpuCFSQuotaPeriod` | 100 ms | kubelet, v1.37 |
 | Node CIDR mask | `/24` IPv4, `/64` IPv6 | kube-controller-manager, v1.37 |
 | Ceph pool size; nearfull, backfillfull, full | 3; 0.85, 0.90, 0.95 | Ceph |
@@ -631,13 +688,13 @@ On a data volume that only non-root services write to, you can lower the reserve
 - [Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/): CPU and memory units, the `400m` memory trap, and limit enforcement.
 - [Reserve Compute Resources for System Daemons](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/): the allocatable calculation and its worked example.
 - [Node-pressure Eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/): default hard eviction thresholds and how `memory.available` is computed.
-- [Kubelet Configuration (v1beta1)](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/): defaults for `maxPods`, `cpuCFSQuotaPeriod`, `kubeReserved` and `systemReserved`.
+- [Kubelet Configuration (v1beta1)](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/): defaults for `maxPods`, `cpuCFSQuotaPeriod`, `kubeReserved`, `systemReserved`, image garbage collection and container log rotation.
 - [Considerations for Large Clusters](https://kubernetes.io/docs/setup/best-practices/cluster-large/): per-node and per-cluster design limits.
 - [kube-controller-manager reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/): default node CIDR mask sizes.
 - [CFS Bandwidth Control](https://docs.kernel.org/scheduler/sched-bwc.html): quota, period and throttling.
 - [md(4)](https://man7.org/linux/man-pages/man4/md.4.html): rebuild speed limits and how recovery slows under load.
 - [IP Sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_rmem` defaults and buffer autotuning.
-- [proc_loadavg(5)](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html), [df(1)](https://man7.org/linux/man-pages/man1/df.1.html) and [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html): load average, `df` units and the ext4 reserve.
+- [proc_loadavg(5)](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html), [df(1)](https://man7.org/linux/man-pages/man1/df.1.html), [mke2fs(8)](https://man7.org/linux/man-pages/man8/mke2fs.8.html) and [tune2fs(8)](https://man7.org/linux/man-pages/man8/tune2fs.8.html): load average, `df` units, the ext4 reserve and how to change it.
 - [NIST: Prefixes for Binary Multiples](https://physics.nist.gov/cuu/Units/binary.html) and [NIST Guide to the SI, Appendix B.9](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9): binary prefixes and the BTU per hour conversion.
 - [Ceph Monitor Config Reference](https://docs.ceph.com/en/latest/rados/configuration/mon-config-ref/) and [Ceph Erasure Code](https://docs.ceph.com/en/latest/rados/operations/erasure-code/): full ratios and erasure coding overhead.
 - [OpenZFS RAIDZ](https://openzfs.github.io/openzfs-docs/Basic%20Concepts/Pool%20Structure/RAIDZ.html) and [OpenZFS Workload Tuning](https://openzfs.github.io/openzfs-docs/Performance%20and%20Tuning/Workload%20Tuning.html): RAIDZ space efficiency and the 10 percent free space advice.

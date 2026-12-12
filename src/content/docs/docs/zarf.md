@@ -10,33 +10,40 @@ Download the [Zarf PDF](/field-manuals/zarf.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Zarf from install to upgrade: preparing a cluster with `zarf init`, writing and building a package, carrying it into a disconnected network, deploying and inspecting it, signing and verifying it, and repairing the failures people hit most. It leaves out custom init packages, published component imports, and the Go SDK. You need a working Kubernetes cluster and kubeconfig ([the Kubernetes manual](/docs/kubernetes/)) and a basic grasp of Helm charts ([the Helm manual](/docs/helm/)).
+This manual covers Zarf from install to upgrade: preparing a cluster with `zarf init`, writing and building a package, carrying it into a disconnected network, deploying and inspecting it, signing and verifying it, and repairing the failures people hit most. It leaves out custom init packages, published component imports, and the Go SDK. You need a working Kubernetes cluster and kubeconfig ([the Kubernetes manual](/docs/kubernetes/)) and a basic grasp of Helm charts ([the Helm manual](/docs/helm/)). If a deploy is failing now, go to [When It Breaks](#when-it-breaks). To ship your first package, read [What It Is](#what-it-is), then follow [Initialize a Cluster](#initialize-a-cluster), [Write a Package Definition](#write-a-package-definition), [Build Packages](#build-packages), and [Deploy Packages](#deploy-packages) in order.
 
-It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10). Every command and flag was checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the generated CLI reference at the v1.1.0 tag on 2026-12-12. Sample output appears only where it is deterministic.
+On 2026-12-12 its commands and flags were checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the CLI reference at the v1.1.0 tag. It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10).
 
 ## What It Is
 
 Zarf is an open source package manager for delivering Kubernetes software into an air gap: a network with no route to the internet. A normal cluster pulls images from Docker Hub, charts from a Helm repository, and code from GitHub at the moment it needs them. A disconnected cluster cannot, so every one of those pulls fails.
 
-Zarf moves all of those pulls to build time. On a connected machine, `zarf package create` reads a definition file, `zarf.yaml`, and downloads every chart, manifest, image, and Git repository it names into one compressed file, the **package**. You carry that one file across the gap on whatever media you have ([the Moving Data manual](/docs/moving_data/) covers checksummed transfer). On the far side, `zarf package deploy` installs it with no network access at all.
+Zarf moves all of those pulls to build time. This manual calls the network with internet access the **connected side** and the disconnected network the **far side**. On the connected side, `zarf package create` reads a definition file, `zarf.yaml`, and downloads every chart, manifest, image, and Git repository it names into one compressed file, the **package**. You carry that one file across the gap on whatever media you have ([the Moving Data manual](/docs/moving_data/) covers checksummed transfer). On the far side, `zarf package deploy` installs it with no network access at all.
 
-Five ideas carry the rest of the manual:
+The rest of the manual depends on five ideas:
 
 - **Package**: one `.tar.zst` file named `zarf-package-<name>-<arch>-<version>.tar.zst`, holding the definition, the images, the charts, and an SBOM (software bill of materials, a list of every library inside each image).
-- **Component**: a named group of resources inside a package. A package deploys its components in order; optional components can be skipped at deploy time.
+- **Component**: a named group of resources inside a package. A package deploys its components in order. You can skip optional components at deploy time.
 - **Init package**: a special package you deploy once per cluster with `zarf init`. It installs an in-cluster image registry, the Zarf Agent, and optionally a Git server, so the cluster has somewhere local to pull from.
 - **Zarf Agent**: a Kubernetes mutating admission webhook (a hook that edits objects as the API server accepts them). It rewrites every pod's image reference from `ghcr.io/...` to the in-cluster registry, so unmodified charts work offline.
 - **Package values**: structured configuration you set at deploy time, such as a domain name or a replica count, without rebuilding the package.
 
-A concrete example: a team packages a web application chart and its two images on a laptop at the office, copies the 400 MB package to a USB drive, plugs it into a jump host inside the isolated site, and runs one deploy command. The cluster there never learns that the images came from `ghcr.io`.
+A concrete example: a team packages a web application chart and its two images on a laptop at the office. They copy the 400 MB package to a USB drive, plug it into a jump host inside the isolated site, and run one deploy command. The cluster there pulls every image from its own registry and never contacts `ghcr.io`.
 
-Zarf owns packaging and delivery. When the far side needs a long-lived, multi-team registry with replication, scanning, quotas, and access control, run [Harbor](/docs/harbor/) there and point `zarf init` at it as an external registry. For signing concepts beyond Zarf's own commands, see [the Cosign manual](/docs/cosign/); for scanning the SBOMs and images a package carries, see [the Trivy manual](/docs/trivy/).
+Zarf handles packaging and delivery. When the far side needs a long-lived, multi-team registry with replication, scanning, quotas, and access control, run [Harbor](/docs/harbor/) there and point `zarf init` at it as an external registry. When you deliver a whole platform as several packages, [the UDS manual](/docs/uds/) covers bundles, which group Zarf packages into one deployable unit. For signing concepts beyond Zarf's own commands, see [the Cosign manual](/docs/cosign/). For scanning the SBOMs and images a package carries, see [the Trivy manual](/docs/trivy/).
 
-Zarf v1.0 introduced a new definition format. Definitions that start with `apiVersion: zarf.dev/v1beta1` use the new schema this manual teaches. Definitions with no `apiVersion` are the older **v1alpha1** schema, which you still meet in most existing repositories. v1alpha1 is deprecated: create-time commands will need `--features=v1alpha1=true` from February 2027, deploy-time commands from March 2027, and support ends in May 2027.
+### Two Definition Formats
+
+Zarf v1.0 introduced a new format for `zarf.yaml`, so you meet two formats in practice:
+
+- **v1beta1**: the definition starts with `apiVersion: zarf.dev/v1beta1`. This is the format this manual teaches.
+- **v1alpha1**: the definition has no `apiVersion` line. Most existing repositories still use it.
+
+v1alpha1 is deprecated. Create-time commands will need `--features=v1alpha1=true` from February 2027, deploy-time commands from March 2027, and support ends in May 2027. [Read Older Definitions That Use v1alpha1](#read-older-definitions-that-use-v1alpha1) shows how to convert one.
 
 ## Install the CLI
 
-Zarf is one statically compiled binary with no runtime dependencies. Install it on the connected build machine and on the machine that will run deploys on the far side.
+Zarf is one statically compiled binary with no runtime dependencies. Install it on the connected build machine and on the machine that runs deploys on the far side.
 
 Install with Homebrew on macOS or Linux:
 
@@ -50,13 +57,13 @@ On a host without Homebrew, download the release binary for your platform (here 
 $ curl -LO https://github.com/zarf-dev/zarf/releases/download/v1.1.0/zarf_v1.1.0_Linux_amd64
 ```
 
-Download the checksum file published with the release:
+Download the checksum file published with the release. It lets you confirm the download is complete and unchanged:
 
 ```console
 $ curl -LO https://github.com/zarf-dev/zarf/releases/download/v1.1.0/checksums.txt
 ```
 
-Check the binary against it; the matching line must say `OK`:
+Check the binary against it. The matching line must say `OK`:
 
 ```console
 $ sha256sum --ignore-missing -c checksums.txt
@@ -74,19 +81,21 @@ Print the CLI version:
 $ zarf version
 ```
 
-Zarf bundles the tools it relies on, so `zarf tools kubectl`, `zarf tools helm`, and `zarf tools registry` (a wrapper around crane) work on a far-side host that has nothing else installed.
+Zarf bundles the tools it relies on, so `zarf tools kubectl`, `zarf tools helm`, and `zarf tools registry` work on a far-side host that has nothing else installed. `zarf tools registry` wraps crane, a command-line client that lists, copies, and deletes images in a registry.
 
 ## Deploy Zarf
 
-Zarf itself is prebuilt binaries, installed through Homebrew or a GitHub release as [Install the CLI](#install-the-cli) covers, so neither a Helm chart nor a Compose file applies to installing Zarf the program; it publishes no official chart or Compose file for itself. What Zarf deploys into Kubernetes is the init package and the packages you build, and the commands for that are Zarf's own, not `helm install` or `kubectl apply` run by hand. Internally the init package's components are Helm charts bundled inside the Zarf binary, but you never invoke Helm yourself; `zarf init` and `zarf package deploy` are the supported path, and the rest of this manual is their detail.
+Zarf has no server of its own to install. The `zarf` binary is the whole product, and it deploys two kinds of package into a cluster: the init package, once per cluster, and then your own packages. You do not run `helm install` or `kubectl apply` for either one. The packages hold Helm charts, and Zarf installs them for you. The three commands below show the whole lifecycle; the sections after this one explain each step.
 
-Prepare the cluster once. This deploys the in-cluster registry and the Zarf Agent, the init package covered in full in [Initialize a Cluster](#initialize-a-cluster) below:
+Commands that build, deploy, or remove a package stop and ask you to confirm. The examples in this manual add `--confirm` to those commands. It answers yes to the prompts so the command runs without stopping.
+
+Prepare the cluster once. This deploys the in-cluster registry and the Zarf Agent, as [Initialize a Cluster](#initialize-a-cluster) explains:
 
 ```console
 $ zarf init --confirm
 ```
 
-Deploy a built package into the initialized cluster, covered in full in [Deploy Packages](#deploy-packages) below:
+Deploy a built package into the initialized cluster, as [Deploy Packages](#deploy-packages) explains:
 
 ```console
 $ zarf package deploy zarf-package-<name>-<arch>-<version>.tar.zst --confirm
@@ -100,7 +109,7 @@ $ zarf package list
 
 ## Initialize a Cluster
 
-`zarf init` deploys the init package into the cluster your current kubeconfig context points at. Run it once per cluster, before any other deploy. Zarf always acts on the active context, so check it first.
+`zarf init` deploys the init package into the cluster. It gives the cluster a local registry to pull images from and the agent that points pods at it. Run it once per cluster, before any other deploy. Zarf always acts on the cluster your current kubeconfig context points at, so check the context first.
 
 Show the active context:
 
@@ -114,13 +123,13 @@ Initialize with the default components (registry and agent):
 $ zarf init --confirm
 ```
 
-Initialize with the optional Gitea Git server as well, for GitOps tools that need a Git source on the far side:
+Initialize with the optional Gitea Git server as well. Gitea is a small self-hosted Git server. You need it when GitOps tools such as [Argo CD](/docs/argocd/) or [Flux](/docs/flux/) must read their configuration from a Git repository on the far side:
 
 ```console
 $ zarf init --components=git-server --confirm
 ```
 
-On a bare edge host with no cluster yet, the optional `k3s` component installs a single-node K3s cluster on the host and initializes it in the same run. It must run as root, not through `sudo`, so open a root shell first:
+On a bare edge host with no cluster yet, the optional `k3s` component installs K3s, a single-binary Kubernetes distribution, as a single-node cluster on the host and initializes it in the same run. It must run as root, not through `sudo`, so open a root shell first:
 
 ```console
 $ sudo -i
@@ -134,9 +143,9 @@ $ zarf init --components=k3s --confirm
 
 ### Configure the Init Package With Values
 
-From v1.0 the init package takes **values**, not variables or dedicated flags. Values are grouped under `registry`, `agent`, `gitServer`, and `k3s`. The `--storage-class` flag was removed in v1.0; set the storage class through values instead. New installs use the cluster's default storage class.
+From v1.0 the init package takes **values**, not variables or dedicated flags. Values are grouped under `registry`, `agent`, `gitServer`, and `k3s`. The `--storage-class` flag was removed in v1.0, so set the storage class through values instead. New installs use the cluster's default storage class.
 
-Write the values you need:
+Write the values you need, for example a larger registry volume on a faster storage class:
 
 ```yaml
 # init-values.yaml
@@ -163,17 +172,17 @@ $ zarf init --set-values registry.persistence.size=40Gi --confirm
 
 ### Use an External Registry
 
-Use a registry you already run, such as Harbor, instead of the in-cluster one. Zarf skips the registry components and the agent rewrites images to point there:
+You can use a registry you already run, such as Harbor, instead of the in-cluster one. Zarf then skips the registry components, and the agent rewrites images to point at your registry:
 
 ```console
 $ zarf init --registry-url registry.example.test --registry-push-username <user> --registry-push-password <password> --confirm
 ```
 
-A pull-only credential is optional; without `--registry-pull-username` and `--registry-pull-password`, Zarf uses the push credential for pulls too. On later `zarf init` runs, these values come from the saved cluster state and the flags are ignored; change them with `zarf tools update-creds`.
+A pull-only credential is optional. Without `--registry-pull-username` and `--registry-pull-password`, Zarf uses the push credential for pulls too. Zarf saves these settings in its cluster state, a record Zarf keeps in the `zarf` namespace, so later `zarf init` runs ignore the flags. Change the credentials with `zarf tools update-creds`.
 
 ### Carry the Init Package Into an Air Gap
 
-`zarf init` looks for `zarf-init-<arch>-<version>.tar.zst` in the current directory, then in the directory holding the `zarf` binary. Offline, it cannot download one, so you carry it in with the binary.
+`zarf init` needs the init package file, `zarf-init-<arch>-<version>.tar.zst`. It looks in the current directory, then in the directory that holds the `zarf` binary. Offline, it cannot download one, so you carry it in with the binary.
 
 On the connected side, download the init package that matches the CLI version:
 
@@ -181,7 +190,7 @@ On the connected side, download the init package that matches the CLI version:
 $ zarf tools download-init -o .
 ```
 
-Verify it before carrying it. Release init packages are signed with keyless Sigstore signing in the project's GitHub Actions release workflow:
+Verify it before you carry it. The project signs release init packages with keyless Sigstore signing: the signature is tied to the identity of the project's GitHub Actions release workflow instead of a long-lived key. The two flags name the identity and issuer you expect, and exit code 0 means the package is genuine:
 
 ```console
 $ zarf package verify zarf-init-amd64-v1.1.0.tar.zst --certificate-identity "https://github.com/zarf-dev/zarf/.github/workflows/release.yml@refs/tags/v1.1.0" --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
@@ -207,7 +216,7 @@ $ zarf tools get-creds registry
 
 ## Write a Package Definition
 
-A package starts as a directory with a `zarf.yaml` in it. This v1beta1 definition packages one Helm chart, one extra manifest, and their image, plus an optional debugging component:
+With a cluster ready, you write the package. A package starts as a directory with a `zarf.yaml` in it, and that file lists everything the package must carry across the gap. This v1beta1 definition packages one Helm chart, one extra manifest, and their image, plus an optional debugging component:
 
 ```yaml
 apiVersion: zarf.dev/v1beta1                     # <1>
@@ -252,8 +261,8 @@ components:
 - `<4>` Components deploy in the order listed.
 - `<5>` Each chart has exactly one source: `helmRepository`, `oci`, `git`, or `local`. Zarf downloads it at create time and carries it inside the package.
 - `<6>` Maps the package value `.site.message` onto the chart value `.ui.message`.
-- `<7>` Opts this manifest into Go templating, so `{{ .Values.site.message }}` in `configmap.yaml` is filled in at deploy time.
-- `<8>` The image list is what crosses the air gap. An image not listed here does not exist on the far side. Images come from their registry; `source: daemon` takes one from the local Docker Engine (25.0.0 or later) instead.
+- `<7>` Turns on Go templating for this manifest. Zarf replaces `{{ .Values.site.message }}` in `configmap.yaml` with the package value at deploy time.
+- `<8>` The image list is what crosses the air gap. An image not listed here does not exist on the far side. Zarf pulls each image from its registry; `source: daemon` takes it from the local Docker Engine (25.0.0 or later) instead.
 - `<9>` In v1beta1, components are required unless marked `optional: true`.
 
 The matching `values.yaml`:
@@ -275,11 +284,19 @@ data:
   message: "{{ .Values.site.message }}"
 ```
 
-### Reading Older v1alpha1 Definitions
+### Read Older Definitions That Use `v1alpha1`
 
-Most existing packages still use v1alpha1. The differences you meet first: `required: true` instead of `optional`, chart `url` and `version` at the top level of the chart entry, `images` as plain strings, `variables` with `###ZARF_VAR_NAME###` placeholders instead of values, and `###ZARF_PKG_TMPL_NAME###` create-time templates filled with `zarf package create --set`. The v1beta1 schema rejects `variables` and `required` outright.
+You will open v1alpha1 definitions in most existing repositories. These are the differences you meet first:
 
-Convert a v1alpha1 definition; YAML comments and formatting are not preserved:
+- `required: true` instead of `optional`.
+- Chart `url` and `version` at the top level of the chart entry.
+- `images` as plain strings.
+- `variables` with `###ZARF_VAR_NAME###` placeholders instead of values.
+- `###ZARF_PKG_TMPL_NAME###` create-time templates, filled with `zarf package create --set`.
+
+The v1beta1 schema rejects `variables` and `required` outright.
+
+Convert a v1alpha1 definition. The converter does not keep YAML comments or formatting:
 
 ```console
 $ zarf dev upgrade zarf.yaml > zarf-v1beta1.yaml
@@ -289,7 +306,9 @@ The converter refuses definitions that still use features v1beta1 removed (`vari
 
 ### Create-Time Templates
 
-v1beta1 moves create-time templating into its own step. Name the definition `zarf.tpl.yaml`, write placeholders as `[[ .VERSION ]]`, and render it before building. Render with a value from the command line:
+A create-time template fills in a value when you build the package, not when you deploy it. Use it for things that change with every build, such as a version number from your CI pipeline, so one definition file builds many releases. v1beta1 makes this its own step: name the definition `zarf.tpl.yaml`, write placeholders as `[[ .VERSION ]]`, and render it before you build.
+
+Render with a value from the command line:
 
 ```console
 $ zarf dev template --set VERSION=1.0.0
@@ -303,7 +322,7 @@ $ zarf package create zarf.gen.yaml --confirm
 
 ## Build Packages
 
-Building happens on the connected side. Before building, make sure the image list is complete, because a missing image surfaces only on the far side, where you cannot fetch it.
+You build on the connected side. Before you build, make sure the image list is complete. A missing image shows up only on the far side, where you cannot fetch it.
 
 List the images that the definition's charts and manifests reference:
 
@@ -329,6 +348,8 @@ Build the package:
 $ zarf package create . --confirm
 ```
 
+The result is `zarf-package-<name>-<arch>-<version>.tar.zst` in the current directory, with SBOMs inside unless you skip them. Zarf keeps downloaded images in a cache, `~/.zarf-cache` by default, so later builds of the same images are faster.
+
 Build for a different architecture than the build host:
 
 ```console
@@ -347,17 +368,15 @@ Skip SBOM generation when build time matters more than audit data:
 $ zarf package create . --skip-sbom --confirm
 ```
 
-Build a differential package that carries only what changed since a previous build, which shrinks the transfer for small updates:
+Build a differential package, which leaves out the images and Git repositories that a previous package already carries, when they are pinned to a specific version or digest. The new package must have a higher version than the previous one. It shrinks the transfer for small updates. Deploy it only to a cluster where the previous package is already deployed, because the shared images are not inside it:
 
 ```console
 $ zarf package create . --differential ./zarf-package-<name>-<arch>-<old-version>.tar.zst --confirm
 ```
 
-The result is `zarf-package-<name>-<arch>-<version>.tar.zst` in the current directory, with SBOMs inside unless you skipped them.
-
 ## Inspect Packages
 
-Inspect a package before you deploy it, especially one someone else built. Every inspect command works on a local tarball, an `oci://` reference, or (for most) the name of a deployed package.
+Inspect a package before you deploy it, especially one someone else built. Every inspect command works on a local tarball or an `oci://` reference, and most also accept the name of a deployed package.
 
 Print a package's definition without unpacking it:
 
@@ -391,7 +410,7 @@ $ zarf package list
 
 ## Deploy Packages
 
-Deploying happens on the far side, against an initialized cluster. Zarf pushes the images into the cluster's registry, installs the charts and manifests, and records what it deployed in a Secret in the `zarf` namespace.
+You deploy on the far side, against an initialized cluster. Zarf pushes the images into the cluster's registry, installs the charts and manifests, and records what it deployed in a Secret in the `zarf` namespace.
 
 Deploy a package tarball:
 
@@ -403,7 +422,7 @@ $ zarf package deploy zarf-package-<name>-<arch>-<version>.tar.zst --confirm
 `--confirm` skips the reviews of the SBOM, the values, the optional components, and any breaking changes. Drop it when you deploy a package you did not build, and read what Zarf shows you.
 :::
 
-Choose optional components non-interactively; `*` globs and a leading `-` deselects:
+Choose optional components without a prompt. The list accepts `*` as a wildcard, and a leading `-` deselects a component:
 
 ```console
 $ zarf package deploy <package.tar.zst> --components "debug-tools" --confirm
@@ -415,7 +434,7 @@ Override package values from a file:
 $ zarf package deploy <package.tar.zst> --values site-values.yaml --confirm
 ```
 
-Override one value on the command line; booleans and integers are type-inferred:
+Override one value on the command line. Zarf reads `true`, `false`, and whole numbers as booleans and integers, and everything else as a string:
 
 ```console
 $ zarf package deploy <package.tar.zst> --set-values site.message="Maintenance tonight" --confirm
@@ -423,37 +442,53 @@ $ zarf package deploy <package.tar.zst> --set-values site.message="Maintenance t
 
 A v1alpha1 package takes variables instead, with `--set-variables NAME=value`. Older Zarf releases spelled that flag `--set`.
 
-Give a slow cluster more time than the 15-minute default, and more than the default 3 attempts for image pushes and Helm operations:
+Zarf waits for every resource to become ready, gives up after 15 minutes by default, and makes 3 attempts at image pushes, Git pushes, and Helm operations that fail once and can succeed on a second try. Give a slow cluster more time and more attempts:
 
 ```console
 $ zarf package deploy <package.tar.zst> --timeout 30m --retries 5 --confirm
 ```
 
-Deploy a split package by naming its first part; Zarf finds the rest in the same directory:
+Deploy a split package by naming its first part. Zarf finds the other parts in the same directory:
 
 ```console
 $ zarf package deploy zarf-package-<name>-<arch>-<version>.tar.zst.part000 --confirm
 ```
 
-Deploy over HTTPS; the SHA-256 checksum is required for remote tarballs:
+Deploy from an HTTPS URL. Remote tarballs require the SHA-256 checksum, so Zarf can confirm the download:
 
 ```console
 $ zarf package deploy https://packages.example.test/<package.tar.zst> --shasum <sha256> --confirm
 ```
 
+### Deploy a Newer Version of a Package
+
+To upgrade an application, deploy the newer package with the same command you used for the first version. Zarf finds the existing Helm releases and runs a Helm upgrade instead of an install. If an upgrade fails, Zarf rolls the chart back to its last successful release and deletes resources the failed attempt created.
+
+Helm upgrades do not change CustomResourceDefinitions (CRDs, the schemas that add new object kinds to Kubernetes). If the new chart version changes its CRDs, apply them yourself first, as [the Helm manual](/docs/helm/#new-crds-never-appear-after-an-upgrade) shows.
+
 ## The Internal Registry and the Agent
 
-This section explains how images reach pods on the far side, which is what you debug when a pull fails. `zarf package create` pulls every listed image into the tarball. `zarf package deploy` pushes them into the registry that `zarf init` set up (or your external one). The Zarf Agent then rewrites pod image references at admission to point at that registry. For tags that are not pinned to a digest, it appends a CRC32 hash of the original image name, so `ghcr.io/stefanprodan/podinfo:6.4.0` becomes `<registry>/stefanprodan/podinfo:6.4.0-zarf-298505108`. Same-named images from different source registries then cannot overwrite each other.
+This section explains how images reach pods on the far side. It is what you debug when a pull fails. The path has three steps:
 
-The agent mutates everything by default. To exclude a resource or a whole namespace, label it `zarf.dev/agent: ignore`. To make mutation opt-in instead, initialize with `--agent-mutation-policy labeled`; then only resources or namespaces labeled `zarf.dev/agent: mutate` are rewritten.
+1. `zarf package create` pulls every listed image into the tarball.
+2. `zarf package deploy` pushes them into the registry that `zarf init` set up (or your external one).
+3. When a pod is created, the Zarf Agent rewrites its image references to point at that registry.
 
-Open a tunnel to the in-cluster registry; the command prints the local address and keeps running:
+For tags that are not pinned to a digest, the agent also appends a CRC32 hash (a short checksum) of the original image name to the tag. For example, `ghcr.io/stefanprodan/podinfo:6.4.0` becomes `<registry>/stefanprodan/podinfo:6.4.0-zarf-298505108`. Same-named images from different source registries then cannot overwrite each other. To see the image a pod asked for before the rewrite, read the pod's `zarf.dev/original-image-<container-name>` annotation.
+
+The agent rewrites only at creation. Pods that already exist keep their old image references until they are recreated.
+
+The default mutation policy, `all`, mutates everything. To exclude a resource or a whole namespace, label it `zarf.dev/agent: ignore`. To make mutation opt-in instead, initialize with `--agent-mutation-policy labeled`. Then the agent rewrites only resources or namespaces labeled `zarf.dev/agent: mutate`. A label on a resource always wins over a label on its namespace.
+
+`zarf init` labels every namespace that already exists with `zarf.dev/agent: ignore`, because Zarf cannot know that those namespaces' images are in its registry. Deploy packages into namespaces the package creates, or relabel an existing namespace as shown in [When It Breaks](#pods-stuck-in-imagepullbackoff-after-a-deploy).
+
+Open a tunnel to the in-cluster registry. The command prints the local address and keeps running:
 
 ```console
 $ zarf connect registry
 ```
 
-In a second terminal, log your local tooling in to it through the tunnel, using the push password from `zarf tools get-creds registry`:
+In a second terminal, log your local tools in to the registry through the tunnel, using the push password from `zarf tools get-creds registry`:
 
 ```console
 $ zarf tools registry login 127.0.0.1:<tunnel-port> -u zarf-push -p <password>
@@ -472,7 +507,7 @@ $ zarf tools registry ls 127.0.0.1:<tunnel-port>/<repository>
 ```
 
 :::caution
-Prune deletes image data from the registry. Images no deployed package references are removed, and they come back only by redeploying a package that carries them.
+Prune deletes image data from the registry. It removes images that no deployed package references, and they come back only when you redeploy a package that carries them.
 :::
 
 Remove images no deployed package references:
@@ -481,7 +516,7 @@ Remove images no deployed package references:
 $ zarf tools registry prune --confirm
 ```
 
-Push a package's images and repositories into infrastructure you run yourself, without deploying the package. This is how you feed a Harbor that serves clusters Zarf does not manage:
+Push a package's images and repositories into infrastructure you run yourself, without deploying the package. Use this to feed a Harbor that serves clusters Zarf does not manage:
 
 ```console
 $ zarf package mirror-resources <package.tar.zst> --registry-url registry.example.test --registry-push-username <user> --registry-push-password <password> --confirm
@@ -495,7 +530,7 @@ $ zarf package mirror-resources <package.tar.zst> --images --registry-url regist
 
 ## Publish and Pull From an OCI Registry
 
-A package can live in an OCI registry (any registry that stores images, Harbor included) instead of on removable media. The `oci://` prefix marks the reference, and the registry needs a login first with `zarf tools registry login`.
+Removable media is not the only way to move a package. A package can also live in an OCI registry: any registry that follows the Open Container Initiative (OCI) format for images, Harbor included. This suits sites where a registry on the far side receives transfers, or where several sites pull the same release. The `oci://` prefix marks the reference. Log in to the registry first with `zarf tools registry login`.
 
 Publish a built package:
 
@@ -523,9 +558,9 @@ $ zarf init oci://ghcr.io/zarf-dev/packages/v1beta1/init:v1.1.0 --confirm
 
 ## Sign and Verify Packages
 
-A signature lets the far side prove that a package came from you and did not change in transit. Zarf signs the package's `zarf.yaml`, which holds a checksum for every file in the package, and stores the signature inside the package as a Sigstore bundle, `zarf.bundle.sig`. Verification checks the signature and then every file against those checksums. Zarf uses Cosign underneath; [the Cosign manual](/docs/cosign/) explains keys, keyless signing, and trust roots in depth.
+A signature lets the far side prove that a package came from you and did not change in transit. Zarf signs the package's `zarf.yaml`, which holds a checksum for every file in the package. It stores the signature inside the package as a Sigstore bundle, `zarf.bundle.sig`. Verification checks the signature, then checks every file against those checksums. Zarf uses Cosign underneath; [the Cosign manual](/docs/cosign/) explains keys, keyless signing, and trust roots in depth.
 
-Generate a key pair (`cosign.key` and `cosign.pub`); the command prompts for a password:
+Generate a key pair (`cosign.key` and `cosign.pub`). The command prompts for a password that protects the private key:
 
 ```console
 $ zarf tools gen-key
@@ -543,7 +578,7 @@ Sign a package that is already built:
 $ zarf package sign zarf-package-<name>-<arch>-<version>.tar.zst --signing-key ./cosign.key
 ```
 
-Verify a package explicitly; exit code 0 means valid:
+Verify a package explicitly. Exit code 0 means the signature and every file are valid:
 
 ```console
 $ zarf package verify zarf-package-<name>-<arch>-<version>.tar.zst --key ./cosign.pub
@@ -556,12 +591,12 @@ $ zarf package deploy <package.tar.zst> --key ./cosign.pub --verify=always --con
 ```
 
 :::note
-The default verification mode is `if-possible`: a signed package is checked when you supply a key, and an unsigned one deploys anyway. Set `--verify=always` wherever an unsigned package must not deploy. Cloud KMS keys (`awskms://`, `gcpkms://`, `azurekms://`, `hashivault://`) work anywhere a key path does, and `--keyless` signs with an OIDC identity instead of a key.
+The default verification mode is `if-possible`: Zarf checks a signed package when you supply a key, and an unsigned package deploys anyway. Set `--verify=always` wherever an unsigned package must not deploy. Cloud KMS (key management service) keys (`awskms://`, `gcpkms://`, `azurekms://`, `hashivault://`) work anywhere a key path does. `--keyless` signs with an OIDC (OpenID Connect) login identity instead of a key.
 :::
 
 ## Connect to Services
 
-Packages can expose services as named shortcuts; `zarf connect` opens a port-forward tunnel to one without you hunting for pod names.
+After a deploy, you often need to reach a service inside the cluster, for example a web interface or the registry. A package can name its services as shortcuts. `zarf connect` opens a port-forward tunnel (a local port that relays traffic to the service) to one of them, so you do not need to look up pod or service names.
 
 List the shortcuts the deployed packages offer:
 
@@ -593,11 +628,11 @@ Find shortcut names from the label Zarf uses:
 $ zarf tools kubectl get services -A -l zarf.dev/connect-name
 ```
 
-The tunnel lives as long as the command runs; `Ctrl-C` closes it.
+The tunnel stays open while the command runs. Press `Ctrl-C` to close it.
 
 ## Remove Packages and Zarf
 
-Removal runs the package's remove actions and uninstalls its charts.
+When an application is no longer needed, remove its package. Removal runs the package's remove actions (commands the definition can run during `zarf package remove`, under `onRemove`) and uninstalls its charts.
 
 :::caution
 Removing a package deletes the workloads it deployed. Data in PersistentVolumeClaims may survive, but the services stop.
@@ -616,7 +651,7 @@ $ zarf package remove <name> --components <component> --confirm
 ```
 
 :::caution
-`zarf destroy` removes the agent, the in-cluster registry with every image in it, and the Git server. Every deployed package breaks as soon as its pods need to pull an image again. Treat it as the last command you run against a cluster.
+`zarf destroy` removes the agent, the in-cluster registry with every image in it, and the Git server. Every deployed package breaks as soon as its pods need to pull an image again. Run it only when you are retiring Zarf from the cluster.
 :::
 
 Remove Zarf from the cluster:
@@ -627,7 +662,7 @@ $ zarf destroy --confirm
 
 ## Upgrade Zarf in an Air Gap
 
-The CLI and the init package are versioned together, and a mismatched pair is the most common upgrade failure. Upgrade both halves together, and everyone who deploys to the same cluster upgrades together.
+Upgrading Zarf itself means replacing two things: the `zarf` CLI and the init package in the cluster. They are versioned together, and a mismatched pair is the most common upgrade failure. Upgrade both together. Everyone who deploys to the same cluster upgrades at the same time.
 
 :::caution
 From v1.0, Zarf compresses the Secrets that record deployed packages. CLIs older than v1.0 cannot read them, so an old CLI fails against a cluster that a v1.x CLI has touched. Upgrade every operator's CLI before the first v1.x deploy to a shared cluster.
@@ -645,13 +680,13 @@ On the connected side, fetch the init package that matches the new CLI:
 $ zarf tools download-init -v v<new-version> -o .
 ```
 
-Carry the new `zarf` binary and the new `zarf-init-<arch>-v<new-version>.tar.zst` across together. Then re-initialize with the new binary. Init upgrades the registry and agent in place, reuses the registry mode and credentials saved in the cluster state, and leaves deployed packages alone:
+Carry the new `zarf` binary and the new `zarf-init-<arch>-v<new-version>.tar.zst` across together. Then run init again with the new binary. Init upgrades the registry and agent in place, reuses the registry mode and credentials saved in the cluster state, and leaves deployed packages alone:
 
 ```console
 $ zarf init --confirm
 ```
 
-A v1.x init package is configured with values. If your cluster was initialized with v1alpha1 variables, translate them using the migration guide attached to the init package:
+A v1.x init package is configured with values. If you initialized the cluster with v1alpha1 variables, translate them using the migration guide attached to the init package:
 
 ```console
 $ zarf package inspect documentation zarf-init-<arch>-v<new-version>.tar.zst --keys=migration
@@ -667,133 +702,13 @@ Keep the old binary and old init package until the new pair has deployed one rea
 
 ## When It Breaks
 
-### Init Package Missing on the Far Side
-
-Symptom: `zarf init` on the disconnected host cannot find a local init package and offers to download one, which fails offline.
-
-Check what is next to you:
-
-```console
-$ ls zarf-init-*
-```
-
-The file must match the CLI version and the cluster architecture. Fetch the right one on the connected side:
-
-```console
-$ zarf tools download-init -o .
-```
-
-Place it in the directory you run `zarf init` from, or beside the `zarf` binary; Zarf searches both.
-
-### Pods Stuck in ImagePullBackOff After a Deploy
-
-Symptom: the deploy completes or partly completes, then pods sit in `ImagePullBackOff` for an image that is not in the registry. The usual cause is an image referenced only at run time (by an operator, a Job, or chart logic that `zarf dev find-images` could not see when it rendered the templates), so it never entered the package.
-
-Identify the image the cluster is trying to pull:
-
-```console
-$ zarf tools kubectl describe pod <pod> -n <namespace>
-```
-
-Check whether it is in the registry at all:
-
-```console
-$ zarf tools registry catalog
-```
-
-Add the missing image to the component's `images` list, rebuild on the connected side, carry the new package across, and deploy it again:
-
-```console
-$ zarf package create . --confirm
-```
-
-Catch these before shipping: deploy every new package once to a connected test cluster and compare the images it pulled with `zarf package inspect images`.
-
-### Definition Fails Schema Validation
-
-Symptom: `zarf package create` or `zarf dev lint` fails with errors such as `'variables' does not match any of the regexes` or `'required' does not match`.
-
-Cause: the file declares `apiVersion: zarf.dev/v1beta1` but still uses v1alpha1 fields. v1beta1 has no `variables`, `constants`, or `required`; it uses `values` and `optional`.
-
-Check which schema the file declares:
-
-```console
-$ grep apiVersion zarf.yaml
-```
-
-Either convert the fields (see [Reading Older v1alpha1 Definitions](#reading-older-v1alpha1-definitions)) or remove the `apiVersion` line to stay on v1alpha1 until you migrate.
-
-### Registry Pushes Fail Mid-Deploy
-
-Symptom: the image push phase of a deploy errors and retries, then the deploy dies, or pushes slow to a crawl and time out.
-
-Check the registry pods:
-
-```console
-$ zarf tools kubectl get pods -n zarf
-```
-
-Check the registry volume claim and its size:
-
-```console
-$ zarf tools kubectl get pvc -n zarf
-```
-
-Retry with more patience:
-
-```console
-$ zarf package deploy <package.tar.zst> --retries 10 --timeout 30m --confirm
-```
-
-If the volume is full, prune unreferenced images and rerun the deploy. For a lasting fix, raise `registry.persistence.size` in the init values and run `zarf init` again:
-
-```console
-$ zarf tools registry prune --confirm
-```
-
-### Signature Verification Fails
-
-Symptom: deploy or inspect of a signed package fails signature validation, or a package you expected to be checked deploys without any check.
-
-Verify explicitly to separate a wrong key from a changed package:
-
-```console
-$ zarf package verify <package.tar.zst> --key ./cosign.pub
-```
-
-The wrong public key and a modified package fail the same way, so confirm the key pair first. With the right key, a failure means the package changed after signing: fetch a fresh copy and treat this one as suspect. If an unsigned package deployed without complaint, the mode was the default `if-possible`; set `--verify=always`. After a key rotation, re-sign the package with the new key:
-
-```console
-$ zarf package sign <package.tar.zst> --signing-key ./new-cosign.key --overwrite
-```
-
-### Architecture Mismatch
-
-Symptom: the deploy refuses because the package architecture does not match the cluster nodes, or pods crash with `exec format error`.
-
-Check what the package was built for:
-
-```console
-$ zarf package inspect definition <package.tar.zst>
-```
-
-Check what the nodes are:
-
-```console
-$ zarf tools kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}'
-```
-
-Rebuild for the right target:
-
-```console
-$ zarf package create . -a arm64 --confirm
-```
-
-The architecture is part of the file name, so a file named `zarf-package-web-stack-amd64-1.0.0.tar.zst` will not run on an arm64 edge host.
+Each entry starts with what you see, then gives the likely causes, the command that tells them apart, and the fix.
 
 ### Deploy Fails Before Any Component Runs
 
 Symptom: the deploy fails immediately, unable to reach a cluster or to find Zarf's state in it.
+
+Cause: the kubeconfig points at the wrong cluster, or the cluster was never initialized. The first cause is most common on a laptop that has contexts for several clusters.
 
 Check which cluster the kubeconfig points at:
 
@@ -807,11 +722,200 @@ Check whether that cluster was ever initialized:
 $ zarf tools kubectl get pods -n zarf
 ```
 
-Switch to the intended context, or run `zarf init` if the cluster was never initialized. A laptop that talks to several clusters hits this first. If the error mentions reading package state after a CLI upgrade, see the caution in [Upgrade Zarf in an Air Gap](#upgrade-zarf-in-an-air-gap).
+Fix: switch to the intended context, or run `zarf init` if the cluster was never initialized. If the error mentions reading package state after a CLI upgrade, an operator is using a CLI older than v1.0; see the caution in [Upgrade Zarf in an Air Gap](#upgrade-zarf-in-an-air-gap).
 
-### Resuming After a Partial Deploy
+### `zarf init` Asks to Download the Init Package Offline
 
-Symptom: a deploy died partway: the transfer was interrupted, the cluster rebooted, or a later component failed after earlier ones landed.
+Symptom: `zarf init` on the disconnected host cannot find a local init package and offers to download one, which fails offline.
+
+Cause: the init package is missing, is in another directory, or is for a different CLI version or architecture.
+
+Check what is in the current directory:
+
+```console
+$ ls zarf-init-*
+```
+
+Fix: the file must match the CLI version and the cluster architecture. Fetch the right one on the connected side:
+
+```console
+$ zarf tools download-init -o .
+```
+
+Place it in the directory you run `zarf init` from, or beside the `zarf` binary. Zarf searches both.
+
+### `zarf init` Stalls at the Seed Registry
+
+Symptom: `zarf init` waits on the `zarf-seed-registry` component and then times out, and the registry pod in the `zarf` namespace cannot pull its image.
+
+Cause: by default the registry runs in NodePort mode, where each node's kubelet pulls images from the registry through a NodePort on `127.0.0.1`. Clusters that use NFTables (the newer Linux packet filter) for that traffic, IPv6-only clusters, and firewalls that block traffic between nodes stop that connection.
+
+List the pods in the `zarf` namespace:
+
+```console
+$ zarf tools kubectl get pods -n zarf
+```
+
+Read the events of the registry pod. A pull error for an image on `127.0.0.1:<port>` confirms the cause:
+
+```console
+$ zarf tools kubectl describe pod <registry-pod> -n zarf
+```
+
+Fix: allow the node-to-node traffic your network plugin needs (for example, UDP for VXLAN tunnels) and run init again. If the cluster cannot reach localhost NodePorts at all, use proxy mode, which sends registry traffic through a proxy on each node over mutual TLS. Proxy mode is an alpha feature in v1.1.0:
+
+```console
+$ zarf init --registry-mode=proxy --confirm
+```
+
+### Lint or Create Rejects `variables` or `required`
+
+Symptom: `zarf package create` or `zarf dev lint` fails with errors such as `'variables' does not match any of the regexes` or `'required' does not match`.
+
+Cause: the file declares `apiVersion: zarf.dev/v1beta1` but still uses v1alpha1 fields. v1beta1 has no `variables`, `constants`, or `required`; it uses `values` and `optional`.
+
+Check which schema the file declares:
+
+```console
+$ grep apiVersion zarf.yaml
+```
+
+Fix: convert the fields (see [Read Older Definitions That Use v1alpha1](#read-older-definitions-that-use-v1alpha1)), or remove the `apiVersion` line to stay on v1alpha1 until you migrate.
+
+### Build Runs Out of Disk Space
+
+Symptom: `zarf package create` fails with `no space left on device` while it pulls images or writes the tarball.
+
+Cause: a build needs room for the image cache (`~/.zarf-cache` by default), the temporary files in the system temporary directory, and the finished package. Large images fill a small disk fast.
+
+Check how much space the cache uses:
+
+```console
+$ du -sh ~/.zarf-cache
+```
+
+Fix: clear the cache if it holds images from old builds:
+
+```console
+$ zarf tools clear-cache
+```
+
+Or put the cache and the temporary files on a larger disk:
+
+```console
+$ zarf package create . --cache /mnt/<large-disk>/zarf-cache --tmpdir /mnt/<large-disk>/tmp --confirm
+```
+
+### Pods Stuck in ImagePullBackOff After a Deploy
+
+Symptom: the deploy completes or partly completes, then pods sit in `ImagePullBackOff`.
+
+Causes, most likely first:
+
+1. The image was never in the package. An operator, a Job, or chart logic referenced it only at run time, so `zarf dev find-images` could not see it when it rendered the templates.
+2. The agent did not rewrite the pod. The namespace existed before `zarf init` and carries `zarf.dev/agent: ignore`, or the cluster uses the `labeled` mutation policy and the namespace has no `mutate` label.
+
+Read the pod's events. The failed pull names the image and the error:
+
+```console
+$ zarf tools kubectl describe pod <pod> -n <namespace>
+```
+
+Print only the image the pod is trying to pull:
+
+```console
+$ zarf tools kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.containers[*].image}'
+```
+
+If the image still names its original registry, such as `ghcr.io`, the agent did not rewrite it (cause 2). If it names the Zarf registry with a `-zarf-` tag, the image is missing from the registry (cause 1).
+
+For cause 1, check whether the image is in the registry at all:
+
+```console
+$ zarf tools registry catalog
+```
+
+Add the missing image to the component's `images` list, rebuild on the connected side, carry the new package across, and deploy it again:
+
+```console
+$ zarf package create . --confirm
+```
+
+To catch these before shipping, deploy every new package once to a connected test cluster and compare the images it pulled with `zarf package inspect images`.
+
+For cause 2, check the namespace labels:
+
+```console
+$ zarf tools kubectl get namespace <namespace> --show-labels
+```
+
+Label the namespace so the agent rewrites its pods:
+
+```console
+$ zarf tools kubectl label namespace <namespace> zarf.dev/agent=mutate --overwrite
+```
+
+The agent rewrites only new pods, so recreate the workload's pods:
+
+```console
+$ zarf tools kubectl rollout restart deployment/<name> -n <namespace>
+```
+
+### Image Pushes Fail or Slow Down During a Deploy
+
+Symptom: the image push phase of a deploy errors and retries, then the deploy fails, or pushes slow down until they time out.
+
+Cause: the registry pod is unhealthy, or its volume is full.
+
+Check the registry pods:
+
+```console
+$ zarf tools kubectl get pods -n zarf
+```
+
+Check the registry volume claim and its size:
+
+```console
+$ zarf tools kubectl get pvc -n zarf
+```
+
+Fix: if the registry is healthy but slow, retry with more attempts and a longer timeout:
+
+```console
+$ zarf package deploy <package.tar.zst> --retries 10 --timeout 30m --confirm
+```
+
+If the volume is full, prune unreferenced images and run the deploy again. For a lasting fix, raise `registry.persistence.size` in the init values and run `zarf init` again:
+
+```console
+$ zarf tools registry prune --confirm
+```
+
+### Deploy Waits Then Times Out
+
+Symptom: images push and charts install, then the deploy waits on a component and fails after 15 minutes.
+
+Cause: Zarf waits for every resource in each chart to become ready. A pod that never becomes ready (crashing, `Pending` on storage, or failing to pull an image) holds the deploy until the timeout. A failed upgrade then rolls back.
+
+List the pods in the component's namespace:
+
+```console
+$ zarf tools kubectl get pods -n <namespace>
+```
+
+Read the recent events in that namespace:
+
+```console
+$ zarf tools kubectl get events -n <namespace> --sort-by=.lastTimestamp
+```
+
+Fix: repair what the events show, then deploy again. For image pulls, see [Pods Stuck in ImagePullBackOff After a Deploy](#pods-stuck-in-imagepullbackoff-after-a-deploy). Raise `--timeout` only when the pods are progressing but slow, for example on a small edge host.
+
+### A Deploy Stopped Partway Through
+
+Symptom: a deploy did not finish. The transfer was interrupted, the cluster rebooted, or a later component failed after earlier ones succeeded.
+
+Cause: the components that finished are in the cluster and the rest are not, so the cluster holds part of the package.
 
 See what Zarf recorded as deployed:
 
@@ -819,16 +923,60 @@ See what Zarf recorded as deployed:
 $ zarf package list
 ```
 
-Rerun the identical deploy command; image pushes and chart installs are safe to repeat:
+Fix: run the identical deploy command again. Image pushes are safe to repeat, and charts that already exist get a Helm upgrade instead of a second install:
 
 ```console
 $ zarf package deploy <package.tar.zst> --confirm
 ```
 
-If the package state is too damaged to converge, remove it and deploy fresh:
+If the package state is too damaged to reach a working result, remove the package and deploy it fresh:
 
 ```console
 $ zarf package remove <name> --confirm
+```
+
+### Deploy Rejects the Architecture or Pods Fail With `exec format error`
+
+Symptom: the deploy refuses because the package architecture does not match the cluster nodes, or pods crash with `exec format error`.
+
+Cause: the package was built for one CPU architecture (for example `amd64`) and the nodes run another (for example `arm64`).
+
+Check what the package was built for:
+
+```console
+$ zarf package inspect definition <package.tar.zst>
+```
+
+Check what the nodes are:
+
+```console
+$ zarf tools kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}'
+```
+
+Fix: rebuild for the right target:
+
+```console
+$ zarf package create . -a arm64 --confirm
+```
+
+The architecture is part of the file name, so a file named `zarf-package-web-stack-amd64-1.0.0.tar.zst` does not run on an arm64 edge host.
+
+### Signature Verification Fails
+
+Symptom: deploy or inspect of a signed package fails signature validation, or a package you expected to be checked deploys without any check.
+
+Causes: the wrong public key, a package that changed after signing, or the default verification mode.
+
+Verify explicitly to separate a wrong key from a changed package:
+
+```console
+$ zarf package verify <package.tar.zst> --key ./cosign.pub
+```
+
+Fix: the wrong public key and a modified package fail the same way, so confirm the key pair first. With the right key, a failure means the package changed after signing: fetch a fresh copy and treat this one as suspect. If an unsigned package deployed without complaint, the mode was the default `if-possible`; set `--verify=always`. After a key rotation, sign the package again with the new key:
+
+```console
+$ zarf package sign <package.tar.zst> --signing-key ./new-cosign.key --overwrite
 ```
 
 ## Quick Reference
@@ -840,6 +988,7 @@ $ zarf package remove <name> --confirm
 | Initialize a cluster | `zarf init --confirm` |
 | Initialize with init values | `zarf init --values init-values.yaml --confirm` |
 | Initialize against an external registry | `zarf init --registry-url <host> --registry-push-username <u> --registry-push-password <p> --confirm` |
+| Initialize in proxy registry mode | `zarf init --registry-mode=proxy --confirm` |
 | Print generated credentials | `zarf tools get-creds` |
 | Find images a definition needs | `zarf dev find-images .` |
 | Lint a definition | `zarf dev lint .` |
@@ -847,10 +996,11 @@ $ zarf package remove <name> --confirm
 | Render a create-time template | `zarf dev template --set KEY=value` |
 | Build a package | `zarf package create . --confirm` |
 | Build for arm64, split into 500 MB parts | `zarf package create . -a arm64 -m 500 --confirm` |
+| Clear the build cache | `zarf tools clear-cache` |
 | Show a package's definition | `zarf package inspect definition <pkg>` |
 | List a package's images | `zarf package inspect images <pkg>` |
 | Extract SBOMs | `zarf package inspect sbom <pkg> --output ./sbom` |
-| Deploy | `zarf package deploy <pkg> --confirm` |
+| Deploy or upgrade | `zarf package deploy <pkg> --confirm` |
 | Deploy with values | `zarf package deploy <pkg> --values <file> --set-values <key.path>=<value> --confirm` |
 | Deploy only if signed | `zarf package deploy <pkg> --key cosign.pub --verify=always --confirm` |
 | List deployed packages | `zarf package list` |
@@ -869,6 +1019,9 @@ $ zarf package remove <name> --confirm
 | Deploy `--retries` | 3 attempts |
 | Verification mode `--verify` | `if-possible` |
 | Init package search path | current directory, then the `zarf` binary's directory |
+| Image cache `--cache` | `~/.zarf-cache` |
+| Registry mode `--registry-mode` | `nodeport` on first init, then the mode saved in cluster state |
+| Agent mutation policy `--agent-mutation-policy` | `all` |
 | Agent tag suffix | `-zarf-<crc32 of image name>` on non-digest tags |
 | v1alpha1 support | warning now; opt-in flag from February 2027 (create) and March 2027 (deploy); ends May 2027 |
 
@@ -879,8 +1032,11 @@ $ zarf package remove <name> --confirm
 - [Migrating packages from v1alpha1 to v1beta1](https://docs.zarf.dev/best-practices/v1alpha1-to-v1beta1/) (field mappings, `zarf dev upgrade`, `zarf dev template`)
 - [Variables to Values](https://docs.zarf.dev/best-practices/variables-to-values/) (migrating `###ZARF_VAR_###` variables to package values)
 - [Package values reference](https://docs.zarf.dev/ref/package-values/) (`values.files`, `enableTemplating`, chart value mapping)
-- [The init package](https://docs.zarf.dev/ref/init-package/) (registry, agent mutation and CRC32 suffix, init values, optional components)
+- [The init package](https://docs.zarf.dev/ref/init-package/) (registry modes and their NodePort limits, agent mutation rules, namespace labels set at init, CRC32 suffix, init values, optional components)
+- [Package create reference](https://docs.zarf.dev/ref/create/) (differential packages)
+- [Create differential packages](https://docs.zarf.dev/tutorials/9-package-create-differential/) (what a differential package omits, the higher-version rule)
+- [Package deploy reference](https://docs.zarf.dev/ref/deploy/) (Helm install versus upgrade, CRDs on upgrade, readiness wait, 15-minute timeout, rollback)
 - [Package signing](https://docs.zarf.dev/ref/package-signing/) (what is signed, `zarf.bundle.sig`, KMS and keyless signing)
-- [Zarf CLI command reference](https://docs.zarf.dev/commands/zarf/) (flags and defaults for `init`, `package`, `dev`, `tools`, and `connect`)
+- [Zarf CLI command reference](https://docs.zarf.dev/commands/zarf/) (flags and defaults for `init`, `package`, `dev`, `tools`, and `connect`, including `--cache`, `--tmpdir`, and `--registry-mode`)
 - [Install Zarf](https://docs.zarf.dev/getting-started/install/) (Homebrew tap and release binaries)
 - [Zarf releases](https://github.com/zarf-dev/zarf/releases) (v1.1.0 released 2026-12-03, v1.0.0 released 2026-11-10, init package verification identity)

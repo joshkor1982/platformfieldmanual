@@ -10,34 +10,80 @@ Download the [Linkerd PDF](/field-manuals/linkerd.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers running a Linkerd service mesh from a shell: installing the control plane, injecting the proxy into workloads, proving mutual TLS, reading the golden metrics, routing and retrying HTTP traffic, rotating trust, and the failures you meet most. It leaves out multicluster topologies in depth and writing your own extensions; it only summarizes Linkerd's authorization policy, because the ideas behind client certificates and trust chains belong to the [mTLS and X.509 Field Manual](/docs/mtls_x509/), which you should read first alongside the [Kubernetes Field Manual](/docs/kubernetes/). You need a Kubernetes cluster you administer, the `linkerd` CLI, and `openssl` or `step` to generate certificates for the Helm install.
+This manual covers running a Linkerd service mesh from a shell: installing the control plane, adding the proxy to workloads, proving mutual TLS, reading traffic metrics, restricting which workloads may call a service, routing and retrying HTTP traffic, rotating certificates, upgrading, and the failures you meet most. It leaves out multicluster setups and writing your own extensions. Read [the Kubernetes Field Manual](/docs/kubernetes/) and [the mTLS and X.509 Field Manual](/docs/mtls_x509/) first: this manual assumes you know Pods, Deployments and ServiceAccounts, and how a certificate chain works. You need a Kubernetes cluster you administer, `kubectl`, `helm` if you install with Helm, and the `step` CLI to create certificates. For a first install, go to [Deploy Linkerd](#deploy-linkerd). For a failure, go to [When It Breaks](#when-it-breaks). For commands you use often, go to [Quick Reference](#quick-reference).
 
-It was written against the Linkerd open source project's **edge-26.12.3** release (published 2026-12-11), the matching `linkerd` CLI, and the official **linkerd-crds** and **linkerd-control-plane** Helm charts at **chart version 2026.12.3**. Since Linkerd 2.15 (February 2024), the open source project no longer tags separate "stable" releases; [Choosing Linkerd](#choosing-linkerd) covers what that means for a production install. Every command, flag and CRD field was checked against the official Linkerd documentation on 2026-12-12. Linkerd is a Cloud Native Computing Foundation (CNCF) **graduated** project, the highest of the foundation's three maturity levels (sandbox, incubating, graduated), reached on 2021-07-28 and confirmed current on the CNCF project page on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+It was written against the Linkerd open source project's **edge-26.12.3** release (published 2026-12-11), the matching `linkerd` CLI, and the official **linkerd-crds** and **linkerd-control-plane** Helm charts at **chart version 2026.12.3**. Since February 2024 (Linkerd 2.15), the open source project publishes only "edge" releases and no "stable" releases; [Choosing Linkerd](#choosing-linkerd) explains what that means for a production install. Every command, flag and CRD field was checked against the official Linkerd documentation on 2026-12-12. Linkerd is a Cloud Native Computing Foundation (CNCF) **graduated** project, the highest of the foundation's three maturity levels (sandbox, incubating, graduated). It graduated on 2021-07-28. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
 
 ## What It Is
 
-A service mesh moves networking concerns that every service shares (encryption, identity, retries, timeouts and request-level metrics) out of application code and into a proxy the platform runs beside each workload. [The Istio Field Manual](/docs/istio/) covers that idea in depth; Linkerd is the other CNCF graduated mesh and takes a narrower, more opinionated approach to the same problem.
+A service mesh moves networking jobs that every service needs (encryption, identity, retries, timeouts and per-request metrics) out of application code and into a proxy that runs beside each workload. [The Istio Field Manual](/docs/istio/) covers that idea in depth. Linkerd is the other CNCF graduated mesh. It solves the same problem with fewer features and less configuration.
 
-Linkerd has two parts you meet in every diagnosis:
+Linkerd has two parts, and you meet both in every diagnosis:
 
 | Part | What It Does |
 | --- | --- |
-| Control plane | Three Deployments in the `linkerd` namespace: `destination` (service discovery and routing policy), `identity` (the certificate authority that issues each proxy's workload certificate), and `proxy-injector` (a mutating admission webhook that adds the proxy container to new pods). |
-| Data plane proxy | `linkerd2-proxy`, a micro-proxy written in Rust specifically for Linkerd, not a general-purpose proxy. It runs as a sidecar container in every meshed pod and carries that pod's traffic. |
+| Control plane | Three Deployments in the `linkerd` namespace. `linkerd-destination` tells proxies where services are and which routing and authorization rules apply. `linkerd-identity` is the certificate authority (CA) that issues each proxy its workload certificate. `linkerd-proxy-injector` is a mutating admission webhook: it adds the proxy to each new pod as Kubernetes creates the pod. |
+| Data plane proxy | `linkerd2-proxy`, a small proxy written in Rust only for Linkerd. It runs as a sidecar (an extra container) in every meshed pod and carries all of that pod's traffic. A "meshed" pod is a pod that has this proxy. |
 
-Linkerd does not use Envoy. Where Istio's sidecar and Envoy Gateway's data plane are both Envoy, Linkerd's own proxy is purpose-built: it understands HTTP/1.1, HTTP/2, gRPC and raw TCP well enough to retry, time out and report on them, and little else. The smaller feature surface means a smaller resource footprint per proxy and less configuration to audit, at the cost of the extension mechanisms (WebAssembly filters, a programmable filter chain) that a general-purpose proxy offers. [Choosing Linkerd](#choosing-linkerd) weighs that trade-off against Istio directly.
+Linkerd does not use Envoy, the general-purpose proxy that Istio uses. Linkerd's proxy understands HTTP/1.1, HTTP/2, gRPC and raw TCP well enough to retry, time out and report on them, and little else. Because it does less, each proxy uses less CPU and memory, and you have less configuration to review. The cost is that you cannot extend it: there are no WebAssembly (WASM) plugins and no filter chain to program. [Choosing Linkerd](#choosing-linkerd) compares the two meshes directly.
 
-A concrete example: you add the namespace label `linkerd.io/inject: enabled` to a namespace and restart a Deployment in it. The proxy-injector webhook adds a `linkerd-proxy` container to each new pod. From that point, every call in or out of the pod passes through the proxy, which requests a short-lived certificate from `identity`, encrypts the connection to any other meshed pod, and records the request's latency and outcome, all without a line of application code changing. That default-on encryption and default-on metrics, with nothing to configure, is Linkerd's central idea.
+Here is a concrete example. You add the annotation `linkerd.io/inject: enabled` to a namespace and restart a Deployment in it. The proxy-injector adds a `linkerd-proxy` container to each new pod. From then on, every call into or out of the pod passes through the proxy. The proxy gets a short-lived certificate from `linkerd-identity`, encrypts each connection to another meshed pod with mutual TLS (mTLS, where both ends prove their identity with a certificate), and records each request's latency and result. The application code does not change. This is Linkerd's central idea: encryption and metrics are on by default, with nothing to configure.
 
-Three objects carry the rest of the manual. A **ServiceAccount** is the Kubernetes identity Linkerd ties a workload certificate to; two pods with the same ServiceAccount share one mesh identity. A **Server** is a Linkerd custom resource that names a port on a set of pods, the thing authorization policy protects. An **AuthorizationPolicy** names which clients, identified by ServiceAccount or by mesh identity, may reach a Server. Without any AuthorizationPolicy, meshed pods can reach each other freely once mTLS is working; AuthorizationPolicy only restricts, it does not grant.
+Three objects appear in the rest of the manual:
+
+- A **ServiceAccount** is the Kubernetes identity that Linkerd ties a workload certificate to. Two pods with the same ServiceAccount share one mesh identity.
+- A **Server** is a Linkerd custom resource that names one port on a set of pods. It is the thing that authorization rules protect.
+- An **AuthorizationPolicy** is a Linkerd custom resource that names which clients may reach a Server.
+
+By default, Linkerd allows all traffic: any client, meshed or not, can reach a meshed pod. When you create a Server for a port, Linkerd denies all traffic to that port except from clients that an AuthorizationPolicy allows. [Restrict Which Workloads Can Call a Service](#restrict-which-workloads-can-call-a-service) shows both objects.
 
 ## Deploy Linkerd
 
-Linkerd's control plane runs only on Kubernetes: `identity` and `destination` depend on the Kubernetes API, watch Kubernetes objects and issue certificates tied to ServiceAccounts, and there is no standalone binary to run elsewhere. Docker Compose does not apply. The project ships no hand-maintained plain YAML either; both supported paths generate manifests for you, so there is no separate "On Kubernetes With Manifests" section below.
+Linkerd's control plane runs only on Kubernetes. `linkerd-identity` and `linkerd-destination` read Kubernetes objects and issue certificates tied to ServiceAccounts, and there is no standalone binary for other platforms. Docker Compose does not apply. The project also ships no hand-maintained plain YAML: both supported install paths, Helm and the `linkerd` CLI, generate the manifests for you. Prepare the cluster first, then pick one path.
+
+### Prepare the Cluster
+
+Both install paths need the `linkerd` CLI to check the cluster, and both need the Kubernetes Gateway API custom resource definitions (CRDs). Linkerd uses the Gateway API's `HTTPRoute` resource for routing and authorization, and the `linkerd-crds` chart does not install them by default (its `installGatewayAPI` value is `false`).
+
+The project's install script fetches the latest edge release by default. To pin the release this manual uses, set `LINKERD2_VERSION` first:
+
+```console
+$ export LINKERD2_VERSION=edge-26.12.3
+```
+
+Download and install the CLI:
+
+```console
+$ curl --proto '=https' --tlsv1.2 -sSfL https://run.linkerd.io/install-edge | sh
+```
+
+Add the CLI to your shell's path:
+
+```console
+$ export PATH=$HOME/.linkerd2/bin:$PATH
+```
+
+Check whether the Gateway API CRDs are already installed. The command prints the Gateway API bundle version, or a `NotFound` error when the CRDs are missing:
+
+```console
+$ kubectl get crds/httproutes.gateway.networking.k8s.io -o "jsonpath={.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}"
+```
+
+If they are missing, install the standard channel of the Gateway API. The Linkerd documentation lists Gateway API versions 1.2.1 to 1.5.1 as supported for Linkerd 2.20, the latest major version, and its install command uses v1.5.1. If the cluster already has a version outside that range, change it before you install Linkerd:
+
+```console
+$ kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/standard-install.yaml
+```
+
+Run the pre-install checks. They find a missing permission or an unsupported Kubernetes version before you change the cluster:
+
+```console
+$ linkerd check --pre
+```
 
 ### On Kubernetes With Helm
 
-Choose Helm when you manage the rest of your cluster with Helm, want `helm upgrade` for later changes, or need to template values across environments. The project publishes the official charts, [`linkerd-crds` and `linkerd-control-plane` on the edge Helm repository](https://helm.linkerd.io/edge), maintained by the Linkerd project itself.
+Choose Helm when you manage the rest of your cluster with Helm, want `helm upgrade` for later changes, or need the same values across several environments. The Linkerd project publishes the official charts, `linkerd-crds` and `linkerd-control-plane`, in its [edge Helm repository](https://helm.linkerd.io/edge). [The Helm manual](/docs/helm/) covers Helm itself.
 
 Add the chart repository:
 
@@ -51,59 +97,43 @@ Update your local chart index:
 $ helm repo update
 ```
 
-Helm installs do not generate certificates for you, so create a trust anchor and an issuer certificate first. The `step` CLI (from Smallstep, covered in [the mTLS and X.509 Field Manual](/docs/mtls_x509/)) creates both:
+A Helm install does not create certificates for you. You create two first. The **trust anchor** is the root certificate that every proxy trusts. The **issuer certificate** is an intermediate CA certificate, signed by the trust anchor, that `linkerd-identity` uses to sign each workload certificate. The `step` CLI, covered in [the mTLS and X.509 Field Manual](/docs/mtls_x509/#issuing-through-step-ca), creates both.
+
+Create the trust anchor certificate and key:
 
 ```console
 $ step certificate create root.linkerd.cluster.local ca.crt ca.key --profile root-ca --no-password --insecure
 ```
 
-Issue an intermediate certificate that `identity` uses to sign workload certificates, valid for one year:
+Create the issuer certificate and key, signed by the trust anchor and valid for one year (8760 hours):
 
 ```console
 $ step certificate create identity.linkerd.cluster.local issuer.crt issuer.key --profile intermediate-ca --not-after 8760h --no-password --insecure --ca ca.crt --ca-key ca.key
 ```
 
-Install the CRDs chart first; Linkerd requires its CRDs to exist before the control plane chart installs:
+Install the CRDs chart first. The control plane chart needs Linkerd's CRDs to exist before it installs:
 
 ```console
 $ helm install linkerd-crds linkerd-edge/linkerd-crds --version 2026.12.3 -n linkerd --create-namespace
 ```
 
-Install the control plane chart, passing the trust anchor and issuer material by file so neither key touches your values file:
+Install the control plane chart. Pass the trust anchor and issuer files with `--set-file`, so that no key is written into a values file:
 
 ```console
 $ helm install linkerd-control-plane linkerd-edge/linkerd-control-plane --version 2026.12.3 -n linkerd --set-file identityTrustAnchorsPEM=ca.crt --set-file identity.issuer.tls.crtPEM=issuer.crt --set-file identity.issuer.tls.keyPEM=issuer.key
 ```
 
-Confirm every component is healthy:
+Confirm that every component is healthy:
 
 ```console
 $ linkerd check
 ```
 
-A commonly changed value is `proxy.resources`, the CPU and memory request and limit injected into every sidecar; raise it from the chart default if your workloads push high request rates. `identity.issuer.tls.crtPEM` and the matching key are the two values you rotate when the issuer certificate nears its one-year expiry; [Rotate Trust](#rotate-trust) covers that without downtime.
+Keep any other settings you change in a values file, for example `values.yaml`, and pass it with `-f values.yaml` on every install and upgrade. The later commands in this manual include `-f values.yaml`; leave it out if you keep no custom settings. A setting that people often change is `proxy.resources`, the CPU and memory requests and limits that Linkerd gives every proxy. Raise it when your workloads handle high request rates. The two `identity.issuer.tls` values are the ones you replace when the issuer certificate nears expiry; [Rotate Certificates](#rotate-certificates) covers that.
 
-### With the linkerd CLI Installer
+### With the `linkerd` CLI Installer
 
-Choose the CLI installer for a quick lab, or when you want one tool for install, upgrade and diagnosis. It renders the same kind of manifests as Helm and still needs certificates, but it generates a working trust anchor for you if you do not supply one.
-
-Install the CLI itself from the project's install script. By default this fetches the latest edge release; pin one with `export LINKERD2_VERSION=edge-26.12.3` first if you need a specific version:
-
-```console
-$ curl --proto '=https' --tlsv1.2 -sSfL https://run.linkerd.io/install-edge | sh
-```
-
-Add the CLI to your shell's path:
-
-```console
-$ export PATH=$HOME/.linkerd2/bin:$PATH
-```
-
-Run the pre-install checks. This catches a missing permission or an incompatible Kubernetes version before you change the cluster:
-
-```console
-$ linkerd check --pre
-```
+Choose the CLI installer for a lab, or when you want one tool for install, upgrade and diagnosis. It renders the same kind of manifests as Helm. If you do not supply certificates, it creates a trust anchor and issuer for you.
 
 Render and apply the CRDs:
 
@@ -111,105 +141,174 @@ Render and apply the CRDs:
 $ linkerd install --crds | kubectl apply -f -
 ```
 
-Render and apply the control plane. Without further flags this generates its own trust anchor, which is fine for a lab and wrong for anything you intend to keep:
+Render and apply the control plane. Without certificate flags, this creates one certificate that serves as both the trust anchor and the issuer, and it expires after 365 days. That is fine for a lab and wrong for a cluster you intend to keep:
 
 ```console
 $ linkerd install | kubectl apply -f -
 ```
 
-Confirm every component is healthy, the same check that follows a Helm install:
+Confirm that every component is healthy, the same check that follows a Helm install:
 
 ```console
 $ linkerd check
 ```
 
-Either method is a lab starting point. Before relying on an install, decide who owns certificate rotation (see [Rotate Trust](#rotate-trust)), size `proxy.resources` from a real workload, and read [Choosing Linkerd](#choosing-linkerd) for what "stable" means for the binaries you are running. The [Secrets manual](/docs/secrets/) covers keeping the issuer key out of Git once you move past a lab trust anchor.
+Treat either path as a lab starting point. Before you rely on an install, decide who renews the certificates (see [Rotate Certificates](#rotate-certificates)), size `proxy.resources` from a real workload, and read [Choosing Linkerd](#choosing-linkerd) for what edge releases mean for the binaries you run. When you move past a lab trust anchor, keep the issuer key out of Git; [the Secrets manual](/docs/secrets/) covers where it belongs instead.
 
 ## Inject the Proxy
 
-A control plane with no meshed workloads encrypts nothing. Injection is the step that adds `linkerd2-proxy` to a pod, and you can do it per namespace or per workload.
+A control plane with no meshed workloads encrypts nothing. Injection adds the Linkerd proxy to a pod. You can inject a whole namespace or one workload at a time.
 
-Label a namespace so every pod created in it from now on gets the proxy:
+Linkerd uses an annotation, not a label, to mark what to inject. Annotate a namespace so that every pod created in it from now on gets the proxy:
 
 ```console
 $ kubectl annotate namespace <namespace> linkerd.io/inject=enabled
 ```
 
-Existing pods in that namespace are untouched until they restart, because injection happens at pod creation through the webhook. Trigger a rollout to inject already-running workloads:
+The webhook injects pods only when Kubernetes creates them, so pods that already run in that namespace stay unmeshed until they restart. Restart a Deployment to inject its pods:
 
 ```console
 $ kubectl rollout restart deployment -n <namespace> <deployment>
 ```
 
-To inject one manifest without labeling its namespace, pipe it through the CLI before applying it. This rewrites the pod spec locally and adds the proxy container, the init container that redirects traffic (unless you use the Linkerd CNI plugin), and the required annotations:
+To inject one workload without annotating its namespace, pipe its manifest through `linkerd inject` and apply the result. By default, `linkerd inject` only adds the `linkerd.io/inject: enabled` annotation to the pod template. The webhook then adds the proxy when the new pods start. (`linkerd inject --manual` writes the proxy container into the manifest instead, but then the webhook ignores the pod and Linkerd's configuration annotations do not apply.)
 
 ```console
 $ kubectl get deploy <deployment> -n <namespace> -o yaml | linkerd inject - | kubectl apply -f -
 ```
 
-Confirm a workload is meshed by its container count: a meshed pod shows one more container than its spec requests, the injected `linkerd-proxy`.
+Confirm that a pod is meshed by listing its container names. In this release, Linkerd adds the proxy as a Kubernetes native sidecar, which appears in the pod's `initContainers` list, not in `containers`. A meshed pod shows `linkerd-proxy` on the first line of output. It also shows `linkerd-init`, the container that redirects the pod's traffic to the proxy, unless you use the Linkerd CNI plugin:
 
 ```console
-$ kubectl get pod -n <namespace> <pod> -o jsonpath='{.spec.containers[*].name}'
+$ kubectl get pod -n <namespace> <pod> -o jsonpath='{.spec.initContainers[*].name}{"\n"}{.spec.containers[*].name}{"\n"}'
 ```
 
-Check the proxies specifically, which also validates that each one reached the control plane and has a current certificate:
+Check the proxies. This also confirms that each proxy reached the control plane and holds a current certificate:
 
 ```console
 $ linkerd check --proxy
 ```
 
-## Prove Mutual TLS Is Working
+## See Traffic With the Viz Extension
 
-Linkerd's proxies encrypt and authenticate connections between meshed pods automatically, with no policy required to turn it on. Prove that rather than trust it.
+Once workloads are meshed, you want to see their traffic. The control plane alone does not store metrics. The `linkerd-viz` extension adds that: a Prometheus instance for mesh metrics, a dashboard, and the `linkerd viz` CLI commands. The next section uses it to prove mTLS, so install it now.
 
-List the identity each proxy is presenting and receiving on a live connection with `linkerd viz` (installed in the next section) or inspect a single proxy directly. Query one proxy's own view of a connection's security:
-
-```console
-$ kubectl exec -n <namespace> <pod> -c linkerd-proxy -- linkerd-await --port 4191
-```
-
-The more direct proof is the `tls` field on the golden metrics. After installing the visualization extension below, every edge between two meshed workloads reports `tls="true"` once both ends are meshed, and `tls="false"` or no edge at all when one end is not. A connection between a meshed pod and an unmeshed one is sent in plaintext; Linkerd does not block it by default, it only mTLS-encrypts the hops where both ends are meshed.
-
-Each workload's identity is tied to its Kubernetes ServiceAccount, not its pod name or address: two pods behind the same Deployment, using the same ServiceAccount, present the same identity, for example `<serviceaccount>.<namespace>.serviceaccount.identity.linkerd.cluster.local`. Changing a pod's ServiceAccount changes what it can authenticate as, the same way changing a Cilium pod's labels changes its [Cilium identity](/docs/cilium/#what-it-is).
-
-The control plane's `identity` component issues a leaf certificate to each proxy that expires in 24 hours and is rotated automatically with no restart; you never touch these by hand. The trust anchor and issuer certificate you supplied at install are the credentials you do manage, and [Rotate Trust](#rotate-trust) covers their lifecycle.
-
-## Install the Visualization Extension
-
-The control plane alone issues certificates and routes traffic; it does not store metrics or give you a CLI view of request volume. The `linkerd-viz` extension adds that: a Prometheus instance scoped to mesh metrics, a metrics API, and the `linkerd viz` CLI subcommands.
-
-Install it the same way you installed the control plane, through the CLI's manifest generator:
+Install the extension with the CLI's manifest generator:
 
 ```console
 $ linkerd viz install | kubectl apply -f -
 ```
 
-Confirm it is healthy:
+Confirm that it is healthy:
 
 ```console
-$ linkerd check --proxy
+$ linkerd viz check
 ```
 
-Show the golden metrics (success rate, requests per second, and latency percentiles) for every meshed workload in a namespace:
+Linkerd's **golden metrics** are the three numbers that tell you whether a service is healthy: success rate (the share of requests that did not fail), request rate in requests per second (RPS), and latency at the 50th, 95th and 99th percentiles. Show them for every meshed Deployment in a namespace:
 
 ```console
 $ linkerd viz stat deploy -n <namespace>
 ```
 
-Watch live requests between two workloads, useful when a symptom is intermittent and you need to see it happen:
+Watch live requests to one workload. This helps when a problem comes and goes and you need to see it happen:
 
 ```console
 $ linkerd viz tap deploy/<deployment> -n <namespace>
 ```
 
-The viz extension's own Prometheus retains data for a short window by default and is not meant as your long-term metrics store. Scrape or federate the same series into the metrics stack you keep for everything else; [the Prometheus manual](/docs/prometheus/) and [the Observability manual](/docs/observability/) cover retention and alerting.
+The viz extension's Prometheus keeps data for 6 hours by default (`storage.tsdb.retention.time: 6h` in the chart values) and is not a long-term metrics store. Scrape or federate the same series into the metrics stack you keep for everything else. [The Prometheus manual](/docs/prometheus/#federation-and-remote-write) covers federation, remote write and retention, and [the Observability manual](/docs/observability/) covers alerting.
+
+## Prove Mutual TLS Is Working
+
+Linkerd's proxies encrypt and authenticate connections between meshed pods automatically, with no policy needed to turn it on. Do not assume it works; prove it with the viz extension.
+
+List the connections between Deployments in a namespace. The `SECURED` column shows a check mark for each connection that uses mTLS:
+
+```console
+$ linkerd viz edges deployment -n <namespace>
+```
+
+The output has the columns `SRC`, `DST`, `SRC_NS`, `DST_NS` and `SECURED`. A row with no check mark means at least one side is not meshed.
+
+For a per-request view, tap a workload and read the `tls` field on each line:
+
+```console
+$ linkerd viz tap deploy/<deployment> -n <namespace>
+```
+
+A request between two meshed pods shows `tls=true`. A request from an unmeshed client, such as a kubelet health check, shows `tls=no_tls_from_remote`. Linkerd does not block plaintext by default. It encrypts only the connections where both ends are meshed, and accepts plaintext from unmeshed clients until an authorization rule forbids it.
+
+Each workload's identity comes from its Kubernetes ServiceAccount, not its pod name or address. For example, every pod that runs as ServiceAccount `web` in namespace `shop` presents the identity `web.shop.serviceaccount.identity.linkerd.cluster.local`. If you change a pod's ServiceAccount, you change what it can authenticate as. This works like a [Cilium identity](/docs/cilium/#what-it-is), which changes when a pod's labels change.
+
+`linkerd-identity` issues each proxy a workload certificate that expires after 24 hours, and the proxy renews it automatically with no restart. You never touch these certificates by hand. The trust anchor and issuer certificate are the credentials you do manage; [Rotate Certificates](#rotate-certificates) covers them.
+
+## Restrict Which Workloads Can Call a Service
+
+mTLS tells each side who the other is. Authorization uses that identity to decide who may call whom. For example, you can allow only the `web` ServiceAccount to call the `api` pods on port 8080 and reject every other caller.
+
+You need two objects. The Server names the port to protect. Save this as `api-server.yaml`:
+
+```yaml
+apiVersion: policy.linkerd.io/v1beta3
+kind: Server
+metadata:
+  name: api-http
+  namespace: <namespace>
+spec:
+  podSelector:
+    matchLabels:
+      app: api
+  port: 8080
+```
+
+The port must appear in the pods' `ports` list, by number or by name. As soon as this Server exists, Linkerd denies every request to that port that no AuthorizationPolicy allows, including requests from other meshed clients. Linkerd still allows the kubelet's liveness and readiness probes automatically, as long as no route resource (`HTTPRoute` or `GRPCRoute`) is attached to the Server.
+
+The AuthorizationPolicy names the allowed client. Save this as `api-policy.yaml`:
+
+```yaml
+apiVersion: policy.linkerd.io/v1alpha1
+kind: AuthorizationPolicy
+metadata:
+  name: api-from-web
+  namespace: <namespace>
+spec:
+  targetRef:
+    group: policy.linkerd.io
+    kind: Server
+    name: api-http
+  requiredAuthenticationRefs:
+    - name: web
+      kind: ServiceAccount
+```
+
+Apply the policy first, so that the allowed client is never blocked:
+
+```console
+$ kubectl apply -f api-policy.yaml
+```
+
+Apply the Server:
+
+```console
+$ kubectl apply -f api-server.yaml
+```
+
+Show which requests each authorization allows, and how many it rejects:
+
+```console
+$ linkerd viz authz -n <namespace> deploy/api
+```
+
+On a live service, test the rules before you enforce them. Add `accessPolicy: audit` to the Server's `spec`. In audit mode, Linkerd logs and counts the requests it would deny but still lets them through. When `linkerd viz authz` shows no unexpected unauthorized requests, remove the field to enforce the default `deny`.
+
+If you later attach an `HTTPRoute` to the Server, for example to authorize clients by request path, Linkerd stops allowing probes automatically. Then add a route and an authorization for the probe paths too, or the probes fail and Kubernetes restarts the pods. The [Restricting access to services](https://linkerd.io/2-edge/tasks/restricting-access/) task in the Linkerd documentation shows that setup.
 
 ## Route and Retry Traffic
 
-Linkerd routes HTTP traffic using the Kubernetes Gateway API's `HTTPRoute`, the same resource [Istio](/docs/istio/#ingress-with-the-kubernetes-gateway-api) and [Cilium](/docs/cilium/) use for ingress, applied here between internal services rather than at the edge.
+Linkerd routes HTTP traffic between internal services with the Kubernetes Gateway API's `HTTPRoute`, the same resource that [Istio](/docs/istio/#ingress-with-the-kubernetes-gateway-api) and [Cilium](/docs/cilium/) use for ingress. Here, the route attaches to a Service instead of to a gateway at the edge of the cluster.
 
-Save this `HTTPRoute` as `split.yaml`, sending 90 percent of traffic for a Service to one backend and 10 percent to a canary, matched by the `parentRefs` field naming the Service it attaches to:
+This `HTTPRoute` sends 90 percent of the traffic for the `web` Service to the `web` backend and 10 percent to a `web-canary` backend. The `parentRefs` field names the Service that the route attaches to. Save it as `split.yaml`:
 
 ```yaml
 apiVersion: gateway.networking.k8s.io/v1
@@ -239,150 +338,343 @@ Apply it:
 $ kubectl apply -f split.yaml
 ```
 
-Retries and timeouts are configured on the `Service` directly, through annotations the proxy reads, rather than on the route. Add this annotation to retry idempotent GET requests up to the proxy's limit, and remove it from any endpoint that is not safe to repeat:
+You set retries and timeouts with annotations that the proxy reads. Put them on the Service, or on an `HTTPRoute` to override the Service's values for that route. Retry only idempotent requests, which have the same effect when sent twice, such as a GET that reads data. Never retry a request that is not safe to repeat, such as one that charges a payment. A retry annotation on a Service applies to every request to that Service, so put it on the Service only when all of its requests are safe to repeat. Otherwise, put it on an `HTTPRoute` that matches only the safe requests.
+
+Retry requests that fail with a 5xx status code:
 
 ```console
 $ kubectl annotate service web -n <namespace> retry.linkerd.io/http=5xx
 ```
 
-Set a per-request timeout the same way, as a duration string:
+The proxy retries each failed request once by default. Set `retry.linkerd.io/limit` to change the number of retries. The proxy never retries a request whose body is larger than 64 KiB. Retries happen on the client side, in the calling pod's proxy. When a route has several backends, such as the 90/10 split above, each retry can go to a different backend.
+
+Set a timeout for the whole request, as a duration with a unit:
 
 ```console
 $ kubectl annotate service web -n <namespace> timeout.linkerd.io/request=300ms
 ```
 
-A retry budget protects a struggling backend from a thundering herd of retries; the proxy caps retries as a ratio of original requests rather than retrying every failure unconditionally. Watch `linkerd viz stat` before and after adding a retry annotation: success rate should rise and request volume to the backend should rise only by the budgeted amount, not multiply unbounded.
+Each retry adds load to a backend that may already be failing. Watch `linkerd viz stat` before and after you add a retry annotation: the success rate should rise, and the request rate to the backend should rise by no more than the retry limit allows.
 
-## Rotate Trust
+## Rotate Certificates
 
-The trust anchor and issuer certificate you generated at install time are the one piece of Linkerd's mTLS that does not rotate itself. Plan for both.
+You now have a working mesh. The trust anchor and issuer certificate that you created at install are the only parts of Linkerd's mTLS that do not renew themselves, so plan for both. `linkerd check` warns when either one is valid for less than 60 days. For background on certificate chains and rotation, see [Rotating Trust Without an Outage](/docs/mtls_x509/#rotating-trust-without-an-outage) in the mTLS manual.
 
-The issuer certificate and key, the one `identity` uses to sign workload certificates, expires on the schedule you set at creation (8,760 hours, one year, in the install commands above). Generate a new issuer certificate from the same trust anchor before the old one expires, then update the running control plane without restarting every workload:
+### Rotate the Issuer Certificate
 
-```console
-$ helm upgrade linkerd-control-plane linkerd-edge/linkerd-control-plane --version 2026.12.3 -n linkerd --set-file identityTrustAnchorsPEM=ca.crt --set-file identity.issuer.tls.crtPEM=issuer-new.crt --set-file identity.issuer.tls.keyPEM=issuer-new.key
-```
+The issuer certificate expires on the date you set when you created it (8760 hours, one year, in the commands above). This procedure needs the trust anchor key (`ca.key`) that you created with `step`. If you installed with the CLI and let it create the certificates, one certificate serves as both anchor and issuer, so follow [Rotate the Trust Anchor](#rotate-the-trust-anchor) instead and create your own anchor and issuer there.
 
-Rotating the trust anchor itself, the root that every proxy trusts, is a bigger operation: every proxy must be given the new anchor before the old one is removed, because a proxy that only trusts the old anchor rejects connections signed under the new one. Test this on a disposable cluster with two anchors trusted simultaneously before attempting it on anything live, and never let the anchor and issuer lapse at the same time you are testing a rotation. For an external CA, Linkerd's control plane credentials can be issued and rotated by cert-manager (covered in [the cert-manager Field Manual](/docs/cert_manager/)) instead of the manual `step` flow shown here, which removes the manual renewal step entirely.
-
-## Operate Disconnected
-
-A proxy that cannot reach `identity` to renew its 24-hour leaf certificate is the first thing to fail on a site that loses its uplink to the control plane, if the control plane itself is remote. Keep the control plane local to any site that must keep working while partitioned; Linkerd gives you no mechanism to extend `identity`'s reach across a link you expect to drop.
-
-Test disconnection on purpose before relying on it. Mesh two workloads on a lab cluster, confirm `tls="true"` between them, then block the control plane's Service address with a reversible firewall rule while leaving existing pod-to-pod traffic alone. Existing connections and already-issued leaf certificates keep working until they expire; a new pod injected during the outage, or a proxy whose 24-hour certificate lapses during the outage, cannot get a new one until `identity` is reachable again. Record how long your test outage ran against that 24-hour window, then restore connectivity and confirm every proxy's certificate is current with `linkerd check --proxy`.
-
-## Upgrade the Control Plane
-
-Because the open source project only publishes edge releases, every upgrade crosses a release built within the last week rather than a long-tested minor version. Read that release's entry in the [edge release roundups](https://linkerd.io/blog/) before upgrading, and keep the previous release's rendered manifests or Helm values so you can compare or roll back.
-
-Run the pre-upgrade checks, which also catch a drifted CRD version:
+Before the issuer expires, create a new issuer certificate and key, signed by the same trust anchor:
 
 ```console
-$ linkerd check --pre
+$ step certificate create identity.linkerd.cluster.local issuer-new.crt issuer-new.key --profile intermediate-ca --not-after 8760h --no-password --insecure --ca ca.crt --ca-key ca.key
 ```
 
-Upgrade the CRDs chart first, then the control plane chart, in the same order as the original install:
+Give the new issuer to the running control plane. Pass your values file too: when you give `helm upgrade` any `--set` or `-f` option, Helm resets every setting you leave out to the chart default (see [Values Lost or Old Values Reappear](/docs/helm/#values-lost-or-old-values-reappear) in the Helm manual):
 
 ```console
-$ helm upgrade linkerd-crds linkerd-edge/linkerd-crds --version <new-chart-version> -n linkerd
+$ helm upgrade linkerd-control-plane linkerd-edge/linkerd-control-plane --version 2026.12.3 -n linkerd -f values.yaml --set-file identityTrustAnchorsPEM=ca.crt --set-file identity.issuer.tls.crtPEM=issuer-new.crt --set-file identity.issuer.tls.keyPEM=issuer-new.key
 ```
+
+If you installed with the CLI and supplied your own certificates, give the new issuer to the control plane with `linkerd upgrade` instead:
 
 ```console
-$ helm upgrade linkerd-control-plane linkerd-edge/linkerd-control-plane --version <new-chart-version> -n linkerd --set-file identityTrustAnchorsPEM=ca.crt --set-file identity.issuer.tls.crtPEM=issuer.crt --set-file identity.issuer.tls.keyPEM=issuer.key
+$ linkerd upgrade --identity-issuer-certificate-file=issuer-new.crt --identity-issuer-key-file=issuer-new.key | kubectl apply -f -
 ```
 
-An upgraded control plane does not upgrade already-injected proxies; a pod keeps the proxy version it was injected with until it restarts. Roll your workloads after a control plane upgrade and confirm the fleet is on one proxy version:
+Confirm that `linkerd-identity` loaded the new issuer. Look for an `IssuerUpdated` event:
+
+```console
+$ kubectl get events --field-selector reason=IssuerUpdated -n linkerd
+```
+
+Proxies receive certificates from the new issuer when they next renew, within 24 hours. To switch them now, restart the meshed workloads:
+
+```console
+$ kubectl rollout restart deployment -n <namespace>
+```
+
+Confirm that every proxy is healthy and no expiry warning remains:
 
 ```console
 $ linkerd check --proxy
 ```
 
-## Choosing Linkerd
+### Rotate the Trust Anchor
 
-Linkerd and Istio solve the same problem for a Kubernetes platform: encrypted, observable, policy-controlled traffic between services, with no application code change. Both are CNCF graduated projects, and either one is a defensible choice. The real differences are in shape, not in whether the idea works.
+Rotating the trust anchor, the root that every proxy trusts, takes more steps. A proxy that trusts only the old anchor rejects certificates signed under the new one. So you first make every proxy trust both anchors, then move to a new issuer, then remove the old anchor. In short:
 
-| Axis | Linkerd | Istio |
-| --- | --- | --- |
-| Data plane proxy | `linkerd2-proxy`, a purpose-built Rust micro-proxy | Envoy (sidecar mode) or ztunnel plus optional Envoy waypoints (ambient mode) |
-| Sidecarless option | None; every meshed pod runs the proxy as a sidecar | [Ambient mode](/docs/istio/#ambient-mode) moves L4 to a per-node proxy and makes L7 optional per namespace |
-| L7 extensibility | None by design; no WASM plugins, no filter chain to author | Envoy's filter chain and WASM plugins, Istio's EnvoyFilter for cases the built-in API does not cover |
-| Traffic routing | Gateway API `HTTPRoute`, retry and timeout annotations on the Service | Gateway API `HTTPRoute`, plus the Istio `VirtualService` and `DestinationRule` for header-based routing, mirroring and fault injection |
-| Resource footprint per proxy | Smaller; a Rust proxy with a narrow feature set | Larger for an Envoy sidecar; ambient mode's per-node ztunnel reduces this at cluster scale |
-| Open source release model | Edge releases only since 2.15 (February 2024); the open source project no longer tags "stable" builds | Every minor release (1.30, 1.31, 1.32, and so on) is produced, tagged and supported by the open source project itself, with no separate vendor-only stable stream |
-| Where supported, signed binaries come from | A vendor distribution; Buoyant Enterprise for Linkerd (BEL) is the primary one, free for individuals and organizations under 50 employees, paid above that for production use | The open source releases themselves; several vendors also offer managed or supported distributions, but using upstream Istio in production needs no vendor relationship |
-| CNI requirement | None required; works with iptables redirect or an optional CNI plugin | Ambient mode requires its own CNI plugin; sidecar mode does not |
+1. Save the current anchor from the `linkerd-identity-trust-roots` ConfigMap.
+2. Create a new anchor with `step certificate create`, the same way as at install.
+3. Combine both anchors into one file, `bundle.crt`, with `step certificate bundle`.
+4. Install the bundle. With Helm, run the issuer `helm upgrade` command from the previous section with `identityTrustAnchorsPEM=bundle.crt` and your current issuer files. With the CLI, run `linkerd upgrade --identity-trust-anchors-file=bundle.crt | kubectl apply -f -`. Restart the meshed workloads, and wait until the `data plane proxies certificate match CA` check in `linkerd check --proxy` passes.
+5. Create a new issuer signed by the new anchor (`--ca ca-new.crt --ca-key ca-new.key` in the `step` command), and install it as in the previous section. With Helm, keep `identityTrustAnchorsPEM=bundle.crt` in that command. Confirm the `IssuerUpdated` event and restart the workloads again.
+6. Remove the old anchor by installing the new anchor alone: `identityTrustAnchorsPEM=ca-new.crt` with Helm, or `linkerd upgrade --identity-trust-anchors-file=ca-new.crt | kubectl apply -f -` with the CLI. Restart the workloads and run `linkerd check --proxy`.
 
-Pick Linkerd when the resource cost and configuration surface of a general-purpose proxy are the problem you are solving, when your routing needs stop at weighted splits, retries and timeouts, and when you are comfortable running the open source project's edge releases directly, building from source, or paying for a vendor distribution for signed, support-backed binaries. Pick Istio when you need Envoy's L7 depth (WASM, header manipulation, fault injection, a large ecosystem of Envoy-based tooling), when ambient mode's per-node proxy matters at your cluster's scale, or when running every release directly from the open source project, with no separate stable-versus-edge distinction, matters more than proxy footprint. Running both is uncommon and not a supported combination; choose one mesh per cluster.
+The first three steps use these commands. Save the current trust anchor to a file. Certificates are not secret, so reading them from the cluster is safe:
+
+```console
+$ kubectl -n linkerd get cm linkerd-identity-trust-roots -o=jsonpath='{.data.ca-bundle\.crt}' > original-trust.crt
+```
+
+Create the new trust anchor certificate and key. Store the new key as carefully as the old one; you need it to sign every future issuer:
+
+```console
+$ step certificate create root.linkerd.cluster.local ca-new.crt ca-new.key --profile root-ca --no-password --insecure
+```
+
+Combine the new anchor and the current anchor into one bundle:
+
+```console
+$ step certificate bundle ca-new.crt original-trust.crt bundle.crt
+```
+
+Practice the full procedure on a disposable cluster first. Never let the trust anchor or the issuer expire while a rotation is in progress. To avoid manual renewal entirely, let cert-manager issue and renew the issuer certificate; [the cert-manager Field Manual](/docs/cert_manager/) covers cert-manager, and the Linkerd documentation describes the setup.
+
+## Upgrade Linkerd
+
+Linkerd changes often, so upgrades are routine. The open source project publishes edge releases weekly or close to weekly, so each upgrade moves you to a recent build rather than a long-tested minor version. Before you upgrade, read that release's notes in the [Linkerd releases](https://linkerd.io/releases/) list and keep the previous release's Helm values or rendered manifests so that you can compare or roll back.
+
+Confirm that the current install is healthy before you change it. (Do not use `linkerd check --pre` here; it is for a cluster with no Linkerd installed.)
+
+```console
+$ linkerd check
+```
+
+Upgrade the CLI first, with the same install script you used at install. Set `LINKERD2_VERSION` to the target release to pin it:
+
+```console
+$ curl --proto '=https' --tlsv1.2 -sSfL https://run.linkerd.io/install-edge | sh
+```
+
+Upgrade the control plane next. Upgrade the CRDs first, then the control plane, the same order as the install. Use the commands for the path you installed with.
+
+### Upgrade a Helm Install
+
+Update your local chart index:
+
+```console
+$ helm repo update
+```
+
+Upgrade the CRDs chart:
+
+```console
+$ helm upgrade linkerd-crds linkerd-edge/linkerd-crds --version <new-chart-version> -n linkerd
+```
+
+Upgrade the control plane chart, with your values file and the current certificate files:
+
+```console
+$ helm upgrade linkerd-control-plane linkerd-edge/linkerd-control-plane --version <new-chart-version> -n linkerd -f values.yaml --set-file identityTrustAnchorsPEM=ca.crt --set-file identity.issuer.tls.crtPEM=issuer.crt --set-file identity.issuer.tls.keyPEM=issuer.key
+```
+
+### Upgrade a CLI Install
+
+Render and apply the new CRDs:
+
+```console
+$ linkerd upgrade --crds | kubectl apply -f -
+```
+
+Render and apply the new control plane:
+
+```console
+$ linkerd upgrade | kubectl apply -f -
+```
+
+Remove objects that the new release no longer uses:
+
+```console
+$ linkerd prune | kubectl delete -f -
+```
+
+### Upgrade the Proxies
+
+An upgraded control plane does not change the proxies that already run. Pods are immutable in Kubernetes, so a pod keeps the proxy version it was injected with until it restarts. Restart the meshed workloads in each namespace:
+
+```console
+$ kubectl rollout restart deployment -n <namespace>
+```
+
+Confirm that every proxy now runs the same version as the control plane:
+
+```console
+$ linkerd check --proxy
+```
+
+## Operate Disconnected
+
+Some sites lose their network link for hours or days. On such a site, the first thing to fail is a proxy that cannot reach `linkerd-identity` to renew its 24-hour workload certificate, if the control plane runs on the far side of the link. Run the control plane locally at every site that must keep working while cut off. Linkerd has no feature that lets proxies renew certificates without reaching `linkerd-identity`.
+
+Test a disconnection on purpose before you rely on it:
+
+1. Mesh two workloads on a lab cluster and confirm that `linkerd viz edges` shows them as secured.
+2. Block the control plane's Service addresses with a firewall rule you can remove, and leave pod-to-pod traffic open.
+3. Watch what happens. Existing connections and certificates already issued keep working until they expire. A pod created during the outage, or a proxy whose 24-hour certificate expires during it, cannot get a certificate until `linkerd-identity` is reachable again.
+4. Record how long the test outage ran compared with the 24-hour certificate lifetime.
+5. Remove the rule and confirm that every proxy has a current certificate with `linkerd check --proxy`.
+
+If you install from a private registry on a disconnected site, mirror the images the rendered manifests reference before you install or upgrade.
 
 ## When It Breaks
 
-### Proxy Not Injected
+Start most diagnoses with `linkerd check`, then `linkerd check --proxy`. Each failed check prints a hint and a link to the matching entry in the Linkerd documentation.
 
-Symptom: a pod in a labeled namespace starts with no `linkerd-proxy` container. Likely causes, in order: the pod was already running before you labeled the namespace, the namespace or pod carries an explicit `linkerd.io/inject: disabled` annotation that overrides the namespace label, or the proxy-injector webhook itself is unhealthy. Check the webhook:
+### Pod Starts Without the Proxy
+
+Symptom: a pod in an annotated namespace has no `linkerd-proxy` container in either `initContainers` or `containers`. Likely causes, in order:
+
+1. The pod was already running before you annotated the namespace. The webhook injects only new pods.
+2. The pod or its workload carries `linkerd.io/inject: disabled`, which overrides the namespace annotation.
+3. The namespace has a label instead of an annotation. `kubectl label` does not enable injection.
+4. The proxy-injector webhook is unhealthy.
+
+Check the proxy-injector pods:
 
 ```console
 $ kubectl get pods -n linkerd -l linkerd.io/control-plane-component=proxy-injector
 ```
 
-Restart the workload to trigger injection, remove a conflicting `disabled` annotation, or fix the webhook and retry.
-
-### `linkerd check` Fails on Certificate Expiry
-
-Symptom: `linkerd check` reports the issuer certificate or trust anchor is expired or expiring soon. Cause: the one-year validity you set at install has run out, or is about to. This is not an application outage yet; existing connections keep working on their already-issued leaf certificates until those also expire. Generate a new issuer certificate from the same trust anchor and run the Helm upgrade in [Rotate Trust](#rotate-trust) before the deadline, not after.
-
-### Connection Between Two Meshed Pods Reports `tls="false"`
-
-Symptom: `linkerd viz stat` or `linkerd viz tap` shows plaintext between two pods you expected to be meshed. Likely causes: one of the two pods is not actually injected, one pod's proxy has not yet reached the control plane to get its first certificate, or you are reading traffic to or from a third, unmeshed hop in the path. Confirm both pods carry the `linkerd-proxy` container and that both pass `linkerd check --proxy`.
-
-### A Request Fails Only Through the Mesh, Not Direct to the Pod
-
-Symptom: `curl` to the pod's address succeeds; the same request through the Service or an `HTTPRoute` fails or times out. Likely causes: a timeout or retry annotation set too aggressively for the real response time, an `HTTPRoute` whose `backendRefs` point at the wrong Service or port, or an `AuthorizationPolicy` that does not list the caller. List the policy objects in the namespace and compare them against the caller's identity:
+Show the namespace's annotations, to rule out causes 2 and 3:
 
 ```console
-$ kubectl get authorizationpolicy,server -n <namespace>
+$ kubectl get namespace <namespace> -o jsonpath='{.metadata.annotations}'
 ```
 
-Loosen the timeout, fix the route, or add the caller to the authorization policy.
+Fix: restart the workload, remove a conflicting `disabled` annotation, replace a label with an annotation, or fix the webhook and then restart the workload.
 
-### Upgrade Leaves Proxies on Two Versions
+### `linkerd check` Warns That a Certificate Expires Soon
 
-Symptom: after an upgrade, `linkerd check --proxy` warns that proxies are running more than one version. Cause: an upgraded control plane does not touch already-running sidecars; only a pod restart re-injects the current proxy. Roll every Deployment in the mesh and re-run the check.
+Symptom: `linkerd check` reports that the issuer certificate or the trust anchor is expired, or is valid for less than 60 days. Cause: the validity period you set at creation is running out. If the warning is about expiry soon, nothing is broken yet: existing workload certificates keep working until they expire. Once the issuer expires, proxies cannot renew their certificates, and meshed traffic fails within 24 hours. Fix: follow [Rotate the Issuer Certificate](#rotate-the-issuer-certificate), or [Rotate the Trust Anchor](#rotate-the-trust-anchor) if the anchor is the one expiring, before the deadline.
+
+### Connection Between Two Pods Is Not Secured
+
+Symptom: `linkerd viz edges` shows no check mark in `SECURED`, or `linkerd viz tap` shows `tls=no_tls_from_remote`, between two pods you expect to be meshed. Likely causes: one of the pods is not injected, one proxy has not yet received its first certificate, or the traffic comes from a third, unmeshed client such as a health check. Confirm that both pods show `linkerd-proxy` (see [Inject the Proxy](#inject-the-proxy)), then check both proxies:
+
+```console
+$ linkerd check --proxy -n <namespace>
+```
+
+Fix: restart the unmeshed workload so that the webhook injects it.
+
+### Requests Fail Through the Mesh but Work Direct to the Pod
+
+Symptom: a request to the pod's address succeeds, but the same request through the Service or an `HTTPRoute` fails or times out. Likely causes: a timeout annotation shorter than the real response time, an `HTTPRoute` whose `backendRefs` name the wrong Service or port, or a Server that has no AuthorizationPolicy for the caller. List the policy objects in the namespace and compare them with the caller's ServiceAccount:
+
+```console
+$ kubectl get server,authorizationpolicy,httproute -n <namespace>
+```
+
+Fix: raise the timeout, correct the route, or add the caller to the AuthorizationPolicy.
+
+### Requests Are Denied After You Create a Server
+
+Symptom: right after you apply a Server, or attach an `HTTPRoute` to one, requests to its port fail, often with HTTP 403 or gRPC `PermissionDenied`, or the pods' health probes start to fail. Likely causes: a Server denies all traffic that no AuthorizationPolicy allows, and once a route is attached to the Server, that includes the kubelet's probes. Show which requests are unauthorized:
+
+```console
+$ linkerd viz authz -n <namespace> deploy/<deployment>
+```
+
+Fix: add an AuthorizationPolicy for each legitimate caller, and for the probe paths if a route is attached to the Server, or set `accessPolicy: audit` on the Server while you find all the callers. See [Restrict Which Workloads Can Call a Service](#restrict-which-workloads-can-call-a-service).
+
+### HTTPRoute Is Rejected or Has No Effect
+
+Symptom: `kubectl apply` of an `HTTPRoute` fails with `no matches for kind "HTTPRoute"`, or the route applies but the traffic split does not happen. Likely causes: the Gateway API CRDs are not installed, they are a version this Linkerd release does not support, or `parentRefs` does not match the Service name and port. Check the installed Gateway API version:
+
+```console
+$ kubectl get crds/httproutes.gateway.networking.k8s.io -o "jsonpath={.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}"
+```
+
+Fix: install or change to a supported Gateway API version (see [Prepare the Cluster](#prepare-the-cluster)), and make `parentRefs` match the Service exactly.
+
+### Proxies Run Two Versions After an Upgrade
+
+Symptom: after an upgrade, `linkerd check --proxy` warns at `data plane is up-to-date` or `data plane and cli versions match` that some proxies are not running the current version. Cause: an upgraded control plane does not change running pods; only a restart injects the new proxy. Fix: restart every meshed workload, as in [Upgrade the Proxies](#upgrade-the-proxies), and run the check again.
 
 ### CLI and Control Plane Versions Do Not Match
 
-Symptom: `linkerd check` warns about a version mismatch between the CLI and the control plane. Cause: you installed the control plane with one edge release and later downloaded a different edge release of the CLI, or vice versa. Set `LINKERD2_VERSION` to the exact release you installed and reinstall the CLI, or upgrade the control plane to match the CLI you have.
+Symptom: `linkerd check` warns that the CLI version and the control plane version differ. Cause: you installed the control plane with one edge release and later installed a different edge release of the CLI, or the reverse. Show both versions:
+
+```console
+$ linkerd version
+```
+
+Fix: set `LINKERD2_VERSION` to the release the control plane runs and reinstall the CLI, or upgrade the control plane to match the CLI.
+
+## Choosing Linkerd
+
+Linkerd and Istio solve the same problem for a Kubernetes platform: encrypted, observable, policy-controlled traffic between services, with no change to application code. Both are CNCF graduated projects, and either one is a sound choice. They differ in shape, not in whether the idea works.
+
+| Question | Linkerd | Istio |
+| --- | --- | --- |
+| Data plane proxy | `linkerd2-proxy`, a small Rust proxy built for Linkerd | Envoy (sidecar mode), or ztunnel plus optional Envoy waypoint proxies (ambient mode) |
+| Option without sidecars | None; every meshed pod runs the proxy as a sidecar | [Ambient mode](/docs/istio/#ambient-mode) moves Layer 4 (L4, connection level) handling to a proxy on each node and makes Layer 7 (L7, request level) handling optional per namespace |
+| L7 extensibility | None by design; no WASM plugins and no filter chain to write | Envoy's filter chain and WASM plugins, and Istio's EnvoyFilter for cases the built-in API does not cover |
+| Traffic routing | Gateway API `HTTPRoute`, plus retry and timeout annotations | Gateway API `HTTPRoute`, plus Istio's `VirtualService` and `DestinationRule` for header-based routing, mirroring and fault injection |
+| Resources per proxy | Smaller; a Rust proxy with a narrow feature set | Larger for an Envoy sidecar; ambient mode's per-node ztunnel reduces the total on large clusters |
+| Open source releases | Edge releases only since February 2024 (Linkerd 2.15); the open source project publishes no "stable" builds | The open source project produces, tags and supports each minor release itself; there is no separate vendor-only stable stream |
+| Where supported stable binaries come from | A vendor distribution. Buoyant Enterprise for Linkerd (BEL), from the company that created Linkerd, is the one the Linkerd releases page lists. It is free for individuals and companies with fewer than 50 employees; larger companies pay for production use | The open source releases themselves; vendors also offer managed or supported distributions, but upstream Istio in production needs no vendor |
+| CNI plugin | Optional; Linkerd redirects traffic with an init container (`linkerd-init`) or with its own CNI plugin | Ambient mode requires Istio's CNI node agent; sidecar mode does not |
+
+Pick Linkerd when the resource cost and configuration of a general-purpose proxy are the problem you want to remove, when your routing needs stop at weighted splits, retries and timeouts, and when you can run edge releases directly, build from source, or pay for a vendor distribution. Pick Istio when you need Envoy's L7 features (WASM, header changes, fault injection, Envoy-based tools), when ambient mode's per-node proxy matters at your cluster's size, or when you want every release straight from the open source project. Running both meshes in one cluster is not supported; choose one mesh per cluster.
 
 ## Quick Reference
 
+These are the commands and settings from the body of this manual that you return to most.
+
 | Command | Purpose |
 | --- | --- |
-| `linkerd check --pre` | Verify a cluster before installing |
-| `linkerd check` | Verify the control plane |
-| `linkerd check --proxy` | Verify the control plane and every injected proxy |
-| `linkerd install --crds \| kubectl apply -f -` | Generate and apply the CRDs (CLI path) |
-| `linkerd install \| kubectl apply -f -` | Generate and apply the control plane (CLI path) |
+| `linkerd check --pre` | Check a cluster before the first install |
+| `linkerd check` | Check the control plane and installed extensions |
+| `linkerd check --proxy` | Check the control plane and every injected proxy |
+| `linkerd version` | Show the CLI and control plane versions |
+| `linkerd install --crds \| kubectl apply -f -` | Install the CRDs (CLI path) |
+| `linkerd install \| kubectl apply -f -` | Install the control plane (CLI path) |
+| `linkerd upgrade --crds \| kubectl apply -f -` | Upgrade the CRDs (CLI path) |
+| `linkerd upgrade \| kubectl apply -f -` | Upgrade the control plane (CLI path) |
+| `linkerd prune \| kubectl delete -f -` | Remove objects an upgrade no longer uses (CLI path) |
 | `linkerd viz install \| kubectl apply -f -` | Install the metrics and dashboard extension |
-| `kubectl annotate namespace <ns> linkerd.io/inject=enabled` | Mesh every new pod in a namespace |
-| `kubectl get deploy <d> -n <ns> -o yaml \| linkerd inject - \| kubectl apply -f -` | Mesh one workload without labeling its namespace |
-| `linkerd viz stat deploy -n <ns>` | Golden metrics (success rate, RPS, latency) per workload |
-| `linkerd viz tap deploy/<d> -n <ns>` | Live per-request view |
+| `linkerd viz check` | Check the viz extension |
+| `kubectl annotate namespace <namespace> linkerd.io/inject=enabled` | Mesh every new pod in a namespace |
+| `kubectl get deploy <deployment> -n <namespace> -o yaml \| linkerd inject - \| kubectl apply -f -` | Mesh one workload without annotating its namespace |
+| `linkerd viz stat deploy -n <namespace>` | Golden metrics (success rate, RPS, latency) per Deployment |
+| `linkerd viz edges deployment -n <namespace>` | Show which connections use mTLS |
+| `linkerd viz tap deploy/<deployment> -n <namespace>` | Live per-request view, including the `tls` field |
+| `linkerd viz authz -n <namespace> deploy/<deployment>` | Authorized and unauthorized requests per Server |
+| `kubectl get events --field-selector reason=IssuerUpdated -n linkerd` | Confirm that a new issuer certificate was loaded |
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Leaf (workload) certificate validity | 24 hours | Rotated automatically by the proxy and `identity`; never managed by hand |
-| Issuer certificate validity (install default) | As set at creation; the install examples here use 8,760 hours (one year) | Must be rotated manually before expiry |
-| `linkerd.io/inject` | Unset (not injected) | Set `enabled` on a namespace or pod to mesh it, `disabled` to override a namespace label |
+| Workload certificate validity | 24 hours | Renewed automatically by the proxy and `linkerd-identity`; never managed by hand |
+| Issuer certificate validity | Whatever you set at creation; this manual uses 8760 hours (one year) | Rotate it before it expires |
+| Trust anchor created by `linkerd install` | 365 days | Also serves as the issuer; rotate it, or supply your own anchor and issuer |
+| Gateway API versions for Linkerd 2.20 | 1.2.1 to 1.5.1 | Install the CRDs yourself; `linkerd-crds` sets `installGatewayAPI: false` |
+| `linkerd.io/inject` annotation | Unset (not injected) | `enabled` on a namespace or pod meshes it; `disabled` overrides a namespace annotation |
+| Default inbound policy | `all-unauthenticated` | Allows all traffic to ports that have no Server |
+| Server `accessPolicy` | `deny` | Denies traffic to the Server's port that no AuthorizationPolicy allows; `audit` logs instead. Kubelet probes stay allowed until a route is attached to the Server |
+| `retry.linkerd.io/limit` | 1 | Retries per failed request; bodies over 64 KiB are never retried |
+| viz Prometheus retention | 6 hours | Short-term only; export metrics for longer storage |
 
 ## Sources
 
-- [Linkerd releases and versions](https://linkerd.io/releases): the edge release cadence, versioning scheme (`edge-y.m.n`) and what changed in 2.15.
-- [How Linkerd licensing actually works](https://www.buoyant.io/articles/how-linkerd-licensing-actually-works-apache-2-0-edge-releases-and-what-bel-pays-for): the Apache 2.0 license, what edge releases are, and what Buoyant Enterprise for Linkerd adds.
-- [CNCF announces Linkerd graduation](https://www.cncf.io/announcements/2021/07/28/cloud-native-computing-foundation-announces-linkerd-graduation/): the 2021-07-28 graduation date and criteria.
-- [Install Linkerd with Helm](https://linkerd.io/2.18/tasks/install-helm/): the certificate generation steps, `linkerd-crds` and `linkerd-control-plane` chart installation order and values.
-- [Getting started](https://linkerd.io/2.18/getting-started/): the CLI install script, `linkerd check --pre`, and the CLI installer flow.
-- [Automatic mTLS](https://linkerd.io/2.18/features/automatic-mtls/): how `identity` issues and rotates workload certificates, and external CA integration with cert-manager and Vault.
-- [Linkerd CLI reference](https://linkerd.io/2.18/reference/cli/): every top-level CLI subcommand, including `install`, `check`, `inject`, `viz` and `upgrade`.
-- [Retries and timeouts](https://linkerd.io/2.18/features/retries-and-timeouts/): the `retry.linkerd.io` and `timeout.linkerd.io` Service annotations and retry budgets.
-- [Linkerd and the Kubernetes Gateway API](https://linkerd.io/2.18/features/httproute/): using `HTTPRoute` for internal traffic splitting.
+- [Linkerd releases and versions](https://linkerd.io/releases/): the edge release cadence, the `edge-y.m.n` version scheme, the end of open source stable releases in February 2024, and the vendor distributions.
+- [How Linkerd licensing actually works](https://www.buoyant.io/articles/how-linkerd-licensing-actually-works-apache-2-0-edge-releases-and-what-bel-pays-for): the Apache 2.0 license, what edge releases are, and the terms of Buoyant Enterprise for Linkerd.
+- [CNCF announces Linkerd graduation](https://www.cncf.io/announcements/2021/07/28/cloud-native-computing-foundation-announces-linkerd-graduation/): the 2021-07-28 graduation date.
+- [Getting started](https://linkerd.io/2-edge/getting-started/): the CLI install script, `LINKERD2_VERSION`, `linkerd check --pre`, the CLI install flow and `linkerd inject`.
+- [Installing Linkerd with Helm](https://linkerd.io/2-edge/tasks/install-helm/): the chart repository, the order of the `linkerd-crds` and `linkerd-control-plane` charts, the certificate values and the Helm upgrade steps.
+- [Generating your own mTLS root certificates](https://linkerd.io/2-edge/tasks/generate-certificates/): the `step` commands for the trust anchor and issuer.
+- [Gateway API support](https://linkerd.io/2-edge/features/gateway-api/): checking and installing the Gateway API CRDs, and the supported versions per Linkerd release.
+- [Automatic mTLS](https://linkerd.io/2-edge/features/automatic-mtls/): the 24-hour workload certificates, which traffic is not encrypted, and the expiry of the trust anchor and issuer.
+- [Validating your mTLS traffic](https://linkerd.io/2-edge/tasks/validating-your-traffic/): `linkerd viz edges`, `linkerd viz tap` and the `tls` field values.
+- [Authorization policy reference](https://linkerd.io/2-edge/reference/authorization-policy/): the default policies, the Server `accessPolicy` field, AuthorizationPolicy and MeshTLSAuthentication.
+- [Authorization policy feature](https://linkerd.io/2-edge/features/server-policy/): the automatic authorization of kubelet probes and when a route attached to a Server removes it.
+- [Restricting access to services](https://linkerd.io/2-edge/tasks/restricting-access/): creating a Server, authorizing clients, audit mode and health probes.
+- [Retries reference](https://linkerd.io/2-edge/reference/retries/) and [Timeouts reference](https://linkerd.io/2-edge/reference/timeouts/): the `retry.linkerd.io` and `timeout.linkerd.io` annotations, the retry limit default and the 64 KiB body limit.
+- [Manually rotating control plane TLS credentials](https://linkerd.io/2-edge/tasks/manually-rotating-control-plane-tls-credentials/): issuer and trust anchor rotation with Helm or `linkerd upgrade`, the trust bundle, the `IssuerUpdated` event and the 60-day expiry checks.
+- [linkerd install certificate generation](https://github.com/linkerd/linkerd2/blob/edge-26.12.3/cli/cmd/options.go) and [default certificate lifetime](https://github.com/linkerd/linkerd2/blob/edge-26.12.3/pkg/tls/ca.go): `linkerd install` with no certificate flags uses one 365-day certificate as both trust anchor and issuer.
+- [Upgrading Linkerd](https://linkerd.io/2-edge/tasks/upgrade/): the pre-upgrade check, the CRD-first order, `linkerd prune` and restarting the data plane.
+- [Linkerd CLI reference](https://linkerd.io/2-edge/reference/cli/): every CLI command, including `check`, `inject`, `upgrade` and the `viz` subcommands.
+- [linkerd-control-plane chart values](https://github.com/linkerd/linkerd2/blob/edge-26.12.3/charts/linkerd-control-plane/values.yaml) and [linkerd-viz chart values](https://github.com/linkerd/linkerd2/blob/edge-26.12.3/viz/charts/linkerd-viz/values.yaml): the native sidecar default, the default inbound policy, the 24-hour issuance lifetime and the 6-hour Prometheus retention.
 - [Helm chart repository index](https://helm.linkerd.io/edge/index.yaml): the published chart versions and app versions this manual pins.
-- [Istio ambient mode](https://istio.io/latest/docs/ambient/architecture/): the ztunnel and waypoint architecture this manual compares Linkerd against in [Choosing Linkerd](#choosing-linkerd).
+- [Istio ambient mode](https://istio.io/latest/docs/ambient/architecture/): the ztunnel and waypoint design that [Choosing Linkerd](#choosing-linkerd) compares against.

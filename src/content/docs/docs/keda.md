@@ -10,37 +10,49 @@ Download the [KEDA PDF](/field-manuals/keda.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers KEDA (Kubernetes Event-Driven Autoscaling) as a platform operator: installing it, writing a `ScaledObject` that scales a Deployment on a Kafka or NATS JetStream trigger and a Prometheus trigger, writing a `ScaledJob` that runs one Kubernetes Job per unit of work, securing trigger credentials, and reading why a workload did or did not scale. It leaves out writing a custom scaler and KEDA's HTTP add-on, a separate project. Read [the Kubernetes Field Manual](/docs/kubernetes/) first for Deployments, Jobs and the HorizontalPodAutoscaler (HPA) this manual builds on. The trigger examples assume [the Kafka Field Manual](/docs/kafka/), [the NATS Field Manual](/docs/nats/) or [the Prometheus Field Manual](/docs/prometheus/) for the systems KEDA reads from; you do not need all three, only the one matching your trigger.
+This manual covers KEDA (Kubernetes Event-Driven Autoscaling) for a platform operator. It shows how to install KEDA, scale a Deployment on Kafka or NATS JetStream lag and on a Prometheus query, run one Kubernetes Job per unit of work, protect trigger credentials, and find out why a workload did or did not scale. It leaves out writing your own scaler and the KEDA HTTP add-on, which is a separate project. Read [the Kubernetes Field Manual](/docs/kubernetes/) first for Deployments, Jobs and the HorizontalPodAutoscaler (HPA). For the event source, read only the manual that matches your trigger: [the Kafka Field Manual](/docs/kafka/), [the NATS Field Manual](/docs/nats/) or [the Prometheus Field Manual](/docs/prometheus/). To install KEDA, go to [Deploy KEDA](#deploy-keda). To scale your first workload, go to [Scale a Deployment on Kafka Lag](#scale-a-deployment-on-kafka-lag). If a workload does not scale, go to [When It Breaks](#when-it-breaks).
 
-It was written against **KEDA 2.21.1** (released 2026-11-15) and its official Helm chart at the same version, checked against the official KEDA documentation on 2026-12-12. KEDA is a Cloud Native Computing Foundation (CNCF) **graduated** project, the highest of the foundation's three maturity levels (sandbox, incubating, graduated), reached on 2023-08-22 and confirmed current on the CNCF project page on 2026-12-12.
+It was written against **KEDA 2.21.1** (released 2026-11-15) and its official Helm chart at the same version, checked against the official KEDA documentation on 2026-12-12. KEDA is a Cloud Native Computing Foundation (CNCF) **graduated** project. Graduated is the highest of the foundation's three maturity levels (sandbox, incubating, graduated). KEDA reached it on 2023-08-22, and the CNCF project page confirmed that status on 2026-12-12.
 
 ## What It Is
 
-The Kubernetes HorizontalPodAutoscaler (HPA) scales a Deployment or StatefulSet by watching a metric and adjusting replica count to keep it near a target. Out of the box it only reads CPU and memory; reading anything else means standing up a metrics adapter that implements Kubernetes' external or custom metrics API. KEDA is that adapter, built to read from dozens of event sources (message queues, streaming logs, databases, cloud provider metrics, and the Prometheus series you already collect) without you writing one.
+The Kubernetes HorizontalPodAutoscaler (HPA) changes the replica count of a Deployment or StatefulSet to keep a metric near a target. By default it reads only CPU and memory. To read any other number, Kubernetes needs a metrics adapter: a service that answers the Kubernetes external metrics API, so the HPA can ask it for a value such as "messages waiting in this queue". KEDA is that adapter. It reads from dozens of event sources (message queues, streaming logs, databases, cloud provider metrics and Prometheus series), so you do not write an adapter yourself.
 
-KEDA does two more things a plain HPA cannot. It scales to and from zero replicas, pausing a workload entirely when there is no work and starting it again when a trigger fires, which the HPA alone never does because the HPA requires at least one running pod to measure. And it can scale a Kubernetes Job per unit of work through a separate object, `ScaledJob`, instead of scaling a long-running Deployment.
+KEDA adds two things that a plain HPA does not do:
 
-KEDA scales pods, not nodes. A cluster autoscaler adds or removes nodes when pods are unschedulable for lack of capacity; KEDA decides how many pods a Deployment, StatefulSet or Job should have in the first place. The two work together without either one knowing about the other: KEDA grows a Deployment past what the cluster can currently schedule, the resulting unschedulable pods trigger the cluster autoscaler to add nodes, and when KEDA later scales back down, nodes that are no longer needed become the cluster autoscaler's problem to remove.
+- **Scale to zero and back.** KEDA stops every pod of a workload when there is no work and starts the workload again when work arrives. An HPA alone cannot do this, because its minimum is one replica.
+- **One Job per unit of work.** A separate object, `ScaledJob`, starts a Kubernetes Job for each piece of work instead of scaling a long-running Deployment.
 
-A concrete example: a Deployment consumes orders from a Kafka topic. With a plain HPA you would need a separate external metrics adapter to read consumer lag at all, and the Deployment could never scale to zero overnight when no orders arrive. With KEDA, a `ScaledObject` reads the same consumer group's lag directly from Kafka, scales the Deployment up as lag grows, and scales it to zero when the topic is empty.
+Here is a concrete example. A Deployment reads orders from a Kafka topic. Its **lag** is the number of orders written to the topic that the consumers have not processed yet. With a plain HPA, you need a separate adapter to read the lag, and the Deployment can never drop to zero replicas at night when no orders arrive. With KEDA, one `ScaledObject` reads the lag directly from Kafka, adds replicas as the lag grows, and scales the Deployment to zero when the lag is zero.
 
-KEDA has three parts you meet in every diagnosis:
+KEDA scales pods, not nodes. A cluster autoscaler adds a node when pods cannot be scheduled for lack of capacity, and removes a node when it is no longer needed. KEDA only decides how many pods a workload should have. The two work together without knowing about each other: KEDA asks for more pods than the cluster can fit, the pods that cannot be scheduled cause the cluster autoscaler to add nodes, and when KEDA scales down, the cluster autoscaler removes the empty nodes.
 
-| Part | What It Does |
+### The Three KEDA Components
+
+KEDA runs as three components. You check each one when you diagnose a problem. Two of the Deployment names depend on the install method, so the table gives the Helm name first and the manifest bundle name second:
+
+| Component | What It Does |
 | --- | --- |
-| Operator | A Deployment (`keda-operator`) that watches `ScaledObject` and `ScaledJob` resources, runs each one's trigger logic, and creates or updates the underlying HPA for a `ScaledObject`. |
-| Metrics server | A Deployment (`keda-operator-metrics-apiserver`) that registers with the Kubernetes API aggregation layer and answers external metrics queries, which is what the HPA controller actually polls. |
-| Admission webhook | Validates `ScaledObject` and `ScaledJob` resources at creation and update, catching a bad trigger definition before it reaches the operator. |
+| Operator | A Deployment (`keda-operator`) that watches `ScaledObject` and `ScaledJob` resources, checks each trigger, and creates or updates the HPA behind each `ScaledObject`. |
+| Metrics server | A Deployment (`keda-operator-metrics-apiserver` with Helm, `keda-metrics-apiserver` with manifests) that answers external metrics requests. It registers with the Kubernetes API aggregation layer, the part of the API server that forwards requests for an extra API to the service that provides it. The HPA controller reads its numbers from here. |
+| Admission webhook | A Deployment (`keda-admission-webhooks` with Helm, `keda-admission` with manifests) that checks each `ScaledObject` and `ScaledJob` when you create or change it, and rejects a bad definition before it reaches the operator. |
 
-Two custom resources carry the rest of the manual. A **`ScaledObject`** attaches triggers to an existing Deployment, StatefulSet or other scalable resource and drives a standard Kubernetes HPA underneath it; the 1-to-*n* scaling decision is the HPA's, and KEDA only owns the 0-to-1 activation decision and the external metric the HPA reads. A **`ScaledJob`** attaches triggers to a Job template directly, with no HPA involved; KEDA creates one Job per detected unit of work and lets each one run to completion. A **`TriggerAuthentication`** (or its cluster-scoped twin, `ClusterTriggerAuthentication`) holds the credentials a trigger needs, referenced from a `ScaledObject` or `ScaledJob` instead of writing secrets into the trigger's metadata.
+### The KEDA Resources
+
+KEDA adds its own resource types to Kubernetes through custom resource definitions (CRDs). The rest of the manual uses these four:
+
+- A **`ScaledObject`** connects one or more triggers to an existing Deployment, StatefulSet or other scalable resource. A **trigger** is one event source and the rule for reading it, for example "the lag of consumer group `order-processor` on topic `orders`". KEDA creates a standard HPA behind the `ScaledObject`. KEDA decides only when to go from zero to one replica (called **activation**). The HPA decides how many replicas to run between one and the maximum.
+- A **`ScaledJob`** connects triggers to a Job template. No HPA is involved. KEDA creates one Job per unit of work and lets each Job run to completion.
+- A **`TriggerAuthentication`** holds the credentials a trigger needs, such as a broker password, read from a Kubernetes Secret. A `ScaledObject` or `ScaledJob` refers to it, so the secret never appears in the trigger's own fields.
+- A **`ClusterTriggerAuthentication`** is the cluster-wide version of `TriggerAuthentication`, usable from any namespace.
 
 ## Deploy KEDA
 
-KEDA's operator and metrics server both run against the Kubernetes API: the operator watches cluster resources and the metrics server registers with the API aggregation layer, so there is no standalone mode. Docker Compose does not apply.
+KEDA runs only inside Kubernetes. The operator watches cluster resources and the metrics server registers with the API server, so there is no standalone or Docker Compose install. Choose one of the two install methods below, then confirm the pods with the same check.
 
 ### On Kubernetes With Helm
 
-Choose Helm when you manage the rest of your cluster with Helm or want `helm upgrade` for later version changes. The project publishes the official chart, [`kedacore/keda` on Artifact Hub](https://artifacthub.io/packages/helm/kedacore/keda), maintained by the KEDA project itself.
+Choose Helm when you manage the rest of your cluster with Helm, or when you want `helm upgrade` for later version changes. [The Helm manual](/docs/helm/) covers Helm itself. The KEDA project publishes the official chart, [`kedacore/keda` on Artifact Hub](https://artifacthub.io/packages/helm/kedacore/keda).
 
 Add the chart repository:
 
@@ -54,7 +66,7 @@ Update your local chart index:
 $ helm repo update
 ```
 
-Save a `values.yaml` with the settings you are most likely to change. `watchNamespace` narrows which namespaces the operator watches, useful in a shared cluster; leave it empty to watch every namespace:
+Save a `values.yaml` with the settings you are most likely to change. `watchNamespace` limits which namespaces the operator acts on. Leave it empty to watch every namespace. The resource values below are the chart defaults, written out so you can change them:
 
 ```yaml
 # values.yaml
@@ -70,47 +82,57 @@ resources:
       memory: 1000Mi
 ```
 
-Install the chart pinned to the version this manual checked, into its own namespace:
+Install the chart into its own namespace, pinned to the version this manual was checked against:
 
 ```console
 $ helm install keda kedacore/keda --version 2.21.1 -n keda --create-namespace -f values.yaml
 ```
 
-Confirm every component is running:
-
-```console
-$ kubectl get pods -n keda
-```
-
 ### On Kubernetes With Manifests
 
-Choose the manifest bundle for a cluster with no Helm, or to review the exact objects before they reach the API server. The project publishes a combined manifest with each release; do not hand-write a replacement for it, because it bundles the CRDs, RBAC and the admission webhook's certificate configuration in one tested set.
+Choose the manifest bundle for a cluster without Helm, or when you want to review every object before it reaches the API server. Each KEDA release publishes a combined manifest. Use it as published and do not write your own, because it contains the CRDs, the role-based access control (RBAC) rules and the admission webhook's certificate setup as one tested set.
 
-Apply the combined bundle, which includes the CRDs, the operator, the metrics server and the webhook. KEDA's CRDs are large enough that a client-side apply can exceed the annotation size Kubernetes allows, so use a server-side apply:
+KEDA's CRDs are large. A normal client-side `kubectl apply` stores a copy of each object in an annotation, and for these CRDs that copy is bigger than Kubernetes allows. A server-side apply does not store that copy, so always use `--server-side`.
+
+Apply the combined bundle, which includes the CRDs, the operator, the metrics server and the admission webhook:
 
 ```console
 $ kubectl apply --server-side -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1.yaml
 ```
 
-If your cluster's admission controllers cannot reach KEDA's webhook (for example, a restrictive network policy on `kube-system`), use the webhook-free bundle instead, which validates resources only through the CRD schema:
+If the Kubernetes API server cannot reach KEDA's webhook (for example, because a network policy blocks it), apply the core bundle instead. It leaves out the admission webhook, so only the CRD schema checks your resources:
 
 ```console
 $ kubectl apply --server-side -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1-core.yaml
 ```
 
-Confirm every component is running, the same check as the Helm path:
+### Confirm KEDA Is Running
+
+Check that the KEDA pods are running, whichever install method you used:
 
 ```console
 $ kubectl get pods -n keda
 ```
 
-Either deploy method is a lab starting point. Set real resource requests and limits on the operator from your cluster's workload count before you rely on it, run more than one metrics server replica if a brief autoscaling gap during an upgrade matters to you, and keep trigger credentials in a `TriggerAuthentication` backed by a Kubernetes Secret rather than plain values; [the Secrets manual](/docs/secrets/) covers keeping that Secret out of Git.
+Expect the operator and the metrics server in `Running` state, plus the admission webhook unless you applied the core bundle. Then check that the metrics server is registered with the API server. `True` means the HPA controller can read KEDA's metrics:
+
+```console
+$ kubectl get apiservice v1beta1.external.metrics.k8s.io -o jsonpath='{.status.conditions[?(@.type=="Available")].status}'
+```
+
+Treat either install as a lab starting point. Before you depend on it in production:
+
+- Set the operator's resource requests and limits from the number of `ScaledObject` and `ScaledJob` resources in your cluster.
+- Run more than one metrics server replica (`metricsServer.replicaCount` in the chart) if a short gap in autoscaling during an upgrade matters to you. Extra replicas reduce the gap when one replica fails or restarts. They do not make KEDA faster.
+- Keep every trigger credential in a `TriggerAuthentication` backed by a Kubernetes Secret, never in plain trigger fields. [The Secrets manual](/docs/secrets/) covers keeping that Secret out of Git.
 
 ## Scale a Deployment on Kafka Lag
 
-A `ScaledObject` is the object you reach for most: it drives the standard HPA for a Deployment you already run, adding an external metric the HPA alone cannot read.
+With KEDA running, you can scale your first workload. A `ScaledObject` is the resource you use most often. It adds an external metric, here Kafka lag, to the standard HPA of a Deployment you already run.
 
-Save this as `kafka-scaledobject.yaml`, scaling a Deployment named `order-processor` on the lag of its consumer group:
+Kafka tracks progress per **consumer group**, a set of consumers that share the work of reading a topic. The group's lag is the number of records written to the topic that the group has not processed yet. [The Kafka manual](/docs/kafka/) covers consumer groups and lag in depth.
+
+Save this as `kafka-scaledobject.yaml`. It scales a Deployment named `order-processor` on the lag of its consumer group:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -135,7 +157,15 @@ spec:
         offsetResetPolicy: latest
 ```
 
-`pollingInterval` (default 30 seconds) is how often KEDA checks the trigger. `cooldownPeriod` (default 300 seconds) is how long KEDA waits after the trigger last reported activity before scaling a Deployment back to `minReplicaCount`; set `minReplicaCount` to `0` only when it is safe for this workload to pause entirely. `lagThreshold` is the summed lag across the consumer group's partitions that KEDA treats as "one replica's worth of work"; at twice that lag, the HPA sizes the Deployment toward two replicas, up to `maxReplicaCount`.
+Each field controls one part of the scaling:
+
+- `scaleTargetRef.name` is the name of the Deployment to scale, in the same namespace.
+- `pollingInterval` (default 30 seconds) is how often KEDA checks the trigger.
+- `cooldownPeriod` (default 300 seconds) is how long KEDA waits after the trigger was last active before it scales the workload to zero. It applies only to the step down to zero. The HPA handles every other scale-down.
+- `minReplicaCount` (default 0) is the lowest replica count. Set it to `0` only when it is safe for this workload to stop completely.
+- `maxReplicaCount` (default 100) is the highest replica count.
+- `lagThreshold` (default 10) is the total lag, summed across all partitions, that counts as one replica's worth of work. For example, with a threshold of 50 and a total lag of 200, the HPA aims for 4 replicas, up to `maxReplicaCount`.
+- `offsetResetPolicy` (default `latest`) tells KEDA where a consumer group with no committed offset starts reading.
 
 Apply it:
 
@@ -143,19 +173,33 @@ Apply it:
 $ kubectl apply -f kafka-scaledobject.yaml
 ```
 
-Confirm KEDA created an HPA from it. By default the HPA is named `keda-hpa-<scaledobject-name>`:
+Check the `ScaledObject`. The `READY` column is `True` when KEDA accepted the object and can read the trigger. The `ACTIVE` column is `True` when a trigger reports work right now:
+
+```console
+$ kubectl get scaledobject -n <namespace> order-processor
+```
+
+Confirm that KEDA created an HPA from the `ScaledObject`. The HPA is named `keda-hpa-<scaledobject-name>` by default:
 
 ```console
 $ kubectl get hpa -n <namespace> keda-hpa-order-processor
 ```
 
-Watch the `ScaledObject` status for its active condition, which tells you whether KEDA considers the trigger active right now, separate from how many replicas the HPA has chosen:
+Read the full status conditions when you need the reason behind `READY` or `ACTIVE`:
 
 ```console
 $ kubectl get scaledobject -n <namespace> order-processor -o jsonpath='{.status.conditions}'
 ```
 
-A broker that needs a username and password should never put them in the trigger's plain metadata. Save a `TriggerAuthentication` that reads them from an existing Secret, then reference it from the trigger with `authenticationRef`:
+Remove the `replicas` field from the Deployment's manifest once KEDA manages it. If a GitOps tool such as [Argo CD](/docs/argocd/) or [Flux](/docs/flux/) keeps writing a fixed `replicas` value, it overwrites the HPA's choice on every sync and the replica count jumps back and forth.
+
+### Keep Broker Credentials in a TriggerAuthentication
+
+Most production brokers require a login. Never put a username or password in the trigger's `metadata`, because anyone who can read the `ScaledObject` can read them. Put them in a Kubernetes Secret and point a `TriggerAuthentication` at that Secret.
+
+Kafka authenticates clients with SASL (Simple Authentication and Security Layer). The `sasl` parameter names the method: `plaintext`, `scram_sha256`, `scram_sha512`, `gssapi`, `oauthbearer` or `none` (the default). Set `tls` to `enable` when the broker also requires TLS.
+
+Save this as `kafka-triggerauth.yaml`. It reads the method, username and password from an existing Secret named `kafka-client-secret` that has the keys `sasl`, `username` and `password`:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -176,7 +220,31 @@ spec:
       key: password
 ```
 
-A NATS JetStream stream reads lag the same way Kafka does, by comparing a consumer's delivered sequence against the stream's current sequence, exposed through the NATS monitoring endpoint rather than a client protocol. The trigger for [the NATS manual](/docs/nats/)'s stream and consumer model looks like this:
+Apply it in the same namespace as the `ScaledObject`:
+
+```console
+$ kubectl apply -f kafka-triggerauth.yaml
+```
+
+In `kafka-scaledobject.yaml`, add `authenticationRef` to the trigger so that it uses these credentials, then apply the file again:
+
+```yaml
+triggers:
+  - type: kafka
+    metadata:
+      bootstrapServers: kafka-bootstrap.kafka.svc.cluster.local:9092
+      consumerGroup: order-processor
+      topic: orders
+      lagThreshold: "50"
+    authenticationRef:
+      name: kafka-creds
+```
+
+### Scale on NATS JetStream Lag Instead
+
+The NATS JetStream trigger follows the same pattern as Kafka. For the `nats-jetstream` trigger, lag is the consumer's pending messages (not yet delivered) plus its delivered messages that are not yet acknowledged. KEDA reads these numbers from the NATS server's HTTP monitoring endpoint, not through a NATS client connection. [The NATS manual](/docs/nats/) covers streams and consumers.
+
+A trigger for a stream named `orders` and a consumer named `order-processor` looks like this. `$G` is the name of the default NATS account when you have not configured accounts:
 
 ```yaml
 triggers:
@@ -189,54 +257,113 @@ triggers:
       lagThreshold: "50"
 ```
 
-`natsServerMonitoringEndpoint` and `account` can also come from a `TriggerAuthentication` rather than the trigger's plain metadata, the same pattern as the Kafka credentials above.
+`lagThreshold` defaults to 10, the same as Kafka. You can also put `natsServerMonitoringEndpoint` and `account` in a `TriggerAuthentication` instead of the trigger's metadata, in the same way as the Kafka credentials above.
 
 ## Scale on a Prometheus Query
 
-A `ScaledObject` is not limited to a queue's own lag metric; the `prometheus` trigger lets you scale on any PromQL query that returns one number, which is useful when the signal you care about is derived (queue depth divided by processing rate, a saturation ratio, an error budget) rather than a single trigger-native value.
+A queue's lag is not always the right signal. The `prometheus` trigger scales on any query written in PromQL, the Prometheus query language, as long as the query returns a single number. Use it when the signal is derived, for example queue depth divided by processing rate, or a saturation ratio.
 
-Save this trigger as part of a `ScaledObject` that scales an API Deployment on its own in-flight request gauge, scraped by [the Prometheus manual](/docs/prometheus/)'s server:
+The trigger below scales an API Deployment on the number of requests it is handling right now. The Deployment exposes this as a gauge (a metric that goes up and down) named `http_requests_in_flight`, and the Prometheus server from [the Prometheus manual](/docs/prometheus/) scrapes it. Add this trigger to a `ScaledObject` for the API Deployment:
 
 ```yaml
 triggers:
   - type: prometheus
     metadata:
       serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
-      query: sum(rate(http_requests_in_flight{app="api"}[2m]))
+      query: sum(http_requests_in_flight{app="api"})
       threshold: "20"
       activationThreshold: "1"
 ```
 
-`threshold` is the query value that corresponds to one replica's worth of load; `activationThreshold` is the lower value below which KEDA considers the trigger inactive and allows scaling to zero if `minReplicaCount` is `0`. Keep the two separate: a low `activationThreshold` with a much higher `threshold` avoids a workload flapping between zero and one replica on noise near the activation boundary.
+The query sums the gauge directly, without `rate()`. Use `rate()` only on counters (metrics that only go up, such as `http_requests_total`). Prometheus defines `rate()` for counters, so applying it to a gauge returns a meaningless number.
 
-A query against a Prometheus instance that requires authentication uses the same `authModes` and `TriggerAuthentication` pattern as the Kafka and NATS triggers; `authModes` accepts `bearer`, `basic`, `tls` or `custom`, combined with a comma when more than one applies.
+The two thresholds do different jobs:
+
+- `threshold` is the query value that counts as one replica's worth of load. At 60 requests in flight, the HPA aims for 3 replicas.
+- `activationThreshold` (default 0) is the value the query must exceed before KEDA treats the trigger as active. While the value stays at or below it and `minReplicaCount` is `0`, KEDA can scale the workload to zero.
+
+Keep the activation threshold well below the scaling threshold. If the two are close, small changes in load near the boundary move the workload between zero and one replica again and again.
+
+If the query returns no data, KEDA ignores the empty result by default (`ignoreNullValues: "true"`). Set `ignoreNullValues: "false"` when an empty result should count as an error, for example because it means Prometheus lost the scrape target.
+
+A Prometheus server that requires authentication uses the same `TriggerAuthentication` pattern as Kafka. Add `authModes` to the trigger metadata to name the method: `bearer`, `basic`, `tls` or `custom`. Separate several methods with a comma, for example `"tls,basic"`.
 
 ## Combine More Than One Trigger
 
-A single `ScaledObject` can list more than one trigger, which suits a workload that should react to either of two independent signals, for example a consumer lag trigger and a derived Prometheus trigger watching the same Deployment from a different angle.
+A single `ScaledObject` can list more than one trigger. Use this when a workload should react to either of two independent signals. The example below watches Kafka lag and an error rate from Prometheus on the same Deployment:
 
 ```yaml
 triggers:
   - type: kafka
+    name: order-lag
     metadata:
       bootstrapServers: kafka-bootstrap.kafka.svc.cluster.local:9092
       consumerGroup: order-processor
       topic: orders
       lagThreshold: "50"
   - type: prometheus
+    name: order-errors
     metadata:
       serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
       query: sum(rate(order_processor_errors_total[5m]))
       threshold: "5"
 ```
 
-KEDA's two scaling decisions treat multiple triggers differently. Activation (the 0-to-1 decision) is an OR across triggers: the workload activates the moment any one trigger reports itself active, even if every other trigger is quiet. Scaling (the 1-to-*n* decision, owned by the generated HPA) takes the highest replica count any trigger's metric implies, so a workload under heavy Kafka lag and low error volume still scales to match the lag, not an average of the two. Give each trigger in a combined `ScaledObject` its own `name` field when you need to tell them apart in `status.conditions` or in the operator's logs.
+KEDA combines the triggers differently for its two decisions:
+
+- **Activation (zero to one replica)** uses OR. The workload starts as soon as any one trigger is active, even if every other trigger is quiet.
+- **Scaling (one replica to the maximum)** uses the highest result. The HPA computes a replica count for each trigger and uses the largest. A workload with high Kafka lag and few errors scales to match the lag, not an average of the two.
+
+The optional `name` field on each trigger identifies it in `status.conditions` and in the operator's logs, so you can tell which trigger failed.
+
+## Tune Scaling Behavior
+
+The defaults in the examples above (a 30-second poll, a 300-second cooldown, a maximum of 100 replicas) suit a lab, not every workload. Decide these settings on purpose before a `ScaledObject` carries production traffic.
+
+### Set the Cooldown From Your Startup Time
+
+`cooldownPeriod` balances cost against readiness. A short cooldown scales a workload to zero soon after work stops. That saves resources, but the next message waits for a cold start. A long cooldown keeps pods running through a short quiet period, at the cost of idle pods. Base it on how long your workload takes to start and become ready, not on the default.
+
+A new `ScaledObject` with `minReplicaCount: 0` can scale its workload to zero soon after you create it, before any work arrives. `initialCooldownPeriod` (default 0 seconds) delays the start of the cooldown after the `ScaledObject` is first created. Set it when a new workload needs time to start and receive its first work.
+
+### Hold a Safe Replica Count When the Trigger Source Fails
+
+If KEDA cannot read a trigger source, the HPA has no number to act on. `fallback` gives KEDA a fixed replica count to use while the source is in an error state. It needs both fields:
+
+- `failureThreshold` is how many failed checks in a row KEDA accepts before it falls back.
+- `replicas` is the replica count KEDA uses until the source answers again.
+
+```yaml
+spec:
+  fallback:
+    failureThreshold: 3
+    replicas: 6
+```
+
+`fallback` works only on a `ScaledObject`, not a `ScaledJob`, and not on CPU or memory triggers. When it is in effect, the `FALLBACK` column of `kubectl get scaledobject` shows `True`.
+
+### Slow Down Scale-Down in the HPA
+
+`advanced.horizontalPodAutoscalerConfig.behavior` is copied as-is into the `behavior` field of the HPA that KEDA creates. It controls how fast the HPA adds or removes replicas between one and the maximum. It does not change how KEDA reads the metric. By default, the HPA waits until the load has stayed low for 300 seconds and then can remove all extra replicas at once. This example waits 600 seconds and then removes at most one pod per minute:
+
+```yaml
+spec:
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 600
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+```
 
 ## Run a Job Per Message With ScaledJob
 
-A `ScaledObject` scales a long-running process that pulls many units of work over its lifetime. A `ScaledJob` is the right object when each unit of work should run in its own Kubernetes Job, finish, and exit, for example a batch transform that must not share state between messages.
+So far, every example scaled a long-running Deployment that processes many messages over its life. A `ScaledJob` fits a different case: each unit of work runs in its own Kubernetes Job, finishes and exits. Use it for work that must not share state between messages, or for long tasks that should not stop when a Deployment scales down. An example is a batch transform that renders one report per request.
 
-Save this as `scaledjob.yaml`, running one Job per message on a queue-depth trigger, reusing the same kind of trigger metadata a `ScaledObject` would use:
+Save this as `scaledjob.yaml`. It starts one Job per queued report, using the same trigger fields a `ScaledObject` uses:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -250,7 +377,7 @@ spec:
       spec:
         containers:
           - name: renderer
-            image: <registry>/report-renderer:1.4.0
+            image: registry.example.test/report-renderer:1.4.0
             command: ["render-one"]
         restartPolicy: Never
     backoffLimit: 2
@@ -266,7 +393,15 @@ spec:
         threshold: "1"
 ```
 
-`pollingInterval` (default 30 seconds) still governs how often KEDA checks the trigger. `maxReplicaCount` (default 100) caps concurrent Jobs rather than Deployment replicas; `successfulJobsHistoryLimit` and `failedJobsHistoryLimit` (both default 100) bound how many finished Jobs KEDA keeps around for inspection before garbage collecting them, and a lab value of a few is easier to read than the default. There is no `minReplicaCount` or `cooldownPeriod` on a `ScaledJob`: with no trigger activity, KEDA creates no Jobs.
+The `ScaledJob` fields mean the following:
+
+- `jobTargetRef` is a normal Kubernetes Job spec. `backoffLimit` is how many times Kubernetes retries a failed Job.
+- `pollingInterval` (default 30 seconds) is how often KEDA checks the trigger.
+- `maxReplicaCount` (default 100) limits how many Jobs KEDA runs at once, not Deployment replicas. KEDA subtracts the Jobs already running before it creates new ones.
+- `minReplicaCount` (default 0) is the number of Jobs KEDA keeps created even with no work, which avoids start-up time for the first message.
+- `successfulJobsHistoryLimit` and `failedJobsHistoryLimit` (both default 100) set how many finished Jobs KEDA keeps for inspection before it deletes them. A small number such as 3 keeps `kubectl get jobs` readable.
+
+A `ScaledJob` has no `cooldownPeriod`. With no trigger activity and `minReplicaCount` at 0, KEDA creates no Jobs.
 
 Apply it:
 
@@ -274,38 +409,21 @@ Apply it:
 $ kubectl apply -f scaledjob.yaml
 ```
 
-Watch Jobs appear as the trigger reports work:
+Watch Jobs appear as the trigger reports work. KEDA labels every Job it creates with `scaledjob.keda.sh/name`:
 
 ```console
 $ kubectl get jobs -n <namespace> -l scaledjob.keda.sh/name=report-renderer --watch
 ```
 
-Pause either object type without deleting it, for planned maintenance on the thing it scales, with an annotation KEDA checks before creating anything new:
-
-```console
-$ kubectl annotate scaledobject -n <namespace> order-processor autoscaling.keda.sh/paused=true --overwrite
-```
-
-## Tune Scaling Behavior
-
-The defaults in the examples above (a 30-second poll, a 300-second cooldown, a 100-replica ceiling) suit a lab, not every workload. Three settings are worth deciding deliberately before a `ScaledObject` carries production traffic.
-
-`cooldownPeriod` trades responsiveness for stability. A short cooldown scales a Deployment to zero quickly after work stops, which is good for cost and bad for a workload whose cold start is slow; a long cooldown keeps capacity warm through a brief lull at the cost of idle pods. Set it from your workload's real startup time, not from the default.
-
-`fallback` protects you from a trigger source that stops answering, which otherwise leaves the HPA with no metric to act on. It requires both fields together: `failureThreshold` is how many consecutive polling failures KEDA tolerates before falling back, and `replicas` is the fixed replica count it falls back to while the trigger source is unreachable:
-
-```yaml
-spec:
-  fallback:
-    failureThreshold: 3
-    replicas: 6
-```
-
-`advanced.horizontalPodAutoscalerConfig.behavior` passes through directly to the generated HPA's own `behavior` field, which controls how fast the HPA scales up or down once KEDA has supplied the metric; use it to slow down scale-down specifically, without touching how KEDA computes the metric itself.
-
 ## Scope Credentials and Access
 
-A `TriggerAuthentication` is namespaced: it can only be referenced by `ScaledObject` and `ScaledJob` resources in the same namespace, which keeps one team's broker credentials out of another team's triggers by default. When several namespaces legitimately share one set of credentials, for example a platform-wide Prometheus server every team's `ScaledObject` queries, use `ClusterTriggerAuthentication` instead. It has the same `spec` fields as `TriggerAuthentication`, but is cluster-scoped, so reference it from any namespace without copying the Secret into each one:
+The `TriggerAuthentication` from the Kafka section works inside one namespace. This section covers sharing credentials across namespaces and limiting what the KEDA operator can read.
+
+### Share One Credential With ClusterTriggerAuthentication
+
+A `TriggerAuthentication` is namespaced. Only a `ScaledObject` or `ScaledJob` in the same namespace can use it, so one team's broker credentials stay out of another team's triggers by default.
+
+Sometimes many namespaces use the same credential, for example a platform-wide Prometheus server that every team's `ScaledObject` queries. For that case, use a `ClusterTriggerAuthentication`. It has the same `spec` fields as a `TriggerAuthentication`, but it is cluster-scoped, so any namespace can use it without a copy of the Secret:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -319,69 +437,288 @@ spec:
       key: token
 ```
 
-Reference it from a trigger with `authenticationRef.kind: ClusterTriggerAuthentication`; the default `kind` on `authenticationRef` is the namespaced `TriggerAuthentication`, so a cluster-scoped reference always needs the explicit `kind`. A `ClusterTriggerAuthentication`'s `secretTargetRef` looks for the Secret in the namespace KEDA itself is installed in (`keda` in the examples above), not in the namespace of the `ScaledObject` referencing it; override that with the operator's `KEDA_CLUSTER_OBJECT_NAMESPACE` environment variable if your Secret lives elsewhere.
+Refer to it from a trigger with `kind: ClusterTriggerAuthentication` under `authenticationRef`. Without `kind`, `authenticationRef` looks for a namespaced `TriggerAuthentication`, so a cluster-scoped reference always needs it:
 
-The operator's own RBAC is cluster-wide by default, which is what lets `watchNamespace` stay empty and still see every namespace's `ScaledObject` resources. Set `watchNamespace` to a single namespace only when you also intend to scope the operator's ClusterRole down to a Role in that namespace; setting the value without narrowing the RBAC leaves the broader permission in place while only pretending to restrict what the operator acts on.
+```yaml
+authenticationRef:
+  name: prometheus-platform
+  kind: ClusterTriggerAuthentication
+```
+
+A `ClusterTriggerAuthentication` reads its Secret from the namespace KEDA is installed in (`keda` in this manual), not from the namespace of the `ScaledObject` that uses it. To keep the Secret in another namespace, set the operator's `KEDA_CLUSTER_OBJECT_NAMESPACE` environment variable to that namespace.
+
+### Limit What the Operator Can Read
+
+`watchNamespace` changes which namespaces the operator acts on. It does not change the operator's permissions. The Helm chart installs a cluster-wide ClusterRole, and by default that role lets the operator read Secrets in every namespace.
+
+To limit Secret access, set `permissions.operator.restrict.secret: true` in the chart values. Set `permissions.metricServer.restrict.secret: true` as well, so the metrics server follows the same rule. The operator can then read Secrets only in its own namespace. Namespaced `TriggerAuthentication` resources can then no longer read Secrets in application namespaces, so keep the credentials in the KEDA namespace and use `ClusterTriggerAuthentication`. `permissions.operator.restrict.namesAllowList` limits Secret access further, to a list of Secret names.
 
 ## Operate KEDA
 
-KEDA's own state is its Kubernetes resources (`ScaledObject`, `ScaledJob`, `TriggerAuthentication`) and the HPAs it generates; there is no database to back up. Treat your manifests or Helm values as the source of truth, and a cluster backup tool such as [Velero](/docs/velero/) as the recovery path for the Secrets a `TriggerAuthentication` references.
+Once workloads scale on KEDA, the daily work is pausing scaling for maintenance, upgrading, watching KEDA's own health, and planning for a site with no outside network.
 
-Upgrading KEDA follows the same order as installing it: update the CRDs before the operator, using whichever of Helm or the manifest bundle you installed with. `helm upgrade` handles both in one step; with manifests, re-apply the same combined bundle at the new version with `kubectl apply --server-side`. Read the release notes for the versions you cross, since a trigger's metadata fields occasionally change between minor versions, and run `kubectl get scaledobject -A` afterward to confirm every object the admission webhook still accepts.
+KEDA keeps no database. Its state is its Kubernetes resources (`ScaledObject`, `ScaledJob`, `TriggerAuthentication`) and the HPAs it creates. Keep your manifests or Helm values in Git as the source of truth. Use a cluster backup tool such as [Velero](/docs/velero/) to recover the Secrets that a `TriggerAuthentication` refers to.
 
-The operator exposes its own Prometheus metrics on port 8080 at `/metrics`, which answer a different question than a `ScaledObject`'s status conditions: not whether one object is active, but whether KEDA itself is healthy across the whole cluster. Scrape these into [the Prometheus manual](/docs/prometheus/)'s server rather than only reading them by hand. `keda_scaler_metrics_value` reports the raw value each scaler last read, `keda_scaler_detail_errors_total` counts errors per scaler so a trigger source that is failing shows up even while other triggers keep working, and `keda_scaled_object_paused` reports 1 for any `ScaledObject` currently paused, which catches a maintenance pause someone forgot to lift.
+### Pause Scaling for Maintenance
 
-For a disconnected site, KEDA itself needs no external network access beyond reaching the trigger source and the Kubernetes API, both already local concerns. The trigger sources are the actual dependency: a `ScaledObject` watching a remote queue or a cloud metric cannot scale correctly while that source is unreachable, which is exactly what `fallback` exists for. Decide a fallback replica count for every trigger that depends on something outside the site, and test the fallback by blocking the trigger source on a lab cluster and confirming the Deployment holds at the fallback count instead of scaling to zero.
+Pause a `ScaledObject` or `ScaledJob` instead of deleting it, for example during maintenance on the system it scales or on its trigger source. KEDA checks the pause annotation before it changes anything. On a `ScaledObject`, `autoscaling.keda.sh/paused: "true"` keeps the current replica count.
+
+Pause a `ScaledObject`:
+
+```console
+$ kubectl annotate scaledobject -n <namespace> order-processor autoscaling.keda.sh/paused=true --overwrite
+```
+
+To scale to a fixed count and then pause, use `autoscaling.keda.sh/paused-replicas` instead. This example holds the workload at 2 replicas:
+
+```console
+$ kubectl annotate scaledobject -n <namespace> order-processor autoscaling.keda.sh/paused-replicas=2 --overwrite
+```
+
+Resume scaling by removing the annotation. The trailing `-` removes it:
+
+```console
+$ kubectl annotate scaledobject -n <namespace> order-processor autoscaling.keda.sh/paused-
+```
+
+If you used `paused-replicas`, remove that annotation the same way. KEDA scales again only after every pause annotation is gone. On a `ScaledJob`, only `autoscaling.keda.sh/paused` works: it stops KEDA from creating new Jobs. Use `scaledjob` in place of `scaledobject` in the pause and resume commands. `paused-replicas` has no effect on a `ScaledJob`.
+
+### Upgrade KEDA
+
+Upgrade in the same order you installed: the CRDs before the operator, with the same method you installed with. Read the release notes for every version between your current one and the target first, because trigger metadata fields sometimes change between minor versions.
+
+With Helm, `helm upgrade` updates the CRDs and the components in one step, because the KEDA chart installs its CRDs (chart value `crds.install`, default `true`). Run `helm repo update`, then upgrade the release to the target chart version with the same values file:
+
+```console
+$ helm upgrade keda kedacore/keda --version <new-version> -n keda -f values.yaml
+```
+
+With manifests, apply the combined bundle for the target version. The URL has the same form as the install URL, with the new version in both places:
+
+```console
+$ kubectl apply --server-side -f https://github.com/kedacore/keda/releases/download/v<new-version>/keda-<new-version>.yaml
+```
+
+After the upgrade, list every `ScaledObject` and check that each one still shows `READY` as `True`:
+
+```console
+$ kubectl get scaledobject -A
+```
+
+### Watch KEDA's Own Metrics
+
+A `ScaledObject`'s status tells you about one object. KEDA's own Prometheus metrics tell you whether KEDA is healthy across the whole cluster. The operator, the metrics server and the admission webhook each expose metrics on port 8080 at `/metrics`. Scrape them with the Prometheus server from [the Prometheus manual](/docs/prometheus/). These metrics answer the common questions:
+
+| Metric | What It Tells You |
+| --- | --- |
+| `keda_scaler_metrics_value` | The last value each scaler read, the number the HPA uses. |
+| `keda_scaler_detail_errors_total` | Errors per scaler. A failing trigger source shows here even while other triggers keep working. |
+| `keda_scaled_object_errors_total` | Errors per `ScaledObject`. |
+| `keda_scaled_object_paused` | `1` for each paused `ScaledObject`. Alert on it to catch a maintenance pause that nobody removed. |
+
+To read the metrics by hand, forward the operator's port to your machine. The command keeps running until you stop it:
+
+```console
+$ kubectl port-forward -n keda deployment/keda-operator 8080:8080
+```
+
+In a second terminal, read the scaler metrics:
+
+```console
+$ curl -s http://localhost:8080/metrics | grep keda_scaler
+```
+
+### Run at a Disconnected Site
+
+KEDA itself needs network access only to the Kubernetes API and to its trigger sources. At a disconnected site, the trigger sources are the real dependency. A `ScaledObject` that watches a remote queue or a cloud metric cannot scale correctly while that source is out of reach. `fallback` exists for this case.
+
+Set a fallback replica count for every trigger that depends on something outside the site. Then test it on a lab cluster: block the trigger source and confirm that the Deployment holds at the fallback count instead of scaling to zero.
+
+### Uninstall KEDA
+
+Delete your `ScaledObject` and `ScaledJob` resources before you remove KEDA. Each one carries a finalizer, a marker that tells Kubernetes to wait for the KEDA operator to clean up before it deletes the object. If the operator is gone first, those objects stay in deletion. [ScaledObject Stays in Terminating After Delete](#scaledobject-stays-in-terminating-after-delete) gives the fix.
+
+Deleting a `ScaledObject` leaves its workload at the current replica count, unless `advanced.restoreToOriginalReplicaCount` is `true` (the default is `false`). Check each workload's replica count after you delete its `ScaledObject`.
+
+Confirm that no `ScaledObject` or `ScaledJob` remains in any namespace. The command prints `No resources found` when none remain:
+
+```console
+$ kubectl get scaledobject,scaledjob -A
+```
+
+This command uninstalls the KEDA Helm release. Autoscaling stops for every workload that KEDA scaled:
+
+```console
+$ helm uninstall keda -n keda
+```
+
+If you installed with manifests, delete the same bundle you applied. This removes KEDA and its CRDs, which also deletes any KEDA resources that still exist, and autoscaling stops for every workload that KEDA scaled:
+
+```console
+$ kubectl delete -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1.yaml
+```
 
 ## When It Breaks
 
+The entries below are named for what you see. Each one gives the likely causes, the command that tells them apart, and the fix.
+
 ### ScaledObject Exists but Nothing Scales
 
-Symptom: you applied a `ScaledObject` and the Deployment's replica count never changes. Likely causes, in order: the generated HPA was never created because the admission webhook rejected the object, the trigger's connection details are wrong so KEDA cannot read a metric at all, or the workload's actual load has never crossed the activation threshold. Check both the HPA and the object's own status conditions:
+Symptom: you applied a `ScaledObject` and the Deployment's replica count never changes. Likely causes, in order:
+
+1. KEDA cannot read the trigger, because the address, topic, query or credentials are wrong. `READY` is `False`, or `Unknown` when only some of several triggers fail.
+2. `scaleTargetRef.name` does not match a Deployment in the same namespace. `READY` is `False`.
+3. The load has never crossed the activation threshold. `READY` is `True` and `ACTIVE` is `False`.
+
+Check the `READY` and `ACTIVE` columns first:
 
 ```console
-$ kubectl get hpa,scaledobject -n <namespace> <name>
+$ kubectl get scaledobject -n <namespace> <name>
 ```
 
-Read the operator's log for the specific trigger error if the status conditions do not explain it:
+Read the events and conditions on the object for the reason:
+
+```console
+$ kubectl describe scaledobject -n <namespace> <name>
+```
+
+If the events do not explain it, read the operator's log for the trigger error:
 
 ```console
 $ kubectl logs -n keda deployment/keda-operator --tail=100
 ```
 
-Fix the trigger's connection metadata, or confirm the workload is actually generating the load you expect the trigger to see.
+Fix the trigger's connection fields, credentials or target name. If `ACTIVE` is `False` and `READY` is `True`, KEDA works as configured: confirm that the workload really receives the load you expect, or lower the activation threshold.
+
+### Apply Fails: Workload Already Managed by an HPA
+
+Symptom: `kubectl apply` of a `ScaledObject` fails with an admission webhook error such as `the workload 'order-processor' of type 'apps/v1.Deployment' is already managed by the hpa 'order-processor'`, or a similar message naming another `ScaledObject`. Cause: one workload can have only one HPA. The webhook rejects a second `ScaledObject` or a `ScaledObject` for a workload that already has its own HPA.
+
+List the HPAs in the namespace to find the one that owns the workload:
+
+```console
+$ kubectl get hpa -n <namespace>
+```
+
+Delete the old HPA, or move its CPU or memory target into the `ScaledObject` as a `cpu` or `memory` trigger. If another `ScaledObject` owns the workload, merge the two trigger lists into one `ScaledObject`.
 
 ### Deployment Scales Up but Never Back to Zero
 
-Symptom: replicas grow under load, as expected, but the Deployment never returns to zero after work stops. Likely causes: `minReplicaCount` is set above `0`, the trigger metric never drops below `activationThreshold` because of a stale or cached value, or the `cooldownPeriod` has not yet elapsed since the last activity. Confirm the configured minimum first, since a non-zero `minReplicaCount` is working as configured, not broken:
+Symptom: replicas grow under load, but the Deployment never returns to zero after the work stops. Likely causes:
+
+1. `minReplicaCount` is above `0`. This is the configuration working as written.
+2. The `cooldownPeriod` has not passed since the trigger was last active.
+3. The trigger metric never drops to or below its activation threshold, for example because a Prometheus query still returns a small value.
+
+Print the configured minimum and cooldown:
 
 ```console
-$ kubectl get scaledobject -n <namespace> <name> -o jsonpath='{.spec.minReplicaCount}{"\n"}{.spec.cooldownPeriod}'
+$ kubectl get scaledobject -n <namespace> <name> -o jsonpath='{.spec.minReplicaCount}{"\n"}{.spec.cooldownPeriod}{"\n"}'
 ```
 
-Lower `minReplicaCount` to `0` if scale-to-zero is actually wanted, or wait out the cooldown and recheck.
+If `ACTIVE` still shows `True` long after the work stopped, the metric is the cause:
 
-### Kafka Consumer Lag Stays High Even Though Pods Scaled Up
+```console
+$ kubectl get scaledobject -n <namespace> <name>
+```
 
-Symptom: the `ScaledObject` scaled `order-processor` to several replicas, but the Kafka consumer group's lag does not fall. Cause: by default KEDA will not scale a consumer group past its partition count, because the extra replicas would sit idle with no partition to read; if the topic has fewer partitions than your `maxReplicaCount`, the extra replicas never get work. Check the topic's partition count against the current replica count, and either raise partitions on the topic or set `allowIdleConsumers: "true"` on the trigger if idle consumers are an acceptable trade for faster catch-up once partitions are added later.
+Set `minReplicaCount` to `0` if you want scale to zero, wait out the cooldown, or raise the activation threshold above the metric's idle value. Scale-down from many replicas to one follows the HPA's own stabilization window (300 seconds by default), not `cooldownPeriod`.
+
+### Deployment Stays at Zero After Deleting the ScaledObject
+
+Symptom: you deleted a `ScaledObject` and the Deployment stays at zero replicas. Cause: KEDA leaves the workload at its current replica count when you delete a `ScaledObject`, unless `advanced.restoreToOriginalReplicaCount` is `true`. If the workload was at zero, it stays at zero.
+
+Check the current replica count:
+
+```console
+$ kubectl get deployment -n <namespace> <name>
+```
+
+Scale it back by hand:
+
+```console
+$ kubectl scale deployment -n <namespace> <name> --replicas=1
+```
+
+### ScaledObject Stays in Terminating After Delete
+
+Symptom: `kubectl delete scaledobject` does not return, or the object still shows in `kubectl get scaledobject` long after you deleted it. Cause: the object's finalizer waits for the KEDA operator, and the operator is not running, usually because KEDA was uninstalled first.
+
+Check whether the operator is running:
+
+```console
+$ kubectl get pods -n keda
+```
+
+If KEDA is still installed, fix the operator so it can finish the cleanup. If you already removed KEDA, remove the finalizer by hand. This skips KEDA's own cleanup for that object, including the restore of the original replica count when `advanced.restoreToOriginalReplicaCount` is `true`:
+
+```console
+$ kubectl patch scaledobject -n <namespace> <name> --type=merge -p '{"metadata":{"finalizers":null}}'
+```
+
+For a `ScaledJob`, run the same command with `scaledjob` in place of `scaledobject`.
+
+### Kafka Lag Stays High Even Though Pods Scaled Up
+
+Symptom: the `ScaledObject` scaled `order-processor` to several replicas, but the consumer group's lag does not fall. Likely causes:
+
+1. The topic has fewer partitions than the replica count you need. In Kafka, one partition is read by only one consumer in a group, so extra replicas would sit idle. KEDA therefore does not scale past the partition count by default.
+2. The Deployment already runs `maxReplicaCount` replicas.
+3. The consumers are slow or failing on each message, so more replicas do not help.
+
+Compare the current replica count with `maxReplicaCount`:
+
+```console
+$ kubectl get hpa -n <namespace> keda-hpa-order-processor
+```
+
+Read the topic's partition count with the Kafka tools from [the Kafka manual](/docs/kafka/):
+
+```console
+$ kafka-topics.sh --bootstrap-server <host:port> --describe --topic orders
+```
+
+If the partition count limits you, add partitions to the topic. Set `allowIdleConsumers: "true"` on the trigger only if you accept idle replicas, for example so that consumers are already running when you add partitions later. If the HPA is at `maxReplicaCount`, raise the maximum. If neither applies, check the consumer pods' logs for processing errors.
 
 ### "Unable to Get External Metric" in HPA Events
 
-Symptom: `kubectl describe hpa keda-hpa-<name>` shows an event like `unable to get external metric ... FailedGetExternalMetric`. Likely causes: the KEDA metrics server is not running or not registered with the API aggregation layer, or a networking rule blocks the HPA controller from reaching it. Confirm the metrics server is healthy and registered:
+Symptom: `kubectl describe hpa -n <namespace> keda-hpa-<name>` shows a `FailedGetExternalMetric` event with `unable to get external metric`. Likely causes: the KEDA metrics server is not running, it is not registered with the API aggregation layer, or a network rule blocks the API server from reaching it.
+
+Check whether the metrics server is registered and available:
 
 ```console
 $ kubectl get apiservice v1beta1.external.metrics.k8s.io -o jsonpath='{.status.conditions}'
 ```
 
-Restart the metrics server if it is unregistered, or open the network path between `kube-controller-manager` and the metrics server's Service.
+Check whether the metrics server pod is running:
+
+```console
+$ kubectl get pods -n keda
+```
+
+If the pod is not running or the APIService is not `Available`, restart the metrics server. This command uses the Helm name; with the manifest bundle, the Deployment is `keda-metrics-apiserver`:
+
+```console
+$ kubectl rollout restart -n keda deployment/keda-operator-metrics-apiserver
+```
+
+If the pod runs but the APIService still reports a connection error, open the network path from the Kubernetes API server to the metrics server's Service in the `keda` namespace.
 
 ### ScaledJob Creates Far More Jobs Than Expected
 
-Symptom: a burst of trigger activity creates many more Jobs than seem reasonable, close to `maxReplicaCount`. Cause: this is the design working as configured, one Job per detected unit of work, not a malfunction; a large backlog at a short `pollingInterval` creates a Job per poll until the backlog or `maxReplicaCount` is exhausted. Lower `maxReplicaCount` to the concurrency your downstream system or cluster can actually absorb, and consider a longer `pollingInterval` if the trigger source reports work in bursts.
+Symptom: a burst of work creates many more Jobs than seems reasonable, close to `maxReplicaCount`. Cause: this is the design working as configured. KEDA creates one Job per unit of work it detects, up to `maxReplicaCount` running at once. A large backlog fills that limit within a few polls.
+
+Count the Jobs KEDA created:
+
+```console
+$ kubectl get jobs -n <namespace> -l scaledjob.keda.sh/name=<name>
+```
+
+Lower `maxReplicaCount` to the number of Jobs your downstream system and cluster can handle at the same time. Use a longer `pollingInterval` if the trigger source reports work in bursts.
 
 ### Applying the Manifest Bundle Fails With a Metadata Annotation Error
 
-Symptom: `kubectl apply -f keda-<version>.yaml` without `--server-side` fails with `metadata.annotations: Too long: must have at most 262144 bytes`. Cause: KEDA's CRDs are large enough that `kubectl`'s default client-side apply, which stores the previous object in an annotation, exceeds Kubernetes' annotation size limit. Re-run the same command with `--server-side`, which does not store that annotation.
+Symptom: `kubectl apply -f keda-<version>.yaml` without `--server-side` fails with `metadata.annotations: Too long: must have at most 262144 bytes`. Cause: a client-side apply stores a copy of each object in an annotation, and KEDA's CRDs are too large for it. Run the same command again with `--server-side`, which does not store that copy.
 
 ## Quick Reference
 
@@ -390,34 +727,50 @@ Symptom: `kubectl apply -f keda-<version>.yaml` without `--server-side` fails wi
 | `helm install keda kedacore/keda --version 2.21.1 -n keda --create-namespace` | Install KEDA with Helm |
 | `kubectl apply --server-side -f https://github.com/kedacore/keda/releases/download/v2.21.1/keda-2.21.1.yaml` | Install KEDA from the official manifest bundle |
 | `kubectl get pods -n keda` | Confirm the operator, metrics server and webhook are running |
-| `kubectl get hpa -n <ns> keda-hpa-<scaledobject-name>` | Show the HPA a `ScaledObject` generated |
-| `kubectl get scaledobject -n <ns> <name> -o jsonpath='{.status.conditions}'` | Read why a `ScaledObject` is or is not active |
-| `kubectl get jobs -n <ns> -l scaledjob.keda.sh/name=<name>` | List Jobs a `ScaledJob` created |
-| `kubectl annotate scaledobject -n <ns> <name> autoscaling.keda.sh/paused=true --overwrite` | Pause scaling without deleting the object |
+| `kubectl get apiservice v1beta1.external.metrics.k8s.io` | Confirm the metrics server is registered |
+| `kubectl get scaledobject -n <namespace> <name>` | Show `READY`, `ACTIVE`, `FALLBACK` and `PAUSED` for a `ScaledObject` |
+| `kubectl describe scaledobject -n <namespace> <name>` | Read the events that explain a `ScaledObject`'s state |
+| `kubectl get hpa -n <namespace> keda-hpa-<scaledobject-name>` | Show the HPA a `ScaledObject` created |
+| `kubectl get jobs -n <namespace> -l scaledjob.keda.sh/name=<name>` | List the Jobs a `ScaledJob` created |
+| `kubectl annotate scaledobject -n <namespace> <name> autoscaling.keda.sh/paused=true --overwrite` | Pause scaling without deleting the object |
+| `kubectl annotate scaledobject -n <namespace> <name> autoscaling.keda.sh/paused-` | Resume scaling |
 | `kubectl logs -n keda deployment/keda-operator --tail=100` | Read the operator's trigger errors |
-| `curl -s http://<operator-pod-ip>:8080/metrics \| grep keda_scaler` | Read KEDA's own scaler metrics directly |
+| `kubectl port-forward -n keda deployment/keda-operator 8080:8080` | Reach the operator's metrics on `localhost:8080` |
+| `helm upgrade keda kedacore/keda --version <new-version> -n keda -f values.yaml` | Upgrade KEDA with Helm, CRDs included |
+| `kubectl get scaledobject -A` | Check `READY` on every `ScaledObject` after an upgrade |
+| `kubectl get scaledobject,scaledjob -A` | Confirm none remain before you uninstall KEDA |
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `pollingInterval` | 30 seconds | How often KEDA checks a trigger |
-| `cooldownPeriod` | 300 seconds | Wait after last activity before scaling a `ScaledObject` to `minReplicaCount` |
-| `minReplicaCount` | 0 | Floor the HPA will not scale a `ScaledObject` below |
-| `maxReplicaCount` | 100 | Ceiling for replicas (`ScaledObject`) or concurrent Jobs (`ScaledJob`) |
-| `successfulJobsHistoryLimit`, `failedJobsHistoryLimit` | 100 each | Finished Jobs a `ScaledJob` retains before cleanup |
-| Kafka `lagThreshold` | 10 | Summed partition lag treated as one replica's worth of work |
+| `cooldownPeriod` | 300 seconds | Wait after the last active trigger before scaling a `ScaledObject` to zero |
+| `initialCooldownPeriod` | 0 seconds | Delay before the cooldown starts after a `ScaledObject` is created |
+| `minReplicaCount` | 0 | Lowest replica count (`ScaledObject`) or Jobs kept created (`ScaledJob`) |
+| `maxReplicaCount` | 100 | Highest replica count (`ScaledObject`) or Jobs running at once (`ScaledJob`) |
+| `successfulJobsHistoryLimit`, `failedJobsHistoryLimit` | 100 each | Finished Jobs a `ScaledJob` keeps before cleanup |
+| `advanced.restoreToOriginalReplicaCount` | false | Restore the original replica count when the `ScaledObject` is deleted |
+| Kafka and NATS JetStream `lagThreshold` | 10 | Total lag that counts as one replica's worth of work |
 | Kafka `allowIdleConsumers` | false | Whether replicas may exceed the topic's partition count |
+| Prometheus `activationThreshold` | 0 | Value the query must exceed before the trigger is active |
+| Prometheus `ignoreNullValues` | true | Treat an empty query result as no data rather than an error |
 
 ## Sources
 
-- [KEDA 2.21.1 release](https://github.com/kedacore/keda/releases/tag/v2.21.1): the release, its manifest bundle assets and changelog.
+- [KEDA 2.21.1 release](https://github.com/kedacore/keda/releases/tag/v2.21.1): the release date, its manifest bundle assets and changelog.
 - [CNCF announces KEDA graduation](https://www.cncf.io/announcements/2023/08/22/cloud-native-computing-foundation-announces-graduation-of-kubernetes-autoscaler-keda/): the 2023-08-22 graduation date and criteria.
-- [Deploying KEDA](https://keda.sh/docs/2.17/deploy/): the Helm and manifest install commands, including `--server-side` and why it is needed.
-- [KEDA concepts](https://keda.sh/docs/2.17/concepts/): how KEDA extends the HPA and the 0-to-1 versus 1-to-*n* scaling split.
-- [ScaledObject specification](https://keda.sh/docs/2.17/reference/scaledobject-spec/): every spec field and its default, including `pollingInterval`, `cooldownPeriod` and `fallback`.
-- [Scaling Jobs (ScaledJob)](https://keda.sh/docs/2.17/concepts/scaling-jobs/): `jobTargetRef`, history limits, `scalingStrategy` and the pause annotation.
-- [Apache Kafka scaler](https://keda.sh/docs/2.17/scalers/apache-kafka/): the `kafka` trigger's metadata fields and TriggerAuthentication options.
-- [NATS JetStream scaler](https://keda.sh/docs/2.17/scalers/nats-jetstream/): the `nats-jetstream` trigger's metadata fields.
-- [Prometheus scaler](https://keda.sh/docs/2.17/scalers/prometheus/): the `prometheus` trigger's metadata fields, including `threshold` and `authModes`.
-- [KEDA Helm chart on Artifact Hub](https://artifacthub.io/packages/helm/kedacore/keda): the official chart, its values and version history.
-- [Integrate with Prometheus](https://keda.sh/docs/2.21/integrations/prometheus/): the operator's own metrics, including `keda_scaler_metrics_value`, `keda_scaler_detail_errors_total` and `keda_scaled_object_paused`.
-- [Authentication at Scale](https://keda.sh/docs/2.17/concepts/authentication/): `TriggerAuthentication` versus `ClusterTriggerAuthentication` and their scope.
+- [Deploying KEDA](https://keda.sh/docs/2.21/deploy/): the Helm and manifest install commands, the core bundle without webhooks, `--server-side`, uninstalling, and removing finalizers.
+- [KEDA concepts](https://keda.sh/docs/2.21/concepts/): how KEDA extends the HPA and the split between activation and scaling.
+- [Scaling Deployments, StatefulSets and custom resources](https://keda.sh/docs/2.21/concepts/scaling-deployments/): the pause and paused-replicas annotations and how to resume.
+- [ScaledObject specification](https://keda.sh/docs/2.21/reference/scaledobject-spec/): every `ScaledObject` field and its default, including `cooldownPeriod`, `initialCooldownPeriod`, `fallback` and `restoreToOriginalReplicaCount`.
+- [ScaledJob specification](https://keda.sh/docs/2.21/reference/scaledjob-spec/): `ScaledJob` fields and defaults, including `minReplicaCount`, `maxReplicaCount` and the history limits.
+- [Scaling Jobs (ScaledJob)](https://keda.sh/docs/2.21/concepts/scaling-jobs/): `jobTargetRef`, scaling strategies and pausing a `ScaledJob`.
+- [Apache Kafka scaler](https://keda.sh/docs/2.21/scalers/apache-kafka/): the `kafka` trigger's fields, the partition limit, and the `sasl` and `tls` authentication parameters.
+- [NATS JetStream scaler](https://keda.sh/docs/2.21/scalers/nats-jetstream/): the `nats-jetstream` trigger's fields.
+- [Prometheus scaler](https://keda.sh/docs/2.21/scalers/prometheus/): the `prometheus` trigger's fields, including `threshold`, `activationThreshold`, `ignoreNullValues` and `authModes`.
+- [Authentication](https://keda.sh/docs/2.21/concepts/authentication/): `TriggerAuthentication` versus `ClusterTriggerAuthentication` and their scope.
+- [Integrate with Prometheus](https://keda.sh/docs/2.21/integrations/prometheus/): KEDA's own metrics and the port 8080 `/metrics` endpoint.
+- [Operating KEDA on a cluster](https://keda.sh/docs/2.21/operate/cluster/): high availability of the operator and metrics server, `WATCH_NAMESPACE`, and restricting Secret access.
+- [KEDA Helm chart on Artifact Hub](https://artifacthub.io/packages/helm/kedacore/keda): the official chart, its values (including `watchNamespace`, `metricsServer.replicaCount` and `permissions.operator.restrict`) and version history.
+- [KEDA source, ScaledObject admission webhook](https://github.com/kedacore/keda/blob/v2.21.1/apis/keda/v1alpha1/scaledobject_webhook.go): the "already managed by" rejection messages.
+- [Kubernetes Horizontal Pod Autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/): the HPA's behavior field, the default scale-down stabilization window, and removing `spec.replicas` from managed manifests.
+- [Prometheus query functions](https://prometheus.io/docs/prometheus/latest/querying/functions/): `rate()` applies only to counters.

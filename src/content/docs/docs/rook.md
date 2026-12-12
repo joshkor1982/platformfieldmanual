@@ -10,48 +10,128 @@ Download the [Rook PDF](/field-manuals/rook.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers running Ceph storage on Kubernetes with the Rook operator: installing the operator and a CephCluster with Helm, provisioning block storage (RBD) with a CephBlockPool, a shared filesystem (CephFS) with a CephFilesystem, and S3-compatible object storage with a CephObjectStore, reading cluster health from the toolbox pod, OSD and disk requirements, upgrades, and recovering from a lost mon or a lost OSD. It leaves out Ceph internals beyond what an operator needs day to day and Ceph cluster design for sites with no Kubernetes at all. [The Longhorn manual](/docs/longhorn/) covers a simpler replicated block store for clusters that do not need Ceph's filesystem and object storage modes; [the Object Storage manual](/docs/object_storage/) covers using an S3 endpoint, including the one Rook creates, from a client; [the Backup and Recovery manual](/docs/backup_recovery/) owns backup principles. Read [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/) first. You need a Kubernetes cluster with at least three nodes, each with a raw unformatted disk Rook may consume.
+This manual covers running Ceph storage on Kubernetes with the Rook operator. It shows how to check disks, install Rook with Helm, provision block storage, a shared filesystem and S3-compatible object storage, read cluster health, upgrade, tear a cluster down, and recover from the failures operators meet most. It leaves out Ceph internals beyond daily operation and Ceph clusters that run without Kubernetes. Read [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/) first. You need a Kubernetes cluster at v1.32 to v1.37, the versions Rook v1.21 supports, with at least three nodes, each with a raw, unformatted disk that Rook may use. [The Longhorn manual](/docs/longhorn/) covers a simpler block store, [the Object Storage manual](/docs/object_storage/) covers S3 clients, and [the Backup and Recovery manual](/docs/backup_recovery/) covers backup principles. For a new install, start at [Check Nodes and Disks First](#check-nodes-and-disks-first). If a pod cannot get its volume, go to [A PVC Stays Pending](#a-pvc-stays-pending). If Ceph reports a warning, go to [Ceph Reports HEALTH_WARN](#ceph-reports-health_warn).
 
-It was written against **Rook v1.21.4**, released 2026-12-09, which by default runs **Ceph v20.2.4** (the Tentacle release line) in its daemon pods; Ceph's own release index also lists the newer Tentacle patch v20.2.5 and a newer major line, Umbrella v21.2.0, both active upstream on the check date, so treat the Ceph version a cluster actually runs as whatever its `cephVersion.image` tag names, not a single current number. Rook is a **graduated** project of the Cloud Native Computing Foundation (CNCF), reaching that status on 2020-10-07, as listed on the CNCF project page. Every command, Helm value and CRD field was checked against the official Rook documentation on 2026-12-12.
+It was written against **Rook v1.21.4**, released 2026-12-09. That release runs **Ceph v20.2.4** (the Tentacle release line) by default. Ceph's release index also lists the Tentacle patch v20.2.5 and a newer line, Umbrella v21.2.0. A cluster runs the Ceph version that its CephCluster image tag names, so check that tag instead of assuming the default. Rook is a **graduated** project of the Cloud Native Computing Foundation (CNCF) since 2020-10-07, as listed on the CNCF project page. Every command, Helm value and custom resource field was checked against the official Rook documentation on 2026-12-12.
 
 ## What It Is
 
-Ceph is a distributed storage system that turns the disks on many machines into one pool, then serves that pool three ways: as a block device, as a shared filesystem, and as an S3-compatible object store. It keeps multiple copies of every piece of data on separate machines, so losing one disk or one machine does not lose data. Running Ceph by hand means operating several kinds of long-lived daemon process, replacing failed disks, and upgrading each daemon type in the right order. Rook is the Kubernetes **operator** for Ceph: a controller that watches custom resources you create and drives Ceph's own deployment and day-to-day operation to match them, the same reconciliation idea [the Kubernetes manual](/docs/kubernetes/) describes for ordinary objects, applied to a stateful storage system. You declare a CephCluster, and Rook starts and supervises the Ceph daemons that implement it; you declare a CephBlockPool, and Rook creates it inside Ceph and can hand it to Kubernetes as a StorageClass.
+Ceph is a distributed storage system. It joins the disks on many machines into one pool and serves that pool in three ways: as a block device, as a shared filesystem, and as an S3-compatible object store. It keeps several copies of every piece of data on separate machines, so the loss of one disk or one machine does not lose data. Running Ceph by hand means you operate several kinds of long-running daemon, replace failed disks, and upgrade each daemon type in the right order.
+
+Rook is the Kubernetes **operator** for Ceph. An operator is a controller that watches custom resources you create and makes the real system match them. This is the same reconciliation idea that [the Kubernetes manual](/docs/kubernetes/) describes for ordinary objects, applied to a storage system. A **custom resource** is an object of a type that a CustomResourceDefinition (CRD) adds to the Kubernetes API, such as `CephCluster`. You create a CephCluster, and Rook starts and supervises the Ceph daemons for it. You create a CephBlockPool, and Rook creates the pool inside Ceph and connects it to a Kubernetes StorageClass.
 
 Four daemon types appear in every diagnosis:
 
 | Daemon | What It Does |
 | --- | --- |
-| mon (monitor) | Keeps the cluster map and votes on cluster state. A majority of mons, a quorum, must agree before the cluster accepts changes, the same kind of majority rule [the etcd manual](/docs/etcd/) describes for its own quorum. |
-| osd (object storage daemon) | Owns one disk (or one partition or logical volume) and stores the data placed on it, replicating to peer OSDs on other hosts. |
+| mon (monitor) | Keeps the cluster map and votes on cluster state. A majority of mons, called a quorum, must agree before the cluster accepts changes. This is the same majority rule that [the etcd manual](/docs/etcd/) describes. |
+| osd (object storage daemon) | Owns one disk (or one partition or logical volume) and stores the data placed on it. It copies data to OSDs on other hosts. |
 | mgr (manager) | Runs cluster-wide services: the dashboard, metrics, and some automation modules. |
-| mds (metadata server) | Tracks the directory structure for CephFS. Only needed when you use the shared filesystem. |
+| mds (metadata server) | Tracks the directory structure for CephFS. You need it only when you use the shared filesystem. |
 
-An RGW (RADOS Gateway) daemon is a fifth kind, started only when you create a CephObjectStore; it speaks the S3 API against the same underlying pool of disks.
+A fifth daemon, RGW (RADOS Gateway), runs only when you create a CephObjectStore. It serves the S3 API from the same disks. RADOS is Ceph's underlying object layer, which every storage mode is built on.
 
-A concrete example: a CephCluster asks for three mons and whatever disks match a device filter on three nodes. Rook starts three mon pods that form a quorum, finds the matching disks, and starts one OSD pod per disk. A CephBlockPool named `ceph-blockpool` with `replicated.size: 3` and `failureDomain: host` then spans those OSDs; Rook turns it into a StorageClass named `ceph-block`, and any PersistentVolumeClaim that names that StorageClass gets a block volume with three copies on three different hosts, tolerating the loss of any one host.
+Two more pieces sit between Ceph and your pods. The **CSI drivers** (Container Storage Interface) create volumes in Ceph when a PersistentVolumeClaim (PVC) asks for one, and mount them on the node where the pod runs. Since Rook v1.20, a separate component, the **ceph-csi-operator**, runs those drivers, so a working install has the Rook operator, the ceph-csi-operator, and the drivers.
+
+Here is a concrete example. A CephCluster asks for three mons and for the disks that match a device filter on three nodes. Rook starts three mon pods that form a quorum, finds the matching disks, and starts one OSD pod per disk. A CephBlockPool named `ceph-blockpool` with `replicated.size: 3` and `failureDomain: host` spans those OSDs. Rook connects it to a StorageClass named `ceph-block`. Any PVC that names that StorageClass gets a block volume with three copies on three different hosts, so the volume survives the loss of any one host.
 
 ## Deploy Rook
 
-Rook is a Kubernetes operator: it manages Ceph through Kubernetes custom resources and the kubelet, with no standalone mode outside a cluster, so Docker Compose does not apply. Install with the official Helm charts; they are the path Rook's own quickstart leads with, and the chart for the cluster itself (`rook-ceph-cluster`) bundles the pool, filesystem and object store definitions that this manual builds on throughout, so writing them by hand from plain manifests would only reproduce what the chart already does correctly.
+Rook runs only inside Kubernetes. It manages Ceph through custom resources and the kubelet, so it has no standalone or Docker Compose mode. Install it with the official Helm charts. Rook's quickstart leads with them, and the cluster chart already contains the pool, filesystem and object store definitions that this manual uses. Before you install, confirm that your nodes and disks qualify.
+
+### Check Nodes and Disks First
+
+Rook builds OSDs only on storage it can safely take over. It accepts a raw disk with no partitions or filesystem, a raw partition with no filesystem, an LVM logical volume with no filesystem, or a PVC from a block-mode StorageClass (for a cluster built on PVCs). Rook skips `rbd`, `nbd`, `drbd` and `zram` devices, because those are virtual devices, not independent disks.
+
+On each storage node, list the disks and their filesystems:
+
+```console
+$ lsblk -f
+```
+
+A whole disk qualifies when it has no partitions and its `FSTYPE` column is empty. A partition qualifies when its own `FSTYPE` is empty. If `FSTYPE` shows a value, such as `ext4` or `LVM2_member`, Rook skips that device.
+
+LVM2 (the Linux Logical Volume Manager tools) must be installed on every storage node when you enable OSD encryption, use a separate metadata device, or set `osdsPerDevice` above 1. Without it, OSDs start once and then fail after the node reboots. On Debian or Ubuntu nodes, install it with the package manager:
+
+```console
+$ sudo apt-get install -y lvm2
+```
+
+Check the kernel on each node as well. Ceph block volumes need the `rbd` kernel module. Load it to confirm it exists:
+
+```console
+$ sudo modprobe rbd
+```
+
+If the command reports that the module is not found, use a kernel or Linux distribution that includes it. The cluster chart and the example `cluster.yaml` also set `network.connections.requireMsgr2: true`. That setting makes every client use msgr2, Ceph's newer network protocol, which needs kernel 5.11 or newer on each node that mounts Ceph volumes. Print the kernel version:
+
+```console
+$ uname -r
+```
+
+On an older kernel, set `requireMsgr2: false` under `cephClusterSpec.network.connections` in the `cluster-values.yaml` file that the next section creates, or under `spec.network.connections` in a manifest install.
+
+To reuse a disk that holds old data, wipe it on the node. **Warning: the next three commands destroy every partition and all data on the disk you name.** Confirm the device name with `lsblk -f` first. Clear the partition table:
+
+```console
+$ sudo sgdisk --zap-all /dev/<disk>
+```
+
+Overwrite the start of the disk to remove leftover metadata:
+
+```console
+$ sudo dd if=/dev/zero of=/dev/<disk> bs=1K count=200 oflag=direct,dsync seek=0
+```
+
+Tell the kernel the partition table changed:
+
+```console
+$ sudo partprobe /dev/<disk>
+```
+
+A disk that a previous Ceph cluster used can also hold LVM metadata deeper in the disk and device mapper entries under `/dev/mapper/ceph-*`. Rook's [cleanup guide](https://rook.io/docs/rook/v1.21/Storage-Configuration/ceph-teardown/) gives the full set of `dd` offsets and the `dmsetup` commands for that case. On an SSD, `blkdiscard /dev/<disk>` replaces the `dd` step.
+
+Size the disks and memory from Ceph's hardware guidance. Ceph recommends at least 1 TiB per OSD drive, because a much smaller drive spends a large part of its space on metadata. A drive under 100 GiB is not effective at all. Plan memory per daemon:
+
+| Daemon | Minimum From Ceph's Guidance |
+| --- | --- |
+| Each OSD | 4 GiB of RAM |
+| Each mon | 5 GB of RAM and 100 GB of disk, preferably SSD |
+| Each MDS | 8 GiB of RAM |
+
+Rook's example production cluster needs at least three worker nodes. A healthy cluster shows at least three OSDs `up` and `in`, which matches the three-copy replication this manual uses. You can run Rook on one node for experiments, but only after you set `allowMultiplePerNode: true` and change the pools' failure domain to `osd`. On one node, the loss of that node loses everything.
 
 ### On Kubernetes With Helm
 
-Choose Helm for every install; it is Rook's primary supported path and the only one with chart-managed upgrades. Rook publishes two official charts under the `rook/rook` Artifact Hub repository, both pinned to the Rook release they ship: [`rook-ceph` on Artifact Hub](https://artifacthub.io/packages/helm/rook/rook-ceph) installs the operator, and [`rook-ceph-cluster` on Artifact Hub](https://artifacthub.io/packages/helm/rook/rook-ceph-cluster) installs a CephCluster plus a default block pool, filesystem and object store through its values. Both are at chart version 1.21.4, matching Rook v1.21.4.
+Use Helm unless your site can mirror only plain YAML. Helm is Rook's primary supported path and the only one with chart-managed upgrades. A working install needs three charts, installed in this order:
 
-Add the chart repository:
+| Chart | Repository | What It Installs |
+| --- | --- | --- |
+| `rook-ceph` | `rook-release` | The Rook operator and, as a dependency, the ceph-csi-operator |
+| `ceph-csi-drivers` | `ceph-csi-operator` | The RBD and CephFS CSI drivers that create and mount volumes |
+| `rook-ceph-cluster` | `rook-release` | A CephCluster plus a default block pool, filesystem and object store |
+
+The two Rook charts are at chart version 1.21.4, matching Rook v1.21.4, on [Artifact Hub](https://artifacthub.io/packages/helm/rook/rook-ceph). The drivers chart is at 1.1.0, the same version as the ceph-csi-operator that the `rook-ceph` chart bundles.
+
+Add the Rook chart repository:
 
 ```console
 $ helm repo add rook-release https://charts.rook.io/release
 ```
 
-Refresh the index:
+Add the ceph-csi-operator chart repository:
 
 ```console
-$ helm repo update rook-release
+$ helm repo add ceph-csi-operator https://ceph.github.io/ceph-csi-operator
 ```
 
-Save the operator's settings as `operator-values.yaml`. The defaults suit a lab; these are the two most readers change first:
+Refresh both indexes:
+
+```console
+$ helm repo update rook-release ceph-csi-operator
+```
+
+Save the operator's settings as `operator-values.yaml`. The defaults suit a lab. These are the two settings readers change first, shown at their default values:
 
 ```yaml
 # Log level for the operator container.
@@ -65,19 +145,33 @@ resources:
     memory: 128Mi
 ```
 
-Install the operator, pinned to the chart version you just confirmed, into its own namespace:
+Install the operator into its own namespace, pinned to the chart version:
 
 ```console
 $ helm install rook-ceph rook-release/rook-ceph --version 1.21.4 --namespace rook-ceph --create-namespace -f operator-values.yaml
 ```
 
-Confirm the operator pod is running before creating a cluster:
+Confirm the operator pod is `Running` before you continue:
 
 ```console
 $ kubectl -n rook-ceph get pods -l app=rook-ceph-operator
 ```
 
-Save the cluster's settings as `cluster-values.yaml`. This picks disks explicitly instead of the chart's `useAllDevices` default, which the CephCluster CRD documentation calls unsafe outside a tightly controlled environment because it can reformat a disk that already holds data; it also turns on the toolbox pod and lists the nodes to use:
+Install the CSI drivers with the values file that Rook publishes for its release. The drivers fail if you install them with the chart's own defaults, because Rook's values file sets the driver names that Rook's StorageClasses expect:
+
+```console
+$ helm install ceph-csi-drivers ceph-csi-operator/ceph-csi-drivers --version 1.1.0 --namespace rook-ceph -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/charts/ceph-csi-drivers/values.yaml
+```
+
+On a disconnected network, download that values file on a connected machine and pass the local copy with `-f`. If you install Rook in a namespace other than `rook-ceph`, replace every `rook-ceph` in that file with your namespace. Confirm the ceph-csi-operator accepted the driver configuration:
+
+```console
+$ kubectl -n rook-ceph get operatorconfig,driver
+```
+
+The output lists one OperatorConfig and two Driver resources, named `rook-ceph.rbd.csi.ceph.com` and `rook-ceph.cephfs.csi.ceph.com`.
+
+Save the cluster's settings as `cluster-values.yaml`. This file names disks and nodes explicitly instead of using the chart's defaults, `useAllNodes: true` and `useAllDevices: true`. The CephCluster CRD documentation does not recommend `useAllDevices` outside a tightly controlled environment, because Rook then takes every empty disk it finds. The file also turns on the toolbox pod, which the chart leaves off by default:
 
 ```yaml
 operatorNamespace: rook-ceph
@@ -95,8 +189,9 @@ cephClusterSpec:
   storage:
     useAllNodes: false
     useAllDevices: false
-    # Matches disk device names such as sdb, sdc; replace with a filter
-    # that matches only the disks you intend Rook to consume.
+    # "^sd." selects every device whose name starts with sd, including
+    # sda. Rook skips a device that has a filesystem, but write a filter
+    # that selects only the disks Rook may use, such as "^sd[b-d]".
     deviceFilter: "^sd."
     nodes:
       - name: "<node-1>"
@@ -104,74 +199,89 @@ cephClusterSpec:
       - name: "<node-3>"
 ```
 
-Install the cluster chart, with `operatorNamespace` set to match the namespace the operator runs in:
+Install the cluster chart in the same namespace. `operatorNamespace` must match the namespace the operator runs in:
 
 ```console
 $ helm install rook-ceph-cluster rook-release/rook-ceph-cluster --version 1.21.4 --namespace rook-ceph --set operatorNamespace=rook-ceph -f cluster-values.yaml
 ```
 
-Watch the CephCluster reach the `Ready` phase. This can take several minutes while OSDs are prepared:
+Watch the CephCluster until its phase reads `Ready`. This takes several minutes while Rook prepares the OSDs:
 
 ```console
 $ kubectl -n rook-ceph get cephcluster -w
 ```
 
-Confirm every OSD, mon and mgr pod is running:
+List every pod in the namespace:
 
 ```console
-$ kubectl -n rook-ceph get pods -l app=rook-ceph-osd
+$ kubectl -n rook-ceph get pods
 ```
 
-With the chart's default values, this one install also creates a CephBlockPool named `ceph-blockpool` behind a StorageClass named `ceph-block`, a CephFilesystem named `ceph-filesystem`, and a CephObjectStore named `ceph-objectstore`; the rest of this manual uses those names and digs into what each one does.
+A healthy three-node install shows these pods. Your pod name suffixes differ.
+
+- `rook-ceph-operator` and `ceph-csi-controller-manager` (the ceph-csi-operator)
+- three `rook-ceph-mon` pods and two `rook-ceph-mgr` pods
+- one `rook-ceph-osd` pod per disk
+- one `rook-ceph-osd-prepare` pod per node, in `Completed` state, which is normal
+- the CSI pods `rook-ceph.rbd.csi.ceph.com-ctrlplugin` and `rook-ceph.rbd.csi.ceph.com-nodeplugin`, and the same pair for `rook-ceph.cephfs.csi.ceph.com`
+- `rook-ceph-crashcollector` and `rook-ceph-exporter` pods on the nodes that run Ceph daemons
+- two `rook-ceph-mds` pods and one `rook-ceph-rgw` pod, for the default filesystem and object store that the chart creates
+- `rook-ceph-tools`, the toolbox that the values file turns on
+
+With its default values, the cluster chart also creates a CephBlockPool named `ceph-blockpool` behind a StorageClass named `ceph-block`, a CephFilesystem named `ceph-filesystem`, and a CephObjectStore named `ceph-objectstore`. The rest of this manual uses those names. The CephCluster itself is named after the namespace, `rook-ceph`, unless you set `clusterName`.
 
 ### On Kubernetes With Manifests
 
-Rook also publishes the plain manifests its quickstart used before the charts existed, and some disconnected sites still prefer mirroring raw YAML over a chart repository. Apply the CRDs, the shared RBAC and namespace resources, the operator, and then the cluster, each from the matching release tag, instead of hand-copying them:
+Rook also publishes plain manifests. Some disconnected sites mirror raw YAML instead of a chart repository. Create the resources in order from the matching release tag. The CRDs come first:
 
 ```console
-$ kubectl apply -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/crds.yaml
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/crds.yaml
 ```
+
+Create the shared namespace and RBAC (role-based access control) resources:
 
 ```console
-$ kubectl apply -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/common.yaml
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/common.yaml
 ```
+
+Create the ceph-csi-operator:
 
 ```console
-$ kubectl apply -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/operator.yaml
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/csi-operator.yaml
 ```
+
+Create the Rook operator. This file also holds the CSI driver configuration:
 
 ```console
-$ kubectl apply -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/cluster.yaml
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/operator.yaml
 ```
 
-The manifest `cluster.yaml` defaults to `useAllDevices: true` and `useAllNodes: true`; edit your local copy before applying it on anything but a disposable lab, for the same reason the Helm values above avoid that default. Do not mix a Helm install and a manifest install of the operator on the same cluster; pick one management path.
+Download the release's example cluster definition so you can edit it:
+
+```console
+$ curl -LO https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/cluster.yaml
+```
+
+That file sets `useAllNodes: true` and `useAllDevices: true`. Before you use it anywhere except a disposable lab, set both to `false` and add a `deviceFilter` and a `nodes` list under `spec.storage`, as the Helm values above do. Then create the cluster from your edited copy:
+
+```console
+$ kubectl create -f cluster.yaml
+```
+
+Do not mix a Helm install and a manifest install of the operator on one cluster. Pick one management path.
 
 :::caution
-`kubectl delete -f common.yaml` removes the CRDs and, with them, Rook's record of every CephCluster, pool, filesystem and object store. The underlying disks and their data are not wiped by this alone, but recovering the cluster afterward follows [the disaster recovery procedure](#when-it-breaks), not a plain reinstall.
+Two delete commands look like cleanup but put a running cluster at risk. `kubectl delete -f crds.yaml` deletes the CRDs. Kubernetes then tries to delete every CephCluster, pool, filesystem and object store, and those resources stay stuck in a deleting state while the data still exists. Recovery follows [Ceph Resources Are Stuck Deleting](#ceph-resources-are-stuck-deleting), not a plain reinstall. `kubectl delete -f common.yaml` deletes the `rook-ceph` namespace and everything in it; Rook's disaster recovery guide has a separate procedure for a deleted namespace.
 :::
 
-Before relying on either path in production, add persistence for the dashboard's TLS certificate and the object store's credentials with [the TLS and Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/), size mon count and pool replication from your real failure domains, and test the recovery drills in [When It Breaks](#when-it-breaks) before you depend on them.
+Before you rely on either path in production, size the mon count and pool replication from your real failure domains, protect the dashboard and object store credentials as [the Secrets manual](/docs/secrets/) describes, and practice the recovery steps in [When It Breaks](#when-it-breaks).
 
-## Check OSD and Disk Requirements
+## Run Ceph Commands From the Toolbox
 
-Before pointing a device filter at real disks, confirm each one qualifies. Rook accepts a raw unformatted block device, a raw unformatted partition, an unformatted LVM logical volume, or a PersistentVolumeClaim from a block-mode StorageClass for a PVC-based cluster. A device counts as available only when it has no filesystem; check with `lsblk -f` and look for an empty `FSTYPE` column. Rook skips `rbd`, `nbd`, `drbd` and `zram` device types automatically, since those are virtual devices, not independent disks.
-
-Ceph's own hardware guidance gives sizing, not Rook-specific minimums: a drive under 100 GB is not effective as an OSD, and the project recommends at least 1 TB per drive for anything beyond a lab. Per-daemon memory matters as much as disk size: budget at least 4 GiB of RAM for each OSD daemon, at least 5 GB of RAM and a 100 GB disk (an SSD is strongly recommended) for each mon, and at least 8 GiB of RAM for each MDS. The quickstart's own example cluster needs at least three worker nodes, and a healthy cluster check expects at least three OSDs reported `up` and `in`, matching the default three-way replication this manual uses throughout; a single node can run Rook for experimentation, but only after relaxing `allowMultiplePerNode` and `useAllNodes`, and the quorum and replication guarantees described above no longer hold.
-
-List the devices Rook sees as available, once the operator is running:
+After the install, you check the cluster with the `ceph` command. The toolbox is a pod with the Ceph and RADOS command-line tools installed. It is the usual place to run `ceph` against a cluster that Rook manages. The `toolbox.enabled: true` value above deploys it with the cluster chart. If you installed from manifests, create it from its own file:
 
 ```console
-$ kubectl -n rook-ceph exec deploy/rook-ceph-operator -- lsblk -f
-```
-
-If a device Rook should use still shows a `FSTYPE`, wipe it outside Kubernetes first; Rook will not reuse a disk with a filesystem on it. If a device never gets an OSD despite matching the filter, check the operator's log for the reason, which is usually a missing LVM2 package on the node, a disk below the effective size, or a device type Rook always skips.
-
-## Read Cluster Health From the Toolbox
-
-The toolbox is a pod with the Ceph and RADOS command-line tools installed, the main way you run `ceph` commands against a cluster Rook manages. Setting `toolbox.enabled: true` in the cluster chart, as the values above do, deploys it as part of the cluster install. Installed from plain manifests instead, deploy it with its own file:
-
-```console
-$ kubectl apply -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/toolbox.yaml
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/toolbox.yaml
 ```
 
 Wait for the toolbox deployment to roll out:
@@ -186,47 +296,87 @@ Open a shell inside it:
 $ kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- bash
 ```
 
-From inside the toolbox, the commands documented for a first health check are:
+Inside the toolbox, check overall health first:
 
 ```console
 $ ceph status
 ```
 
+`ceph status` reports overall health (`HEALTH_OK`, `HEALTH_WARN` or `HEALTH_ERR`), the mon quorum, the active mgr, and OSD counts on one screen. A healthy cluster shows all mons in quorum, one active mgr, and every OSD `up` and `in`. When health is not `HEALTH_OK`, list each problem with its explanation:
+
+```console
+$ ceph health detail
+```
+
+Show each OSD and its state:
+
 ```console
 $ ceph osd status
 ```
+
+Show the OSDs grouped by host, which matters when a whole host, not one disk, has failed:
+
+```console
+$ ceph osd tree
+```
+
+Show pool usage against raw capacity:
 
 ```console
 $ ceph df
 ```
 
+Show usage per pool as RADOS objects:
+
 ```console
 $ rados df
 ```
 
-`ceph status` reports overall health (`HEALTH_OK`, `HEALTH_WARN` or `HEALTH_ERR`), the mon quorum, and OSD counts in one screen. `ceph osd status` and the more detailed `ceph osd tree` show which OSDs are up and which host or rack each one belongs to, useful when a failure domain, not just one disk, is in question. `ceph df` and `rados df` show pool usage against raw capacity. Run these before and after any change you are unsure about; a cluster in `HEALTH_WARN` is often safe to keep operating on, but not safe to upgrade or to use as a baseline for a new failure test.
+Show the Ceph version each daemon type runs, which you need during upgrades:
 
-Remove the toolbox when you finish an investigation; it carries cluster-admin credentials:
+```console
+$ ceph versions
+```
+
+Run these before and after any change you are unsure about. You can often keep running a cluster in `HEALTH_WARN`, but do not upgrade it or use it as a baseline for a failure test until you fix the warning.
+
+The toolbox holds Ceph's admin key, which gives full control of Ceph, so remove it when you finish. With Helm, set `toolbox.enabled: false` in `cluster-values.yaml` and run `helm upgrade` on the cluster chart; a deployment you delete by hand comes back at the next upgrade. With manifests, delete the deployment:
 
 ```console
 $ kubectl -n rook-ceph delete deploy/rook-ceph-tools
 ```
 
+### Use the kubectl Plugin Instead
+
+Rook also ships a kubectl plugin, `kubectl rook-ceph`. It runs `ceph` commands without the toolbox, and the recovery procedures in [When It Breaks](#when-it-breaks) use it. Install it with [krew](https://krew.sigs.k8s.io/), the kubectl plugin manager:
+
+```console
+$ kubectl krew install rook-ceph
+```
+
+Run any `ceph` command through it:
+
+```console
+$ kubectl rook-ceph ceph status
+```
+
 ## Provision Block Storage With RBD
 
-RBD (RADOS Block Device) is Ceph's block storage mode: a volume backed by objects spread across the pool, presented to a pod as an ordinary block device. A **CephBlockPool** is the Ceph pool a set of RBD volumes is carved from; the default cluster chart install already created one named `ceph-blockpool` with `failureDomain: host` and `replicated.size: 3`, meaning Ceph keeps three copies of every object, each on a different host.
+With the cluster healthy, the first storage type most workloads need is block storage. RBD (RADOS Block Device) is Ceph's block storage mode: a volume made of objects spread across a pool, presented to a pod as an ordinary disk. A **CephBlockPool** is the Ceph pool that RBD volumes come from. The cluster chart already created one named `ceph-blockpool` with `failureDomain: host` and `replicated.size: 3`. That means Ceph keeps three copies of every object, each on a different host.
 
-Confirm the pool and its backing StorageClass exist:
+Confirm the pool exists:
 
 ```console
 $ kubectl -n rook-ceph get cephblockpool ceph-blockpool
 ```
 
+Confirm its StorageClass exists:
+
 ```console
 $ kubectl get storageclass ceph-block
 ```
 
-The StorageClass's `provisioner` field reads `rook-ceph.rbd.csi.ceph.com`; the `rook-ceph` prefix is the operator's namespace, so it changes if you run the operator elsewhere. Request a volume the same way you would from any CSI (Container Storage Interface) driver, with a PersistentVolumeClaim naming the StorageClass:
+The StorageClass's `provisioner` field reads `rook-ceph.rbd.csi.ceph.com`. The `rook-ceph` prefix is the operator's namespace, so it changes if you run the operator in another namespace. The chart marks `ceph-block` as the cluster's default StorageClass. Request a volume with a PVC that names the StorageClass. Save this as `rbd-demo-pvc.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -242,33 +392,39 @@ spec:
       storage: 5Gi
 ```
 
-Apply it and confirm it binds:
+Create the claim:
 
 ```console
 $ kubectl apply -f rbd-demo-pvc.yaml
 ```
 
+Confirm it reaches `Bound`:
+
 ```console
 $ kubectl get pvc rbd-demo
 ```
 
-An RBD volume mounts on one node at a time (`ReadWriteOnce`); a pod that needs the same storage read and written from many nodes at once needs CephFS instead, covered next. To create a second pool with different settings, for example an `osd` failure domain for a single large host group instead of `host`, add another entry to the `cephBlockPools` list in `cluster-values.yaml` and run `helm upgrade` with the same command used to install it.
+If it stays `Pending`, go to [A PVC Stays Pending](#a-pvc-stays-pending). An RBD volume mounts on one node at a time (`ReadWriteOnce`). A workload that reads and writes the same files from pods on many nodes needs CephFS, covered next.
+
+To create a second pool with different settings, add another entry to the `cephBlockPools` list in `cluster-values.yaml` and run `helm upgrade` with the same arguments you used to install the chart. For example, `failureDomain: osd` places copies on different disks that can share a host. Use it only for a single-node lab, because one host failure then loses every copy.
 
 ## Provision a Shared Filesystem With CephFS
 
-CephFS is Ceph's POSIX-compatible shared filesystem: many pods on different nodes can mount the same volume at once (`ReadWriteMany`), which RBD cannot do. A **CephFilesystem** resource describes it; the default cluster install created one named `ceph-filesystem`, with `metadataServer.activeCount: 1` and `activeStandby: true`, meaning one active MDS and one standby holding a warm cache for faster failover. Rook starts twice the `activeCount` number of MDS pods to provide that standby capacity.
+Some workloads need the same files on several nodes at once, for example a web tier that serves shared uploads. CephFS is Ceph's POSIX-compatible shared filesystem. Many pods on different nodes can mount the same volume at once (`ReadWriteMany`), which RBD cannot do. A **CephFilesystem** resource describes it. The cluster chart created one named `ceph-filesystem` with `metadataServer.activeCount: 1` and `activeStandby: true`. Rook starts twice the `activeCount` number of MDS pods. With `activeStandby: true`, the extra MDS keeps a warm copy of the metadata cache, so failover is faster.
 
-Confirm the filesystem and its MDS pods are ready before creating anything that depends on it:
+Confirm the filesystem exists:
 
 ```console
 $ kubectl -n rook-ceph get cephfilesystem ceph-filesystem
 ```
 
+Confirm the MDS pods are running:
+
 ```console
 $ kubectl -n rook-ceph get pods -l app=rook-ceph-mds
 ```
 
-The matching StorageClass uses the provisioner `rook-ceph.cephfs.csi.ceph.com`. Request a shared volume the same way as the block example, naming the CephFS StorageClass instead:
+The matching StorageClass, also named `ceph-filesystem`, uses the provisioner `rook-ceph.cephfs.csi.ceph.com`. Request a shared volume the same way as the block example. Save this as `cephfs-demo-pvc.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -284,29 +440,81 @@ spec:
       storage: 5Gi
 ```
 
-Apply it, then mount it from two pods at once to prove the shared access mode, rather than trusting the access mode name alone:
+Create the claim:
 
 ```console
 $ kubectl apply -f cephfs-demo-pvc.yaml
 ```
 
-Write from one pod and read from a second pod mounting the same claim; if the second pod cannot see the first pod's write, check that both pods actually reference the same PVC name and namespace before suspecting Ceph.
+Prove that two pods share the volume instead of trusting the access mode name. This Deployment runs two pods, spread across nodes where possible. Each pod writes its own name into one shared file. Save it as `cephfs-demo-deploy.yaml`:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cephfs-demo
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cephfs-demo
+  template:
+    metadata:
+      labels:
+        app: cephfs-demo
+    spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: cephfs-demo
+      containers:
+        - name: writer
+          image: busybox:1.36
+          command: ["sh", "-c", "hostname >> /data/writers.txt; sleep 3600"]
+          volumeMounts:
+            - name: shared
+              mountPath: /data
+      volumes:
+        - name: shared
+          persistentVolumeClaim:
+            claimName: cephfs-demo
+```
+
+Create the Deployment:
+
+```console
+$ kubectl apply -f cephfs-demo-deploy.yaml
+```
+
+Read the shared file from one of the pods:
+
+```console
+$ kubectl exec deploy/cephfs-demo -- cat /data/writers.txt
+```
+
+The file lists two different pod names: each pod wrote one line, and both lines appear in the same file. If you see only one name, check with `kubectl get pods -o wide` that both pods are `Running`, and that both reference the same PVC name and namespace, before you suspect Ceph.
 
 ## Provision Object Storage With RGW
 
-A **CephObjectStore** runs the RGW (RADOS Gateway) daemon, which speaks the S3 API against its own pools. The default cluster install created one named `ceph-objectstore`, with its data pool erasure-coded (`dataChunks: 2`, `codingChunks: 1`, cheaper than full replication for data that tolerates slightly higher rebuild cost) and its gateway listening on port 80 with one instance.
+Applications that store files through an S3 API, rather than a mounted volume, use object storage. A **CephObjectStore** runs the RGW daemon, which serves the S3 API from its own pools. The cluster chart created one named `ceph-objectstore` with one gateway instance on port 80. Its data pool uses erasure coding with `dataChunks: 2` and `codingChunks: 1`. Erasure coding splits each object into 2 data chunks and adds 1 parity chunk, so it survives the loss of one host while using 1.5 times the raw space instead of 3 times for three copies. The cost is more work when Ceph rebuilds lost data.
 
-Confirm the object store and its RGW pod are running:
+Confirm the object store exists:
 
 ```console
 $ kubectl -n rook-ceph get cephobjectstore ceph-objectstore
 ```
 
+Confirm the RGW pod is running:
+
 ```console
 $ kubectl -n rook-ceph get pods -l app=rook-ceph-rgw
 ```
 
-Credentials come from a **CephObjectStoreUser** resource, not from the object store itself:
+S3 credentials come from a **CephObjectStoreUser** resource, not from the object store itself. Save this as `demo-user.yaml`:
 
 ```yaml
 apiVersion: ceph.rook.io/v1
@@ -319,134 +527,325 @@ spec:
   displayName: "demo user"
 ```
 
-Apply it, then read the generated keys from the Secret Rook writes, named `rook-ceph-object-user-<store>-<name>`:
+Create the user:
+
+```console
+$ kubectl apply -f demo-user.yaml
+```
+
+Rook writes the keys to a Secret named `rook-ceph-object-user-<store>-<user>`. Read the access key:
 
 ```console
 $ kubectl -n rook-ceph get secret rook-ceph-object-user-ceph-objectstore-demo-user -o jsonpath='{.data.AccessKey}' | base64 -d
 ```
 
-Use those keys against the gateway's in-cluster Service address with any S3 client; [the Object Storage manual](/docs/object_storage/) covers the `aws s3` and `mc` command sets once you have an endpoint and credentials, including setting `--endpoint-url` to point them at Rook's gateway instead of AWS. The chart also creates a StorageClass named `ceph-bucket` for workloads that request a bucket declaratively through an ObjectBucketClaim rather than through a direct S3 client call.
+Read the secret key:
+
+```console
+$ kubectl -n rook-ceph get secret rook-ceph-object-user-ceph-objectstore-demo-user -o jsonpath='{.data.SecretKey}' | base64 -d
+```
+
+Inside the cluster, the gateway's address is its Service, `http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc` on port 80. Point any S3 client at that address with those keys. [The Object Storage manual](/docs/object_storage/) covers the `aws s3` and `mc` clients, including `--endpoint-url` to send requests to the gateway instead of AWS. The chart also creates a StorageClass named `ceph-bucket`. A workload can request a bucket through an ObjectBucketClaim against that StorageClass, and Rook creates the bucket and a Secret with its credentials.
+
+## Open the Ceph Dashboard
+
+The `dashboard.enabled: true` value starts the Ceph dashboard, a web view of health, OSDs, pools and performance in the mgr. With `ssl: true`, the dashboard listens on HTTPS port 8443 behind the Service `rook-ceph-mgr-dashboard`. Forward that port to your machine:
+
+```console
+$ kubectl -n rook-ceph port-forward svc/rook-ceph-mgr-dashboard 8443:8443
+```
+
+Open `https://localhost:8443` and sign in as `admin`. Rook generates the password and stores it in a Secret. In a second terminal, read it:
+
+```console
+$ kubectl -n rook-ceph get secret rook-ceph-dashboard-password -o jsonpath="{['data']['password']}" | base64 --decode && echo
+```
+
+The dashboard uses a self-signed certificate by default. To expose it through an Ingress with a trusted certificate, see [the TLS Certificates manual](/docs/tls_certificates/) and Rook's dashboard guide.
 
 ## Upgrade Rook and Ceph
 
-Rook separates two layers you upgrade differently. The **operator** image is Rook's own management code; upgrading it is a normal Kubernetes rollout. The **Ceph daemon** images are a separate version the operator rolls out to the mon, OSD, mgr, MDS and RGW pods once it detects the CephCluster asks for a new one. Update the operator first; once it is running the new Rook version, it proceeds to update the Ceph daemons to match.
+Upgrades touch two layers that you change separately. The **operator** layer is Rook's own management code. When you upgrade it, Rook restarts each Ceph daemon in turn with updated settings, but the Ceph version stays the same. The **Ceph** layer is the version of the Ceph image that the mon, OSD, mgr, MDS and RGW pods run. It changes only when the CephCluster names a new image. Upgrade the operator first, confirm health, then upgrade Ceph.
 
-Rook does not support skipping a minor version: each release's upgrade guide only documents the step from the immediately preceding minor, so a cluster several versions behind must pass through each minor release in turn, not jump straight to the newest one. A patch upgrade within the same minor, for example v1.21.0 to v1.21.4, only needs the common resources and the operator image updated.
+Rook supports upgrades only from the previous minor release. The v1.21 upgrade guide covers v1.20.x to v1.21.x only, so a cluster several releases behind must step through each minor release in order. A patch upgrade within one minor release, for example v1.21.0 to v1.21.4, needs only the updated CRDs, common resources and operator image, which the charts handle.
 
-With the Helm charts, upgrade in this order: the `rook-ceph` operator chart, then the `rook-ceph-cluster` chart if you also need to change its values, such as a new `cephVersion.image` tag:
+Each minor release's upgrade guide also lists breaking changes and one-time steps. For example, the upgrade to v1.21 requires you to delete the `ceph-block` StorageClass before you upgrade the cluster chart, so that Helm can recreate it with new parameters. Read that section of the guide for your target release before you start.
+
+Before you start, confirm `ceph status` shows `HEALTH_OK`. With Helm, upgrade the charts in the install order. In the commands below, `<next-version>` is the chart version without a `v`, for example `1.21.4`. Upgrade the operator chart first:
 
 ```console
 $ helm upgrade rook-ceph rook-release/rook-ceph --version <next-version> --namespace rook-ceph -f operator-values.yaml
 ```
 
+Upgrade the CSI drivers with the values file from the new Rook release tag. Set `<drivers-version>` to the ceph-csi-operator version that the new `rook-ceph` chart bundles, which its `Chart.yaml` lists as a dependency:
+
+```console
+$ helm upgrade ceph-csi-drivers ceph-csi-operator/ceph-csi-drivers --version <drivers-version> --namespace rook-ceph -f https://raw.githubusercontent.com/rook/rook/v<next-version>/deploy/charts/ceph-csi-drivers/values.yaml
+```
+
+The cluster chart sets the Ceph image from its `cephImage.tag` value, and each chart release carries a default tag. Upgrading the cluster chart can therefore upgrade Ceph at the same time. To keep the two layers separate, set `cephImage.tag` in `cluster-values.yaml` to the Ceph version you run now, for example `v20.2.4`, and change it later in its own upgrade. A manifest install sets the image in the CephCluster's `spec.cephVersion.image` field instead. Upgrade the cluster chart:
+
 ```console
 $ helm upgrade rook-ceph-cluster rook-release/rook-ceph-cluster --version <next-version> --namespace rook-ceph --set operatorNamespace=rook-ceph -f cluster-values.yaml
 ```
 
-Watch the CephCluster condition and `ceph status` from the toolbox through the rollout; the operator upgrades one daemon at a time and waits for it to be healthy before moving to the next, which is why a cluster already in `HEALTH_WARN` before an upgrade is worth fixing first rather than upgrading through.
+Watch `ceph status` from the toolbox through the rollout. The operator replaces one daemon at a time and waits for it to be healthy before it moves to the next. That is why you fix a `HEALTH_WARN` before you upgrade, not during. When the rollout finishes, confirm every daemon reports the same version with `ceph versions`.
+
+## Remove a Cluster and Reuse Its Disks
+
+You tear a cluster down when you rebuild a lab or retire a platform. **Warning: this procedure permanently deletes all data in the Ceph cluster.** First delete every PVC, pod, ObjectBucketClaim and other workload that uses Ceph storage. Rook's cleanup jobs do not start while those still exist.
+
+Tell Rook to wipe the host paths and disks when the cluster is deleted:
+
+```console
+$ kubectl -n rook-ceph patch cephcluster rook-ceph --type merge -p '{"spec":{"cleanupPolicy":{"confirmation":"yes-really-destroy-data"}}}'
+```
+
+After you set the policy, Rook blocks further changes to the CephCluster. Nothing is deleted until you delete the CephCluster, so you can still remove the policy at this point. Delete the cluster by uninstalling its chart:
+
+```console
+$ helm uninstall rook-ceph-cluster --namespace rook-ceph
+```
+
+Wait until the CephCluster is gone and the `rook-ceph-cleanup` jobs have completed on every node:
+
+```console
+$ kubectl -n rook-ceph get cephcluster,jobs
+```
+
+Uninstall the CSI drivers chart:
+
+```console
+$ helm uninstall ceph-csi-drivers --namespace rook-ceph
+```
+
+Uninstall the operator chart last:
+
+```console
+$ helm uninstall rook-ceph --namespace rook-ceph
+```
+
+If you did not set the cleanup policy before deleting the cluster, delete everything under `/var/lib/rook` (the default `dataDirHostPath`) on every node and wipe each disk as [Check Nodes and Disks First](#check-nodes-and-disks-first) shows. A new cluster that finds old data in that directory fails, as [Mons Crash After You Reinstall the Cluster](#mons-crash-after-you-reinstall-the-cluster) describes.
 
 ## When It Breaks
 
-### A Device Never Gets an OSD
+Each entry starts with the symptom you see. Run the `ceph` commands from the toolbox or through the kubectl plugin.
 
-Symptom: a node has a disk matching your `deviceFilter`, but no OSD pod appears for it. Likely causes, in order: the disk still has a filesystem on it, the operator's device discovery has not run since the disk was added, or a missing package (commonly LVM2) on that node. Check what Rook sees:
+### A Disk Never Gets an OSD
 
-```console
-$ kubectl -n rook-ceph exec deploy/rook-ceph-operator -- lsblk -f
-```
-
-Then read the operator's log for the specific device:
+Symptom: a node has a disk that matches your `deviceFilter`, but no OSD pod appears for it. Likely causes, in order: the disk still has partitions or a filesystem, the filter or node list does not match the disk, or Rook has not scanned the node since you added the disk. The OSD prepare pods record why Rook used or skipped each disk. List them:
 
 ```console
-$ kubectl -n rook-ceph logs deploy/rook-ceph-operator | grep -i <device-name>
+$ kubectl -n rook-ceph get pods -l app=rook-ceph-osd-prepare
 ```
 
-Wipe the disk outside Kubernetes if it has a leftover filesystem, install the missing package on the node, or restart the operator pod to force discovery to run again.
+Read the `provision` container log of the prepare pod for that node:
 
-### CephCluster Stays in a Non-Ready Phase
+```console
+$ kubectl -n rook-ceph logs <osd-prepare-pod> -c provision
+```
 
-Symptom: `kubectl get cephcluster` reports a phase other than `Ready` well after install. Likely causes: fewer than a quorum of mons came up, no OSDs matched the storage selection, or the operator cannot reach the API server. Check the mon and OSD pods together:
+Each skipped disk has a line that names it, such as `skipping device sda that is in use`. Other reasons in that log include `LVM detected`, `Has BlueStore device label` (left over from an earlier Ceph cluster), `Insufficient space`, `locked` and `read-only`. A configured disk shows `device sdc to be configured by ceph-volume`. Wipe the disk on the node as [Check Nodes and Disks First](#check-nodes-and-disks-first) shows, or correct `deviceFilter` and `nodes` in `cluster-values.yaml` and run `helm upgrade`. Then restart the operator so it scans the disks again:
+
+```console
+$ kubectl -n rook-ceph delete pod -l app=rook-ceph-operator
+```
+
+### The CephCluster Never Reaches Ready
+
+Symptom: `kubectl -n rook-ceph get cephcluster` reports a phase other than `Ready` long after install. Likely causes: fewer mons than a quorum came up, no OSDs matched the storage selection, or the operator cannot reach the mons. Check the mon pods first:
 
 ```console
 $ kubectl -n rook-ceph get pods -l app=rook-ceph-mon
 ```
 
-Then check overall health from the toolbox:
+If mon pods are `Pending`, describe one to see why the scheduler cannot place it. With `allowMultiplePerNode: false`, three mons need three schedulable nodes. If the mons run, read the operator log for connection errors:
 
 ```console
-$ ceph status
+$ kubectl -n rook-ceph logs deploy/rook-ceph-operator
 ```
 
-A quorum needs more mons running than not; fix whatever stopped the missing mon pods (commonly a scheduling constraint from `allowMultiplePerNode: false` on a cluster with too few nodes) and confirm OSDs separately with [A Device Never Gets an OSD](#a-device-never-gets-an-osd).
+If mons and the operator look healthy, check for OSDs as [A Disk Never Gets an OSD](#a-disk-never-gets-an-osd) describes, then check health with `ceph status`.
 
-### A Mon Is Lost and Quorum Breaks
+### Ceph Reports HEALTH_WARN
 
-Symptom: `ceph status` reports `HEALTH_ERR` with mons down, and writes to the cluster stop. Cause: too many mons are unreachable for the remaining ones to form a majority. Recovery needs at least one surviving healthy mon; the Rook kubectl plugin automates reforming quorum around it:
+Symptom: `ceph status` shows `HEALTH_WARN` or `HEALTH_ERR`. The summary line alone rarely says enough. List every warning with its cause:
 
 ```console
-$ kubectl rook-ceph mons restore-quorum <healthy-mon-name>
+$ ceph health detail
 ```
 
-Confirm quorum is restored and then let Rook grow the mon count back to its configured value before considering the recovery finished; a cluster running on fewer mons than configured has less tolerance for the next failure.
+Each line starts with a code such as `OSD_DOWN`, `MON_CLOCK_SKEW` or `PG_DEGRADED`. A PG (placement group) is the unit Ceph uses to group and place objects on OSDs. `PG_DEGRADED` means some data has fewer copies than the pool asks for, usually while an OSD is down or Ceph is copying data to a replacement. That state clears once recovery ends. Fix down OSDs and clock skew first. The mons depend on agreed time, so every node needs working time sync. Look up any other code in Ceph's [health checks reference](https://docs.ceph.com/en/latest/rados/operations/health-checks/), which explains each one.
 
-### An OSD Fails and Does Not Return
+### A PVC Stays Pending
 
-Symptom: `ceph osd status` shows an OSD marked `down` and `out`, and it does not come back after the pod restarts. Cause: the underlying disk failed, not the OSD process. Confirm at the device level before assuming a software problem:
+Symptom: a PVC that names a Ceph StorageClass stays `Pending`, and its pod never starts. Likely causes, in order: the cluster has no OSDs `up` and `in`, the CSI drivers are not running, or the pool behind the StorageClass does not exist. Read the PVC's events first:
 
 ```console
-$ kubectl -n rook-ceph exec deploy/rook-ceph-operator -- lsblk -f
+$ kubectl describe pvc <pvc-name>
 ```
 
-If the disk is gone or unreadable, remove the failed OSD from Ceph's CRUSH map following Rook's OSD management documentation, then replace the physical disk and let the device filter pick up the replacement; Rook creates a new OSD on the cleaned device rather than trying to repair the old one.
+Confirm OSDs exist with `ceph status`. Then list the pods and look for the `ceph-csi-controller-manager` pod and the `ctrlplugin` and `nodeplugin` pods named after each driver:
 
-### Cluster CRDs Are Deleted by Mistake
+```console
+$ kubectl -n rook-ceph get pods -o wide
+```
 
-Symptom: `kubectl get cephcluster` returns a "not found" error, but the mon, OSD and other daemon pods, and their data, are still on disk. Cause: the CRDs were removed, usually along with `common.yaml`, without removing the cluster. Scale the operator to zero before touching anything else, so it does not react to the missing resources:
+No CSI driver pods usually means the `ceph-csi-drivers` chart is missing or was installed without Rook's values file. Install it as [On Kubernetes With Helm](#on-kubernetes-with-helm) shows. If the pods run, read the provisioner log for the RBD driver:
+
+```console
+$ kubectl -n rook-ceph logs deploy/rook-ceph.rbd.csi.ceph.com-ctrlplugin -c csi-provisioner
+```
+
+For a CephFS claim, read `deploy/rook-ceph.cephfs.csi.ceph.com-ctrlplugin` instead. An error that names a missing pool means the StorageClass points at a pool that was not created; check `kubectl -n rook-ceph get cephblockpool`.
+
+### A Pod Stays in ContainerCreating With a Ceph Volume
+
+Symptom: the PVC is `Bound`, but the pod that uses it stays in `ContainerCreating`. The volume exists in Ceph, but the node cannot attach or mount it. Likely causes, in order: the node's kernel is older than 5.11 while the cluster requires msgr2, the node lacks the `rbd` kernel module, or the CSI `nodeplugin` pod is not running on that node. Read the pod's events, which name the mount error:
+
+```console
+$ kubectl describe pod <pod-name>
+```
+
+Confirm that a `nodeplugin` pod for the driver runs on the same node as your pod:
+
+```console
+$ kubectl -n rook-ceph get pods -o wide
+```
+
+For a kernel problem, check the node as [Check Nodes and Disks First](#check-nodes-and-disks-first) shows: upgrade the kernel, add the `rbd` module, or set `requireMsgr2: false`.
+
+### Writes Stop and Mons Are Down
+
+Symptom: `ceph status` reports `HEALTH_ERR` with mons down, or does not answer at all, and writes to the cluster stop. Cause: too many mons are unreachable for the rest to form a majority. With three mons, two must be up. Recovery needs at least one healthy mon. First check whether the missing mons can return: see why their pods are not running with `kubectl -n rook-ceph get pods -l app=rook-ceph-mon`, and fix the node or scheduling problem. If the other mons are lost for good, the kubectl plugin rebuilds quorum around one healthy mon, named by its letter (for example `a`):
+
+```console
+$ kubectl rook-ceph mons restore-quorum <healthy-mon-letter>
+```
+
+Confirm quorum with `ceph status`, then let Rook add mons until it reaches the configured count. A cluster running on fewer mons than configured survives fewer further failures, so do not treat the recovery as finished until the count is back.
+
+### An OSD Is Down and Does Not Come Back
+
+Symptom: `ceph osd tree` shows an OSD `down`, and it stays down after its pod restarts. Likely causes: the disk failed, or the node is down. Check the node first with `kubectl get nodes`. Then read the OSD pod's log:
+
+```console
+$ kubectl -n rook-ceph logs deploy/rook-ceph-osd-<id>
+```
+
+I/O errors in that log, or errors in the node's kernel log (`dmesg`), point to a failed disk. To remove the failed OSD, stop the operator so it does not recreate the OSD while you work:
 
 ```console
 $ kubectl -n rook-ceph scale deployment rook-ceph-operator --replicas=0
 ```
 
-Back up every Rook-related secret and configmap, reapply the CRDs and common resources, recreate the CephCluster and related resources with the same names and settings they had before, then scale the operator back up. Follow the CRD restoration steps in the disaster recovery guide exactly; recreating the resources with different settings, such as a different `dataDirHostPath`, orphans the daemons that are still running against the old path.
+Stop the OSD's deployment:
+
+```console
+$ kubectl -n rook-ceph scale deployment rook-ceph-osd-<id> --replicas=0
+```
+
+**Warning: purging an OSD removes it and its data from Ceph for good.** Confirm `ceph status` shows the other copies are healthy first. Purge the OSD with the plugin:
+
+```console
+$ kubectl rook-ceph rook purge-osd <id> --force
+```
+
+Delete the OSD's deployment:
+
+```console
+$ kubectl -n rook-ceph delete deployment rook-ceph-osd-<id>
+```
+
+Replace the physical disk, then start the operator again:
+
+```console
+$ kubectl -n rook-ceph scale deployment rook-ceph-operator --replicas=1
+```
+
+Rook creates a new OSD on the clean disk if it matches your device filter. Ceph then copies data onto it; watch `ceph status` until all PGs show `active+clean`. Rook's OSD management guide also describes a replacement procedure for host-based OSDs that keeps the OSD's ID. Ceph then copies back only the data that was on the failed disk instead of rebalancing the whole cluster.
+
+### Mons Crash After You Reinstall the Cluster
+
+Symptom: after you delete a cluster and install it again, the mon pods crash or stay in `CrashLoopBackOff`, and `kubectl describe` on a mon pod shows that the keyring does not match the existing keyring. Cause: the old cluster's data is still in `/var/lib/rook` (the `dataDirHostPath`) on the nodes, so the new mons find keys from the old cluster. Describe a failing mon to confirm:
+
+```console
+$ kubectl -n rook-ceph describe pod -l app=rook-ceph-mon
+```
+
+**Warning: the fix deletes the old cluster's data for good.** Remove the new cluster as [Remove a Cluster and Reuse Its Disks](#remove-a-cluster-and-reuse-its-disks) describes, delete the contents of `/var/lib/rook` on every node, wipe the OSD disks, and install again.
+
+### Ceph Resources Are Stuck Deleting
+
+Symptom: the CephCluster, pools or other Ceph resources show a deletion timestamp and never go away, and Rook refuses updates or upgrades. The Ceph daemons keep running. Cause: the CRDs or the CephCluster were deleted, for example with `kubectl delete -f crds.yaml`, while the cluster still held data. Rook keeps a finalizer on each resource and refuses to remove it while data exists. A finalizer is a marker that blocks Kubernetes from deleting an object until a controller removes it. That protects the data, but Kubernetes cannot undo a deletion. Stop the operator before you change anything, so it does not act on the deletion:
+
+```console
+$ kubectl -n rook-ceph scale deployment rook-ceph-operator --replicas=0
+```
+
+Then follow the "Restoring CRDs After Deletion" steps in Rook's disaster recovery guide exactly. In short, you back up every Ceph custom resource and the Rook Secrets and ConfigMaps, remove the owner references that tie the mon, OSD and mgr resources to the CephCluster, remove the finalizer so Kubernetes completes the deletion, and recreate the CephCluster and the other resources with the same names and settings. If the CRDs themselves were deleted, create them again from the same Rook release before you recreate the resources, because Kubernetes cannot create a resource whose type does not exist. Then you scale the operator back to 1 and watch its log. Recreating a resource with different settings, such as a different `dataDirHostPath`, orphans the daemons that still run against the old settings.
 
 ## Choosing Rook
 
-Rook suits a platform that needs block, shared filesystem and S3 object storage from the same pool of disks, and that has at least three nodes to spare for mons and OSDs plus someone willing to learn Ceph operations. [Longhorn](/docs/longhorn/) is the simpler choice when all you need is replicated block storage and the team does not want to operate Ceph's extra daemon types; Rook is the choice when object storage or a shared filesystem matters as much as block volumes, or when the platform already has Ceph expertise to draw on. Neither replaces a managed cloud block or object service when one is available and the operational cost of running your own storage is not worth paying.
+Choose Rook when a platform needs block storage, a shared filesystem and S3 object storage from the same pool of disks, has at least three nodes for mons and OSDs, and has someone willing to learn Ceph operations. [Longhorn](/docs/longhorn/) is the simpler choice when you need only replicated block storage and the team does not want to run Ceph's extra daemon types. Rook is the better fit when object storage or a shared filesystem matters as much as block volumes, or when the team already knows Ceph. Neither is worth running when a managed cloud block or object service is available and running your own storage costs more than it saves.
 
 ## Quick Reference
 
 | Task | Command |
 | --- | --- |
-| Add the chart repository | `helm repo add rook-release https://charts.rook.io/release` |
+| Add the chart repositories | `helm repo add rook-release https://charts.rook.io/release` and `helm repo add ceph-csi-operator https://ceph.github.io/ceph-csi-operator` |
 | Install the operator | `helm install rook-ceph rook-release/rook-ceph --version 1.21.4 -n rook-ceph --create-namespace -f operator-values.yaml` |
+| Install the CSI drivers | `helm install ceph-csi-drivers ceph-csi-operator/ceph-csi-drivers --version 1.1.0 -n rook-ceph -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/charts/ceph-csi-drivers/values.yaml` |
 | Install the cluster | `helm install rook-ceph-cluster rook-release/rook-ceph-cluster --version 1.21.4 -n rook-ceph --set operatorNamespace=rook-ceph -f cluster-values.yaml` |
 | Watch cluster phase | `kubectl -n rook-ceph get cephcluster -w` |
-| Deploy the toolbox (manifests) | `kubectl apply -f deploy/examples/toolbox.yaml` |
+| Check CSI driver config | `kubectl -n rook-ceph get operatorconfig,driver` |
+| Check a disk on a node | `lsblk -f` (empty `FSTYPE` means usable) |
+| Check node kernel support | `sudo modprobe rbd`, `uname -r` (5.11 or newer for msgr2) |
+| List OSD prepare pods | `kubectl -n rook-ceph get pods -l app=rook-ceph-osd-prepare` |
+| Read why a disk was skipped | `kubectl -n rook-ceph logs <osd-prepare-pod> -c provision` |
 | Open the toolbox | `kubectl -n rook-ceph exec -it deploy/rook-ceph-tools -- bash` |
-| Cluster health | `ceph status` |
-| OSD topology and state | `ceph osd status`, `ceph osd tree` |
+| Install the kubectl plugin | `kubectl krew install rook-ceph` |
+| Cluster health | `ceph status`, `ceph health detail` |
+| OSD state and topology | `ceph osd status`, `ceph osd tree` |
 | Pool and raw usage | `ceph df`, `rados df` |
-| List available disks | `kubectl -n rook-ceph exec deploy/rook-ceph-operator -- lsblk -f` |
-| Restore mon quorum | `kubectl rook-ceph mons restore-quorum <healthy-mon-name>` |
+| Daemon versions | `ceph versions` |
+| Dashboard password | `kubectl -n rook-ceph get secret rook-ceph-dashboard-password -o jsonpath="{['data']['password']}" \| base64 --decode` |
+| Restore mon quorum | `kubectl rook-ceph mons restore-quorum <healthy-mon-letter>` |
+| Purge a failed OSD | `kubectl rook-ceph rook purge-osd <id> --force` |
 
 | Resource Kind | What It Creates |
 | --- | --- |
 | `CephCluster` | The Ceph cluster itself: mons, mgrs and OSDs |
 | `CephBlockPool` | An RBD pool, backing a StorageClass with provisioner `rook-ceph.rbd.csi.ceph.com` |
 | `CephFilesystem` | A CephFS filesystem and its MDS pods, backing provisioner `rook-ceph.cephfs.csi.ceph.com` |
-| `CephObjectStore` | An RGW S3-compatible endpoint |
-| `CephObjectStoreUser` | S3 access and secret keys for one user, written to a Secret |
+| `CephObjectStore` | An RGW S3-compatible endpoint, Service `rook-ceph-rgw-<store>` |
+| `CephObjectStoreUser` | S3 access and secret keys for one user, in Secret `rook-ceph-object-user-<store>-<user>` |
+
+| Name or Path | Default |
+| --- | --- |
+| Operator and cluster namespace | `rook-ceph` |
+| `dataDirHostPath` on each node | `/var/lib/rook` |
+| Dashboard port with `ssl: true` | 8443 |
+| RGW gateway port in the cluster chart | 80 |
+| Dashboard user | `admin` |
 
 ## Sources
 
 - [Rook releases on GitHub](https://github.com/rook/rook/releases): the v1.21.4 release, its date and changes.
 - [CNCF project page for Rook](https://www.cncf.io/projects/rook/): graduation date and current maturity level.
 - [`rook-ceph` chart on Artifact Hub](https://artifacthub.io/packages/helm/rook/rook-ceph) and [`rook-ceph-cluster` chart on Artifact Hub](https://artifacthub.io/packages/helm/rook/rook-ceph-cluster): chart versions and values.
-- [CephCluster CRD reference](https://rook.io/docs/rook/v1.21/CRDs/Cluster/ceph-cluster-crd/): mon count, storage selection, dashboard and network fields.
+- [Ceph-CSI Driver Helm Chart](https://rook.io/docs/rook/v1.21/Helm-Charts/csi-drivers-chart/): the required drivers chart, its repository and Rook's values file.
+- [Rook quickstart](https://rook.io/docs/rook/v1.21/Getting-Started/quickstart/): manifest order, expected pods and healthy cluster checks.
+- [Rook prerequisites](https://rook.io/docs/rook/v1.21/Getting-Started/Prerequisites/prerequisites/): Kubernetes versions, accepted devices, skipped device types, `lsblk -f`, the LVM2 requirement and the `rbd` kernel module.
+- [CephCluster CRD reference](https://rook.io/docs/rook/v1.21/CRDs/Cluster/ceph-cluster-crd/): mon count, storage selection, `deviceFilter`, `requireMsgr2` and its kernel requirement, dashboard and cleanup policy fields.
 - [Block Storage (RBD) guide](https://rook.io/docs/rook/v1.21/Storage-Configuration/Block-Storage-RBD/block-storage/) and the CephBlockPool CRD reference: pool and StorageClass configuration.
-- [Shared Filesystem (CephFS) guide](https://rook.io/docs/rook/v1.21/Storage-Configuration/Shared-Filesystem-CephFS/filesystem-storage/): CephFilesystem spec and MDS sizing.
-- [CephObjectStore CRD reference](https://rook.io/docs/rook/v1.21/CRDs/Object-Storage/ceph-object-store-crd/) and the CephObjectStoreUser CRD reference: RGW and credentials.
-- [Ceph toolbox guide](https://rook.io/docs/rook/v1.21/Troubleshooting/ceph-toolbox/): deploying the toolbox and its health commands.
-- [Rook upgrade guide](https://rook.io/docs/rook/v1.21/Upgrade/rook-upgrade/): upgrade order and the no-skipped-minor-version policy.
+- [CephFilesystem CRD reference](https://rook.io/docs/rook/v1.21/CRDs/Shared-Filesystem/ceph-filesystem-crd/): `activeCount`, `activeStandby` and MDS count.
+- [Object Storage guide](https://rook.io/docs/rook/v1.21/Storage-Configuration/Object-Storage-RGW/object-storage/) and the CephObjectStoreUser CRD reference: RGW Service name, user Secret name and keys.
+- [Ceph Dashboard guide](https://rook.io/docs/rook/v1.21/Storage-Configuration/Monitoring/ceph-dashboard/): port 8443, the `admin` user and the password Secret.
+- [Toolbox guide](https://rook.io/docs/rook/v1.21/Troubleshooting/ceph-toolbox/) and [kubectl plugin guide](https://rook.io/docs/rook/v1.21/Troubleshooting/kubectl-plugin/): running `ceph` commands and installing the plugin.
+- [Rook upgrade guide](https://rook.io/docs/rook/v1.21/Upgrade/rook-upgrade/) and [Ceph upgrade guide](https://rook.io/docs/rook/v1.21/Upgrade/ceph-upgrade/): chart upgrade order, supported upgrade paths, v1.21 breaking changes and changing the Ceph image.
+- [Ceph OSD management guide](https://rook.io/docs/rook/v1.21/Storage-Configuration/Advanced/ceph-osd-mgmt/): removing, purging and replacing OSDs.
+- [Ceph common issues](https://rook.io/docs/rook/v1.21/Troubleshooting/ceph-common-issues/): OSD prepare logs, PVCs stuck pending and keyring mismatch after reinstall.
+- [Cleanup guide](https://rook.io/docs/rook/v1.21/Storage-Configuration/ceph-teardown/): cleanup policy, teardown order and disk wiping.
 - [Disaster recovery guide](https://rook.io/docs/rook/v1.21/Troubleshooting/disaster-recovery/): mon quorum restoration and CRD recovery.
-- [Ceph hardware recommendations](https://docs.ceph.com/en/latest/start/hardware-recommendations/) and [minimum hardware guide](https://docs.ceph.com/en/latest/start/minimum-hardware/): disk and RAM sizing per daemon.
+- [Ceph minimum hardware](https://docs.ceph.com/en/latest/start/minimum-hardware/) and [Ceph storage device guidance](https://docs.ceph.com/en/latest/start/hardware-storage-devices/): RAM per daemon and drive size.

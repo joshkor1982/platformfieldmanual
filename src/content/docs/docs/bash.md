@@ -10,7 +10,7 @@ Download the [Bash PDF](/field-manuals/bash.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Bash as a scripting language for platform work: strict mode and its traps, quoting, parameter expansion, arrays, functions, conditionals and arithmetic, safe loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It is for an engineer who types commands at a prompt and now writes scripts that run unattended. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one.
+This manual covers Bash as a scripting language for platform work: strict mode, quoting, parameter expansion, arrays, functions, tests and arithmetic, loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It is for an engineer who types commands at a prompt and now writes scripts that run with nobody watching. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one. To start a new script, read [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) and [Quote Every Expansion](#quote-every-expansion). To fix a script that fails, go to [When It Breaks](#when-it-breaks). To run a finished script once or on a schedule, go to [Deploy a Bash Script](#deploy-a-bash-script).
 
 Everything was checked on 2026-12-12 against the GNU Bash Reference Manual and the projects' release notes. The manual was written against **Bash 5.3**, released 2025-07-05 and at patch level 5.3.20 when checked, with notes for the **Bash 3.2.57** that macOS ships as `/bin/bash`. Tooling covers **ShellCheck 0.12.0** (2026-12-02) and **bats-core 1.14.0** (2026-07-21), and the deploy examples pin the official `bash:5.3.20-alpine3.25` image.
 
@@ -22,31 +22,31 @@ Bash is a shell: a program that reads commands, expands them, and runs them. A *
 #!/usr/bin/env bash
 ```
 
-`/usr/bin/env bash` runs the first `bash` on `PATH`, which matters on macOS, where `/bin/bash` is the old 3.2 and a current Bash from Homebrew lives elsewhere. A script that starts with `#!/bin/sh` runs under whatever `/bin/sh` is on that machine, which is dash on Debian and Ubuntu, so Bash features in it break there.
+`/usr/bin/env bash` runs the first `bash` on `PATH`, which matters on macOS, where `/bin/bash` is the old 3.2 and a current Bash from Homebrew lives elsewhere. A script that starts with `#!/bin/sh` runs under whatever `/bin/sh` is on that machine. On Debian and Ubuntu that is dash, a small shell that follows POSIX (the standard that defines a portable `sh`) and has none of Bash's extra features, so Bash features in such a script break there.
 
 One idea explains most Bash bugs: **expansion happens before the command runs**. Bash substitutes variables and command output, splits the result into words, expands wildcards against file names, and only then runs the command. If `$dir` holds `my files`, then `rm -r $dir` runs `rm` with two arguments, `my` and `files`. The command never sees your variable, only what expansion produced.
 
-Bash is the right tool for gluing commands together. Once a script needs real data structures, JSON handling beyond a `jq` call ([the jq and yq manual](/docs/jq_yq/)), or more than a few hundred lines, move it to Python or Go.
+Use Bash to connect commands: run them in order, pass the output of one to the next, and act on whether each one succeeded. Once a script needs real data structures, JSON handling beyond a `jq` call ([the jq and yq manual](/docs/jq_yq/)), or more than a few hundred lines, move it to Python or Go.
 
 ## Start Every Script in Strict Mode
 
-Bash's defaults favor carrying on over stopping, so every script that is not a throwaway starts with the same two lines:
+By default, Bash keeps running after a command fails, expands a misspelled variable to nothing, and reports success for a pipeline whose early commands failed. Every script that is not a one-time test starts with the same two lines to change those defaults:
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 ```
 
-Each flag fixes one default, and each has limits.
+Each flag changes one default, and each has limits.
 
-**`set -e` (errexit)** exits the script when a command returns a non-zero status, so a failed `cd` does not leave the next line running in the wrong directory. Bash ignores failures in several places, and these are the traps:
+Every command returns an **exit status**, a number from 0 to 255: 0 means success, and anything else means failure. **`set -e`** (long name `errexit`) exits the script when a command returns a non-zero status, so a failed `cd` does not leave the next line running in the wrong directory. Bash ignores a failure in these places:
 
 - A command tested by `if`, `while` or `until`, or negated with `!`, never triggers an exit.
 - In `a && b` or `a || b`, only the last command can trigger an exit.
 - A function called from such a test runs **with errexit off for its whole body**. `deploy || echo "deploy failed"` runs every line of `deploy`, even after one fails.
 - `local var=$(cmd)` and `export var=$(cmd)` return the status of `local` or `export`, so a failing `cmd` is ignored. Plain `var=$(cmd)` does exit.
 - Command substitutions do not inherit `-e` unless you set `shopt -s inherit_errexit` (Bash 4.4 and later).
-- `((count++))` returns status 1 when the value was 0, so on Bash 4.1 and later the first increment of a zeroed counter kills the script. Write `count=$((count + 1))`.
+- `((count++))` returns status 1 when the value was 0, so on Bash 4.1 and later the first increment of a counter that starts at 0 stops the script. Write `count=$((count + 1))`.
 
 Here `f` keeps running after `false`, and `f failed` never prints:
 
@@ -55,7 +55,7 @@ $ bash -c 'set -e; f() { false; echo "still running"; }; f || echo "f failed"'
 still running
 ```
 
-A function also returns the status of its last command, so one that ends in a test-and-act returns 1 when the test is false, and the caller exits:
+A function also returns the status of its last command. A function that ends in `[[ test ]] && action` returns 1 when the test is false, and the caller exits:
 
 ```bash
 check() {
@@ -64,22 +64,22 @@ check() {
 check   # exits the script when DEBUG is empty
 ```
 
-Use `if` for conditional actions, and treat `set -e` as a safety net, not as error handling.
+Use `if` for conditional actions. Treat `set -e` as a backup that catches the failures you did not plan for, not as your error handling; [Handle Errors and Exit Codes](#handle-errors-and-exit-codes) covers the failures you expect.
 
-**`set -u` (nounset)** makes expanding an unset variable an error, which turns a typo such as `$hostnmae` into a clear failure. It does not catch a variable set to the empty string. Give optional variables an explicit default: `${DEBUG:-}`. On Bash before 4.4, including macOS `/bin/bash`, `"${arr[@]}"` on an empty array also fails with `unbound variable`.
+**`set -u`** (long name `nounset`) makes expanding an unset variable an error, which turns a typo such as `$hostnmae` into a clear failure. It does not catch a variable set to the empty string. Give optional variables an explicit default: `${DEBUG:-}`. On Bash before 4.4, including macOS `/bin/bash`, `"${arr[@]}"` on an empty array also fails with `unbound variable`.
 
-**`set -o pipefail`** makes a pipeline fail when any command in it fails, not only the last. Its side effect: a reader that stops early, such as `grep -q`, closes the pipe, the writer dies of `SIGPIPE`, and the pipeline returns 141 even though the match was found:
+**`set -o pipefail`** makes a pipeline fail when any command in it fails, not only the last. It has a side effect. A command that stops reading early, such as `grep -q`, closes the pipe. The command still writing to the pipe then receives `SIGPIPE` (the signal for writing to a closed pipe) and exits with status 141, so the pipeline fails even though the match was found:
 
 ```console
 $ bash -c 'set -o pipefail; yes | grep -q y; echo "status=$?"'
 status=141
 ```
 
-Capture the output first, then test it. ShellCheck 0.12.0 warns about this pattern as SC2337.
+Capture the output in a variable first, then test the variable, for example `units=$(systemctl list-units)` followed by `[[ $units == *nginx* ]]`. ShellCheck 0.12.0 warns about this pattern as SC2337.
 
 ## Quote Every Expansion
 
-Strict mode stops a script that fails; quoting stops one that succeeds at the wrong thing. Bash splits every **unquoted** expansion on the characters in `IFS` (space, tab, newline) and then expands any `*`, `?` or `[` in the pieces against file names. Double quotes turn both steps off and still expand variables. [The Shell and Coreutils manual](/docs/shell_coreutils/#quoting-rules) covers the quote types; this section covers scripts.
+Strict mode stops a script that fails; quoting stops one that succeeds at the wrong thing. Bash splits every **unquoted** expansion on the characters in `IFS`, the internal field separator variable (space, tab and newline by default), and then expands any `*`, `?` or `[` in the pieces against file names. Double quotes turn both steps off and still expand variables. [The Shell and Coreutils manual](/docs/shell_coreutils/#quoting-rules) covers the quote types; this section covers scripts.
 
 Quote every variable and command substitution unless you can say why not. `--` ends option parsing, so a file named `-rf` is not read as flags:
 
@@ -132,7 +132,7 @@ $ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.
 db-2026-12-12.tar.gz /srv/backups /srv/backups/db-2026-12-12
 ```
 
-Require a value before a destructive command, so an empty variable can never widen its target:
+Require a value before a destructive command. If `backup_dir` is empty, `rm -rf -- "$backup_dir/old"` deletes `/old`. With `:?`, the script exits with the message instead. This command deletes the `old` directory under `$backup_dir`:
 
 ```bash
 rm -rf -- "${backup_dir:?backup_dir is not set}/old"
@@ -188,7 +188,7 @@ config_path() {
 path=$(config_path web)
 ```
 
-`return` ends a function; `exit` ends the script. Send messages meant for people to stderr, so they never mix with captured data. Most scripts define these two helpers first:
+`return` ends a function; `exit` ends the script. Send messages meant for people to standard error (stderr), the second output stream, so they never mix with the data a caller captures from standard output (stdout). Most scripts define these two helpers first:
 
 ```bash
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
@@ -197,7 +197,7 @@ die() { log "error: $*"; exit 1; }
 
 ## Test Conditions and Do Arithmetic
 
-`if` runs any command and branches on its exit status, so `if grep -q '^ERROR' app.log; then` needs no brackets. For strings and files, use Bash's `[[ ]]`, which does not split or glob its variables and supports `&&`, `||`, patterns and regular expressions. The older `[ ]` is a plain command that needs every variable quoted; keep it for POSIX `sh`.
+`if` runs any command and branches on its exit status, so `if grep -q '^ERROR' app.log; then` needs no brackets. For strings and files, use Bash's `[[ ]]`, which does not split its variables or expand wildcards in them, and supports `&&`, `||`, patterns and regular expressions. The older `[ ]` is a plain command that needs every variable quoted; keep it for POSIX `sh`.
 
 | Test | True when |
 | --- | --- |
@@ -219,7 +219,7 @@ if (( attempts >= max_attempts )); then
 fi
 ```
 
-Arithmetic is integer only, and a leading zero means octal, so `08` from `date +%m` fails with `value too great for base`. Force base 10:
+Arithmetic is integer only, and a leading zero means octal (base 8), so `08` from `date +%m` fails with `value too great for base`. Force base 10:
 
 ```console
 $ m=08; echo $(( 10#$m + 1 ))
@@ -238,7 +238,7 @@ esac
 
 ## Loop Over Files and Lines Safely
 
-A bad loop repeats its mistake for every item. Two rules cover most cases: let the shell expand globs instead of parsing `ls`, and read lines with `read -r`.
+A bad loop repeats its mistake for every item. Two rules cover most cases: let the shell expand **globs** (wildcard patterns such as `*.log`) instead of parsing the output of `ls`, and read lines with `read -r`.
 
 Loop over matching files with a glob, with `nullglob` set so that no matches means no iterations instead of one pass over the literal pattern:
 
@@ -265,18 +265,18 @@ while IFS= read -r line || [[ -n $line ]]; do
 done < input.txt
 ```
 
-Feed a loop from a file or from process substitution, `< <(cmd)`, not from a pipe. Each command in a pipeline runs in a **subshell**, a copy of the shell, so variables set inside `cmd | while ...` vanish when the loop ends:
+Feed a loop from a file or from process substitution, `< <(cmd)`, which hands the loop a command's output as if it were a file. Do not feed it from a pipe. Each command in a pipeline runs in a **subshell**, a copy of the shell, so variables set inside `cmd | while ...` are lost when the loop ends:
 
 ```console
 $ count=0; printf 'a\nb\n' | while read -r l; do count=$((count + 1)); done; echo "$count"
 0
 ```
 
-The same loop written `while ...; done < <(printf 'a\nb\n')` prints 2. When a command inside the loop also reads stdin, such as `ssh`, see [the Shell and Coreutils manual](/docs/shell_coreutils/#a-loop-over-hosts-stops-after-the-first-one).
+The same loop written `while ...; done < <(printf 'a\nb\n')` prints 2. [Know When You Are in a Subshell](#know-when-you-are-in-a-subshell) lists every place Bash starts one. When a command inside the loop also reads stdin, such as `ssh`, see [the Shell and Coreutils manual](/docs/shell_coreutils/#a-loop-over-hosts-stops-after-the-first-one).
 
 ## Handle Errors and Exit Codes
 
-Strict mode catches the failures you did not expect; handle the ones you did. [The Shell and Coreutils manual](/docs/shell_coreutils/#exit-codes) lists what common exit statuses mean. Give your scripts a small, documented set so that cron and Kubernetes can react: 0 for success, 1 for "ran and found a problem", 2 for a usage error.
+Strict mode catches the failures you did not plan for. This section handles the failures you expect. [The Shell and Coreutils manual](/docs/shell_coreutils/#exit-codes) lists what common exit statuses mean. Give your scripts a small, documented set so that cron and Kubernetes can react: 0 for success, 1 for "ran and found a problem", 2 for a usage error.
 
 Test a command in `if` rather than reading `$?` later, after another command may have replaced it:
 
@@ -292,18 +292,18 @@ Allow a failure on purpose with `|| true`, and say why. `grep -c` exits 1 when i
 errors=$(grep -c ERROR app.log || true)
 ```
 
-To find which line failed in a long script, add an **ERR trap**, which runs whenever a command fails in a way that would trigger `set -e`. `set -E` makes functions inherit it:
+To find which line failed in a long script, add an **ERR trap**, a command Bash runs whenever a command fails in a way that would trigger `set -e`. (The next section covers `trap`.) `set -E` makes functions inherit it:
 
 ```bash
 set -Eeuo pipefail
 trap 'echo "error: line $LINENO: $BASH_COMMAND exited $?" >&2' ERR
 ```
 
-A failing `ls` inside a function then prints `error: line 5: ls /nonexistent-path exited 1` before the script exits.
+If line 5 of the script runs `false` inside a function, the trap prints `error: line 5: false exited 1` and the script exits with status 1.
 
 ## Clean Up With `trap`
 
-A script that creates temporary files or takes a lock must undo that however it ends. `trap` runs a command when the shell receives a signal or exits, and the `EXIT` trap runs on every exit: normal completion, `exit`, a `set -e` failure, and termination by `SIGINT` or `SIGTERM`.
+A script that creates temporary files or takes a lock must undo that however it ends. A **signal** is a notice the kernel sends to a process: Ctrl-C sends `SIGINT`, and `SIGTERM` is the standard request to stop. `trap` runs a command when the shell receives a signal or exits. The `EXIT` trap runs on every exit: normal completion, `exit`, a `set -e` failure, and termination by `SIGINT` or `SIGTERM`. Nothing runs on `SIGKILL`, which ends the process at once.
 
 Create a private working directory and remove it on exit:
 
@@ -317,7 +317,7 @@ trap cleanup EXIT
 
 `mktemp -d` creates a directory with an unpredictable name that only you can read; never build temporary names from `$$` in a shared `/tmp`. Set the trap right after creating the resource, and use a function or single quotes so variables expand when the trap runs.
 
-A process killed by a signal exits with 128 plus the signal number: 130 for `SIGINT` (Ctrl-C), 143 for `SIGTERM`. Kubernetes and Docker stop a container with `SIGTERM`, then `SIGKILL` after a grace period. A Bash script running as the container's first process (PID 1) ignores `SIGTERM` unless it traps it, and Bash runs a trap only after the current foreground command finishes. To stop promptly, trap the signal and wait on background work, because `wait` returns as soon as a trapped signal arrives:
+A process killed by a signal exits with 128 plus the signal number: 130 for `SIGINT` (Ctrl-C), 137 for `SIGKILL`, 143 for `SIGTERM`. Kubernetes and Docker stop a container with `SIGTERM`, then `SIGKILL` after a grace period. A Bash script running as the container's first process (process ID 1, or PID 1) ignores `SIGTERM` unless it traps it, and Bash runs a trap only after the current foreground command finishes. To stop promptly, trap the signal and wait on background work, because `wait` returns as soon as a trapped signal arrives:
 
 ```bash
 trap 'exit 0' TERM INT
@@ -327,7 +327,7 @@ wait $!
 
 ## Parse Arguments With `getopts`
 
-Now the pieces come together. A script with options needs named flags, a help message and clear errors. `getopts` is a builtin (also in POSIX `sh`) that parses short options such as `-f file -v`.
+This section puts the earlier sections together in one complete script. A script with options needs named flags, a help message and clear errors. `getopts` is a **builtin**, a command built into the shell (POSIX `sh` has it too), that parses short options such as `-f file -v`.
 
 The option string lists the accepted letters; a letter followed by `:` takes a value, delivered in `OPTARG`. A leading `:` turns on silent mode, in which `getopts` sets the option variable to `:` for a missing value and `?` for an unknown option, and you print the errors. After the loop, `shift $((OPTIND - 1))` leaves the remaining arguments in `"$@"`.
 
@@ -415,7 +415,7 @@ log "checked=$checked failed=${#failed[@]}"
 ((${#failed[@]} == 0))
 ```
 
-Some choices are deliberate. `probe` prefers `curl` and falls back to `wget`, so the script runs on a laptop and in an Alpine image that has only BusyBox `wget`. `${line//[[:space:]]/}` also strips the carriage return a Windows editor leaves. `if ((verbose))` avoids `((verbose)) && log`, which would return 1. The last line is the exit status. The script uses no Bash 4 features, so it runs on macOS `/bin/bash`.
+Some choices are deliberate. `probe` prefers `curl` and falls back to `wget`, so the script runs on a laptop and in an Alpine Linux image, which has only the BusyBox `wget`. (Alpine is a small distribution common in container images; BusyBox is one small program that provides its basic commands.) `${line//[[:space:]]/}` also strips the carriage return a Windows editor leaves. `if ((verbose))` avoids `((verbose)) && log`, which would return 1. The last line is the exit status. The script uses no Bash 4 features, so it runs on macOS `/bin/bash`.
 
 Save the list of URLs as `scripts/urls.txt`:
 
@@ -431,11 +431,13 @@ Run the script with every result printed:
 $ bash scripts/check-endpoints.sh -v -f scripts/urls.txt
 ```
 
+Each line goes to stderr and starts with a UTC timestamp. When both URLs answer, you see one `ok` line per URL, then `checked=2 failed=0`, and the exit status is 0. Check the status with `echo $?` right after the run.
+
 `getopts` handles only single letters. For long options such as `--file`, loop with `while (( $# ))`, `case "$1"` and `shift`.
 
 ## Feed Text With Here-Documents
 
-The `usage` function uses a **here-document**: text fed to a command's stdin, ending at a line that holds only the delimiter. With an unquoted delimiter (`<<EOF`), variables and `$(...)` expand inside; with a quoted one (`<<'EOF'`), the text passes through exactly, which is what you want when writing out a file that contains `$`. `<<-` strips leading **tab** characters, not spaces, so editors that turn tabs into spaces break it.
+The `usage` function uses a **here-document**: text fed to a command's standard input (stdin), ending at a line that holds only the delimiter. With an unquoted delimiter (`<<EOF`), variables and `$(...)` expand inside; with a quoted one (`<<'EOF'`), the text passes through exactly, which is what you want when writing out a file that contains `$`. `<<-` strips leading **tab** characters, not spaces, so editors that turn tabs into spaces break it.
 
 Write a configuration file with values from variables:
 
@@ -454,7 +456,7 @@ read -r major minor _ <<< "${version//./ }"
 
 ## Know When You Are in a Subshell
 
-A variable vanishing after a pipe is the most common subshell surprise. A **subshell** is a forked copy of the shell; it starts with copies of every variable, and its changes are discarded when it exits. These run in a subshell:
+A variable that loses its value after a pipe is the most common subshell problem. A **subshell** is a copy of the shell that runs as a separate process; it starts with copies of every variable, and its changes are discarded when it exits. These run in a subshell:
 
 - `( commands )` and `$(commands)`.
 - Every command in a pipeline, except the last one when a script sets `shopt -s lastpipe` (Bash 4.2 and later).
@@ -474,17 +476,19 @@ Read a secret without echoing it, then print the newline the user's Enter did no
 read -r -s -p "Token: " token; echo
 ```
 
+Add `-t 30` to `read` to give up after 30 seconds instead of waiting forever when nobody answers.
+
 Validate against what you expect with an allow-list pattern, which is safer than stripping bad characters:
 
 ```bash
 [[ $ns =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || die "not a valid namespace: $ns"
 ```
 
-Add `-t 30` to give up instead of hanging when nobody answers. Pass secrets to commands through files or stdin, never as arguments, which other users can read in the process list. [The Secrets manual](/docs/secrets/) covers where secrets should come from.
+Pass secrets to commands through files or stdin, never as arguments, which other users can read in the process list. [The Secrets manual](/docs/secrets/) covers where secrets should come from.
 
 ## Stay Portable Across Bash Versions and `sh`
 
-Production meets your script with dash as `/bin/sh` in Debian-based images, BusyBox `sh` in Alpine, and Bash 3.2 on every Mac. Choose a target and write the shebang to match.
+Outside your own machine, a script can run under dash as `/bin/sh` in Debian-based images, BusyBox `sh` in Alpine images, or Bash 3.2 on a Mac. Choose a target and write the shebang to match.
 
 A script that needs Bash says `#!/usr/bin/env bash`, and its image must include Bash; Alpine does not by default. A script for any POSIX `sh` gives up `[[ ]]`, arrays, process substitution, `{1..5}` and `&>`. POSIX.1-2024 added `set -o pipefail`, but older `sh` implementations, including the dash on many current systems, reject it with `Illegal option -o pipefail`.
 
@@ -512,7 +516,7 @@ Differences between GNU and BSD commands are in [the Shell and Coreutils manual]
 
 ## Lint Every Script With ShellCheck
 
-Quoting bugs pass review because the script works in the one test its author ran. ShellCheck is a static analyzer that reads a script without running it and reports each problem with a code, such as SC2086, and a wiki page explaining it.
+Quoting bugs pass review because the script works in the one test its author ran. To **lint** a script is to check it for likely bugs without running it. ShellCheck is the standard linter for shell scripts: it reports each problem with a code, such as SC2086, and a wiki page explaining it.
 
 Install it with `sudo apt install shellcheck` or `brew install shellcheck`; distribution packages may lag the current release. Check a script; no output and exit status 0 mean no findings:
 
@@ -520,7 +524,7 @@ Install it with `sudo apt install shellcheck` or `brew install shellcheck`; dist
 $ shellcheck scripts/check-endpoints.sh
 ```
 
-Run the pinned official image to get the same version everywhere, including CI:
+Run the pinned official image to get the same version everywhere, including continuous integration (CI) jobs:
 
 ```console
 $ docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:v0.12.0 scripts/check-endpoints.sh
@@ -545,7 +549,7 @@ Put project-wide settings, such as `external-sources=true`, in a `.shellcheckrc`
 
 ## Test Scripts With bats-core
 
-ShellCheck proves a script is well formed; tests prove it does the right thing. bats-core runs test files in which each test is a Bash block marked `@test`, and a test passes when every command in it succeeds.
+ShellCheck finds likely bugs in how a script is written; tests show that it does the right thing. bats-core runs test files in which each test is a Bash block marked `@test`, and a test passes when every command in it succeeds.
 
 Install it with Homebrew; on Linux use the distribution's `bats` package, the `install.sh` in the `v1.14.0` release, or the `bats/bats:1.14.0` image:
 
@@ -553,7 +557,7 @@ Install it with Homebrew; on Linux use the distribution's `bats` package, the `i
 $ brew install bats-core
 ```
 
-The key helper is `run`: it runs a command, stores its exit status in `$status` and its combined stdout and stderr in `$output`, and never fails the test itself, so you assert afterward. `setup` runs before every test, and `$BATS_TEST_TMPDIR` is a fresh directory per test.
+The main helper is `run`: it runs a command, stores its exit status in `$status` and its combined stdout and stderr in `$output`, and never fails the test itself, so you assert afterward. `setup` runs before every test, and `$BATS_TEST_TMPDIR` is a fresh directory per test.
 
 This file tests the endpoint script without the network. `setup` puts a fake `curl` first on `PATH` that fails for any URL containing `down`, a technique called **stubbing**. Save it as `test/check-endpoints.bats`:
 
@@ -863,6 +867,32 @@ These steps are a lab starting point. For production, ship the script in a versi
 
 ## When It Breaks
 
+Each entry below is named by what you see. It gives the likely causes, the command that tells them apart, and the fix.
+
+### Running `./script.sh` Fails With `Permission denied`
+
+Symptom: `bash: ./script.sh: Permission denied` (zsh prints `zsh: permission denied: ./script.sh`), and the exit status is 126.
+
+Causes, most likely first: the file has no execute permission, often after a copy, a download or a Git checkout that did not record the mode; or the file sits on a filesystem mounted with `noexec`, which some systems use for `/tmp`. List the file's permissions. In a mode such as `-rwxr-xr-x`, the `x` in the first `rwx` group means the owner can run the file:
+
+```console
+$ ls -l script.sh
+```
+
+If the `x` is there, show the mount options of the filesystem that holds the file and look for `noexec`. `findmnt` is a Linux command; on macOS, run `mount` and find the line for that filesystem:
+
+```console
+$ findmnt -T script.sh -o TARGET,OPTIONS
+```
+
+Fix a missing permission with `chmod +x script.sh`, and record it in Git with `git update-index --chmod=+x script.sh` so the next checkout keeps it. On a `noexec` filesystem, run the script through the interpreter, `bash script.sh`, or move it.
+
+### Script Fails With `$'\r': command not found`
+
+Symptom: a script that looks correct fails with `$'\r': command not found`, `bad interpreter`, or `cd` reports a directory that exists as missing.
+
+The file has Windows line endings: each line ends with a carriage return (`\r`) before the newline, and Bash treats the carriage return as part of the command. [The Shell and Coreutils manual](/docs/shell_coreutils/#a-script-fails-with-r-command-not-found) shows how to strip them and how to set Git to keep scripts in Unix line endings.
+
 ### Script Works by Hand but Fails in Cron
 
 Symptom: the script runs from your terminal, but from cron it reports `command not found`, cannot find its files, or does nothing.
@@ -879,13 +909,44 @@ Fix it in the script: set `PATH` near the top, `cd "$(dirname "$0")"` before usi
 
 Symptom: the script exits non-zero and prints nothing about why.
 
-`set -e` stopped it at a quiet failure: a `grep` that matched nothing, `((count++))` at zero, or a function ending in a false `[[ ]] && ...`. Trace each command as it runs; the last one printed is the culprit:
+`set -e` stopped it at a quiet failure: a `grep` that matched nothing, `((count++))` at zero, or a function ending in a false `[[ ]] && ...`. Trace each command as it runs; the last one printed is the command that failed:
 
 ```console
 $ bash -x scripts/check-endpoints.sh -f scripts/urls.txt
 ```
 
 Add the ERR trap from [Handle Errors and Exit Codes](#handle-errors-and-exit-codes) so future failures name their line.
+
+### A File Name With Spaces Becomes Two Arguments
+
+Symptom: a command reports `No such file or directory` for pieces of one name, such as `my` and `files` for a directory called `my files`.
+
+An expansion is not quoted, so Bash split the value on spaces before the command ran. ShellCheck names the line, usually as SC2086 or SC2046:
+
+```console
+$ shellcheck script.sh
+```
+
+Put double quotes around the variable or command substitution, as [Quote Every Expansion](#quote-every-expansion) shows: `rm -r -- "$dir"`.
+
+### A Variable Set in a `while` Loop Loses Its Value After `done`
+
+Symptom: a counter or list that the loop fills is back to its old value after `done`.
+
+The loop is fed by a pipe, `cmd | while ...`, so it ran in a subshell and its changes were discarded. To confirm, print `$BASH_SUBSHELL` inside the loop: `1` or more means a subshell, `0` means the current shell. Feed the loop with process substitution instead, `while ...; done < <(cmd)`, as [Loop Over Files and Lines Safely](#loop-over-files-and-lines-safely) shows.
+
+### A Pipeline Fails With Status 141
+
+Symptom: under `set -o pipefail`, a pipeline such as `cmd | grep -q pattern` fails with status 141, or the script stops there, even though the pattern is in the output.
+
+`grep -q` (or `head`) stopped reading early, and the command writing to it was ended by `SIGPIPE`. The `PIPESTATUS` array holds the exit status of every command in the last pipeline. Run the pipeline on its own in Bash, with your commands in place of `yes | grep -q y`, and print the array:
+
+```console
+$ bash -c 'yes | grep -q y; echo "${PIPESTATUS[@]}"'
+141 0
+```
+
+The output `141 0`, a `141` for the writer and `0` for the reader, confirms it. Capture the output in a variable first and test the variable, as [Start Every Script in Strict Mode](#start-every-script-in-strict-mode) shows.
 
 ### An Empty Array Fails With `unbound variable`
 
@@ -940,7 +1001,9 @@ Set `concurrencyPolicy: Forbid` and bound each run with `activeDeadlineSeconds`.
 | Task | Syntax |
 | --- | --- |
 | Script header | `#!/usr/bin/env bash` then `set -euo pipefail` |
+| Make a script executable | `chmod +x script.sh` |
 | Trace execution | `bash -x script.sh` |
+| Status of each pipeline command | `echo "${PIPESTATUS[@]}"` |
 | Default, required value | `${VAR:-default}`, `${VAR:?message}` |
 | Pass all arguments through | `"$@"` |
 | Build a command safely | `args=(...); cmd "${args[@]}"` |
@@ -959,7 +1022,7 @@ Set `concurrencyPolicy: Forbid` and bound each run with `activeDeadlineSeconds`.
 | --- | --- |
 | `0`, `1`, `2` | Success, failure, usage error (Bash builtins also use 2 for misuse) |
 | `126`, `127` | Not executable, not found |
-| `130`, `143` | Killed by `SIGINT`, by `SIGTERM` |
+| `130`, `137`, `143` | Killed by `SIGINT`, by `SIGKILL`, by `SIGTERM` |
 | `141` | Killed by `SIGPIPE`, common under `pipefail` |
 
 ## Sources
@@ -971,5 +1034,6 @@ Set `concurrencyPolicy: Forbid` and bound each run with `activeDeadlineSeconds`.
 - [ShellCheck v0.12.0 release](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and [ShellCheck wiki](https://www.shellcheck.net/wiki/): release date, SC2337, every SC code, directives and `.shellcheckrc`.
 - [bats-core v1.14.0 release](https://github.com/bats-core/bats-core/releases/tag/v1.14.0) and [bats-core documentation](https://bats-core.readthedocs.io/): release date, `run` and `set -e`, `--allow-empty-suite`, `setup`, `$BATS_TEST_TMPDIR` and installation.
 - [POSIX.1-2024 Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): what portable `sh` guarantees, including `set -o pipefail`.
+- [findmnt(8) manual page](https://man7.org/linux/man-pages/man8/findmnt.8.html): `findmnt -T` and the `noexec` mount option.
 - [Kubernetes Jobs](https://kubernetes.io/docs/concepts/workloads/controllers/job/) and [CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/): `backoffLimit`, `activeDeadlineSeconds`, `ttlSecondsAfterFinished`, `timeZone`, `concurrencyPolicy` and `startingDeadlineSeconds`.
 - [Compose file reference: services](https://docs.docker.com/reference/compose-file/services/) and [interpolation](https://docs.docker.com/reference/compose-file/interpolation/): `command`, `healthcheck`, `read_only`, `tmpfs`, `restart` and `$$`.

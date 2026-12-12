@@ -10,15 +10,15 @@ Download the [Envoy PDF](/field-manuals/envoy.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers running Envoy as a standalone proxy from a static configuration file: the listener, filter chain, route and cluster model; routing to more than one backend; terminating TLS; reading the admin interface and stats; health checks; and the failures you meet most. It leaves out authoring a dynamic configuration (xDS) control plane, which is a project of its own, and Envoy as a sidecar under a mesh, which [the Istio Field Manual](/docs/istio/) covers for Istio specifically. [A short note](#a-short-note-on-envoy-gateway) covers Envoy Gateway, the Kubernetes Gateway API implementation built on Envoy, without teaching it in depth. Read [the nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) manuals if you are deciding among edge proxies rather than committed to Envoy already; [Choosing Envoy](#choosing-envoy) compares them directly. You need a Linux or container host, `curl`, and `openssl` for the TLS example.
+This manual covers running Envoy as a standalone proxy from a static configuration file: the listener, filter chain, route and cluster model; routing to more than one backend; terminating TLS; reading the admin interface, access logs and stats; health checks, circuit breakers and outlier detection; and the failures you meet most. It leaves out writing your own dynamic configuration (xDS) control plane, and Envoy as a sidecar inside a service mesh, which [the Istio Field Manual](/docs/istio/) covers for Istio. [When to Move to Envoy Gateway](#when-to-move-to-envoy-gateway) introduces Envoy Gateway, the Kubernetes Gateway API implementation built on Envoy, without teaching it in depth. If you are still choosing an edge proxy, read [Choosing Envoy](#choosing-envoy) and the [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) manuals. You need a Linux or container host, `curl`, and `openssl` for the TLS example. Where to go first: to get a proxy running, read [Deploy Envoy](#deploy-envoy); to find out why requests fail, read [Read Access Logs and Response Flags](#read-access-logs-and-response-flags) and then [When It Breaks](#when-it-breaks).
 
-It was written against **Envoy 1.40.2** (released 2026-10-27), the current release in the 1.40 line, which was supported alongside the 1.37, 1.38 and 1.39 lines on the check date. Every configuration field, default and command was checked against the official Envoy documentation on 2026-12-12, and the configuration shown here was validated with `envoy --mode validate` against the pinned image. Envoy is a Cloud Native Computing Foundation (CNCF) **graduated** project, the highest of the foundation's three maturity levels (sandbox, incubating, graduated), reached on 2018-11-28 and confirmed current on the CNCF project page on 2026-12-12; it was the third project to graduate, after Kubernetes and Prometheus. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+Every configuration field, default and command was checked against the official Envoy documentation on 2026-12-12. The manual was written against **Envoy 1.40.2** (released 2026-10-27), the current release in the 1.40 line. On the check date the 1.37, 1.38 and 1.39 lines were also supported. Envoy has been a Cloud Native Computing Foundation (CNCF) **graduated** project since 2018-11-28. Graduated is the highest of the foundation's three maturity levels (sandbox, incubating, graduated). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
 ## What It Is
 
-Envoy is a proxy for TCP and HTTP traffic, built to be configured entirely through an API rather than a line-oriented configuration language. Lyft built it to replace a patchwork of load balancers and client libraries with one proxy that every service talked through, and gave it away; the design choice that followed from that goal (configuration as structured data, not text you template) is why Envoy sits underneath Istio's sidecar, Envoy Gateway, and several other projects that need a programmable proxy rather than a fixed one.
+Envoy is a proxy for TCP and HTTP traffic. It sits between clients and your services: clients connect to Envoy, and Envoy forwards each request to a backend. Envoy is built to take its configuration as structured data through an API, not as a line-oriented text file. Lyft built it so that every service talked through one proxy instead of a mix of load balancers and client libraries, and released it as open source. Because its configuration is structured data, other projects can generate it. That is why Envoy runs underneath Istio's sidecar, Envoy Gateway, and other projects that need a proxy they can program.
 
-A concrete example: a request arrives on a **listener** bound to a port. The listener runs the connection through a chain of **filters**; for HTTP, the first filter is usually the HTTP connection manager, which matches the request against a **route** and hands it to a **cluster**, the named group of upstream addresses (**endpoints**) that cluster's load balancer picks one of. Four objects, repeated at every scale from a single sidecar to a large edge fleet:
+A concrete example: a request arrives on a **listener** bound to port 10000. The listener runs the connection through a chain of **filters**. For HTTP, the main filter is the HTTP connection manager. It parses the request, matches it against a **route**, and hands it to a **cluster**. A cluster is a named group of upstream addresses, called **endpoints**, and the cluster's load balancer picks one endpoint for each request. ("Upstream" means the backend side; "downstream" means the client side.) The same four objects appear in every Envoy, from a single sidecar to a large edge fleet:
 
 | Object | What It Is |
 | --- | --- |
@@ -27,17 +27,20 @@ A concrete example: a request arrives on a **listener** bound to a port. The lis
 | Route | A match (path, headers, authority) inside the HTTP connection manager's route configuration, naming which cluster handles a match. |
 | Cluster | A named upstream group: its endpoints, load balancing policy, health checking and, for HTTPS upstreams, its TLS settings. |
 
-Configuration reaches Envoy one of two ways. **Static configuration** is a YAML (or JSON) file read once at startup, everything this manual uses. **Dynamic configuration**, xDS (the family of discovery service APIs: LDS for listeners, RDS for routes, CDS for clusters, EDS for endpoints), is served to Envoy over gRPC by a control plane, letting routes and upstreams change without restarting Envoy. Istio's `istiod` and Envoy Gateway are both xDS control planes over the same Envoy data plane you configure by hand in this manual. Start with static configuration to learn the model; reach for a control plane only once you are managing more Envoy instances, or more frequent changes, than hand-edited files and reloads can keep up with.
+Configuration reaches Envoy in one of two ways:
 
-Every Envoy process also runs an **admin interface**, a plain HTTP server, usually on a separate port, for its own stats, configuration dump and health. Bind it to loopback or a private network only; it has no authentication of its own and can change live configuration.
+- **Static configuration** is a YAML (or JSON) file that Envoy reads once at startup. This manual uses static configuration everywhere.
+- **Dynamic configuration** comes from a control plane over gRPC. Envoy calls these APIs **xDS**, the family of discovery services: LDS for listeners, RDS for routes, CDS for clusters and EDS for endpoints. With xDS, routes and upstreams change without restarting Envoy. Istio's `istiod` and Envoy Gateway are both xDS control planes, and they drive the same Envoy you configure by hand in this manual.
+
+Learn the model with static configuration. Move to a control plane when you run more Envoy instances, or change them more often, than hand-edited files and restarts can handle.
+
+Envoy also has an **admin interface**. It is a plain HTTP server on its own port (9901 in this manual) that shows Envoy's stats, its running configuration and its health. Envoy runs it only when the configuration file has an `admin` block, as every example in this manual does. The admin interface has no authentication, and it can change live behavior, so bind it to loopback (`127.0.0.1`) or a private network only.
 
 ## Deploy Envoy
 
-Envoy is a single static binary with no database and no required Kubernetes API access, so it runs standalone under Docker Compose or as a plain Kubernetes Deployment. Kubernetes with Helm does not apply: the `envoyproxy` project publishes no Helm chart for plain Envoy. Its only official chart, [`envoyproxy/gateway-helm`](https://gateway.envoyproxy.io/docs/install/install-helm/), installs the Envoy Gateway control plane covered in [A Short Note on Envoy Gateway](#a-short-note-on-envoy-gateway), not a standalone proxy you configure directly; using it for this manual's purpose would install a project you are not using.
+Envoy is a single binary with no database and no need for Kubernetes API access, so it runs standalone under Docker Compose or as a plain Kubernetes Deployment. This manual gives no Helm path, because the Envoy project publishes no Helm chart for plain Envoy. Its only official chart, [`envoyproxy/gateway-helm`](https://gateway.envoyproxy.io/docs/install/install-helm/), installs the Envoy Gateway control plane described in [When to Move to Envoy Gateway](#when-to-move-to-envoy-gateway). That chart does not give you a standalone proxy you configure directly.
 
-### On Kubernetes With Manifests
-
-Save this as `envoy.yaml`, a minimal configuration that serves a liveness response on `/healthz` and proxies everything else to an upstream Service on port 8080. The admin interface binds to loopback only, inside the pod's own network namespace:
+Both deploy paths below use the same configuration file. Save this as `envoy.yaml`. It serves a fixed `ok` response on `/healthz` and proxies everything else to an upstream Service on port 8080. The admin interface binds to loopback only:
 
 ```yaml
 admin:
@@ -90,23 +93,33 @@ static_resources:
             path: /healthz
 ```
 
-Mount it from a ConfigMap and run the official image, pinned by tag, with a readiness probe against Envoy's own admin interface rather than the proxied path, so a backend outage does not also fail Envoy's own readiness:
+The `/healthz` route uses `direct_response`, so Envoy answers it itself without contacting a backend. That makes it a safe health probe for Envoy: it succeeds whenever Envoy is up, even when the backend is down. [Read and Change the Configuration Model](#read-and-change-the-configuration-model) explains each part of the file.
+
+Validate the file before you deploy it. This catches a schema error, a typo in a filter name or a missing certificate file without starting a proxy:
+
+```console
+$ docker run --rm -v "$PWD/envoy.yaml:/etc/envoy/envoy.yaml:ro" envoyproxy/envoy:v1.40.2 --mode validate -c /etc/envoy/envoy.yaml
+```
+
+The last line of output reads `configuration '/etc/envoy/envoy.yaml' OK` when the file is valid.
+
+### On Kubernetes With Manifests
+
+On Kubernetes, the configuration file lives in a ConfigMap and Envoy runs as a Deployment behind a Service. [The Kubernetes Field Manual](/docs/kubernetes/) covers these objects. Create the namespace first:
+
+```console
+$ kubectl create namespace field-envoy
+```
+
+Create the ConfigMap from the `envoy.yaml` file you saved:
+
+```console
+$ kubectl -n field-envoy create configmap field-envoy-conf --from-file=envoy.yaml
+```
+
+Save the Deployment and Service below as `envoy-manifests.yaml`. It runs the official image, pinned by tag. Both probes target the listener on port 10000, not the admin port. The admin interface listens on the pod's loopback address, and the kubelet sends probes to the pod IP, so a probe against port 9901 never connects and the pod never becomes ready:
 
 ```yaml
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: field-envoy
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: field-envoy-conf
-  namespace: field-envoy
-data:
-  envoy.yaml: |
-    # paste the envoy.yaml content above, indented under this key
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -131,19 +144,17 @@ spec:
           args: ["-c", "/etc/envoy/envoy.yaml"]
           ports:
             - containerPort: 10000
-            - containerPort: 9901
           resources:
             requests:
               cpu: 100m
               memory: 64Mi
           readinessProbe:
             httpGet:
-              path: /ready
-              port: 9901
+              path: /healthz
+              port: 10000
           livenessProbe:
-            httpGet:
-              path: /server_info
-              port: 9901
+            tcpSocket:
+              port: 10000
           volumeMounts:
             - name: conf
               mountPath: /etc/envoy
@@ -166,13 +177,13 @@ spec:
       targetPort: 10000
 ```
 
-The official image runs as UID 101 by default, which is why `runAsNonRoot` holds without changing the container's user. Apply it:
+The image starts as root, and its entrypoint switches to the `envoy` user, UID 101, before it runs Envoy. Setting `runAsUser: 101` starts the container as that same user from the beginning, so `runAsNonRoot` passes and Envoy runs as the user it would use anyway. Apply the manifests:
 
 ```console
 $ kubectl apply -f envoy-manifests.yaml
 ```
 
-Confirm the pods are running:
+Confirm the pods are running and ready (`READY` shows `1/1`):
 
 ```console
 $ kubectl -n field-envoy get pods
@@ -180,7 +191,7 @@ $ kubectl -n field-envoy get pods
 
 ### With Docker Compose
 
-Compose suits a single host fronting one or more local applications. A named volume holds the configuration separately from the image, so editing it does not mean rebuilding anything:
+Compose suits a single host in front of one or more local applications; [the Docker Field Manual](/docs/docker/) covers Compose itself. A named volume holds the configuration apart from the image, so you change the configuration without building a new image. Save this as `compose.yaml`:
 
 ```yaml
 services:
@@ -193,7 +204,7 @@ services:
     volumes:
       - field_envoy_conf:/etc/envoy:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl --fail http://127.0.0.1:9901/ready || exit 1"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9901 && printf 'GET /ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q LIVE <&3"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -202,43 +213,180 @@ volumes:
   field_envoy_conf:
 ```
 
-Copy the `envoy.yaml` from the manifests example into the `field_envoy_conf` volume, changing the backend cluster's address to a hostname or address Compose can resolve on its network, then start it:
+The health check asks the admin interface's `/ready` endpoint, which answers `LIVE` when Envoy is ready. The official image contains no `curl` or `wget`, so the check sends the request with the `bash` built-in `/dev/tcp` instead. A health check written as `curl ...` fails every time, and Compose reports the container as unhealthy.
+
+Before the first start, change the `backend` cluster's address in `envoy.yaml` to a hostname or address that Compose can resolve on its network. Then create the container and the volume without starting them:
+
+```console
+$ docker compose create
+```
+
+Compose prefixes the volume name with the project name, which defaults to the name of the directory that holds `compose.yaml`. Find the full volume name:
+
+```console
+$ docker volume ls --filter name=field_envoy_conf
+```
+
+Copy `envoy.yaml` into the volume, replacing `<volume-name>` with the name from the previous command. This runs `cp` from the Envoy image, so you need no extra image:
+
+```console
+$ docker run --rm -v <volume-name>:/conf -v "$PWD/envoy.yaml:/src/envoy.yaml:ro" --entrypoint cp envoyproxy/envoy:v1.40.2 /src/envoy.yaml /conf/envoy.yaml
+```
+
+Start the proxy:
 
 ```console
 $ docker compose up -d
 ```
 
-Confirm the container reports healthy:
+Confirm the container reports `healthy` (the first check runs 30 seconds after start):
 
 ```console
 $ docker compose ps
 ```
 
-Prove it answers the direct response route, which needs no backend:
+Prove it answers the direct response route, which needs no backend. The response body is `ok`:
 
 ```console
 $ curl --fail --show-error http://127.0.0.1:10000/healthz
 ```
 
-Each of these is a lab starting point. For production, add TLS as [Terminate TLS](#terminate-tls) describes, move certificates out of the image as [the Secrets manual](/docs/secrets/) describes, bind the admin interface to a private address only, and move from static configuration to xDS once you operate enough Envoy instances that hand-editing files no longer scales.
+Both deploy paths are lab starting points. For production, add TLS as [Terminate TLS](#terminate-tls) describes, keep certificates out of the image as [the Secrets Management Field Manual](/docs/secrets/) describes, keep the admin interface on a loopback or private address, and move from static configuration to xDS once you run enough Envoy instances that hand-editing files no longer works.
 
 ## Read and Change the Configuration Model
 
-The configuration above has one listener and one cluster; most real deployments need several of each, and the vocabulary for finding your way around a larger file is the same.
+The file above has one listener, one virtual host and one cluster. Most real deployments need several of each. This section explains how the parts of the file fit together, so you can find your way around a larger file and extend it.
 
-Validate a configuration file without starting the proxy, which catches a schema error or a typo in a filter name before you touch a running process:
+**Virtual hosts** group routes by the HTTP `Host` header. Each virtual host lists the host names it serves in `domains`. Envoy picks the virtual host whose `domains` entry matches the request's `Host` header, and `"*"` matches any host. If no virtual host matches, Envoy answers `404`.
 
-```console
-$ docker run --rm -v "$PWD/envoy.yaml:/etc/envoy/envoy.yaml:ro" envoyproxy/envoy:v1.40.2 --mode validate -c /etc/envoy/envoy.yaml
+**Routes** inside a virtual host are matched in order. Envoy uses the first route whose match succeeds, so put specific matches (an exact path, a longer prefix) before general ones. A route that never matches because a broader route above it takes every request is a configuration bug. Read the route list top to bottom, the same way Envoy does. For example, to send `/api/` requests to a second cluster named `api`, add this route above the `prefix: "/"` route:
+
+```yaml
+- match: { prefix: "/api/" }
+  route: { cluster: api }
 ```
 
-Add a second route by adding another entry to `virtual_hosts[].routes`, matched in order: Envoy uses the first route whose match succeeds, so put more specific matches (an exact path, a longer prefix) before more general ones. A route that never matches because a broader one above it already claimed every request is a configuration bug, not a routing decision; read the route list top to bottom the way Envoy does.
+**Clusters** are entries in the `clusters` list. Add a cluster for each new backend, and point a route's `route.cluster` at its name. Envoy rejects a static configuration whose route names a cluster that does not exist, so validate after every edit. The cluster `type` decides how Envoy finds the endpoint addresses:
 
-Add a second cluster the same way, as another entry in `clusters`, and point a new route's `route.cluster` at its name. `STRICT_DNS` clusters, used above, re-resolve their endpoint's DNS record and keep the result current; `STATIC` clusters take a fixed address and never re-resolve, which suits a hardcoded internal address more than a Kubernetes Service name whose backing pods change.
+- `STRICT_DNS` resolves the hostname continuously and treats every address in the DNS answer as a separate endpoint. If the answer has three addresses, the cluster has three endpoints.
+- `STATIC` takes fixed IP addresses and never resolves anything. Use it for an internal address that does not change.
+
+On Kubernetes, a normal Service name resolves to one ClusterIP address, so a `STRICT_DNS` cluster pointed at it has one endpoint. Envoy then cannot balance, health check or eject individual pods; kube-proxy picks the pod instead. To let Envoy see every pod, point the cluster at a headless Service (`clusterIP: None`), whose DNS answer lists every ready pod IP.
+
+**Health checks** under `health_checks` are active checks. Envoy sends a request to each endpoint on a timer and stops sending traffic to an endpoint that fails. In the example, Envoy requests `/healthz` on each backend endpoint every 10 seconds, marks it unhealthy after 3 failures in a row and healthy again after 2 successes. The path must exist on the backend, or every endpoint is marked unhealthy.
+
+## Terminate TLS
+
+Terminating TLS means Envoy holds the certificate, completes the TLS handshake with the client, and forwards the decrypted request to the backend. A listener accepts plaintext until you add a `transport_socket` to its filter chain. Create a lab certificate and key as [the TLS and Certificates Field Manual](/docs/tls_certificates/) describes.
+
+The `transport_socket` goes inside the filter chain entry, at the same level as `filters`, not beside `filter_chains`. This shows where it sits in the listener from the deploy example:
+
+```yaml
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              # typed_config unchanged
+          transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              common_tls_context:
+                tls_certificates:
+                  - certificate_chain: { filename: "/etc/envoy/tls/tls.crt" }
+                    private_key: { filename: "/etc/envoy/tls/tls.key" }
+```
+
+Mount the certificate and key the same way you mounted `envoy.yaml`, as a read-only volume, never inside the image. Envoy reads the files at startup, and `--mode validate` fails if they are missing. Once port 10000 serves TLS, a Kubernetes `httpGet` probe on that port needs `scheme: HTTPS`.
+
+To require a client certificate as well (mutual TLS, or mTLS), add `require_client_certificate: true` and a `validation_context` that names the trusted CA bundle. [The mTLS and X.509 Field Manual](/docs/mtls_x509/#requiring-client-certificates-at-a-proxy) covers how to check the client's identity, not only that it presented a valid certificate.
+
+Prove the listener terminates TLS by connecting to it directly. The output shows the certificate chain and the negotiated protocol:
+
+```console
+$ openssl s_client -connect 127.0.0.1:10000 -servername <hostname> </dev/null
+```
+
+## Observe Through the Admin Interface
+
+When Envoy's behavior does not match its configuration file, look at the admin interface first. It shows what Envoy loaded and what it is doing now, not what the file says it should do.
+
+The commands in this section use `curl` against `127.0.0.1:9901`, which works on the host where Envoy runs. On Kubernetes, forward the admin port from one pod to your workstation first, and leave the command running in its own terminal:
+
+```console
+$ kubectl -n field-envoy port-forward deploy/field-envoy 9901:9901
+```
+
+Under Compose, the admin port is on the container's own loopback address and the image has no `curl`. Run `curl` from a separate container that shares the Envoy container's network, replacing `<container-name>` with the name `docker compose ps` shows:
+
+```console
+$ docker run --rm --network container:<container-name> curlimages/curl:8.11.1 -s http://127.0.0.1:9901/ready
+```
+
+Confirm the process is ready to serve traffic. Envoy answers `LIVE` when every configured listener is bound and initialization finished:
+
+```console
+$ curl -s http://127.0.0.1:9901/ready
+```
+
+Dump the configuration Envoy is running. Use it when a file was edited but Envoy was not restarted, or when a control plane pushed something you did not expect:
+
+```console
+$ curl -s http://127.0.0.1:9901/config_dump
+```
+
+Show the Envoy version and how long the process has been running. Use it to confirm that a restart or a new image took effect:
+
+```console
+$ curl -s http://127.0.0.1:9901/server_info
+```
+
+List every cluster's endpoints and their health as Envoy sees them now. Each endpoint has a `health_flags` line, which reads `healthy` or names the reason the endpoint is out of rotation, such as `/failed_active_hc` for a failed active health check:
+
+```console
+$ curl -s http://127.0.0.1:9901/clusters
+```
+
+Read Envoy's counters and gauges in Prometheus text format. A [Prometheus](/docs/prometheus/) server scrapes the same endpoint. Each metric carries the cluster name as a label, so filter on the label to see one cluster:
+
+```console
+$ curl -s http://127.0.0.1:9901/stats/prometheus | grep 'envoy_cluster_name="backend"'
+```
+
+Stats and access log lines are keyed by the `stat_prefix`, listener and cluster names you choose in the configuration. Name them for what they serve (`ingress_http`, `orders_api`), not generically, before you have dozens of listeners to tell apart.
+
+### Read Access Logs and Response Flags
+
+Envoy writes no access log until you configure one. An access log line per request is the fastest way to see why a request failed, because each line carries a **response flag**: a short code that names what went wrong inside Envoy. Add this to the HTTP connection manager's `typed_config`, at the same level as `stat_prefix`, to write one line per request to standard output:
+
+```yaml
+access_log:
+  - name: envoy.access_loggers.stdout
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+```
+
+With no format set, Envoy uses its default format. A request that found no healthy backend looks like this; the `503` is the status code and `UH` is the response flag:
+
+```text
+[2026-12-12T14:48:04.973Z] "GET /x HTTP/1.1" 503 UH 0 19 0 - "-" "curl/8.7.1" "b2d8f3cc-70be-4b70-9822-6e2fef98c051" "app.example.com" "-"
+```
+
+A `-` in place of the flag means Envoy saw nothing wrong. These are the flags you meet most:
+
+| Flag | Meaning | Typical Status |
+| --- | --- | --- |
+| `UH` | No healthy upstream: every endpoint in the cluster is unhealthy, or DNS returned none | 503 |
+| `UF` | Upstream connection failure: Envoy could not connect to the chosen endpoint | 503 |
+| `UO` | Upstream overflow: a circuit breaker limit was reached | 503 |
+| `URX` | Upstream retry limit exceeded: every retry failed | The status of the last attempt, such as 502 or 503 |
+| `UT` | Upstream request timeout: the route timeout (15 seconds by default) expired | 504 |
+| `NR` | No route found: no virtual host or route matched the request | 404 |
+
+Read the log with `kubectl -n field-envoy logs <pod-name>` on Kubernetes or `docker compose logs envoy` under Compose. Envoy buffers access log output and writes it out every 10 seconds by default (the `--file-flush-interval-msec` flag), so a new line can take up to 10 seconds to appear. [When It Breaks](#when-it-breaks) maps each common flag to its cause and fix.
 
 ## Split Traffic Between Two Clusters
 
-A route normally points at one cluster. `weighted_clusters` points it at several, each with an integer weight, which is how you run a canary or a gradual migration without a control plane. Replace a route's `route: { cluster: backend }` with this to send 90 percent of matching requests to `backend` and 10 percent to `backend-canary`:
+With the model and the admin interface in place, you can shift traffic between backends safely. A route normally points at one cluster. `weighted_clusters` points it at several, each with an integer weight. This is how you run a canary (a new version that receives a small share of traffic first) or a gradual migration without a control plane. Replace a route's `route: { cluster: backend }` with this to send 90 percent of matching requests to `backend` and 10 percent to `backend-canary`:
 
 ```yaml
 route:
@@ -250,11 +398,15 @@ route:
         weight: 10
 ```
 
-Envoy computes the percentage each cluster gets from the sum of the weights you list; 90 and 10 above add up to a 90/10 split without naming the total anywhere. Older examples you meet in the wild set an explicit `total_weight` field alongside the weights; it is deprecated in current Envoy releases, and the client sums the weights itself, so leave it out. Add the `backend-canary` cluster alongside `backend` in `clusters`, pointing at the canary's own endpoints, before this route can take effect. Watch `/stats/prometheus` filtered to both cluster names while you shift weight, the same way you would watch [Linkerd's golden metrics](/docs/linkerd/#route-and-retry-traffic) or an `HTTPRoute` split, to confirm the observed traffic ratio matches the configured one before moving further.
+Envoy computes each cluster's share from the sum of the weights you list. The weights 90 and 10 give a 90/10 split without stating a total anywhere. Older examples set an explicit `total_weight` field beside the weights. That field is deprecated in current Envoy releases and Envoy sums the weights itself, so leave it out.
+
+Add the `backend-canary` cluster to `clusters`, pointing at the canary's own endpoints, before you add this route; validation fails otherwise. While you shift weight, watch the request counters for both clusters in `/stats/prometheus` and confirm the observed ratio matches the configured one before you move further. This is the same check you make with [Linkerd's golden metrics](/docs/linkerd/#route-and-retry-traffic) or a Gateway API `HTTPRoute` split.
 
 ## Set Circuit Breakers and Outlier Detection
 
-A cluster with no limits will let Envoy open connections to a struggling backend until the backend, or Envoy itself, runs out of resources. Circuit breakers cap that per cluster. Add this to a cluster definition:
+A cluster with no limits lets Envoy open connections to a struggling backend until the backend, or Envoy itself, runs out of resources. Circuit breakers and outlier detection protect against this from two sides. A **circuit breaker** caps how much load Envoy sends to a cluster. **Outlier detection** removes a single failing endpoint from rotation.
+
+Add circuit breakers to a cluster definition:
 
 ```yaml
 circuit_breakers:
@@ -266,9 +418,9 @@ circuit_breakers:
       max_retries: 3
 ```
 
-The values shown are Envoy's own defaults for `max_connections`, `max_pending_requests` and `max_requests` (1024 each) and for `max_retries` (3); write them explicitly once you intend to change any of them, so the file states the limit rather than relying on a default a future reader has to look up. A connection, request or retry that would exceed its threshold fails immediately and increments an `upstream_cx_overflow`, `upstream_rq_pending_overflow`, `upstream_rq_active_overflow` or `upstream_rq_retry_overflow` counter, visible in `/stats/prometheus`; a cluster failing fast at a circuit breaker looks different from one failing because its endpoints are unhealthy, and the counters are how you tell them apart.
+The values shown are Envoy's own defaults: 1024 each for `max_connections`, `max_pending_requests` and `max_requests`, and 3 for `max_retries`. Write them out when you intend to change any of them, so the file states the limit and a future reader does not have to look up a default. A connection, request or retry that would go over its threshold fails at once with the `UO` response flag. Envoy also increments a counter in `/stats/prometheus`: `upstream_cx_overflow`, `upstream_rq_pending_overflow`, `upstream_rq_active_overflow` or `upstream_rq_retry_overflow`. A cluster that fails fast at a circuit breaker looks different from one whose endpoints are unhealthy, and these counters tell the two apart.
 
-Outlier detection takes the opposite angle: instead of limiting load into a cluster, it watches each endpoint's responses and ejects one that is failing, independent of any circuit breaker. Add this to the same cluster definition to eject an endpoint for 30 seconds after 5 consecutive 5xx responses, the defaults for both fields:
+Outlier detection works from the other side. Instead of limiting load into a cluster, it watches each endpoint's responses and ejects an endpoint that keeps failing, whether or not any circuit breaker is set. Add this to the same cluster definition to eject an endpoint for 30 seconds after 5 consecutive 5xx responses. Both values are the defaults:
 
 ```yaml
 outlier_detection:
@@ -278,142 +430,167 @@ outlier_detection:
   max_ejection_percent: 10
 ```
 
-`max_ejection_percent` (default 10) caps how much of a cluster outlier detection may eject at once, so a widespread backend failure does not eject every endpoint and leave the cluster with none; past that cap, the remaining failing endpoints stay in rotation and keep failing until the backend recovers or you intervene by hand.
-
-## Terminate TLS
-
-A listener accepts plaintext until you add a `transport_socket` to its filter chain. Generate a lab certificate the way [the TLS and Certificates Field Manual](/docs/tls_certificates/) and [the mTLS and X.509 Field Manual](/docs/mtls_x509/) describe, then add this beside the listener's `filter_chains` entry to terminate TLS on it:
-
-```yaml
-transport_socket:
-  name: envoy.transport_sockets.tls
-  typed_config:
-    "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
-    common_tls_context:
-      tls_certificates:
-        - certificate_chain: { filename: "/etc/envoy/tls/tls.crt" }
-          private_key: { filename: "/etc/envoy/tls/tls.key" }
-```
-
-Mount the certificate and key the same way you mounted `envoy.yaml`, as a read-only volume, never baked into the image. To require a client certificate as well, add `require_client_certificate: true` and a `validation_context` naming the trusted CA bundle; verifying the client's identity after the handshake, rather than only that a certificate exists, is covered in [the mTLS and X.509 Field Manual](/docs/mtls_x509/#requiring-client-certificates-at-a-proxy). Prove the listener actually terminates TLS, rather than trusting the configuration, by connecting to it directly:
-
-```console
-$ openssl s_client -connect 127.0.0.1:10000 -servername <hostname> </dev/null
-```
-
-## Observe Through the Admin Interface
-
-Envoy's admin interface is the first place to look when behavior does not match configuration, because it shows what Envoy actually loaded and is actually doing, not what the file says it should do.
-
-Confirm the process is ready to serve traffic, which checks that every configured listener is bound and initialization finished:
-
-```console
-$ curl -s http://127.0.0.1:9901/ready
-```
-
-Dump the effective configuration Envoy is running, useful when a file was edited but not reloaded, or when a control plane pushed something you did not expect:
-
-```console
-$ curl -s http://127.0.0.1:9901/config_dump
-```
-
-List every cluster's endpoints and their health state as Envoy currently sees them:
-
-```console
-$ curl -s http://127.0.0.1:9901/clusters
-```
-
-Read the counters and gauges Envoy exposes, filtered to one cluster, in Prometheus text format for scraping by [the Prometheus manual](/docs/prometheus/)'s server:
-
-```console
-$ curl -s http://127.0.0.1:9901/stats/prometheus | grep ^envoy_cluster_backend
-```
-
-Every access log line and stat is keyed by the `stat_prefix` and cluster names you chose in the configuration, so name them for the thing they measure, not generically, before you have dozens of listeners to tell apart.
+`interval` (default 10s) sets how often Envoy runs the ejection analysis. `max_ejection_percent` (default 10) caps how much of a cluster outlier detection may eject at once. The cap stops a widespread backend failure from ejecting every endpoint and leaving the cluster with none. Above the cap, the remaining failing endpoints stay in rotation and keep failing until the backend recovers or you fix it.
 
 ## Reload Configuration Without Dropping New Connections
 
-Static configuration loads once at startup, so a plain restart stops accepting connections for however long the new process takes to come up. Envoy's answer, for a standalone deployment, is **hot restart**: a wrapper script, `hot-restarter.py`, starts Envoy as a child process and keeps a small shared memory region between restarts. Sending the wrapper a `SIGHUP` makes it launch a new child, which takes over the listening sockets while the old child drains: it stops accepting new connections and gives its existing ones a configured amount of time to finish before Envoy closes them. Hot restart does not transfer existing connections to the new process; it only avoids a gap where nothing is listening.
+Envoy reads a static configuration file once at startup, so every change needs a new Envoy process. A plain restart leaves no process listening while the new one starts. Envoy's way to avoid that gap on a standalone host is **hot restart**.
 
-Hot restart suits a host or VM running Envoy directly, where there is no other mechanism to avoid a listening gap. On Kubernetes, prefer the rolling update this manual's Deployment manifest already gives you: a new pod with its readiness probe passing joins the Service's endpoints before an old pod is removed, with no gap in who is listening, and no shared memory region or wrapper script to operate. Reach for hot restart only when you are running Envoy outside Kubernetes and a brief listening gap on every change is a real problem.
+Hot restart works like this. A wrapper script, `hot-restarter.py` (in the `restarter/` directory of the Envoy source repository), runs a start script you write, and the start script runs Envoy as a child process. Envoy keeps a small shared memory region between restarts. When you send the wrapper a `SIGHUP`, it runs the start script again. The new Envoy takes over the listening sockets, and the old one drains: it stops accepting new connections and gives its existing ones time to finish. Hot restart does not move existing connections to the new process; it only avoids a moment when nothing is listening.
 
-## A Short Note on Envoy Gateway
+The wrapper sets a `RESTART_EPOCH` environment variable each time, and your start script must pass it to Envoy, or the new process does not find the old one. A minimal start script:
 
-Hand-editing listeners, routes and clusters works for a handful of Envoy instances with configuration that changes rarely. It stops working once routes need to come from Kubernetes resources that change throughout the day, which is the problem the [Kubernetes Gateway API](https://gateway-api.sigs.k8s.io/) and Envoy Gateway solve together.
+```bash
+#!/bin/bash
+exec envoy -c /etc/envoy/envoy.yaml --restart-epoch "$RESTART_EPOCH"
+```
 
-Envoy Gateway is a sub-project of the Envoy project itself (not a separately CNCF-rated project; it inherits Envoy's graduated status), that turns `Gateway` and `HTTPRoute` resources into the xDS configuration an Envoy data plane needs, so you manage Kubernetes objects instead of this manual's YAML file. It was built by merging two earlier Envoy-based gateway efforts, Contour and Emissary-ingress, into one project with one data plane. As of **Envoy Gateway 1.10** (released 2026-11-05), it implements **Gateway API v1.6.1** and defaults to an Envoy proxy from the 1.40 line, matching the version this manual pins.
+Two flags control how long the handover takes. `--drain-time-s` (default 600 seconds) is how long the old process drains connections. `--parent-shutdown-time-s` (default 900 seconds) is how long the new process waits before it shuts the old one down. Keep the drain time shorter than the parent shutdown time.
 
-Install its control plane with its official chart, in its own namespace, when you decide you want it; this is a different installation from anything plain Envoy needs:
+Hot restart suits a host or VM that runs Envoy directly, where nothing else prevents a listening gap. On Kubernetes, use the rolling update the Deployment already gives you: a new pod joins the Service's endpoints once its readiness probe passes, before an old pod is removed, so something is always listening. There is no wrapper script or shared memory to operate. Use hot restart only outside Kubernetes, and only when a short listening gap on every change is a real problem.
+
+## When to Move to Envoy Gateway
+
+Hand-editing listeners, routes and clusters works for a handful of Envoy instances whose configuration changes rarely. It stops working when routes must come from Kubernetes resources that application teams change throughout the day. The [Kubernetes Gateway API](https://gateway-api.sigs.k8s.io/) and Envoy Gateway solve that problem together.
+
+Envoy Gateway is a sub-project of the Envoy project, not a separate CNCF project. It reads Gateway API resources such as `Gateway` and `HTTPRoute` and turns them into the xDS configuration an Envoy needs, so you manage Kubernetes objects instead of this manual's YAML file. **Envoy Gateway 1.10** (released 2026-11-05) ships with Envoy Proxy 1.40, the line this manual pins, and bundles **Gateway API v1.6.1**.
+
+Install its control plane with its official chart, in its own namespace, when you decide you want it. This is a separate installation from anything plain Envoy needs:
 
 ```console
 $ helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.1 -n envoy-gateway-system --create-namespace
 ```
 
-Choose Envoy Gateway over hand-written Envoy configuration once routing decisions belong to application teams through Kubernetes resources rather than to whoever edits the proxy's file, and once you have enough routes changing often enough that a restart-per-change workflow is the bottleneck. Keep plain Envoy, as this manual teaches it, for a small number of proxies with configuration that changes on your schedule, not an application team's.
+Choose Envoy Gateway over hand-written Envoy configuration when routing decisions belong to application teams through Kubernetes resources, not to whoever edits the proxy's file, and when routes change so often that a restart for every change slows you down. Keep plain Envoy, as this manual teaches it, for a small number of proxies whose configuration changes on your schedule.
 
 ## When It Breaks
 
+Start with the access log's response flag ([Read Access Logs and Response Flags](#read-access-logs-and-response-flags)) and the admin interface. Most failures below show a distinct flag.
+
 ### Envoy Exits Immediately on Startup
 
-Symptom: the container or process exits right after starting, with no listener ever binding. Likely causes, in order: a YAML or schema error in the configuration file, a port already in use, or a certificate file path that does not exist. Validate the file before touching the running process:
+Symptom: the container or process exits right after it starts, and no listener ever binds. Likely causes, in order: a YAML or schema error in the configuration file, a certificate file path that does not exist, or a port already in use. Validate the file first; validation catches the first two causes and names the exact field or file:
 
 ```console
 $ docker run --rm -v "$PWD/envoy.yaml:/etc/envoy/envoy.yaml:ro" envoyproxy/envoy:v1.40.2 --mode validate -c /etc/envoy/envoy.yaml
 ```
 
-Fix the error it reports, which names the exact field, and retest.
+Validation does not bind ports. If the file validates, read the startup log (`kubectl logs` or `docker compose logs envoy`) for a line such as `cannot bind '127.0.0.1:9901': Address already in use`, and stop the other process or change the port.
 
-### Requests Get a 503 With `no_healthy_upstream`
+### Kubernetes Pods Never Become Ready
 
-Symptom: Envoy answers immediately with `503` and the response or access log names `no_healthy_upstream` or `UH`. Cause: every endpoint in the matched cluster is currently marked unhealthy, by an active health check failing or by Envoy being unable to resolve a `STRICT_DNS` cluster's hostname. Read the cluster's endpoint health directly:
+Symptom: pods stay at `0/1` ready, or restart again and again, and `kubectl describe pod` shows probe failures with `connection refused`. Cause: the readiness or liveness probe targets the admin port (9901), but the admin interface is bound to `127.0.0.1`. The kubelet sends probes to the pod IP, which Envoy's admin interface does not listen on. Read the probe events:
 
 ```console
-$ curl -s http://127.0.0.1:9901/clusters | grep -A2 health_flags
+$ kubectl -n field-envoy describe pod <pod-name>
 ```
 
-Fix the backend, the health check path, or the DNS record, rather than the proxy.
+Point the probes at the listener port and a `direct_response` route, as the [Deployment manifest](#on-kubernetes-with-manifests) does. Do not fix this by binding the admin interface to `0.0.0.0`.
 
-### Requests Get a 503 With `no_cluster_match` or Reach the Wrong Backend
+### Compose Reports the Container as Unhealthy
 
-Symptom: a request that should match one route lands on another, or on no route at all. Cause: routes are matched top to bottom, and a broader match (a short prefix, or a virtual host with `domains: ["*"]` placed too high) claimed the request before a more specific one could. Dump the effective route configuration and read it in order, the same order Envoy evaluates it:
+Symptom: `docker compose ps` shows `unhealthy`, but Envoy answers requests. Cause: the health check calls `curl` or `wget`, and the official Envoy image contains neither, so the check fails every time. Read the health check output:
+
+```console
+$ docker inspect --format '{{json .State.Health}}' <container-name>
+```
+
+A `curl: not found` or `executable file not found` message in the output confirms the cause. Use the `bash` `/dev/tcp` health check from [With Docker Compose](#with-docker-compose).
+
+### Requests Get a 503 With `no healthy upstream` (Flag `UH`)
+
+Symptom: Envoy answers at once with `503` and the body `no healthy upstream`, and the access log shows `UH`. Cause: the matched cluster has no healthy endpoint. Either an active health check fails on every endpoint, or a `STRICT_DNS` cluster's hostname does not resolve, so the cluster has no endpoints at all. Read the cluster's endpoints and their health:
+
+```console
+$ curl -s http://127.0.0.1:9901/clusters | grep health_flags
+```
+
+If lines show `/failed_active_hc`, the health check fails: confirm the backend serves the health check path and returns `200`. If the command prints no `health_flags` line for the cluster, the cluster has no endpoints because DNS returned no addresses: check the hostname from inside the Envoy container or pod. Fix the backend, the health check path or the DNS record, not the proxy.
+
+### Requests Get a 503 With `upstream connect error` (Flag `UF`)
+
+Symptom: `503` with a body that starts `upstream connect error or disconnect/reset before headers`, and the access log shows `UF`. Cause: Envoy chose an endpoint but could not open a connection to it. The endpoint address or port is wrong, nothing listens there, or a firewall or network policy blocks Envoy. The last field of the default access log line is the endpoint address Envoy tried. Test that address and port from the same network as Envoy, and fix the cluster's `socket_address` or the network path.
+
+### Requests Fail Fast With 503 Under Load (Flag `UO`)
+
+Symptom: under heavy traffic, some requests fail at once with `503` and the access log shows `UO`. Cause: a circuit breaker limit was reached. Read the overflow counters to see which limit:
+
+```console
+$ curl -s http://127.0.0.1:9901/stats/prometheus | grep overflow
+```
+
+A rising `upstream_rq_pending_overflow` or `upstream_cx_overflow` count names the limit. Raise that threshold in the cluster's `circuit_breakers` if the backend can take more load, or add backend capacity if it cannot. [Set Circuit Breakers and Outlier Detection](#set-circuit-breakers-and-outlier-detection) explains each threshold.
+
+### Requests Get a 504 After 15 Seconds (Flag `UT`)
+
+Symptom: slow requests fail with `504` and the body `upstream request timeout`, and the access log shows `UT`. Cause: every route has a timeout of 15 seconds by default, and the backend took longer to respond in full. If the backend is meant to be slow (a report or an upload), raise the limit on that route only:
+
+```yaml
+- match: { prefix: "/reports/" }
+  route: { cluster: backend, timeout: 60s }
+```
+
+If the backend is not meant to be slow, fix the backend; a longer timeout only hides the problem.
+
+### Requests Get a 404 (Flag `NR`) or Reach the Wrong Backend
+
+Symptom: a request that should match one route gets `404` with the access log flag `NR`, or lands on a different backend. Causes, in order: the request's `Host` header matches no virtual host's `domains`; a broader route above the intended one (a short prefix) takes the request first; or the path does not match because of a missing or extra trailing slash. Dump the route configuration Envoy is running and read it in order, the same order Envoy evaluates it:
 
 ```console
 $ curl -s http://127.0.0.1:9901/config_dump | grep -A5 route_config
 ```
 
-Reorder the routes so the most specific match comes first.
+Add the missing host name to `domains`, or reorder the routes so the most specific match comes first.
 
 ### TLS Handshake Fails or the Wrong Certificate Is Served
 
-Symptom: `openssl s_client` reports a handshake failure, or a client reports a certificate for the wrong name. Likely causes: the certificate and key files do not match, the filter chain's `transport_socket` points at the wrong files, or more than one filter chain on the listener matches the connection by SNI and the wrong one wins. Confirm what the listener is actually presenting:
+Symptom: `openssl s_client` reports a handshake failure, or a client reports a certificate for the wrong name. Likely causes: the certificate and key files do not match; the filter chain's `transport_socket` points at the wrong files; or more than one filter chain on the listener matches the connection by SNI (Server Name Indication, the host name the client sends in the handshake) and the wrong one wins. Show the subject and validity dates of the certificate the listener presents:
 
 ```console
 $ openssl s_client -connect 127.0.0.1:10000 -servername <hostname> </dev/null 2>/dev/null | openssl x509 -noout -subject -dates
 ```
 
-Fix the file paths or the filter chain's `filter_chain_match` for SNI.
+Fix the file paths, or the `filter_chain_match` that selects a filter chain by SNI.
 
 ### Admin Interface Is Reachable From Outside the Host
 
-Symptom: a port scan or an access review finds the admin interface (default port 9901) reachable from outside the host or pod. Cause: the `admin.address` was bound to `0.0.0.0` instead of a loopback or private address, often copied from an example that assumed a sidecar's private network namespace. Bind it to `127.0.0.1` or a private interface only, and treat any wider exposure as a finding to close immediately, since the admin interface can change live routing and has no authentication of its own.
+Symptom: a port scan or an access review finds the admin interface (port 9901 in this manual) reachable from outside the host or pod. Cause: `admin.address` is bound to `0.0.0.0` instead of a loopback or private address, often copied from an example written for a sidecar's private network namespace. Bind it to `127.0.0.1` or a private interface only. Treat any wider exposure as a security finding to close at once, because the admin interface has no authentication and can change live behavior.
 
-### Config Edits Have No Effect
+### Configuration Edits Have No Effect
 
-Symptom: you changed `envoy.yaml` and the behavior did not change. Cause: static configuration loads once at startup; Envoy does not watch the file for changes. On Kubernetes, roll the Deployment so new pods start with the updated ConfigMap; on Compose or a bare host, restart the container or process, or use [hot restart](#reload-configuration-without-dropping-new-connections) if you specifically need to avoid a listening gap. For most single-instance labs, a plain restart is simpler and carries no extra risk.
+Symptom: you changed `envoy.yaml` and the behavior did not change. Cause: Envoy reads static configuration once at startup and does not watch the file. On Kubernetes, update the ConfigMap from the edited file. This pipeline renders the ConfigMap and applies it in one action:
+
+```console
+$ kubectl -n field-envoy create configmap field-envoy-conf --from-file=envoy.yaml --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Then roll the Deployment so new pods start with the new file:
+
+```console
+$ kubectl -n field-envoy rollout restart deployment/field-envoy
+```
+
+Under Compose, copy the file into the volume again as [With Docker Compose](#with-docker-compose) shows, then restart the container:
+
+```console
+$ docker compose restart envoy
+```
+
+On a bare host, restart the process, or use [hot restart](#reload-configuration-without-dropping-new-connections) if you must avoid a listening gap. For most single-instance labs, a plain restart is the better choice.
 
 ## Choosing Envoy
 
-Envoy, nginx, HAProxy and Traefik all terminate TLS, route HTTP and proxy to a pool of backends; the real difference is how much programmability you need and how much you are willing to configure by hand.
+Envoy, nginx, HAProxy and Traefik all terminate TLS, route HTTP and proxy to a pool of backends. They differ in how much you program the proxy and how much you configure it by hand.
 
 | Axis | Envoy | nginx / HAProxy / Traefik |
 | --- | --- | --- |
 | Configuration | A structured API (static YAML or dynamic xDS); no line-oriented directive language | A directive file ([nginx](/docs/nginx/), [HAProxy](/docs/haproxy/)) or labels and dynamic providers ([Traefik](/docs/traefik/)) |
 | Primary use | The data plane under a control plane (a mesh, a Gateway API implementation) or a fleet large enough to need one | A single edge proxy or load balancer configured and reloaded directly |
-| Observability | Deep per-cluster, per-listener stats and a live config dump built in from the start | Status pages and modules exist, generally shallower than Envoy's native instrumentation |
-| Operational model | Expects a control plane at scale; hand-written static configuration does not scale past a modest number of instances | Built to be hand-configured and reloaded directly at any scale a single proxy or cluster of proxies reaches |
-| Where you actually meet it | Often already running, inside Istio's sidecar or Envoy Gateway, before you configure it directly | Chosen and run directly, as this manual's neighbors teach |
+| Observability | Per-cluster and per-listener stats and a live configuration dump built in | Status pages and modules exist, generally with fewer built-in stats than Envoy |
+| Operational model | Expects a control plane at scale; hand-written static configuration does not scale past a modest number of instances | Built to be configured by hand and reloaded directly |
+| Where you meet it | Often already running, inside Istio's sidecar or Envoy Gateway, before you configure it directly | Chosen and run directly, as the neighboring manuals teach |
 
-Choose Envoy directly when you are building or operating a control plane (a mesh, a custom Gateway API implementation, your own xDS server), or when you specifically need its filter ecosystem and fine-grained observability for a proxy you will configure programmatically. Choose nginx, HAProxy or Traefik, covered in their own manuals, when you want one configuration file or a small set of labels, reloaded directly, with no control plane in between. Many platforms end up running Envoy anyway, underneath Istio or Envoy Gateway, without anyone hand-writing the configuration this manual teaches; knowing the model still matters for reading `config_dump` output when something built on top of it misbehaves.
+Choose Envoy directly when you build or operate a control plane (a mesh, a custom Gateway API implementation, your own xDS server), or when you need its filters and detailed stats for a proxy you configure from code. Choose nginx, HAProxy or Traefik when you want one configuration file or a small set of labels, reloaded directly, with no control plane in between. Many platforms run Envoy underneath Istio or Envoy Gateway without anyone writing the configuration this manual teaches. Knowing the model still helps you read `config_dump` output when something built on top of Envoy misbehaves.
 
 ## Quick Reference
 
@@ -421,36 +598,55 @@ Choose Envoy directly when you are building or operating a control plane (a mesh
 | --- | --- |
 | `envoy --mode validate -c envoy.yaml` | Validate a configuration file without starting the proxy |
 | `envoy -c envoy.yaml` | Start Envoy with a static configuration |
-| `curl http://127.0.0.1:9901/ready` | Confirm every listener is bound and initialized |
-| `curl http://127.0.0.1:9901/config_dump` | Show the effective running configuration |
-| `curl http://127.0.0.1:9901/clusters` | Show every cluster's endpoints and health |
-| `curl http://127.0.0.1:9901/stats/prometheus` | Stats in Prometheus text format |
+| `kubectl -n field-envoy port-forward deploy/field-envoy 9901:9901` | Reach a pod's loopback admin interface from your workstation |
+| `kubectl -n field-envoy rollout restart deployment/field-envoy` | Start new pods after a ConfigMap change |
+| `curl http://127.0.0.1:9901/ready` | Confirm every listener is bound and initialized (`LIVE`) |
+| `curl http://127.0.0.1:9901/config_dump` | Show the running configuration |
+| `curl http://127.0.0.1:9901/clusters` | Show every cluster's endpoints and `health_flags` |
+| `curl http://127.0.0.1:9901/stats/prometheus` | Stats in Prometheus text format, labeled by `envoy_cluster_name` |
 | `curl http://127.0.0.1:9901/server_info` | Build version and uptime |
+
+| Response Flag | Status | Meaning |
+| --- | --- | --- |
+| `UH` | 503 | No healthy endpoint in the cluster |
+| `UF` | 503 | Could not connect to the endpoint |
+| `UO` | 503 | Circuit breaker limit reached |
+| `UT` | 504 | Route timeout expired (15s default) |
+| `NR` | 404 | No virtual host or route matched |
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Admin interface port | None; must be set explicitly | Bind to loopback or a private address only, never `0.0.0.0` |
-| Cluster type `STRICT_DNS` | Re-resolves DNS continuously | Matches a Kubernetes Service name or any address that may change |
-| Cluster type `STATIC` | Fixed address, no re-resolution | Matches a hardcoded address that will not change |
+| Admin interface address | None; no admin interface unless you set one | Bind to loopback or a private address only, never `0.0.0.0` |
+| Cluster type `STRICT_DNS` | Resolves DNS continuously | One endpoint per address in the DNS answer; use a headless Service for per-pod endpoints |
+| Cluster type `STATIC` | Fixed address, no resolution | For an address that does not change |
 | Route matching order | First match wins | Specific matches must precede general ones |
+| Route `timeout` | 15s | Time for the backend to send its full response |
 | Circuit breaker `max_connections`, `max_pending_requests`, `max_requests` | 1024 each | Per-cluster caps before a request fails fast |
 | Circuit breaker `max_retries` | 3 | Outstanding retries across a cluster |
 | Outlier detection `consecutive_5xx` | 5 | 5xx responses before an endpoint is ejected |
+| Outlier detection `interval` | 10s | How often ejection analysis runs |
 | Outlier detection `base_ejection_time` | 30s | How long an ejected endpoint stays out |
 | Outlier detection `max_ejection_percent` | 10 | Ceiling on how much of a cluster may be ejected at once |
+| `--drain-time-s` | 600 | Seconds the old process drains during a hot restart |
+| `--parent-shutdown-time-s` | 900 | Seconds before the old process is shut down during a hot restart |
 
 ## Sources
 
 - [Envoy 1.40.2 release](https://www.envoyproxy.io/docs/envoy/v1.40.2/version_history/v1.40/v1.40.2): the version this manual pins and its supported release lines.
 - [CNCF announces Envoy graduation](https://www.cncf.io/announcements/2018/11/28/cncf-announces-envoy-graduation/): the 2018-11-28 graduation date and criteria.
 - [Envoy architecture overview](https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/arch_overview): the listener, filter chain, route and cluster model, and static versus dynamic (xDS) configuration.
-- [Envoy configuration quick start](https://www.envoyproxy.io/docs/envoy/v1.40.2/start/quick-start/quick-start): the minimal static configuration structure this manual's examples build on.
+- [Envoy static configuration quick start](https://www.envoyproxy.io/docs/envoy/v1.40.2/start/quick-start/configuration-static): the minimal static configuration structure this manual's examples build on.
 - [HTTP connection manager](https://www.envoyproxy.io/docs/envoy/v1.40.2/configuration/http/http_conn_man/http_conn_man): route matching order and virtual host configuration.
-- [Cluster manager and health checking](https://www.envoyproxy.io/docs/envoy/v1.40.2/configuration/upstream/cluster_manager/cluster_runtime): `STRICT_DNS` versus `STATIC` clusters and active health checks.
-- [Downstream TLS context](https://www.envoyproxy.io/docs/envoy/v1.40.2/configuration/listeners/network_filters/downstream_tls_context): terminating TLS and requiring client certificates on a listener.
-- [Administration interface](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/admin): every `/ready`, `/config_dump`, `/clusters` and `/stats` endpoint used in this manual.
-- [Envoy Gateway v1.10 release](https://gateway.envoyproxy.io/news/releases/v1.10/): the release this manual's short note describes, its Gateway API version and default Envoy proxy version.
-- [Envoy Gateway Helm installation](https://gateway.envoyproxy.io/docs/install/install-helm/): the official `gateway-helm` OCI chart and install command.
-- [Route components (WeightedCluster)](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/config/route/v3/route_components.proto): the weighted traffic split used in [Split Traffic Between Two Clusters](#split-traffic-between-two-clusters), and the deprecation of `total_weight`.
+- [Service discovery](https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/upstream/service_discovery): `STRICT_DNS` versus `STATIC` clusters, and one endpoint per DNS address.
+- [Health checking](https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/upstream/health_checking): active health checks on cluster endpoints.
+- [TLS transport socket API](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/extensions/transport_sockets/tls/v3/tls.proto): `DownstreamTlsContext`, terminating TLS and requiring client certificates on a listener.
+- [Administration interface](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/admin): the `/ready`, `/config_dump`, `/clusters`, `/stats/prometheus` and `/server_info` endpoints used in this manual.
+- [Access logging](https://www.envoyproxy.io/docs/envoy/v1.40.2/configuration/observability/access_log/usage): the `access_log` setting and the default access log format.
+- [Access log format and response flags](https://www.envoyproxy.io/docs/envoy/v1.40.2/configuration/advanced/substitution_formatter): the response flags (`UH`, `UF`, `UO`, `URX`, `UT`, `NR`) and the status code each one goes with.
+- [Route components](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/config/route/v3/route_components.proto): `WeightedCluster` for [Split Traffic Between Two Clusters](#split-traffic-between-two-clusters), the deprecation of `total_weight`, and the 15-second default route timeout.
 - [Circuit breaking](https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/upstream/circuit_breaking): the `max_connections`, `max_pending_requests`, `max_requests` and `max_retries` thresholds and their overflow counters.
 - [Outlier detection](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/config/cluster/v3/outlier_detection.proto): the `consecutive_5xx`, `interval`, `base_ejection_time` and `max_ejection_percent` defaults used in [Set Circuit Breakers and Outlier Detection](#set-circuit-breakers-and-outlier-detection).
+- [Hot restart Python wrapper](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/hot_restarter): `hot-restarter.py`, its signals, and the `RESTART_EPOCH` variable.
+- [Command line options](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/cli): `--mode validate`, `--restart-epoch`, the `--drain-time-s` and `--parent-shutdown-time-s` defaults, and the 10-second `--file-flush-interval-msec` default.
+- [Envoy Gateway v1.10 release](https://gateway.envoyproxy.io/news/releases/v1.10/): the release this manual's Envoy Gateway section describes, its Gateway API version and its Envoy Proxy version.
+- [Envoy Gateway Helm installation](https://gateway.envoyproxy.io/docs/install/install-helm/): the official `gateway-helm` OCI chart and install command.

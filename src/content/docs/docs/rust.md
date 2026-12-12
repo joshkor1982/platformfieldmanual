@@ -10,92 +10,145 @@ Download the [Rust PDF](/field-manuals/rust.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Rust as a systems language: the ownership model that replaces a garbage collector, the type system that makes illegal states fail to compile, traits and generics, async with Tokio, and enough of the ecosystem to read and write production Rust. It moves from the mental model to the toolchain, then through ownership, types, errors, traits, and async, into hands-on labs you run on one laptop, a tour of a real production Rust codebase ([Zenoh](/docs/zenoh/), a pub/sub protocol and runtime), and a deployment walkthrough, and it ends with a troubleshooting table and a one-page cheat sheet. This manual is for an engineer who already ships code in another language, Go most of all, and wants to read Rust fluently and write it to a reviewer's standard; it is not a first programming course. You need a shell and the `cargo` toolchain. [The Go Field Manual](/docs/go/) covers the language this manual compares against most, and [the Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section builds on.
+This manual covers Rust as a systems language: the ownership model that replaces a garbage collector, the type system that rejects invalid states at compile time, traits and generics, and async with Tokio. It then gives hands-on labs you run on one laptop, a tour of a production Rust codebase ([Zenoh](/docs/zenoh/), a pub/sub protocol and runtime), a deployment walkthrough, and offline builds. It ends with failures by symptom and a Quick Reference. It is for an engineer who already ships code in another language, Go most of all, and wants to read Rust fluently and write it to a reviewer's standard; it is not a first programming course. You need a shell and an internet connection for the first install. [The Go Field Manual](/docs/go/) covers the language this manual compares against most, and [the Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section builds on. To set up a machine, go to [The Toolchain](#the-toolchain). To fix a compiler error, go to [When It Breaks](#when-it-breaks). To ship a service, go to [Deploy a Rust Service](#deploy-a-rust-service).
 
 It was written against **Rust 1.100.1** (released 2026-11-27), the current stable release, and the **Rust 2024** edition, stabilized in Rust 1.85.0 and still the newest edition. The async examples use **Tokio 1.54.2**, the Zenoh tour and lab use **Zenoh 1.10.2**, and the deploy section uses **Axum 0.8.9**. The labs were run with Rust 1.96.0 on macOS arm64; Rust's compatibility guarantee means edition 2024 code written and tested there also builds unchanged on the current stable release. Every version here was checked against the official Rust release notes, crates.io, and the Zenoh project on 2026-12-12.
 
 ## What It Is
 
-Come to Rust expecting it to feel like a borrow checker arguing with you, then realize the argument is the feature. Three ideas carry most of the language.
+Rust is a compiled language for programs that must be fast and must not crash or corrupt memory: network services, command-line tools, embedded and edge software. Its compiler checks rules about memory and threads that other languages check at run time or not at all. A new Rust programmer spends a lot of time reading compiler errors. Each error is a bug that the compiler stopped before it reached production. Three ideas carry most of the language.
 
-First, every value has one owner, and the compiler knows statically where that owner's scope ends. At that point the value is dropped, its destructor runs, and its memory and file handles and locks are released. There is no collector and no pause, and the release point is visible in the code.
+First, every value has one owner, and the compiler knows where that owner's scope ends. At that point the value is dropped: its destructor (cleanup code) runs, and its memory, file handles, and locks are released. There is no garbage collector (a run-time component that finds and frees unused memory), so there is no collection pause, and the release point is visible in the code.
 
-Second, you either own a value or you borrow it, never ambiguously both. A borrow is a reference with a compiler-tracked lifetime. The rule "many readers or one writer, never both at once" is checked at build time, which is where Rust's data-race freedom comes from.
+Second, you either own a value or you borrow it, never both. A borrow is a reference with a lifetime that the compiler tracks. The rule "many readers or one writer, never both at once" is checked at build time. That rule is where Rust's freedom from data races comes from. A data race is two threads touching the same memory at once with at least one of them writing.
 
-Third, the type system carries the states your program can be in. An enum models a closed set of variants, `Option` replaces null, and `Result` replaces the `(value, error)` pair. A `match` over them must be exhaustive, so a new state breaks every site that forgot to handle it, at compile time rather than in the field.
+Third, the type system carries the states your program can be in. An enum models a closed set of variants, `Option` replaces null, and `Result` replaces Go's `(value, error)` pair. A `match` over them must handle every variant, so a new state breaks every place that forgot to handle it. You find out at compile time, not in production.
 
-If you think in Go, the closest analogy is this: Rust moves the checks that Go's race detector and your code review catch at run time or review time to the compiler, and pays for it with a longer build and a stricter front door.
+If you think in Go, compare it this way. Go's race detector and your code review catch some bugs at run time or at review time. Rust moves those checks into the compiler. The cost is a longer build and stricter rules before your code compiles.
 
 ## The Toolchain
 
-### Rustup, Cargo, and the Crate Graph
+Every Rust task starts with two tools. `rustup` installs and updates Rust and manages cross-compilation targets. `cargo` is the build tool, package manager, and test runner in one. You spend almost all of your time in `cargo`.
 
-`rustup` manages toolchains and cross-compilation targets. `cargo` is the build tool, package manager, and test runner in one. You spend almost all of your time in `cargo`.
+### Install Rust With Rustup
 
-A crate is one compilation unit, either a library (`lib.rs`) or a binary (`main.rs`). A package is a `Cargo.toml` manifest with one or more crates. A workspace is several packages that share one `Cargo.lock` and one `target/` directory; large Rust projects such as Zenoh are a single workspace. A module (`mod track;`) organizes items inside a crate, and items are private until you mark them `pub`, or `pub(crate)` for crate-internal exports.
-
-Create a project and add dependencies:
+The official installer downloads `rustup`, which then installs the current stable `rustc` compiler, `cargo`, the standard library, and the `rustfmt` formatter and `clippy` linter. Run the installer from the official site and accept the default options:
 
 ```console
-$ cargo new trackrelay && cd trackrelay
+$ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-Add a dependency with its features:
+The tools land in `~/.cargo/bin`. Open a new shell so that directory is on your `PATH`, then confirm the compiler answers:
 
 ```console
-$ cargo add tokio --features full
+$ rustc --version
 ```
 
-Add two more dependencies, then read the manifest:
+Confirm Cargo answers too:
 
 ```console
-$ cargo add tokio-util thiserror
-$ cat Cargo.toml
+$ cargo --version
 ```
 
-Dependencies follow SemVer, and Cargo's resolver picks the newest compatible version, then records the exact choice in `Cargo.lock`. That is the opposite of Go's Minimal Version Selection, which picks the oldest version that satisfies the graph. Commit `Cargo.lock` for binaries so a rebuild is reproducible.
+Rust uses the system C linker to produce the final binary. On macOS, install the Xcode command-line tools if you do not have them:
 
-A feature is a named, additive compile-time switch declared under `[features]` that turns on optional code and dependencies. Features must be additive, because Cargo unifies them across the whole graph: if two crates ask for different features of the same dependency, both are enabled. A feature that removed or changed behavior would silently break the other crate. An edition (2015, 2018, 2021, 2024) is an opt-in language revision per crate, and crates of different editions link together freely.
+```console
+$ xcode-select --install
+```
+
+On Debian or Ubuntu, install the C compiler and linker package:
+
+```console
+$ sudo apt-get install build-essential
+```
+
+Update every installed toolchain to the newest release:
+
+```console
+$ rustup update
+```
+
+A target triple names the CPU, vendor, operating system, and C library a binary is built for, for example `aarch64-unknown-linux-gnu` for 64-bit ARM Linux. Add the standard library for another target before you cross-compile to it:
+
+```console
+$ rustup target add aarch64-unknown-linux-gnu
+```
+
+Cross-compiling to another target also needs a linker for that target. For containers, building inside a matching image, as [Containerize It](#containerize-it) does, avoids that setup.
+
+### Crates, Packages, and Dependencies
+
+A crate is one compilation unit, either a library (`lib.rs`) or a binary (`main.rs`). A package is a `Cargo.toml` manifest with one or more crates. A workspace is several packages that share one `Cargo.lock` and one `target/` directory; large Rust projects such as Zenoh are a single workspace. A module (`mod track;`) organizes items inside a crate. Items are private until you mark them `pub`, or `pub(crate)` for items visible only inside the crate.
+
+Create a package with a binary crate. Lab 1 runs these steps for a real project:
+
+```console
+$ cargo new <project>
+```
+
+From inside the package directory, add a dependency from crates.io, the public crate registry, and turn on one of its features:
+
+```console
+$ cargo add <crate> --features <feature>
+```
+
+Dependencies follow SemVer (Semantic Versioning, where `MAJOR.MINOR.PATCH` and only a major bump may break callers). Cargo's resolver picks the newest compatible version and records the exact choice in `Cargo.lock`. That is the opposite of Go's Minimal Version Selection, which picks the oldest version that satisfies the graph. Commit `Cargo.lock` for binaries so a rebuild is reproducible.
+
+A feature is a named compile-time switch, declared under `[features]`, that turns on optional code and dependencies. Features must be additive, because Cargo unifies them across the whole dependency graph: if two crates ask for different features of the same dependency, both are enabled. A feature that removed or changed behavior would break the other crate without warning. To see which features pulled in which crates, print the graph:
+
+```console
+$ cargo tree -e features
+```
+
+An edition (2015, 2018, 2021, 2024) is an opt-in language revision, set per crate in `Cargo.toml`. Crates of different editions link together freely.
 
 ### The Inner Loop
 
-Compilation is slower than Go because Rust monomorphizes generics and then hands everything to LLVM. Keep the fast checks close:
+Rust compiles slower than Go for two reasons. It monomorphizes generics, which means it writes a separate copy of each generic function for every concrete type that uses it. Then it hands all of that code to LLVM, the compiler back end that optimizes and generates machine code. While you write code, use the fast checks below and build a binary only when you need one.
+
+Check that the code compiles without building a binary:
 
 ```console
 $ cargo check
 ```
 
-`cargo check` runs the full type and borrow check and stops before code generation, so it is the fastest way to answer "does this compile." Reserve `cargo build` and `cargo build --release` for when you need to run the artifact.
+`cargo check` runs the full type and borrow check and stops before code generation, so it is the fastest way to answer "does this compile." Use `cargo build`, or `cargo build --release` for an optimized binary, only when you need to run the result.
 
-Format the code:
+Format the code with `rustfmt`:
 
 ```console
 $ cargo fmt
 ```
 
-Lint with warnings promoted to errors, which is what CI does:
+`clippy` is the Rust linter: it flags code that compiles but is likely wrong or unidiomatic. Run it on all targets, including tests and examples, with warnings promoted to errors. CI (continuous integration, the automated checks that run on every pull request) usually runs exactly this:
 
 ```console
 $ cargo clippy --all-targets -- -D warnings
 ```
 
-Run the tests:
+Run the unit tests, integration tests, and documentation examples:
 
 ```console
 $ cargo test
 ```
 
-`clippy` is the linter. `cargo test` runs unit tests, integration tests, and documentation examples.
+Run only the code examples inside documentation comments:
+
+```console
+$ cargo test --doc
+```
 
 :::note
-A shared `target/` directory and `cargo check` are the two biggest levers on build time. On a small edge board, a cold `cargo build --release` of a networking stack can take minutes; budget for it.
+A shared `target/` directory and `cargo check` save the most build time. On a small edge board, a cold `cargo build --release` of a networking stack can take minutes. Plan for it.
 :::
 
 ## Ownership, Borrowing, and Lifetimes
 
+Ownership is the idea from [What It Is](#what-it-is) that the rest of the language builds on. This section shows the three rules in code and the compiler error each one produces when you break it.
+
 ### Moves and Copies
 
-Assigning or passing a non-`Copy` value moves it: the old name becomes unusable, which is how Rust guarantees one owner.
+Assigning or passing a value that is not `Copy` moves it: the old name becomes unusable, which is how Rust guarantees one owner.
 
 ```rust
 fn consume(v: Vec<String>) -> usize { v.len() }
@@ -107,11 +160,11 @@ println!("{}", ids.len());
 
 `ids` is moved into `consume`, so ownership transfers with it. The next line, `println!("{}", ids.len())`, fails to compile with `error[E0382]: borrow of moved value: ids`.
 
-Small plain values (`i32`, `f64`, `bool`, `char`, and structs you mark `#[derive(Copy, Clone)]`) are `Copy`, so assignment duplicates them instead of moving. Everything else moves unless you call `.clone()` on purpose. That explicit clone is a feature: every expensive copy is visible in the source and in review.
+Small plain values (`i32`, `f64`, `bool`, `char`, and structs you mark `#[derive(Copy, Clone)]`) are `Copy`, so assignment duplicates them instead of moving them. Everything else moves unless you call `.clone()` on purpose. Because a clone is always written out, every expensive copy is visible in the source and in review.
 
 ### Borrowing
 
-Instead of moving, you lend a reference. A shared borrow `&T` is read-only and any number can exist at once. An exclusive borrow `&mut T` allows writes, and while it exists no other reference to that value may exist. That is `sync.RWMutex` semantics checked by the compiler at zero run-time cost.
+Instead of moving a value, you lend a reference to it. A shared borrow `&T` is read-only, and any number can exist at once. An exclusive borrow `&mut T` allows writes, and while it exists no other reference to that value may exist. That is `sync.RWMutex` semantics, checked by the compiler at no run-time cost.
 
 ```rust
 let mut tracks = vec![1, 2, 3];
@@ -120,9 +173,9 @@ tracks.push(4);
 println!("{first}");
 ```
 
-`first` is a shared borrow of the first element. The call `tracks.push(4)` fails with `error[E0502]: cannot borrow tracks as mutable`, because `push` may reallocate the vector and leave `first` dangling.
+`first` is a shared borrow of the first element. The call `tracks.push(4)` fails with `error[E0502]: cannot borrow tracks as mutable`, because `push` may reallocate the vector and leave `first` pointing at freed memory.
 
-In Go the equivalent slice-aliasing bug compiles and silently reads stale memory. In Rust it is a compile error with a `help:` line that points at the fix.
+In Go, the equivalent slice-aliasing bug compiles and reads stale memory without any error. In Rust it is a compile error with a `help:` line that points at the fix.
 
 ### Lifetimes
 
@@ -134,15 +187,15 @@ fn longest<'a>(a: &'a str, b: &'a str) -> &'a str {
 }
 ```
 
-Without the `'a` annotation the compiler reports `error[E0106]: missing lifetime specifier` and explains that the return type contains a borrowed value with no stated source. The special lifetime `'static` means "valid for the whole program," which is true of string literals and of owned data with no borrowed parts. A `tokio::spawn` task must be `'static`, which is why you `move` owned data into it rather than borrowing a local.
+Without the `'a` annotation, the compiler reports `error[E0106]: missing lifetime specifier` and explains that the return type contains a borrowed value with no stated source. The special lifetime `'static` means "valid for the whole program." It applies to string literals and to owned data with no borrowed parts. A `tokio::spawn` task must be `'static`, which is why you `move` owned data into it instead of borrowing a local variable.
 
 :::tip
-When lifetimes get loud, the quickest escape is to return an owned value (`String` instead of `&str`, a clone instead of a reference). Correctness first, then tighten.
+When you get many lifetime errors, return an owned value instead (`String` instead of `&str`, a clone instead of a reference). Get the code correct first, then remove clones where a profile shows they cost something.
 :::
 
 ## Types: Enums, Option, Result, and Matching
 
-Rust enums are tagged unions: each variant can carry its own data, and `match` over them must be exhaustive.
+Enums are how Rust code models data that can take one of several shapes, such as the message types of a wire protocol. A Rust enum is a tagged union: each variant can carry its own data, and a `match` over the enum must cover every variant.
 
 ```rust
 enum Frame {
@@ -163,29 +216,51 @@ fn describe(f: &Frame) -> String {
 }
 ```
 
-Add a variant to `Frame` and every `match` that forgot it fails to compile. That is the single most useful property of the type system for modeling wire formats: the compiler walks you through each decode site when the protocol grows a case.
+Add a variant to `Frame`, and every `match` that does not handle it fails to compile. For wire formats, this is the most useful property of the type system: when the protocol gains a message type, the compiler lists each decode site you must update.
 
 Two enums from the standard library replace Go's `nil` and `(T, error)`:
 
 - `Option<T>` is `Some(T)` or `None`. There is no null pointer in safe Rust.
 - `Result<T, E>` is `Ok(T)` or `Err(E)`.
 
-Handy extraction forms: `if let Some(x) = opt { ... }` for one case, the let-else form `let Some(x) = opt else { return; };` for an early exit, and `while let Some(msg) = rx.recv().await { ... }` for a receive loop.
+Three short forms extract a value without a full `match`:
+
+- `if let Some(x) = opt { ... }` handles one case.
+- `let Some(x) = opt else { return; };` (the let-else form) exits early when the value is missing.
+- `while let Some(msg) = rx.recv().await { ... }` loops until a channel closes.
 
 ## Errors
 
-A function that can fail returns `Result<T, E>`. The `?` operator returns early with the error, converting it through the `From` trait on the way out. It is Go's `if err != nil { return err }` compressed to one character, with the type conversion done for you.
+Rust has no exceptions. A function that can fail returns `Result<T, E>`, and the caller must deal with the `Err` case. The `?` operator returns early with the error, converting it through the `From` trait on the way out. It is Go's `if err != nil { return err }` in one character, with the type conversion done for you.
 
-The house split between library and application error handling:
+Library code and application code usually handle errors differently. Both styles use a third-party crate:
 
-- Library code defines a precise error enum, usually with the `thiserror` crate's `#[derive(Error)]`, so callers can `match` on variants. That is the equivalent of a typed error you reach with `errors.As`.
-- Application code often uses `anyhow::Result` and attaches `.context("reading config")` to build a chain of human-readable messages, the equivalent of `fmt.Errorf("...: %w", err)`.
+- Library code defines a precise error enum, usually with the `thiserror` crate's `#[derive(Error)]`, so callers can `match` on variants. That is the equivalent of a typed error you reach with `errors.As`. Lab 2 builds one.
+- Application code often uses the `anyhow` crate's `anyhow::Result` and attaches context to build a chain of readable messages, the equivalent of `fmt.Errorf("...: %w", err)`.
 
-`panic!`, `.unwrap()`, and `.expect("why")` abort the current thread. Use them only for genuine bugs and in tests. A reviewer flags `.unwrap()` on a fallible I/O or parse path in production code, because it turns a recoverable error into a crash.
+This application function adds the file path to any read error before passing it up:
+
+```rust
+use anyhow::Context;
+
+fn load_config(path: &str) -> anyhow::Result<String> {
+    std::fs::read_to_string(path).with_context(|| format!("reading config {path}"))
+}
+```
+
+If the file is missing, the printed error chain now starts with `reading config <path>` and ends with the operating system's cause, such as `No such file or directory (os error 2)`. Without the context, the reader sees only the cause and no file name.
+
+`panic!`, `.unwrap()`, and `.expect("why")` stop the current thread. Use them only for real bugs and in tests. A reviewer flags `.unwrap()` on a fallible I/O or parse path in production code, because it turns a recoverable error into a crash.
 
 ## Traits and Generics
 
-A trait is a set of methods a type can implement, like a Go interface, with three differences: you implement it explicitly (`impl Display for Track`), a trait can carry default methods and associated types and constants, and the compiler checks that you satisfied it. Generics use traits as bounds:
+Traits are how Rust code shares behavior between types. A trait is a set of methods a type can implement, like a Go interface, with three differences:
+
+- You implement it explicitly (`impl Display for Track`).
+- A trait can carry default methods, associated types, and constants.
+- The compiler checks that you implemented every required method.
+
+Generics use traits as bounds. This function accepts a slice of any type that implements `Display`:
 
 ```rust
 fn log_all<T: std::fmt::Display>(items: &[T]) {
@@ -193,62 +268,101 @@ fn log_all<T: std::fmt::Display>(items: &[T]) {
 }
 ```
 
-Generic code is monomorphized: the compiler emits one specialized copy per concrete type, so a generic call has no dispatch cost and inlines like hand-written code. When you want Go-style runtime polymorphism, where one collection holds mixed types, use a trait object: `Box<dyn Trait>` or `&dyn Trait`, which dispatches through a vtable at a small indirection cost.
+Generic code is monomorphized, as [The Inner Loop](#the-inner-loop) describes, so a generic call has no dispatch cost and inlines like hand-written code. When you want Go-style run-time polymorphism, where one collection holds mixed types, use a trait object: `Box<dyn Trait>` or `&dyn Trait`. A trait object calls methods through a vtable, a table of function pointers looked up at run time, which costs one extra indirection per call.
 
-The traits you meet constantly are `Debug`, `Display`, `Clone`, `Copy`, `PartialEq`, `Default`, `From` and `Into`, `FromStr`, `Iterator`, `Drop`, and the two thread-safety markers: `Send` (ownership can move to another thread) and `Sync` (a shared reference can be used from several threads at once).
+You meet these traits constantly: `Debug`, `Display`, `Clone`, `Copy`, `PartialEq`, `Default`, `From` and `Into`, `FromStr`, `Iterator`, and `Drop`. Two more mark thread safety: `Send` (ownership can move to another thread) and `Sync` (a shared reference can be used from several threads at once).
 
 ## Smart Pointers and Shared State
 
-The recipe for "shared mutable state" is a lock wrapped in a reference-counted pointer. The table maps the common types to their Go analog.
+Ownership gives each value one owner, so sharing data between tasks or threads needs a type built for it. A smart pointer is a type that owns heap data and adds behavior, such as counting how many owners share it. For shared mutable state, the standard recipe is a lock inside a reference-counted pointer. The table maps the common types to their Go analog.
 
 | Type | Go analogy | When you reach for it |
 | --- | --- | --- |
 | `Box<T>` | A pointer to a heap value | One owner, heap allocation, recursive types, trait objects |
 | `Rc<T>` | None | Shared ownership on a single thread |
-| `Arc<T>` | A pointer shared by goroutines | Shared ownership across threads, atomic refcount |
+| `Arc<T>` | A pointer shared by goroutines | Shared ownership across threads, atomic reference count |
 | `Mutex<T>`, `RwLock<T>` | `sync.Mutex`, `sync.RWMutex` | The lock owns the data; you cannot touch it without locking |
 | `mpsc`, `broadcast`, `watch` channels | `chan T` | Message passing between tasks |
 
-`Arc<Mutex<T>>` is the standard shared-state pattern. The difference from Go is that forgetting to lock is a compile error, not a data race, because the data lives inside the lock and the only way to reach it is through the guard. The guard releases the lock when it is dropped at the end of its scope.
+`Arc<Mutex<T>>` is the standard shared-state pattern. The difference from Go is that forgetting to lock is a compile error, not a data race. The data lives inside the lock, and the only way to reach it is through the guard that `lock()` returns. The guard releases the lock when it is dropped at the end of its scope.
 
 ## Async With Tokio
 
+Network services spend most of their time waiting on sockets. Async code lets one thread serve thousands of waiting connections. Rust's standard library defines the async building blocks, but it does not include a runtime to execute them. Tokio is the runtime most services use, and the one this manual uses.
+
 ### The Model
 
-An `async fn` compiles into a state machine that implements the `Future` trait. Futures are lazy: nothing runs until something awaits or spawns them. A runtime, Tokio, polls futures on a pool of worker threads and parks them when they return `Pending`, waking them through the operating system's event mechanism (epoll on Linux, kqueue on the BSDs and macOS).
+An `async fn` compiles into a state machine that implements the `Future` trait. A future is a value that represents work that finishes later. Futures are lazy: nothing runs until something awaits or spawns them. The Tokio runtime polls futures on a pool of worker threads. A future that cannot make progress returns `Pending`, and Tokio sets it aside until its socket is ready or its timer fires. Tokio learns that a socket is ready from the operating system (through epoll on Linux, kqueue on the BSDs and macOS).
 
-The one rule that separates working async Rust from a stalled service: Tokio schedules tasks cooperatively, and a task yields only at an `.await`. A tight CPU loop or a blocking call (`std::thread::sleep`, synchronous file or DNS I/O, a heavy parse) holds its worker thread hostage and stalls every task queued on it. Goroutines, by contrast, are preemptively scheduled on growable stacks, so Go forgives blocking that Tokio does not. Move unavoidable blocking or CPU-heavy work to `tokio::task::spawn_blocking` or a dedicated thread.
+One rule separates working async Rust from a stalled service. Tokio schedules tasks cooperatively, and a task gives up its worker thread only at an `.await`. A tight CPU loop or a blocking call (`std::thread::sleep`, synchronous file or DNS I/O, a heavy parse) keeps the worker thread busy, and every task queued on that thread waits. Goroutines, by contrast, are preemptively scheduled on growable stacks, so Go tolerates blocking that Tokio does not. Move unavoidable blocking or CPU-heavy work to `tokio::task::spawn_blocking` or a dedicated thread.
 
 ### The Pieces You Use Daily
 
-- `tokio::spawn` runs a future as an independent task. It requires `Future + Send + 'static`: owned data, and nothing non-`Send` held across an `.await`.
-- `tokio::select!` waits on several futures and runs the branch of the first to finish, dropping the others. It is Go's `select` for futures.
-- Channels mirror Go's: `mpsc` (many senders, one receiver, bounded for back-pressure), `oneshot` (a single reply), `broadcast` (fan-out), and `watch` (latest value only).
+- `tokio::spawn` runs a future as an independent task. It requires `Future + Send + 'static`: owned data, and nothing that is not `Send` held across an `.await`.
+- `tokio::select!` waits on several futures, runs the branch of the first one to finish, and drops the others. It is Go's `select` for futures.
+- Channels mirror Go's: `mpsc` (many senders, one receiver, bounded for back-pressure), `oneshot` (a single reply), `broadcast` (fan-out), and `watch` (latest value only). Back-pressure means a full channel makes senders wait, which slows producers to the speed of the consumer.
 - Graceful shutdown uses `tokio::signal::ctrl_c()`, a `tokio_util::sync::CancellationToken` cloned into every task (the equivalent of `context.Context` cancellation), and a `JoinSet` or `TaskTracker` to wait for tasks to finish.
 - `tokio::sync::Mutex` is for a lock held across an `.await`. When the lock is not held across an await, `std::sync::Mutex` is faster.
 
 :::caution
-`tokio::select!` cancels the losing branches by dropping their futures. If a losing branch was partway through a multi-step operation, that work is lost. Use only cancellation-safe operations inside `select!`, or move the work into a spawned task that `select!` only signals.
+`tokio::select!` cancels the losing branches by dropping their futures. If a losing branch was partway through a multi-step operation, that work is lost. Use only cancellation-safe operations inside `select!`, or move the work into a spawned task that `select!` only signals. The Tokio API reference marks each method's cancellation safety.
 :::
 
 ## Common Patterns
 
-- One owner, many senders. Give exactly one task ownership of a map or file, and feed it over a bounded `mpsc` channel from every producer. No lock is needed because only one task touches the data. The channel closes when every sender clone is dropped, which is how the owner learns to stop, the same as closing a Go channel.
-- Typed errors at the library edge, context at the application edge. Define a `thiserror` enum for a parser or a client, and let the binary that drives it collect those with `anyhow` and `.context()`.
-- Make illegal states unrepresentable. Reach for an enum before a struct full of `Option` fields and booleans. If a combination cannot occur, do not give the type a way to express it.
-- Borrow for the call, own for the store. Accept `&str` and `&[T]` in function signatures so callers need not allocate, and store owned `String` and `Vec<T>` in your structs so they outlive the call.
-- Scope a guard before an await. Hold a `std::sync::MutexGuard` only inside a block that ends before the next `.await`, or the future stops being `Send` and `tokio::spawn` rejects it.
+The pieces above combine into a few patterns that reviewers expect to see. Each one avoids a class of bug the earlier sections describe.
+
+- **One owner, many senders.** Give exactly one task ownership of a map or file, and feed it over a bounded `mpsc` channel from every producer. No lock is needed because only one task touches the data. The channel closes when every sender clone is dropped, which is how the owner learns to stop, the same as closing a Go channel. Lab 3 uses this pattern.
+- **Typed errors at the library edge, context at the application edge.** Define a `thiserror` enum for a parser or a client, and let the binary that drives it collect those errors with `anyhow` and `.context()`.
+- **Make illegal states unrepresentable.** Reach for an enum before a struct full of `Option` fields and booleans. If a combination cannot occur, do not give the type a way to express it.
+- **Borrow for the call, own for the store.** Accept `&str` and `&[T]` in function signatures so callers do not need to allocate, and store owned `String` and `Vec<T>` in your structs so the data outlives the call.
+- **Scope a guard before an await.** Hold a `std::sync::MutexGuard` only inside a block that ends before the next `.await`. Otherwise the future stops being `Send` and `tokio::spawn` rejects it.
+
+## Bridge From Your Experience
+
+If you already write Go, most Rust ideas have a Go counterpart. This list maps them before you start the labs.
+
+- Go `(T, error)` and `%w` map to `Result<T, E>`, the `?` operator, `thiserror` enums for typed errors you match on, and `anyhow` context for wrapped messages.
+- Go interfaces map to traits, except you write `impl Trait for Type` explicitly. `Box<dyn Trait>` is the dynamic version; generics are the version with no dispatch cost.
+- Goroutines, channels, select, and context map to `tokio::spawn`, `tokio::sync::mpsc`, `tokio::select!`, and `CancellationToken`. The main difference is cooperative scheduling: never block inside a task.
+- A `sync.Mutex` guarding a map becomes `Arc<Mutex<HashMap<..>>>`, where the lock owns the map. Often better is one owning task fed by a channel, as Lab 3 builds.
+- `go mod vendor` maps to `cargo vendor`, which copies all crate sources into the repository for offline builds. [Build Without Network Access](#build-without-network-access) walks through it.
 
 ## Hands-On Labs
 
-You build `trackrelay`: a Tokio TCP server that accepts line-based `id,lat,lon` tracks from many clients, parses them with a typed error enum, funnels them through an `mpsc` channel to one store task, and shuts down cleanly on Ctrl-C. Then you publish and subscribe tracks with the Zenoh crate. The labs were run with Rust 1.96.0, Tokio 1.54.2, tokio-util 0.7.20, thiserror 2.0.21, and zenoh 1.10.2; `cargo add` resolves the newest compatible version of each at the time you run it, so your versions may be newer.
+The labs turn the sections above into a working program. You build `trackrelay`: a Tokio TCP server that accepts line-based `id,lat,lon` tracks from many clients, parses them with a typed error enum, sends them through an `mpsc` channel to one store task, and shuts down cleanly on Ctrl-C. Then you publish and subscribe tracks with the Zenoh crate. You need the toolchain from [Install Rust With Rustup](#install-rust-with-rustup), network access to crates.io, and `nc` (netcat) for Lab 5.
+
+The labs were run with Rust 1.96.0, Tokio 1.54.2, tokio-util 0.7.20, thiserror 2.0.21, and zenoh 1.10.2. `cargo add` resolves the newest compatible version of each at the time you run it, so your versions may be newer.
 
 ### Lab 1: Create the Project
 
+Create the package:
+
 ```console
-$ cargo new trackrelay && cd trackrelay
+$ cargo new trackrelay
+```
+
+Move into it:
+
+```console
+$ cd trackrelay
+```
+
+Add Tokio with all of its features:
+
+```console
 $ cargo add tokio --features full
+```
+
+Add `tokio-util` for the cancellation token and `thiserror` for the error enum:
+
+```console
 $ cargo add tokio-util thiserror
+```
+
+Read the manifest:
+
+```console
 $ cat Cargo.toml
 ```
 
@@ -265,7 +379,7 @@ tokio-util = "0.7.20"
 
 ### Lab 2: A Parser With a Typed Error
 
-Create `src/track.rs`:
+The parser turns one text line into a `Track` or a `ParseError` that says exactly what was wrong. Create `src/track.rs`:
 
 ```rust
 use std::fmt;
@@ -300,19 +414,31 @@ impl FromStr for Track {
         let [id, lat, lon] = parts.as_slice() else {
             return Err(ParseError::FieldCount(parts.len()));
         };
-        let lat: f64 = lat
-            .parse()
-            .map_err(|source| ParseError::BadNumber { field: "lat", source })?;
-        let lon: f64 = lon
-            .parse()
-            .map_err(|source| ParseError::BadNumber { field: "lon", source })?;
+        let lat: f64 = lat.parse().map_err(|source| ParseError::BadNumber {
+            field: "lat",
+            source,
+        })?;
+        let lon: f64 = lon.parse().map_err(|source| ParseError::BadNumber {
+            field: "lon",
+            source,
+        })?;
         if !(-90.0..=90.0).contains(&lat) {
-            return Err(ParseError::OutOfRange { field: "lat", value: lat });
+            return Err(ParseError::OutOfRange {
+                field: "lat",
+                value: lat,
+            });
         }
         if !(-180.0..=180.0).contains(&lon) {
-            return Err(ParseError::OutOfRange { field: "lon", value: lon });
+            return Err(ParseError::OutOfRange {
+                field: "lon",
+                value: lon,
+            });
         }
-        Ok(Track { id: id.to_string(), lat, lon })
+        Ok(Track {
+            id: id.to_string(),
+            lat,
+            lon,
+        })
     }
 }
 
@@ -347,13 +473,13 @@ mod tests {
 }
 ```
 
-The slice pattern `[id, lat, lon]` is a length check and a destructure in one line; the let-else arm runs when the line does not hold exactly three fields. Each `?` after a `.parse()` call returns early on a parse failure, mapping the standard library's float-parsing error into a `ParseError` variant through the closure passed to `.map_err`.
+The slice pattern `[id, lat, lon]` checks the length and destructures in one line; the let-else arm runs when the line does not hold exactly three fields. Each `?` after a `.parse()` call returns early on a parse failure. The closure passed to `.map_err` first converts the standard library's float-parsing error into a `ParseError` variant.
 
-Read it with Go eyes: `ParseError` is a typed error with three variants you can match on, `?` is the early return, and the test loop is a table test.
+Read it with Go eyes: `ParseError` is a typed error with three variants you can match on, `?` is the early return, and the test loop is a table test. The `.unwrap()` calls are in tests only, where a panic is the correct way to fail.
 
 ### Lab 3: The Async Server
 
-Replace `src/main.rs`:
+The server accepts connections, parses each line with the Lab 2 parser, and sends good tracks to one store task. Replace `src/main.rs`:
 
 ```rust
 mod track;
@@ -369,7 +495,9 @@ use track::Track;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let addr = std::env::args().nth(1).unwrap_or_else(|| "127.0.0.1:7070".into());
+    let addr = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "127.0.0.1:7070".into());
     let listener = TcpListener::bind(&addr).await?;
     println!("listening on {addr}");
 
@@ -437,19 +565,31 @@ async fn store_task(mut rx: mpsc::Receiver<Track>) -> HashMap<String, Track> {
 }
 ```
 
-The bounded channel of 1024 is the back-pressure boundary: a flood of clients blocks on `send().await` rather than growing memory without limit. The accept loop selects between a shutdown signal and a new connection, and Ctrl-C cancels the token and breaks the loop. Dropping the last original sender, `drop(tx)`, lets `store_task` finish once every connection has drained, because the loop only ends when every sender clone is gone. Since one task owns the map, no lock is needed.
+The bounded channel of 1024 is the back-pressure boundary: when it fills, a flood of clients waits on `send().await` instead of growing memory without limit. The accept loop selects between a shutdown signal and a new connection, and Ctrl-C cancels the token and breaks the loop. Dropping the last original sender, `drop(tx)`, lets `store_task` finish once every connection has drained, because its receive loop ends only when every sender clone is gone. Because one task owns the map, no lock is needed.
 
-The design is Go-shaped on purpose: one owner of the map, many producers over a bounded channel, and a cancellation token in place of `ctx`.
+The design follows the Go pattern on purpose: one owner of the map, many producers over a bounded channel, and a cancellation token in place of `ctx`.
 
 ### Lab 4: Check, Lint, and Test
 
+Run the same three gates CI runs. Format the code first:
+
 ```console
 $ cargo fmt
+```
+
+Lint with warnings as errors. No output means no findings:
+
+```console
 $ cargo clippy --all-targets -- -D warnings
+```
+
+Run the tests:
+
+```console
 $ cargo test
 ```
 
-Expected test output:
+The unit test section of the output includes:
 
 ```text
 test track::tests::parses_good_line ... ok
@@ -459,13 +599,13 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 
 ### Lab 5: Run It
 
-In one terminal:
+Now send real traffic to the server, including bad lines, and watch it reject them and shut down cleanly. In one terminal, start the server on a spare port:
 
 ```console
 $ cargo run -- 127.0.0.1:17070
 ```
 
-In another, send four lines, two of them invalid:
+In another terminal, send four lines, two of them invalid:
 
 ```console
 $ printf 'T1,1.02,2.92\nT2,95,2.90\nT3,1.10,3.01\ngarbage\n' | nc -w 1 127.0.0.1 17070
@@ -485,14 +625,18 @@ final track count: 2
 
 ### Lab 6: Meet the Borrow Checker on Purpose
 
-Drop each snippet into a scratch project and read the full error; the compiler's `help:` lines are the fastest Rust teacher you have.
+Each snippet below breaks one ownership rule. Paste each one into the `main` function of a scratch project created with `cargo new`, build it, and read the full error. The compiler's `help:` lines usually name the fix.
+
+This snippet borrows `v` in a thread that may outlive it:
 
 ```rust
 let mut v = vec![1];
 std::thread::spawn(|| v.push(2)).join().unwrap();
 ```
 
-This reports `error[E0373]`: the closure may outlive the function because it borrows `v`, and the `help:` line suggests the `move` keyword. Now hold a standard mutex guard across an `.await` inside a spawned task:
+This reports `error[E0373]`: the closure may outlive the function because it borrows `v`, and the `help:` line suggests the `move` keyword.
+
+The next snippet holds a standard mutex guard across an `.await` inside a spawned task. It needs the Tokio dependency and an `async fn main` marked `#[tokio::main]`:
 
 ```rust
 let count = std::sync::Arc::new(std::sync::Mutex::new(0u32));
@@ -508,9 +652,27 @@ This reports `error: future cannot be sent between threads safely`, because a `M
 
 ### Lab 7: Publish and Subscribe With Zenoh
 
+This lab uses the Zenoh crate to publish three tracks and receive them in the same program. Zenoh's key expressions are slash-separated names such as `radar/tracks/T1`, and subscribers match them with wildcards. Create a new package next to `trackrelay`, not inside it:
+
 ```console
-$ cargo new zpub && cd zpub
+$ cargo new zpub
+```
+
+Move into it:
+
+```console
+$ cd zpub
+```
+
+Add the Zenoh crate:
+
+```console
 $ cargo add zenoh
+```
+
+Add Tokio:
+
+```console
 $ cargo add tokio --features full
 ```
 
@@ -542,7 +704,9 @@ async fn main() -> zenoh::Result<()> {
 }
 ```
 
-`declare_subscriber` and `declare_publisher` return builders that you resolve by awaiting them; the key `radar/tracks/**` matches any number of trailing chunks. The `?` on `try_to_string()` converts its error into `zenoh::Error` through `From`, the same mechanism as the parser's `?`.
+`declare_subscriber` and `declare_publisher` return builders that you resolve by awaiting them. The key `radar/tracks/**` matches any number of trailing chunks. The `?` on `try_to_string()` converts its error into `zenoh::Error` through `From`, the same mechanism as the parser's `?`.
+
+Build and run it quietly:
 
 ```console
 $ cargo run -q
@@ -556,11 +720,11 @@ radar/tracks/T1 => T1,1.01,2.92
 radar/tracks/T1 => T1,1.02,2.92
 ```
 
-The default configuration runs in peer mode, so a second copy of the program on the same LAN discovers the first through multicast scouting.
+The default configuration runs in peer mode. In peer mode, a second copy of the program on the same LAN finds the first through multicast scouting: each node announces itself on a multicast address and connects to the nodes that answer. [The Zenoh Field Manual](/docs/zenoh/) covers modes, routers, and configuration.
 
 ## Reading the Zenoh Codebase
 
-[Zenoh](/docs/zenoh/) is a pub/sub and query protocol with a Rust implementation that is also a genuinely large, actively developed open-source codebase, which makes it a useful place to practice reading Rust you did not write. The `eclipse-zenoh/zenoh` repository is one Cargo workspace (workspace version 1.10.2, edition 2021, minimum supported Rust 1.75.0, with `rust-toolchain.toml` pinning the toolchain CI uses). When a router misbehaves or a release changes behavior, this map tells you which crate to open.
+After the labs, the next step is reading Rust you did not write. The Rust implementation of [Zenoh](/docs/zenoh/), a pub/sub and query protocol, is a large, actively developed open-source codebase, which makes it a good place to practice. The `eclipse-zenoh/zenoh` repository is one Cargo workspace: workspace version 1.10.2, edition 2021, minimum supported Rust 1.75.0, with `rust-toolchain.toml` pinning the toolchain CI uses. When a router misbehaves or a release changes behavior, this map tells you which crate to open.
 
 | Path | What lives there |
 | --- | --- |
@@ -569,58 +733,91 @@ The default configuration runs in peer mode, so a second copy of the program on 
 | `zenohd/` | The router daemon binary |
 | `commons/zenoh-protocol`, `zenoh-codec`, `zenoh-buffers` | Wire messages, their encoding, and zero-copy buffers |
 | `commons/zenoh-keyexpr` | Key expression parsing and matching (`*` one chunk, `**` any number) |
-| `commons/zenoh-config` | The JSON5 configuration model |
+| `commons/zenoh-config` | The JSON5 configuration model (JSON5 is JSON that also allows comments and trailing commas) |
 | `commons/zenoh-result` | `ZError`, `ZResult`, and the `zerror!` and `bail!` macros |
 | `commons/zenoh-runtime` | The named Tokio runtimes (`ZRuntime`: app, acc, tx, rx, and others) |
-| `io/zenoh-transport` | Sessions between nodes: handshake, authentication, multilink, QoS |
+| `io/zenoh-transport` | Sessions between nodes: handshake, authentication, multilink, QoS (quality of service, the priority and reliability of each message) |
 | `io/zenoh-links/*` | One crate per link type: tcp, udp, tls, quic, ws, serial, unixsock, vsock |
 | `plugins/` | REST plugin, storage manager, and the plugin traits |
-| `examples/` | `z_put`, `z_sub`, `z_get`, `z_queryable`, and friends |
+| `examples/` | `z_put`, `z_sub`, `z_get`, `z_queryable`, and other small programs |
 
-Patterns you see everywhere: builders resolved by `.await` in async code or by `.wait()` via the `zenoh::Wait` trait in synchronous code; a boxed error type where `zenoh::Result<T>` wraps `Box<dyn Error + Send + Sync>`, built with `zerror!` and returned early with `bail!`; feature flags for link types, shared memory, and unstable APIs, so one change often needs checking under several feature combinations; and subscribers that deliver samples through a FIFO channel handler (`recv_async()`) or a callback you supply.
+These patterns appear throughout the code:
 
-Zenoh's CI, from `ci.yml`, judges a patch with nightly `rustfmt` (import grouping `imports_granularity=Crate`, `group_imports=StdExternalCrate`), `cargo clippy` with `--deny warnings` across many feature sets, tests under `cargo nextest`, doc tests, license checks with `cargo deny`, unused-dependency checks with `cargo machete`, API-compatibility checks with `cargo semver-checks`, and a build against Rust 1.75.0 to guard the minimum version. Non-committers need an Eclipse Contributor Agreement on file and a `Signed-off-by` line in each commit (`git commit -s`).
+- Builders are resolved by `.await` in async code, or by `.wait()` through the `zenoh::Wait` trait in synchronous code.
+- Errors use a boxed type: `zenoh::Result<T>` wraps `Box<dyn Error + Send + Sync>`. Code builds errors with `zerror!` and returns early with `bail!`.
+- Feature flags turn on link types, shared memory, and unstable APIs, so one change often needs checking under several feature combinations.
+- Subscribers deliver samples through a FIFO (first in, first out) channel handler that you read with `recv_async()`, or through a callback you supply.
 
-Build and explore from source:
+Zenoh's CI, defined in `ci.yml`, judges a patch with these checks:
+
+- Nightly `rustfmt` with the import grouping rules `imports_granularity=Crate` and `group_imports=StdExternalCrate`. Nightly is the daily development build of Rust, which has unstable options that stable `rustfmt` lacks.
+- `cargo clippy` with `--deny warnings` across many feature sets.
+- Tests under `cargo nextest`, plus doc tests.
+- License checks with `cargo deny`, unused-dependency checks with `cargo machete`, and API-compatibility checks with `cargo semver-checks`.
+- A build against Rust 1.75.0 to guard the minimum supported version.
+
+Contributors who are not committers need an Eclipse Contributor Agreement on file and a `Signed-off-by` line in each commit (`git commit -s`).
+
+To build and explore from source, clone the repository:
 
 ```console
-$ git clone https://github.com/eclipse-zenoh/zenoh.git && cd zenoh
+$ git clone https://github.com/eclipse-zenoh/zenoh.git
+```
+
+Move into it:
+
+```console
+$ cd zenoh
+```
+
+Read the toolchain version that CI pins. Inside this directory, `rustup` uses that version instead of your default toolchain:
+
+```console
 $ cat rust-toolchain.toml
+```
+
+Build the router daemon:
+
+```console
 $ cargo build --release -p zenohd
+```
+
+Run the subscriber example against a key expression:
+
+```console
 $ cargo run --release --example z_sub -- -k 'radar/**'
 ```
 
-Read in order: `examples/examples/z_sub.rs`, the crate docs in `zenoh/src/lib.rs`, `commons/zenoh-keyexpr`, and one link crate such as `io/zenoh-links/zenoh-link-tcp`.
+Read the code in this order: `examples/examples/z_sub.rs`, the crate docs in `zenoh/src/lib.rs`, `commons/zenoh-keyexpr`, and one link crate such as `io/zenoh-links/zenoh-link-tcp`.
 
 ## Deploy a Rust Service
 
-A compiled Rust binary is a single static-ish executable with no language runtime to install alongside it, so both [Docker](/docs/docker/) Compose and plain [Kubernetes](/docs/kubernetes/) manifests apply directly: you build an image and run it. Helm does not apply here, because Helm packages a Kubernetes application for repeated, parameterized installs, and a programming language is not an application; once you have a real service with its own chart-worthy configuration, [the Helm Field Manual](/docs/helm/) covers packaging it.
+A compiled Rust binary is one executable with no language runtime to install beside it. On Linux it loads the system C library, glibc (the GNU C library), at run time, so the runtime image must provide a compatible glibc. Both [Docker](/docs/docker/) Compose and plain [Kubernetes](/docs/kubernetes/) manifests apply directly: you build an image and run it. Helm does not apply here, because Helm packages a Kubernetes application for repeated, parameterized installs, and a programming language is not an application. Once you have a real service with configuration worth templating, [the Helm Field Manual](/docs/helm/) covers packaging it.
 
 ### A Minimal Rust Service
 
-[Axum](https://docs.rs/axum/latest/axum/) is the most common minimal HTTP framework in the Tokio ecosystem: a thin router on top of `hyper` with no code generation and no required middleware. This service answers a liveness check and a readiness check, the two probes Kubernetes uses to decide whether a pod is alive and whether it should receive traffic:
+[Axum](https://docs.rs/axum/latest/axum/) is a widely used minimal HTTP framework in the Tokio ecosystem: a thin router on top of the `hyper` HTTP library, with no code generation and no required middleware. Create the package. Its name, `trackhealth`, becomes the binary name the Dockerfile copies:
 
-```rust
-use axum::{routing::get, Router};
+```console
+$ cargo new trackhealth
+```
 
-async fn healthz() -> &'static str {
-    "ok"
-}
+Move into it:
 
-async fn readyz() -> &'static str {
-    "ready"
-}
+```console
+$ cd trackhealth
+```
 
-#[tokio::main]
-async fn main() {
-    let app = Router::new()
-        .route("/healthz", get(healthz))
-        .route("/readyz", get(readyz));
+Add Axum:
 
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.unwrap();
-    println!("listening on {}", listener.local_addr().unwrap());
-    axum::serve(listener, app).await.unwrap();
-}
+```console
+$ cargo add axum
+```
+
+Add Tokio:
+
+```console
+$ cargo add tokio --features full
 ```
 
 The dependency block, with versions verified against crates.io:
@@ -631,16 +828,70 @@ axum = "0.8.9"
 tokio = { version = "1.54.2", features = ["full"] }
 ```
 
+This service answers a liveness check and a readiness check, the two probes Kubernetes uses to decide whether a pod is alive and whether it should receive traffic. It also stops cleanly on SIGTERM, the signal `docker stop` and Kubernetes send first. Replace `src/main.rs`:
+
+```rust
+use axum::{Router, routing::get};
+use tokio::signal::unix::{SignalKind, signal};
+
+async fn healthz() -> &'static str {
+    "ok"
+}
+
+async fn readyz() -> &'static str {
+    "ready"
+}
+
+async fn shutdown_signal() {
+    let mut term = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
+}
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let app = Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz));
+
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
+    println!("listening on {}", listener.local_addr()?);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+}
+```
+
+Three details matter in production:
+
+- The service binds `0.0.0.0`, every interface. A service bound to `127.0.0.1` inside a container accepts connections only from inside that container, so port publishing and probes fail.
+- Bind and serve errors return through `?` instead of `.unwrap()`, so a busy port prints an error and exits with a non-zero code.
+- The program is process ID 1 (PID 1) inside the container. Linux does not apply the default "terminate" action to PID 1, so a PID 1 that installs no SIGTERM handler ignores the signal and is killed only when the stop timeout expires. `with_graceful_shutdown` finishes in-flight requests and exits as soon as SIGTERM arrives. The signal module is Unix-only, which suits a Linux container.
+
+Run it locally and check it answers before you containerize it:
+
+```console
+$ cargo run
+```
+
+From another terminal, call the liveness endpoint. It prints `ok`:
+
+```console
+$ curl -f http://127.0.0.1:8080/healthz
+```
+
 ### Containerize It
 
-A multi-stage Dockerfile compiles in a full Rust image and ships only the resulting binary in a small runtime image, so the final image carries no compiler or source code. Pin both base images; never use `latest`.
+A multi-stage Dockerfile compiles in a full Rust image and ships only the resulting binary in a small runtime image, so the final image carries no compiler or source code. Pin both base images; never use `latest`. Copy `Cargo.lock` and build with `--locked`, so the image uses the exact dependency versions you tested and the build fails instead of silently resolving new ones.
 
 ```dockerfile
 FROM rust:1.100.1-trixie AS builder
 WORKDIR /build
-COPY Cargo.toml .
+COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-RUN cargo build --release
+RUN cargo build --release --locked
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -652,9 +903,11 @@ EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/trackhealth"]
 ```
 
-`debian:trixie-slim` matches the builder's Debian release, so the glibc the binary linked against is present in the runtime image. The `curl` package is there only so the container's own health check can call the service from inside; drop it if your orchestrator probes the port from outside the container instead. The numeric `USER 10001` line is what makes the container run as a non-root, unprivileged user.
+`debian:trixie-slim` matches the builder's Debian release, so the runtime image has the same glibc version as the builder. The `curl` package is there only so the container's own health check can call the service from inside. Remove it if your orchestrator probes the port from outside the container instead. The numeric `USER 10001` line makes the container run as a non-root, unprivileged user.
 
 ### With Docker Compose
+
+Compose builds the image and runs it with a health check, which suits a single host. Save this as `compose.yaml` next to the Dockerfile:
 
 ```yaml
 services:
@@ -677,13 +930,13 @@ The service holds no state, so no named volume is needed. Build and start it:
 $ docker compose up -d
 ```
 
-Confirm the container is healthy:
+Confirm the container shows `healthy` in the status column:
 
 ```console
 $ docker compose ps
 ```
 
-Prove it answers:
+Prove it answers from the host:
 
 ```console
 $ curl -f http://127.0.0.1:8080/healthz
@@ -691,7 +944,19 @@ $ curl -f http://127.0.0.1:8080/healthz
 
 ### On Kubernetes With Manifests
 
-A compiled Rust service needs nothing beyond a Deployment and a Service: a Namespace to isolate it, resource requests so the scheduler can place it, a readiness probe that gates traffic, a liveness probe that restarts a stuck process, and a non-root security context.
+A Kubernetes cluster pulls images from a registry, so build and push the image first. Build it with the registry name as the tag:
+
+```console
+$ docker build -t registry.example.test/trackhealth:0.1.0 .
+```
+
+Push it to the registry the cluster can reach:
+
+```console
+$ docker push registry.example.test/trackhealth:0.1.0
+```
+
+A compiled Rust service needs few objects: a Namespace to isolate it, a Deployment with resource requests so the scheduler can place it, a readiness probe that gates traffic, a liveness probe that restarts a stuck process, a non-root security context, and a Service. Save this as `manifests.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -758,7 +1023,7 @@ Apply it:
 $ kubectl apply -f manifests.yaml
 ```
 
-Confirm both replicas come up:
+Confirm both replicas come up and show `1/1` ready:
 
 ```console
 $ kubectl get pods -n trackhealth
@@ -770,85 +1035,138 @@ Confirm the Deployment reports every replica available:
 $ kubectl get deployment -n trackhealth
 ```
 
-These steps are a lab starting point. Production needs real TLS instead of a bare HTTP port, secrets kept out of the image and the manifest, and more than a toy replica count behind a real readiness gate during a rollout. [The TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover those.
+These steps are a lab starting point. Production needs real TLS instead of a bare HTTP port, secrets kept out of the image and the manifest, and more than a minimal replica count behind a real readiness gate during a rollout. [The TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover those.
+
+## Build Without Network Access
+
+Cargo downloads crates from crates.io on the first build. A disconnected build host, or a build that must not change, needs every crate source available locally. `cargo vendor` copies the source of every dependency in `Cargo.lock` into a `vendor/` directory that you commit or carry across with the code. Run it from the package root on a connected machine:
+
+```console
+$ cargo vendor
+```
+
+The command prints a configuration snippet. Save it as `.cargo/config.toml` in the package root, so Cargo reads crates from `vendor/` instead of crates.io:
+
+```toml
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+```
+
+On the disconnected host, build without touching the network. `--frozen` combines `--offline` (no network) and `--locked` (no change to `Cargo.lock`), so a missing crate fails the build instead of triggering a download:
+
+```console
+$ cargo build --release --frozen
+```
+
+Rerun `cargo vendor` on the connected machine every time `Cargo.lock` changes, and carry the new `vendor/` directory across with the code. The toolchain itself also has to reach the disconnected host. Install it there from the standalone installers that the rustup book lists, or carry a container image such as `rust:1.100.1-trixie` across with [the Docker manual's save and load steps](/docs/docker/#save-and-load-for-disconnected-hosts).
 
 ## When It Breaks
 
+Rust failures fall into three groups: the compiler rejects the code, the program misbehaves at run time, or the build and deploy steps fail. Each entry below is named by what you see.
+
 ### `error[E0382] Borrow of Moved Value`
 
-Symptom: the compiler reports `error[E0382]: borrow of moved value`. Cause: a value was moved into a function, closure, or collection, and you tried to use the old name afterward. Fix: pass `&value` instead of the value itself, restructure ownership so only one place needs it, or call `.clone()` deliberately when you genuinely need two copies.
+Symptom: the compiler reports `error[E0382]: borrow of moved value`. Cause: a value was moved into a function, closure, or collection, and you used the old name afterward. The error's `value moved here` note points at the move. Fix: pass `&value` instead of the value itself, restructure ownership so only one place needs it, or call `.clone()` on purpose when you need two copies.
 
-### `error[E0502]` or `error[E0499]` Borrow Conflict
+### Borrow Conflict: `error[E0502]` or `error[E0499]`
 
-Symptom: the compiler reports a borrow conflict, `error[E0502]` or `error[E0499]`. Cause: a reference is held while the same data is mutated. Fix: shorten the borrow with a block so it ends before the mutation, copy the needed field out first, or index instead of holding a reference across the change.
+Symptom: the compiler reports `error[E0502]` (a mutable borrow while a shared borrow is alive) or `error[E0499]` (two mutable borrows at once). Cause: a reference is held while the same data is changed. The error's notes mark where the first borrow starts and where it is used later. Fix: shorten the borrow with a block so it ends before the change, copy the needed field out first, or index into the collection instead of holding a reference across the change.
 
 ### `error[E0106] Missing Lifetime Specifier`
 
-Symptom: the compiler reports `error[E0106]: missing lifetime specifier`. Cause: a function returns a reference and the compiler cannot tell which input argument it borrowed from. Fix: add a named lifetime that ties the return value to its source, or return an owned value such as `String` instead of a borrowed `&str`.
+Symptom: the compiler reports `error[E0106]: missing lifetime specifier`. Cause: a function returns a reference and the compiler cannot tell which input argument it borrowed from. Fix: add a named lifetime that ties the return value to its source, as in [Lifetimes](#lifetimes), or return an owned value such as `String` instead of a borrowed `&str`.
 
 ### `future cannot be sent between threads safely`
 
-Symptom: `tokio::spawn` fails to compile with `error: future cannot be sent between threads safely`. Cause: a non-`Send` value, almost always a `std::sync::MutexGuard`, is held across an `.await` inside the spawned future. Fix: drop the guard before the await by scoping it in a block, or switch to `tokio::sync::Mutex`, which is designed to be held across an await.
+Symptom: `tokio::spawn` fails to compile with `error: future cannot be sent between threads safely`. Cause: a value that is not `Send`, almost always a `std::sync::MutexGuard`, is held across an `.await` inside the spawned future. The error's note names the value and the `.await` it is held across. Fix: drop the guard before the await by scoping it in a block, or switch to `tokio::sync::Mutex`, which is designed to be held across an await.
+
+### Build Fails With `linker cc not found`
+
+Symptom: `cargo build` fails with ``error: linker `cc` not found``. Cause: Rust needs the system C linker to produce the final binary, and none is installed. This happens on fresh Linux hosts and minimal container images. Check whether a linker exists with `command -v cc`. Fix: install `build-essential` on Debian or Ubuntu, or the Xcode command-line tools on macOS, as [Install Rust With Rustup](#install-rust-with-rustup) shows.
+
+### `Address already in use` When the Server Starts
+
+Symptom: the server exits at once with an error such as `Error: Os { code: 98, kind: AddrInUse, message: "Address already in use" }` (code 48 on macOS). Cause: another process, often an earlier copy of the same server, already listens on that port. Find it with `lsof -i :<port>`. Fix: stop the other process, or start the server on a different port, such as `cargo run -- 127.0.0.1:17071` for the Lab 3 server.
 
 ### All Tasks Stall and Latency Spikes
 
-Symptom: every task on a Tokio runtime stalls at once and latency spikes across the whole service. Cause: a blocking call or a tight CPU loop is running on a runtime worker thread, which Tokio's cooperative scheduler cannot preempt. Fix: move the work to `tokio::task::spawn_blocking` or a dedicated thread, and prefer `tokio::time::sleep` over `std::thread::sleep` inside async code.
+Symptom: every task on a Tokio runtime stalls at once, and latency rises across the whole service. Cause: a blocking call or a tight CPU loop is running on a runtime worker thread, and Tokio's cooperative scheduler cannot take the thread back until the next `.await`. Search async code for `std::thread::sleep`, `std::fs`, and `std::net` calls and for long loops with no `.await`. Fix: move the work to `tokio::task::spawn_blocking` or a dedicated thread, and use `tokio::time::sleep` instead of `std::thread::sleep` inside async code.
 
 ### Memory Grows Under Load
 
-Symptom: process memory climbs steadily under load with no corresponding drop. Cause: an unbounded channel is accepting more messages than the consumer can drain, with no back-pressure to slow the producers. Fix: use a bounded `mpsc::channel(n)` sized to a real limit, and let `send().await` push back on producers once it fills.
+Symptom: process memory climbs steadily under load and does not come back down. Cause: an unbounded channel accepts more messages than the consumer can drain, with no back-pressure to slow the producers. Search for `unbounded_channel` in the code. Fix: use a bounded `mpsc::channel(n)` sized to a real limit, and let `send().await` make producers wait once it fills.
 
-### `called Result::unwrap() on an Err value` in Production
+### Production Panics With `called Result::unwrap() on an Err value`
 
-Symptom: a production process panics with `called Result::unwrap() on an Err value`. Cause: `.unwrap()` was used on a fallible I/O or parsing path instead of being propagated. Fix: propagate the error with `?` and handle it at the edge of the program; reserve `.expect("why")` and `.unwrap()` for conditions that are true invariants, never for I/O or parsing.
+Symptom: a production process panics with `called Result::unwrap() on an Err value`. Cause: `.unwrap()` was used on a fallible I/O or parsing path instead of passing the error up. The panic message includes the file and line of the `.unwrap()`. Fix: return the error with `?` and handle it at the edge of the program. Reserve `.expect("why")` and `.unwrap()` for conditions that are true invariants, never for I/O or parsing.
+
+### Container Exits With a `GLIBC` Version Not Found Error
+
+Symptom: the container exits at start with a message such as ``version `GLIBC_2.39' not found``. Cause: the runtime image has an older C library than the builder image the binary was linked in, usually because the two `FROM` lines name different Debian releases. Compare the two `FROM` lines in the Dockerfile. Fix: use the same Debian release in both stages, such as `rust:1.100.1-trixie` with `debian:trixie-slim`.
+
+### Container or Pod Takes Seconds to Stop
+
+Symptom: `docker stop` takes about 10 seconds, or a pod stays `Terminating` for about 30 seconds, and the process is then killed. Cause: the binary runs as PID 1 and installs no SIGTERM handler, so it ignores the signal until the stop timeout expires and the runtime sends SIGKILL. The defaults are 10 seconds for `docker stop` and 30 seconds for a Kubernetes pod's termination grace period. Fix: handle SIGTERM and shut down gracefully, as the service in [A Minimal Rust Service](#a-minimal-rust-service) does.
+
+### Connection Refused From Outside the Container
+
+Symptom: the service answers inside the container, but `curl` from the host fails with a refused or reset connection, and Kubernetes probes fail. Cause: the service binds `127.0.0.1`, which accepts only connections from inside the container. Check the startup line the service prints, or run `docker compose logs`. Fix: bind `0.0.0.0` in the container, as the minimal service does.
+
+### Offline Build Cannot Find a Crate
+
+Symptom: `cargo build --frozen` or `--offline` fails with an error that a package cannot be found, and the message reminds you that you are in offline mode. Cause: `Cargo.lock` changed after the last `cargo vendor`, or `.cargo/config.toml` is missing, so Cargo looks for crates.io. Check that `.cargo/config.toml` exists and that `vendor/` holds the crate named in the error. Fix: rerun `cargo vendor` on a connected machine and carry the new `vendor/` directory across, as [Build Without Network Access](#build-without-network-access) describes.
 
 ### A CI Failure Does Not Reproduce Locally
 
-Symptom: a patch that looks clean on your machine fails Zenoh's (or another project's) CI. Cause: CI checks a feature combination your local run did not enable, or a nightly `rustfmt` import-grouping rule your stable toolchain does not enforce. Fix: reproduce the exact command the workflow file runs, including every feature flag it passes, rather than guessing from a partial local check.
-
-## Bridge From Your Experience
-
-- Go `(T, error)` and `%w` map to `Result<T, E>`, the `?` operator, `thiserror` enums for typed errors you match on, and `anyhow` context for wrapped messages.
-- Go interfaces map to traits, except you write `impl Trait for Type` explicitly. `Box<dyn Trait>` is the dynamic version; generics are the zero-cost version.
-- Goroutines, channels, select, and context map to `tokio::spawn`, `tokio::sync::mpsc`, `tokio::select!`, and `CancellationToken`. The one difference that bites is cooperative scheduling: never block inside a task.
-- A `sync.Mutex` guarding a map becomes `Arc<Mutex<HashMap<..>>>`, where the lock owns the map, or better, one owning task fed by a channel as in Lab 3.
-- Airgapped delivery: `cargo vendor` copies all crate sources into the repository for offline builds, the counterpart of `go mod vendor`.
+Symptom: a patch that passes on your machine fails Zenoh's (or another project's) CI. Cause: CI checks a feature combination your local run did not enable, or a nightly `rustfmt` import-grouping rule that your stable toolchain does not enforce. Read the failing job's command in the workflow file. Fix: run that exact command locally, including every feature flag it passes, instead of a partial local check.
 
 ## Quick Reference
 
 | Command or term | What it does |
 | --- | --- |
-| `cargo new name`, `cargo add crate --features f` | New package, add a dependency |
-| `cargo check` | Type and borrow check without codegen; the fast inner loop |
+| `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` | Install `rustup`, `cargo`, and the stable toolchain |
+| `rustup update`, `rustup target add <triple>` | Update toolchains, add a cross-compile target |
+| `cargo new <project>`, `cargo add <crate> --features <feature>` | New package, add a dependency |
+| `cargo check` | Type and borrow check without code generation; the fast inner loop |
 | `cargo build --release`, `cargo run` | Optimized build, run the binary |
 | `cargo test`, `cargo test --doc` | Unit and integration tests, documentation examples |
-| `cargo fmt`, `cargo clippy --all-targets` | Format, lint with warnings as errors |
+| `cargo fmt` | Format the code |
+| `cargo clippy --all-targets -- -D warnings` | Lint everything, with warnings as errors |
 | `cargo tree -e features` | Show which features pulled in which crates |
-| `cargo vendor` | Copy crate sources for offline builds |
-| `rustup update`, `rustup target add <triple>` | Update toolchains, add a cross-compile target |
+| `cargo vendor`, `cargo build --release --frozen` | Copy crate sources for offline builds, build with no network and no lock changes |
 | `&T`, `&mut T`, `move` | Shared borrow, exclusive borrow, take ownership into a closure |
 | `Option<T>`, `Result<T, E>`, `?` | No nulls, errors as values, early return |
 | `impl Trait for Type`, `T: Trait`, `dyn Trait` | Implement, bound a generic, dynamic dispatch |
 | `Arc<Mutex<T>>`, `mpsc::channel(n)` | Shared state, bounded message passing |
-| `tokio::spawn`, `select!`, `spawn_blocking` | Task, multiplex futures, offload blocking work |
+| `tokio::spawn`, `select!`, `spawn_blocking` | Task, wait on several futures, move blocking work off the runtime |
 | `CancellationToken`, `JoinSet` | Cancellation, wait for tasks (tokio-util and tokio) |
 | `zenoh::open`, `declare_publisher`, `declare_subscriber` | Core Zenoh session API |
-| `docker build -t <image> .`, `docker compose up -d` | Build the image, start the service |
-| `kubectl apply -f manifests.yaml` | Apply the Deployment and Service |
+| `docker build -t <image> .`, `docker push <image>` | Build and push the image |
+| `docker compose up -d` | Build and start the service on one host |
+| `kubectl apply -f manifests.yaml` | Apply the Namespace, Deployment, and Service |
 
 ## Sources
 
-- [The Rust Programming Language](https://doc.rust-lang.org/book/): chapters 4, 9, 10, and 16 cover ownership, errors, generics, and concurrency.
+- [Install Rust](https://www.rust-lang.org/tools/install): the official `rustup` installer command.
+- [The Rust Programming Language](https://doc.rust-lang.org/book/): chapter 1 covers installation and the C linker requirement; chapters 4, 9, 10, and 16 cover ownership, errors, generics, and concurrency.
+- [The rustup book](https://rust-lang.github.io/rustup/): toolchains, profiles and components, cross-compilation targets, and standalone installers.
 - [Rust release notes](https://doc.rust-lang.org/stable/releases.html) and [releases.rs](https://www.releases.rs/): per-release dates, including the current 1.100.1 stable release.
-- [The Cargo Book](https://doc.rust-lang.org/cargo/): manifests, workspaces, features, and the resolver.
+- [The Cargo Book](https://doc.rust-lang.org/cargo/): manifests, workspaces, features, the resolver, `--locked` and `--frozen`.
+- [cargo vendor](https://doc.rust-lang.org/cargo/commands/cargo-vendor.html) and [source replacement](https://doc.rust-lang.org/cargo/reference/source-replacement.html): vendoring crates and the `.cargo/config.toml` that points Cargo at them.
 - [Tokio tutorial](https://tokio.rs/tokio/tutorial): spawning, shared state, channels, I/O, and select.
 - [Tokio shutdown guide](https://tokio.rs/tokio/topics/shutdown): the `ctrl_c`, `CancellationToken`, and `TaskTracker` pattern.
-- [Tokio API reference](https://docs.rs/tokio/latest/tokio/): including cancellation-safety notes for `select!`.
+- [Tokio API reference](https://docs.rs/tokio/latest/tokio/): including cancellation-safety notes for `select!` and Unix signal handling.
 - [Zenoh Rust API](https://docs.rs/zenoh/latest/zenoh/): sessions, builders, handlers, and key expressions.
 - [Zenoh project](https://github.com/eclipse-zenoh/zenoh): the source, examples, CI workflow, and contribution rules.
 - [thiserror](https://docs.rs/thiserror/latest/thiserror/): deriving typed error enums for library code.
+- [anyhow](https://docs.rs/anyhow/latest/anyhow/): application error type and the `Context` trait.
 - [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/): the conventions reviewers apply to public Rust APIs.
-- [Axum](https://docs.rs/axum/latest/axum/): the router and handler API the deploy section uses, and its current version.
+- [Axum](https://docs.rs/axum/latest/axum/): the router, handler, and `serve` API with graceful shutdown that the deploy section uses.
 - [Official Rust Docker image](https://hub.docker.com/_/rust): base image variants and tags, including the Debian codenames used in the deploy section.
+- [docker container stop](https://docs.docker.com/reference/cli/docker/container/stop/): SIGTERM, then SIGKILL after the 10-second default timeout.
+- [Kubernetes pod termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination): the termination grace period and its 30-second default.
 - [Kubernetes liveness, readiness, and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/): probe semantics and configuration fields.
 - [Compose file reference](https://docs.docker.com/reference/compose-file/): the `healthcheck` and `restart` keys used in the deploy section.

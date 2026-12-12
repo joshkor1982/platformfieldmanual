@@ -10,29 +10,44 @@ Download the [Git PDF](/field-manuals/git.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual covers the Git command line you use every day and the commands that get you out of trouble: setup and commit signing, the daily commit loop, branches, merge and rebase, reading and searching history, undoing mistakes, stash, bisect, remotes, tags, worktrees and recovery. It is for an engineer who is comfortable in a shell and wants exact commands that work with no network. Hosting platforms are in [the GitLab manual](/docs/gitlab/), automated builds in [the CI/CD Pipelines manual](/docs/pipelines/), and code review in [the Reviewing Pull Requests manual](/docs/pr_review/). If you push over SSH, set up a key first with [the SSH manual](/docs/ssh/).
+This manual covers the Git command line you use every day and the commands you need to recover from mistakes: setup and commit signing, the daily commit loop, branches, remotes, merge and rebase, reading and searching history, undoing changes, stash, bisect, tags, worktrees and recovery. It is for an engineer who is comfortable in a shell and wants exact commands that work with no network. Hosting platforms are in [the GitLab manual](/docs/gitlab/), automated builds in [the CI/CD Pipelines manual](/docs/pipelines/), and code review in [the Reviewing Pull Requests manual](/docs/pr_review/). If you push over SSH, set up a key first with [the SSH manual](/docs/ssh/). If something went wrong, start at [When It Breaks](#when-it-breaks). For everyday commands, read [The Daily Loop](#the-daily-loop) and keep [Quick Reference](#quick-reference) open.
 
-The manual was checked against the official documentation at git-scm.com on 2026-12-09 and written against **Git 2.56.1**, released 2026-10-26. Everything works on Git 2.40 or later unless a section names a newer version. Git 3.0 has no release date yet; when it ships, new repositories default to a branch named `main`, SHA-256 object names and the reftable reference format, and existing repositories keep working as they are. Placeholders sit in angle brackets: `<branch>`, `<sha>`, `<path>`, `<remote>` and `<tag>` mean what they say.
+The manual was checked against the official documentation at git-scm.com on 2026-12-09 and written against **Git 2.56.1**, released 2026-10-26. Everything works on Git 2.40 or later unless a section names a newer version. Git 3.0 has no release date yet; when it ships, new repositories default to a branch named `main`, SHA-256 object names and the reftable reference format (branch and tag names stored in binary table files under `.git/reftable/` instead of one small file per name), and existing repositories keep working as they are. Placeholders sit in angle brackets, such as `<branch>`, `<sha>`, `<path>`, `<remote>` and `<tag>`. Replace each one with your own value.
 
 ## What It Is
 
-Git is a version control system: it records snapshots of a set of files over time, so you can see what changed, when, by whom and why, and go back to any earlier state. It is distributed, which means every clone holds the full history. You can commit, branch, read the log and recover mistakes with no server at all; the network matters only when you exchange work with another copy.
+Git is a version control system: it records snapshots of a set of files over time, so you can see what changed, when, by whom and why, and go back to any earlier state. Git is distributed, which means every clone holds the full history. You can commit, branch, read the log and recover mistakes with no server at all. The network matters only when you exchange work with another copy.
 
-A handful of ideas explain every command in this manual:
+A small set of ideas explains every command in this manual:
 
-- A **commit** is a snapshot of the whole project plus a message, an author, a date and a pointer to its parent commit. Git names each commit by a hash of its contents, shown in short form such as `3f9a2c1`. Today that hash is SHA-1 by default; `git init --object-format=sha256` creates a SHA-256 repository.
+- A **commit** is a snapshot of the whole project plus a message, an author, a date and a pointer to its parent commit. Git names each commit by a hash of its contents: a fixed-length fingerprint that changes if any byte of the commit changes. Git shows it in short form, such as `3f9a2c1`. Today the hash algorithm is SHA-1 by default; `git init --object-format=sha256` creates a repository that uses SHA-256 instead.
 - A **branch** is a movable name that points at one commit. Committing on a branch moves the name forward to the new commit.
 - **HEAD** is the commit you have checked out, usually by way of a branch.
 - Your files live in three places. The **working tree** is the files on disk. The **index**, also called the staging area, holds what the next commit will contain. The **repository** in `.git/` holds every commit.
 - A **remote** is a named URL for another copy of the repository, usually called `origin`. A **remote-tracking branch** such as `origin/main` is your local record of where that remote's branch was at your last fetch.
+- A branch's **upstream** is the remote-tracking branch it pushes to and pulls from by default. For example, your local `main` usually has `origin/main` as its upstream.
 
 A concrete example: you edit `app.conf`, run `git add app.conf` to copy that change into the index, run `git commit` to record a snapshot, and run `git push` to send the new commit to `origin`. Until the push, the commit exists only on your machine.
 
-In a platform, Git holds the source of truth: application code, infrastructure definitions and, with GitOps, the desired state of clusters. [The Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/) show controllers that deploy straight from a Git repository.
+In a platform, Git holds the source of truth: application code, infrastructure definitions and, with GitOps, the desired state of clusters. GitOps is a deployment model in which a controller keeps a cluster matching what a Git repository declares. [The Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/) show controllers that deploy straight from a Git repository.
+
+### Name a Commit
+
+Many commands take a commit as an argument. You can name it by its hash, by a branch or tag, or by its position relative to another commit. These forms appear throughout the manual:
+
+| You Write | It Means |
+| --- | --- |
+| `<sha>` | A commit by its hash. A unique prefix such as `3f9a2c1` is enough. |
+| `HEAD~1` | The parent of HEAD. `HEAD~5` is five commits back. |
+| `origin/main` | Where `main` on `origin` was at your last fetch. |
+| `@{upstream}` | The upstream of the current branch, for example `origin/main`. |
+| `HEAD@{2}` | Where HEAD was two moves ago, read from the reflog (see [Recover Lost Commits](#recover-lost-commits)). |
+| `stash@{0}` | The newest stash. `stash@{1}` is the one before it. |
+| `A..B` | In `git log`: the commits that B has and A does not. |
 
 ## Install and Configure Git
 
-Most systems ship Git through the package manager. Distribution packages often lag the upstream release, so check what you have before relying on a feature that names a version.
+Before you commit anything, install Git and tell it who you are. Most systems ship Git through the package manager. Distribution packages often lag the upstream release, so check what you have before you rely on a feature that names a version.
 
 Show the installed version:
 
@@ -74,19 +89,19 @@ Git 2.x still names the first branch of a new repository `master` and prints a h
 $ git config --global init.defaultBranch main
 ```
 
-The next settings make daily work smoother. Make `git pull` rebase your local commits instead of creating a merge commit:
+The next four settings change defaults that most teams want. Make `git pull` rebase your local commits on top of the remote's commits instead of creating a merge commit. [Rewrite Local History With Rebase](#rewrite-local-history-with-rebase) explains what a rebase does.
 
 ```console
 $ git config --global pull.rebase true
 ```
 
-Stash dirty files automatically around a rebase:
+Stash uncommitted changes automatically before a rebase and restore them after it:
 
 ```console
 $ git config --global rebase.autostash true
 ```
 
-Prune remote-tracking branches that were deleted on the remote, on every fetch:
+On every fetch, delete remote-tracking branches whose branch was deleted on the remote:
 
 ```console
 $ git config --global fetch.prune true
@@ -98,7 +113,7 @@ Let the first push of a new branch create its upstream automatically (Git 2.37 a
 $ git config --global push.autoSetupRemote true
 ```
 
-List every setting and the file it came from:
+Settings live in several files: system, global (your user) and local (one repository). List every setting and the file it came from:
 
 ```console
 $ git config --list --show-origin
@@ -106,7 +121,7 @@ $ git config --list --show-origin
 
 ### Sign Commits With an SSH Key
 
-A signature proves that a commit came from the holder of a key, and hosting platforms show signed commits as verified. SSH signing (Git 2.34 and later) reuses the key you already authenticate with.
+A signature proves that a commit came from the holder of a key. Hosting platforms show signed commits as verified when you add the public key to your account there as a signing key. SSH signing (Git 2.34 and later) reuses the SSH key you already use to log in to the hosting platform.
 
 Tell Git to sign with SSH:
 
@@ -132,7 +147,7 @@ Sign every annotated tag:
 $ git config --global tag.gpgsign true
 ```
 
-To verify SSH signatures locally, Git needs an allowed signers file that maps each identity to its public key, one line per identity:
+To verify SSH signatures locally, Git needs an allowed signers file, such as `~/.ssh/allowed_signers`. It maps each identity to its public key, one line per identity:
 
 ```text
 you@example.com ssh-ed25519 AAAAC3Nza<rest-of-public-key>
@@ -152,7 +167,7 @@ $ git verify-commit HEAD
 
 ### Sign Commits With a GPG Key
 
-GPG signing works the same way with an OpenPGP key from GnuPG. Leave `gpg.format` unset, or set it to `openpgp`.
+GPG signing works the same way with an OpenPGP key. OpenPGP is the standard for signed and encrypted data, and GnuPG (GNU Privacy Guard, the `gpg` command) is the program that implements it. Leave `gpg.format` unset, or set it to `openpgp`.
 
 List your secret keys with long key IDs:
 
@@ -180,7 +195,7 @@ $ git log --show-signature -3
 
 ## Start a Repository
 
-You either copy an existing repository or create a new one. Cloning copies the full history and sets up `origin` for you.
+With Git configured, you need a repository to work in. You either copy an existing repository or create a new one. Cloning copies the full history and sets up `origin` for you.
 
 Clone a repository:
 
@@ -194,11 +209,17 @@ Create a new repository in the current directory:
 $ git init
 ```
 
-A `.gitignore` file in the repository root lists paths Git should never track, one pattern per line, such as `*.log` or `build/`. Commit it like any other file.
+A `.gitignore` file in the repository root lists paths Git should never track, one pattern per line, such as `*.log` or `build/`. Commit it like any other file. A `.gitignore` pattern does not affect files Git already tracks.
+
+Stop tracking a file that is already committed, and keep it on disk so the `.gitignore` pattern can take effect:
+
+```console
+$ git rm --cached <path>
+```
 
 ## The Daily Loop
 
-Most days are the same loop: check what changed, stage it, commit it, and exchange commits with the remote.
+Most days follow the same loop: check what changed, stage it, commit it, and exchange commits with the remote. Staging means copying a change into the index so the next commit includes it.
 
 Show the branch, its upstream and one line per changed file:
 
@@ -212,7 +233,7 @@ Stage one file:
 $ git add <path>
 ```
 
-Stage interactively, hunk by hunk:
+Stage interactively, hunk by hunk. A hunk is one block of changed lines inside a file, so you can commit some changes in a file and leave others for later:
 
 ```console
 $ git add -p
@@ -230,7 +251,7 @@ Commit with a one-line message:
 $ git commit -m "<message>"
 ```
 
-Commit all changes to tracked files without staging first:
+Commit all changes to tracked files without staging first. New, untracked files are not included:
 
 ```console
 $ git commit -am "<message>"
@@ -242,19 +263,19 @@ Push the current branch:
 $ git push
 ```
 
-Push a new branch and set its upstream:
+Push a new branch and set `origin/<branch>` as its upstream:
 
 ```console
 $ git push -u origin <branch>
 ```
 
-Pull with rebase, keeping your local commits on top:
+`git pull` is two steps in one: a fetch, which downloads new commits from the remote, followed by a merge or a rebase that brings them into your branch. Pull with rebase, keeping your local commits on top:
 
 ```console
 $ git pull --rebase
 ```
 
-See what you are about to push:
+See the commits you are about to push, which are the commits your branch has and its upstream does not:
 
 ```console
 $ git log --oneline @{upstream}..HEAD
@@ -262,7 +283,7 @@ $ git log --oneline @{upstream}..HEAD
 
 ## Branching and Merging
 
-Branches are cheap, so make one for each piece of work and merge it back when it is done.
+The daily loop works on one branch. Branches cost almost nothing to create, so make one for each piece of work and merge it back when it is done.
 
 List local branches with their upstreams and last commits:
 
@@ -282,13 +303,15 @@ Switch back to the previous branch:
 $ git switch -
 ```
 
+A merge brings the commits of another branch into the current one. If the current branch has no new commits since the other branch started, Git moves the branch name forward to the other branch's tip. That is a fast-forward, and it creates no new commit. Otherwise Git creates a merge commit, a commit with two parents that joins the two lines of history. If both branches changed the same lines, the merge stops with a conflict; [A Merge Has Conflicts in Many Files](#a-merge-has-conflicts-in-many-files) shows how to resolve it.
+
 Merge a branch into the current one:
 
 ```console
 $ git merge <branch>
 ```
 
-Merge with a merge commit even when a fast-forward is possible:
+Merge with a merge commit even when a fast-forward is possible, so the history shows where the branch was joined:
 
 ```console
 $ git merge --no-ff <branch>
@@ -313,7 +336,7 @@ $ git branch -d <branch>
 ```
 
 :::caution
-`-D` deletes a branch whether or not it is merged. Commits on it become unreachable and survive only in the reflog until garbage collection.
+`-D` deletes a branch whether or not it is merged. Commits on it become unreachable and survive only in the reflog until garbage collection removes them (see [Recover Lost Commits](#recover-lost-commits)).
 :::
 
 Force-delete an unmerged branch:
@@ -334,12 +357,72 @@ Delete a branch on the remote:
 $ git push origin --delete <branch>
 ```
 
-## Rebase
+## Work With Remotes
 
-Merging joins two lines of history with a merge commit. Rebasing instead replays your commits, one by one, on top of another commit, which gives a straight history and new commit IDs.
+So far, push and pull have used the upstream that clone or `push -u` set up. This section covers the remotes themselves. Fetching downloads a remote's commits into remote-tracking branches without touching your work. Pushing sends your commits.
+
+List remotes with their URLs:
+
+```console
+$ git remote -v
+```
+
+Add a remote:
+
+```console
+$ git remote add <remote> <url>
+```
+
+Change a remote's URL, for example to switch from HTTPS to SSH:
+
+```console
+$ git remote set-url <remote> <url>
+```
+
+Fetch from every remote and prune deleted branches:
+
+```console
+$ git fetch --all --prune
+```
+
+Set the upstream for the current branch:
+
+```console
+$ git branch -u origin/<branch>
+```
+
+Show commits on the remote branch that you do not have yet:
+
+```console
+$ git log --oneline HEAD..origin/<branch>
+```
+
+### Force-Push After You Rewrite Commits
+
+When you rebase or amend commits that you already pushed, a normal push fails, because the remote branch has commits your branch no longer contains. A force push replaces the remote branch with yours.
 
 :::caution
-Rebase rewrites commits. Never rebase commits that others have already pulled; rewrite only branches you own.
+A force push overwrites the remote branch. `--force-with-lease` refuses if someone pushed since your last fetch; plain `--force` overwrites their work with no warning. Never use plain `--force` on a shared branch.
+:::
+
+Force-push safely after a rewrite:
+
+```console
+$ git push --force-with-lease origin <branch>
+```
+
+`--force-with-lease` compares the remote branch with your `origin/<branch>`. If a background fetch, such as one your editor runs, updated `origin/<branch>`, the check passes even though you never looked at the new commits. Add `--force-if-includes` to also refuse the push when the remote has commits that you fetched but never integrated into your branch (Git 2.30 and later):
+
+```console
+$ git push --force-with-lease --force-if-includes origin <branch>
+```
+
+## Rewrite Local History With Rebase
+
+Merging joins two lines of history with a merge commit. Rebasing instead replays your commits, one by one, on top of another commit. The result is a straight history, and every replayed commit gets a new hash.
+
+:::caution
+Rebase rewrites commits. Never rebase commits that others have already pulled; rewrite only branches you own. If you already pushed the branch, push the rebased branch with `--force-with-lease`, as [Force-Push After You Rewrite Commits](#force-push-after-you-rewrite-commits) describes.
 :::
 
 Replay the current branch onto main:
@@ -354,15 +437,15 @@ Edit the last five commits interactively:
 $ git rebase -i HEAD~5
 ```
 
-Git opens an editor with one line per commit. Change the word at the start of a line to choose what happens to that commit:
+Git opens an editor with one line per commit, oldest first. Change the word at the start of a line to choose what happens to that commit, then save and close the editor:
 
 | Action | Effect |
 | --- | --- |
 | `pick` | Keep the commit as is. |
 | `reword` | Keep it, and stop to edit the message. |
 | `edit` | Stop at it so you can amend the content. |
-| `squash` | Fold it into the previous commit and combine the messages. |
-| `fixup` | Fold it into the previous commit and discard this message. |
+| `squash` | Combine it with the previous commit and keep both messages for editing. |
+| `fixup` | Combine it with the previous commit and discard this message. |
 | `drop` | Delete the commit. |
 
 Mark a new commit as a fix for an earlier one:
@@ -371,7 +454,7 @@ Mark a new commit as a fix for an earlier one:
 $ git commit --fixup <sha>
 ```
 
-Fold all fixup commits into place automatically:
+Move each fixup commit next to its target and mark it `fixup` automatically:
 
 ```console
 $ git rebase -i --autosquash main
@@ -389,7 +472,7 @@ When one branch is built on another (a stack), rebase the top branch and move ev
 $ git rebase --update-refs main
 ```
 
-After fixing a conflict and staging the file, continue:
+A rebase stops when a replayed commit conflicts. Fix the file, stage it with `git add <path>`, and continue:
 
 ```console
 $ git rebase --continue
@@ -407,7 +490,7 @@ Abort and return to the state before the rebase:
 $ git rebase --abort
 ```
 
-## Inspecting History
+## Read History and Diffs
 
 Reading history answers most questions about a repository: what changed, who changed it, and in which commit.
 
@@ -465,10 +548,16 @@ Show staged changes, which is what the next commit will contain:
 $ git diff --staged
 ```
 
-Show everything that differs between two branches:
+Show everything that differs between the tips of two branches, including changes made on main since the branch started:
 
 ```console
 $ git diff main..<branch>
+```
+
+Show only what a branch changed since it split from main, which is what a merge of that branch would add:
+
+```console
+$ git diff main...<branch>
 ```
 
 Show only the names of changed files:
@@ -495,9 +584,9 @@ Count commits per author:
 $ git shortlog -sn
 ```
 
-## Searching
+## Search History and Files
 
-When you know what changed but not where or when, search the diffs, the tree or the commit messages.
+When you know what changed but not where or when, search the diffs, the files or the commit messages.
 
 Find commits that added or removed a string anywhere in their diff:
 
@@ -523,7 +612,7 @@ Search the working tree for a pattern, with line numbers:
 $ git grep -n "<pattern>"
 ```
 
-Search the tree as it was at another commit or branch:
+Search the files as they were at another commit or branch:
 
 ```console
 $ git grep -n "<pattern>" <branch>
@@ -535,15 +624,24 @@ Search commit messages:
 $ git log --grep="<pattern>" --oneline
 ```
 
-## Undoing Things
+## Undo a Change
 
-Git can undo almost anything, but the right command depends on whether the change is uncommitted, committed locally or already pushed. `git reset` moves the current branch to another commit, and its mode decides what happens to the index and your files:
+Git can undo almost anything, but the right command depends on where the change is. Find your case first:
+
+| Where the Change Is | Command |
+| --- | --- |
+| Changed in a file, not staged | `git restore <path>` |
+| Staged, not committed | `git restore --staged <path>` |
+| Committed, not pushed | `git reset` or `git commit --amend` |
+| Committed and pushed | `git revert <sha>` |
+
+`git reset` moves the current branch to another commit. Its mode decides what happens to the index and your files:
 
 | Mode | Touches | Use For |
 | --- | --- | --- |
 | `--soft` | HEAD only | Redo commits; changes stay staged. |
 | `--mixed` | HEAD and index | The default. Unstage; changes stay in files. |
-| `--hard` | HEAD, index and files | Throw work away. Destructive. |
+| `--hard` | HEAD, index and files | Discard work. Destructive. |
 
 Discard unstaged changes to one file:
 
@@ -576,10 +674,10 @@ $ git reset HEAD~1
 ```
 
 :::caution
-`reset --hard` destroys uncommitted work in tracked files with no undo. Commit or stash first if anything in the tree matters.
+`reset --hard` destroys uncommitted work in tracked files with no undo. Commit or stash first if anything in the working tree matters.
 :::
 
-Throw away the last commit and all uncommitted changes:
+Discard the last commit and all uncommitted changes:
 
 ```console
 $ git reset --hard HEAD~1
@@ -591,14 +689,14 @@ Undo a commit that is already pushed by adding a new commit that reverses it:
 $ git revert <sha>
 ```
 
-Revert a range without committing yet; the older commit itself is not reverted:
+Revert several commits and stage the result without committing, so you can commit once. The range `<old-sha>..<new-sha>` covers the commits after `<old-sha>` up to and including `<new-sha>`; `<old-sha>` itself is not reverted:
 
 ```console
 $ git revert --no-commit <old-sha>..<new-sha>
 ```
 
 :::caution
-Amending rewrites the last commit. Do it only before pushing, or be prepared to force-push.
+Amending rewrites the last commit. Do it only before pushing, or plan to force-push.
 :::
 
 Add staged changes to the previous commit, keeping its message:
@@ -607,7 +705,7 @@ Add staged changes to the previous commit, keeping its message:
 $ git commit --amend --no-edit
 ```
 
-Preview which untracked files a clean would delete:
+Untracked files are files Git has never tracked, such as build output. Preview which untracked files a clean would delete:
 
 ```console
 $ git clean -nd
@@ -623,9 +721,9 @@ Delete untracked files and directories:
 $ git clean -fd
 ```
 
-## Stash
+## Set Work Aside With Stash
 
-A stash saves uncommitted changes and cleans the working tree, so you can switch tasks and come back later.
+A stash saves uncommitted changes and cleans the working tree, so you can switch tasks and come back later. Stashes form a list, newest first, named `stash@{0}`, `stash@{1}` and so on.
 
 Stash tracked changes with a label:
 
@@ -657,7 +755,7 @@ Apply a stash and keep it in the list:
 $ git stash apply stash@{1}
 ```
 
-Apply the newest stash and drop it if it applies cleanly:
+Apply the newest stash and drop it if it applies cleanly. If it conflicts, Git keeps the stash in the list:
 
 ```console
 $ git stash pop
@@ -675,9 +773,9 @@ Turn a stash into a branch rooted where it was made:
 $ git stash branch <branch> stash@{0}
 ```
 
-## Bisect
+## Find the Commit That Broke Something
 
-Bisect finds the commit that broke something by binary search through history. You need one known bad commit and one known good one; Git checks out the commit halfway between them and asks you which it is.
+`git bisect` finds the commit that introduced a bug by binary search through history. You need one known bad commit and one known good one, such as the last release tag. Git checks out the commit halfway between them and asks you which it is. Each answer halves the range, so about 1,000 commits take about 10 steps.
 
 Start the search:
 
@@ -711,65 +809,9 @@ Return to where you started:
 $ git bisect reset
 ```
 
-## Remotes and Syncing
+## Tag Releases
 
-Remotes are the other copies you exchange commits with. Fetching downloads their commits into remote-tracking branches without touching your work; pushing sends yours.
-
-List remotes with their URLs:
-
-```console
-$ git remote -v
-```
-
-Add a remote:
-
-```console
-$ git remote add <remote> <url>
-```
-
-Change a remote's URL:
-
-```console
-$ git remote set-url <remote> <url>
-```
-
-Fetch from every remote and prune deleted branches:
-
-```console
-$ git fetch --all --prune
-```
-
-Set the upstream for the current branch:
-
-```console
-$ git branch -u origin/<branch>
-```
-
-Show commits on the remote branch that you do not have yet:
-
-```console
-$ git log --oneline HEAD..origin/<branch>
-```
-
-:::caution
-A force push overwrites the remote branch. `--force-with-lease` refuses if someone pushed since your last fetch; bare `--force` overwrites their work silently. Never bare-force a shared branch.
-:::
-
-Force-push safely after a rewrite:
-
-```console
-$ git push --force-with-lease origin <branch>
-```
-
-Also refuse when the lease matches but you never integrated the remote's commits locally (Git 2.30 and later):
-
-```console
-$ git push --force-with-lease --force-if-includes origin <branch>
-```
-
-## Tags and Releases
-
-A tag is a fixed name for one commit, used to mark releases. An annotated tag also stores a tagger, a date and a message, and can be signed.
+A tag is a fixed name for one commit, used to mark releases. Unlike a branch, a tag does not move when you commit. An annotated tag also stores a tagger, a date and a message, and can be signed. A lightweight tag, made with `git tag <name>` and no options, is only a name.
 
 Create an annotated tag:
 
@@ -789,7 +831,7 @@ List tags matching a pattern:
 $ git tag -l "v1.*"
 ```
 
-Push one tag:
+`git push` does not send tags unless you name them. Push one tag:
 
 ```console
 $ git push origin v1.4.0
@@ -801,7 +843,7 @@ Push every local tag:
 $ git push origin --tags
 ```
 
-Describe the current commit relative to the nearest tag, for example `v1.4.0-3-g621d945` (three commits after `v1.4.0`):
+Describe the current commit relative to the nearest tag, for example `v1.4.0-3-g621d945` (three commits after `v1.4.0`, at commit `621d945`):
 
 ```console
 $ git describe --tags --always
@@ -827,7 +869,7 @@ $ git push origin --delete v1.4.0
 
 ## Worktrees and Submodules
 
-A worktree checks out a second branch in a second directory from the same repository: no second clone, and no stashing to switch tasks.
+A worktree checks out a second branch in a second directory from the same repository. You need no second clone, and you do not need to stash to switch tasks. Git checks out a branch in only one worktree at a time.
 
 Add a worktree for an existing branch:
 
@@ -873,9 +915,9 @@ Show each submodule's pinned commit and state:
 $ git submodule status
 ```
 
-## Recovery
+## Recover Lost Commits
 
-Committed work is hard to lose. The **reflog** is a local log of every position HEAD and each branch has held. By default `git gc` keeps reflog entries for 90 days, and entries for commits no branch reaches any more for 30 days. If you committed something in the last few weeks, you can almost certainly get it back.
+Once work is committed, Git keeps it for weeks even after a bad reset, rebase or branch delete. The **reflog** is a local log of every position HEAD and each branch has held. Garbage collection (`git gc`, which Git also runs automatically from time to time) removes old entries and data. By default it keeps reflog entries for 90 days, and entries for commits that no branch reaches any more for 30 days. If you committed something in the last few weeks, you can usually get it back.
 
 Show where HEAD has been:
 
@@ -895,7 +937,7 @@ Put a rescued commit on a new branch without moving anything:
 $ git branch rescue <sha>
 ```
 
-Copy one lost commit onto the current branch:
+Copy one lost commit onto the current branch. A cherry-pick applies the changes of one commit as a new commit:
 
 ```console
 $ git cherry-pick <sha>
@@ -911,13 +953,15 @@ Move the branch back to where HEAD was two moves ago:
 $ git reset --hard HEAD@{2}
 ```
 
+Objects that no branch, tag or reflog entry reaches stay in the repository until `git gc` prunes them. By default it prunes only those older than two weeks (the `gc.pruneExpire` setting).
+
 List objects that no branch, tag or reflog reaches:
 
 ```console
 $ git fsck --unreachable
 ```
 
-Copy dangling commits and blobs into `.git/lost-found/` for inspection:
+Copy dangling commits and blobs into `.git/lost-found/` for inspection. A dangling object is an unreachable object that no other object points to, and a blob is the stored contents of one file:
 
 ```console
 $ git fsck --lost-found
@@ -925,7 +969,7 @@ $ git fsck --lost-found
 
 ### Get Out of a Detached HEAD
 
-Checking out a tag or a raw commit detaches HEAD: new commits there belong to no branch. Nothing is lost while you are still on them.
+Checking out a tag, or a commit by its hash, detaches HEAD: new commits there belong to no branch. Nothing is lost while you are still on them.
 
 Keep the work by creating a branch where you stand:
 
@@ -933,7 +977,7 @@ Keep the work by creating a branch where you stand:
 $ git switch -c <branch>
 ```
 
-Or abandon the detour and go back:
+Or leave without keeping the commits, and go back to the previous branch:
 
 ```console
 $ git switch -
@@ -941,14 +985,28 @@ $ git switch -
 
 ## When It Breaks
 
+Each entry starts from the message or situation you see, then gives the cause and the fix.
+
 ### I Pushed a Bad Commit
 
-The commit is on the remote and others may already have it. Prefer a revert, which adds a new commit; rewrite history only if the team agrees.
+The commit is on the remote and others may already have it. Prefer a revert, which adds a new commit that undoes it. Rewrite history only if the team agrees.
+
+Find the hash of the bad commit:
+
+```console
+$ git log --oneline -10
+```
 
 Revert it in place:
 
 ```console
 $ git revert <sha>
+```
+
+If the bad commit is a merge commit, the revert fails with `error: commit <sha> is a merge but no -m option was given.` Tell Git which parent to keep. Parent 1 is the branch the merge was made on, so this undoes everything the merged branch brought in:
+
+```console
+$ git revert -m 1 <sha>
 ```
 
 Publish the fix:
@@ -975,7 +1033,9 @@ $ git push --force-with-lease origin <branch>
 
 ### I Committed to the Wrong Branch
 
-Note the stray commit's ID:
+You made a commit on the wrong branch and have not pushed it.
+
+Note the stray commit's hash:
 
 ```console
 $ git log -1 --oneline
@@ -1009,9 +1069,59 @@ Remove it from the wrong branch:
 $ git reset --hard HEAD~1
 ```
 
+### I Committed a Secret
+
+A password, token or key is in a commit. What to do depends on whether you pushed it.
+
+Check whether the commit is already on the remote. If your commit appears in this list, it is not pushed yet:
+
+```console
+$ git log --oneline @{upstream}..HEAD
+```
+
+If it is not pushed and it is the last commit, remove the file from the index, keeping it on disk. Add the path to `.gitignore` so it is not staged again:
+
+```console
+$ git rm --cached <path>
+```
+
+Rewrite the last commit without the file:
+
+```console
+$ git commit --amend --no-edit
+```
+
+If the secret is one line in a file you must keep tracking, delete the line, stage the file with `git add <path>`, and amend the same way. If the secret is in an earlier commit that is not pushed, mark that commit `edit` in an interactive rebase (see [Rewrite Local History With Rebase](#rewrite-local-history-with-rebase)), remove the secret at the stop, amend, and run `git rebase --continue`.
+
+If you already pushed it, treat the value as public: rotate the credential first, then clean the history. Deleting the file in a new commit does not help, because the old commit still holds the value. [A Secret Was Committed to Git](/docs/secrets/#a-secret-was-committed-to-git) in the Secrets manual gives the full procedure.
+
+### Switch or Merge Refused: Local Changes Would Be Overwritten
+
+Symptom: `error: Your local changes to the following files would be overwritten by checkout:` (or `by merge:`), followed by `Aborting`. You have uncommitted changes in files that the other branch or the merge would change. Git stops so it does not destroy them.
+
+See which files hold the uncommitted changes:
+
+```console
+$ git status
+```
+
+Then choose one: commit the changes, discard them with `git restore <path>`, or set them aside, switch, and bring them back.
+
+Set the changes aside:
+
+```console
+$ git stash push -m "<label>"
+```
+
+After the switch or merge, bring them back:
+
+```console
+$ git stash pop
+```
+
 ### A Merge Has Conflicts in Many Files
 
-Symptom: `CONFLICT (content): Merge conflict in <path>` on more files than you expected, and each fix seems to create another.
+Symptom: `CONFLICT (content): Merge conflict in <path>` on more files than you expected, and each fix seems to create another. Git marks each conflict in the file between `<<<<<<<` and `>>>>>>>` lines, with `=======` between your side and theirs.
 
 See every conflicted file at once:
 
@@ -1051,7 +1161,7 @@ Finish the merge:
 $ git merge --continue
 ```
 
-Record every resolution so Git replays it the next time the same conflict appears:
+The rerere setting (reuse recorded resolution) records every resolution, so Git replays it the next time the same conflict appears, for example during a repeated rebase. Turn it on:
 
 ```console
 $ git config --global rerere.enabled true
@@ -1059,7 +1169,7 @@ $ git config --global rerere.enabled true
 
 ### Push Rejected as Non-Fast-Forward
 
-Symptom: `Your branch and 'origin/<branch>' have diverged`, or a push fails with `non-fast-forward`. Someone else pushed commits you do not have.
+Symptom: `Your branch and 'origin/<branch>' have diverged`, a push fails with `non-fast-forward`, or `git pull` stops with `fatal: Need to specify how to reconcile divergent branches.` Someone else pushed commits you do not have, and your branch has commits they do not have.
 
 See both sides:
 
@@ -1079,6 +1189,52 @@ Then push normally:
 $ git push
 ```
 
+The `pull.rebase true` setting in [Install and Configure Git](#install-and-configure-git) makes `git pull` rebase every time, so the `reconcile divergent branches` message stops.
+
+### Pull or Merge Refused: Unrelated Histories
+
+Symptom: `fatal: refusing to merge unrelated histories`. The two branches share no commit. The usual cause is a repository created on the hosting platform with a README while you ran `git init` locally. A remote URL that points at the wrong repository gives the same message.
+
+Confirm the remote is the repository you meant:
+
+```console
+$ git remote -v
+```
+
+If it is, fetch its commits:
+
+```console
+$ git fetch origin
+```
+
+Then join the two histories once with a merge commit:
+
+```console
+$ git merge --allow-unrelated-histories origin/<branch>
+```
+
+### Git Reports Dubious Ownership
+
+Symptom: `fatal: detected dubious ownership in repository at '<path>'`. The repository directory belongs to a different user than the one running Git. This is common in containers, CI jobs, mounted volumes and after a `sudo git clone`. Git refuses to read the configuration of a repository someone else owns, because that configuration could run commands as you.
+
+Compare the directory's owner with your user:
+
+```console
+$ ls -ld <path>
+```
+
+If the directory should belong to you, fix the ownership:
+
+```console
+$ sudo chown -R "$(id -u):$(id -g)" <path>
+```
+
+If the shared ownership is intended, mark that one directory as safe:
+
+```console
+$ git config --global --add safe.directory <path>
+```
+
 ### Push Fails With `Permission denied (publickey)`
 
 Symptom: `git push` or `git fetch` over SSH prints `Permission denied (publickey)`. The server did not accept any key your SSH client offered. Test the SSH connection on its own:
@@ -1091,7 +1247,15 @@ If the test also fails, the problem is the key, not Git: load the key into your 
 
 ### Commit Signing Fails
 
-Symptom: `error: gpg failed to sign the data` followed by `fatal: failed to write commit object`. With GPG signing, the usual cause is that the agent cannot find a terminal to ask for your passphrase. Tell GnuPG which terminal to use, and add the same line to your shell profile:
+Symptom: `error: gpg failed to sign the data` followed by `fatal: failed to write commit object`.
+
+Check whether GnuPG can sign at all, outside Git. If this also fails, the problem is GnuPG, not Git:
+
+```console
+$ echo test | gpg --clearsign
+```
+
+With GPG signing, the usual cause is that the agent cannot find a terminal to ask for your passphrase. Tell GnuPG which terminal to use, and add the same line to your shell profile:
 
 ```console
 $ export GPG_TTY=$(tty)
@@ -1119,9 +1283,9 @@ Uncommitted changes destroyed by the reset are not in the reflog; only committed
 
 ### A Dropped Stash Is Gone
 
-You popped or dropped a stash you still needed. A stash is stored as a commit, and a dropped one stays in the repository, unreachable, until garbage collection removes it.
+You popped or dropped a stash you still needed. A stash is stored as a commit, and a dropped one stays in the repository as an unreachable commit until `git gc` prunes it. By default `git gc` prunes only unreachable objects older than two weeks (`gc.pruneExpire`), so recover the stash soon.
 
-List unreachable commits that look like stashes (a stash commit is a merge commit, and its subject starts with `WIP on <branch>:` or, when you gave a label, `On <branch>: <label>`):
+List unreachable commits that look like stashes. A stash commit is a merge commit, and its subject starts with `WIP on <branch>:` or, when you gave a label, `On <branch>: <label>`:
 
 ```console
 $ git fsck --unreachable | grep commit | cut -d' ' -f3 | xargs git log --merges --no-walk --oneline
@@ -1169,13 +1333,16 @@ Everything you had staged now shows as unstaged; stage it again and continue.
 | Pull, keeping local commits on top | `git pull --rebase` |
 | Commits not yet pushed | `git log --oneline @{upstream}..HEAD` |
 | Graph of all branches | `git log --oneline --graph --decorate --all` |
+| What a branch changed since it split from main | `git diff main...<branch>` |
 | Find commits that added or removed a string | `git log -S"<string>" --oneline` |
 | Who changed these lines | `git blame -L <start>,<end> <path>` |
 | Unstage a file | `git restore --staged <path>` |
 | Discard changes to a file | `git restore <path>` |
+| Stop tracking a file, keep it on disk | `git rm --cached <path>` |
 | Undo the last local commit, keep changes | `git reset --soft HEAD~1` |
 | Undo a pushed commit | `git revert <sha>` |
-| Fold fixups into place | `git rebase -i --autosquash main` |
+| Undo a pushed merge commit | `git revert -m 1 <sha>` |
+| Combine fixup commits with their targets | `git rebase -i --autosquash main` |
 | Rebase a stack of branches | `git rebase --update-refs main` |
 | Safe force push | `git push --force-with-lease --force-if-includes origin <branch>` |
 | Save work in progress | `git stash push -m "<label>"` |
@@ -1190,25 +1357,32 @@ Everything you had staged now shows as unstaged; stage it again and continue.
 | --- | --- |
 | `init.defaultBranch` | Name of the first branch in new repositories. |
 | `pull.rebase true` | `git pull` rebases instead of merging. |
+| `rebase.autostash true` | Stash and restore uncommitted changes around a rebase. |
 | `fetch.prune true` | Fetch deletes remote-tracking branches removed on the remote. |
 | `push.autoSetupRemote true` | First push of a branch sets its upstream. |
 | `commit.gpgsign true` | Sign every commit. |
 | `gpg.format ssh` | Sign with an SSH key instead of GPG. |
 | `rerere.enabled true` | Reuse recorded conflict resolutions. |
+| `safe.directory <path>` | Trust a repository owned by another user. |
 | `gc.reflogExpire` | Reflog retention; default 90 days. |
 | `gc.reflogExpireUnreachable` | Retention for unreachable reflog entries; default 30 days. |
+| `gc.pruneExpire` | Age before `git gc` deletes unreachable objects; default two weeks. |
 
 ## Sources
 
 - [Git reference manual](https://git-scm.com/docs): the official documentation for every command in this manual.
 - [Git 2.56.1 release notes](https://github.com/git/git/blob/v2.56.1/Documentation/RelNotes/2.56.1.adoc) and the [git-scm.com home page](https://git-scm.com/): the current release and its date.
 - [Upcoming breaking changes](https://git-scm.com/docs/BreakingChanges): the Git 3.0 defaults for branch name, SHA-256 and reftable, with no release date set.
-- [git-config](https://git-scm.com/docs/git-config): configuration keys, including `gpg.format`, `gpg.ssh.allowedSignersFile` and `push.autoSetupRemote`.
+- [git-config](https://git-scm.com/docs/git-config): configuration keys, including `gpg.format`, `gpg.ssh.allowedSignersFile`, `push.autoSetupRemote`, `safe.directory` and `gc.pruneExpire`.
+- [gitrevisions](https://git-scm.com/docs/gitrevisions): the ways to name a commit, including `HEAD~1`, `@{upstream}`, `HEAD@{2}` and ranges.
+- [git-diff](https://git-scm.com/docs/git-diff): two-dot and three-dot comparisons between branches.
+- [git-merge](https://git-scm.com/docs/git-merge): fast-forward merges, `--no-ff` and `--allow-unrelated-histories`.
 - [git-rebase](https://git-scm.com/docs/git-rebase): interactive actions, `--onto`, `--autosquash` and `--update-refs`.
 - [git-reset](https://git-scm.com/docs/git-reset) and [git-restore](https://git-scm.com/docs/git-restore): reset modes and restore sources.
+- [git-revert](https://git-scm.com/docs/git-revert): reverting ranges and merge commits with `-m`.
 - [git-push](https://git-scm.com/docs/git-push): `--force-with-lease` and `--force-if-includes`.
 - [git-bisect](https://git-scm.com/docs/git-bisect): the exit codes `git bisect run` understands.
-- [git-gc](https://git-scm.com/docs/git-gc): reflog retention defaults of 90 and 30 days.
+- [git-gc](https://git-scm.com/docs/git-gc): reflog retention defaults of 90 and 30 days and the two-week prune grace period.
 - [git-stash](https://git-scm.com/docs/git-stash), [git-reflog](https://git-scm.com/docs/git-reflog) and [git-fsck](https://git-scm.com/docs/git-fsck): stash storage and the recovery paths.
 - [Pro Git, second edition](https://git-scm.com/book/en/v2): the official book, for the concepts behind commits, branches and remotes.
 - [GnuPG agent documentation](https://www.gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html): why `GPG_TTY` must be set for passphrase prompts.

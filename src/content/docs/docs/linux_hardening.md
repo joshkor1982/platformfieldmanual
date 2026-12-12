@@ -10,9 +10,9 @@ Download the [Linux Hardening PDF](/field-manuals/linux_hardening.pdf) for offli
 
 ## About This Manual
 
-This manual walks you through locking down a Linux host that runs containers: accounts, SSH, the firewall, mandatory access control, audit, kernel settings, updates, file integrity, time, disk encryption, the container runtime, off-box logging and a scanner self-check, ending with a checklist you can run on every new host. It assumes you can manage services and read the journal, as taught in the [Linux and systemd Field Manual](/docs/linux_systemd/), and use SSH, as taught in the [SSH Field Manual](/docs/ssh/). It leaves Kubernetes cluster security to the [Kubernetes Security Field Manual](/docs/kubernetes_security/), runtime threat detection to the [Falco Field Manual](/docs/falco/) and credential storage to the [Secrets Field Manual](/docs/secrets/).
+This manual shows you how to lock down one Linux host that runs containers: accounts, SSH, the firewall, mandatory access control, audit, kernel settings, updates, file integrity, time, disk encryption, the container runtime, log forwarding and a scanner self-check. It ends with a checklist you can run on every new host. It assumes you can manage services and read the journal, as taught in the [Linux and systemd Field Manual](/docs/linux_systemd/), and use SSH, as taught in the [SSH Field Manual](/docs/ssh/). Other manuals own the neighboring topics: Kubernetes cluster security in the [Kubernetes Security Field Manual](/docs/kubernetes_security/), golden images and fleet-wide baselines in the [Node and VM Hardening Field Manual](/docs/node_hardening/), STIG scans in the [STIGs in Practice Field Manual](/docs/stigs/), runtime threat detection in the [Falco Field Manual](/docs/falco/) and credential storage in the [Secrets Field Manual](/docs/secrets/).
 
-Commands, keys and defaults were checked on 2026-12-09 against the OpenSSH, audit, nftables, firewalld, systemd and chrony manual pages, the kernel documentation, the Ubuntu and Red Hat documentation and the CIS benchmark listings. The manual covers the two families you meet in the field: **Ubuntu** 24.04 LTS and 26.04 LTS (26.04 ships OpenSSH 10.2, systemd 259, Linux 7.0, sudo-rs as the default `sudo` and chrony as the default time daemon) and **RHEL** 9.9 and 10.3 (both released 2026-11-11 with OpenSSH 9.9p1). Sample output appears only where it is deterministic. Commands that need root use `sudo`; where Ubuntu and RHEL differ, the Ubuntu command comes first.
+To harden a new host, read [Decide What You Defend](#decide-what-you-defend), then work down from [Lock Down Accounts and sudo](#lock-down-accounts-and-sudo), or run the [Hardening Checklist](#hardening-checklist) if you know the steps. If a change locked you out or broke a service, go straight to [When It Breaks](#when-it-breaks). Commands, keys and defaults were checked on 2026-12-09 against the OpenSSH, audit, nftables, firewalld, systemd and chrony manual pages, the kernel documentation, the Ubuntu and Red Hat documentation and the CIS benchmark listings. The manual covers two distribution families: **Ubuntu** 24.04 LTS and 26.04 LTS (26.04 ships OpenSSH 10.2, systemd 259, Linux 7.0, sudo-rs as the default `sudo` and chrony as the default time daemon) and **RHEL** 9.9 and 10.3 (both released 2026-11-11 with OpenSSH 9.9p1). Commands that need root use `sudo`; where Ubuntu and RHEL differ, the Ubuntu command comes first.
 
 Print the release you are on before you start:
 
@@ -22,45 +22,45 @@ $ cat /etc/os-release
 
 ## What It Is
 
-Hardening a host means three things: removing ways in, shrinking what an intruder can do after getting in, and keeping evidence of what happened. A default server install leaves all three loose. Password logins are allowed, every port a package opens is reachable, an administrator's mistake goes unrecorded, and logs live only on the machine an attacker would want to clean up.
+Hardening a host means three things: removing ways in, shrinking what an intruder can do after getting in, and keeping evidence of what happened. A default server install does none of the three well. Password logins are allowed, every port a package opens is reachable, an administrator's mistake goes unrecorded, and logs live only on the machine an attacker would want to clean up.
 
-A concrete example shows how the layers work together. An attacker steals a developer's laptop and finds an SSH key. On a hardened host the key alone gets nowhere from outside the management network, because the firewall drops SSH from other addresses. From inside it, the account has no blanket `sudo`, so the attacker cannot reach root. If they find another way, mandatory access control confines the compromised service, the audit log records each privileged command, and those records have already been shipped to a collector the attacker cannot reach.
+A concrete example shows how the layers work together. An attacker steals a developer's laptop and finds an SSH key. On a hardened host the key alone gets nowhere from outside the management network, because the firewall drops SSH from other addresses. From inside that network, the account has no `sudo` rule that grants every command, so the attacker cannot reach root. If they find another way, mandatory access control confines the compromised service, the audit log records each privileged command, and those records have already been shipped to a collector the attacker cannot reach.
 
-A few terms recur. **Least privilege** means each account and process gets only the access its job needs. **Mandatory access control** (MAC) is a kernel policy, AppArmor on Ubuntu and SELinux on RHEL, that confines programs even when they run as root. The **audit subsystem** (`auditd`) records security-relevant system calls. A **CIS Benchmark** is a published hardening baseline from the Center for Internet Security that scanners check a host against.
+A few terms recur. **Least privilege** means each account and process gets only the access its job needs. **Mandatory access control** (MAC) is a kernel policy, AppArmor on Ubuntu and SELinux on RHEL, that confines programs even when they run as root. The **audit subsystem** (`auditd`) records security-relevant system calls. A **CIS Benchmark** is a published hardening baseline from the Center for Internet Security that scanners check a host against. A **container runtime** (Docker, containerd, Podman) is the service that starts and stops containers on the host.
 
-Many steps here can lock you out of the host you are hardening. Each one carries a warning and a recovery path. The standing rule for all of them: keep a second session open, on the console or over SSH, until a fresh connection has proven the change.
+Many steps here can lock you out of the host you are hardening. Each one carries a warning and a recovery path. One rule applies to all of them: keep a second session open, on the console or over SSH, until a fresh connection has proven the change.
 
-## Threat Model for a Container Host
+## Decide What You Defend
 
-Hardening starts with knowing what you defend, from whom, and what you accept. Write this down once per fleet; every later section closes one of the gaps it names.
+Hardening starts with a **threat model**: a short written list of what you defend, from whom, and what risks you accept. Write it once per fleet. Every later section closes one of the gaps it names.
 
 What you defend on a host that runs containers:
 
-- The host kernel, which every container shares. A kernel escape is a host compromise.
-- The container runtime socket. Anyone who can talk to it can start a privileged container and own the host.
-- Credentials at rest: SSH keys, kubeconfigs, registry tokens, cluster join tokens, and the disk itself if the host is stolen or decommissioned carelessly.
+- The host kernel, which every container shares. A container that escapes through a kernel bug controls the host.
+- The container runtime socket, the local file through which you send the runtime commands. Anyone who can talk to it can start a privileged container and take full control of the host.
+- Credentials at rest: SSH keys, kubeconfig files (Kubernetes credentials), registry tokens, cluster join tokens, and the disk itself if the host is stolen or decommissioned carelessly.
 - The audit trail. An attacker who can edit or stop logging can hide.
 
 Who you defend against, in the order you usually meet them:
 
-- Internet scanners and credential stuffing against SSH and exposed cluster ports.
-- A compromised workload trying to reach the runtime socket, the kubelet, the cloud metadata service or another node.
+- Internet scanners, and automated login attempts with leaked username and password lists, against SSH and exposed cluster ports.
+- A compromised workload trying to reach the runtime socket, the kubelet (the Kubernetes agent on each node), the cloud metadata service or another node.
 - A person with a valid login doing more than their role allows, by accident or on purpose.
 - Someone with physical access to the disk.
 
-What you accept: containers share the kernel, so you do not get virtual machine isolation, and the runtime runs as root unless you go rootless.
+What you accept: containers share the kernel, so you do not get virtual machine isolation, and the runtime runs as root unless you run it rootless (as an ordinary user, covered in [Container Host Specifics](#container-host-specifics)).
 
-## Accounts and sudo
+## Lock Down Accounts and `sudo`
 
-Accounts come first because every other control assumes you know who did what. Nobody logs in as root, every person has their own account, and privilege comes through `sudo` rules that name commands. Shared accounts destroy the audit trail; a `sudo` rule that grants `ALL` is root with extra steps.
+Accounts come first because every other control assumes you know who did what. Nobody logs in as root, every person has their own account, and privilege comes through `sudo` rules that name commands. Shared accounts destroy the audit trail, because every action looks like the same person. A `sudo` rule that grants `ALL` gives full root access, so it is not a restriction.
 
-List accounts whose password field holds a usable hash, rather than a lock marker (`!` or `*`):
+Start by finding the accounts that can log in with a password. Each line of `/etc/shadow` holds an account's password hash; a hash that starts with `!` or `*` means the password is locked. List accounts whose password field holds a usable hash:
 
 ```console
 $ sudo awk -F: '$2 !~ /^[!*]/ {print $1}' /etc/shadow
 ```
 
-Find accounts with UID 0 other than root:
+The kernel treats any account with user ID (UID) 0 as root, whatever its name. Find accounts with UID 0 other than root:
 
 ```console
 $ awk -F: '$3 == 0 && $1 != "root"' /etc/passwd
@@ -72,7 +72,7 @@ Find accounts with an empty password field:
 $ sudo awk -F: '$2 == ""' /etc/shadow
 ```
 
-Lock the root password. `sudo` still works, and console recovery through single-user mode still works:
+Lock the root password. `sudo` still works afterward. Rescue and emergency mode at the console start `sulogin`, which by default refuses a locked root account. Before you lock it, confirm you have another way to get a root shell at the console, such as a boot loader entry that starts a shell:
 
 ```console
 $ sudo passwd -l root
@@ -102,7 +102,7 @@ Set a maximum password age for an existing user; values in `/etc/login.defs` app
 $ sudo chage -M 365 <user>
 ```
 
-Password quality comes from `pam_pwquality`, configured in `/etc/security/pwquality.conf`. Set the few values that matter and leave the credit settings alone; length beats complexity:
+Password rules and lockouts come from PAM (Pluggable Authentication Modules), the library stack that every login program calls to check a user. Password quality comes from the `pam_pwquality` module, configured in `/etc/security/pwquality.conf`. Set the few values below and leave the credit settings alone, because a long password resists guessing better than a short complex one:
 
 ```ini
 minlen = 14
@@ -112,7 +112,7 @@ usercheck = 1
 enforce_for_root
 ```
 
-Lockout after repeated failures comes from `pam_faillock`, configured in `/etc/security/faillock.conf`. On RHEL, turn it on with `sudo authselect enable-feature with-faillock`; on Ubuntu, add the `preauth`, `authfail` and `authsucc` lines to the PAM auth stack as `pam_faillock(8)` shows. The values:
+Lockout after repeated failures comes from `pam_faillock`, configured in `/etc/security/faillock.conf`. On RHEL, turn it on with `sudo authselect enable-feature with-faillock`; on Ubuntu, add the `preauth`, `authfail` and `authsucc` lines to the PAM auth stack as `pam_faillock(8)` shows. These values lock an account for 15 minutes (900 seconds) after 5 failures within 15 minutes:
 
 ```ini
 deny = 5
@@ -126,7 +126,7 @@ fail_interval = 900
 $ sudo faillock --user <user> --reset
 ```
 
-Put `sudo` rules in `/etc/sudoers.d/`, one file per role. The directory is read through `@includedir`, which skips file names that contain a dot or end in `~`, so name files without an extension. A rule names who, on which hosts, as whom, and what:
+Put `sudo` rules in `/etc/sudoers.d/`, one file per role. The directory is read through `@includedir`, which skips file names that contain a dot or end in `~`, so name files without an extension. A rule names who, on which hosts, as whom, and what. In this example, members of `cluster-ops` may restart containerd and read the journal as root, and members of `cluster-admins` may run anything:
 
 ```text
 Cmnd_Alias CONTAINER_OPS = /usr/bin/systemctl restart containerd, /usr/bin/journalctl
@@ -154,13 +154,13 @@ Restrict `su` to one group so a stolen password alone cannot reach root: `auth r
 
 ## SSH Hardening
 
-With accounts in order, close the main remote way in. The goal is keys only, no root login, a named group of who may connect, and the distribution's algorithm defaults. The [SSH Field Manual](/docs/ssh/) explains each `sshd_config` keyword and key management; this section turns them into a fleet baseline you can roll out without locking yourself out.
+With accounts in order, close the main remote way into the host. The goal is keys only, no root login, a named group of who may connect, and the distribution's algorithm defaults. The [SSH Field Manual](/docs/ssh/) explains each `sshd_config` keyword and key management; this section turns them into a fleet baseline you can roll out without locking yourself out.
 
 :::caution
-A wrong `sshd_config` locks you out of every host that gets it. Before each change, open a second SSH session and leave it connected, test the configuration with `sshd -t`, and know how to reach the console (hypervisor, IPMI, cloud serial console) if both sessions die.
+A wrong `sshd_config` locks you out of every host that gets it. Before each change, open a second SSH session and leave it connected, test the configuration with `sshd -t`, and know how to reach the console if both sessions die: the hypervisor console, the server's management controller (IPMI, see the [Servers and Out-of-Band Management Field Manual](/docs/servers_oob/)) or the cloud serial console.
 :::
 
-Both families include `/etc/ssh/sshd_config.d/*.conf` at the top of `sshd_config`, and sshd keeps the first value it reads for each keyword. A drop-in therefore overrides the main file, and a drop-in named `00-` wins over the `50-cloud-init.conf` that cloud images ship. Write `/etc/ssh/sshd_config.d/00-hardening.conf`:
+Both families include `/etc/ssh/sshd_config.d/*.conf` at the top of `sshd_config`, and sshd keeps the first value it reads for each keyword. A drop-in therefore overrides the main file, and a drop-in named `00-` takes priority over the `50-cloud-init.conf` that cloud images ship. Write `/etc/ssh/sshd_config.d/00-hardening.conf`:
 
 ```text
 PermitRootLogin no
@@ -211,19 +211,19 @@ $ ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password <user>@<ho
 
 Expected result: `Permission denied (publickey)`.
 
-Keep `authorized_keys` tight. With the default `StrictModes yes`, sshd ignores a key file that others can write; keep `~/.ssh` at mode 700 and the file at 600. Restrict what an automation key may do with options in front of the key:
+Keep `authorized_keys` files strict. With the default `StrictModes yes`, sshd ignores a key file that others can write; keep `~/.ssh` at mode 700 and the file at 600. Restrict what an automation key may do with options in front of the key. In this line, `restrict` turns off forwarding and terminal allocation, `from=` accepts the key only from the given range, and `command=` runs one fixed program whatever the client asks for:
 
 ```text
 restrict,from="192.0.2.0/24",command="/usr/local/bin/backup-pull" ssh-ed25519 AAAA... backup@ci
 ```
 
 :::note
-Ubuntu 22.10 and later start sshd through socket activation (`ssh.socket`). A systemd generator copies `Port` and `ListenAddress` from `sshd_config` into the socket unit, so after changing either, run `sudo systemctl daemon-reload` and `sudo systemctl restart ssh.socket`, or the host keeps listening on the old port.
+Ubuntu 22.10 and later start sshd through socket activation (`ssh.socket`). A systemd generator copies `Port` and `ListenAddress` from `sshd_config` into the socket unit, so after changing either, run `sudo systemctl daemon-reload` and `sudo systemctl restart ssh.socket`, or the host keeps listening on the old port. [sshd Still Listens on the Old Port](#sshd-still-listens-on-the-old-port) shows how to check.
 :::
 
 ### Throttle Repeated Failures
 
-Keys stop password guessing, but scanners still fill the log and consume connections. OpenSSH 9.8 and later include `PerSourcePenalties`, which throttles source addresses that keep failing authentication and is on by default upstream. That covers Ubuntu 25.04 and later (26.04 ships 10.2), RHEL 10 and RHEL 9.8 and later (9.9p1). Confirm it on your host:
+Keys stop password guessing, but scanners still fill the log and use up connection slots. OpenSSH 9.8 and later include `PerSourcePenalties`, which throttles source addresses that keep failing authentication and is on by default upstream. That covers Ubuntu 25.04 and later (26.04 ships 10.2), RHEL 10 and RHEL 9.8 and later (9.9p1). Confirm it on your host:
 
 ```console
 $ sudo sshd -T | grep -i persourcepenalties
@@ -253,17 +253,17 @@ $ sudo fail2ban-client status sshd
 
 ### Add a Second Factor
 
-A stolen key is still a working key. `libpam-google-authenticator` (Ubuntu) or `google-authenticator` (EPEL on RHEL) adds a time-based code as a second factor. Each user runs `google-authenticator` once, the PAM `sshd` stack gets `auth required pam_google_authenticator.so`, and sshd needs `KbdInteractiveAuthentication yes` plus `AuthenticationMethods publickey,keyboard-interactive` so the key is checked first and the code second. Test it on one host with the module's `nullok` option, so users without a code are not locked out yet, before you roll it to a fleet.
+A stolen key is still a working key. `libpam-google-authenticator` (Ubuntu) or `google-authenticator` (from EPEL, Extra Packages for Enterprise Linux, on RHEL) adds a time-based one-time code (TOTP) from a phone app as a second factor. Each user runs `google-authenticator` once, the PAM `sshd` stack gets `auth required pam_google_authenticator.so`, and sshd needs `KbdInteractiveAuthentication yes` plus `AuthenticationMethods publickey,keyboard-interactive` so the key is checked first and the code second. Test it on one host with the module's `nullok` option, so users without a code are not locked out yet, before you roll it to a fleet.
 
-## The Firewall
+## Close Ports With the Firewall
 
-SSH is now locked down, but every other listening port is still reachable. The firewall closes them: default deny inbound, SSH from the management range only, the cluster ports a node needs, and a logged drop for everything else. On Ubuntu, write nftables directly; on RHEL, drive firewalld, which writes nftables for you. The [Networking Field Manual](/docs/networking/) covers both tools in general.
+SSH is now locked down, but every other listening port is still reachable. The firewall closes them: it denies inbound traffic by default, accepts SSH from the management range only, accepts the cluster ports a node needs, and logs and drops everything else. On Ubuntu, write nftables rules directly; on RHEL, use firewalld, which writes nftables rules for you. The [Networking Field Manual](/docs/networking/) covers both tools in general.
 
 :::caution
-A ruleset that lacks your management range or the SSH port drops your own session and every session after it. Before the first load, open a console you can reach without the network, and check the file with `nft -c -f` so a syntax error cannot leave the host half-configured. Keep the loopback and established-connection rules; without them DNS, the cluster and your own session break.
+A ruleset that lacks your management range or the SSH port drops your own session and every session after it. Before the first load, open a console you can reach without the network, and check the file with `nft -c -f` so a syntax error cannot leave the host half-configured. Keep the loopback and established-connection rules; without them, DNS, the cluster and your own session break.
 :::
 
-Ubuntu installs ufw as its default frontend. Two managers on one host fight, so disable ufw before you load your own ruleset:
+Ubuntu installs ufw (Uncomplicated Firewall) as its default frontend. Two firewall managers on one host overwrite each other's rules, so disable ufw before you load your own ruleset:
 
 ```console
 $ sudo ufw disable
@@ -302,13 +302,13 @@ table inet filter {
 
 - `<1>` Declaring the table and then deleting it replaces only your own table on every reload. The common `flush ruleset` line instead wipes every table on the host, including the ones Docker, kube-proxy, the CNI plugin and fail2ban created, and cuts container traffic until they restart.
 - `<2>` The addresses allowed to reach SSH. Never leave this as the whole internet.
-- `<3>` The node and control plane addresses. A CNI that uses an overlay adds its own ports; check the CNI's documentation.
+- `<3>` The node and control plane addresses. The CNI (Container Network Interface) plugin connects pods across nodes; one that uses an overlay network adds its own ports, so check its documentation.
 - `<4>` `policy drop` is the default deny; every rule below it is an exception.
-- `<5>` SSH only from management. A jump host in this range is the normal shape.
-- `<6>` The Kubernetes defaults: API server 6443, etcd 2379-2380, kubelet 10250, kube-proxy 10256, then NodePort 30000-32767. A container host outside a cluster deletes these lines.
+- `<5>` SSH only from management. The usual setup is a jump host (one hardened host that administrators connect through) in this range.
+- `<6>` The Kubernetes defaults: API server 6443, etcd 2379-2380, kubelet 10250, kube-proxy 10256, then the NodePort range 30000-32767 (ports Kubernetes opens on every node to expose a service). A container host outside a cluster deletes these lines.
 - `<7>` The line above logs what reaches the bottom, rate limited so a scan cannot fill the journal; the prefix is what you search for later. Then the packet is counted and dropped.
 
-There is no `forward` chain on purpose. Docker and CNI plugins install their own forward rules in their own tables, and a drop verdict in any base chain is final, so a `policy drop` forward chain in your table overrides their accepts and cuts container traffic. Leave forwarding to the runtime.
+The ruleset has no `forward` chain, and that is deliberate. Docker and CNI plugins install their own forward rules in their own tables. A drop verdict in any base chain is final, so a `policy drop` forward chain in your table overrides their accepts and cuts container traffic. Leave forwarding to the runtime.
 
 Check the file without applying it:
 
@@ -334,7 +334,7 @@ $ sudo systemctl enable --now nftables
 $ sudo journalctl -k --since -1h -g 'nft-drop'
 ```
 
-On RHEL, firewalld is the manager and the `public` zone is the default. Print what it currently allows:
+On RHEL, firewalld is the manager. It groups interfaces into zones, each with its own rules, and the `public` zone is the default. Print what it currently allows:
 
 ```console
 $ sudo firewall-cmd --list-all
@@ -370,11 +370,11 @@ Apply the permanent configuration, keeping connection state:
 $ sudo firewall-cmd --reload
 ```
 
-Confirm from the second session. `firewall-cmd --get-active-zones` shows which interface sits in which zone; a node with two NICs often has its cluster NIC in the wrong one. `firewall-cmd --runtime-to-permanent` keeps runtime changes you made while testing.
+Confirm from the second session. `firewall-cmd --get-active-zones` shows which interface sits in which zone; a node with two network interfaces often has its cluster interface in the wrong one. `firewall-cmd --runtime-to-permanent` keeps runtime changes you made while testing.
 
 ## Mandatory Access Control
 
-The firewall limits who can reach a service; mandatory access control limits what the service can touch once reached. Keep AppArmor (Ubuntu) and SELinux (RHEL) enforcing. When something is denied, read the denial and fix the policy; turning MAC off to make a service start is the move this section exists to prevent.
+The firewall limits who can reach a service; mandatory access control limits what the service can touch once reached. Keep AppArmor (Ubuntu) and SELinux (RHEL) enforcing. When something is denied, read the denial and fix the policy. Do not turn MAC off to make a service start: that removes the protection from every service on the host.
 
 ### AppArmor on Ubuntu
 
@@ -384,7 +384,7 @@ Show what is loaded and in which mode:
 $ sudo aa-status
 ```
 
-Profiles live in `/etc/apparmor.d/`, traditionally named after the binary's path with `/` replaced by `.`. Ubuntu 24.04 and later ship many more profiles, including ones that gate unprivileged user namespaces; a program that stops working after an upgrade has usually met one.
+A profile is the AppArmor policy for one program. Profiles live in `/etc/apparmor.d/`, usually named after the binary's path with `/` replaced by `.` (for example `usr.sbin.chronyd`). Ubuntu 24.04 and later ship many more profiles, including ones that gate unprivileged user namespaces; a program that stops working after an upgrade has usually met one.
 
 Read recent denials. They arrive as kernel messages tagged `apparmor="DENIED"`, with `profile=` naming the policy and `name=` the path it wanted:
 
@@ -418,7 +418,7 @@ $ sudo apparmor_parser -r /etc/apparmor.d/<profile-name>
 
 ### SELinux on RHEL
 
-Print the mode; the only acceptable answer on a production host is `Enforcing`:
+SELinux gives every process and file a label (its context), and the policy says which process labels, called domains or types, may touch which file labels. Print the mode; the only acceptable answer on a production host is `Enforcing`:
 
 ```console
 $ getenforce
@@ -426,7 +426,7 @@ $ getenforce
 
 The persistent setting is `SELINUX=enforcing` in `/etc/selinux/config`. Setting `disabled` there no longer turns SELinux fully off on current RHEL; a host that must boot without it uses the `selinux=0` kernel parameter, and you should not have one.
 
-Read recent denials with user and context names resolved:
+SELinux records each denial as an AVC (access vector cache) message in the audit log. Read recent denials with user and context names resolved:
 
 ```console
 $ sudo ausearch -m AVC,USER_AVC -ts recent -i
@@ -438,7 +438,7 @@ Get a plain-language explanation; this needs the `setroubleshoot-server` package
 $ sudo sealert -a /var/log/audit/audit.log
 ```
 
-Most denials have one of three fixes, and a custom policy module is the last resort, not the first. A service listening on a port the policy does not know needs the port added to the right type (use `-m` instead of `-a` when `semanage port -l` shows the port already assigned to another type):
+Most denials have one of three fixes, and a custom policy module is the last option, not the first. A service listening on a port the policy does not know needs the port added to the right type (use `-m` instead of `-a` when `semanage port -l` shows the port already assigned to another type):
 
 ```console
 $ sudo semanage port -a -t http_port_t -p tcp <port>
@@ -486,11 +486,11 @@ $ sudo semanage permissive -a <domain>_t
 
 `restorecon -nvr <path>` reports mislabeled files under a path without changing anything; run it before you blame the policy.
 
-## Audit Logging With auditd
+## Record Privileged Actions With `auditd`
 
-The sections so far prevent; this one proves. auditd records who did what at the system call level: every change to `sudo` rules, every write under `/etc`, every command a logged-in user runs as root.
+The sections so far prevent attacks; this one records evidence. auditd records who did what at the system call level: every change to `sudo` rules, every write under `/etc`, every command a logged-in user runs as root. Each record carries the **audit user ID** (`auid`), the UID the person logged in with, which stays the same after `sudo` or `su`. That is how a root command traces back to a person.
 
-Install the package (`auditd` on Ubuntu, `audit` on RHEL), then write rules as files in `/etc/audit/rules.d/`, which `augenrules` merges in natural sort order. Write `/etc/audit/rules.d/50-hardening.rules`:
+Install the package (`auditd` on Ubuntu, `audit` on RHEL), then write rules as files in `/etc/audit/rules.d/`, which `augenrules` merges in natural sort order. Each rule ends with `-k <key>`, a label you search for later. Write `/etc/audit/rules.d/50-hardening.rules`:
 
 ```text
 -D
@@ -515,10 +515,10 @@ Install the package (`auditd` on Ubuntu, `audit` on RHEL), then write rules as f
 What each group does, top to bottom:
 
 - `-D` deletes existing rules, `-b` sets the kernel backlog, and `-f 1` makes a failure print a kernel message rather than panic the host.
-- The `sudoers` and `etc_changes` rules are the system call form of a file watch. `perm=wa` means write and attribute change. `auditctl(8)` requires the `arch` field before `perm` (and before `-S`), so it knows which system call table to use. `dir=` watches a whole tree, and `/etc` is noisy during package upgrades; see "Audit Log Fills the Disk" if it is too noisy for you.
+- The `sudoers` and `etc_changes` rules are the system call form of a file watch. `perm=wa` means write and attribute change. `auditctl(8)` requires the `arch` field before `perm` (and before `-S`), so it knows which system call table to use. `dir=` watches a whole tree, and `/etc` is noisy during package upgrades; see [Audit Log Fills the Disk](#audit-log-fills-the-disk) if it produces too many records.
 - The `runtime_config` rules record changes to the runtime's configuration, and the `runtime_sock` rules record changes to the sockets' owner or mode, such as someone making the Docker socket world-writable.
-- The `priv_cmd` rules record commands run as root by a real logged-in user: `sudo`, `su` and setuid programs. x86_64 needs both the b64 and b32 rules because system call numbers differ between the two tables.
-- `-e 2` locks the rules until reboot. An attacker with root cannot quietly remove a rule; neither can you, so it goes last and only once the rules are stable.
+- The `priv_cmd` rules record commands run as root by a real logged-in user: `sudo`, `su` and setuid programs (programs that run as their owner, usually root, whoever starts them). `auid>=1000` selects human accounts, and `auid!=unset` skips system services that never logged in. x86_64 needs both the b64 and b32 rules because system call numbers differ between the two tables.
+- `-e 2` locks the rules until reboot. An attacker with root cannot quietly remove a rule. Neither can you, so it goes last, and you add it only once the rules are stable.
 
 A path watch does not record clients that `connect()` to a socket: the kernel's permission classes for audit cover opening, writing and attribute changes, and `connect()` is in none of them. To see who talks to the runtime, use the runtime's own API logs, the Kubernetes API audit log, or a runtime security tool such as [Falco](/docs/falco/).
 
@@ -562,7 +562,9 @@ Which rule keys fire most; this is how you find a noisy rule:
 $ sudo aureport -k --summary
 ```
 
-`aureport -m` lists account modifications: new users, group edits, password changes. Keep the log bounded in `/etc/audit/auditd.conf`. These five lines decide whether a full disk stops the host or only the log (`max_log_file` is in megabytes):
+`aureport -m` lists account modifications: new users, group edits, password changes.
+
+Keep the log bounded in `/etc/audit/auditd.conf`. These five lines decide whether a full disk stops the host or only the log. This example keeps at most 10 files of 50 megabytes each (`max_log_file` is in megabytes), warns through syslog when free space falls below the first threshold, and stops audit writes when it falls below the admin threshold:
 
 ```ini
 max_log_file = 50
@@ -574,9 +576,9 @@ admin_space_left_action = suspend
 
 `suspend` stops writing audit records when the admin threshold is crossed; `halt` stops the host. Choose `halt` only where the compliance regime says a host must not run unaudited, and only after testing what that does to a cluster node.
 
-## Kernel and sysctl Hardening
+## Harden Kernel Settings With `sysctl`
 
-With the system call trail in place, turn to the kernel itself. A handful of kernel settings close whole classes of attack at no cost. Write them to `/etc/sysctl.d/60-hardening.conf`; the file name sorts after the distribution's own files, so your values win:
+With the audit trail in place, turn to the kernel itself. `sysctl` reads and sets kernel parameters at runtime, and files in `/etc/sysctl.d/` set them at every boot. A short list of parameters blocks several common attack techniques without affecting normal workloads. Write them to `/etc/sysctl.d/60-hardening.conf`; the file name sorts after the distribution's own files, so your values take effect:
 
 ```ini
 kernel.kptr_restrict = 2                   # <1>
@@ -611,10 +613,10 @@ net.ipv6.conf.all.accept_source_route = 0
 - `<3>` A process may trace only its own descendants. Value 1 keeps debuggers working on programs they start; value 2 limits attaching to processes with `CAP_SYS_PTRACE`; value 3 forbids it entirely and cannot be undone until reboot.
 - `<4>` Unprivileged `bpf()` is off. Ubuntu and RHEL already default to 2, which an administrator can change at runtime; value 1 cannot be undone until reboot. Container runtimes and CNIs load BPF programs as root and are unaffected.
 - `<5>` The hard link, symlink, FIFO and regular-file protections stop a class of races in world-writable sticky directories such as `/tmp`; value 2 extends the FIFO and file protections to group-writable sticky directories.
-- `<6>` Loose reverse path filtering. Strict mode (1) drops legitimate traffic on multi-homed cluster nodes with asymmetric routes; loose mode still drops packets from addresses with no route at all. Some CNIs document their own `rp_filter` requirements; check yours before applying.
-- `<7>` No ICMP redirects in either direction and no source routing. A host is not a router and must not let a neighbor rewrite its routes.
+- `<6>` Loose reverse path filtering. Reverse path filtering drops a packet whose source address the host has no route back to, which stops many spoofed packets. Strict mode (1) drops legitimate traffic on multi-homed cluster nodes with asymmetric routes; loose mode still drops packets from addresses with no route at all. Some CNIs document their own `rp_filter` requirements; check yours before applying.
+- `<7>` No ICMP redirects in either direction and no source routing. An ICMP redirect is a message that tells a host to send traffic through a different router; source routing lets the sender choose the path. A host is not a router and must not let a neighbor rewrite its routes. `log_martians` logs packets with impossible source addresses.
 
-Two settings are absent on purpose. `net.ipv4.ip_forward` must stay at 1 on a container host; the runtime sets it and containers need it. `kernel.kexec_load_disabled=1` cannot be undone until reboot and breaks kdump crash dumps, so set it only where you do not collect them.
+Two settings are left out deliberately. `net.ipv4.ip_forward` must stay at 1 on a container host; the runtime sets it and containers need it. `kernel.kexec_load_disabled=1` cannot be undone until reboot and breaks kdump (the service that saves a memory dump when the kernel crashes), so set it only where you do not collect crash dumps.
 
 Apply every file in the sysctl directories:
 
@@ -629,9 +631,9 @@ $ sysctl net.ipv4.conf.all.accept_redirects
 net.ipv4.conf.all.accept_redirects = 0
 ```
 
-## Unattended Security Updates and Reboot Windows
+## Install Security Updates Without Surprise Reboots
 
-A hardened configuration decays as vulnerabilities are published against the packages under it, so security updates should install themselves. Reboots happen in a window you choose, or not at all on a node the cluster must drain first. The failure to design against is a node rebooting at 02:00 with ten pods on it and no drain.
+A hardened host becomes less secure each time a vulnerability is published against a package it runs, so security updates should install themselves. Reboots happen in a window you choose, or not at all on a node the cluster must drain first. Draining moves the pods off a node before it goes down. The failure to prevent is a node rebooting at 02:00 with ten pods on it and no drain.
 
 On Ubuntu, `unattended-upgrades` is installed and enabled by default and pulls from the `-security` origin. Confirm the two switches in `/etc/apt/apt.conf.d/20auto-upgrades` are on:
 
@@ -650,7 +652,7 @@ Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
 Unattended-Upgrade::Automatic-Reboot-Time "03:00";
 ```
 
-`Automatic-Reboot "false"` on a cluster node means a kernel update waits for you. Set it to `"true"` with a time only on hosts nothing depends on, or hand reboots to a cluster-aware tool that drains first.
+`Automatic-Reboot "false"` on a cluster node means a kernel update waits for you. Set it to `"true"` with a time only on hosts nothing depends on, or hand reboots to a cluster-aware tool that drains first, as the [Node and VM Hardening Field Manual](/docs/node_hardening/) shows with kured.
 
 Simulate a run and read what it would do:
 
@@ -685,9 +687,9 @@ The package also ships `dnf-automatic-download.timer`, `dnf-automatic-install.ti
 $ sudo dnf needs-restarting -r
 ```
 
-## File Integrity With AIDE
+## Detect Changed Files With AIDE
 
-Updates change files you expect to change; file integrity monitoring catches the ones you did not. AIDE (Advanced Intrusion Detection Environment) hashes the files you choose and reports what changed since a baseline: the modified binary, the extra `authorized_keys` line, the new setuid file. It works only if you re-baseline after every planned change; a report that is always 400 lines long goes unread.
+Updates change files you expect to change; file integrity monitoring catches the ones you did not. AIDE (Advanced Intrusion Detection Environment) hashes the files you choose and reports what changed since a baseline, the database of hashes you accepted as good. It finds the modified binary, the extra `authorized_keys` line, the new setuid file. It works only if you rebuild the baseline after every planned change; a report that is always 400 lines long goes unread.
 
 On Ubuntu, install `aide`; the configuration is `/etc/aide/aide.conf` with fragments under `/etc/aide/aide.conf.d/`. Build the first database and, when asked, install it as the baseline:
 
@@ -723,7 +725,7 @@ After patching or a planned change, check first, read the differences, then acce
 
 ## Time Sync as a Security Control
 
-Integrity checks, certificates, Kerberos and audit evidence all assume the clocks agree. A host whose clock drifts fails TLS handshakes in ways that look like network faults (the [TLS and Certificates Field Manual](/docs/tls_certificates/) shows the symptom), and its audit log cannot be lined up against anyone else's. Treat time as a security dependency and authenticate it with **NTS** (Network Time Security), which signs time responses so an attacker on the path cannot shift your clock.
+Integrity checks, certificates, Kerberos and audit evidence all assume the clocks agree. A host whose clock is wrong fails TLS handshakes in ways that look like network faults (the [TLS and Certificates Field Manual](/docs/tls_certificates/) shows the symptom), and its audit log cannot be lined up against anyone else's. Treat time as a security dependency and authenticate it with **NTS** (Network Time Security), which signs time responses so an attacker on the path cannot shift your clock.
 
 chrony is the default time daemon on RHEL and, since 25.10, on Ubuntu, where it comes configured for NTS against Ubuntu's own time servers; Ubuntu 24.04 still uses `systemd-timesyncd`, which has no NTS, so install `chrony` there. To use your own servers, add a file under `/etc/chrony/sources.d/` on Ubuntu (then `sudo chronyc reload sources`) or edit `/etc/chrony.conf` on RHEL and restart `chronyd`:
 
@@ -744,7 +746,7 @@ List the sources; `^*` marks the one currently selected, `^?` a source that is u
 $ chronyc sources -v
 ```
 
-Confirm NTS authenticated each server; without this check, `nts` in the configuration is a wish, not a control:
+Confirm NTS authenticated each server. `nts` in the configuration only asks for authentication; this command shows whether it happened. `NTS` in the `Mode` column shows chrony loaded the `nts` option for that server. A nonzero `Cook` column (cookies, the tokens the server hands out after a successful key exchange, normally 8) shows the key exchange worked. An `Atmp` value above 1 means key establishment keeps failing:
 
 ```console
 $ chronyc -N authdata
@@ -752,7 +754,7 @@ $ chronyc -N authdata
 
 ## Disk Encryption at Rest and Secure Boot
 
-Everything so far protects a running host. LUKS (Linux Unified Key Setup) disk encryption protects data on a disk that leaves your control: a stolen laptop, a drive returned under warranty, a decommissioned node. It does nothing against an attacker on the running host. Secure Boot and a key sealed in the TPM (Trusted Platform Module) let the host open its disk at boot without a passphrase, while refusing to release the key if the boot chain changed.
+Everything so far protects a running host. LUKS (Linux Unified Key Setup) disk encryption protects data on a disk that leaves your control: a stolen laptop, a drive returned under warranty, a decommissioned node. It does nothing against an attacker on the running host. Secure Boot and a key sealed in the TPM (Trusted Platform Module, a security chip on the motherboard or in the firmware) let the host open its disk at boot without a passphrase, while refusing to release the key if the boot chain changed. A LUKS2 volume, the default format on both families, holds up to 32 **key slots**, each a separate way to open the same disk: a passphrase, a recovery key or a TPM binding. The **header** at the start of the volume holds those slots, and losing it makes the data unreadable.
 
 :::caution
 Losing every LUKS key slot and the header means losing the data, with no recovery. Before you add, wipe or rebind any slot, back up the header, and keep a passphrase or recovery key slot that does not depend on the TPM. A firmware update or a Secure Boot change can invalidate a TPM binding at any time.
@@ -797,11 +799,11 @@ $ mokutil --sb-state
 SecureBoot enabled
 ```
 
-`bootctl status` gives the same answer with firmware and TPM details. A host that must load an unsigned kernel module (some GPU and storage drivers) either signs it with a Machine Owner Key enrolled through `mokutil --import` or does not run Secure Boot. Decide that before you bind the disk to PCR 7, because enrolling a Machine Owner Key changes PCR 7.
+`bootctl status` gives the same answer with firmware and TPM details. A host that must load an unsigned kernel module (some GPU and storage drivers) either signs it with a Machine Owner Key (MOK, a signing key you add to the boot loader's trusted list) enrolled through `mokutil --import`, or does not run Secure Boot. Decide that before you bind the disk to PCR 7, because enrolling a Machine Owner Key changes PCR 7.
 
 ## Container Host Specifics
 
-The host is now locked down; the container runtime is the last large way to root. The runtime socket is root, so the goals are rootless where you can, user namespaces where you cannot, no privileged containers, and the host firewall and MAC left on. Everything here keeps a workload compromise from becoming a host compromise. The [Docker Field Manual](/docs/docker/) and [Podman Field Manual](/docs/podman/) cover the runtimes themselves.
+The host is now locked down, but the container runtime still offers a direct path to root: whoever controls the runtime socket can start a container with full host access. The goals are to run the runtime rootless where you can, use user namespaces where you cannot (they map root inside a container to an unprivileged UID on the host), run no privileged containers, and leave the host firewall and MAC on. Everything here keeps a workload compromise from becoming a host compromise. The [Docker Field Manual](/docs/docker/) and [Podman Field Manual](/docs/podman/) cover the runtimes themselves.
 
 The Docker socket `/var/run/docker.sock` is owned by root and the `docker` group, and Docker's own documentation says the group grants root-level privileges. Treat membership as a `sudo ALL` grant. List who has it:
 
@@ -822,7 +824,7 @@ Set the daemon defaults in `/etc/docker/daemon.json` so every container inherits
 }
 ```
 
-`no-new-privileges` stops processes gaining privilege through setuid binaries. `live-restore` keeps containers running across a daemon restart, so patching the runtime no longer forces a workload outage. `icc: false` stops containers on the default bridge from talking to each other. `userns-remap` maps container root to an unprivileged range for the `dockremap` user from `/etc/subuid`; it hides existing images and containers, so turn it on when you build the host, not after.
+`no-new-privileges` stops processes from gaining privilege through setuid binaries. `live-restore` keeps containers running across a daemon restart, so patching the runtime no longer forces a workload outage. `icc: false` stops containers on the default bridge from talking to each other. `userns-remap` maps container root to an unprivileged range for the `dockremap` user from `/etc/subuid`; it hides existing images and containers, so turn it on when you build the host, not after.
 
 Rootless Docker runs the whole daemon as an ordinary user, so a daemon compromise is a user compromise. Set it up as that user after installing `uidmap`:
 
@@ -839,7 +841,7 @@ true
 
 When Podman must run as root, give each container its own user namespace with `--userns=auto`, so root inside is an unprivileged UID outside; it needs a `containers` range in `/etc/subuid` and `/etc/subgid`.
 
-Never run `--privileged`. It disables the dropped capabilities, the device restrictions, the read-only kernel mounts, seccomp, and AppArmor or SELinux confinement in one flag; a privileged container is the host. Run with the smallest capability set, no new privileges, a read-only root filesystem and a process limit instead:
+Never run `--privileged`. One flag turns off the dropped capabilities, the device restrictions, the read-only kernel mounts, seccomp (the system call filter), and AppArmor or SELinux confinement, so a privileged container has the same access as root on the host. Run with the smallest capability set, no new privileges, a read-only root filesystem and a process limit instead:
 
 ```console
 $ podman run --cap-drop=all --security-opt no-new-privileges --read-only --pids-limit 256 --rm <image>
@@ -859,7 +861,7 @@ Ubuntu 24.04 and later restrict unprivileged user namespaces through AppArmor (`
 
 ## Logging Off the Box
 
-Every record so far lives on the host, and logs that live only on the host die with it and lie for whoever owns it. Ship the journal and the audit log to a collector, over TLS, as they are written, and keep a bounded local copy for triage. The [Observability Field Manual](/docs/observability/) covers the collector side.
+Every record so far lives on the host. Logs that stay only on the host are lost when the disk fails, and an attacker with root can edit them. Send the journal and the audit log to a collector, a central log server on another machine, over TLS as they are written, and keep a bounded local copy for troubleshooting. The [Fluent Bit Field Manual](/docs/fluent_bit/) covers running a log-shipping agent and sending its records to a backend.
 
 Make the local journal persistent and bounded, and forward to the local syslog socket, in `/etc/systemd/journald.conf.d/10-hardening.conf`:
 
@@ -872,7 +874,7 @@ ForwardToSyslog=yes
 
 Restart `systemd-journald` after editing. RHEL's rsyslog reads the journal directly through `imjournal`, so the forward setting is harmless there; on Ubuntu, rsyslog reads the forwarded socket.
 
-Install `rsyslog` if the host lacks it (Debian 12 and later do not install it by default), then forward everything over TLS to the collector. The CA, certificate and key come from your PKI; `x509/name` makes the client check the collector's certificate name, so a spoofed collector cannot harvest your logs. Write `/etc/rsyslog.d/60-forward.conf`:
+Install `rsyslog` if the host lacks it (Debian 12 and later do not install it by default), then forward everything over TLS to the collector. The certificate authority (CA) file, client certificate and key come from your internal certificate authority, as the [TLS and Certificates Field Manual](/docs/tls_certificates/) explains. `x509/name` makes the client check the name in the collector's certificate, so a server that pretends to be the collector cannot receive your logs. Write `/etc/rsyslog.d/60-forward.conf`:
 
 ```text
 global(
@@ -897,7 +899,7 @@ action(
 )
 ```
 
-The disk-assisted queue (`queue.filename`) and unlimited retries mean a collector outage buffers locally instead of losing events. Restart `rsyslog`, then send a test line and confirm it arrives at the collector:
+The disk-assisted queue (`queue.filename`) and unlimited retries mean a collector outage buffers locally instead of losing events. Restart `rsyslog`, then send a test line and confirm it arrives at the collector. `logger` writes one message to the local log:
 
 ```console
 $ logger -t hardening-test "forwarding check from $(hostname)"
@@ -907,11 +909,11 @@ Send the audit log too: set `active = yes` in `/etc/audit/plugins.d/syslog.conf`
 
 Without rsyslog, `systemd-journal-upload` posts the journal to a `systemd-journal-remote` receiver (port 19532 by default), configured with `URL=`, `ServerKeyFile=`, `ServerCertificateFile=` and `TrustedCertificateFile=` in `/etc/systemd/journal-upload.conf`; it suits a collector that speaks the journal format.
 
-## CIS Style Self-Check
+## Check the Host Against a CIS Benchmark
 
 With every control in place, a scanner tells you what you forgot and gives you a number to track over time. The number is not a risk score. Read the failures, decide which ones matter for the host's role, and record the ones you reject with a reason; that record is worth more to an auditor than a higher score.
 
-The CIS Benchmarks publish two profiles. Level 1 is a baseline any organization can adopt with little performance or usability impact; Level 2 is defense in depth for environments where security outweighs convenience, and some of its items break things if applied carelessly. Each recommendation is tagged Automated (a scanner can check it) or Manual. As of 2026-12-09, CIS lists benchmarks for Ubuntu 24.04 (v2.0.0), Ubuntu 26.04 (v1.0.0), RHEL 9 (v3.0.1) and RHEL 10 (v1.0.1).
+The CIS Benchmarks publish two profiles. Level 1 is a baseline any organization can adopt with little performance or usability impact. Level 2 adds further layers of controls for environments where security matters more than convenience, and some of its items break services if you apply them without testing. Each recommendation is tagged Automated (a scanner can check it) or Manual. As of 2026-12-09, CIS lists benchmarks for Ubuntu 24.04 (v2.0.0), Ubuntu 26.04 (v1.0.0), RHEL 9 (v3.0.1) and RHEL 10 (v1.0.1).
 
 ### Lynis
 
@@ -931,7 +933,7 @@ Warnings need action; suggestions are optional improvements. `lynis show details
 
 ### OpenSCAP
 
-OpenSCAP evaluates a SCAP data stream (a machine-readable benchmark), and the `scap-security-guide` package ships the CIS, STIG and other profiles for the distribution. On RHEL, install `openscap-scanner` and `scap-security-guide`, then list the profiles in the data stream:
+OpenSCAP evaluates a SCAP (Security Content Automation Protocol) data stream, a machine-readable benchmark. The `scap-security-guide` package ships the CIS, STIG and other profiles for the distribution; a STIG (Security Technical Implementation Guide) is the US Department of Defense baseline, covered in the [STIGs in Practice Field Manual](/docs/stigs/). On RHEL, install `openscap-scanner` and `scap-security-guide`, then list the profiles in the data stream:
 
 ```console
 $ oscap info /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml
@@ -957,6 +959,8 @@ The HTML and XML reports land under `/var/lib/usg/`. Without Pro, the upstream C
 
 ## When It Breaks
 
+Each entry below is named by what you see. It gives the likely causes in order, the command that tells them apart, and the fix.
+
 ### Locked Out of SSH
 
 Symptom: `Permission denied`, a connection that hangs, or `Connection refused` on a host that accepted you an hour ago.
@@ -973,17 +977,54 @@ Read why sshd refused you; `LogLevel VERBOSE` names the key it tried. On RHEL th
 $ sudo journalctl -u ssh --since -30m
 ```
 
-The common causes, in order: your account is not in the `AllowGroups` group; `~/.ssh` or `authorized_keys` is group-writable and `StrictModes` ignored it; another drop-in that sorts earlier sets the same keyword first; fail2ban banned your jump host; `pam_faillock` locked the account; or the firewall lost the management rule.
+The common causes, in order:
 
-`sudo fail2ban-client status sshd` shows a ban, `sudo faillock --user <user>` shows a lockout, and `sudo nft list ruleset` shows whether the management rule is still there; the fix for each is in its own section. If the configuration is beyond quick repair, move the drop-in aside, then restart sshd; the shipped configuration accepts keys:
+1. Your account is not in the `AllowGroups` group. `id <user>` lists the user's groups.
+2. `~/.ssh` or `authorized_keys` is group-writable, and `StrictModes` ignored it. The log says `bad ownership or modes`.
+3. Another drop-in that sorts earlier sets the same keyword first.
+4. fail2ban banned your jump host. `sudo fail2ban-client status sshd` shows the ban.
+5. `pam_faillock` locked the account. `sudo faillock --user <user>` shows the failures.
+6. The firewall lost the management rule. `sudo nft list ruleset` shows whether it is still there.
+
+The fix for each is in its own section: [Lock Down Accounts and sudo](#lock-down-accounts-and-sudo), [SSH Hardening](#ssh-hardening) or [Close Ports With the Firewall](#close-ports-with-the-firewall). If the configuration is beyond quick repair, move the drop-in aside; the shipped configuration accepts keys:
 
 ```console
 $ sudo mv /etc/ssh/sshd_config.d/00-hardening.conf /root/
 ```
 
-### Service Blocked by SELinux or AppArmor
+Then restart sshd (`ssh` on Ubuntu, `sshd` on RHEL), connect from a new session, and repair the drop-in before you put it back:
 
-Symptom: a service fails to start or a container cannot read its volume, with `Permission denied` on a path whose Unix permissions are correct.
+```console
+$ sudo systemctl restart ssh
+```
+
+### `sshd` Still Listens on the Old Port
+
+Symptom: on Ubuntu, you changed `Port` or `ListenAddress` in `sshd_config`, restarted `ssh`, and connections to the new port are refused while the old port still answers.
+
+Ubuntu 22.10 and later start sshd through `ssh.socket`, and systemd, not sshd, holds the listening port. The socket unit picks up the new port only after a `daemon-reload`. The `Listen:` line of the socket's status shows which port systemd is listening on:
+
+```console
+$ systemctl status ssh.socket
+```
+
+Reload the unit files so the generator copies the new port into the socket unit:
+
+```console
+$ sudo systemctl daemon-reload
+```
+
+Restart the socket:
+
+```console
+$ sudo systemctl restart ssh.socket
+```
+
+Open the new port in the firewall before you close the old one.
+
+### Permission Denied Although File Permissions Are Correct
+
+Symptom: a service fails to start or a container cannot read its volume, with `Permission denied` on a path whose Unix owner and mode are correct. Mandatory access control (SELinux or AppArmor) is the usual cause.
 
 Confirm it is MAC and not file permissions by reading the recent denials:
 
@@ -991,51 +1032,61 @@ Confirm it is MAC and not file permissions by reading the recent denials:
 $ sudo ausearch -m AVC,USER_AVC -ts recent -i
 ```
 
-On Ubuntu without auditd, `sudo journalctl -k -g 'apparmor="DENIED"'` reads the same from the kernel log. On RHEL, ask what the denial means; `-w` explains without generating policy:
+On Ubuntu without auditd, `sudo journalctl -k -g 'apparmor="DENIED"'` reads the same from the kernel log. SELinux policy also holds `dontaudit` rules that block an action without logging it. If you see no denial on RHEL, rebuild the policy with those rules off (`sudo semodule -DB`), repeat the failing action, read the denials again, then turn them back on with `sudo semodule -B`. If there is still no denial, the cause is elsewhere: check ownership, mode and the parent directories. On RHEL, ask what the denial means; `-w` explains without generating policy:
 
 ```console
 $ sudo ausearch -m AVC -ts recent | audit2allow -w
 ```
 
-Then fix the cause, not the symptom: a label (`semanage fcontext` plus `restorecon`), a port (`semanage port`), a boolean (`setsebool -P`), or on Ubuntu a rule in `/etc/apparmor.d/local/`. If you must unblock a service in production before the fix is ready, make its single domain permissive with `semanage permissive -a`, or its single profile complain with `aa-complain`, and set a reminder to revert. `setenforce 0` and `aa-teardown` are the wrong tools: they drop protection for every other service.
+Then fix the cause, not the symptom: a label (`semanage fcontext` plus `restorecon`), a port (`semanage port`), a boolean (`setsebool -P`), or on Ubuntu a rule in `/etc/apparmor.d/local/`. [Mandatory Access Control](#mandatory-access-control) shows each command. If you must unblock a service in production before the fix is ready, make its single domain permissive with `semanage permissive -a`, or its single profile complain with `aa-complain`, and set a reminder to revert. `setenforce 0` and `aa-teardown` are the wrong tools: they remove protection from every other service.
 
-A container volume on RHEL usually needs the `container_file_t` label. Podman's `:Z` and `:z` volume options relabel the host path for you; never use them on a system directory.
+A container volume on RHEL usually needs the `container_file_t` label. Podman's `:Z` and `:z` volume options relabel the host path for you; never use them on a system directory such as `/etc` or `/home`, because the relabel blocks the host's own services from those files.
 
-### Firewall Drops Cluster Traffic
+### Nodes Go NotReady or `kubectl exec` Times Out
 
-Symptom: nodes show `NotReady`, pods on other nodes cannot reach a service here, or `kubectl logs` and `kubectl exec` time out for pods on this node (that is the kubelet port, 10250).
+Symptom: after the firewall goes on, nodes show `NotReady`, pods on other nodes cannot reach a service here, or `kubectl logs` and `kubectl exec` time out for pods on this node (that is the kubelet port, 10250).
 
-Read what the firewall dropped in the last few minutes; the prefix comes from your ruleset:
+The firewall is dropping cluster traffic. Read what it dropped in the last few minutes; the prefix comes from your ruleset:
 
 ```console
 $ sudo journalctl -k --since -10m -g 'nft-drop'
 ```
 
-Each log line carries `SRC=`, `DST=`, `PROTO=` and `DPT=`. Match `DPT` against the cluster ports in "The Firewall" and `SRC` against your cluster range. The usual finds are a new node outside the range, a CNI port you never added (VXLAN 8472/udp for flannel, Geneve 6081/udp for OVN, Cilium's health port), or an overlay that uses IP protocols the `tcp` and `udp` rules do not match.
+Each log line carries `SRC=`, `DST=`, `PROTO=` and `DPT=`. Match `DPT` (the destination port) against the cluster ports in [Close Ports With the Firewall](#close-ports-with-the-firewall) and `SRC` against your cluster range. The usual causes are a new node outside the range, a CNI port you never added (VXLAN 8472/udp for flannel, Geneve 6081/udp for OVN, Cilium's health port), or an overlay that uses IP protocols the `tcp` and `udp` rules do not match.
 
-`sudo nft -a list ruleset` shows which rule counters are climbing. On RHEL, `firewall-cmd --get-active-zones` shows which zone the cluster interface landed in; a NIC in the wrong zone gets the wrong rules. Add the missing port permanently, then run `sudo firewall-cmd --reload`:
+`sudo nft -a list ruleset` shows which rule counters are climbing. On RHEL, `firewall-cmd --get-active-zones` shows which zone the cluster interface landed in; an interface in the wrong zone gets the wrong rules. Add the missing port permanently:
 
 ```console
 $ sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="198.51.100.0/24" port port="8472" protocol="udp" accept'
 ```
 
-On nftables, add a temporary rule at runtime, prove it fixes the symptom, then write it into `/etc/nftables.conf` so the next boot keeps it:
+Then apply it with `sudo firewall-cmd --reload`.
+
+On nftables, a new rule must sit above the log and drop rules at the end of the chain. `nft add rule` appends to the end, after the drop, where the rule never matches. List the chain with rule handles and note the handle of the `log prefix "nft-drop: "` rule:
 
 ```console
-$ sudo nft add rule inet filter input ip saddr 198.51.100.0/24 udp dport 8472 accept
+$ sudo nft -a list chain inet filter input
 ```
 
-### Container Networking Breaks After a Firewall Reload
+Insert a temporary rule before that handle at runtime and prove it fixes the symptom:
+
+```console
+$ sudo nft insert rule inet filter input handle <handle> ip saddr 198.51.100.0/24 udp dport 8472 accept
+```
+
+Then write the same rule into `/etc/nftables.conf` above the log line, so the next boot keeps it.
+
+### Containers Lose Network After a Firewall Reload
 
 Symptom: right after `nft -f /etc/nftables.conf` or a restart of the `nftables` service, containers lose outbound access, published ports stop answering, or pods cannot reach services.
 
-The ruleset file starts with `flush ruleset`, which deleted the tables Docker, kube-proxy and the CNI plugin had created. Confirm by listing the tables; only yours remain:
+The ruleset file starts with `flush ruleset`, which deleted the tables Docker, kube-proxy and the CNI plugin had created. The `/etc/nftables.conf` that the Ubuntu and Debian package ships starts with that line, so a host where you edited the shipped file has it. Confirm by listing the tables; only yours remain:
 
 ```console
 $ sudo nft list tables
 ```
 
-Restart the components that own the missing tables (`sudo systemctl restart docker`, the kube-proxy and CNI pods, fail2ban), then replace `flush ruleset` with the declare-and-delete lines for your own table shown in "The Firewall", so the next reload touches only your table.
+Restart the components that own the missing tables (`sudo systemctl restart docker`, the kube-proxy and CNI pods, fail2ban). Then replace `flush ruleset` with the declare-and-delete lines for your own table shown in [Close Ports With the Firewall](#close-ports-with-the-firewall), so the next reload touches only your table.
 
 ### Audit Log Fills the Disk
 
@@ -1047,13 +1098,15 @@ Find the key that generates the volume:
 $ sudo aureport -k --summary
 ```
 
-`sudo aureport -x --summary -ts today` then narrows it to the noisy executable. The usual culprit is the `/etc` directory watch during package upgrades, or the `priv_cmd` rule on a host where an automation account runs many root commands. Fix the rule, not the disk: scope the watch to the files that matter, or exclude the noisy process by `auid` or `exe`. Then check `auditd.conf`: `max_log_file` and `num_logs` set the ceiling, `max_log_file_action = rotate` keeps to it, and `space_left_action = syslog` warns you before `admin_space_left_action` suspends logging. Sending auditd `SIGUSR1` rotates the current log immediately. With `-e 2`, the rule change takes effect at the next reboot; plan it with a drain.
+`sudo aureport -x --summary -ts today` then narrows it to the noisy executable. The usual cause is the `/etc` directory watch during package upgrades, or the `priv_cmd` rule on a host where an automation account runs many root commands.
 
-### Unattended Upgrade Rebooted a Node
+Fix the rule, not the disk: scope the watch to the files that matter, or exclude the noisy process by `auid` or `exe`. Then check `auditd.conf`: `max_log_file` and `num_logs` set the ceiling, `max_log_file_action = rotate` keeps to it, and `space_left_action = syslog` warns you before `admin_space_left_action` suspends logging. Sending auditd `SIGUSR1` rotates the current log immediately. With `-e 2`, the rule change takes effect at the next reboot; plan it with a drain.
+
+### A Node Rebooted Overnight Without a Drain
 
 Symptom: a node disappeared from the cluster at 02:00 and came back ten minutes later with its pods rescheduled, or did not come back at all.
 
-Confirm it was a planned reboot and not a crash:
+Confirm it was a planned reboot and not a crash. This lists every boot the journal remembers, with its start and end times:
 
 ```console
 $ journalctl --list-boots
@@ -1065,40 +1118,121 @@ Read what the updater did in the minutes before the reboot; on RHEL, `sudo journ
 $ sudo grep -i reboot /var/log/unattended-upgrades/unattended-upgrades.log
 ```
 
-The fix is the policy, not the package: `Automatic-Reboot "false"` or `reboot = never` on cluster nodes, and a cluster-aware reboot tool that cordons, drains, reboots and uncordons one node at a time when `/var/run/reboot-required` appears or `dnf needs-restarting -r` returns 1. Kured is the common choice on Kubernetes. If the node did not come back, the console shows whether it is waiting for a LUKS passphrase because a firmware update changed PCR 7; the recovery key from "Disk Encryption at Rest and Secure Boot" opens it.
+The fix is the policy, not the package. Set `Automatic-Reboot "false"` or `reboot = never` on cluster nodes. Then let a cluster-aware reboot tool such as kured reboot nodes one at a time when `/var/run/reboot-required` appears or `dnf needs-restarting -r` returns 1. For each node, the tool cordons it (marks it so no new pods start there), drains it, reboots it and uncordons it. If the node did not come back, the console shows whether it is waiting for a disk passphrase; see the next entry.
+
+### Boot Stops at a Disk Passphrase Prompt
+
+Symptom: a host whose disk normally unlocks through the TPM stops at boot and asks for a LUKS passphrase.
+
+The TPM refused to release the key because the value in PCR 7 changed since you enrolled it. The usual causes are a firmware update, a change to the Secure Boot setting or keys, or a newly enrolled Machine Owner Key. A failed or reset TPM gives the same prompt.
+
+Type the recovery key you stored when you set up the disk ([Disk Encryption at Rest and Secure Boot](#disk-encryption-at-rest-and-secure-boot)). Once the host is up, confirm Secure Boot is still on:
+
+```console
+$ mokutil --sb-state
+```
+
+If the change was planned, enroll the TPM again with the current PCR 7 value. `--wipe-slot=tpm2` removes the old TPM enrollment only after the new one succeeds:
+
+```console
+$ sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/<device>
+```
+
+On RHEL with a clevis binding, `sudo clevis luks regen -d /dev/<device> -s <slot>` rebinds the slot to the current values instead.
+
+If you did not plan any firmware or Secure Boot change, treat the prompt as a sign that someone changed the boot chain, and investigate before you re-enroll.
+
+### AIDE Reports Hundreds of Changed Files
+
+Symptom: every AIDE check lists hundreds of changed files, and nobody reads the report any more.
+
+The baseline is older than your last patch run, so every updated package shows as a change. Check whether the changed paths match what the package manager installed. On Ubuntu, `/var/log/apt/history.log` lists recent upgrades; on RHEL, `dnf history` does. On Ubuntu, add `-c /etc/aide/aide.conf` to the two `aide` commands below. Run the check and read it once:
+
+```console
+$ sudo aide --check
+```
+
+When every change matches a planned update, accept the differences and write a new database in one pass:
+
+```console
+$ sudo aide --update
+```
+
+Move the new database into place as [Detect Changed Files With AIDE](#detect-changed-files-with-aide) shows, and copy it off the host. To stop the noise returning, rebuild the baseline as the last step of every patch window. If the report also lists files that change in normal operation (caches, logs), exclude those paths in `aide.conf` with a `!` rule.
+
+### `chronyc authdata` Shows No NTS
+
+Symptom: `chronyc -N authdata` shows `0` in the `Cook` column for a server you configured with `nts`, or the `Atmp` count keeps rising. A `-` in the `Mode` column instead means chrony never loaded the `nts` option: check the server line and reload the sources as [Time Sync as a Security Control](#time-sync-as-a-security-control) shows.
+
+NTS starts with a key exchange over TLS on TCP port 4460 (NTS-KE, NTS Key Establishment). The common causes are a firewall on the path that blocks TCP 4460, a server that does not offer NTS, or a host clock so far off that the server's certificate looks expired or not yet valid. Test the key exchange port and certificate from the host:
+
+```console
+$ openssl s_client -connect <ntp1.example.test>:4460 -alpn ntske/1 </dev/null
+```
+
+A timeout means the port is blocked: open outbound TCP 4460 on the network firewall. A certificate verification error with a date in it means the local clock is wrong: compare `date -u` with a trusted clock, and set it by hand if needed. A completed handshake while `Cook` stays at `0` means chrony has not retried yet; restart the service (`chrony` on Ubuntu, `chronyd` on RHEL) to start a new attempt. For hosts that start with the wrong time because they have no battery-backed clock, chrony's `nocerttimecheck <updates>` directive skips the certificate date check for that many clock updates. It weakens NTS, so use it only when you have no other choice.
 
 ## Quick Reference
 
 ### Hardening Checklist
 
-Run this top to bottom on a new host, before it joins a cluster and before it holds anything you cannot rebuild. Each line names the section that explains it and the command that proves it.
+Run this top to bottom on a new host, before it joins a cluster and before it holds anything you cannot rebuild. Each line gives the command that proves the step, and the first line of each group links the section that explains it.
 
 1. Record the release with `cat /etc/os-release`, and patch to current before anything else.
-2. Root password locked: `sudo passwd -S root` shows `L` (Ubuntu) or `LK` (RHEL). ("Accounts and sudo")
+2. Root password locked: `sudo passwd -S root` shows `L` (Ubuntu) or `LK` (RHEL). ([Lock Down Accounts and sudo](#lock-down-accounts-and-sudo))
 3. No second UID 0 and no empty passwords: the two `awk` checks return nothing.
 4. Every person has their own account, in the `ssh-users` group, with a key.
 5. Unused accounts locked with `usermod -L -e 1`; service accounts on `nologin`.
 6. `pwquality.conf` and `faillock.conf` set; `faillock` lists nothing unexpected.
 7. `sudo` rules in `/etc/sudoers.d/` name commands; `sudo -l -U <user>` shows no surprise `ALL`.
-8. SSH drop-in in place: `sudo sshd -T` shows `permitrootlogin no`, `passwordauthentication no` and `allowgroups ssh-users`. ("SSH Hardening")
+8. SSH drop-in in place: `sudo sshd -T` shows `permitrootlogin no`, `passwordauthentication no` and `allowgroups ssh-users`. ([SSH Hardening](#ssh-hardening))
 9. A password login attempt fails with `Permission denied (publickey)`.
 10. `sshd -T` shows `persourcepenalties` enabled, or fail2ban or sshguard runs with the management range in `ignoreip`.
-11. Firewall default deny: `sudo nft list ruleset` shows `policy drop` on input, SSH from management only and cluster ports from the cluster range only; the file has no `flush ruleset`. On RHEL, `firewall-cmd --list-all` shows no bare `ssh` service. ("The Firewall")
+11. Firewall default deny: `sudo nft list ruleset` shows `policy drop` on input, SSH from management only and cluster ports from the cluster range only; the file has no `flush ruleset`. On RHEL, `firewall-cmd --list-all` shows no bare `ssh` service. ([Close Ports With the Firewall](#close-ports-with-the-firewall))
 12. Firewall persists: `systemctl is-enabled nftables` (or `firewalld`) prints `enabled`.
 13. Drops are logged: `journalctl -k -g nft-drop` shows entries after a port scan from outside.
-14. MAC enforcing: `getenforce` prints `Enforcing`, or `aa-status` shows profiles in enforce mode and none disabled. ("Mandatory Access Control")
-15. auditd running with your rules: `sudo auditctl -l` lists the `sudoers`, `etc_changes`, `runtime_config`, `runtime_sock` and `priv_cmd` keys; `auditctl -s` shows `enabled 2` once stable. ("Audit Logging With auditd")
+14. MAC enforcing: `getenforce` prints `Enforcing`, or `aa-status` shows profiles in enforce mode and none disabled. ([Mandatory Access Control](#mandatory-access-control))
+15. auditd running with your rules: `sudo auditctl -l` lists the `sudoers`, `etc_changes`, `runtime_config`, `runtime_sock` and `priv_cmd` keys; `auditctl -s` shows `enabled 2` once stable. ([Record Privileged Actions With auditd](#record-privileged-actions-with-auditd))
 16. `auditd.conf` bounds the log, and `space_left_action` is not `ignore`.
-17. sysctl file applied: `sysctl net.ipv4.conf.all.accept_redirects` prints `0` and `sysctl kernel.kptr_restrict` prints `2`. ("Kernel and sysctl Hardening")
-18. Security updates automatic: `systemctl list-timers` shows `apt-daily-upgrade.timer` or `dnf-automatic.timer`; the reboot policy matches the host's role. ("Unattended Security Updates and Reboot Windows")
-19. AIDE baseline built after all of the above, with the database and configuration copied off host and a check scheduled. ("File Integrity With AIDE")
-20. Time authenticated: `chronyc -N authdata` shows NTS for every server, and `chronyc tracking` shows a selected source. ("Time Sync as a Security Control")
-21. Disk encrypted where the threat model needs it: `cryptsetup luksDump` shows a TPM token and a recovery slot, the header is backed up off host, and `mokutil --sb-state` prints `SecureBoot enabled`. ("Disk Encryption at Rest and Secure Boot")
-22. Runtime socket group has no surprise members (`getent group docker`); `daemon.json` sets `no-new-privileges` and `live-restore`; rootless or user namespaces where possible; no privileged containers. ("Container Host Specifics")
+17. sysctl file applied: `sysctl net.ipv4.conf.all.accept_redirects` prints `0` and `sysctl kernel.kptr_restrict` prints `2`. ([Harden Kernel Settings With sysctl](#harden-kernel-settings-with-sysctl))
+18. Security updates automatic: `systemctl list-timers` shows `apt-daily-upgrade.timer` or `dnf-automatic.timer`; the reboot policy matches the host's role. ([Install Security Updates Without Surprise Reboots](#install-security-updates-without-surprise-reboots))
+19. AIDE baseline built after all of the above, with the database and configuration copied off host and a check scheduled. ([Detect Changed Files With AIDE](#detect-changed-files-with-aide))
+20. Time authenticated: `chronyc -N authdata` shows `NTS` and a nonzero `Cook` count for every server, and `chronyc tracking` shows a selected source. ([Time Sync as a Security Control](#time-sync-as-a-security-control))
+21. Disk encrypted where the threat model needs it: `cryptsetup luksDump` shows a TPM token and a recovery slot, the header is backed up off host, and `mokutil --sb-state` prints `SecureBoot enabled`. ([Disk Encryption at Rest and Secure Boot](#disk-encryption-at-rest-and-secure-boot))
+22. Runtime socket group has no surprise members (`getent group docker`); `daemon.json` sets `no-new-privileges` and `live-restore`; rootless or user namespaces where possible; no privileged containers. ([Container Host Specifics](#container-host-specifics))
 23. Workload namespaces carry a `pod-security.kubernetes.io/enforce` label.
-24. Journal persistent and bounded; rsyslog or journal upload forwards over TLS; a `logger` test line reaches the collector; audit records included. ("Logging Off the Box")
-25. Scanner run and reviewed with `lynis audit system` or `oscap xccdf eval`, each accepted failure recorded with a reason. ("CIS Style Self-Check")
+24. Journal persistent and bounded; rsyslog or journal upload forwards over TLS; a `logger` test line reaches the collector; audit records included. ([Logging Off the Box](#logging-off-the-box))
+25. Scanner run and reviewed with `lynis audit system` or `oscap xccdf eval`, each accepted failure recorded with a reason. ([Check the Host Against a CIS Benchmark](#check-the-host-against-a-cis-benchmark))
 26. Second session closed only after every step above has been proven from a fresh connection.
+
+### Commands You Come Back For
+
+| Task | Command |
+| --- | --- |
+| Check `sshd` configuration for errors | `sudo sshd -t` |
+| Show the effective `sshd` setting | `sudo sshd -T \| grep -i <keyword>` |
+| Show and clear a login lockout | `sudo faillock --user <user>`, then add `--reset` |
+| Lift a fail2ban ban | `sudo fail2ban-client set sshd unbanip <address>` |
+| Check and load the nftables file | `sudo nft -c -f /etc/nftables.conf`, then `sudo nft -f /etc/nftables.conf` |
+| Read firewall drops | `sudo journalctl -k --since -1h -g 'nft-drop'` |
+| Add a rule above the final drop | `sudo nft -a list chain inet filter input`, then `sudo nft insert rule inet filter input handle <handle> <rule>` |
+| Apply firewalld changes | `sudo firewall-cmd --reload` |
+| Read MAC denials | `sudo ausearch -m AVC,USER_AVC -ts recent -i` |
+| Read AppArmor denials without auditd | `sudo journalctl -k -g 'apparmor="DENIED"'` |
+| Make one SELinux domain permissive | `sudo semanage permissive -a <domain>_t` |
+| Put one AppArmor profile in complain mode | `sudo aa-complain /usr/sbin/<program>` |
+| Load and list audit rules | `sudo augenrules --load`, then `sudo auditctl -l` |
+| Privileged commands today | `sudo ausearch -k priv_cmd -ts today -i` |
+| Noisiest audit keys | `sudo aureport -k --summary` |
+| Apply sysctl files | `sudo sysctl --system` |
+| Is a reboot pending (RHEL) | `sudo dnf needs-restarting -r` (exit 1 means yes) |
+| Is a reboot pending (Ubuntu) | `ls /var/run/reboot-required` |
+| Check files against the AIDE baseline | `sudo aide --check` (Ubuntu: add `-c /etc/aide/aide.conf`) |
+| Check NTS authentication | `chronyc -N authdata` |
+| Show LUKS key slots | `sudo cryptsetup luksDump /dev/<device>` |
+| Check Secure Boot | `mokutil --sb-state` |
+| Re-enroll the TPM after a planned firmware change | `sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/<device>` |
+| Run a CIS-style scan | `sudo lynis audit system` |
 
 ### Where Each Setting Lives
 
@@ -1132,10 +1266,11 @@ Run this top to bottom on a new host, before it joins a cluster and before it ho
 - [firewalld manual pages](https://firewalld.org/documentation/man-pages/) (`firewall-cmd`, rich rule language)
 - [auditctl(8)](https://man7.org/linux/man-pages/man8/auditctl.8.html), [auditd.conf(5)](https://man7.org/linux/man-pages/man5/auditd.conf.5.html) and the kernel's [audit permission classes](https://github.com/torvalds/linux/blob/master/include/asm-generic/audit_write.h) (rule fields, `-f`, `-e 2`, space actions, which system calls `perm` matches)
 - [Kernel sysctl documentation](https://docs.kernel.org/admin-guide/sysctl/kernel.html), [fs sysctls](https://docs.kernel.org/admin-guide/sysctl/fs.html) and [Yama](https://docs.kernel.org/admin-guide/LSM/Yama.html) (`kptr_restrict`, `unprivileged_bpf_disabled`, `protected_*`, `ptrace_scope`)
+- [sulogin(8)](https://man7.org/linux/man-pages/man8/sulogin.8.html) (locked root account at the rescue console)
 - [semanage-port(8)](https://man7.org/linux/man-pages/man8/semanage-port.8.html), [pam_faillock(8)](https://manpages.ubuntu.com/manpages/noble/en/man8/pam_faillock.8.html) and [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) (SELinux ports, lockout, `@includedir` naming)
 - [dnf-automatic(8)](https://www.man7.org/linux/man-pages/man8/dnf-automatic.8.html) (`upgrade_type`, `reboot`, timers)
 - [systemd-cryptenroll(1)](https://man7.org/linux/man-pages/man1/systemd-cryptenroll.1.html) and [systemd-journal-upload(8)](https://man7.org/linux/man-pages/man8/systemd-journal-upload.service.8.html) (PCR binding default, upload keys and port)
-- [chrony documentation](https://chrony-project.org/documentation.html) (`nts`, `chronyc authdata`)
+- [chrony documentation](https://chrony-project.org/documentation.html) (`nts`, `nocerttimecheck`, NTS-KE port 4460, `chronyc authdata` columns)
 - [rsyslog documentation](https://docs.rsyslog.com) (`omfwd`, TLS, queues)
 - [Docker Engine security](https://docs.docker.com/engine/security/) and [dockerd reference](https://docs.docker.com/reference/cli/dockerd/) (`docker` group warning, rootless mode, `daemon.json` keys)
 - [Podman documentation](https://docs.podman.io) (`podman run`, `podman info`, `--userns=auto`)

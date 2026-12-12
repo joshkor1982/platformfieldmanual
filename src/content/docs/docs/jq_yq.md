@@ -10,13 +10,13 @@ Download the [jq and yq PDF](/field-manuals/jq_yq.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers jq, the command-line JSON processor, and yq, its YAML counterpart: the filter language, raw and compact output, passing shell variables in safely, slurping and streaming, twenty expressions for `kubectl` output, and editing Kubernetes manifests in place without damaging the rest of the file. It is for an engineer who reads API responses and manifests in a terminal every day. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)); the `kubectl` examples assume [the Kubernetes manual](/docs/kubernetes/).
+This manual covers jq, the command-line JSON processor, and yq, its YAML counterpart: the filter language, raw and compact output, passing shell variables in safely, reading many inputs at once or in pieces, twenty expressions for `kubectl` output, and editing Kubernetes manifests in place without damaging the rest of the file. It is for an engineer who reads API responses and manifests in a terminal every day. You need a shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)); the `kubectl` examples assume [the Kubernetes manual](/docs/kubernetes/). The YAML language itself belongs to [the YAML manual](/docs/yaml/), and regular expressions to [the Regex manual](/docs/regex/).
 
-Every filter and flag was checked on 2026-12-09 against the jq 1.8 manual, the yq documentation and both projects' release notes. The manual covers **jq 1.8.2**, released 2026-06-20, and **yq v4.54.3**, the Go program by Mike Farah, released 2026-11-09.
+Every filter and flag was checked on 2026-12-09 against the jq 1.8 manual, the yq documentation and both projects' release notes. The manual covers **jq 1.8.2**, released 2026-06-20, and **yq v4.54.3**, the Go program by Mike Farah, released 2026-11-09. To pull fields out of `kubectl` output, start at [Twenty Expressions for kubectl Output](#twenty-expressions-for-kubectl-output). To change a manifest file, start at [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely). If a command fails now, go to [When It Breaks](#when-it-breaks).
 
 ## What jq and yq Are
 
-Most platform tools speak JSON: the Kubernetes API, cloud CLIs, REST APIs and structured logs. Reading that JSON by eye, or slicing it with `grep` and `cut`, breaks as soon as the structure changes. jq parses the JSON and lets you ask for exactly the part you want.
+Most platform tools speak JSON (JavaScript Object Notation), a text format built from objects (`{"name": "web"}`) and arrays (`[1, 2, 3]`). The Kubernetes API (application programming interface), cloud command-line tools, HTTP web services and structured logs all return it. Reading that JSON by eye, or slicing it with `grep` and `cut`, breaks as soon as the structure changes. jq parses the JSON and lets you ask for exactly the part you want.
 
 A jq program is a **filter**: it takes one JSON value in and produces zero or more JSON values out. Filters chain with `|`, the same way shell commands chain with pipes. Here the filter `.replicas` reads one field:
 
@@ -27,30 +27,46 @@ $ echo '{"name":"web","replicas":3}' | jq '.replicas'
 
 The few ideas the rest of the manual depends on:
 
-- `.` is the **identity** filter: its output is its input. `jq '.'` pretty-prints JSON.
+- `.` is the **identity** filter: its output is its input. `jq '.'` pretty-prints JSON, which means it prints the input indented, one field per line.
 - `.name` reads a field from an object, and `.items[0]` reads an element from an array.
+- `.["app.kubernetes.io/name"]` reads a field whose key holds dots, hyphens or slashes. jq reads those characters as operators in the short `.name` form, so such keys need the quoted form.
 - `.items[]` **iterates**: it outputs every element of the array as a separate value, and the next filter in the pipe runs once per element.
 - `[ ... ]` collects every output of the filter inside it back into one array, and `{name: .metadata.name}` builds a new object.
 
-yq applies the same filter language to YAML, the format of Kubernetes manifests, Helm values and CI pipelines. It keeps comments and formatting when it edits a file, which matters when a human maintains that file.
+yq applies the same filter language to YAML, the indentation-based format of Kubernetes manifests, Helm values files ([the Helm manual](/docs/helm/)) and continuous integration (CI) pipeline definitions. It keeps comments and formatting when it edits a file, which matters when a person maintains that file.
 
 "yq" names two different programs. This manual covers the Go program from `github.com/mikefarah/yq`, a single binary that reads YAML, JSON, XML, TOML and more. The other is a Python wrapper from `github.com/kislyuk/yq` that converts YAML to JSON and runs the real `jq` on it. Their flags differ, and scripts written for one fail on the other. [Install Both Tools](#install-both-tools) shows how to tell them apart.
 
 ## Install Both Tools
 
-jq is packaged everywhere. Install it on Debian or Ubuntu:
+Both tools are single programs with no service to run. Install jq from your operating system's packages. Install yq from Homebrew, Go or its own releases, because the Debian and Ubuntu package named `yq` is the other program.
+
+jq is packaged on every common system. Install it on Debian or Ubuntu:
 
 ```console
 $ sudo apt install jq
 ```
 
-Install it on Fedora, RHEL or a derivative:
+Install it on Fedora, Red Hat Enterprise Linux (RHEL) or a derivative:
 
 ```console
 $ sudo dnf install jq
 ```
 
-Distribution packages often carry an older jq with security fixes backported, such as 1.7.1 on Debian 13. Upgrading to 1.8 changes a few behaviors you may meet in old scripts: `ltrimstr` and `rtrimstr` now raise an error on non-string input, `tonumber` rejects leading and trailing whitespace, and `limit` with a negative count is an error. The [jq releases page](https://github.com/jqlang/jq/releases) has signed static binaries when you need the current version.
+Install it on macOS with Homebrew:
+
+```console
+$ brew install jq
+```
+
+Check the installed version:
+
+```console
+$ jq --version
+jq-1.8.2
+```
+
+Distribution packages often carry an older jq with security fixes copied in from newer releases, such as 1.7.1 on Debian 13. Upgrading to 1.8 changes a few behaviors you may meet in old scripts: `ltrimstr` and `rtrimstr` now raise an error on non-string input, `tonumber` rejects leading and trailing whitespace, and `limit` with a negative count is an error. The [jq releases page](https://github.com/jqlang/jq/releases) has signed static binaries when you need the current version.
 
 Install yq with Homebrew on macOS or Linux:
 
@@ -58,13 +74,23 @@ Install yq with Homebrew on macOS or Linux:
 $ brew install yq
 ```
 
-Install it with Go:
+Install it with Go. The binary lands in `$(go env GOPATH)/bin`, usually `~/go/bin`, which must be on your `PATH`:
 
 ```console
 $ go install github.com/mikefarah/yq/v4@latest
 ```
 
-Do not install yq with `apt` on Debian or Ubuntu. The Debian `yq` package is the Python wrapper, not the Go program this manual covers. Download the Go binary from the [yq releases page](https://github.com/mikefarah/yq/releases) instead.
+Do not install yq with `apt` on Debian or Ubuntu. The Debian `yq` package is the Python wrapper, not the Go program this manual covers. Download the Go binary from the [yq releases page](https://github.com/mikefarah/yq/releases) instead. Each release has one file per platform, such as `yq_linux_amd64` and `yq_linux_arm64`. Download a pinned version for a 64-bit x86 Linux host:
+
+```console
+$ sudo curl -fsSLo /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64
+```
+
+Make the downloaded file executable:
+
+```console
+$ sudo chmod +x /usr/local/bin/yq
+```
 
 Check which yq you have. The Go program prints its project URL:
 
@@ -75,9 +101,9 @@ yq (https://github.com/mikefarah/yq/) version v4.54.3
 
 The Python wrapper prints `yq` and a version number with no URL.
 
-## Filters From select to group_by
+## Select, Sort and Group Values
 
-These filters do most of the work in real queries. Each example runs on a short inline document so you can see the output.
+With jq installed, the next step is the few built-in filters that do most of the work in real queries: keeping matching values, changing every element, sorting, grouping and filling in defaults. Each example runs on a short inline document so you can see the output.
 
 `select(condition)` passes a value through only when the condition is true, and drops it otherwise. It is the filter you use most:
 
@@ -121,7 +147,7 @@ $ echo '[{"n":"b","v":1},{"n":"a","v":2},{"n":"b","v":3}]' | jq -c 'unique_by(.n
 [{"n":"a","v":2},{"n":"b","v":1}]
 ```
 
-`any(generator; condition)` is true when at least one output of the generator meets the condition. Use it instead of `select` over an inner array, which emits the outer value once per match:
+`any(generator; condition)` is true when at least one output of the generator meets the condition. Use it instead of `select` over an inner array, which emits the outer value once per match. On the input below, `select(.c[].lim == null)` outputs the whole object twice, one copy for each matching element, while `any` gives one answer:
 
 ```console
 $ echo '{"c":[{"lim":null},{"lim":null}]}' | jq 'any(.c[]; .lim == null)'
@@ -151,9 +177,9 @@ true
 
 jq also has regular expression functions (`test`, `capture`, `sub`, `gsub`). [The Regex manual](/docs/regex/#jq-regex-functions) covers them and the regex flavor they use.
 
-## Output Modes
+## Choose an Output Mode
 
-By default jq prints every result as pretty-printed JSON, so a string keeps its quotes. Choose the output mode for where the result goes next.
+Once a filter finds the right values, the output mode decides whether the next command can use them. By default jq prints every result as indented JSON, so a string keeps its quotes. Choose the output mode for where the result goes next.
 
 `-r` (`--raw-output`) prints strings without quotes, which is what you want when the result goes into a shell variable or another command:
 
@@ -168,6 +194,14 @@ web
 $ echo '{"a":{"b":1}}' | jq -c '.'
 {"a":{"b":1}}
 ```
+
+`-S` (`--sort-keys`) prints the keys of every object in sorted order. Two JSON files with the same content but a different key order then print the same, so `diff` shows only real changes:
+
+```console
+$ diff <(jq -S '.' before.json) <(jq -S '.' after.json)
+```
+
+The `<( ... )` form is Bash and zsh process substitution: it passes each command's output to `diff` as if it were a file.
 
 `@tsv` and `@csv` turn an array into one tab-separated or comma-separated line. Combine them with `-r`:
 
@@ -186,12 +220,18 @@ deploy
 
 ## Passing Shell Variables Into a Filter
 
-Never paste a shell variable into a jq filter with string interpolation. A value containing a quote breaks the filter, and a crafted value can change what it does. Pass values in as jq variables instead.
+Scripts often need a filter that uses a value from the shell, such as a namespace or a replica count. Never paste a shell variable into a jq filter by building the filter string in the shell. A value containing a quote breaks the filter, and a value written by an attacker can change what the filter does. Pass values in as jq variables instead.
 
-`--arg name value` binds `$name` to a string:
+`--arg name value` binds the jq variable `$name` to a string. Set a shell variable first:
 
 ```console
-$ NS=prod; echo '{"items":[{"ns":"prod","n":"a"},{"ns":"dev","n":"b"}]}' | jq -r --arg ns "$NS" '.items[] | select(.ns == $ns) | .n'
+$ NS=prod
+```
+
+Pass it to jq with `--arg`, and use `$ns` inside the filter:
+
+```console
+$ echo '{"items":[{"ns":"prod","n":"a"},{"ns":"dev","n":"b"}]}' | jq -r --arg ns "$NS" '.items[] | select(.ns == $ns) | .n'
 a
 ```
 
@@ -202,11 +242,18 @@ $ echo '{}' | jq -c --argjson n 5 '.replicas = $n'
 {"replicas":5}
 ```
 
-`$ENV.NAME` reads an environment variable directly, without a flag.
+`$ENV.NAME` reads an environment variable directly, without a flag. The variable must be exported or set on the same command line:
+
+```console
+$ NS=prod jq -rn '$ENV.NS'
+prod
+```
+
+yq has no `--arg` flag. It reads environment variables instead, as [Pass a Shell Value to yq](#pass-a-shell-value-to-yq) shows.
 
 ## Several Inputs, Slurp and Streaming
 
-jq runs your filter once for each JSON value in its input, and it reads files named on the command line one after another. That default handles newline-delimited JSON logs with no extra flags.
+The examples so far read one JSON value. Logs and exports often hold many, and some files are too large to load at once. jq runs your filter once for each JSON value in its input, and it reads files named on the command line one after another. That default handles newline-delimited JSON logs (one JSON object per line) with no extra flags.
 
 `-s` (`--slurp`) reads every input value into one array and runs the filter once on that array. Use it when the answer depends on all records together, such as a count or a total:
 
@@ -215,32 +262,37 @@ $ printf '{"id":1}\n{"id":2}\n' | jq -s 'length'
 2
 ```
 
-`-n` (`--null-input`) runs the filter once with `null` as input and lets you pull input values yourself with `input` and `inputs`. `reduce inputs` totals a large log one record at a time, without holding the whole thing in memory the way `-s` does:
+`-n` (`--null-input`) runs the filter once with `null` as input and lets you pull input values yourself with `input` and `inputs`. `reduce inputs as $r (0; . + $r.ms)` starts a total at `0` and adds the `ms` field of each record `$r` as jq reads it. It never holds the whole log in memory the way `-s` does:
 
 ```console
 $ printf '{"ms":3}\n{"ms":41}\n' | jq -n 'reduce inputs as $r (0; . + $r.ms)'
 44
 ```
 
-When you need to tell two files apart, for example to compare an old and a new export, bind each to its own variable with `--slurpfile`. Each variable holds an array of every value in that file:
+To compare two files, such as an old and a new export, bind each file to its own variable with `--slurpfile`. Each variable holds an array of every value in that file. Here `old.json` holds the records `{"id":1}` and `{"id":2}`, one per line, and `new.json` holds `{"id":2}` and `{"id":3}`. The filter prints the IDs that are new:
 
 ```console
 $ jq -n --slurpfile old old.json --slurpfile new new.json '($new | map(.id)) - ($old | map(.id))'
+[
+  3
+]
 ```
+
+If a file holds one JSON array instead of one record per line, the variable is an array that holds that array. Add `[0]`, as in `$new[0] | map(.id)`, to reach the records.
 
 `input_filename` gives the name of the file the current value came from, for when you read several files in one run.
 
-A file too large to parse into memory needs `--stream`. It emits `[path, leaf-value]` events as it reads instead of building the whole document. `fromstream` reassembles values from those events, and `truncate_stream` strips leading path elements first. This command prints the name of every item in a large `{"items":[...]}` export while holding only one item in memory at a time:
+A file too large to parse into memory needs `--stream`. It emits one `[path, value]` event for each single value (a string, number, boolean or `null`) as it reads, instead of building the whole document. `fromstream` rebuilds whole values from those events. `truncate_stream` first removes leading elements from each path, and the number before it says how many: `2` removes `"items"` and the array index, so each item comes out as a value of its own. This command prints the name of every item in a large `{"items":[...]}` export while holding only one item in memory at a time:
 
 ```console
 $ jq -cn --stream 'fromstream(2 | truncate_stream(inputs | select(.[0][0] == "items"))) | .metadata.name' huge-export.json
 ```
 
-Streaming filters are slower and harder to write. Reach for `--stream` only when a normal filter runs out of memory.
+Streaming filters are slower and harder to write. Use `--stream` only when a normal filter runs out of memory.
 
 ## Twenty Expressions for kubectl Output
 
-These run against `kubectl get <resource> -o json`, which returns a list object with the results in `.items`. `<ns>` is a namespace and `<name>` an object name.
+The filters above combine into answers to everyday cluster questions. These expressions run against `kubectl get <resource> -o json`, which returns one list object with the results in its `.items` array. Replace `<ns>` with a namespace and `<name>` with an object name. Each expression only reads from the cluster.
 
 1\. Every pod name in a namespace:
 
@@ -302,7 +354,7 @@ $ kubectl get events -n <ns> -o json | jq -c '.items[] | select(.type == "Warnin
 $ kubectl get pvc -A -o json | jq -r '.items[] | select(.status.phase == "Pending") | "\(.metadata.namespace)/\(.metadata.name)"'
 ```
 
-11\. A Deployment's pod template on its own, to save before and after a change and compare with `diff`:
+11\. A Deployment's pod template on its own, to save before and after a change and compare with `diff` (see `-S` in [Choose an Output Mode](#choose-an-output-mode)):
 
 ```console
 $ kubectl get deployment <name> -n <ns> -o json | jq '.spec.template.spec' > before.json
@@ -320,7 +372,7 @@ $ kubectl get pod <name> -n <ns> -o json | jq -c '[(.spec.containers[] | .envFro
 $ kubectl get serviceaccounts -n <ns> -o json | jq -c '.items[] | {name: .metadata.name, automount: .automountServiceAccountToken}'
 ```
 
-14\. Total requested CPU in millicores, converting whole-core values such as `"1"` to `1000`:
+14\. Total requested CPU in millicores (thousandths of a CPU core), converting whole-core values such as `"1"` to `1000`:
 
 ```console
 $ kubectl get pods -n <ns> -o json | jq '[.items[].spec.containers[].resources.requests.cpu | values | if endswith("m") then rtrimstr("m") | tonumber else tonumber * 1000 end] | add'
@@ -364,7 +416,7 @@ $ kubectl get deployment <name> -n <ns> -o json | jq -e '.status.availableReplic
 
 ## Following Paginated API Responses
 
-Many APIs return results a page at a time with a token for the next page. jq cannot make HTTP requests, so the loop lives in the shell and jq extracts the token. The API URL and field names here are placeholders; check your API's documentation for its own:
+Outside Kubernetes, many APIs return results a page at a time with a token for the next page. jq cannot make HTTP requests, so the loop lives in the shell and jq extracts the token. The API URL and field names here are placeholders; check your API's documentation for its own. Save the script as a file, such as `list-items.sh`, and run it with `sh list-items.sh`:
 
 ```sh
 #!/bin/sh
@@ -378,11 +430,11 @@ while :; do
 done
 ```
 
-`// empty` turns a missing or `null` token into no output at all, so `token` is empty on the last page and the loop ends.
+`// empty` turns a missing or `null` token into no output at all, so `token` is empty on the last page and the loop ends. If the token can contain `+`, `/` or `=`, as base64 tokens do, change the token filter to `.nextPageToken // empty | @uri`. `@uri` percent-encodes the token so the server reads it back unchanged.
 
 ## Reading and Editing YAML With yq
 
-yq uses the jq filter language on YAML files. With no subcommand it runs `eval`: it applies your filter to each document of each file in turn and prints the result. `-i` (`--inplace`) writes the result back to the file instead.
+The rest of the manual moves from reading JSON to changing YAML files. yq uses the jq filter language on YAML files. With no subcommand it runs `eval`: it applies your filter to each document of each file in turn and prints the result. `-i` (`--inplace`) writes the result back to the file instead. The examples in this section edit `deployment.yaml`, a file that holds one Deployment and nothing else. For a file that holds several objects, read [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely) first.
 
 Read one field:
 
@@ -414,13 +466,71 @@ Update only the elements that match a condition. Wrap the left side of the assig
 $ yq -i '(.spec.template.spec.containers[] | select(.name == "app") | .image) = "registry.example.com/app:2.4.1"' deployment.yaml
 ```
 
+Read a key that holds dots or slashes, such as a Kubernetes recommended label, with the quoted form:
+
+```console
+$ yq '.metadata.labels["app.kubernetes.io/name"]' deployment.yaml
+```
+
 Since v4.54.3, `-i` refuses to edit a read-only file, and when the path is a symbolic link it replaces the link with a regular file instead of editing the file the link points to. Edit the link's target directly when you need the link to stay.
+
+### Pass a Shell Value to yq
+
+yq has no `--arg` flag. It reads environment variables with two operators. `strenv(NAME)` always inserts the value as a string. `env(NAME)` parses the value as YAML first, so `2.4` becomes a number and `true` becomes a boolean. Use `strenv` for image tags, versions and anything else that must stay a string.
+
+Set an image tag from the `TAG` variable in a Helm values file:
+
+```console
+$ TAG=2.4.1 yq -i '.image.tag = strenv(TAG)' values.yaml
+```
+
+The variable must be exported or set on the same command line, as here. Keep the filter in single quotes so the shell passes `strenv(TAG)` to yq unchanged.
 
 ## Editing Multi-Document Manifests Safely
 
 A Kubernetes manifest file often holds several YAML documents separated by `---`, such as a Deployment, a Service and a ConfigMap. yq's default command runs your filter on each document separately, which is what you want for most edits and also the source of the most common mistake.
 
-The mistake: a path assignment creates every missing key on the way. `.spec.template.spec.containers[0].image = "x"` sets the image on the Deployment, and also adds a `spec.template.spec.containers` list to the Service and the ConfigMap in the same file. Guard every document-specific edit with `select` on `kind` and, where several objects share a kind, on name.
+The examples in this section use `manifests.yaml`, trimmed here to the fields they touch:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: app
+          image: registry.example.com:5000/app:2.4.0
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  ports:
+    - port: 80
+```
+
+The mistake: a path assignment creates every missing key on the way. `.spec.template.spec.containers[0].image = "x"` sets the image on the Deployment, and also runs on the Service, which has no such path. yq creates it, and the Service document ends up like this:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  ports:
+    - port: 80
+  template:
+    spec:
+      containers:
+        - image: x
+```
+
+Guard every document-specific edit with `select` on `kind` and, where several objects share a kind, on name.
 
 Set the image of one container in one Deployment, leaving every other document untouched:
 
@@ -428,13 +538,13 @@ Set the image of one container in one Deployment, leaving every other document u
 $ yq -i '(select(.kind == "Deployment" and .metadata.name == "web") | .spec.template.spec.containers[] | select(.name == "app") | .image) = "registry.example.com:5000/app:2.4.1"' manifests.yaml
 ```
 
-Change the tag on every container image in every Deployment. The pattern `:[^:/]*$` matches only the final `:tag`, so a registry with a port, such as `registry.example.com:5000/app:2.4.0`, keeps its port:
+Change the tag on every container image in every Deployment. The pattern `:[^:/]*$` matches only the final `:tag`, so a registry with a port, such as `registry.example.com:5000/app:2.4.0`, keeps its port. This edit also retags sidecar containers, such as a log shipper, in the same pods. Add `select(.name == "app")` after `containers[]` to limit it:
 
 ```console
 $ yq -i '(select(.kind == "Deployment") | .spec.template.spec.containers[].image) |= sub(":[^:/]*$", ":2.4.1")' manifests.yaml
 ```
 
-yq documents `sub` with a comma between its arguments, where jq uses a semicolon.
+yq documents `sub` with a comma between its arguments, where jq requires a semicolon. yq also accepts the semicolon form, so `sub(":[^:/]*$"; ":2.4.1")` works in both tools.
 
 Print only the Deployments from a mixed file, as their own multi-document stream:
 
@@ -448,17 +558,17 @@ Add a label to every object in the file. Every Kubernetes object has `metadata`,
 $ yq -i '.metadata.labels.environment = "staging"' manifests.yaml
 ```
 
-The `eval-all` subcommand (alias `ea`) loads every document of every file first and runs the filter once over all of them. You need it only when one document's result depends on another, such as merging. Deep-merge a base file and an overlay, with the overlay's values winning:
+The `eval-all` subcommand (alias `ea`) loads every document of every file first and runs the filter once over all of them. You need it only when one document's result depends on another, such as merging. The filter below starts from an empty map (`{}`) and merges each document into it in order with `*`, so values from the overlay, the later file, replace values from the base. Deep-merge a base file and an overlay:
 
 ```console
 $ yq eval-all '. as $item ireduce ({}; . * $item)' base.yaml overlay.yaml
 ```
 
-`*` replaces arrays rather than combining them. Use `*+` to append the overlay's array elements instead. This is a plain deep merge, not the strategic merge Kustomize performs, which matches list elements by name.
+`*` replaces arrays rather than combining them. Use `*+` to append the overlay's array elements instead. This is a plain deep merge, not the strategic merge that Kustomize (the Kubernetes overlay tool) performs, which matches list elements by name. For example, if both files list a container named `app`, `*` keeps only the overlay's list, `*+` lists `app` twice, and a strategic merge combines the two `app` entries into one.
 
 ## Converting Between YAML and JSON
 
-yq detects the input format from the file extension and treats standard input as YAML. Name both formats explicitly in scripts so a renamed file cannot change the result.
+Sometimes the next tool needs the other format: an API takes JSON, or a person wants to read a JSON export as YAML. yq detects the input format from the file extension and treats standard input as YAML. Name both formats explicitly in scripts so a renamed file cannot change the result.
 
 YAML to JSON:
 
@@ -466,7 +576,7 @@ YAML to JSON:
 $ yq -p=yaml -o=json '.' config.yaml
 ```
 
-YAML to compact JSON, one line per document:
+YAML to compact JSON, one line per document. `-I=0` sets the indent to zero:
 
 ```console
 $ yq -p=yaml -o=json -I=0 '.' config.yaml
@@ -496,11 +606,23 @@ The filter expected an array where the data has an object, or the reverse. Print
 $ kubectl get pods -o json | jq '.items[0] | type'
 ```
 
-Fix the path. When some records legitimately lack the structure, add `?` after the step, which suppresses the error for values where it does not apply:
+Fix the path. When some records do not have that structure, add `?` after the step, which suppresses the error for values where it does not apply:
 
 ```console
 $ kubectl get pods -o json | jq '.items[].status.containerStatuses[]?.restartCount'
 ```
+
+### jq Says a Name Is Not Defined
+
+Symptom: `jq: error: name/0 is not defined` followed by `jq: 1 compile error`, and jq exits with status 3. The filter reads a key such as `app.kubernetes.io/name` or `team-name`.
+
+In the short `.key` form, jq reads `.` as a new step, `-` as subtraction and `/` as division. `.metadata.labels.app.kubernetes.io/name` becomes "divide by a function called `name`", which does not exist. Quote the key:
+
+```console
+$ kubectl get pod <name> -n <ns> -o json | jq -r '.metadata.labels["app.kubernetes.io/name"]'
+```
+
+The same message with a `$` name, such as `$NS is not defined`, has a different cause: see [A Shell Variable Does Not Reach the Filter](#a-shell-variable-does-not-reach-the-filter).
 
 ### jq Prints `null` Instead of a Value
 
@@ -512,7 +634,7 @@ jq returns `null` for a missing key instead of failing, so a typo in a field nam
 $ kubectl get pod <name> -n <ns> -o json | jq '.spec | keys'
 ```
 
-When a field is genuinely optional, make its absence visible with a default:
+When a field is optional, make its absence visible with a default:
 
 ```console
 $ kubectl get pods -o json | jq -r '.items[] | .spec.nodeName // "UNSCHEDULED"'
@@ -542,6 +664,23 @@ Symptom: `select(.ns == "$NS")` matches nothing, or `jq: error: $NS is not defin
 
 Single quotes stop the shell from expanding `$NS`, so jq sees the literal text or looks for a jq variable that does not exist. Pass the value with `--arg`, as [Passing Shell Variables Into a Filter](#passing-shell-variables-into-a-filter) shows.
 
+### A Value Saved in a Shell Variable Keeps Its Quotes
+
+Symptom: `name=$(jq '.name' pod.json)` stores `"web"` with the quote characters, and the next command fails to find an object called `"web"`.
+
+Without `-r`, jq prints strings as JSON, quotes included. Print the variable between markers to see them:
+
+```console
+$ printf '[%s]\n' "$name"
+["web"]
+```
+
+Add `-r` so jq prints the bare string, as [Choose an Output Mode](#choose-an-output-mode) shows:
+
+```console
+$ name=$(jq -r '.name' pod.json)
+```
+
 ### yq Printed the Change but the File Did Not Change
 
 Symptom: `yq '.spec.replicas = 3' deployment.yaml` prints the edited YAML, but the file on disk is unchanged.
@@ -556,10 +695,26 @@ $ yq -i '.spec.replicas = 3' deployment.yaml
 
 Symptom: after an in-place edit, a Service or ConfigMap in the same file has gained a `spec.template` or `containers` block.
 
-The edit was a plain path assignment, and yq created the missing path in every document. Restore the file from version control, then repeat the edit guarded by `select(.kind == "...")` as [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely) shows. Check how many documents the file has and their kinds before editing:
+The edit was a plain path assignment, and yq created the missing path in every document. Restore the file from version control, such as with `git restore manifests.yaml` ([the Git manual](/docs/git/)), then repeat the edit guarded by `select(.kind == "...")` as [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely) shows. Check how many documents the file has and their kinds before editing:
 
 ```console
 $ yq '[document_index, .kind] | @tsv' manifests.yaml
+```
+
+### A Version Like 1.10 Became 1.1
+
+Symptom: after `yq -i '.image.tag = 1.10' values.yaml`, the file shows `tag: 1.10` with no quotes, and the tool that reads it gets the number `1.1`. The same happens with `env(TAG)`, or with a value such as `true` that you meant as a string.
+
+An unquoted value in a yq filter, and every value that `env()` reads, becomes a YAML number or boolean when it looks like one. [The YAML manual](/docs/yaml/#know-what-type-a-scalar-becomes) explains the typing rules. Convert the file to JSON to see the type a program reads:
+
+```console
+$ yq -o=json '.image.tag' values.yaml
+```
+
+Quote the value inside the filter, `.image.tag = "1.10"`, or read it from the environment with `strenv`:
+
+```console
+$ TAG=1.10 yq -i '.image.tag = strenv(TAG)' values.yaml
 ```
 
 ### yq Removed Comments After an Edit
@@ -586,10 +741,13 @@ If the output has no `github.com/mikefarah/yq` URL, remove the Python package (o
 
 ## Quick Reference
 
+These are the commands from the body, jq first and yq second. `<condition>` and `<filter>` stand for your own jq expression.
+
 | Task | Command |
 | --- | --- |
 | Pretty-print JSON | `jq '.' file.json` |
 | Read a field | `jq '.a.b' file.json` |
+| Read a key with dots or slashes | `jq '.metadata.labels["app.kubernetes.io/name"]'` |
 | Iterate an array | `jq '.items[]'` |
 | Keep matching values | `jq '.items[] \| select(<condition>)'` |
 | Keep an array of matches | `jq 'map(select(<condition>))'` |
@@ -597,16 +755,20 @@ If the output has no `github.com/mikefarah/yq` URL, remove the Python package (o
 | Raw strings, no quotes | `jq -r '<filter>'` |
 | One result per line | `jq -c '<filter>'` |
 | Tab-separated rows | `jq -r '.[] \| [.a, .b] \| @tsv'` |
+| Compare two files, ignoring key order | `diff <(jq -S '.' a.json) <(jq -S '.' b.json)` |
 | Pass a shell value | `jq --arg name "$VALUE" '... $name ...'` |
 | Pass a JSON value | `jq --argjson n 5 '... $n ...'` |
 | All inputs as one array | `jq -s '<filter>'` |
 | Total over a large stream | `jq -n 'reduce inputs as $r (0; . + $r.x)'` |
-| Compare two files | `jq -n --slurpfile a a.json --slurpfile b b.json '...'` |
+| Bind each file to a variable | `jq -n --slurpfile a a.json --slurpfile b b.json '...'` |
 | Huge file, one item at a time | `jq -cn --stream 'fromstream(2 \| truncate_stream(inputs))'` |
 | Exit code from a condition | `jq -e '<condition>'` |
-| Validate JSON | `jq empty file.json` |
+| Validate JSON (exit 0 valid, 5 invalid) | `jq empty file.json` |
+| URL-encode a value | `jq -r '.token \| @uri'` |
 | Read a YAML field | `yq '.a.b' file.yaml` |
 | Edit YAML in place | `yq -i '.a.b = "value"' file.yaml` |
+| Set a string from a shell variable | `TAG=1.10 yq -i '.image.tag = strenv(TAG)' file.yaml` |
+| List document kinds in a manifest | `yq '[document_index, .kind] \| @tsv' file.yaml` |
 | Edit one kind in a manifest | `yq -i '(select(.kind == "Deployment") \| .spec.replicas) = 3' file.yaml` |
 | YAML to JSON | `yq -p=yaml -o=json '.' file.yaml` |
 | JSON to YAML | `yq -p=json -o=yaml '.' file.json` |
@@ -615,11 +777,14 @@ If the output has no `github.com/mikefarah/yq` URL, remove the Python package (o
 
 ## Sources
 
-- [jq manual](https://jqlang.org/manual/): filters, `select`, `map`, `group_by`, `unique_by`, `any`, `//`, `--arg`, `--argjson`, `--slurp`, `--slurpfile`, `--stream`, `fromstream`, `truncate_stream`, and the `-e` exit codes.
+- [jq manual](https://jqlang.org/manual/): filters, `select`, `map`, `group_by`, `unique_by`, `any`, `//`, `--arg`, `--argjson`, `$ENV`, `--sort-keys`, `--slurp`, `--slurpfile`, `--stream`, `fromstream`, `truncate_stream`, `@uri`, and the `-e` exit codes.
+- [jq source, `src/main.c` at jq-1.8.2](https://github.com/jqlang/jq/blob/jq-1.8.2/src/main.c): exit status 5 for an input parse error and 3 for a compile error.
 - [jq releases](https://github.com/jqlang/jq/releases): jq 1.8.2 release date and security fixes, and the 1.8.0 behavior changes to `ltrimstr`, `tonumber` and `limit`.
 - [yq documentation](https://mikefarah.gitbook.io/yq/): the default `eval` command, `-i`, and the filter language.
 - [yq evaluate-all command](https://mikefarah.gitbook.io/yq/commands/evaluate-all): when `eval-all` is needed.
 - [yq multiply (merge) operator](https://mikefarah.gitbook.io/yq/operators/multiply-merge): deep merge, array replacement and `*+`.
+- [yq environment variable operators](https://mikefarah.gitbook.io/yq/operators/env-variable-operators): `env` parses the value as YAML, `strenv` keeps it a string.
+- [yq string operators](https://mikefarah.gitbook.io/yq/operators/string-operators): `sub` and its argument syntax.
 - [yq format conversion](https://mikefarah.gitbook.io/yq/usage/convert): `-p`, `-o` and `-I`.
 - [yq releases](https://github.com/mikefarah/yq/releases): v4.54.3 release date and its `--inplace` changes for read-only files and symbolic links.
 - [Debian yq package](https://packages.debian.org/trixie/yq): the Debian `yq` package is the Python wrapper.

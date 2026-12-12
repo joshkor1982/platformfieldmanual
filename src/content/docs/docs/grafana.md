@@ -10,51 +10,57 @@ Download the [Grafana PDF](/field-manuals/grafana.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers running Grafana as a platform operator: what it is, a minimal server, deploying it with Helm or Docker Compose, API access with service accounts, provisioning data sources and dashboards as code, the dashboard JSON model, variables, Grafana-managed alerting, dashboard design rules worth enforcing, running behind a reverse proxy, and backing up the database that holds everything provisioning does not. It owns dashboards, data sources and provisioning for the series. PromQL and Prometheus alerting rules belong to [the Prometheus manual](/docs/prometheus/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` (see [the jq and yq manual](/docs/jq_yq/)).
+This manual covers running Grafana as a platform operator: a first server, deploying it with Helm or Docker Compose, API access with service accounts, data sources and dashboards provisioned as code, the dashboard JSON model, variables, dashboard design, Grafana-managed alerting, running behind a reverse proxy, and backing up Grafana's own database. It owns dashboards, data sources and provisioning for the series. PromQL and Prometheus alerting rules belong to [the Prometheus manual](/docs/prometheus/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` (see [the jq and yq manual](/docs/jq_yq/)). If a dashboard is broken now, go to [When It Breaks](#when-it-breaks). To install Grafana, start at [Deploy Grafana](#deploy-grafana). To manage dashboards in Git, start at [Provision Grafana From Files](#provision-grafana-from-files).
 
-It was written against **Grafana 13.4.0** (released 2026-12-08), the current stable release; the same day brought patch releases for the 13.3, 13.2, 13.1, 13.0 and 12.4 lines. The Deploy Grafana section pins the [`grafana-community/grafana` Helm chart](https://artifacthub.io/packages/helm/grafana-community/grafana) version 15.0.0, which installs that same 13.4.0 app version; the chart moved out of the legacy `grafana/helm-charts` repository earlier in 2026, so use `grafana-community` for new installs. Every setting, endpoint and command was checked against the official Grafana documentation, that chart and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and the name `grafana.example.org`; placeholders sit in angle brackets.
+It was written against **Grafana 13.4.0** (released 2026-12-08), the current stable release; the same day brought patch releases for the 13.3, 13.2, 13.1, 13.0 and 12.4 lines. The Deploy Grafana section pins the [`grafana-community/grafana` Helm chart](https://artifacthub.io/packages/helm/grafana-community/grafana) version 15.0.0, which installs that same 13.4.0 app version. Every setting, endpoint and command was checked against the official Grafana documentation, that chart and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and the name `grafana.example.org`; placeholders sit in angle brackets.
 
 ## What Grafana Is
 
 Grafana is a web application that queries other systems and draws the answers as dashboards. It stores none of your metrics, logs or traces. Instead, each **data source** (a configured connection to Prometheus, Loki, PostgreSQL, CloudWatch and many more) answers queries, and Grafana renders the results as **panels**: a graph, a single number, a table. A **dashboard** is a page of panels saved as one JSON document. Grafana can also evaluate **alert rules** against any data source and send notifications.
 
-A concrete example: a "Node Health" dashboard has a panel whose query is the PromQL expression `1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))`. When you open the dashboard, Grafana sends that query to the Prometheus data source for the selected time range and draws one line per host.
+A concrete example: a "Node Health" dashboard has a panel whose query is the PromQL (Prometheus query language) expression `1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))`. When you open the dashboard, Grafana sends that query to the Prometheus data source for the selected time range and draws one line per host.
 
 Grafana's own state (users, teams, folders, dashboards saved in the UI, service accounts, alert rules and their state, annotations) lives in a small backing database: SQLite by default, or MySQL or PostgreSQL in production. That database is separate from, and unrelated to, the data the dashboards display. Losing it loses your Grafana setup, not your metrics.
 
-Grafana does not collect data either. Collection is the job of Prometheus, the OpenTelemetry Collector (see [the OpenTelemetry manual](/docs/opentelemetry/)), or Grafana Alloy, Grafana Labs' distribution of the OpenTelemetry Collector. Alloy replaces Grafana Agent, which reached end of life on 2025-11-01 and no longer receives fixes; if you still run Agent, migrate to Alloy.
+Grafana does not collect data either. Collection is the job of Prometheus, the OpenTelemetry Collector (see [the OpenTelemetry manual](/docs/opentelemetry/)), or Grafana Alloy, the distribution of the OpenTelemetry Collector from Grafana Labs, the company that develops Grafana. Alloy replaces Grafana Agent, which reached end of life on 2025-11-01 and no longer receives fixes. If you still run Agent, migrate to Alloy.
 
 ## Run a Minimal Server
 
-A single container is enough to try every example here. Grafana listens on port 3000.
+A single container is enough to try every example in this manual. Grafana listens on port 3000.
 
-Create a named volume and run the open source image, pinned to a version:
+Create a named volume so the database survives when you remove or replace the container:
 
 ```console
 $ docker volume create grafana-storage
 ```
 
+Run the open source image, pinned to a version:
+
 ```console
 $ docker run -d --name grafana -p 3000:3000 -v grafana-storage:/var/lib/grafana grafana/grafana:13.4.0
 ```
 
-`grafana/grafana` is the open source edition; Grafana Labs also publishes `grafana/grafana-enterprise`, which is free to run and recommended by the Grafana documentation, with paid features unlocked by a license. Open `http://localhost:3000`, sign in as `admin` with password `admin`, and set a new password at the prompt.
-
-Configuration lives in `grafana.ini` (`/etc/grafana/grafana.ini` for deb and rpm packages). Every setting can also come from an environment variable named `GF_<SECTION>_<KEY>`, uppercase, with dots and dashes turned into underscores; `[server] root_url` becomes `GF_SERVER_ROOT_URL`. Environment variables suit containers and keep secrets out of the file. Package installs run as the `grafana-server` systemd unit (see [the Linux systemd manual](/docs/linux_systemd/)).
+`grafana/grafana` is the open source edition. Grafana Labs also publishes `grafana/grafana-enterprise`, which is free to run and is the edition the Grafana documentation recommends; a paid license turns on its extra features. Open `http://localhost:3000`, sign in as `admin` with password `admin`, and set a new password at the prompt.
 
 Confirm the server is up, its version, and whether it can reach its database:
 
 ```console
-$ curl -s http://192.0.2.30:3000/api/health
+$ curl -s http://localhost:3000/api/health
 ```
+
+The answer is a small JSON object. `"database": "ok"` means Grafana can reach its backing database, and `version` shows the running release. Examples after this section use `192.0.2.30` as the address of the Grafana server.
+
+Configuration lives in `grafana.ini` (`/etc/grafana/grafana.ini` for deb and rpm packages), a file split into `[sections]` of `key = value` settings. Every setting can also come from an environment variable named `GF_<SECTION>_<KEY>`, uppercase, with dots and dashes turned into underscores. For example, `root_url` in the `[server]` section becomes `GF_SERVER_ROOT_URL`. Environment variables suit containers and keep secrets out of the file. Package installs run as the `grafana-server` systemd unit (see [the Linux systemd manual](/docs/linux_systemd/)).
 
 ## Deploy Grafana
 
-The container command above proves Grafana runs; it keeps nothing if the container is removed. Pick one of these paths for anything you want to keep.
+The container above is a test instance: it has no restart policy, no health check and no backup plan. Pick one of these paths for an instance you want to keep.
 
 ### On Kubernetes With Helm
 
-Choose Helm when Grafana runs on Kubernetes. The chart moved in 2026: the legacy `grafana/helm-charts` repository is deprecated, and the current chart is published from the community-maintained successor, [`grafana-community/grafana` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/grafana). Add that repository, not the old `grafana.github.io/helm-charts` one:
+Choose Helm when Grafana runs on Kubernetes (see [the Helm manual](/docs/helm/)). The chart moved in 2026: the legacy `grafana/helm-charts` repository is deprecated, and the current chart is published from the community-maintained successor, [`grafana-community/grafana` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/grafana). Use it for new installs.
+
+Add the new repository, not the old `grafana.github.io/helm-charts` one:
 
 ```console
 $ helm repo add grafana-community https://grafana-community.github.io/helm-charts
@@ -66,7 +72,7 @@ Fetch the current index:
 $ helm repo update
 ```
 
-Save the settings you actually change: persistent storage for the database described in [Back Up and Restore the Database](#back-up-and-restore-the-database), and the external URL from [Running Behind a Reverse Proxy](#running-behind-a-reverse-proxy):
+Save only the settings you change in a values file. This one turns on persistent storage for the database described in [Back Up and Restore the Database](#back-up-and-restore-the-database), and sets the external URL from [Run Behind a Reverse Proxy](#run-behind-a-reverse-proxy):
 
 ```yaml
 # values.yaml
@@ -99,7 +105,7 @@ $ kubectl -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' 
 
 ### On Kubernetes With Manifests
 
-Grafana ships no official plain-manifest bundle; the Helm chart above is the project's own packaging of the Deployment, Service, ConfigMaps and Secret a hand-written manifest set would otherwise duplicate. Use the Helm path, or render the chart to static YAML for a GitOps pipeline that applies plain manifests instead of running `helm install` directly:
+Grafana ships no official plain-manifest bundle. The Helm chart above is the project's own packaging of the Deployment, Service, ConfigMaps and Secret that a hand-written manifest set would otherwise duplicate. If your GitOps pipeline applies plain manifests instead of running `helm install`, render the chart to static YAML:
 
 ```console
 $ helm template grafana grafana-community/grafana --version 15.0.0 --namespace monitoring -f values.yaml > grafana-manifests.yaml
@@ -135,7 +141,7 @@ Start it:
 $ docker compose up -d
 ```
 
-Confirm the container is healthy:
+Confirm the container is healthy. The `STATUS` column shows `healthy` after the first successful check:
 
 ```console
 $ docker compose ps
@@ -147,27 +153,40 @@ Confirm the server answers:
 $ curl -s http://localhost:3000/api/health
 ```
 
-These three paths are a lab starting point. For production, point `persistence` or the bind-mounted volume at real backed-up storage, switch the database to PostgreSQL or MySQL as [Back Up and Restore the Database](#back-up-and-restore-the-database) describes, set `root_url` to the address users actually reach, and keep the admin password and any OAuth or SMTP secrets out of `values.yaml`; [the Secrets manual](/docs/secrets/) covers where those belong.
+### Move From a Lab Install to Production
+
+These three paths are a lab starting point. For production:
+
+- Point `persistence` or the Compose volume at storage that you back up.
+- Switch the database to PostgreSQL or MySQL, as [Back Up and Restore the Database](#back-up-and-restore-the-database) describes.
+- Set `root_url` to the address users reach.
+- Keep the admin password and any OAuth or SMTP secrets out of `values.yaml`. [The Secrets manual](/docs/secrets/) covers where those belong.
 
 ## Authenticate to the API
 
-Every task after a first look is easier through the HTTP API, so set up access before anything else. API calls authenticate with a **service account token**: a service account is a non-human Grafana identity with its own role, and each token belongs to one account, so you can revoke it without touching anyone's login. Create one under **Administration > Users and access > Service accounts**, give it the narrowest role that works, and add a token.
+Every task after a first look is faster through the HTTP API, so set up access before anything else. Most API calls authenticate with a **service account token**. A service account is a non-human Grafana identity with its own role, such as `Viewer`, `Editor` or `Admin`, and each token belongs to one account, so you can revoke the token without touching anyone's login.
 
-API keys no longer exist. Grafana migrated every remaining API key to a service account token, and automation that called `/api/auth/keys` stops working. If an old runbook tells you to create an API key, create a service account token instead.
+To create one, open **Administration > Users and access > Service accounts**, add a service account with the narrowest role that works, and add a token to it. Copy the token when Grafana shows it; Grafana does not show it again.
 
-Send the token as a bearer token:
+Send the token as a bearer token. This call lists dashboards and folders:
 
 ```console
 $ curl -s -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/search
 ```
 
-Grafana 13 deprecates the `/api` paths used in this manual in favor of a new `/apis` family (for dashboards, `/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/<name>`, where `default` is the namespace for organization 1). The `/api` paths still work in Grafana 13, and removal is planned only for a future major release. New automation should target `/apis`.
+The admin endpoints under `/api/admin/`, which include the provisioning reload calls in the next section, do not accept service account tokens. They need basic authentication (user name and password) as a user with the Grafana server administrator permission, such as the built-in `admin` user.
 
-## Provisioning as Code
+API keys no longer exist. Grafana migrated every remaining API key to a service account token, and automation that called `/api/auth/keys` stops working. If an old runbook tells you to create an API key, create a service account token instead.
 
-Anything you set up by clicking in the UI drifts and disappears with the database; provisioning makes it reproducible. Grafana reads YAML files from `provisioning/<kind>/` on startup, pointed at by `[paths] provisioning` in `grafana.ini` (`/etc/grafana/provisioning` in packages and the container image). The kinds are `datasources`, `dashboards`, `alerting` and `plugins`.
+Grafana 13 deprecates the `/api` paths used in this manual in favor of a new `/apis` family. For dashboards, the new path is `/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/<name>`, where `default` is the namespace for organization 1. The `/api` paths still work in Grafana 13, and removal is planned only for a future major release. New automation should target `/apis`.
 
-### Data Sources
+## Provision Grafana From Files
+
+Anything you set up by clicking in the UI exists only in the database: it changes without review and is lost with the database. Provisioning makes it reproducible. Grafana reads YAML files from `provisioning/<kind>/` on startup. The `provisioning` key in the `[paths]` section of `grafana.ini` sets the parent directory (`/etc/grafana/provisioning` in packages and the container image). The kinds are `datasources`, `dashboards`, `alerting` and `plugins`.
+
+### Provision Data Sources
+
+A data source file declares each connection Grafana uses to query a backend. This one connects to a Prometheus server:
 
 ```yaml
 # provisioning/datasources/prometheus.yaml
@@ -185,9 +204,14 @@ datasources:
     editable: false
 ```
 
-`access: proxy` means the browser talks to Grafana and Grafana talks to the data source, which is the right choice almost always; the old `direct` mode had the browser call the data source itself and exposed its URL and credentials to every viewer. Set a fixed `uid` so dashboards and alert rules that reference this data source by UID keep working across reprovisions. `editable: false` stops an admin from hand-editing a data source that the file will overwrite anyway. `timeInterval` tells Grafana the Prometheus scrape interval so it never picks a query step smaller than the data.
+What each setting does:
 
-Keep credentials out of the file. Provisioning files expand environment variables written as `$VAR` or `${VAR}` (write `$$` for a literal dollar sign), and secrets go under `secureJsonData`, which Grafana encrypts in its database:
+- `access: proxy` means the browser talks to Grafana and the Grafana server talks to the data source. Use it. The old `direct` mode had the browser call the data source itself, which exposed its URL and credentials to every viewer. Because of proxy mode, the `url` must be reachable from the Grafana server, not from your laptop.
+- `uid` is a fixed identifier. Set it so dashboards and alert rules that reference this data source by UID keep working when you provision it again.
+- `editable: false` stops an admin from hand-editing a data source that the file overwrites anyway.
+- `timeInterval` tells Grafana the Prometheus scrape interval, so Grafana never picks a query step smaller than the data.
+
+Keep credentials out of the file. Provisioning files expand environment variables written as `$VAR` or `${VAR}` (write `$$` for a literal dollar sign). Secrets go under `secureJsonData`, which Grafana encrypts in its database:
 
 ```yaml
 apiVersion: 1
@@ -204,7 +228,7 @@ datasources:
       basicAuthPassword: ${PROMETHEUS_PASSWORD}
 ```
 
-Remove data sources that are no longer declared. `deleteDatasources` lists them by name and runs before the inserts and updates in the same file:
+Removing an entry from the file does not remove the data source from Grafana. To remove data sources you no longer declare, list them by name under `deleteDatasources`. Grafana runs the deletes before the inserts and updates in the same file:
 
 ```yaml
 apiVersion: 1
@@ -216,9 +240,9 @@ deleteDatasources:
 
 Alternatively, set `prune: true` at the top level of a data source file. Grafana then deletes any provisioned data source that disappears from the file, or whose file you delete.
 
-### Dashboards
+### Provision Dashboards
 
-A dashboard provider file tells Grafana where to find dashboard JSON on disk; it does not contain the dashboards themselves.
+A dashboard provider file tells Grafana where to find dashboard JSON on disk. It does not contain the dashboards themselves; each dashboard is a JSON file in the directory it names:
 
 ```yaml
 # provisioning/dashboards/default.yaml
@@ -236,33 +260,44 @@ providers:
       foldersFromFilesStructure: true
 ```
 
-`updateIntervalSeconds` sets how often Grafana scans the directory for changes. `allowUiUpdates: false` blocks saving provisioned dashboards from the UI, so every edit happens in the JSON file and gets reviewed like any other change. `foldersFromFilesStructure: true` turns subdirectories under `options.path` into Grafana folders, up to 4 levels deep; it requires leaving `folder` and `folderUid` unset. `disableDeletion: true` keeps a dashboard in Grafana even after its file is removed.
+What each setting does:
 
-Reload provisioned dashboards without restarting:
+- `updateIntervalSeconds` sets how often Grafana scans the directory for changes.
+- `allowUiUpdates: false` blocks saving provisioned dashboards from the UI, so every edit happens in the JSON file and gets reviewed like any other change.
+- `foldersFromFilesStructure: true` turns subdirectories under `options.path` into Grafana folders, up to 4 levels deep. It requires leaving `folder` and `folderUid` unset.
+- `disableDeletion: true` keeps a dashboard in Grafana even after its file is removed. With `false`, removing the file removes the dashboard.
+
+### Reload Provisioned Files Without a Restart
+
+Grafana reads data source and alerting files only at startup. Dashboard files are also rescanned every `updateIntervalSeconds`. To apply a change at once without a restart, call the reload endpoint for that kind. These are admin endpoints, so they use basic authentication as a server administrator, not a service account token (see [Authenticate to the API](#authenticate-to-the-api)).
+
+Reload provisioned dashboards:
 
 ```console
-$ curl -s -X POST -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/admin/provisioning/dashboards/reload
+$ curl -s -X POST -u admin:<password> http://192.0.2.30:3000/api/admin/provisioning/dashboards/reload
 ```
 
 Reload provisioned data sources:
 
 ```console
-$ curl -s -X POST -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/admin/provisioning/datasources/reload
+$ curl -s -X POST -u admin:<password> http://192.0.2.30:3000/api/admin/provisioning/datasources/reload
 ```
 
 Reload provisioned alerting resources:
 
 ```console
-$ curl -s -X POST -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/admin/provisioning/alerting/reload
+$ curl -s -X POST -u admin:<password> http://192.0.2.30:3000/api/admin/provisioning/alerting/reload
 ```
 
-File provisioning is one-way: the files win. Grafana 13 also offers Git Sync, generally available since 13.0, which connects a folder to a Git repository and syncs both ways, so people can edit in the UI and open a pull request from Grafana. Pick one mechanism per folder.
+### Choose File Provisioning or Git Sync
+
+File provisioning is one-way: when the file and the UI disagree, the file takes priority. Grafana 13 also offers Git Sync, generally available since 13.0. Git Sync connects a folder to a Git repository and syncs in both directions, so people can edit in the UI and open a pull request from Grafana. Pick one mechanism per folder.
 
 ## The Dashboard JSON Model
 
-Whether a dashboard comes from a file, Git Sync or the UI, it is one JSON document, and you need to read it to debug a bad diff. Grafana 13 has two shapes of that document.
+Whether a dashboard comes from a file, Git Sync or the UI, it is one JSON document. You need to read it to review a change or debug a bad diff. Grafana 13 has two shapes of that document.
 
-The **classic model** is what file provisioning, the `/api/dashboards` endpoints and most dashboard-as-code tools (Grafonnet, the Grafana Terraform provider) read and write. Its fields that matter day to day:
+The **classic model** is what file provisioning, the `/api/dashboards` endpoints and most dashboard-as-code tools read and write. Two common tools are Grafonnet, a Jsonnet library that generates dashboard JSON, and the Grafana Terraform provider. These are the fields you use day to day:
 
 | Field | Holds |
 | --- | --- |
@@ -275,7 +310,7 @@ The **classic model** is what file provisioning, the `/api/dashboards` endpoints
 | `refresh` | The auto-refresh interval, for example `"30s"`, or `""` for off. |
 | `annotations.list` | Event sources (deployments, incidents) drawn as vertical markers on time series panels. |
 
-The **v2 schema** came with dynamic dashboards, generally available and on by default in Grafana 13. It wraps the dashboard in a Kubernetes-style resource (`apiVersion`, `kind`, `metadata`, `spec`) and splits panels from their placement: panels are defined once in `spec.elements` and placed by `spec.layout`, with `spec.variables` and `spec.timeSettings` beside them. Grafana 13 migrates a classic dashboard to the new structure when you open it. To provision a v2 dashboard from a file, the file must use the Kubernetes resource format, and you can export a classic dashboard in either format from the UI.
+The **v2 schema** came with dynamic dashboards, the newer dashboard layout and editing system, generally available and on by default in Grafana 13. It wraps the dashboard in a Kubernetes-style resource (`apiVersion`, `kind`, `metadata`, `spec`) and separates panels from their placement: panels are defined once in `spec.elements` and placed by `spec.layout`, with `spec.variables` and `spec.timeSettings` beside them. Grafana 13 migrates a classic dashboard to the new structure when you open it. To provision a v2 dashboard from a file, the file must use the Kubernetes resource format. You can export a classic dashboard in either format from the UI.
 
 Export a dashboard's classic JSON for diffing or version control:
 
@@ -283,26 +318,26 @@ Export a dashboard's classic JSON for diffing or version control:
 $ curl -s -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/dashboards/uid/<uid> | jq '.dashboard'
 ```
 
-Import a classic JSON file as a new or updated dashboard. The body wraps the dashboard, for example `{"dashboard": {...}, "folderUid": "<folder-uid>", "overwrite": true}`:
+Import a classic JSON file as a new or updated dashboard. The request body wraps the dashboard, for example `{"dashboard": {...}, "folderUid": "<folder-uid>", "overwrite": true}`:
 
 ```console
 $ curl -s -X POST -H "Authorization: Bearer <token>" -H "Content-Type: application/json" -d @dashboard.json http://192.0.2.30:3000/api/dashboards/db
 ```
 
-Commit exported JSON with the numeric `id` set to `null`. The `id` is assigned per instance, and a stale one can make an import overwrite the wrong dashboard on a different instance.
+Commit exported JSON with the numeric `id` set to `null`. Each instance assigns its own `id`, and a stale one can make an import overwrite the wrong dashboard on a different instance.
 
-## Variables and Templating
+## Reuse One Dashboard With Variables
 
-Variables let one dashboard serve every environment and service, instead of a copy per environment. A template variable turns one dashboard into many views of the same panels, chosen from a dropdown. The common types:
+A template variable is a dropdown at the top of a dashboard whose selected value goes into every panel query. With variables, one dashboard serves every environment and service, instead of one copy per environment. The common types:
 
 - `query`: values come from a data source query.
 - `custom`: a fixed list you type in.
-- `interval`: a list of durations such as `1m,5m,1h`, with an optional `auto` option that follows the time range like the built-in `$__interval`.
+- `interval`: a list of durations such as `1m,5m,1h`, with an optional `auto` option that follows the time range like the built-in `$__interval` (the time between data points that Grafana calculates from the time range and panel width).
 - `datasource`: lets the whole dashboard switch to another data source of one type.
 - `constant`: a hidden fixed value, used to parameterize a shared dashboard template.
 - Filters (`adhoc` in the JSON, renamed from "ad hoc filters" in Grafana 13): free-form label filters applied to every query.
 
-A query variable pulling environment names from label values:
+This query variable fills its dropdown with the values of the `env` label:
 
 ```json
 {
@@ -316,11 +351,11 @@ A query variable pulling environment names from label values:
 }
 ```
 
-`refresh: 2` means "on time range change," which keeps the option list current as you move through history; `refresh: 1` ("on dashboard load") is cheaper but can go stale. `includeAll` adds an "All" choice, and `multi: true` lets the user pick several values.
+`refresh: 2` means "on time range change," which keeps the option list current as you move back in time. `refresh: 1` ("on dashboard load") is cheaper, but the list can go out of date. `includeAll` adds an "All" choice, and `multi: true` lets the user pick several values.
 
-Reference a variable in a panel query as `$name` or `${name}`. A multi-value or "All" selection expands to a regular expression alternation for Prometheus, so match it with `=~`, not `=`. When a query language needs a specific shape, choose a format such as `${name:regex}`, `${name:pipe}` or `${name:csv}`.
+Reference a variable in a panel query as `$name` or `${name}`. For Prometheus, a multi-value or "All" selection expands to a regular expression of the form `value1|value2`, so match it with `=~`, not `=`. When a query language needs a specific shape, choose a format such as `${name:regex}`, `${name:pipe}` or `${name:csv}`.
 
-Chain variables by referencing one inside another's query, so the `host` options narrow to the selected `env`:
+To chain variables, reference one inside another's query. Here the `host` options narrow to the selected `env`:
 
 ```json
 {
@@ -331,13 +366,31 @@ Chain variables by referencing one inside another's query, so the `host` options
 }
 ```
 
-## Alerting
+## Design Dashboards for Incidents
 
-Grafana alerting evaluates rules inside Grafana against any data source, then routes notifications through its own contact points and notification policy tree. It is the only alerting engine since Grafana 11, which removed legacy dashboard alerting. It can also forward to an external Alertmanager.
+Provisioning makes dashboards reproducible; these rules make them useful when someone opens them during an incident.
 
-For alerts on Prometheus data, decide where rules live. Prometheus rule files (see [the Prometheus manual](/docs/prometheus/)) keep working when Grafana is down and can be unit tested with `promtool`. Grafana-managed rules suit alerts that combine data sources or query something Prometheus cannot see. Pick one home per alert so nobody gets paged twice.
+- One dashboard answers one question. A dashboard that tries to be the overview, the incident drill-down and the capacity plan does none of those jobs well.
+- Put the answer at the top. The first row is status and the headline number. Detail panels follow, in the order you would look at them during an incident.
+- Every panel states its unit. Set the unit in the panel options, not the title, so axes and tooltips format it.
+- Fix the Y-axis range for ratios and percentages (0 to 1, or 0 to 100). An auto-scaled axis makes a steady 2 percent error rate look like a large spike.
+- Name panels for what they show, not for the query. Use "p99 request latency", not `http_request_duration_seconds_bucket`.
+- Use template variables instead of copying dashboards per environment or service. Copies diverge the first time someone fixes only one of them.
+- Annotate deployments, so you can match a step change on a graph to a release.
+- Do not treat a panel's threshold line as an alert. A red line helps someone who is looking at the screen; an alert rule notifies someone who is not. The next section covers alert rules.
+- Keep the panel count low enough that the dashboard loads quickly. Every panel runs at least one query, and people stop opening a slow dashboard during an incident.
 
-Every Grafana alerting resource can be provisioned from `provisioning/alerting/`. An alert rule has queries (`refId` A, B and so on) and server-side **expressions** that operate on them; `condition` names the step that decides firing. Here query A computes the error ratio over the last 10 minutes (`relativeTimeRange` is in seconds), and expression C is a threshold on A:
+## Alert With Grafana-Managed Rules
+
+Grafana alerting evaluates rules inside Grafana against any data source, then sends notifications through its own contact points and notification policy tree. It is the only alerting engine since Grafana 11, which removed legacy dashboard alerting. It can also forward alerts to an external Alertmanager. For what makes an alert worth sending, see [the Observability manual](/docs/observability/).
+
+### Choose Where Alert Rules Live
+
+For alerts on Prometheus data, decide first where the rules live. Prometheus rule files (see [the Prometheus manual](/docs/prometheus/)) keep working when Grafana is down and can be unit tested with `promtool`. Grafana-managed rules suit alerts that combine data sources or query something Prometheus cannot see. Pick one home per alert so nobody is paged twice.
+
+### Provision an Alert Rule
+
+Every Grafana alerting resource can be provisioned from `provisioning/alerting/`. An alert rule has queries (`refId` A, B and so on) and server-side **expressions**, which are calculations Grafana runs on the query results. `condition` names the step that decides whether the rule fires. A step with `datasourceUid: __expr__` is an expression, not a data source query. Here query A computes the error ratio over the last 10 minutes (`relativeTimeRange` is in seconds), and expression C is a threshold on A:
 
 ```yaml
 # provisioning/alerting/rules.yaml
@@ -380,9 +433,11 @@ groups:
           summary: Error ratio above 5 percent
 ```
 
-`noDataState` and `execErrState` decide what happens when the query returns nothing or fails; the defaults are `NoData` and `Alerting`.
+`for: 10m` means the condition must stay true for 10 minutes before the rule fires; until then the rule is `pending`. `noDataState` and `execErrState` decide what happens when the query returns nothing or fails. The defaults are `NoData` and `Alerting`.
 
-A contact point is a named destination. This one posts to a Slack incoming webhook; pass the URL through an environment variable rather than committing it:
+### Send Notifications to a Contact Point
+
+A contact point is a named destination for notifications. This one posts to a Slack incoming webhook. Pass the URL through an environment variable instead of committing it:
 
 ```yaml
 # provisioning/alerting/contactpoints.yaml
@@ -398,7 +453,7 @@ contactPoints:
           url: ${SLACK_WEBHOOK_URL}
 ```
 
-The notification policy tree decides which contact point receives which alerts:
+The notification policy tree decides which contact point receives which alerts, how alerts are grouped into one notification, and how often a notification repeats. In this example, the root policy sends every alert to `oncall-slack`:
 
 ```yaml
 # provisioning/alerting/policies.yaml
@@ -413,9 +468,18 @@ policies:
     repeat_interval: 4h
 ```
 
-The policy tree is one resource. Provisioning it replaces the whole tree, not a branch, so keep the entire tree in one reviewed file and do not edit it in the UI.
+The timing settings work like this:
 
-List rule definitions as provisioned:
+- `group_by` puts alerts with the same `alertname` into one notification.
+- `group_wait` is how long Grafana waits to collect alerts for a new group before the first notification.
+- `group_interval` is how long Grafana waits before it notifies about new alerts added to a group that already notified.
+- `repeat_interval` is how long Grafana waits before it sends the same still-firing alerts again.
+
+The policy tree is one resource. Provisioning it replaces the whole tree, not one branch, so keep the entire tree in one reviewed file and do not edit it in the UI.
+
+### Check Rule State and Firing Alerts
+
+After you provision rules, confirm Grafana loaded them and see what they are doing. List rule definitions as provisioned:
 
 ```console
 $ curl -s -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/v1/provisioning/alert-rules | jq '.[] | {uid, title}'
@@ -433,30 +497,18 @@ List the alerts currently firing, through the Alertmanager-compatible endpoint:
 $ curl -s -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/alertmanager/grafana/api/v2/alerts | jq '.[] | {labels, status}'
 ```
 
-## Dashboard Design Rules
-
-Provisioning makes dashboards reproducible; these rules make them useful during an incident.
-
-- One dashboard answers one question. A dashboard that tries to be the overview, the incident drill-down and the capacity plan serves none of them well.
-- Put the answer at the top. The first row is status and the headline number; detail panels follow, in the order you would look at them during an incident.
-- Every panel states its unit. Set the unit in the panel options, not the title, so axes and tooltips format it.
-- Fix the Y-axis range for ratios and percentages (0 to 1, or 0 to 100). An auto-scaled axis makes a flat 2 percent error rate look like a crisis.
-- Name panels for what they show, not for the query. "p99 request latency" beats `http_request_duration_seconds_bucket`.
-- Use template variables instead of cloning dashboards per environment or service. Clones drift the first time someone fixes only one copy.
-- Annotate deployments, so a step change on a graph can be matched to a release at a glance.
-- Do not treat a panel's threshold line as an alert. A red line helps someone looking at the screen; an alert rule pages someone who is not.
-- Keep the panel count low enough that the dashboard loads quickly. Every panel is at least one query, and a slow dashboard gets skipped in an incident, when it matters most.
-
-## Running Behind a Reverse Proxy
+## Run Behind a Reverse Proxy
 
 In production Grafana usually sits behind a reverse proxy that terminates TLS (see [the nginx manual](/docs/nginx/) and [the TLS Certificates manual](/docs/tls_certificates/)). Grafana must know the URL users see, or OAuth callbacks, share links and asset paths break. `root_url` is that full external URL, including any sub-path.
 
-Serving from a sub-path such as `/grafana/` works two ways, and the proxy and Grafana must agree on which:
+You can serve Grafana from a sub-path such as `/grafana/` in two ways, and the proxy and Grafana must agree on which one:
 
-- The proxy passes the `/grafana/` prefix through, and Grafana serves under it (`serve_from_sub_path = true`). This is the setup below.
+- The proxy passes the `/grafana/` prefix through, and Grafana serves under it (`serve_from_sub_path = true`). The example below uses this setup.
 - The proxy strips the prefix before forwarding, and Grafana serves from root (`serve_from_sub_path = false`, the default).
 
-Mixing the two gives a login page with every CSS and JavaScript link broken.
+If the two sides disagree, the login page loads with every CSS and JavaScript link broken.
+
+Set the external URL and sub-path in `grafana.ini`:
 
 ```ini
 # grafana.ini
@@ -466,7 +518,7 @@ root_url = https://grafana.example.org/grafana/
 serve_from_sub_path = true
 ```
 
-An nginx configuration that keeps the prefix, including the WebSocket upgrade that Grafana Live (real-time dashboard updates) needs on `/api/live/`:
+This nginx configuration keeps the prefix. It also passes the WebSocket upgrade that Grafana Live (real-time dashboard updates) needs on `/api/live/`:
 
 ```nginx
 map $http_upgrade $connection_upgrade {
@@ -495,29 +547,29 @@ server {
 }
 ```
 
-`proxy_pass` without a URI path forwards the request path unchanged, prefix included. The `ssl_certificate` lines are omitted for brevity.
+`proxy_pass` without a URI path forwards the request path unchanged, prefix included. The example leaves out the `ssl_certificate` lines; add your own.
 
 ## Back Up and Restore the Database
 
-Provisioning files rebuild data sources, provisioned dashboards and provisioned alerting, but everything people created in the UI lives only in Grafana's database: users, teams, service accounts and tokens, folders and their permissions, UI-built dashboards and their version history, alert rules and silences made in the UI, and annotations. Back it up on a schedule and before every upgrade; Grafana migrates the database schema forward when a new version starts, so rolling back means restoring the backup taken before the upgrade. [The Backup and Recovery manual](/docs/backup_recovery/) covers schedules and off-site copies.
+Provisioning files rebuild data sources, provisioned dashboards and provisioned alerting. Everything people created in the UI lives only in Grafana's database: users, teams, service accounts and tokens, folders and their permissions, UI-built dashboards and their version history, alert rules and silences made in the UI, and annotations. Back it up on a schedule and before every upgrade. Grafana migrates the database schema forward when a new version starts, so rolling back an upgrade means restoring the backup taken before it. [The Backup and Recovery manual](/docs/backup_recovery/) covers schedules and off-site copies.
 
 ### SQLite (the Default)
 
-SQLite is a single file, `grafana.db` in the data directory. The Grafana documentation does not recommend SQLite for production; use MySQL or PostgreSQL once more than a few people edit dashboards or alerting load grows.
+SQLite is a single file, `grafana.db` in the data directory. The Grafana documentation does not recommend SQLite for production. Use MySQL or PostgreSQL once more than a few people edit dashboards or alerting load grows.
 
-Do not copy `grafana.db` with `cp` while Grafana runs; a copy taken mid-write can be inconsistent. SQLite's `.backup` command takes a consistent snapshot of a live database:
+Do not copy `grafana.db` with `cp` while Grafana runs, because a copy taken mid-write can be inconsistent. SQLite's `.backup` command takes a consistent snapshot of a live database:
 
 ```console
 $ sudo sqlite3 /var/lib/grafana/grafana.db ".backup /var/backups/grafana/grafana-$(date +%F).db"
 ```
 
-Check the copy before you rely on it:
+Check the copy before you rely on it. A good copy prints `ok`:
 
 ```console
 $ sudo sqlite3 /var/backups/grafana/grafana-2026-12-09.db "PRAGMA integrity_check;"
 ```
 
-Restore by stopping Grafana, replacing the file, and starting it again.
+To restore, stop Grafana, replace the file, and start it again.
 
 Stop the service:
 
@@ -545,7 +597,7 @@ $ sudo systemctl start grafana-server
 
 ### PostgreSQL
 
-Dump with the standard tools; nothing about it is Grafana-specific (see [the Databases manual](/docs/databases/)):
+Dump with the standard PostgreSQL tools; nothing about it is Grafana-specific (see [the Databases manual](/docs/databases/)):
 
 ```console
 $ pg_dump -h 192.0.2.40 -U grafana -F c -f grafana-$(date +%F).dump grafana
@@ -557,7 +609,9 @@ Warning: `--clean` drops existing objects in the target database before restorin
 $ pg_restore -h 192.0.2.40 -U grafana -d grafana --clean grafana-2026-12-09.dump
 ```
 
-Whichever backend you run, also back up `grafana.ini`, the provisioning directory, and the data directory (`/var/lib/grafana` by default), which holds installed plugins and rendered image and report files. Keep the `[security] secret_key` with the backup: Grafana encrypts data source passwords and other secrets with it, and a restored database without the matching key cannot decrypt them.
+### Back Up the Files and the Secret Key Too
+
+Whichever database you run, also back up `grafana.ini`, the provisioning directory, and the data directory (`/var/lib/grafana` by default), which holds installed plugins and rendered image and report files. Keep the `secret_key` setting from the `[security]` section with the backup. Grafana encrypts data source passwords and other secrets with it, and a restored database without the matching key cannot decrypt them.
 
 ## When It Breaks
 
@@ -585,63 +639,143 @@ $ curl -s -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/dashboar
 
 Symptom: every panel on a dashboard that used to work shows no data, but the data source health check passes.
 
-The most common cause is a time range saved as an absolute range during testing. Check the saved range against when the metric has samples:
+The most common cause is a time range saved as an absolute range during testing. Check the saved range against the times when the metric has samples:
 
 ```console
 $ curl -s -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/dashboards/uid/<uid> | jq '.dashboard.time'
 ```
 
-Next, open a panel's query inspector and run the same query directly against the data source. If it returns nothing there, the problem is upstream: see [the Prometheus manual](/docs/prometheus/) for a missing metric. A variable that resolved to an empty value also empties every panel that uses it.
+Next, open a panel's query inspector and run the same query directly against the data source. If it returns nothing there, the problem is upstream: see [the Prometheus manual](/docs/prometheus/) for a missing metric. A variable that resolved to an empty value also empties every panel that uses it; see [Variable Dropdown Is Empty](#variable-dropdown-is-empty).
+
+### Panels Show a Connection Error From the Data Source
+
+Symptom: panels show an error such as `connection refused`, `no such host` or `Bad Gateway`, and the data source health check fails.
+
+With `access: proxy`, the Grafana server makes the request, not your browser. Likely causes, in order: the `url` is reachable from your laptop but not from the Grafana server or container; the `url` uses `localhost`, which inside a container means the Grafana container itself; a firewall or network policy blocks the port; the credentials or TLS settings are wrong. Test the same URL from where Grafana runs. For the Docker container, this asks the example Prometheus server whether it is ready:
+
+```console
+$ docker exec grafana wget -q -O- http://192.0.2.10:9090/-/ready
+```
+
+On Kubernetes, run the same test from the Grafana pod:
+
+```console
+$ kubectl -n monitoring exec deploy/grafana -- wget -q -O- http://192.0.2.10:9090/-/ready
+```
+
+If the test fails, fix the address or the network path, then reload data sources. If it succeeds, check the credentials under `secureJsonData` and the TLS settings in `jsonData`.
 
 ### My Dashboard Edits Revert or Will Not Save
 
 Symptom: saving a dashboard fails with a message that it is provisioned, or an edit disappears later.
 
-The dashboard comes from a file. With `allowUiUpdates: false`, the UI refuses to save it. With `allowUiUpdates: true`, the save works, but Grafana always overwrites the database copy with the file the next time it loads that file. Edit the JSON file, or use Git Sync if the team wants to edit in the UI.
+The dashboard comes from a file. With `allowUiUpdates: false`, the UI refuses to save it. With `allowUiUpdates: true`, the save works, but Grafana overwrites the database copy with the file the next time it loads that file. Edit the JSON file, or use Git Sync if the team wants to edit in the UI.
 
 ### Variable Dropdown Is Empty
 
 Symptom: a `query` variable shows no options.
 
-Run the variable's query directly against the data source. A `label_values()` call that returns nothing upstream returns nothing in the dropdown; the cause is almost always the data source side (wrong metric name, or no samples in the dashboard's time range).
+Run the variable's query directly against the data source. A `label_values()` call that returns nothing upstream returns nothing in the dropdown. The cause is usually on the data source side: a wrong metric name, or no samples in the dashboard's time range.
 
-Check whether the variable depends on another variable whose value no longer matches anything; the empty result cascades without an error. A chained query that uses `=` with a multi-value parent also matches nothing; use `=~`.
+Next, check whether the variable depends on another variable whose value no longer matches anything. The empty result passes down to every dependent variable without an error. A chained query that uses `=` with a multi-value parent also matches nothing; use `=~`.
 
 ### Alert Stays in Pending
 
 Symptom: a rule shows `pending` and never reaches `firing`.
 
-`for` has not elapsed. A rule with `for: 10m` needs the condition true at every evaluation for 10 minutes; one false evaluation resets the clock. Watch the rule's state across a few evaluations:
+The `for` period has not elapsed. A rule with `for: 10m` needs the condition true at every evaluation for 10 minutes, and one false evaluation resets the timer. Watch the rule's state across a few evaluations:
 
 ```console
 $ curl -s -H "Authorization: Bearer <token>" http://192.0.2.30:3000/api/prometheus/grafana/api/v1/rules | jq '.data.groups[].rules[] | select(.name=="<rule-title>") | {state, health, lastError}'
 ```
 
-If the value hovers around the threshold, the alert is flapping; widen the query's window or set a threshold the condition crosses decisively.
+If the value moves above and below the threshold between evaluations, the alert is flapping. Widen the query's time window, or set a threshold that the value stays above while the problem lasts.
 
 ### Login Loops Behind the Proxy
 
 Symptom: signing in returns to the login page, or an OAuth sign-in never completes.
 
-`root_url` does not match what the browser requested, so Grafana sets a cookie or issues a redirect for the wrong origin. Confirm `root_url`, `serve_from_sub_path`, and the proxy's `Host` and `X-Forwarded-Proto` headers agree. A frequent mismatch is `https://` in `root_url` while the proxy forwards plain HTTP without `X-Forwarded-Proto`.
+`root_url` does not match what the browser requested, so Grafana sets a cookie or issues a redirect for the wrong origin. Confirm that `root_url`, `serve_from_sub_path`, and the proxy's `Host` and `X-Forwarded-Proto` headers agree. A frequent mismatch is `https://` in `root_url` while the proxy forwards plain HTTP without `X-Forwarded-Proto`. See [Run Behind a Reverse Proxy](#run-behind-a-reverse-proxy) for a working pair of settings.
+
+### Locked Out of the Admin Account
+
+Symptom: nobody knows the `admin` password, or it was changed and lost.
+
+Reset it with the Grafana command-line tool on the server. On a package install:
+
+```console
+$ sudo grafana cli admin reset-admin-password <new-password>
+```
+
+If the command reports that it cannot find config defaults, point it at the install directory:
+
+```console
+$ sudo grafana cli --homepath /usr/share/grafana admin reset-admin-password <new-password>
+```
+
+In the Docker container from [Run a Minimal Server](#run-a-minimal-server), run the same tool inside the container:
+
+```console
+$ docker exec -it grafana grafana cli admin reset-admin-password <new-password>
+```
+
+On Kubernetes, run it inside the Grafana pod:
+
+```console
+$ kubectl -n monitoring exec deploy/grafana -- grafana cli admin reset-admin-password <new-password>
+```
+
+The command resets user ID 1, the first admin; `--user-id` targets another user. To keep the password out of your shell history, use `--password-from-stdin` and read it from a file.
+
+If Grafana uses PostgreSQL or MySQL and the tool cannot read the server's configuration, it resets the password in a default SQLite database instead, and your sign-in still fails. In that case, pass both `--homepath` and `--config` (for example `--config /etc/grafana/grafana.ini`) before `admin`, so the tool reads the real database settings.
+
+### Grafana Will Not Start After a Provisioning Change
+
+Symptom: Grafana exits at startup, or the pod restarts, right after you changed a provisioning file.
+
+A provisioning file that Grafana cannot parse or validate can stop startup, and the log names the file and the error. Common causes are wrong YAML indentation, a missing `apiVersion: 1`, and an environment variable that is not set, which expands to an empty value. Read the last log lines on a package install:
+
+```console
+$ sudo journalctl -u grafana-server -n 50 --no-pager
+```
+
+In the Docker container:
+
+```console
+$ docker logs --tail 50 grafana
+```
+
+On Kubernetes:
+
+```console
+$ kubectl -n monitoring logs deploy/grafana --tail 50
+```
+
+Fix the file the log names, then restart Grafana.
 
 ### Pods Stay Pending After the Helm Install
 
 Symptom: `kubectl -n monitoring get pods -l app.kubernetes.io/name=grafana` shows the pod stuck `Pending` after `helm upgrade --install`.
 
-Likely causes, in order: `persistence.enabled: true` but no default `StorageClass` exists for the `PersistentVolumeClaim`, or the pod's resource requests do not fit any node. Check the reason Kubernetes gives:
+Likely causes, in order: `persistence.enabled: true` but no default `StorageClass` exists for the `PersistentVolumeClaim`, or the pod's resource requests do not fit any node. Check the reason Kubernetes gives in the events at the end of the output:
 
 ```console
 $ kubectl -n monitoring describe pod -l app.kubernetes.io/name=grafana
 ```
 
-Confirm a default storage class exists, or set `persistence.enabled: false` for a disposable lab instance; lower the chart's `resources.requests` to fit the node otherwise.
+List the storage classes. The default one is marked `(default)`:
+
+```console
+$ kubectl get storageclass
+```
+
+If no default exists, set one or name a class in the chart's `persistence.storageClassName`, or set `persistence.enabled: false` for a disposable lab instance. If the requests do not fit, lower the chart's `resources.requests`.
 
 ### "Database Is Locked" Errors
 
 Symptom: intermittent `database is locked` errors in the Grafana log or in the UI.
 
-SQLite allows one writer at a time, so contention appears as concurrent editors and alerting state writes grow. Grafana retries briefly, and the message at startup alone is harmless. If users see errors, migrate to PostgreSQL or MySQL; the documentation does not recommend SQLite for production.
+SQLite allows one writer at a time. As more people edit and alerting writes more state, writes wait for each other and some fail with this error. Grafana retries briefly, and the message at startup alone is harmless. If users see errors, migrate to PostgreSQL or MySQL; the documentation does not recommend SQLite for production.
 
 ## Quick Reference
 
@@ -652,13 +786,15 @@ SQLite allows one writer at a time, so contention appears as concurrent editors 
 | Start the Compose stack | `docker compose up -d` |
 | Health and version | `curl -s http://<host>:3000/api/health` |
 | Data source health | `curl -s -H "Authorization: Bearer <token>" .../api/datasources/uid/<uid>/health` |
-| Reload dashboards | `curl -X POST ... .../api/admin/provisioning/dashboards/reload` |
-| Reload data sources | `curl -X POST ... .../api/admin/provisioning/datasources/reload` |
-| Reload alerting | `curl -X POST ... .../api/admin/provisioning/alerting/reload` |
+| Reload dashboards | `curl -X POST -u admin:<password> .../api/admin/provisioning/dashboards/reload` |
+| Reload data sources | `curl -X POST -u admin:<password> .../api/admin/provisioning/datasources/reload` |
+| Reload alerting | `curl -X POST -u admin:<password> .../api/admin/provisioning/alerting/reload` |
 | Export a dashboard | `curl ... .../api/dashboards/uid/<uid> \| jq '.dashboard'` |
 | Import a dashboard | `curl -X POST -d @dashboard.json ... .../api/dashboards/db` |
 | Alert rule states | `curl ... .../api/prometheus/grafana/api/v1/rules` |
 | Firing alerts | `curl ... .../api/alertmanager/grafana/api/v2/alerts` |
+| Reset the admin password | `grafana cli admin reset-admin-password <new-password>` |
+| Read recent logs (package) | `journalctl -u grafana-server -n 50 --no-pager` |
 | Back up SQLite | `sqlite3 grafana.db ".backup backup.db"` |
 | Dump PostgreSQL | `pg_dump -F c -f backup.dump grafana` |
 
@@ -670,21 +806,25 @@ SQLite allows one writer at a time, so contention appears as concurrent editors 
 | Provisioning directory | `/etc/grafana/provisioning/{datasources,dashboards,alerting,plugins}` |
 | Data directory | `/var/lib/grafana` (holds `grafana.db` and plugins) |
 | First sign-in | `admin` / `admin`, then change it |
+| API authentication | Service account token as `Bearer`; `/api/admin/` needs basic auth as a server admin |
 | Variable refresh | `1` on dashboard load, `2` on time range change |
 | Dashboard `uid` | 8 to 40 characters |
+| Alert state defaults | `noDataState: NoData`, `execErrState: Alerting` |
 
 ## Sources
 
 - [`grafana-community/grafana` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/grafana): the current Helm chart, its values and the `grafana-community/helm-charts` repository it replaced `grafana/helm-charts` with.
 - [Helm repository migration announcement](https://community.grafana.com/t/helm-repository-migration-grafana-community-charts/160983): why the chart moved and the new repository URL.
-- Provisioning reference (data sources, dashboard providers, environment variables, `prune`, folder depth): [https://grafana.com/docs/grafana/latest/administration/provisioning/](https://grafana.com/docs/grafana/latest/administration/provisioning/)
-- Dashboard JSON model, classic and v2: [https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/)
-- What's new in Grafana 13 (dynamic dashboards, Git Sync, `/api` deprecation): [https://grafana.com/docs/grafana/latest/whatsnew/whats-new-in-v13/whats-new-in-v13-0/](https://grafana.com/docs/grafana/latest/whatsnew/whats-new-in-v13/whats-new-in-v13-0/)
-- HTTP API structure, `/apis` paths and namespaces: [https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/apis/](https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/apis/)
-- Alerting file provisioning: [https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/)
-- Configure Grafana (server, database and paths settings, environment variables): [https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/)
-- Run Grafana in Docker: [https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/](https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/)
-- Run Grafana behind a reverse proxy (sub-path and Grafana Live): [https://grafana.com/tutorials/run-grafana-behind-a-proxy/](https://grafana.com/tutorials/run-grafana-behind-a-proxy/)
-- API keys migrated to service accounts: [https://grafana.com/docs/grafana/latest/administration/service-accounts/migrate-api-keys/](https://grafana.com/docs/grafana/latest/administration/service-accounts/migrate-api-keys/)
-- Migrate from Grafana Agent to Alloy: [https://grafana.com/docs/alloy/latest/set-up/migrate/](https://grafana.com/docs/alloy/latest/set-up/migrate/)
-- Grafana releases: [https://github.com/grafana/grafana/releases](https://github.com/grafana/grafana/releases)
+- [Provisioning reference](https://grafana.com/docs/grafana/latest/administration/provisioning/): data sources, dashboard providers, environment variables, `prune` and folder depth.
+- [Dashboard JSON model](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/): the classic and v2 dashboard shapes.
+- [What's new in Grafana 13](https://grafana.com/docs/grafana/latest/whatsnew/whats-new-in-v13/whats-new-in-v13-0/): dynamic dashboards, Git Sync and the `/api` deprecation.
+- [HTTP API structure](https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/apis/): `/apis` paths and namespaces.
+- [Admin HTTP API](https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/admin/): basic authentication as a server administrator for `/api/admin/` and the provisioning reload endpoints.
+- [Alerting file provisioning](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/): rules, contact points, notification policies and the `noDataState` and `execErrState` defaults.
+- [Configure Grafana](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/): server, database and paths settings, and environment variables.
+- [Grafana CLI](https://grafana.com/docs/grafana/latest/cli/): `grafana cli admin reset-admin-password`, `--homepath` and `--password-from-stdin`.
+- [Run Grafana in Docker](https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/): images, volumes and the default port.
+- [Run Grafana behind a reverse proxy](https://grafana.com/tutorials/run-grafana-behind-a-proxy/): sub-path settings and Grafana Live.
+- [API keys migrated to service accounts](https://grafana.com/docs/grafana/latest/administration/service-accounts/migrate-api-keys/): the end of API keys.
+- [Migrate from Grafana Agent to Alloy](https://grafana.com/docs/alloy/latest/set-up/migrate/): Agent end of life and the replacement.
+- [Grafana releases](https://github.com/grafana/grafana/releases): the 13.4.0 release and its date.

@@ -1,6 +1,6 @@
 ---
 title: "STIGs in Practice Field Manual"
-description: "Get the right STIG and SCAP content, scan hosts and images with OpenSCAP, turn results into STIG Viewer checklists, apply and verify fixes, write exceptions an assessor accepts, and keep findings from creeping back."
+description: "Get the right STIG and SCAP content, scan hosts and images with OpenSCAP, turn results into STIG Viewer checklists, apply and verify fixes, write exceptions an assessor accepts, and keep fixed findings from coming back."
 sidebar:
   label: "STIGs in Practice"
   order: 58
@@ -10,13 +10,13 @@ Download the [STIGs in Practice PDF](/field-manuals/stigs.pdf) for offline use, 
 
 ## About This Manual
 
-This manual covers the hands-on STIG work a platform engineer does week to week: finding the current STIG and scanner content, scanning hosts, container images and Kubernetes nodes with OpenSCAP, turning scan results into checklists, applying fixes with generated remediation and Ansible, handling the settings that break things, writing exceptions, and keeping a system green between assessments. It is written for the engineer who opens it the week before an assessment or the morning a scan shows 140 open findings. It leaves the Risk Management Framework, NIST controls, the Authority to Operate (ATO) decision, FIPS 140 cryptography evidence and OSCAL (the machine-readable format for compliance evidence) to [the Compliance manual](/docs/compliance/), which you should read first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding). Single-host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), fleet baselines and golden images to [the Node and VM Hardening manual](/docs/node_hardening/), image supply chain to [the Container Security manual](/docs/container_security/), and compliance as code to [the Lula manual](/docs/lula/).
+This manual covers the hands-on STIG work a platform engineer does each week: finding the current STIG and scanner content, scanning hosts, container images and Kubernetes nodes with OpenSCAP, turning scan results into checklists, applying fixes with generated remediation and Ansible, handling the settings that break things, writing exceptions, and keeping a system compliant between assessments. It is for the engineer who opens it the week before an assessment, or the morning a scan shows 140 open findings. To scan a host or image today, start at [Deploy the STIG Tooling](#deploy-the-stig-tooling). To fill in a checklist from scan results, go to [Turn Results Into a Checklist](#turn-results-into-a-checklist). If a fix broke a working system, go to [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig). Read [the Compliance manual](/docs/compliance/) first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding). That manual owns the Risk Management Framework (RMF), NIST controls, the Authority to Operate (ATO) decision, FIPS 140 evidence (FIPS 140 is the US standard for validated cryptographic modules) and OSCAL (the machine-readable format for compliance evidence). Single-host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), fleet baselines and golden images to [the Node and VM Hardening manual](/docs/node_hardening/), image supply chain to [the Container Security manual](/docs/container_security/), and compliance as code to [the Lula manual](/docs/lula/).
 
-Every version, file name, flag and command was checked against DISA, NIST and project sources on 2026-12-12, and the scans, conversions, Job and Compose stack shown here were run locally that day. It was written against the DISA **RHEL 9 STIG V2R10** (benchmark date 30 Sep 2026; 445 rules), **Ubuntu 24.04 LTS STIG V1R7** (30 Sep 2026), **Kubernetes STIG V2R6** (01 Apr 2026), **Container Platform SRG V2R5** (30 Sep 2026), **STIG Viewer 3.8.0** with its user guide V1R8 (13 Aug 2026), and DISA's SCAP Compliance Checker, **SCC 5.15**. The tooling is **ComplianceAsCode content 0.1.83** (released 2026-11-27) and its Ansible Galaxy role **RedHatOfficial.rhel9_stig 0.1.83**, **OpenSCAP 1.3.16** as packaged in Red Hat Universal Base Image (UBI) 9.9 (upstream also released 1.4.6 on 2026-10-22) and **OpenSCAP 1.3.9** as packaged in Ubuntu 24.04, **STIG Manager 1.6.21** (2026-12-11) and the **Compliance Operator 1.8.2**. None of these tools is a CNCF project. The `$` is the shell prompt; do not type it.
+Every version, file name, flag and command was checked against DISA, NIST and project sources on 2026-12-12. The manual is written against the DISA **RHEL 9 STIG V2R10** (benchmark date 30 Sep 2026; 445 rules), **Ubuntu 24.04 LTS STIG V1R7** (30 Sep 2026), **Kubernetes STIG V2R6** (01 Apr 2026), **Container Platform SRG V2R5** (30 Sep 2026), **STIG Viewer 3.8.0** with its user guide V1R8 (13 Aug 2026), and DISA's SCAP Compliance Checker, **SCC 5.15**. The tooling is **ComplianceAsCode content 0.1.83** (released 2026-11-27) and its Ansible Galaxy role **RedHatOfficial.rhel9_stig 0.1.83**, **OpenSCAP 1.3.16** as packaged in Red Hat Universal Base Image (UBI) 9.9 (upstream also released 1.4.6 on 2026-10-22) and **OpenSCAP 1.3.9** as packaged in Ubuntu 24.04, **STIG Manager 1.6.21** (2026-12-11) and the **Compliance Operator 1.8.2**. None of these tools is a CNCF project. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
-A STIG (Security Technical Implementation Guide) is a configuration rulebook for one product, published by DISA (the Defense Information Systems Agency). Each rule says what must be true, how to check it and how to fix it. The RHEL 9 STIG, for example, has a rule that locks an account after three failed logons, with the exact line to look for in `/etc/security/faillock.conf` and the line to add when it is missing. Department of Defense (DoD) systems must meet the STIGs for every product they run, and the checklist that records each rule's status is the core evidence behind a DoD authorization.
+A STIG (Security Technical Implementation Guide) is a configuration rulebook for one product, published by DISA (the Defense Information Systems Agency). Each rule says what must be true, how to check it and how to fix it. The RHEL 9 STIG, for example, has a rule that locks an account after three failed logons, with the exact line to look for in `/etc/security/faillock.conf` and the line to add when it is missing. Department of Defense (DoD) systems must meet the STIGs for every product they run. The checklist that records each rule's status is the core evidence behind a DoD authorization. DISA publishes each STIG as an XML file in XCCDF (Extensible Configuration Checklist Description Format), a standard format for lists of rules, so that tools can read it.
 
 Three kinds of guide get confused, so separate them first:
 
@@ -28,7 +28,7 @@ Three kinds of guide get confused, so separate them first:
 
 When a product has no STIG, you assess it against its SRG. The Kubernetes STIG implements the Container Platform SRG; the RHEL 9 STIG implements the General Purpose Operating System SRG.
 
-Every rule carries a severity, the **CAT** (category): CAT I (XCCDF `high`) directly enables a loss of confidentiality, integrity or availability, CAT II (`medium`) can lead to one, and CAT III (`low`) degrades protections. Open CAT I findings generally block an authorization. Fix CAT I first, then CAT II.
+Every rule carries a severity, the **CAT** (category): CAT I (`high` in the XCCDF file) directly enables a loss of confidentiality, integrity or availability, CAT II (`medium`) can lead to one, and CAT III (`low`) degrades protections. A finding is a rule the system does not meet. Open CAT I findings generally block an authorization. Fix CAT I first, then CAT II.
 
 Each rule also carries a chain of identifiers that ends at a NIST SP 800-53 control. Here is the faillock rule from the RHEL 9 STIG V2R10, as the XCCDF file records it:
 
@@ -43,9 +43,30 @@ Each rule also carries a chain of identifiers that ends at a NIST SP 800-53 cont
 
 The Rule ID's revision suffix matters more in daily work than any other field: scanners and checklists match on it, and a mismatch is the most common reason results fail to import. [The Compliance manual](/docs/compliance/#map-stig-rules-to-controls) shows how to follow CCIs to controls across a whole STIG.
 
+STIG work follows one loop, and this manual follows it in order: get the STIG and the scanner content, scan, record each rule's status in a checklist, fix what you can, document what you cannot, and scan again so that fixed findings stay fixed.
+
+## The STIGs You Will Meet
+
+Before you download anything, know which STIGs apply to your system. Most platform work touches the same few, and their rule counts tell you how much work an assessment is: every rule needs a status in the checklist.
+
+| STIG or SRG | Release (Date) | Rules | CAT I / II / III |
+| --- | --- | --- | --- |
+| RHEL 9 STIG | V2R10 (30 Sep 2026) | 445 | 29 / 401 / 15 |
+| Ubuntu 24.04 LTS STIG | V1R7 (30 Sep 2026) | 195 | 17 / 161 / 17 |
+| Kubernetes STIG | V2R6 (01 Apr 2026) | 92 | 18 / 74 / 0 |
+| Container Platform SRG | V2R5 (30 Sep 2026) | 188 | 8 / 177 / 3 |
+
+**Operating system STIGs** carry most of the volume: authentication (faillock, password quality, and PAM, the Pluggable Authentication Modules that run every login), audit, cryptography, file systems and mount options, services (SSH, USBGuard for USB device control, and fapolicyd for application allow-listing) and logon banners. [The Linux Hardening manual](/docs/linux_hardening/) explains the controls themselves.
+
+**The Kubernetes STIG** checks the control plane and node components, not your workloads' code. By rule title, about 20 rules cover the API server, 20 the kubelet, 14 etcd, and a few each the controller manager, scheduler, PKI (public key infrastructure) certificate files, Pod Security Admission and Secrets. Its CAT I rules include anonymous authentication off on the API server and kubelet, the kubelet read-only port disabled, explicit kubelet authorization, Secrets encrypted at rest and not stored in environment variables, and Pod Security Admission configured. Watch for two problems. First, its check text (the steps a rule gives for checking it) assumes kubeadm file paths, which the RKE2 and k3s distributions do not use. Second, some rules describe APIs removed from current Kubernetes; [Findings You Cannot Fix](#findings-you-cannot-fix) shows how to record them. RKE2 has its own vendor STIG; [the Compliance manual](/docs/compliance/#stigs-from-a-rule-to-a-control-finding) shows its configuration. [The Kubernetes Security manual](/docs/kubernetes_security/) covers the RBAC (role-based access control) and Pod Security settings these rules check.
+
+**The Container Platform SRG** is the parent requirement set for Kubernetes distributions. Assess a distribution with no STIG against it, and read it when a STIG rule seems odd: the SRG says what the rule is for.
+
+**Application STIGs** cover the software on top. DISA's library includes web server STIGs (Apache HTTP Server 2.4, Microsoft IIS 10.0, F5 NGINX) under the Web Server SRG V4R4, and database STIGs such as Microsoft SQL Server 2022 and Crunchy Data Postgres 16 V1R3. Application STIGs often split into a server STIG and a site or instance STIG, and each needs its own checklist.
+
 ## Get the STIGs and the Scanner Content
 
-You work with two kinds of file: the STIG itself, which a human reads and a checklist is built from, and SCAP content, which a scanner runs. SCAP (Security Content Automation Protocol) is the family of XML formats that encodes automated checks; XCCDF (Extensible Configuration Checklist Description Format) is the part that lists the rules.
+Once you know which STIGs apply, you download two kinds of file: the STIG itself, which a human reads and a checklist is built from, and SCAP content, which a scanner runs. SCAP (Security Content Automation Protocol) is the family of XML formats that encodes automated checks; XCCDF is the part that lists the rules. OpenSCAP is an open-source SCAP scanner, and its command is `oscap`.
 
 DISA publishes everything in the public [STIG library](https://www.cyber.mil/stigs/downloads/). Each STIG is a zip: `U_RHEL_9_V2R10_STIG.zip` holds the manual XCCDF file (`U_RHEL_9_STIG_V2R10_Manual-xccdf.xml`), an overview PDF and the revision history. Products with automated checks also get a SCAP benchmark zip, such as `U_RHEL_9_V2R10_STIG_SCAP_1-3_Benchmark.zip`. DISA updates STIGs in quarterly release cycles, with out-of-cycle releases between them. Every file carries its version (`V2R10`) and benchmark date; record both with your results.
 
@@ -59,11 +80,11 @@ A SCAP benchmark rarely automates the whole STIG. DISA's RHEL 9 V2R10 benchmark 
 
 Three sources of scanner content matter:
 
-- **DISA SCAP benchmarks**, the official automated checks, written for [SCC](#scc-and-evaluate-stig) and runnable in OpenSCAP.
-- **SCAP Security Guide**, the content built by the ComplianceAsCode project (BSD-3-Clause). Each release ships one data stream per product (`ssg-rhel9-ds.xml`, `ssg-ubuntu2404-ds.xml`) with a `stig` profile, plus generated Bash and Ansible remediation. Release 0.1.83 aligns RHEL 9 to STIG V2R10, RHEL 10 to V1R3 and Ubuntu 24.04 to V1R6.
+- **DISA SCAP benchmarks**, the official automated checks, written for [SCC](#the-dod-scanners-scc-and-evaluate-stig) and runnable in OpenSCAP.
+- **SCAP Security Guide**, the content built by the ComplianceAsCode project (BSD-3-Clause). Each release ships one data stream per product (`ssg-rhel9-ds.xml`, `ssg-ubuntu2404-ds.xml`). A data stream is one XML file that bundles the rules, their checks and the profiles; a profile is a named selection of rules, and the `stig` profile selects the STIG rules. Each release also ships generated Bash and Ansible remediation. Release 0.1.83 aligns RHEL 9 to STIG V2R10, RHEL 10 to V1R3 and Ubuntu 24.04 to V1R6.
 - **NIWC Atlantic content**, the SCAP 1.4 benchmarks the Naval Information Warfare Center publishes for SCC each quarter, including some products DISA ships as manual-only.
 
-Content lags the STIG. On 2026-12-12 the current Ubuntu 24.04 STIG is V1R7, while the newest SCAP Security Guide targets V1R6, and 53 rules changed revision between them. Check which release a profile targets before every scan:
+Scanner content often targets an older STIG release than the newest one. On 2026-12-12 the current Ubuntu 24.04 STIG is V1R7, while the newest SCAP Security Guide targets V1R6, and 53 rules changed revision between them. Check which release a profile targets before every scan:
 
 ```console
 $ oscap info --profile xccdf_org.ssgproject.content_profile_stig ssg-ubuntu2404-ds.xml
@@ -77,35 +98,43 @@ STIG work has two deployable pieces: a scanner and an optional tracker that keep
 
 ### Build the Scanner Image
 
-A scanner image with content baked in gives every scan the same scanner and content release, which an assessor asks you to prove, and it carries into a disconnected site as one artifact. The UBI 9 repositories ship `openscap-scanner` (which includes `oscap-chroot`) but not the SCAP Security Guide, so you add the upstream content.
+A scanner image with the content built in gives every scan the same scanner and content release, which an assessor asks you to prove, and it carries into a disconnected site as one artifact. The UBI 9 repositories ship `openscap-scanner` (which includes `oscap-chroot`) but not the SCAP Security Guide, so you add the upstream content.
 
-Download the ComplianceAsCode release and its checksum file:
+Download the ComplianceAsCode release:
 
 ```console
 $ curl -sfLO https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/scap-security-guide-0.1.83.zip
 ```
 
+Download its checksum file:
+
 ```console
 $ curl -sfLO https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/scap-security-guide-0.1.83.zip.sha512
 ```
 
-Verify it:
+Verify the download. The command prints `OK` when the file matches its checksum:
 
 ```console
 $ shasum -a 512 -c scap-security-guide-0.1.83.zip.sha512
 scap-security-guide-0.1.83.zip: OK
 ```
 
-Unpack it and copy the data streams you need beside a new `Dockerfile`:
+Unpack it:
 
 ```console
-$ unzip -q scap-security-guide-0.1.83.zip && cp scap-security-guide-0.1.83/ssg-rhel9-ds.xml scap-security-guide-0.1.83/ssg-rhel10-ds.xml .
+$ unzip -q scap-security-guide-0.1.83.zip
+```
+
+Copy the RHEL 9 and RHEL 10 data streams into the current directory, where the `Dockerfile` goes:
+
+```console
+$ cp scap-security-guide-0.1.83/ssg-rhel9-ds.xml scap-security-guide-0.1.83/ssg-rhel10-ds.xml .
 ```
 
 Save the `Dockerfile`:
 
 ```dockerfile
-# OpenSCAP scanner with pinned ComplianceAsCode content baked in.
+# OpenSCAP scanner with pinned ComplianceAsCode content built in.
 FROM registry.access.redhat.com/ubi9/ubi:9.9
 RUN dnf -y install openscap-scanner \
  && dnf clean all \
@@ -130,11 +159,11 @@ Confirm the scanner runs and sees the STIG profile:
 $ docker run --rm registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 info --profiles /content/ssg-rhel9-ds.xml
 ```
 
-The output includes `xccdf_org.ssgproject.content_profile_stig:DISA STIG for Red Hat Enterprise Linux 9`. This image scans RHEL-family targets only: the RHEL build of OpenSCAP lacks the `dpkginfo` probe that Ubuntu content needs. For Ubuntu, build a second image `FROM ubuntu:24.04` with `apt-get install -y openscap-scanner`. That package has no `oscap-chroot`, so set `OSCAP_PROBE_ROOT=/host` in the environment, which is all `oscap-chroot` does.
+The output includes `xccdf_org.ssgproject.content_profile_stig:DISA STIG for Red Hat Enterprise Linux 9`. This image scans RHEL-family targets only: the RHEL build of OpenSCAP lacks the `dpkginfo` probe that Ubuntu content needs. For Ubuntu, build a second image `FROM ubuntu:24.04` with `apt-get install -y openscap-scanner`. That package has no `oscap-chroot`, so set the two environment variables that `oscap-chroot` sets: `OSCAP_PROBE_ROOT=/host` points every check at the mounted filesystem, and `OSCAP_EVALUATION_TARGET=chroot:///host` names that target in the results.
 
 ### Scan a Container Image From Outside
 
-Scanning from outside leaves the image untouched: you unpack its filesystem into a volume and point the scanner at it. Unpacking inside a Linux container keeps the file ownership that ownership rules check.
+With the scanner image built, scan your first target: a container image. Scanning from outside leaves the image untouched. You unpack its filesystem into a volume and point the scanner at it. Unpacking inside a Linux container keeps the file owners and modes that the ownership rules check.
 
 Create a stopped container from the image you want to scan:
 
@@ -170,25 +199,21 @@ $ grep '^Result' eval.txt | sort | uniq -c
   64 Result	pass
 ```
 
-Most rules report `notapplicable` because the content marks boot, kernel, audit and service rules as applying to machines, not container filesystems. The eight failures are real image settings, such as no FIPS crypto policy, `localpkg_gpgcheck` off and permissive umasks; two are CAT I. Remove the scratch container and volume when you finish:
-
-```console
-$ docker rm scan-target && docker volume rm scan-rootfs
-```
+Most rules report `notapplicable` because the content marks boot, kernel, audit and service rules as applying to machines, not container filesystems. The eight failures are real image settings, such as no FIPS crypto policy, `localpkg_gpgcheck` off and permissive umasks; two are CAT I. Keep the `scan-target` container and the `scan-rootfs` volume for now: [Tailor the Profile Instead of Editing Content](#tailor-the-profile-instead-of-editing-content) scans the same volume again and then removes both.
 
 ### Scan a Linux Host With the Container
 
-The same image scans the host it runs on by mounting `/` read-only. Run it on a RHEL 9 host:
+The same image scans the host it runs on by mounting the host's `/` read-only. Run this on a RHEL 9 host:
 
 ```console
 $ sudo docker run --rm --entrypoint oscap-chroot -v /:/host:ro -v "$PWD/results:/results" registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 /host xccdf eval --profile xccdf_org.ssgproject.content_profile_stig --results-arf /results/host-arf.xml /content/ssg-rhel9-ds.xml
 ```
 
-Docker's default capabilities include `SYS_CHROOT` and `DAC_OVERRIDE`, which `oscap-chroot` needs to enter `/host` and read root-only files such as `/etc/shadow`. Some probes cannot run offline (the `uname` probe warns `Requested offline mode is not supported`), so take kernel-dependent results from the packaged `oscap` run on the host, as [the Compliance manual](/docs/compliance/#scan-a-rhel-host-against-the-stig) shows.
+Docker's default capabilities include `SYS_CHROOT` and `DAC_OVERRIDE`, which `oscap-chroot` needs to enter `/host` and read root-only files such as `/etc/shadow`. Some probes (the parts of OpenSCAP that collect one kind of system data) cannot read a mounted filesystem: the `uname` probe warns `Requested offline mode is not supported`. Take kernel-dependent results from the packaged `oscap` run directly on the host, as [the Compliance manual](/docs/compliance/#scan-a-rhel-host-against-the-stig) shows.
 
-### On Kubernetes With Manifests
+### On Kubernetes With Manifests: Scan a Node With a Job
 
-A Job pinned to one node scans that node the same way and leaves the results on the node, where a log shipper or your next step collects them. Push the scanner image to your registry first. Save this as `stig-scan.yaml`:
+On Kubernetes, the same image scans a node from a Job pinned to that node. The Job mounts the node's `/` read-only, scans it, and leaves the results on the node, where a log shipper or your next pipeline step collects them. Push the scanner image to your registry first, and install `kubectl` with access to the cluster ([the Kubernetes manual](/docs/kubernetes/) covers both). Save this as `stig-scan.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -267,7 +292,7 @@ spec:
           emptyDir: {}
 ```
 
-The shell wrapper matters. `oscap` exits `2` whenever a rule fails, which would mark every real scan as a failed Job, and a crash exits with codes such as `134`. The wrapper succeeds on `0` and `2` only. A Job runs once, so it has no readiness or liveness probe, and the capability set grants only the two the scan needs.
+The shell wrapper matters. `oscap` exits `2` whenever a rule fails, which would mark every real scan as a failed Job. An error exits `1`, and a crash exits with codes such as `134`. The wrapper succeeds on `0` and `2` only. A Job runs once, so it has no readiness or liveness probe, and the capability set grants only the two the scan needs.
 
 Apply it, replacing `node-1` with a node name from `kubectl get nodes`:
 
@@ -287,11 +312,11 @@ Read the summary it printed:
 $ kubectl -n stig-scan logs job/stig-scan-node-1
 ```
 
-The ARF (Asset Reporting Format) results file lands in `/var/lib/stig-scans/` on the node. Create one Job per node from your pipeline. On a kind (Kubernetes in Docker) test cluster, whose nodes run Debian 12, this Job completed with `477 Result notapplicable` and exit code `0`: the RHEL content found no RHEL to check. [When It Breaks](#the-scan-passes-but-every-rule-is-not-applicable) covers that trap.
+The ARF (Asset Reporting Format) results file lands in `/var/lib/stig-scans/` on the node. Create one Job per node from your pipeline. Check the counts, not only the Job status. On a kind (Kubernetes in Docker) test cluster, whose nodes run Debian 12, this Job completes with `477 Result notapplicable` and exit code `0`, because the RHEL content finds no RHEL to check. [When It Breaks](#the-scan-passes-but-every-rule-is-not-applicable) covers that case.
 
-### With Docker Compose
+### With Docker Compose: Run the STIG Manager Tracker
 
-STIG Manager is an open-source web application from the US Navy (NUWC Division Newport) that stores checklist reviews per asset, imports `.ckl`, `.cklb` and XCCDF results, and exports checklists for eMASS, the DoD system of record for authorization packages. Its code is MIT-licensed except the web client, which is GPLv3. The project documents a Compose quick start with Keycloak for sign-in and MySQL for storage; its `stig-manager-auth` image is a demonstration Keycloak realm with sample users, built for amd64 only.
+The scanner answers "what is wrong today". A tracker answers "who reviewed this rule, when, and what did they decide" across many assets and many scans. STIG Manager is an open-source web application from the US Navy (Naval Undersea Warfare Center, NUWC, Division Newport) that stores checklist reviews per asset, imports `.ckl`, `.cklb` and XCCDF results, and exports checklists for eMASS (Enterprise Mission Assurance Support Service), the DoD system of record for authorization packages. Its code is MIT-licensed except the web client, which is GPLv3. The project documents a Compose quick start with Keycloak for sign-in and MySQL for storage; its `stig-manager-auth` image is a demonstration Keycloak realm with sample users, built for amd64 only.
 
 Save this as `compose.yaml`:
 
@@ -368,7 +393,7 @@ Start the stack:
 $ docker compose up -d
 ```
 
-Watch the services until all three report `healthy`; Keycloak takes about a minute:
+Watch the services until all three report `healthy`. Keycloak takes about a minute:
 
 ```console
 $ docker compose ps
@@ -387,7 +412,7 @@ These steps are a lab starting point. For production, replace the demo realm wit
 
 ## Read and Tailor a Scan
 
-A scan writes several files, each with one job. Knowing which to keep saves a rescan when an assessor asks for evidence:
+The scans above wrote several result files, and each has one job. Knowing which to keep saves a rescan when an assessor asks for evidence:
 
 | Flag | File | Use It For |
 | --- | --- | --- |
@@ -396,17 +421,23 @@ A scan writes several files, each with one job. Knowing which to keep saves a re
 | `--results-arf` | ARF (Asset Reporting Format) | The evidence file: results, the content that produced them, and the target |
 | `--stig-viewer` | XCCDF results keyed by DISA Rule IDs | Importing into STIG Viewer |
 
-Keep the ARF. It is large (39 MB for the UBI scan above, 2.5 MB gzipped), but it proves what you scanned, with what and when, and regenerates the HTML report at any time:
+Keep the ARF. It is large (39 MB for the UBI scan above, 2.5 MB gzipped), but it proves what you scanned, with what content and when, and it regenerates the HTML report at any time. On any host with the `openscap-scanner` package, run this in the `results` directory:
 
 ```console
 $ oscap xccdf generate report --output report.html arf.xml
 ```
 
-Each rule ends in one result. `pass` and `fail` are clear. `notapplicable` means the rule's platform condition is false on the target, such as a boot rule on a container. `notchecked` means the content has no automated check, so a human must decide. `error` and `unknown` mean the check could not run; treat them as Not Reviewed, never as a pass. `fixed` appears only after `--remediate`.
+Without a local `oscap`, run the same command through the scanner image, with the results directory mounted:
+
+```console
+$ docker run --rm -v "$PWD/results:/results" registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 xccdf generate report --output /results/report.html /results/arf.xml
+```
+
+Each rule ends in one result. `pass` means the system meets the rule, and `fail` means it does not. `notapplicable` means the rule's platform condition is false on the target, such as a boot rule on a container. `notchecked` means the content has no automated check, so a human must decide. `error` and `unknown` mean the check could not run; treat them as Not Reviewed, never as a pass. `fixed` appears only after `--remediate`.
 
 ### Tailor the Profile Instead of Editing Content
 
-A tailoring file records your decisions outside the vendor content, so the next content release does not erase them. It can deselect rules and set organization-defined values. This one extends the STIG profile for container images: it drops the resolver rule, because the container runtime writes `/etc/resolv.conf` at start, and sets the shell timeout. Save it as `tailoring.xml`:
+Some rules do not fit your target, and some STIG values are left for your organization to choose. Do not edit the data stream to handle them: the next content release overwrites your edits. A tailoring file records your decisions in a separate file instead. It can deselect rules and set organization-defined values. This one extends the STIG profile for container images: it drops the resolver rule, because the container runtime writes `/etc/resolv.conf` at start, and sets the shell timeout. Save it as `tailoring.xml`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -431,11 +462,23 @@ Scan the unpacked image again with the tailoring file mounted, selecting the new
 $ docker run --rm --entrypoint oscap-chroot -v scan-rootfs:/host:ro -v "$PWD/tailoring.xml:/tailoring.xml:ro" -v "$PWD/results:/results" registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 /host xccdf eval --tailoring-file /tailoring.xml --profile xccdf_test.example_profile_stig_container --results-arf /results/tailored-arf.xml /content/ssg-rhel9-ds.xml
 ```
 
-Against the UBI image, the failures drop from eight to seven. A deselected rule still needs a checklist status: tailoring removes noise from the scan, not the requirement from the STIG. Keep the file in Git with a note on why each rule is out. `autotailor` writes the same file from the command line, as [the Node and VM Hardening manual](/docs/node_hardening/#automate-stig-and-cis-baselines-at-scale) shows.
+Against the UBI image, the failures drop from eight to seven. A deselected rule still needs a checklist status: tailoring removes the rule from the scan, not the requirement from the STIG. Keep the file in Git with a note on why each rule is out. `autotailor` writes the same file from the command line, as [the Node and VM Hardening manual](/docs/node_hardening/#automate-stig-and-cis-baselines-at-scale) shows.
+
+When you finish with the image, remove the scratch container. This deletes only the stopped copy, not the image:
+
+```console
+$ docker rm scan-target
+```
+
+Remove the volume that holds the unpacked filesystem. The result files in `results/` stay:
+
+```console
+$ docker volume rm scan-rootfs
+```
 
 ## Turn Results Into a Checklist
 
-Scan results are not the deliverable; the checklist is. A checklist is one STIG applied to one asset, with a status, finding details and comments for every rule. DISA's STIG Viewer builds and edits them.
+An assessor does not accept raw scan results; the checklist is what you deliver. A checklist is one STIG applied to one asset (one host, image or cluster), with a status, finding details and comments for every rule. DISA's STIG Viewer builds and edits checklists.
 
 ### STIG Viewer and Checklist Files
 
@@ -454,13 +497,13 @@ Every rule in a checklist carries these fields, and assessors read all of them:
 | Finding Details | The evidence: the command you ran, its output, the date and the host |
 | Comments | Context, mitigations, the POA&M (Plan of Action and Milestones) reference, who reviewed it |
 | Severity Override | Low, Medium or High, only with a written Severity Override Reason |
-| Target data | Host name, IP address, MAC address, FQDN and technology area of the asset |
+| Target data | Host name, IP address, MAC address, fully qualified domain name (FQDN) and technology area of the asset |
 
-A new checklist starts with every rule Not Reviewed. Your job is to move each one to one of the other three with evidence.
+The four statuses mean different things to an assessor. Open means the asset does not meet the rule. Not a Finding means it does. Not Applicable means the condition the rule checks does not exist on this asset. Not Reviewed means nobody has decided yet. A new checklist starts with every rule Not Reviewed, and your job is to move each one to one of the other three, with evidence.
 
 ### Import Scan Results
 
-STIG Viewer imports XCCDF results directly: in a checklist, choose Import, then Import XCCDF or CMRS Results, and load the `--stig-viewer` file. Before it applies anything, it shows three counts: results whose Rule ID and revision both match, results that match the Rule ID but not the revision, and results that match nothing. By default it imports only exact matches. **Include loosely matched results** brings in the rest, and each of those needs a human check, because the rule text changed after the scanner content was written.
+You do not need to fill a checklist by hand for the rules a scanner checked. STIG Viewer imports XCCDF results directly: in a checklist, choose Import, then Import XCCDF or CMRS Results, and load the `--stig-viewer` file. (CMRS, Continuous Monitoring and Risk Scoring, is a DoD reporting format; you need only the XCCDF part of this menu item.) Before it applies anything, it shows three counts: results whose Rule ID and revision both match, results that match the Rule ID but not the revision, and results that match nothing. By default it imports only exact matches. **Include loosely matched results** brings in the rest, and each of those needs a human check, because the rule text changed after the scanner content was written.
 
 The scanner's own vocabulary maps onto checklist statuses like this:
 
@@ -473,9 +516,9 @@ The scanner's own vocabulary maps onto checklist statuses like this:
 
 A scanner `notapplicable` on an image means the content excluded that platform, not that the rule's condition is absent. Give each one a reason, such as "host control; see the node checklist". Older scanners can also write an empty `--stig-viewer` file; [When It Breaks](#the---stig-viewer-file-has-no-rule-results) covers it.
 
-### Convert Results Without STIG Viewer
+### Convert Results to a STIG Viewer CSV With a Script
 
-STIG Viewer 3 also imports a CSV file with twelve fixed column headers, listed in its user guide. This script writes that file: it reads a `--results` or ARF file, follows each scanner rule to the DISA Rule IDs it cites, keeps the worst status per DISA rule, and flags revision mismatches. It reads the references from the content, so it works with any OpenSCAP version. Save it as `results_to_checklist.py`:
+When the `--stig-viewer` file is empty, or you want to count revision mismatches before you import, convert the results yourself. STIG Viewer 3 also imports a CSV file with twelve fixed column headers, listed in its user guide. This script writes that file: it reads a `--results` or ARF file, follows each scanner rule to the DISA Rule IDs it cites, keeps the worst status per DISA rule, and flags revision mismatches. It reads the references from the content, so it works with any OpenSCAP version. It needs only Python 3 and its standard library. Save it as `results_to_checklist.py`:
 
 ```python
 """Turn an OpenSCAP XCCDF results file into a STIG Viewer 3 CSV import file."""
@@ -547,7 +590,7 @@ Unpack the STIG you downloaded earlier:
 $ unzip -oq U_RHEL_9_V2R10_STIG.zip
 ```
 
-Run the script against the manual STIG and the scan of the UBI image:
+Run the script with four arguments: the manual STIG XCCDF file, the scan results, the asset's host name and the output file. For the UBI image scan:
 
 ```console
 $ python3 results_to_checklist.py U_RHEL_9_V2R10_Manual_STIG/U_RHEL_9_STIG_V2R10_Manual-xccdf.xml results/results.xml image-ubi9 ubi9-checklist.csv
@@ -558,29 +601,35 @@ $ python3 results_to_checklist.py U_RHEL_9_V2R10_Manual_STIG/U_RHEL_9_STIG_V2R10
    0  matched to an older rule revision
 ```
 
-Run against the Ubuntu image scan and the V1R7 STIG, it reported `53 matched to an older rule revision`, the content lag described earlier. Import the CSV into a checklist built from the same STIG (Import, then Import STIG Viewer CSV Data), then work the Not Reviewed and loosely matched rules by hand.
+Against an Ubuntu image scan and the V1R7 STIG, the script reports `53 matched to an older rule revision`: the scanner content targets V1R6, as [Get the STIGs and the Scanner Content](#get-the-stigs-and-the-scanner-content) describes. Import the CSV into a checklist built from the same STIG (Import, then Import STIG Viewer CSV Data), then work the Not Reviewed and loosely matched rules by hand.
 
-### SCC and Evaluate-STIG
+### The DoD Scanners: SCC and Evaluate-STIG
 
-Two government tools do the same job, mostly on Windows-heavy estates. **SCC** (SCAP Compliance Checker), from NIWC Atlantic, is a SCAP-validated scanner that runs DISA and NIWC benchmarks and writes XCCDF results; release 5.15 is current and downloads without a smart card. **Evaluate-STIG**, a PowerShell tool from the Naval Surface Warfare Center Crane Division, detects which STIGs apply, evaluates many rules SCAP leaves manual, supports answer files for recurring manual answers, and writes checklists. It is distributed through DoD smart-card sites, not the public library. Both feed the same checklist workflow.
+Two government tools do the same job as OpenSCAP and the script, and you meet them most on networks with many Windows systems. **SCC** (SCAP Compliance Checker), from NIWC Atlantic, is a SCAP-validated scanner that runs DISA and NIWC benchmarks and writes XCCDF results; release 5.15 is current and downloads without a smart card. **Evaluate-STIG**, a PowerShell tool from the Naval Surface Warfare Center Crane Division, detects which STIGs apply, evaluates many rules SCAP leaves manual, supports answer files for recurring manual answers, and writes checklists. It is distributed through DoD smart-card sites, not the public library. Both feed the same checklist workflow.
 
 ## Apply the STIG
 
-Scanning tells you what is wrong; remediation changes the system. Make the change in the image or template where you can, so hosts start compliant, and on running hosts through configuration management where you cannot. [The Node and VM Hardening manual](/docs/node_hardening/#build-golden-images-with-packer) builds such golden images.
+Scanning tells you what is wrong; remediation changes the system. Make the change in the image or template where you can, so hosts start compliant, and on running hosts through configuration management where you cannot. [The Node and VM Hardening manual](/docs/node_hardening/#build-golden-images-with-packer) builds such golden images. Read [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig) before you apply anything to a running host.
 
 ### Generate a Fix From Your Own Results
 
-OpenSCAP can write remediation for only the rules that failed in one scan, a smaller change set to review than the profile's full playbook. Generate an Ansible playbook from the ARF:
+OpenSCAP can write remediation for only the rules that failed in one scan, a smaller change set to review than the profile's full playbook. The command needs the scan's result ID, which `oscap info arf.xml` prints. Generate an Ansible playbook from the ARF:
 
 ```console
 $ oscap xccdf generate fix --fix-type ansible --result-id xccdf_org.open-scap_testresult_xccdf_org.ssgproject.content_profile_stig --output failed-fix.yml arf.xml
 ```
 
-Find the result ID with `oscap info arf.xml`. In OpenSCAP 1.3.16, `--fix-type` also accepts `bash`, `puppet`, `anaconda`, `ignition`, `kubernetes`, `blueprint` and `bootc`. Read the playbook's `vars:` block before you run it. The one generated above sets `var_system_crypto_policy: FIPS` and `var_accounts_user_umask: 077`, both of which change behavior, as [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig) explains. The playbook needs the `community.general` and `ansible.posix` collections.
+In OpenSCAP 1.3.16, `--fix-type` also accepts `bash`, `puppet`, `anaconda`, `ignition`, `kubernetes`, `blueprint` and `bootc`. Read the playbook's `vars:` block before you run it. The one generated above sets `var_system_crypto_policy: FIPS` and `var_accounts_user_umask: 077`, both of which change behavior, as [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig) explains. The playbook needs the `community.general` and `ansible.posix` collections.
 
 ### Remediate in Place, Then Rescan
 
-`oscap xccdf eval --remediate` runs each failed rule's fix during the scan. Use it on throwaway targets and image builds, not on production hosts you have not tested. In a UBI 9 container that ran the scanner against itself, the sequence looked like this:
+`oscap xccdf eval --remediate` runs each failed rule's fix during the scan. Use it on disposable test targets and image builds, not on production hosts you have not tested. Inside a disposable container started from the scanner image, the command is:
+
+```console
+$ oscap xccdf eval --remediate --profile xccdf_org.ssgproject.content_profile_stig /content/ssg-rhel9-ds.xml
+```
+
+In a UBI 9 container that ran the scanner against itself, the counts changed like this:
 
 | Step | fail | pass | Notes |
 | --- | --- | --- | --- |
@@ -620,7 +669,7 @@ Its `stig_xml` callback plugin (enabled in the shipped `ansible.cfg`) writes XCC
 
 ### Prove the Fix Is Idempotent
 
-An idempotent playbook changes nothing on its second run. Without that, every run reports changes and you cannot tell drift from noise. Run the playbook twice against the same target and compare the recap lines:
+An idempotent playbook changes nothing on its second run. Without that, every run reports changes, and you cannot tell drift (a setting that changed since the last run) from a task that always reports a change. Run this command twice against the same target and compare the `PLAY RECAP` lines:
 
 ```console
 $ ansible-playbook -i "localhost," -c local failed-fix.yml
@@ -632,30 +681,11 @@ The second run must show `changed=0`. The playbook generated above did not: thre
 $ ansible-playbook -i "localhost," -c local failed-fix.yml | awk '/^TASK/{t=$0} /^changed/{print t}'
 ```
 
-Fix or exclude that task, report it upstream, and keep the double run in CI.
-
-## The STIGs You Will Meet
-
-Most platform work touches the same few STIGs. Knowing their size and shape tells you how long an assessment takes.
-
-| STIG or SRG | Release (Date) | Rules | CAT I / II / III |
-| --- | --- | --- | --- |
-| RHEL 9 STIG | V2R10 (30 Sep 2026) | 445 | 29 / 401 / 15 |
-| Ubuntu 24.04 LTS STIG | V1R7 (30 Sep 2026) | 195 | 17 / 161 / 17 |
-| Kubernetes STIG | V2R6 (01 Apr 2026) | 92 | 18 / 74 / 0 |
-| Container Platform SRG | V2R5 (30 Sep 2026) | 188 | 8 / 177 / 3 |
-
-**Operating system STIGs** carry most of the volume: authentication (faillock, password quality, PAM), audit, cryptography, file systems and mount options, services (SSH, USBGuard, fapolicyd) and banners. [The Linux Hardening manual](/docs/linux_hardening/) explains the controls themselves.
-
-**The Kubernetes STIG** checks the control plane and node components, not your workloads' code. By rule title, about 20 rules cover the API server, 20 the kubelet, 14 etcd, and a handful each the controller manager, scheduler, PKI files, Pod Security Admission and Secrets. Its CAT I rules include anonymous authentication off on the API server and kubelet, the kubelet read-only port disabled, explicit kubelet authorization, Secrets encrypted at rest and not stored in environment variables, and Pod Security Admission configured. Two traps: its check text assumes kubeadm file paths, which RKE2 and k3s do not use, and some rules describe APIs removed from current Kubernetes, covered in [Findings You Cannot Fix](#findings-you-cannot-fix). RKE2 has its own vendor STIG; [the Compliance manual](/docs/compliance/#stigs-from-a-rule-to-a-control-finding) shows its configuration. [The Kubernetes Security manual](/docs/kubernetes_security/) covers the RBAC and Pod Security settings these rules check.
-
-**The Container Platform SRG** is the parent requirement set for Kubernetes distributions. Assess a distribution with no STIG against it, and read it when a STIG rule seems odd: the SRG says what the rule is for.
-
-**Application STIGs** cover the software on top. The library includes web server STIGs (Apache HTTP Server 2.4, Microsoft IIS 10.0, F5 NGINX) under the Web Server SRG V4R4, and database STIGs such as Microsoft SQL Server 2022 and Crunchy Data Postgres 16 V1R3. Application STIGs often split into a server STIG and a site or instance STIG, each needing its own checklist.
+Fix or exclude that task, report it to the ComplianceAsCode project, and keep the double run in CI.
 
 ## What Breaks When You Apply a STIG
 
-Some STIG settings break working systems. Apply the profile in a test environment first, and know these before they surprise you.
+Some STIG settings break working systems. Apply the profile in a test environment first, and learn the settings in this table before you apply it to a running host.
 
 | Setting | STIG Rule (RHEL 9) | What Breaks | Fix or Exception |
 | --- | --- | --- | --- |
@@ -664,18 +694,18 @@ Some STIG settings break working systems. Apply the profile in a test environmen
 | SSH ciphers and MACs | V-257989, V-257991, CAT I | Old clients and tools fail to negotiate | Update clients; never widen the server list |
 | Account lockout | V-258054, V-258055, V-258056 | Three bad passwords lock accounts, including root | Reset with `faillock`; use key-based automation |
 | Shell timeout | V-258068 | Idle shells exit after 600 seconds | Run long work as services, not at a prompt |
-| Audit storage | V-258154, V-258156 | `disk_full_action = HALT` stops the host when audit storage fills | Separate audit partition, off-box logging |
+| Audit storage | V-258154, V-258156 | `disk_full_action = HALT` stops the host when audit storage fills | Separate audit partition, logging to another host |
 | `noexec` mounts | V-257867, V-257877, V-257864 | Installers that run from `/tmp` fail | Point the installer at another temporary directory |
 | umask 077 | V-258044, V-258072 | Files created by hand are unreadable to services | Set modes explicitly in automation |
 | Banners | V-257779, V-257981 | Scripts that parse SSH output see banner text | Quiet the client, not the server |
 
 ### FIPS Mode and Crypto Policy
 
-The STIG's fix text is blunt: "If this check fails on an installed system, it is a permanent finding until the system is reinstalled with fips=1 during installation." Build FIPS into the image or kickstart, not a remediation run. The FIPS crypto policy then removes non-approved algorithms from OpenSSL and SSH at the next service start, so peers that offer only those algorithms fail. [The Compliance manual](/docs/compliance/#fips-140-validated-cryptography) owns validated-module evidence; [the Container Security manual](/docs/container_security/#fips-images) covers FIPS in images.
+FIPS mode puts the kernel and the crypto libraries into a state that allows only FIPS-approved algorithms. The STIG's fix text states the limit directly: "If this check fails on an installed system, it is a permanent finding until the system is reinstalled with fips=1 during installation." Build FIPS mode into the image or the installer's kickstart file, not into a remediation run. The FIPS crypto policy then removes non-approved algorithms from OpenSSL and SSH at the next service start, so peers that offer only those algorithms fail. [The Compliance manual](/docs/compliance/#fips-140-validated-cryptography) owns validated-module evidence; [the Container Security manual](/docs/container_security/#fips-images) covers FIPS in images.
 
 ### SSH Ciphers and MACs
 
-The STIG limits the SSH server to `aes256-gcm@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr`, set through the FIPS crypto policy. Clients pinned to anything else fail with `no matching cipher found`. Print the server's effective list:
+A cipher encrypts the SSH session, and a MAC (message authentication code) protects each packet from changes in transit. The STIG limits the SSH server to `aes256-gcm@openssh.com,aes256-ctr,aes128-gcm@openssh.com,aes128-ctr`, set through the FIPS crypto policy. Clients pinned to anything else fail with `no matching cipher found`. Print the server's effective list:
 
 ```console
 $ sudo sshd -T | grep -i -E '^(ciphers|macs)'
@@ -691,7 +721,7 @@ Update the client or its configuration. Widening the server list reopens a CAT I
 
 ### Account Lockout and Session Timeouts
 
-faillock locks an account after three failures in 15 minutes (`deny = 3`, `fail_interval = 900`), and `even_deny_root` includes root, so a script with a stale password locks its account within minutes. See an account's failures:
+faillock locks an account after three failures in 15 minutes (`deny = 3`, `fail_interval = 900`), and `even_deny_root` includes root, so a script with an old password locks its account within minutes. See an account's failures:
 
 ```console
 $ sudo faillock --user <username>
@@ -703,11 +733,11 @@ Clear them:
 $ sudo faillock --user <username> --reset
 ```
 
-Keep a tested console path before you apply the profile. `TMOUT=600` is declared read-only in `/etc/profile.d/`, so an idle shell at a prompt exits after ten minutes and users cannot unset it. A running command is not interrupted; long work belongs in a systemd unit, not an idle terminal.
+Before you apply the profile, confirm that you can log in at the console, a path that does not depend on SSH. `TMOUT=600` is declared read-only in `/etc/profile.d/`, so an idle shell at a prompt exits after ten minutes and users cannot unset it. A running command is not interrupted; long work belongs in a systemd unit, not an idle terminal.
 
 ### Audit Storage That Halts the Host
 
-The STIG wants auditd to act at 75 percent full (`space_left = 25%`) and accepts `HALT`, `SINGLE` or `SYSLOG` for `disk_full_action`. Its fix text and the DISA Ansible role both set `HALT`, so a full audit partition stops the host. Give `/var/log/audit` its own file system sized for a week of records (V-257847, V-258155), forward records off the host, and tune noisy rules as [the Linux Hardening manual](/docs/linux_hardening/#audit-log-fills-the-disk) shows. Where availability matters more, the STIG text allows `SYSLOG` if the decision is documented with the ISSO (Information System Security Officer); record that in Comments.
+The STIG requires auditd, the Linux audit daemon, to act when audit storage is 75 percent full (`space_left = 25%`) and accepts `HALT`, `SINGLE` or `SYSLOG` for `disk_full_action`. Its fix text and the DISA Ansible role both set `HALT`, so a full audit partition stops the host. Give `/var/log/audit` its own file system sized for a week of records (V-257847, V-258155), forward records off the host, and tune noisy rules as [the Linux Hardening manual](/docs/linux_hardening/#audit-log-fills-the-disk) shows. Where availability matters more, the STIG text allows `SYSLOG` if the decision is documented with the ISSO (Information System Security Officer); record that in Comments.
 
 ### Mount Options, File Modes and Banners
 
@@ -717,7 +747,7 @@ The STIG wants auditd to act at 75 percent full (`space_left = 25%`) and accepts
 $ sudo env TMPDIR=/opt/install-tmp ./installer.sh
 ```
 
-`umask 077` makes new files readable only by their owner, so configuration an administrator copies into place becomes unreadable to the service that needs it. Set owner and mode in every Ansible `copy` and `template` task. Banners rarely break anything, but scripts that parse SSH output can trip on the pre-login text; set `LogLevel ERROR` in those clients' configuration.
+`umask 077` makes new files readable only by their owner, so configuration an administrator copies into place becomes unreadable to the service that needs it. Set owner and mode in every Ansible `copy` and `template` task. Logon banners (the warning text shown before login) rarely break anything, but scripts that parse SSH output can fail on that text. Set `LogLevel ERROR` in those clients' configuration.
 
 ## Findings You Cannot Fix
 
@@ -728,7 +758,7 @@ Some rules cannot be met, and the checklist must say why in a way an assessor ac
 | The condition the rule checks does not exist | Not Applicable | Why it does not exist, with proof |
 | Met another way | Not a Finding | Evidence of the equivalent implementation |
 | Not met, risk reduced | Open | The mitigation and a POA&M entry |
-| Not met, risk accepted | Open | The POA&M entry and the Authorizing Official's acceptance |
+| Not met, risk accepted | Open | The POA&M entry and the acceptance of the Authorizing Official (the senior official who accepts risk for the system) |
 | Met by the platform below you | Not a Finding or Not Applicable | The provider's checklist or control inheritance |
 
 A POA&M entry is the dated plan to fix an open finding; [the Compliance manual](/docs/compliance/#the-vocabulary-you-must-speak) covers it.
@@ -752,45 +782,45 @@ A bad one:
 V-242437, Not Applicable. We use containers.
 ```
 
-The first names the condition, proves it is absent with a command, dates it and points to the rules that cover the intent. The second gives an assessor nothing to check, and a batch written that way is rejected as a batch.
+The first names the condition, proves it is absent with a command, dates it and points to the rules that cover the intent. The second gives an assessor nothing to check. Assessors reject a whole batch of justifications written that way, as [the Compliance manual](/docs/compliance/#batches-of-not-applicable-results-are-rejected) describes.
 
-Inherited findings follow the boundary. A container image checklist marks boot loader, kernel and audit daemon rules with a pointer to the node checklist that covers them, such as "Host control; evaluated on the node checklist for node-1, scan of 2026-12-12". The node owner must actually hold a passing result; inheritance from a checklist nobody completed is a finding waiting to be discovered.
+Some rules are met by a lower layer, such as the node a container runs on. These are inherited. A container image checklist marks boot loader, kernel and audit daemon rules with a pointer to the node checklist that covers them, such as "Host control; evaluated on the node checklist for node-1, scan of 2026-12-12". The node owner must hold a passing result. If nobody completed the node checklist, the inherited rule is not met, and an assessor records it as a finding.
 
 A Severity Override lowers or raises a rule's CAT for your system, and the checklist requires a Severity Override Reason. Use it rarely and only with a mitigation the assessor can test, such as a network control that removes the exposure the rule describes.
 
-## Keep It Green
+## Keep Fixed Findings From Coming Back
 
-Passing once is the easy part: settings drift, patches revert files, and DISA revises rules every quarter. Four habits keep a system green.
+Passing an assessment once is not enough. Settings drift, package updates rewrite configuration files, and DISA revises rules every quarter. Four habits keep a system compliant between assessments.
 
-**Scan in CI and fail only on new findings.** A pipeline that fails on every open finding gets disabled within a week. Store the current Open list as a baseline in Git and fail the build when a rule appears that is not in it. Extract today's open Rule IDs, without the revision suffix so a new STIG release does not flag every rule:
+**Scan in CI and fail only on new findings.** A pipeline that fails on every open finding fails on every run, and teams turn it off. Instead, store the current Open list as a baseline in Git and fail the build only when a rule appears that is not in it. Start from the CSV that [`results_to_checklist.py`](#convert-results-to-a-stig-viewer-csv-with-a-script) writes, saved as `checklist.csv`. Extract today's open Rule IDs, without the revision suffix so that a new STIG release does not flag every rule:
 
 ```console
 $ grep ',Open,' checklist.csv | cut -d, -f2 | cut -d r -f1 | sort > open-now.txt
 ```
 
-Print rules that are open now but not in the baseline:
+The first time, commit `open-now.txt` as `baseline-open.txt`. On every later run, print the rules that are open now but not in the baseline:
 
 ```console
 $ comm -13 baseline-open.txt open-now.txt
 ```
 
-Fail the job when that prints anything. `comm -23` lists the rules you fixed; update the baseline in the same pull request so it only shrinks. [The Pipelines manual](/docs/pipelines/) covers wiring a gate into CI.
+Fail the job when that prints anything. `comm -23` with the same two files lists the rules you fixed. Remove them from the baseline in the same pull request, so the baseline only shrinks. [The Pipelines manual](/docs/pipelines/) covers wiring a gate into CI.
 
 **Scan on a schedule and after every patch.** Package updates rewrite configuration files and can reset settings. Run the node Job or a systemd timer nightly and again after each patch window; [the Node and VM Hardening manual](/docs/node_hardening/#detect-drift-on-a-schedule) has the timer. Treat a scanner exit code `2` on a previously clean host as drift.
 
-**Plan for the quarterly release.** Download the new release, read its revision history PDF, count changed rules with the CSV script, and update the scanner content when ComplianceAsCode catches up.
+**Plan for the quarterly release.** Download the new release, read its revision history PDF, and count the changed rules with the CSV script (the `matched to an older rule revision` line). Update the scanner content when a ComplianceAsCode release targets the new STIG release.
 
-**Track and export in one place.** STIG Manager keeps every review per asset with who changed it and when, and exports `.ckl`, `.cklb` or XCCDF for an assessor or for eMASS. For the assessor, hand over the checklist, the ARF for each scan (gzipped), the tailoring file and the exceptions record. [The Lula manual](/docs/lula/) shows how to tie controls to automated checks as OSCAL when your program wants machine-readable evidence.
+**Track and export in one place.** STIG Manager keeps every review per asset with who changed it and when, and exports `.ckl`, `.cklb` or XCCDF for an assessor or for eMASS. For the assessor, hand over the checklist, the ARF for each scan (gzipped), the tailoring file and the exceptions record (your written Not Applicable and Open justifications). [The Lula manual](/docs/lula/) shows how to tie controls to automated checks as OSCAL when your program wants machine-readable evidence.
 
 ## Run It Disconnected
 
-Many STIG-governed systems have no internet access, and this whole workflow runs there. Carry in the STIG zips, the ComplianceAsCode release with its `.sha512` file, the scanner image pinned by digest, the Ansible content with its collections, and the STIG Viewer package, and verify each checksum on the far side. [The Zarf manual](/docs/zarf/) packages images and files for transfer.
+Many systems that must meet STIGs have no internet access, and this whole workflow runs there. Carry in the STIG zips, the ComplianceAsCode release with its `.sha512` file, the scanner image pinned by digest, the Ansible content with its collections, the STIG Viewer package, and the STIG Manager, Keycloak and MySQL images if you run the tracker. Verify each checksum after the transfer, as [Build the Scanner Image](#build-the-scanner-image) shows for the ComplianceAsCode release. [The Zarf manual](/docs/zarf/) packages images and files for transfer.
 
 ## When It Breaks
 
 ### The Scan Passes but Every Rule Is Not Applicable
 
-Symptom: `oscap` exits `0`, or the counts show almost nothing but `notapplicable`. Likely causes, in order: the data stream is for a different OS than the target (RHEL content on a Debian node gave `477 notapplicable` and exit `0`), you scanned a container where machine rules do not apply, or `oscap-chroot` scanned an empty mount. Read the target's release and the profile's platform:
+Symptom: `oscap` exits `0`, or the counts show almost nothing but `notapplicable`. Likely causes, in order: the data stream is for a different OS than the target (RHEL content on a Debian node gave `477 notapplicable` and exit `0`), you scanned a container where machine rules do not apply, or `oscap-chroot` scanned an empty mount. Open a shell in the scanner container (`--entrypoint sh`), where the target is mounted at `/host`, and read the release of the filesystem you scanned. An error or empty output means the mount is empty:
 
 ```console
 $ cat /host/etc/os-release
@@ -798,9 +828,25 @@ $ cat /host/etc/os-release
 
 Use the data stream that matches the target, and treat an all-Not-Applicable result as a failed scan in your pipeline.
 
+### `oscap` Exits 1 and Prints No Results
+
+Symptom: the scan prints an error, no `Result` lines, and exits `1`. Exit `1` means the scan itself failed, not the system. Likely causes, in order: the profile ID is mistyped or is not in that data stream, a tailored profile ID was passed without its `--tailoring-file`, or the data stream path is wrong (in the scanner image, content lives under `/content/`). List the profiles the data stream contains:
+
+```console
+$ docker run --rm registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 info --profiles /content/ssg-rhel9-ds.xml
+```
+
+Copy the profile ID exactly from that list. For a tailored profile, pass the same `--tailoring-file` that defines it, as [Tailor the Profile Instead of Editing Content](#tailor-the-profile-instead-of-editing-content) shows.
+
 ### STIG Viewer Imports Fewer Results Than the Scan Had
 
-Symptom: the import dialog reports many rules that do not match the revision, or the checklist stays mostly Not Reviewed. Causes: the scanner content targets an older STIG release than the checklist, or you imported into a checklist built from a different STIG. Compare the profile description from `oscap info --profile` with the checklist's STIG release. Rebuild the checklist from the release the content targets, or import with **Include loosely matched results** and review each loose match by hand.
+Symptom: the import dialog reports many rules that do not match the revision, or the checklist stays mostly Not Reviewed. Causes: the scanner content targets an older STIG release than the checklist, or you imported into a checklist built from a different STIG. Print the STIG release the scanner profile targets:
+
+```console
+$ oscap info --profile xccdf_org.ssgproject.content_profile_stig ssg-rhel9-ds.xml
+```
+
+Compare the release in the description line with the release shown in the checklist. Rebuild the checklist from the release the content targets, or import with **Include loosely matched results** and review each loose match by hand.
 
 ### The `--stig-viewer` File Has No Rule Results
 
@@ -814,15 +860,49 @@ Use a newer OpenSCAP, or convert the `--results` file with `results_to_checklist
 
 ### Ubuntu Package Rules Report Unknown
 
-Symptom: an Ubuntu scan shows `unknown` results and `W: oscap: OVAL object 'dpkginfo_object' is not supported`. Cause: you ran Ubuntu content with the RHEL build of OpenSCAP. Use an Ubuntu-based scanner image with `OSCAP_PROBE_ROOT` set, as [Build the Scanner Image](#build-the-scanner-image) describes.
+Symptom: an Ubuntu scan shows `unknown` results and `W: oscap: OVAL object 'dpkginfo_object' is not supported`. Cause: you ran Ubuntu content with the RHEL build of OpenSCAP, which has no probe for Debian packages. List the probes your scanner supports and look for `dpkginfo`; no output means the probe is missing:
+
+```console
+$ oscap --version | grep dpkginfo
+```
+
+Use an Ubuntu-based scanner image with `OSCAP_PROBE_ROOT` set, as [Build the Scanner Image](#build-the-scanner-image) describes.
+
+### The Scan Job Never Starts a Pod
+
+Symptom: `kubectl -n stig-scan wait` times out, and the namespace has no scan pod or a pod that stays `Pending`. Likely causes, in order: Pod Security Admission rejected the pod because the namespace is not labeled `privileged` (the Job mounts `hostPath` volumes), an admission policy engine such as Kyverno blocks `hostPath` mounts, or the `nodeSelector` names a node that does not exist. Read the Job's events:
+
+```console
+$ kubectl -n stig-scan describe job stig-scan-node-1
+```
+
+A `FailedCreate` event that says `violates PodSecurity` means the namespace label is missing; apply the Namespace from the manifest. A denial that names a policy comes from the policy engine; add a narrow exception for the `stig-scan` namespace, as [the Kyverno manual](/docs/kyverno/#exceptions) describes. If the Job created a pod that stays `Pending`, the Job's events do not explain why. Read the pod's events:
+
+```console
+$ kubectl -n stig-scan describe pod -l app.kubernetes.io/name=stig-scan
+```
+
+An event that says `didn't match Pod's node affinity/selector` means the `nodeSelector` has the wrong node name; compare it with `kubectl get nodes`.
 
 ### The Scan Job Completes but Logs `chroot failed`
 
-Symptom: the Kubernetes Job logs `E: oscap: chroot failed: Operation not permitted`. Cause: the container dropped `SYS_CHROOT`; add it as the manifest above does. If the Job still reported Complete, its exit check accepts codes other than `0` and `2`; use the wrapper shown.
+Symptom: the Kubernetes Job logs `E: oscap: chroot failed: Operation not permitted`. Cause: the container dropped `SYS_CHROOT`. Read the Job's log:
+
+```console
+$ kubectl -n stig-scan logs job/stig-scan-node-1
+```
+
+Add `SYS_CHROOT` to the container's capabilities, as the manifest in [On Kubernetes With Manifests](#on-kubernetes-with-manifests-scan-a-node-with-a-job) does. If the Job still reported Complete, its exit check accepts codes other than `0` and `2`; use the wrapper shown there.
 
 ### Every Ansible Run Reports Changes
 
-Symptom: the remediation playbook never reaches `changed=0`, so drift alerts never clear. Cause: a task that rewrites its file on every run. List the tasks that change on a second run with the `awk` filter in [Prove the Fix Is Idempotent](#prove-the-fix-is-idempotent), then fix or exclude that task.
+Symptom: the remediation playbook never reaches `changed=0`, so drift alerts never clear. Cause: a task that rewrites its file on every run. Run the playbook a second time and list the tasks that still report a change:
+
+```console
+$ ansible-playbook -i "localhost," -c local failed-fix.yml | awk '/^TASK/{t=$0} /^changed/{print t}'
+```
+
+Fix or exclude each task it prints, as [Prove the Fix Is Idempotent](#prove-the-fix-is-idempotent) describes.
 
 ### Locked Out After Applying the Profile
 
@@ -832,7 +912,7 @@ Symptom: SSH or console logins fail after remediation. Likely causes, in order: 
 $ sudo faillock --user <username>
 ```
 
-Reset the lock, or compare `ssh -vv` output with `sudo sshd -T` and fix the client.
+If faillock lists recent failures, reset the lock with `sudo faillock --user <username> --reset` and fix the script that retried. If faillock shows no failures, compare the algorithms in the client's `ssh -vv` output with `sudo sshd -T` on the server, and update the client as [SSH Ciphers and MACs](#ssh-ciphers-and-macs) describes.
 
 ### A Host Halts When Audit Storage Fills
 
@@ -848,14 +928,19 @@ Fix it as [Audit Storage That Halts the Host](#audit-storage-that-halts-the-host
 
 | Task | Command |
 | --- | --- |
-| List profiles and the STIG release a profile targets | `oscap info --profile xccdf_org.ssgproject.content_profile_stig <data-stream>` |
+| Download a STIG | `curl -sfLO https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/<stig>.zip` |
+| List the profiles in a data stream | `oscap info --profiles <data-stream>` |
+| Show the STIG release a profile targets | `oscap info --profile xccdf_org.ssgproject.content_profile_stig <data-stream>` |
 | Scan an unpacked image or mounted host | `oscap-chroot /host xccdf eval --profile <id> --results-arf arf.xml --stig-viewer sv.xml <data-stream>` |
 | Scan with a tailoring file | `oscap xccdf eval --tailoring-file tailoring.xml --profile <tailored-id> ...` |
+| Count results by type | `grep '^Result' eval.txt \| sort \| uniq -c` |
 | Regenerate the HTML report from evidence | `oscap xccdf generate report --output report.html arf.xml` |
 | Fix only what failed | `oscap xccdf generate fix --fix-type ansible --result-id <id> --output fix.yml arf.xml` |
 | Remediate during a scan (test targets) | `oscap xccdf eval --remediate --profile <id> <data-stream>` |
 | Convert results to a STIG Viewer CSV | `python3 results_to_checklist.py <stig-xccdf> <results> <host> out.csv` |
 | Scan a node on Kubernetes | `kubectl apply -f stig-scan.yaml`, then `kubectl -n stig-scan logs job/<name>` |
+| Find why a scan Job has no pod | `kubectl -n stig-scan describe job <name>` |
+| Find why a scan pod stays Pending | `kubectl -n stig-scan describe pod -l app.kubernetes.io/name=stig-scan` |
 | Start STIG Manager | `docker compose up -d`, then `curl -s http://127.0.0.1:54000/api/op/configuration` |
 | New findings since the baseline | `comm -13 baseline-open.txt open-now.txt` |
 | Reset a faillock lockout | `sudo faillock --user <username> --reset` |
@@ -863,7 +948,7 @@ Fix it as [Audit Storage That Halts the Host](#audit-storage-that-halts-the-host
 
 | Item | Value |
 | --- | --- |
-| `oscap` exit codes | `0` all pass, `2` some rule failed, `1` error |
+| `oscap` exit codes | `0` all pass, `2` some rule failed, `1` error (the scan itself failed) |
 | Checklist statuses | Open, Not a Finding, Not Applicable, Not Reviewed |
 | Checklist formats | `.ckl` XML (STIG Viewer 2), `.cklb` JSON (STIG Viewer 3, imports into eMASS) |
 | STIG Viewer CSV import | 12 fixed headers, from `Benchmark ID` to `Technology Area` |

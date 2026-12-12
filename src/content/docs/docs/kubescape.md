@@ -10,30 +10,43 @@ Download the [Kubescape PDF](/field-manuals/kubescape.pdf) for offline use, the 
 
 ## About This Manual
 
-This manual covers Kubescape as a Kubernetes security posture and compliance scanner: the CLI's cluster, manifest, Helm chart, and image scans; the named compliance frameworks it scores against; deploying the Kubescape Operator so scanning runs continuously inside a cluster instead of as a one-off command; reading vulnerability and misconfiguration results; accepting a finding through an exception instead of silencing the whole check; and the operations work of upgrading, running disconnected, and reviewing the operator's own access. It leaves out ARMO's commercial SaaS dashboard beyond the one optional setting that connects to it, the eBPF-based runtime detection and remediation capabilities (both off by default and each a bigger commitment on its own), and general Kubernetes RBAC and admission concepts, which [the Kubernetes Security manual](/docs/kubernetes_security/) owns. You need a disposable lab cluster and `kubectl` access to follow the operator sections; the CLI sections need only a kubeconfig or a local checkout of manifests.
+This manual covers Kubescape, a scanner that checks Kubernetes clusters, manifests, Helm charts, and container images for security problems and scores them against named compliance standards. It covers the command-line tool (CLI), the in-cluster Kubescape Operator, reading results, recording accepted risks as exceptions, upgrades, disconnected networks, and the operator's own access. It leaves out the commercial dashboard from ARMO, the company that started Kubescape, except for the one setting that connects to it. It also leaves out the runtime detection and remediation features (both off by default) and general Kubernetes RBAC (role-based access control) and admission concepts, which [the Kubernetes Security manual](/docs/kubernetes_security/) owns. For a first scan, start at [Install the Kubescape CLI](#install-the-kubescape-cli). For a CI (continuous integration) gate, go to [Score Compliance and Gate a Pipeline](#score-compliance-and-gate-a-pipeline). For a failure, go to [When It Breaks](#when-it-breaks). The CLI sections need a kubeconfig or a folder of manifests; the operator sections need a lab cluster and `kubectl`.
 
-This manual was written against **Kubescape CLI v4.0.21** (released 2026-11-13) and the **`kubescape-operator` Helm chart v1.42.0** (app version 1.42.0, released 2026-11-06), which installs component images `kubescape:v4.0.20`, `kubevuln:v0.3.578`, `node-agent:v0.3.310`, `operator:v0.2.209`, `storage:v0.0.382`, and `synchronizer:v0.0.175`. Every command, flag, framework name, and custom resource in this manual was checked against the official Kubescape and ARMO documentation, the `kubescape/kubescape`, `kubescape/regolibrary`, and `kubescape/helm-charts` repositories, and a local `helm template` render of the chart, on 2026-12-12. On that same date, the [Cloud Native Computing Foundation](https://www.cncf.io/) project page for Kubescape confirmed its maturity level as **Incubating**, the middle of the foundation's three levels (Sandbox, Incubating, Graduated); there is no public record of it moving to Graduated.
+This manual was written against **Kubescape CLI v4.0.21** (released 2026-11-13) and the **`kubescape-operator` Helm chart v1.42.0** (app version 1.42.0, released 2026-11-06), which installs component images `kubescape:v4.0.20`, `kubevuln:v0.3.578`, `node-agent:v0.3.310`, `operator:v0.2.209`, `storage:v0.0.382`, and `synchronizer:v0.0.175`. The commands, flags, framework names, and custom resources were checked against the official Kubescape and ARMO documentation and the `kubescape/kubescape`, `kubescape/regolibrary`, and `kubescape/helm-charts` repositories on 2026-12-12.
 
 ## What It Is
 
-A Kubernetes cluster drifts from a secure baseline the same way any system does: a Deployment ships without a resource limit, a Pod runs as root because nobody set `runAsNonRoot`, a Secret gets mounted somewhere it should not, an image sits for months with an unpatched CVE (Common Vulnerabilities and Exposures entry, the public ID for a known flaw). Kubescape is an open source scanner that finds that drift. It reads a Kubernetes object, whether live in a cluster or sitting in a YAML file, and checks it against a set of rules. Point it at a cluster, a directory of manifests, a Helm chart, a Git repository, or a container image, and it reports what is wrong and how serious it is.
+Kubescape is an open source security scanner for Kubernetes. It reads Kubernetes objects, live in a cluster or as YAML files, checks them against a set of rules, and reports what is wrong and how serious it is. It also scans container images for known vulnerabilities.
 
-Kubescape groups its rules two ways, and both matter for how you read a report:
+A cluster moves away from a secure setup over time. For example, a Deployment ships without a memory limit, a Pod runs as root because nobody set `runAsNonRoot`, or an image runs for months with an unpatched CVE (a Common Vulnerabilities and Exposures entry, the public ID for a known security flaw). Kubescape finds these problems. You can point it at a cluster, a folder of manifests, a Helm chart, a Git repository, or a container image.
 
-- **Configuration scanning** (also called posture or misconfiguration scanning) checks how an object is built: does the container run privileged, does the Pod have a NetworkPolicy, is the API server's anonymous authentication on. These are the controls in [the Kubernetes Security manual](/docs/kubernetes_security/), evaluated and scored automatically instead of read off a checklist by hand.
-- **Vulnerability scanning** checks what runs inside a container image: which packages are installed, and whether any of them carry a published CVE. This is the same kind of work [the Trivy manual](/docs/trivy/) covers in depth; Kubescape's own vulnerability engine is [Grype](https://github.com/anchore/grype), from Anchore, not Trivy, so expect its CVE output to look like Grype's rather than Trivy's, even though both tools answer the same question.
+Kubescape does two kinds of scanning, and a report mixes both:
 
-A **framework** is a named, versioned collection of **controls**; a control is one rule, such as "containers must not run as UID 0." Kubescape ships frameworks for the NSA and CISA (Cybersecurity and Infrastructure Security Agency) Kubernetes Hardening Guidance, several versions of the CIS (Center for Internet Security) Kubernetes Benchmark, the MITRE ATT&CK matrix for containers, and others covered in [Scan Against a Compliance Framework](#scan-against-a-compliance-framework). Scoring a cluster against a framework is what turns a list of failed checks into a single number a manager or an auditor can read.
+- **Configuration scanning** (also called posture or misconfiguration scanning) checks how an object is built. Does the container run privileged? Does the Pod have a NetworkPolicy? Is anonymous authentication on for the API server? These are the controls that [the Kubernetes Security manual](/docs/kubernetes_security/) explains, checked and scored automatically.
+- **Vulnerability scanning** checks what is inside a container image: which packages are installed, and whether any of them has a published CVE. [The Trivy manual](/docs/trivy/) covers the same kind of work. Kubescape uses a different engine, [Grype](https://github.com/anchore/grype) from Anchore, so its CVE output looks like Grype output, not Trivy output.
 
-Kubescape entered the CNCF Sandbox, the entry stage for a new project, in December 2022, and moved to Incubating, the middle stage, in January 2025; a project reaches Graduated, the top stage, only after further review, which has not happened for Kubescape as of this manual's check date.
+Two terms appear in every report. A **control** is one rule, such as "containers must not run as user ID 0." Each control has an ID such as `C-0005`. A **framework** is a named, versioned set of controls taken from a published standard. Kubescape ships frameworks for the NSA and CISA (the US National Security Agency and Cybersecurity and Infrastructure Security Agency) Kubernetes Hardening Guidance, several versions of the CIS (Center for Internet Security) Kubernetes Benchmark, the MITRE ATT&CK matrix for containers (a public catalog of attacker techniques), and others listed in [Scan Against a Compliance Framework](#scan-against-a-compliance-framework). A framework score turns a list of failed checks into one number that a manager or an auditor can read.
 
-You can run Kubescape two ways, and most clusters end up using both. The **CLI** (`kubescape`) is a single binary you run by hand or in CI: point it at a target, get a report, done. The **Kubescape Operator** is a set of Kubernetes Deployments and DaemonSets that watch the cluster continuously, rescanning on a schedule and on every change, and storing results as objects you query with `kubectl`. [Deploy Kubescape](#deploy-kubescape) and [Read Scan Results From the Cluster](#read-scan-results-from-the-cluster) cover the difference in practice.
+You can run Kubescape in two ways, and you can use both on the same cluster:
 
-Kubescape's posture scanning reports; it does not block anything by itself outside of one optional admission webhook. [Kyverno](/docs/kyverno/) owns admission-time enforcement: Kyverno sits in the API server's request path and can refuse an object outright, where Kubescape's default mode scores and records it after the fact. [Falco](/docs/falco/) owns a third question again: it watches running processes for live, syscall-level threat behavior, where Kubescape's scans are point-in-time or scheduled snapshots of configuration and image content. The three answer "may this object be created," "is this configuration and these images acceptable," and "is a running workload doing something it should not," in that order, and a mature estate usually runs more than one.
+- The **CLI** (`kubescape`) is a single binary that you run by hand or in CI pipelines. You give it a target, and it prints a report and exits.
+- The **Kubescape Operator** is a set of Deployments and a DaemonSet that run inside the cluster. They scan on a schedule and when objects change, and they store results as Kubernetes objects that you read with `kubectl`. [Deploy Kubescape](#deploy-kubescape) installs it.
+
+Kubescape reports problems. It does not block anything, apart from one optional admission webhook (a check that the API server calls before it stores a new or changed object). Two other tools on this shelf answer different questions:
+
+| Tool | Question it answers | When it acts |
+| --- | --- | --- |
+| [Kyverno](/docs/kyverno/) | May this object be created? | At admission, before the object exists. It can refuse the request. |
+| Kubescape | Are this configuration and these images acceptable? | After the object exists, on demand or on a schedule. |
+| [Falco](/docs/falco/) | Is a running workload doing something it should not? | Continuously, from system calls on each node. |
+
+Many clusters run more than one of these. [Choosing Kubescape](#choosing-kubescape) compares them in more detail.
+
+Kubescape is a CNCF (Cloud Native Computing Foundation) project. The foundation has three maturity levels: Sandbox, Incubating, and Graduated. Kubescape entered the Sandbox in December 2022 and moved to Incubating in January 2025. On 2026-12-12 the CNCF project page still listed it as Incubating.
 
 ## Install the Kubescape CLI
 
-Every CLI workflow in this manual starts with the binary on your workstation or CI runner. Kubescape ships as a single static binary with no required dependencies beyond network access to pull its control definitions and, for image scans, a vulnerability database.
+Every CLI task in this manual starts with the binary on your workstation or CI runner. Kubescape ships as one static binary. It needs network access to download control definitions and, for image scans, a vulnerability database. [Run Kubescape Disconnected](#run-kubescape-disconnected) covers networks without internet access.
 
 Install it with Homebrew on macOS or Linux:
 
@@ -41,19 +54,21 @@ Install it with Homebrew on macOS or Linux:
 $ brew install kubescape
 ```
 
-Or run the project's install script, which detects your OS and architecture, downloads the matching release, and verifies the download against a `checksums.sha256` manifest published with the release before it places the binary on your `PATH`:
+Or run the project's install script. The script detects your operating system and CPU architecture, downloads the matching release, and checks the download against the `checksums.sha256` file published with the release. It then places the binary on your `PATH`:
 
 ```console
 $ curl -s https://raw.githubusercontent.com/kubescape/kubescape/master/install.sh | /bin/bash
 ```
 
-The script fails closed if the checksum manifest or your binary's entry in it is missing, so a stripped-down mirror cannot silently hand you an unverified file. That check binds the binary to the project's own manifest, not to a cryptographic signing identity; the script leaves Sigstore and SLSA provenance verification as a manual step for anyone who wants that stronger guarantee. Pin a specific release instead of the latest one with `-v`:
+If the checksum file is missing, or has no entry for your binary, the script stops instead of installing an unverified file. This check proves the binary matches the project's checksum file. It does not prove who signed the release. If you need that stronger check, verify the release signature and its provenance yourself. The signature is made with Sigstore, a public signing service. The provenance follows SLSA (Supply-chain Levels for Software Artifacts) and records how and where the binary was built. [The Cosign manual](/docs/cosign/) explains how to verify both.
+
+To install a specific release instead of the latest one, pass `-v`:
 
 ```console
 $ curl -s https://raw.githubusercontent.com/kubescape/kubescape/master/install.sh | /bin/bash -s -- -v v4.0.21
 ```
 
-A `kubectl` plugin install works the same way through Krew:
+To install Kubescape as a `kubectl` plugin, use Krew:
 
 ```console
 $ kubectl krew install kubescape
@@ -67,17 +82,31 @@ $ kubescape version
 
 ## Scan a Cluster
 
-With the binary installed, the fastest way to see what Kubescape does is to point it at a cluster using your current kubeconfig context. Use a lab cluster you do not depend on for anything else the first time, since the scan deploys a temporary agent across every node.
+With the binary installed, the fastest way to see what Kubescape does is to scan a cluster. The scan reads objects through the Kubernetes API and does not change them. Use a lab cluster the first time so that you can compare the report against objects you know.
+
+First, confirm which cluster your current `kubectl` context points at, because Kubescape scans that cluster:
+
+```console
+$ kubectl config current-context
+```
+
+Run the scan:
 
 ```console
 $ kubescape scan
 ```
 
-With no path and no URL, `kubescape scan` reads the cluster behind your current `kubectl` context, not a local file. It checks every control in its default framework set and prints a posture overview grouped into categories such as control plane, access control, secrets, network, and workload, each with a pass or fail count and the resources behind it.
+With no path and no URL, `kubescape scan` reads the cluster behind your current context, not a local file. It checks every control in its default frameworks and prints a summary grouped into categories such as control plane, access control, secrets, network, and workload. Each category shows pass and fail counts and the resources behind them.
 
-Part of that scan needs data the Kubernetes API cannot give it, such as the kubelet's own configuration file or the kernel version on a node. For that, Kubescape rolls out a short-lived DaemonSet called the host scanner into its own namespace, reads what it needs from each node's filesystem, and deletes the DaemonSet and namespace again when the scan finishes. If a node cannot schedule that DaemonSet, for example because of a taint with no matching toleration, Kubescape reports the node-level controls as inconclusive for that node rather than failing the whole scan.
+To scan a different cluster without switching your context, pass `--kube-context`:
 
-Narrow a scan to the namespaces you actually own, which matters on a shared or multi-tenant cluster:
+```console
+$ kubescape scan --kube-context <context-name>
+```
+
+Some controls need data that the Kubernetes API does not have, such as the kubelet configuration file or the kernel version on each node. In v4, the CLI does not deploy anything to collect this data. It reads host data objects (in the `hostdata.kubescape.cloud` API group) that the Kubescape Operator's `node-agent` DaemonSet writes on each node. On a cluster without the operator, the CLI reports those node-level controls as skipped. [Node-Level Controls Are Always Skipped](#node-level-controls-are-always-skipped) explains how to check this.
+
+On a shared cluster, limit the scan to the namespaces you own:
 
 ```console
 $ kubescape scan --include-namespaces payments,checkout
@@ -89,40 +118,53 @@ Or scan everything except the namespaces you do not control:
 $ kubescape scan --exclude-namespaces kube-system,kube-public
 ```
 
-A bare `kubescape scan` is informational: it always exits `0`, regardless of how many controls fail. [Score Compliance and Gate a Pipeline](#score-compliance-and-gate-a-pipeline) covers the flags that turn specific results into a failing exit code.
+You cannot combine `--include-namespaces` and `--exclude-namespaces` in one scan.
+
+A bare `kubescape scan` only reports. It exits `0` no matter how many controls fail. [Score Compliance and Gate a Pipeline](#score-compliance-and-gate-a-pipeline) covers the flags that make the command fail.
 
 ## Scan Against a Compliance Framework
 
-A plain `kubescape scan` evaluates the cluster against Kubescape's default set of frameworks at once, which is useful for a first look but not for proving compliance with one named standard. `kubescape list frameworks` prints every framework the installed CLI ships, each with the name you pass to `kubescape scan framework <name>`.
+A plain `kubescape scan` checks the cluster against several default frameworks at once. That is useful for a first look, but it does not prove compliance with one named standard. To do that, scan against one framework by name.
+
+List every framework the installed CLI ships, with the name you pass to `kubescape scan framework <name>`:
 
 ```console
 $ kubescape list frameworks
 ```
 
-The frameworks that matter most for a general Kubernetes cluster:
+These frameworks matter most for a general Kubernetes cluster:
 
 | Framework name | What it is |
 | --- | --- |
-| `nsa` | The NSA and CISA's Kubernetes Hardening Guidance: baseline hardening advice for pods, network policy, authentication, and logging. |
-| `cis-v1.12.0` | The current CIS Kubernetes Benchmark, the Center for Internet Security's consensus checklist for a vanilla cluster's control plane and nodes. Kubescape also ships `cis-v1.10.0` for an older benchmark version. |
-| `cis-eks-t1.8.0`, `cis-aks-t1.8.0`, `cis-gke-v1.9.0` | CIS benchmark variants for Amazon EKS, Azure AKS, and Google GKE, which score the settings each managed service controls differently from a self-managed cluster. Kubescape also ships `cis-eks-t1.7.0` and `cis-aks-t1.2.0` for older benchmark versions. |
-| `mitre` | The MITRE ATT&CK matrix for containers, which maps findings to adversary techniques rather than to a hardening checklist. |
+| `nsa` | The NSA and CISA Kubernetes Hardening Guidance: baseline hardening advice for Pods, network policy, authentication, and logging. |
+| `cis-v1.12.0` | The current CIS Kubernetes Benchmark, a consensus checklist for the control plane and nodes of a self-managed cluster. Kubescape also ships `cis-v1.10.0` for an older benchmark version. |
+| `cis-eks-t1.8.0`, `cis-aks-t1.8.0`, `cis-gke-v1.9.0` | CIS benchmark variants for Amazon EKS, Azure AKS, and Google GKE. The cloud provider manages some settings on these services, so the checks differ from a self-managed cluster. Kubescape also ships `cis-eks-t1.7.0` and `cis-aks-t1.2.0` for older benchmark versions. |
+| `mitre` | The MITRE ATT&CK matrix for containers. It maps findings to attacker techniques instead of to a hardening checklist. |
 
-Run one framework by name:
+Scan against one framework:
 
 ```console
 $ kubescape scan framework nsa
 ```
 
-Kubescape also ships several smaller or more specialized frameworks: `soc2` (controls relevant to a SOC 2 audit), `security` (general security threat controls), `ism` (the Australian Signals Directorate's Information Security Manual, evaluated as partial evidence rather than full compliance), `ClusterScan` and `WorkloadScan` (narrower control sets scoped to a cluster or a single workload), `NodeVulnerabilities` (known CVEs in the control plane, kubelet, and container runtime binaries themselves, as opposed to the CVEs in your own workload images), `AgentRuntimeHardening` (evidence-based checks for AI agent sandbox custom resources, a newer and narrower addition), and `AllControls` (every control, with no framework grouping). `ArmoBest` and `DevOpsBest` are ARMO's own curated control sets rather than external standards.
+Kubescape also ships smaller or more specialized frameworks:
 
-Run a single control by its ID when you only care about one rule, for example during a fix:
+- `soc2`: controls relevant to a SOC 2 audit.
+- `security`: general security controls.
+- `ism`: the Australian Signals Directorate's Information Security Manual. Kubescape treats a pass as partial evidence, not full compliance.
+- `ClusterScan` and `WorkloadScan`: smaller control sets for a whole cluster or for one workload.
+- `NodeVulnerabilities`: known CVEs in the control plane, kubelet, and container runtime binaries, not in your workload images.
+- `AgentRuntimeHardening`: checks for the custom resources of AI agent sandboxes, a newer and narrower addition.
+- `AllControls`: every control, with no framework grouping.
+- `ArmoBest` and `DevOpsBest`: control sets chosen by ARMO, not taken from an external standard.
+
+To check one rule, for example while you fix it, scan a single control by its ID. The `-v` flag lists every resource, not only the failed ones:
 
 ```console
 $ kubescape scan control C-0005 -v
 ```
 
-List every control Kubescape knows about, with the frameworks each one belongs to:
+List every control, with the frameworks each one belongs to:
 
 ```console
 $ kubescape list controls
@@ -130,7 +172,7 @@ $ kubescape list controls
 
 ## Scan Manifests, a Helm Chart, or a Git Repository
 
-Configuration scanning does not need a running cluster at all. The same engine that scores a live cluster can score the YAML you are about to apply, which catches a misconfiguration in review instead of in production.
+Configuration scanning does not need a running cluster. The engine that scores a live cluster can also score the YAML you are about to apply. This finds a misconfiguration during review, before it reaches production.
 
 Scan a directory of plain manifests:
 
@@ -138,73 +180,95 @@ Scan a directory of plain manifests:
 $ kubescape scan ./manifests/
 ```
 
-Point Kubescape at a directory containing a `Chart.yaml` and it renders the chart with its default `values.yaml` before scanning the result; override the values the same way you would with `helm template`:
+If the directory contains a `Chart.yaml`, Kubescape renders the chart with its default `values.yaml` and scans the result. Override values the same way you do with `helm template`:
 
 ```console
 $ kubescape scan ./charts/app/ --set image.tag=1.4.2
 ```
 
-Scan a Git repository directly, without cloning it yourself first:
+Scan a Git repository directly, without cloning it first:
 
 ```console
 $ kubescape scan https://github.com/<org>/<repo>
 ```
 
-A manifest scan cannot see anything the API server or a node would tell it: it has no live Secret data, no actual Pod status, and no kubelet configuration, so every control that depends on cluster state is skipped rather than guessed at. Treat a clean manifest scan as a gate before `kubectl apply` or `helm install`, not as a substitute for scanning the cluster itself afterward.
+A file scan cannot see anything that only the API server or a node knows. It has no Secret data, no Pod status, and no kubelet configuration, so it skips every control that needs cluster state. Use a clean file scan as a check before `kubectl apply` or `helm install`. Then scan the cluster after you deploy.
 
 ## Score Compliance and Gate a Pipeline
 
-A posture scan on its own is a report; a CI gate needs a number and an exit code. Kubescape computes two related scores. The **control compliance score** is the share of scanned resources that passed one control. The **framework compliance score** is the average of every control's score inside that framework. Both appear in the normal scan output; `--format json` gives you the raw numbers to parse.
+A scan on its own is a report. A CI gate needs a pass or fail result, which the pipeline reads from the exit code: `0` means pass and `1` means fail. Kubescape computes two scores that you can gate on:
 
-Fail the build when a framework's score falls below a threshold. This flag only affects `scan framework`, `scan control`, and a plain scan run with `--view resource` or `--view control`; a default cluster-wide posture scan ignores it:
+- The **control compliance score** is the percentage of scanned resources that pass one control.
+- The **framework compliance score** is the average of the control scores in that framework.
+
+For example, if 8 of 10 Deployments pass a control, that control scores 80. Both scores appear in the normal output; `--format json` gives the raw numbers for a script to read.
+
+To fail the build when a framework score falls below a threshold, use `--compliance-threshold`. This flag works only with `scan framework`, `scan control`, and a plain scan run with `--view resource` or `--view control`. A plain `kubescape scan` ignores it:
 
 ```console
 $ kubescape scan framework nsa --compliance-threshold 80
 ```
 
-Fail on severity instead of, or alongside, a score. This flag applies to every scan view and is evaluated against the full report before any display filtering, so a narrower `--format` or view cannot hide a finding from the gate:
+To fail on severity instead of, or as well as, a score, use `--severity-threshold`. It accepts `low`, `medium`, `high`, or `critical`, and fails if any finding is at or above that level. It works in every scan view. Kubescape checks it against the full report before any display filter, so an output format or view cannot hide a finding from the gate:
 
 ```console
 $ kubescape scan framework cis-v1.12.0 --severity-threshold high
 ```
 
-Write a machine-readable report for a pipeline to upload or archive. Supported formats vary slightly by subcommand but commonly include `json`, `sarif` (for GitHub code scanning), `junit`, `csv`, `markdown`, `html`, `pdf`, and `github-actions`:
+To save a report for the pipeline to upload or archive, use `--format` and `--output`. Supported formats vary by subcommand. Common ones are `json`, `sarif` (Static Analysis Results Interchange Format, which GitHub code scanning reads), `junit` (the XML test report most CI systems display), `csv`, `markdown`, `html`, `pdf`, and `github-actions`:
 
 ```console
 $ kubescape scan framework nsa --format json --output report.json
 ```
 
-The usual pipeline shape mirrors any other scanner's: one run that writes the full report as an artifact with no gate, and a second, narrower run whose exit code the pipeline actually checks.
+A common pipeline runs Kubescape twice. The first run writes the full report as a pipeline artifact and does not gate. The second run uses a threshold flag, and the pipeline checks its exit code.
 
 ## Scan a Container Image for Vulnerabilities
 
-Vulnerability scanning is a separate command from posture scanning, because it is a separate question: not "is this object configured safely" but "does this image carry a known CVE."
+Vulnerability scanning uses a separate command because it answers a separate question. Posture scanning asks "is this object configured safely?" Image scanning asks "does this image contain a package with a known CVE?"
+
+Scan one image:
 
 ```console
 $ kubescape scan image registry.example.test/app:1.4.2
 ```
 
-Scan several images in one run and write a CSV for a ticket or a spreadsheet:
+Scan several images in one run and write a Markdown report that you can attach to a ticket:
 
 ```console
-$ kubescape scan image nginx:1.27 redis:7 --format csv --output images.csv
+$ kubescape scan image nginx:1.27 redis:7 --format markdown --output images.md
 ```
 
-Fail the run only on vulnerabilities at or above a severity, evaluated across every image in the command:
+`scan image` accepts fewer formats than a posture scan. It does not accept `csv` or `github-actions`.
+
+For a private registry, Kubescape uses your Docker configuration or credential helper. If neither is available, pass a username and password. The credentials apply to every image in the run, so images that need different credentials need separate runs:
+
+```console
+$ kubescape scan image registry.example.test/app:1.4.2 -u <username> -p <password>
+```
+
+To fail the run on vulnerabilities at or above a severity, use `--severity-threshold`. Kubescape checks it across every image in the command:
 
 ```console
 $ kubescape scan image registry.example.test/app:1.4.2 --severity-threshold high
 ```
 
-Two narrower gates exist for teams that prioritize by real-world exploitation rather than severity alone: `--fail-on-kev` fails on any vulnerability listed in CISA's Known Exploited Vulnerabilities catalog, and `--epss-threshold <0 to 1>` fails above a given EPSS (Exploit Prediction Scoring System) probability. [Accept or Suppress a Finding](#accept-or-suppress-a-finding) covers waiving a specific CVE instead of failing the whole image on it.
+Two more gates rank vulnerabilities by real-world attacks instead of by severity alone:
+
+- `--fail-on-kev` fails on any vulnerability in the KEV (Known Exploited Vulnerabilities) catalog, a list CISA publishes of flaws that attackers are known to use.
+- `--epss-threshold <0 to 1>` fails on any vulnerability whose EPSS (Exploit Prediction Scoring System) score is at or above the value. EPSS is the estimated probability that a flaw is exploited in the next 30 days, so `0.1` means a 10 percent chance.
+
+To waive one CVE instead of failing the whole image on it, see [Accept or Suppress a Finding](#accept-or-suppress-a-finding).
 
 ## Deploy Kubescape
 
-Everything so far runs as a one-off command from your workstation or CI runner. The Kubescape Operator is a different thing: a set of controllers that run inside the cluster so posture and vulnerability scanning happen continuously, on a schedule and on every change, with results stored as Kubernetes objects instead of printed to a terminal and discarded. The project supports exactly one way to install it. Docker Compose does not apply: the operator depends on the Kubernetes API, an aggregated API server for its own result types, and a DaemonSet on every node, none of which mean anything outside a cluster.
+The CLI runs once and prints a report. The Kubescape Operator runs inside the cluster instead. It scans on a schedule and when objects change, and it stores results as Kubernetes objects that you can query later. The operator needs the Kubernetes API, an aggregated API server for its result types, and a DaemonSet on every node, so it runs only on Kubernetes. The project supports one way to install it: the official Helm chart.
 
 ### On Kubernetes With Helm
 
-Choose Helm whenever you want continuous, cluster-side scanning that feeds `kubectl`-queryable results, rather than a scan you run and read once. The project publishes the official chart, [`kubescape/kubescape-operator` on Artifact Hub](https://artifacthub.io/packages/helm/kubescape/kubescape-operator), and its own chart README states plainly that Helm (or ArgoCD, pointed at the same chart) is the only supported installation path; other tooling, including a hand-written set of manifests, risks the CRDs and TLS certificates the chart manages for you being set up incorrectly.
+Use the Helm chart when you want continuous scanning with results you can read through `kubectl`. The project publishes the chart as [`kubescape/kubescape-operator` on Artifact Hub](https://artifacthub.io/packages/helm/kubescape/kubescape-operator). The chart README states that Helm, or [Argo CD](/docs/argocd/) pointed at the same chart, is the only supported installation path. Other tools can set up the chart's CRDs (CustomResourceDefinitions, which add new object types to Kubernetes) and TLS certificates incorrectly. [The Helm manual](/docs/helm/) covers Helm itself.
+
+The chart requires Kubernetes 1.28 or later. Helm refuses to install it on an older cluster. If the chart reaches an older cluster another way, the `storage` component never becomes Ready.
 
 Add the chart repository:
 
@@ -218,7 +282,7 @@ Refresh the index:
 $ helm repo update kubescape
 ```
 
-Save the settings you are likely to change as `values.yaml`:
+Save the settings you are likely to change as `values.yaml`. Each `capabilities` entry turns one feature on (`enable`) or off (`disable`). Two terms in the file need a definition. An SBOM (software bill of materials) is a list of the packages inside an image. eBPF is a Linux kernel feature that lets a program watch system activity, such as process starts and network connections, without changing the kernel.
 
 ```yaml
 # Cluster name shown in scan results and, if you connect one, the ARMO dashboard.
@@ -248,73 +312,79 @@ account: ""
 accessKey: ""
 ```
 
-Install the chart pinned to the version this manual checked, into its own namespace:
+Install the chart into its own namespace, pinned to the version this manual was checked against:
 
 ```console
 $ helm install kubescape kubescape/kubescape-operator --version 1.42.0 --namespace kubescape --create-namespace -f values.yaml
 ```
 
-Confirm every component came up. A healthy install shows Running pods for `kubescape`, `kubevuln`, `operator`, `storage`, and a `node-agent` pod per node:
+Confirm that every component started. A healthy install shows Running Pods for `kubescape`, `kubevuln`, `operator`, and `storage`, and one `node-agent` Pod per node:
 
 ```console
 $ kubectl get pods -n kubescape
 ```
 
-Confirm the aggregated API server behind the `storage` component is healthy; `storage` authenticates callers through the main API server, so a `MissingEndpoints` condition here means scan results have nowhere to land:
+The `storage` component runs an aggregated API server: an extra API server that the main Kubernetes API server forwards requests to, so that scan results look like ordinary Kubernetes objects. Confirm that it is available. The `AVAILABLE` column must show `True`; a `MissingEndpoints` reason means scan results have nowhere to go:
 
 ```console
 $ kubectl get apiservices | grep kubescape
 ```
 
-The first continuous scan can take a few minutes to land. Once it has, list what it found:
+The first scan can take a few minutes. When it finishes, list what it found:
 
 ```console
 $ kubectl get workloadconfigurationscans -A
 ```
 
-Upgrading across a release that changes a custom resource's schema needs one extra step, because `helm upgrade` does not touch the contents of the chart's `crds/` directory on its own:
-
-```console
-$ helm pull kubescape/kubescape-operator --version 1.42.0 --untar --untardir /tmp/kubescape-chart && kubectl apply --server-side --force-conflicts -f /tmp/kubescape-chart/kubescape-operator/crds/
-```
+Treat this install as a lab starting point, not a finished production setup. Before you rely on it, do two things. If you connect an ARMO account, decide where the Secret that holds `accessKey` lives; [the Secrets manual](/docs/secrets/) covers keeping it out of a values file in Git. Then review the access each component holds, described in [Review the Operator's Access and RBAC](#review-the-operators-access-and-rbac).
 
 ### On Kubernetes With Manifests
 
-Skip this. The project's own chart documentation states that Helm or ArgoCD against the same chart are the only supported paths, and warns that other tools, including Kustomize or a hand-maintained set of manifests, can produce a cluster the chart's own upgrade and certificate logic was never designed to reconcile with. There is no official plain-manifest bundle to apply instead.
+The project does not publish a plain-manifest bundle. The chart documentation warns that Kustomize or hand-written manifests can produce a cluster that the chart's upgrade and certificate logic cannot manage. Use the Helm chart.
 
 ### With Docker Compose
 
-Skip this too. The operator's job is continuous, cluster-wide scanning backed by Kubernetes custom resources, an aggregated API server, and a DaemonSet; none of that has a meaning outside a Kubernetes cluster, so there is nothing for Compose to run.
-
-Run the install above with `riskAcceptance: enable`, `account` and `accessKey` left blank, and a narrow set of capabilities as a starting point, not a finished production setup. Before you rely on it, decide where the Secret the chart creates for your `accessKey` lives if you do connect a cloud account ([the Secrets manual](/docs/secrets/) covers keeping that out of a values file in Git), and review the RBAC each component actually holds, covered in [The Operator's Access and RBAC](#the-operators-access-and-rbac) below, against [the Kubernetes Security manual](/docs/kubernetes_security/)'s general RBAC guidance.
+This does not apply. The operator needs Kubernetes custom resources, an aggregated API server, and a DaemonSet, so there is nothing for Compose to run. For a scanner outside Kubernetes, use the CLI from [Install the Kubescape CLI](#install-the-kubescape-cli).
 
 ## Read Scan Results From the Cluster
 
-Once the operator is running, its two scan families land as different objects instead of printing to a terminal, so query them the way you would any other Kubernetes resource. Configuration scanning writes one `WorkloadConfigurationScan` per workload and a cluster-wide `WorkloadConfigurationScanSummary`, both served through the aggregated API the `storage` component runs:
+The operator stores its results as objects in the cluster, so you read them with `kubectl` like any other resource. The two scan families write different object types, all served by the `storage` component's aggregated API.
+
+Configuration scanning writes one `WorkloadConfigurationScan` per workload and a `WorkloadConfigurationScanSummary`. List them for one namespace:
 
 ```console
 $ kubectl get workloadconfigurationscans -n <namespace>
 ```
 
-Vulnerability scanning writes a `VulnerabilityManifest` and a `VulnerabilityManifestSummary` per scanned image, built from a `SBOM` (software bill of materials, an inventory of the packages inside the image) that the `kubevuln` component generates and matches against Grype's vulnerability feed, the same engine the CLI's `scan image` command uses:
+Vulnerability scanning writes a `VulnerabilityManifest` and a `VulnerabilityManifestSummary` per scanned image. The `kubevuln` component builds an SBOM for the image and matches it against Grype's vulnerability data, the same engine that `kubescape scan image` uses. List them:
 
 ```console
 $ kubectl get vulnerabilitymanifests -n <namespace>
 ```
 
-Read one report in full, the same way you would any custom resource:
+Read one report in full:
 
 ```console
 $ kubectl describe vulnerabilitymanifest <name> -n <namespace>
 ```
 
-The `ApplicationProfile` objects the `node-agent` component builds (from runtime process and network behavior, when `relevancy` is enabled) narrow a vulnerability report to the packages a workload actually exercises, which cuts down on findings for code paths that never run. None of these objects block anything on their own; they are what [the admission controller capability](#deploy-kubescape) and the continuous-scan schedule read from, and what a dashboard or your own tooling reads to act on.
+When the `relevancy` capability is on (the chart default), the `node-agent` component also builds `ApplicationProfile` objects. An ApplicationProfile records which files, processes, and network connections a workload uses at runtime. Kubescape uses it to narrow a vulnerability report to the packages the workload loads, so findings in code that never runs drop out of the list.
+
+None of these objects block anything. The admission webhook and your own tools read them and decide what to do.
 
 ## Accept or Suppress a Finding
 
-Not every finding gets fixed today, and the honest answer to that is a recorded, time-bound exception, not a disabled rule. Kubescape gives you three mechanisms, at three different scopes, and the assignment says plainly which to reach for: the CLI's two exception files are a one-time, scan-time filter; the in-cluster custom resources are a persistent decision the continuous scanner honors on every future run.
+Some findings cannot be fixed today. The right response is a recorded exception with a reason and an expiry date, not a disabled control. Kubescape has three ways to record one:
 
-For a posture scan, write a JSON exceptions file and pass it with `--exceptions`. Each entry needs at least one resource matcher and one policy matcher; multiple keys in one matcher are ANDed, and separate matchers in the list are ORed:
+| Mechanism | Scope | When it applies |
+| --- | --- | --- |
+| CLI posture exceptions file | One control, for matching resources | Only for the scan run that passes the file |
+| CLI image exceptions file | One or more CVEs, for matching images | Only for the scan run that passes the file |
+| `SecurityException` or `ClusterSecurityException` resource | Controls or CVEs, in the cluster | Every operator scan, until it expires |
+
+### Exceptions for a CLI Posture Scan
+
+For a posture scan, write a JSON exceptions file and pass it with `--exceptions`. Each entry needs at least one resource matcher and at least one policy matcher. Inside one matcher, all keys must match. Across the matchers in a list, any one can match. This example accepts the `Allowed hostPath` control for Pods in `kube-system`:
 
 ```json
 [
@@ -338,13 +408,15 @@ For a posture scan, write a JSON exceptions file and pass it with `--exceptions`
 ]
 ```
 
-Run the scan with it:
+Run the scan with the file:
 
 ```console
 $ kubescape scan framework nsa --exceptions exceptions.json
 ```
 
-For an image scan, the exceptions file has a different shape, because it waives a CVE rather than a posture control, and it carries its own expiry:
+### Exceptions for a CLI Image Scan
+
+An image exceptions file has a different shape, because it waives a CVE instead of a control. It also carries its own expiry date:
 
 ```json
 [
@@ -364,13 +436,22 @@ For an image scan, the exceptions file has a different shape, because it waives 
 ]
 ```
 
+Run the image scan with the file:
+
 ```console
 $ kubescape scan image registry.example.test/app:1.4.2 --exceptions image-exceptions.json
 ```
 
-Once `expirationDate` passes, Kubescape warns that the policy expired and reports the CVE again instead of silently continuing to hide it. A waived vulnerability also stops counting toward the `--fail-on-kev` and `--epss-threshold` gates, so an exception you grant for severity reasons can quietly defeat a different gate if you are not watching both.
+After `expirationDate` passes, Kubescape warns that the policy expired and reports the CVE again. A waived vulnerability also stops counting toward the `--fail-on-kev` and `--epss-threshold` gates. An exception you grant because of severity therefore also stops those gates from failing on that CVE. Check all your gates when you write an exception.
 
-Both of those files are local to the machine running the scan. The in-cluster equivalent is a Kubernetes custom resource the operator reads on every continuous scan, gated behind the `riskAcceptance` capability shown in [Deploy Kubescape](#deploy-kubescape). `SecurityException` is namespaced (short name `se`); `ClusterSecurityException` is cluster-scoped (short name `cse`) and additionally supports a `namespaceSelector`. Both require an `author`, a `reason`, and at least one of a `vulnerabilities` list or a `posture` list:
+### Exceptions in the Cluster
+
+Both files above exist only on the machine that runs the scan. In the cluster, you record an exception as a Kubernetes resource that the operator reads on every scan. This works only when the `riskAcceptance` capability is on, as in the values file in [Deploy Kubescape](#deploy-kubescape). There are two kinds:
+
+- `SecurityException` applies to one namespace. Its short name is `se`.
+- `ClusterSecurityException` applies to the whole cluster. Its short name is `cse`. It also supports a `namespaceSelector`.
+
+Both require an `author`, a `reason`, and at least one of a `vulnerabilities` list or a `posture` list:
 
 ```yaml
 apiVersion: kubescape.io/v1beta1
@@ -400,66 +481,97 @@ Apply it like any other object:
 $ kubectl apply -f security-exception.yaml
 ```
 
-List every exception in the cluster with its reason and expiry, so a review has something to read besides a disappearing finding:
+List every exception in the cluster with its reason and expiry, so a reviewer can see what was accepted:
 
 ```console
 $ kubectl get securityexceptions,clustersecurityexceptions -A
 ```
 
-The `vulnerabilities` entries follow the OpenVEX vocabulary: `status` is one of `not_affected`, `affected`, `fixed`, or `under_investigation`; a `not_affected` status requires a `justification` from a fixed list (for example, the vulnerable code is not present or not reachable); an `affected` status requires an `actionStatement` describing what you are doing about it instead. The `posture` entries are plainer: a `controlID`, an optional `frameworkName`, and an `action` of either `ignore` or `alert_only`. Neither CRD enforces its own expiry through Kubernetes validation, since a schema cannot compare a date to "now"; expiry is checked at scan time, so an expired exception looks the same as a valid one until the next scan runs and reports the finding again. Review the list on a schedule rather than trusting that an expired exception will visibly disappear on its own.
+The `vulnerabilities` entries use the OpenVEX vocabulary. OpenVEX is an open format for stating whether a product is affected by a vulnerability. The rules are:
+
+- `status` is one of `not_affected`, `affected`, `fixed`, or `under_investigation`.
+- `not_affected` requires a `justification` from a fixed list, for example that the vulnerable code is not present or cannot be reached.
+- `affected` requires an `actionStatement` that says what you are doing about it.
+
+The `posture` entries are simpler: a `controlID`, an optional `frameworkName`, and an `action` of `ignore` or `alert_only`.
+
+Kubernetes does not enforce `expiresAt`, because a schema cannot compare a date with the current time. Kubescape checks the date at scan time. Until the next scan runs, an expired exception looks the same as a valid one. Review the exception list on a schedule.
 
 ## Upgrade the Operator
 
-Treat a Kubescape upgrade like any other operator upgrade: read the chart's release notes for the version range you are crossing, because a release that changes a custom resource's schema, such as the fields the `SecurityException` kind gained for OpenVEX support, needs its CRDs applied by hand first, as shown in [Deploy Kubescape](#deploy-kubescape). `helm upgrade` updates every templated object but never touches the contents of the chart's `crds/` directory, which is standard Helm behavior and not a Kubescape-specific quirk; skipping that step leaves old field definitions in place and a new release's writes to the new fields are pruned or rejected.
+An operator upgrade replaces every component, so read the chart release notes for every version between yours and the target first. Some releases change a custom resource schema. For example, `SecurityException` gained fields for OpenVEX support. `helm upgrade` updates every templated object but never changes the files in the chart's `crds/` directory. This is standard Helm behavior. If you skip the CRD step, the old schema stays in place and the API server drops or rejects writes to the new fields.
 
-Upgrade with the same values file you installed with, bumping only the version:
+Download and unpack the new chart version:
+
+```console
+$ helm pull kubescape/kubescape-operator --version <new-chart-version> --untar --untardir /tmp/kubescape-chart
+```
+
+Apply its CRDs before you upgrade. Server-side apply with `--force-conflicts` takes ownership of fields that Helm set at install:
+
+```console
+$ kubectl apply --server-side --force-conflicts -f /tmp/kubescape-chart/kubescape-operator/crds/
+```
+
+Upgrade with the same values file you installed with, changing only the version:
 
 ```console
 $ helm upgrade kubescape kubescape/kubescape-operator --version <new-chart-version> -n kubescape -f values.yaml
 ```
 
-Confirm every component is back to Running before you consider the upgrade finished:
+Confirm that every component is Running again before you call the upgrade finished:
 
 ```console
 $ kubectl get pods -n kubescape
 ```
 
-`helm uninstall` removes the chart's templated objects but, following the same Helm behavior noted above, never deletes the CRDs themselves, so results and exceptions that existed before the uninstall are not silently destroyed by it; delete them explicitly if you want them gone.
+For the same Helm reason, `helm uninstall` removes the chart's templated objects but never deletes the CRDs. Results and exceptions stored in those CRDs stay in the cluster. Delete them yourself if you want them gone.
 
 ## Run Kubescape Disconnected
 
-A cluster with no route to the public internet still needs fresh compliance frameworks and a fresh vulnerability feed, so Kubescape gives each of its two scan families its own offline path.
+A cluster with no route to the internet still needs current frameworks and a current vulnerability database. Each scan family has its own offline path.
 
-For CLI posture scans, download the frameworks and controls you use ahead of time, on a connected machine:
+For CLI posture scans, download the frameworks and controls on a connected machine:
 
 ```console
 $ kubescape download artifacts --output ./ks-artifacts
 ```
 
-Carry that directory into the disconnected environment and scan from it instead of reaching out for the latest definitions:
+Copy that directory into the disconnected network and scan from it, so the CLI does not try to download definitions:
 
 ```console
 $ kubescape scan --use-artifacts-from ./ks-artifacts
 ```
 
-For vulnerability scanning, the Kubescape Operator chart can run its own local copy of the Grype vulnerability database inside the cluster instead of pulling the public feed on every scan. It is off by default:
+For vulnerability scanning, the operator chart can run its own copy of the Grype vulnerability database inside the cluster instead of downloading the public feed for every scan. It is off by default. Turn it on in `values.yaml`:
 
 ```yaml
 grypeOfflineDB:
   enabled: true
 ```
 
-Enabling it rolls out a CronJob (`5 0 * * *` by default, just after midnight) that refreshes a local offline database image, `quay.io/kubescape/grype-offline-db`, pinned by the chart to a digest rather than a floating tag; `kubevuln` then matches images against that local copy. Mirror the component images themselves (`quay.io/kubescape/kubescape`, `kubevuln`, `node-agent`, `operator`, `storage`, `synchronizer`, and `grype-offline-db`) into a registry your cluster can reach, and repoint each component's `image.repository` value at it, the same pattern [the Trivy manual](/docs/trivy/) and [the Falco manual](/docs/falco/) use for their own air-gapped images. A successful render on a node with the images already cached does not prove a cold pull works; rehearse the pull from the mirror before you rely on it.
+This adds a CronJob that runs at `5 0 * * *` by default (00:05 every day). It refreshes a local database image, `quay.io/kubescape/grype-offline-db`, which the chart pins by digest instead of by tag. `kubevuln` then matches images against that local copy.
 
-The operator also calls out once a day to report its own version; `capabilities.kubescapeOffline: enable` suppresses that one call without affecting scanning itself, which is a smaller and separate setting from the offline database above.
+You also need every component image in a registry the cluster can reach. Mirror `quay.io/kubescape/kubescape`, `kubevuln`, `node-agent`, `operator`, `storage`, `synchronizer`, and `grype-offline-db` into your registry. Then set each component's `image.repository` value to the mirror. [The Trivy manual](/docs/trivy/) and [the Falco manual](/docs/falco/) use the same pattern. Test a pull from the mirror on a node that does not have the images cached; an install on a node that already has them does not prove the mirror works.
 
-## The Operator's Access and RBAC
+The operator also contacts the internet once a day to report its version. `capabilities.kubescapeOffline: enable` stops that call. It does not change scanning and is separate from the offline database above.
 
-Every component the chart installs gets its own `ServiceAccount` and its own `ClusterRole` or `Role` inside the `kubescape` namespace, rather than one shared identity, so a compromise of one component does not automatically hand over every other component's access. Review this the way you would review any workload's RBAC footprint, per [the Kubernetes Security manual](/docs/kubernetes_security/)'s guidance on auditing bindings.
+## Review the Operator's Access and RBAC
 
-The grants worth knowing before you install: the `kubescape` component's `ClusterRole` can read Pods, Secrets, and ConfigMaps cluster-wide, and can `update` Namespace objects, which it uses to read and, where needed, label namespaces during a scan. The `operator` component's `ClusterRole` can get, watch, list, and delete every scan and SBOM object the other components write, and its namespaced `Role` inside `kubescape` can create, update, and delete ConfigMaps, Secrets, and CronJobs in that one namespace, which backs the scheduling work in [Read Scan Results From the Cluster](#read-scan-results-from-the-cluster). The `storage` component's `ServiceAccount` binds the built-in `system:auth-delegator` `ClusterRole`, which is the standard binding any Kubernetes aggregated API server needs to authenticate callers through the main API server, not a Kubescape-specific grant.
+The operator reads every workload in the cluster, so check what access it holds before you install it. Each component gets its own `ServiceAccount` and its own `ClusterRole`, or a `Role` in the `kubescape` namespace. If one component is compromised, the attacker gets only that component's access. Review these grants the same way you review any workload's RBAC, using [the Kubernetes Security manual](/docs/kubernetes_security/).
 
-Two capabilities, both off by default, add more access and deserve a second look before you enable them. `remediation` grants the operator `patch` on Deployments, StatefulSets, DaemonSets, and Pods (to annotate a finding) and `create`, `update`, and `delete` on NetworkPolicies (to quarantine a workload it judges compromised); `runtimeDetection` adds the eBPF-based behavioral layer this manual otherwise leaves to [Falco](/docs/falco/). Confirm what a service account can do before you trust a values file's defaults:
+These grants matter most:
+
+- The `kubescape` component's `ClusterRole` can read Pods, Secrets, and ConfigMaps in every namespace. It can also `update` Namespace objects, which it uses to read and, when needed, label namespaces during a scan.
+- The `operator` component's `ClusterRole` can get, watch, list, and delete every scan and SBOM object the other components write. Its `Role` in the `kubescape` namespace can create, update, and delete ConfigMaps, Secrets, and CronJobs in that namespace, which it uses to manage scheduled scans.
+- The `storage` component's `ServiceAccount` is bound to the built-in `system:auth-delegator` `ClusterRole`. Every aggregated API server needs this binding to check callers with the main API server. It is not specific to Kubescape.
+
+Two capabilities add more access. Both are off by default. Review them before you turn them on:
+
+- `remediation` gives the operator `patch` on Deployments, StatefulSets, DaemonSets, and Pods (to annotate a finding), and `create`, `update`, and `delete` on NetworkPolicies (to isolate a workload it judges compromised).
+- `runtimeDetection` adds eBPF-based behavior detection, which this manual leaves to [Falco](/docs/falco/).
+
+To check what a service account can do, ask the API server. This example checks whether the operator can delete NetworkPolicies:
 
 ```console
 $ kubectl auth can-i delete networkpolicies --as system:serviceaccount:kubescape:operator -A
@@ -467,77 +579,145 @@ $ kubectl auth can-i delete networkpolicies --as system:serviceaccount:kubescape
 
 ## When It Breaks
 
+Each entry starts with what you see, then gives the likely causes, the command that tells them apart, and the fix. CLI problems come first, then operator problems.
+
+### Kubescape Scans the Wrong Cluster
+
+Symptom: the report lists namespaces or nodes you do not recognize, or the scan fails with a connection error.
+
+Kubescape scans the cluster behind your current `kubectl` context. The usual cause is a different context than you expected, or a kubeconfig that points at a cluster you cannot reach. Check the current context:
+
+```console
+$ kubectl config current-context
+```
+
+If the context is wrong, pass the right one to Kubescape instead of changing your shell's context:
+
+```console
+$ kubescape scan --kube-context <context-name>
+```
+
+If the context is right but the scan cannot connect, confirm that `kubectl` reaches the same cluster:
+
+```console
+$ kubectl cluster-info
+```
+
+If `kubectl` also fails, the problem is the kubeconfig or the network, not Kubescape.
+
 ### A Scan Always Passes No Matter What You Break
 
-Symptom: you deliberately misconfigure a test Pod, run `kubescape scan`, and every control still shows passing, or the command exits `0` in a pipeline that was supposed to fail on it.
+Symptom: you misconfigure a test Pod on purpose, run `kubescape scan`, and every control still passes, or the command exits `0` in a pipeline that should fail.
 
-The most likely cause is that a bare `kubescape scan` does not gate on `--compliance-threshold` at all; that flag only applies to `scan framework`, `scan control`, or a scan run with `--view resource` or `--view control`. Confirm by running the narrower form directly:
+The most likely cause is that a bare `kubescape scan` ignores `--compliance-threshold`. That flag works only with `scan framework`, `scan control`, or a scan with `--view resource` or `--view control`. Run the narrower form:
 
 ```console
 $ kubescape scan framework nsa --compliance-threshold 80
 ```
 
-If that still passes, check that the misconfigured object is actually in scope: compare its namespace against any `--include-namespaces` or `--exclude-namespaces` filter, and against the `excludeLabels` or `excludeNamespaces` settings if the scan runs through the operator rather than the CLI.
+If that still passes, check that the misconfigured object is in scope. Compare its namespace with any `--include-namespaces` or `--exclude-namespaces` filter. If the operator runs the scan, compare it with the `excludeLabels` and `excludeNamespaces` settings.
 
-### Node-Level Controls Are Always Inconclusive
+### Node-Level Controls Are Always Skipped
 
-Symptom: every control that depends on kubelet configuration, kernel version, or open ports reports as skipped or unknown, on every node, every time.
+Symptom: every control that depends on kubelet configuration, kernel version, or open ports shows as skipped or unknown, on every node, on every scan.
 
-The host scanner DaemonSet that collects this data could not schedule or could not reach the host filesystem it needs. List it while a scan is running:
+In v4, node data comes only from host data objects that the operator's `node-agent` DaemonSet writes. Likely causes, in order:
+
+1. The Kubescape Operator is not installed, so nothing collects node data.
+2. The operator is installed with host data collection turned off: `nodeAgent.config.hostSensor.enabled: false`. The default is `true`.
+3. `node-agent` Pods are missing from some nodes, for example because of a taint with no matching toleration.
+
+Check whether the host data types exist in the cluster. The chart creates them only when host data collection is on, so an empty list means cause 1 or cause 2:
 
 ```console
-$ kubectl get pods -A -l app=host-scanner
+$ kubectl api-resources --api-group=hostdata.kubescape.cloud
 ```
 
-If nothing appears, a node taint with no matching toleration, or a `PodSecurity` restricted namespace rejecting the DaemonSet's host mounts, is the usual cause; [the Kubernetes Security manual](/docs/kubernetes_security/) covers both. If the pods appear but the controls still fail, check their logs for a permissions error reading the host paths it mounts.
+Check that the `node-agent` DaemonSet has a Ready Pod on every node. If `READY` is lower than `DESIRED`, it is cause 3:
+
+```console
+$ kubectl get daemonset node-agent -n kubescape
+```
+
+To fix cause 1, install the operator as in [Deploy Kubescape](#deploy-kubescape). To fix cause 2, set `nodeAgent.config.hostSensor.enabled: true` in your values file and run `helm upgrade`. To fix cause 3, add the missing toleration to the `node-agent` values; [the Kubernetes Security manual](/docs/kubernetes_security/) covers taints and Pod Security admission, which can also reject the DaemonSet's host mounts.
+
+### An Image Scan Fails With an Authentication Error
+
+Symptom: `kubescape scan image` fails for an image in a private registry with an `unauthorized` or `denied` error, while public images scan.
+
+Kubescape reads registry credentials from your Docker configuration or credential helper. The cause is usually that the machine running the scan, often a CI runner, has no login for that registry. Pass credentials on the command line:
+
+```console
+$ kubescape scan image registry.example.test/app:1.4.2 -u <username> -p <password>
+```
+
+One set of credentials applies to the whole run. If images come from registries with different credentials, scan them in separate runs.
 
 ### The Operator Pods Never Go Ready
 
-Symptom: after `helm install`, `kubectl get pods -n kubescape` shows pods stuck in `Pending`, `CrashLoopBackOff`, or `ContainerCreating`.
+Symptom: after `helm install`, `kubectl get pods -n kubescape` shows Pods stuck in `Pending`, `CrashLoopBackOff`, or `ContainerCreating`.
 
-Check events for the specific failure first, since the causes differ by component:
+The causes differ by component, so read the Pod's events first:
 
 ```console
 $ kubectl describe pod <pod> -n kubescape
 ```
 
-A `storage` pod stuck `NotReady` on an older cluster usually means the Kubernetes version is below the chart's minimum of 1.28; the chart's own comments note that on older clusters the delegated-authentication informer never syncs. A `kubevuln` pod `OOMKilled` under load means its default memory limit is too low for the image sizes in your cluster; raise `kubevuln.resources.limits.memory` in your values file. A pod unable to pull its image in a disconnected cluster is the mirroring gap covered in [Run Kubescape Disconnected](#run-kubescape-disconnected).
+Match what you see to a cause:
+
+- A `storage` Pod stuck `NotReady`: the cluster runs a Kubernetes version below the chart's minimum of 1.28. The chart's comments note that on older clusters the delegated-authentication informer never syncs. Upgrade the cluster.
+- A `kubevuln` Pod `OOMKilled` (killed for using too much memory): its memory limit is too low for the image sizes in your cluster. Raise `kubevuln.resources.limits.memory` in your values file and run `helm upgrade`.
+- A Pod with `ImagePullBackOff` in a disconnected cluster: the image is not in your mirror. See [Run Kubescape Disconnected](#run-kubescape-disconnected).
 
 ### The Aggregated API Reports MissingEndpoints
 
-Symptom: `kubectl get apiservices` shows the Kubescape `APIService` with a `False` available condition and a `MissingEndpoints` reason, and commands like `kubectl get workloadconfigurationscans` return a server error instead of results.
+Symptom: `kubectl get apiservices` shows the Kubescape `APIService` as `False` with the reason `MissingEndpoints`, and `kubectl get workloadconfigurationscans` returns a server error.
 
-The `storage` Deployment behind that `APIService` is not Ready. Check it directly:
+The `storage` Deployment that serves this API is not Ready. Check it:
 
 ```console
 $ kubectl get deployment -n kubescape storage
 ```
 
-This is the same underlying cause as the previous entry on older clusters; confirm the cluster meets the chart's minimum Kubernetes version before looking anywhere else.
+If it is not Ready, follow the `storage` cause in [The Operator Pods Never Go Ready](#the-operator-pods-never-go-ready). On older clusters, the usual cause is a Kubernetes version below 1.28.
 
 ### Helm Upgrade Succeeds but New Exception Fields Are Rejected
 
-Symptom: after upgrading the chart, a `SecurityException` object that worked before now fails to apply, or applies but silently drops fields like `actionStatement` or `response`.
+Symptom: after a chart upgrade, a `SecurityException` that worked before fails to apply, or applies but loses fields such as `actionStatement` or `response`.
 
-`helm upgrade` does not update the contents of a chart's `crds/` directory on its own, so the cluster is still running an older version of the `SecurityException` schema. Apply the CRDs from the new chart version by hand, as shown in [Deploy Kubescape](#deploy-kubescape), then reapply the exception.
+`helm upgrade` does not update the chart's CRDs, so the cluster still has the old `SecurityException` schema. Apply the CRDs from the new chart version as shown in [Upgrade the Operator](#upgrade-the-operator), then apply the exception again.
 
 ### An Exception Does Not Stop the Finding From Reappearing
 
-Symptom: you applied a `SecurityException` or a CLI exceptions file, and the same finding comes back on the next scan anyway.
+Symptom: you applied a `SecurityException` or a CLI exceptions file, and the same finding appears on the next scan.
 
-Check the exception's expiry first; an expired CLI exceptions entry or CRD is reported as expired rather than silently ignored, by design:
+Check the expiry first. Kubescape reports an expired exception as expired and shows the finding again. List the names and expiry dates in a namespace:
 
 ```console
 $ kubectl get securityexceptions -n <namespace> -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.expiresAt}{"\n"}{end}'
 ```
 
-If it has not expired, check that `capabilities.riskAcceptance` is actually `enable` in the running operator's values, since the CRDs apply cleanly either way but only take effect when that capability is on. Finally, check the exception's `match` block against the resource's real namespace, kind, and image reference; a typo there means the exception never matches anything.
+If it has not expired, check that `capabilities.riskAcceptance` is `enable` in the values of the running release. The exception resources apply without error either way, but the operator honors them only when that capability is on. Finally, compare the exception's `match` block with the resource's real namespace, kind, and image reference. A typo there means the exception matches nothing.
 
 ## Choosing Kubescape
 
-Kubescape's case is breadth in one tool: a single operator that scores a cluster against named external standards (CIS, NSA-CISA, MITRE), scans images for CVEs, and lets you record an accepted risk as a Kubernetes object, through one Helm chart and one set of custom resources. Assembling the same coverage from [Trivy](/docs/trivy/), [Kyverno](/docs/kyverno/), and [Falco](/docs/falco/) separately gives a deeper tool in each layer: Trivy's scanning reaches further into infrastructure-as-code, secrets, and licenses; Kyverno can generate and mutate objects as well as block them, with a richer policy language; Falco's detection is live and syscall-level rather than scheduled. That depth costs three systems to operate, three upgrade cycles, and your own work mapping each tool's findings back to a named framework.
+Kubescape puts several jobs in one tool. One Helm chart scores a cluster against named external standards (CIS, NSA and CISA, MITRE), scans images for CVEs, and records accepted risks as Kubernetes objects.
 
-Reach for Kubescape first when a framework score (CIS, NSA-CISA) is itself the deliverable, when one install should cover both posture and vulnerability scanning before you need deeper tools, or when a small cluster does not justify three separate operators yet. Reach for the three-tool stack, or add pieces of it alongside Kubescape, once Kyverno's admission-time blocking, Falco's runtime detection, or Trivy's broader scanning depth become first-class concerns of their own.
+You can get the same coverage from [Trivy](/docs/trivy/), [Kyverno](/docs/kyverno/), and [Falco](/docs/falco/) together, and each of them goes further in its own area:
+
+- Trivy also scans infrastructure as code, secrets, and licenses.
+- Kyverno can create and change objects as well as block them, and has a richer policy language.
+- Falco detects threats as they happen, from system calls, instead of on a schedule.
+
+The cost is three systems to run, three upgrade cycles, and your own work to map each tool's findings to a named framework.
+
+Choose Kubescape first when:
+
+- A framework score, such as CIS or NSA and CISA, is the thing you must deliver.
+- You want one install to cover both posture and vulnerability scanning.
+- The cluster is small and does not justify three separate operators yet.
+
+Add Kyverno, Falco, or Trivy, alongside Kubescape or instead of it, when admission blocking, runtime detection, or deeper scanning becomes a requirement of its own.
 
 ## Quick Reference
 
@@ -546,21 +726,31 @@ Reach for Kubescape first when a framework score (CIS, NSA-CISA) is itself the d
 | Install the CLI | `curl -s https://raw.githubusercontent.com/kubescape/kubescape/master/install.sh \| /bin/bash` |
 | Print the CLI version | `kubescape version` |
 | Scan the current cluster | `kubescape scan` |
+| Scan a named context | `kubescape scan --kube-context <context-name>` |
 | Scan one framework | `kubescape scan framework nsa` |
 | Scan one control | `kubescape scan control C-0005 -v` |
 | Scan local manifests or a chart | `kubescape scan ./manifests/` |
 | Scan a Git repository | `kubescape scan https://github.com/<org>/<repo>` |
 | Scan a container image | `kubescape scan image <image>` |
+| Scan a private image | `kubescape scan image <image> -u <username> -p <password>` |
 | List frameworks or controls | `kubescape list frameworks`, `kubescape list controls` |
 | Gate on a framework score | `kubescape scan framework <name> --compliance-threshold <0-100>` |
 | Gate on severity | `kubescape scan framework <name> --severity-threshold <low\|medium\|high\|critical>` |
+| Gate an image scan on severity | `kubescape scan image <image> --severity-threshold high` |
+| Gate an image scan on known exploits | `kubescape scan image <image> --fail-on-kev` |
+| Write a JSON report | `kubescape scan framework <name> --format json --output report.json` |
 | Waive a posture finding | `kubescape scan framework <name> --exceptions exceptions.json` |
 | Waive a CVE in an image | `kubescape scan image <image> --exceptions image-exceptions.json` |
 | Download artifacts for offline use | `kubescape download artifacts --output <dir>` |
 | Scan with downloaded artifacts | `kubescape scan --use-artifacts-from <dir>` |
 | Add the operator's chart repository | `helm repo add kubescape https://kubescape.github.io/helm-charts/` |
 | Install the operator | `helm install kubescape kubescape/kubescape-operator --version 1.42.0 -n kubescape --create-namespace -f values.yaml` |
-| Check operator pods | `kubectl get pods -n kubescape` |
+| Download a chart version for its CRDs | `helm pull kubescape/kubescape-operator --version <new-chart-version> --untar --untardir <chart-dir>` |
+| Apply new CRDs before an upgrade | `kubectl apply --server-side --force-conflicts -f <chart-dir>/kubescape-operator/crds/` |
+| Upgrade the operator | `helm upgrade kubescape kubescape/kubescape-operator --version <new-chart-version> -n kubescape -f values.yaml` |
+| Check operator Pods | `kubectl get pods -n kubescape` |
+| Check the aggregated API | `kubectl get apiservices \| grep kubescape` |
+| Check that node data exists | `kubectl api-resources --api-group=hostdata.kubescape.cloud` |
 | List configuration scan results | `kubectl get workloadconfigurationscans -A` |
 | List vulnerability scan results | `kubectl get vulnerabilitymanifests -A` |
 | List in-cluster exceptions | `kubectl get securityexceptions,clustersecurityexceptions -A` |
@@ -578,7 +768,8 @@ Reach for Kubescape first when a framework score (CIS, NSA-CISA) is itself the d
 - [Kubescape on the CNCF projects page](https://www.cncf.io/projects/kubescape/): current maturity level (Incubating) and the dates it moved through the CNCF Sandbox and Incubating stages.
 - [`kubescape/kubescape` releases](https://github.com/kubescape/kubescape/releases): CLI version history, including v4.0.21.
 - [`kubescape/kubescape` README and getting-started guide](https://github.com/kubescape/kubescape): installation methods, `scan` subcommands, output formats, and compliance-threshold behavior.
-- [`kubescape/kubescape` CLI reference](https://github.com/kubescape/kubescape/blob/master/docs/cli-reference.md): exact flags for `scan`, `list`, `download`, and `config`, including `--compliance-threshold`, `--severity-threshold`, `--fail-on-kev`, and `--epss-threshold`.
+- [`kubescape/kubescape` CLI reference](https://github.com/kubescape/kubescape/blob/master/docs/cli-reference.md): exact flags for `scan`, `list`, `download`, and `config`, including `--kube-context`, `--host-scan`, `--compliance-threshold`, `--severity-threshold`, `--fail-on-kev`, `--epss-threshold`, and the `scan image` registry credentials.
+- [`kubescape/kubescape` host sensor source at v4.0.21](https://github.com/kubescape/kubescape/tree/v4.0.21/core/pkg/hostsensorutils): the CLI reads node data from `hostdata.kubescape.cloud` objects written by the operator's `node-agent`.
 - [`kubescape/kubescape` image-scanning doc](https://github.com/kubescape/kubescape/blob/master/docs/image-scanning.md): `scan image` syntax and the `VulnerabilitiesIgnorePolicy` exceptions schema.
 - [`kubescape/regolibrary` frameworks directory](https://github.com/kubescape/regolibrary/tree/master/frameworks): the full list of shipped frameworks and their definitions.
 - [`kubescape-operator` chart on Artifact Hub](https://artifacthub.io/packages/helm/kubescape/kubescape-operator) and the [`kubescape/helm-charts` repository](https://github.com/kubescape/helm-charts): chart and app versions, `values.yaml` defaults, and the bundled CRDs.

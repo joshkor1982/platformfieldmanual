@@ -10,16 +10,16 @@ Download the [Harnesses, Graphs, and Loops PDF](/field-manuals/agent_harnesses.p
 
 ## About This Manual
 
-This manual covers the machinery that runs an agent: the loop that calls a model and its tools until a stop condition fires, the harness code around that loop, graph and state-machine orchestration, the common multi-step patterns and what they cost, durable execution for long runs, evaluation and tracing, and deploying an agent as a container service with a budget kill switch. It leaves out how a model works, prompting, prompt injection and choosing a model, which [the LLMs and Agents manual](/docs/llms_agents/) owns; read it first. It also leaves out the Model Context Protocol (MCP) and tool security, which [the MCP Agents manual](/docs/mcp_agents/) owns. It is for platform engineers who keep hearing that harnesses, graphs and loops are "the way to go" and need to know what each one is, when it is the right tool, and how to operate it. You need to read Python and run Docker; the Kubernetes parts assume [the Kubernetes manual](/docs/kubernetes/).
+This manual covers the code that runs an agent: the loop that calls a model and its tools until a stop condition fires, the harness around that loop, graph orchestration, the common multi-step patterns and what they cost, durable execution for long runs, evaluation and tracing, and deploying an agent as a container service with a kill switch. How a model works, prompting, prompt injection and choosing a model belong to [the LLMs and Agents manual](/docs/llms_agents/); read it first. The Model Context Protocol (MCP) and tool security belong to [the MCP Agents manual](/docs/mcp_agents/). This manual is for platform engineers who must decide which of these tools fits a job and then operate it. You need to read Python and run containers with [Docker](/docs/docker/); the Kubernetes parts assume [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). If an agent is spending too much or will not stop, use [Stop Every Run Now](#stop-every-run-now) and then [When It Breaks](#when-it-breaks). To ship an agent, start at [Deploy an Agent Service](#deploy-an-agent-service). To pick a tool, read [Choosing a Loop, a Harness, a Graph, or a Durable Workflow](#choosing-a-loop-a-harness-a-graph-or-a-durable-workflow).
 
-Every version, default and command here was checked against the projects' official documentation, repositories and release pages on 2026-12-12. The examples pin LangGraph 1.3.3 with `langgraph-checkpoint-sqlite` 3.2.0, the Temporal Python SDK 1.38.0, Temporal Server 1.32.3 through the official [`temporalio/temporal` chart](https://artifacthub.io/packages/helm/temporalio/temporal) version 1.9.0, the Temporal CLI 1.10.2 image for a development server, the `python:3.14.11-slim` base image, and the OpenTelemetry Python SDK 1.46.1. The harness SDKs named for orientation are the OpenAI Agents SDK 0.27.0, the Claude Agent SDK 0.2.193 for Python, Google's Agent Development Kit (ADK) 2.16.1 for Python and Microsoft Agent Framework 1.27.0 for Python. These projects ship releases weekly or faster, so check the release page before you pin. The `$` is the shell prompt; do not type it.
+Every version, default and command here was checked against the projects' official documentation, repositories and release pages on 2026-12-12. The examples pin LangGraph 1.3.3 with `langgraph-checkpoint-sqlite` 3.2.0, the Temporal Python SDK 1.38.0, Temporal Server 1.32.3 through the official [`temporalio/temporal` chart](https://artifacthub.io/packages/helm/temporalio/temporal) version 1.9.0, the Temporal CLI 1.10.2 image for a development server, the `python:3.14.11-slim` base image, and the OpenTelemetry Python SDK 1.46.1. The harness software development kits (SDKs) named for orientation are the OpenAI Agents SDK 0.27.0, the Claude Agent SDK 0.2.193 for Python, Google's Agent Development Kit (ADK) 2.16.1 for Python and Microsoft Agent Framework 1.27.0 for Python. These projects release often, so check the release page before you pin. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
-A model call is stateless: text goes in, text comes out, and nothing happens in the world. To act, the model emits a structured request naming a tool and its arguments, and your code decides whether to run it. Four terms describe the code that sits around those calls, and the industry uses them loosely, so this manual fixes their meaning:
+A model call, one request to a large language model (LLM), is stateless: text goes in, text comes out, and nothing happens in the world. To act, the model emits a structured request naming a tool and its arguments, and your code decides whether to run it. A **tool** is a function your code offers to the model, such as `get_pod_logs`. The **transcript** is the list of every message so far in a run: instructions, the task, the model's replies and tool results. Four terms describe the code that sits around those calls. Vendors use them loosely, so this manual fixes their meaning:
 
-- **Agent loop**: code that calls the model, runs any tools the model requests, appends the results to the transcript, and calls the model again, until a stop condition fires. The ReAct paper (Yao and others, 2022) named the pattern of interleaving reasoning with actions; every agent product runs some version of it.
-- **Harness**: everything around the loop that makes it usable: the tool registry, context management (what goes into each call), permissions, retries, state between sessions, and logging. A coding assistant in your terminal is a harness. So is an agent SDK.
+- **Agent loop**: code that calls the model, runs any tools the model requests, appends the results to the transcript, and calls the model again, until a **stop condition** (a rule that ends the run, such as "no more than eight model calls") fires. The ReAct paper (Yao and others, 2022) named this pattern of alternating reasoning with actions; every agent product runs some version of it.
+- **Harness**: everything around the loop that makes it usable: the tool registry, context management (what goes into each call), permissions, retries, state between sessions, and logging. A coding assistant in your terminal is a harness. So is an agent SDK, a library you build your own harness on.
 - **Graph orchestration**: the control flow is a graph you draw in code. Nodes are steps (a model call, a tool call, a human approval), edges say what runs next, and a shared state object travels between them. A state machine is the same idea with the states named explicitly.
 - **Durable execution**: a workflow engine records the result of every step in a persisted history, so a run that crashes resumes from its last completed step on another machine instead of starting over.
 
@@ -27,11 +27,11 @@ A concrete example makes the difference visible. Take the task "find out why las
 
 In a platform, an agent is an ordinary workload: it calls a model endpoint, calls tools, and keeps state in memory, a checkpoint database or a workflow engine's history. Resource limits, probes, secrets, egress control and traces all apply.
 
-Some of this is settled and some is not. The loop mechanism, hard budgets, idempotent side effects, durable execution and regression evals are established practice. The vocabulary ("harness" means different things in different vendors' documents), the best shape for multi-agent systems, the OpenTelemetry conventions for agent telemetry (still in Development status) and the framework APIs are unsettled and change month to month. Let the settled parts carry the weight of your design.
+Some of this is settled and some is not. These are established practice: the loop mechanism, hard budgets, idempotent side effects (side effects that are safe to repeat), durable execution, and regression evaluations (a fixed set of tasks you rerun on every change). These are unsettled and change month to month: the vocabulary ("harness" means different things in different vendors' documents), the best shape for multi-agent systems, the OpenTelemetry conventions for agent telemetry (still in Development status) and the framework APIs. Base your design on the settled parts, and expect the unsettled parts to change.
 
 ## Build the Loop From Zero
 
-Frameworks hide the loop, so build one first without any. The program below uses only the Python standard library. It talks to any server that speaks the OpenAI-compatible Chat Completions API (Ollama and vLLM both do, as [the LLMs and Agents manual](/docs/llms_agents/) shows), and it includes a scripted stand-in model, the stub, so every example runs with no API key and no network. Any task containing "forever" makes the stub repeat the same tool call, so you can watch the stop conditions fire.
+Frameworks hide the loop, so build one first without any. The program below uses only the Python standard library, so you need nothing but Python 3 (the container image later in this manual uses Python 3.14). It talks to any server that speaks the OpenAI-compatible Chat Completions API (Ollama and vLLM both do, as [the LLMs and Agents manual](/docs/llms_agents/) shows), and it includes a scripted stand-in model, the stub, so every example runs with no API key and no network. Any task containing "forever" makes the stub repeat the same tool call, so you can watch the stop conditions fire.
 
 Save this as `agent_loop.py`:
 
@@ -152,7 +152,7 @@ $ python3 agent_loop.py "What is 2 plus 3?"
 {"status": "done", "answer": "The answer is 5.", "steps": 2, "tokens": 115}
 ```
 
-Two model calls happened: one requested `add`, and one read the result and answered. The stub's token figure is an estimate (characters divided by four); a real server reports usage.
+Two model calls happened: one requested `add`, and one read the result and answered. A **token** is the unit a model reads, limits and bills by, a few characters of text. The stub's token figure is an estimate (characters divided by four); a real server reports usage.
 
 Run a task that makes the stub repeat itself:
 
@@ -190,16 +190,16 @@ A loop needs more than one way to stop, because the model's own "I am done" is t
 | Repeat detector | The same call with the same arguments, again | `MAX_REPEATS` |
 | External kill switch | An operator who needs everything to stop now | `should_stop` |
 
-Choose every limit from evidence: run your evaluation set and set each cap a margin above the most expensive successful run. A cap that fires on good runs is a bug; a cap ten times above every good run is not a cap.
+Choose every limit from evidence. Run your evaluation set (a fixed list of tasks with known good results, built in [Regression Tests for Prompts and Tools](#regression-tests-for-prompts-and-tools)), and set each cap a margin above the most expensive successful run. A cap that fires on good runs is a bug. A cap ten times higher than every good run protects nothing.
 
-### Why Loops Run Away
+### Why a Loop Does Not Stop
 
-Loops run away for mechanical reasons, and each one has a matching control:
+A **runaway loop** keeps calling the model and tools long after it should stop, and spends tokens the whole time. Loops run away for mechanical reasons, and each reason has a matching control:
 
 - **The model never says it is done.** Nothing forces a model to stop requesting tools, and some tasks have no natural end ("keep checking"). The step cap is the control.
 - **The model repeats a failing call.** A bare failure gives the model no new information, so its next attempt resembles its last. The repeat detector is the blunt control; the better one is error text that says what went wrong and what is allowed, which is why `run_tool` returns the exception message instead of raising.
 - **Costs grow faster than steps.** Each call resends the whole transcript, so step ten's input includes steps one through nine. In the "forever" runs above, two steps cost 121 tokens and three cost 268. The token budget is the control, and it must sum every call's tokens.
-- **Retries multiply.** A retry of a model call that timed out after doing the work pays twice. Keep retries in one capped layer, as [Durable Execution for Long Runs](#durable-execution-for-long-runs) shows.
+- **Retries multiply.** A retry of a model call that timed out after doing the work is billed twice. Keep retries in one capped layer, as [Cap Retries and Make Tools Safe to Repeat](#cap-retries-and-make-tools-safe-to-repeat) shows.
 - **Usage goes unreported.** If a server omits token usage and the loop counts zero, the token budget never fires. `call_model` falls back to an estimate for that reason.
 
 ## What a Harness Adds
@@ -208,7 +208,7 @@ The loop above is about a hundred lines and runs. A harness is everything else a
 
 | Responsibility | What It Means | Minimal Version Above |
 | --- | --- | --- |
-| Loop control | Stop conditions, budgets, cancellation | Five caps and `should_stop` |
+| Loop control | Stop conditions, budgets, cancellation | Four caps and `should_stop` |
 | Tool registry and execution | Declaring tools, validating arguments, running them, returning errors as text | `TOOLS`, `TOOL_SPECS`, `run_tool` |
 | Context management | Choosing what goes into each call: instructions, tool definitions, history, retrieved data | None: it resends everything |
 | Permissions | Which tools run without asking, which need a human, which are denied | None |
@@ -218,9 +218,9 @@ The loop above is about a hundred lines and runs. A harness is everything else a
 
 Permissions matter most for safety, and they only hold when the harness enforces them in code; [the LLMs and Agents manual](/docs/llms_agents/) explains why an instruction to the model is not a control, and [the MCP Agents manual](/docs/mcp_agents/) covers scoping tool access.
 
-### Real Harnesses and Agent SDKs
+### Ready-Made Harnesses and Agent SDKs
 
-You meet harnesses in two forms: finished products, such as coding assistants in a terminal or editor, and agent SDKs, libraries you build on. The SDKs below come from several vendors and the open source world; all are open source libraries, and most can call more than one provider's models while favoring their own vendor's features.
+You meet harnesses in two forms: finished products, such as coding assistants in a terminal or editor, and agent SDKs, libraries you build on. The SDKs below come from several vendors and open source projects. All are open source libraries, and most can call more than one provider's models, but each works best with its own vendor's features.
 
 | SDK | Version Checked | License | What It Gives You |
 | --- | --- | --- | --- |
@@ -231,13 +231,13 @@ You meet harnesses in two forms: finished products, such as coding assistants in
 | Pydantic AI (`pydantic-ai`) | 2.81.0 | MIT | An agent framework from the team behind the Pydantic validation library |
 | LangChain `create_agent` and Deep Agents (`langchain`, `deepagents`) | 1.6.0 and 0.7.49 | MIT | An agent loop and a higher-level harness, both built on LangGraph |
 
-Read the table as orientation, not endorsement. Before adopting one, put your evaluation set through your own minimal loop and through the SDK, and compare pass rate, tokens and latency. An SDK earns its place when it removes code you would otherwise maintain (permissions, sessions, tracing), not when it renames the loop.
+The table lists options; it does not recommend one. Before you adopt an SDK, run your evaluation set through your own minimal loop and through the SDK, and compare pass rate, tokens and latency. An SDK is worth adopting when it removes code you would otherwise maintain (permissions, sessions, tracing). It is not worth adopting when it only gives the loop a new name.
 
-### Context Engineering
+### Keep the Context Window Small
 
-Context engineering is choosing what goes into the model's window on each call. Anthropic's engineering guidance states the goal as finding "the smallest set of high-signal tokens that maximize the likelihood of your desired outcome." Everything in the window competes for the model's attention, as [the LLMs and Agents manual](/docs/llms_agents/) explains, so a harness that resends everything (like the loop above) gets worse as runs get longer. The window holds the system prompt, the tool definitions (every declared tool costs tokens on every call), the transcript, tool results and retrieved documents. Harnesses keep it small with five techniques:
+The **context window** is everything the model reads on one call, up to a fixed maximum size measured in tokens. **Context engineering** is choosing what goes into that window on each call. Anthropic's engineering guidance states the goal as finding "the smallest set of high-signal tokens that maximize the likelihood of your desired outcome." Everything in the window competes for the model's attention, as [the LLMs and Agents manual](/docs/llms_agents/) explains, so a harness that resends everything (like the loop above) gets worse as runs get longer. The window holds the system prompt, the tool definitions (every declared tool costs tokens on every call), the transcript, tool results and retrieved documents. Harnesses keep it small with five techniques:
 
-- **Tool result clearing.** Once the model has acted on a large tool result, replace it in the transcript with a short stub. Cheapest, and loses little.
+- **Tool result clearing.** Once the model has acted on a large tool result, replace it in the transcript with a short stub. This is the cheapest technique, and it loses little.
 - **Compaction.** Near a threshold, summarize the transcript and continue from the summary. What the summary drops is gone.
 - **Structured notes.** The agent writes progress (a task list, decisions made) outside the window and reads it back when needed. Notes survive compaction and restarts.
 - **Just-in-time retrieval.** Keep references (paths, queries, links) in the window and fetch content only when a step needs it.
@@ -245,11 +245,11 @@ Context engineering is choosing what goes into the model's window on each call. 
 
 Use compaction for long back-and-forth, notes for work with milestones, and subagents for independent research. Each changes what the model sees, so re-run your evaluation set when you add or tune one.
 
-## Graphs and State Machines
+## Define the Steps With a Graph
 
-The loop lets the model choose the next step. A graph takes that choice back for the steps you already know and leaves the model in charge only where judgment is needed. This section uses LangGraph, an MIT-licensed library that describes itself as a "low-level orchestration framework and runtime for long-running, stateful agents"; Microsoft Agent Framework workflows and ADK's graph-based workflows apply the same ideas with different APIs. Five concepts carry the rest:
+The loop lets the model choose the next step. A graph takes that choice back for the steps you already know, and leaves the model in charge only where judgment is needed. This section uses LangGraph, an MIT-licensed library that describes itself as a "low-level orchestration framework and runtime for long-running, stateful agents". Microsoft Agent Framework workflows and ADK's graph-based workflows apply the same ideas with different APIs. The rest of this section uses five concepts:
 
-- **State** is a typed dictionary every node reads. A node returns a partial update. By default an update overwrites the key; a **reducer** attached to the key merges instead, such as appending to a list.
+- **State** is a typed dictionary (a Python `TypedDict`, whose keys and value types are declared) that every node reads. A node returns a partial update. By default an update overwrites the key; a **reducer** attached to the key merges instead, such as appending to a list.
 - **Nodes** are functions: a model call, a tool call, an approval.
 - **Edges** say what runs next. A normal edge always goes from one node to another. A conditional edge calls a routing function that returns the next node's name or `END`.
 - **Checkpoints** are snapshots of the state saved by a checkpointer at each super-step, one "tick" of the graph in which every scheduled node runs. Checkpoints are grouped into **threads** named by a `thread_id`, so one graph serves many independent runs.
@@ -352,6 +352,8 @@ $ python3 graph_agent.py t2 "What is 2 plus 3?"
 paused for approval: {'approve': ['add']}
 ```
 
+Decline the tool call:
+
 ```console
 $ python3 graph_agent.py t2 resume no
 Stopped: a human declined the tool call. | tokens: 30
@@ -363,11 +365,11 @@ Three rules from the LangGraph documentation decide whether this works in produc
 2. **A resumed node runs again from its first line,** not from the `interrupt()` call, so any side effect before the interrupt runs twice. Put side effects after the interrupt or in their own node, and make any that must come first idempotent (safe to repeat, such as an upsert instead of an insert).
 3. **In-memory checkpointers lose everything on restart.** `InMemorySaver` is for tests and `SqliteSaver` for one machine; production uses `PostgresSaver` from `langgraph-checkpoint-postgres` (3.3.0), backed up as [the Backup and Recovery manual](/docs/backup_recovery/) describes.
 
-The `durability` argument sets when checkpoints are written: `"sync"` before the next step starts, `"async"` (the default) while it runs, `"exit"` only when the graph exits. Choose `"sync"` when a crash must never lose a step.
+The `durability` argument to `invoke` or `stream` sets when checkpoints are written: `"sync"` before the next step starts, `"async"` (the default) while it runs, `"exit"` only when the graph exits. Choose `"sync"` when a crash must never lose a step.
 
 ### Set the Recursion Limit Yourself
 
-LangGraph raises `GraphRecursionError` when one invocation exceeds its recursion limit, a cap on super-steps. Since version 1.1.4 the default is 10,007, too high to act as a budget, so the example sets `"recursion_limit": 20`. The limit counts per invocation, so a graph that pauses for approval on every tool call never reaches it; there, the human is the budget. Without the approval node, a task that never ends fails like this:
+LangGraph raises `GraphRecursionError` when one invocation exceeds its recursion limit, a cap on super-steps. Since version 1.1.4 the default is 10,007, too high to act as a budget, so the example sets `"recursion_limit": 20`. The limit counts per invocation, so a graph that pauses for approval on every tool call never reaches it. In that graph, the human who approves each call is what limits the run. Without the approval node, a task that never ends fails like this:
 
 ```text
 GraphRecursionError Recursion limit of 20 reached without hitting a stop condition.
@@ -375,15 +377,15 @@ GraphRecursionError Recursion limit of 20 reached without hitting a stop conditi
 
 Set the limit from your evaluation data, and add a token count to the state (as `tokens` above) so a routing function can send an expensive run to `END`.
 
-### The Hosted Offering and What Is Open Source
+### What Is Open Source and What LangChain Sells
 
-LangChain sells hosting for LangGraph applications. The product was named LangGraph Platform, was later renamed LangSmith Deployment, and the current documentation calls the server "LangSmith Agent Server". Self-hosting it requires a LangSmith license key (the `LANGGRAPH_CLOUD_LICENSE_KEY` variable), PostgreSQL, Redis, and egress to LangChain's license endpoint unless you run its air-gapped mode. Plainly: the LangGraph library and its checkpointers are MIT-licensed open source; Agent Server is a commercial product. Everything in this manual runs on the open source library alone.
+LangChain, the company behind LangGraph, sells hosting for LangGraph applications. The product was named LangGraph Platform, was later renamed LangSmith Deployment, and the current documentation calls the server "LangSmith Agent Server". Self-hosting it requires a LangSmith license key (the `LANGGRAPH_CLOUD_LICENSE_KEY` variable), PostgreSQL, Redis, and egress to LangChain's license endpoint unless you run its air-gapped mode. The LangGraph library and its checkpointers are MIT-licensed open source; Agent Server is a commercial product. Everything in this manual runs on the open source library alone.
 
-### When a Graph Beats a Loop, and When It Does Not
+### When to Use a Graph and When to Use a Loop
 
-OpenTelemetry's agent conventions draw the same line this section does: they label a run `invoke_agent` "when an LLM drives the control flow through tool calls" and `invoke_workflow` "when the application defines the control flow". Choose by who should own the control flow.
+OpenTelemetry's agent conventions draw the same line this section does: they label a run `invoke_agent` "when an LLM drives the control flow through tool calls" and `invoke_workflow` "when the application defines the control flow". Choose by who should own the control flow: the model or your code.
 
-| A Fixed Graph Wins When | A Free-Running Loop Wins When |
+| Use a Fixed Graph When | Use a Free-Running Loop When |
 | --- | --- |
 | You can write the steps down before the run starts | The steps depend on what each tool returns |
 | A step must always happen (an approval, an audit record) | The task is exploration: debugging, research, open questions |
@@ -393,9 +395,9 @@ OpenTelemetry's agent conventions draw the same line this section does: they lab
 
 The common production shape is a hybrid: fixed nodes for intake, approval and output, and one node that runs a bounded loop for the open-ended part.
 
-## Patterns and What They Cost
+## Agent Patterns and What Each Costs
 
-With the loop and the graph in hand, the named agent patterns turn out to be arrangements of the same parts. Anthropic's "Building Effective Agents" separates **workflows**, "systems where LLMs and tools are orchestrated through predefined code paths", from **agents**, "systems where LLMs dynamically direct their own processes and tool usage". Every pattern adds model calls, and every call adds latency, tokens and a chance to be wrong.
+Now that you have built a loop and a graph, you can see that the named agent patterns are arrangements of the same parts. Anthropic's "Building Effective Agents" separates **workflows**, "systems where LLMs and tools are orchestrated through predefined code paths", from **agents**, "systems where LLMs dynamically direct their own processes and tool usage". Every pattern adds model calls, and every call adds latency, tokens and a chance to be wrong.
 
 | Pattern | Shape | Use When | What It Costs |
 | --- | --- | --- | --- |
@@ -407,31 +409,32 @@ With the loop and the graph in hand, the named agent patterns turn out to be arr
 | Parallelization | Independent sections or repeated attempts run at once, then merge or vote | Speed on independent parts, or confidence by voting | Cost scales with branches; latency is the slowest branch |
 | Multi-agent | Several agents with separate contexts and roles exchange messages | Heavy parallel research that overflows one window | The highest token cost and the hardest failures to trace |
 
-### The Real Costs
+### Three Costs to Weigh Before You Add a Pattern
 
-Three costs decide whether a pattern pays for itself:
+Three costs decide whether a pattern is worth what it adds:
 
-- **Latency.** Model calls in sequence add up. A plan step, five execution steps and an evaluation step is seven round trips before the user sees anything. Parallel branches help only when the work is truly independent.
+- **Latency.** Model calls in sequence add up. A plan step, five execution steps and an evaluation step is seven round trips before the user sees anything. Parallel branches help only when the parts of the work do not depend on each other.
 - **Tokens.** Anthropic reported that in its own research system, agents used about 4 times the tokens of a chat interaction and multi-agent systems about 15 times. Your ratio will differ; measure it with the cost tracking in [Evaluate, Trace, and Measure Cost](#evaluate-trace-and-measure-cost).
 - **Error compounding.** Steps that each succeed most of the time chain into runs that fail often. As plain arithmetic, if every step independently succeeds 95 percent of the time, ten steps in series all succeed about 60 percent of the time (0.95 to the tenth power). Real steps are not independent, but the direction holds: every added hop needs a reason, and verifiers (tests, schema checks, a compiler) between hops matter more than better prompts.
 
-### When One Loop Beats a Team
+### Use One Agent Before Several
 
-A single well-built loop with good tools and curated context beats a multi-agent design for most tasks. Anthropic's write-up notes that domains needing shared context or many dependencies between agents fit poorly, and that most coding tasks have fewer truly parallel parts than research. Add a second agent only for the reasons [the LLMs and Agents manual](/docs/llms_agents/) lists: isolating context for independent parallel work, keeping a plan stable across many steps, or reviewing work from a context that did not write it. If agent B needs agent A's full reasoning rather than its conclusion, they should be one agent.
+A single well-built loop with good tools and curated context beats a multi-agent design for most tasks. Anthropic's write-up notes that domains needing shared context or many dependencies between agents fit poorly, and that most coding tasks have fewer independent parallel parts than research. Add a second agent only for the reasons [the LLMs and Agents manual](/docs/llms_agents/) lists: isolating context for independent parallel work, keeping a plan stable across many steps, or reviewing work from a context that did not write it. If agent B needs agent A's full reasoning rather than its conclusion, they should be one agent.
 
 ## Durable Execution for Long Runs
 
 So far the run's progress lives in one process's memory or, for the graph, in a checkpoint you resume yourself. A run that takes forty minutes, waits a day for an approval, or changes real systems needs more: if the process dies, the run continues elsewhere, completed steps are not repeated, and side effects happen once. Durable execution engines provide that. This section uses Temporal, an MIT-licensed open source workflow engine, which splits your code in two:
 
 - **Workflow code** decides what happens next. It must be deterministic: the same inputs and history always produce the same decisions, so no direct clock reads, random numbers or network calls inside it. The engine records every decision in an **event history**.
-- **Activities** do the work that touches the world: a model call, a tool call. Each activity's result is recorded in the history. On a retry or a replay, completed activities return their recorded result instead of running again.
-- A **worker** is your process that polls a **task queue** and runs workflow and activity code. The Temporal server holds the history; workers hold no state that matters.
+- **Activities** do the work that touches the world: a model call, a tool call. Each activity's result is recorded in the history.
+- A **worker** is your process that polls a **task queue** (a named list of pending work on the server) and runs workflow and activity code. The Temporal server holds the history; workers hold no state that matters.
+- A **replay** is how a new worker picks up a run: it runs the workflow code again from the start, and each completed activity returns its recorded result from the history instead of running again. Replay reaches the same point only because the workflow code is deterministic.
 
 A model's output is not deterministic, which seems to break the rule. It does not, because the model call is an activity: it runs once, its result is recorded, and every replay reads the recorded result.
 
 ### Run the Loop Durably
 
-Start a throwaway Temporal development server for the lab. It keeps its data in the container, so this command loses everything when the container stops; the Compose file in [Deploy an Agent Service](#deploy-an-agent-service) adds a volume:
+Start a temporary Temporal development server for the lab. Port 7233 is the frontend that workers and clients dial, and port 8233 is the web UI. The server keeps its data in the container, so this command loses everything when the container stops; the Compose file in [With Docker Compose](#with-docker-compose) adds a volume:
 
 ```console
 $ docker run --rm -p 7233:7233 -p 8233:8233 temporalio/temporal:1.10.2 server start-dev --ip 0.0.0.0
@@ -535,17 +538,21 @@ $ python3 durable_agent.py start run-001 "What is 2 plus 3?"
 {'answer': 'The answer is 5.', 'status': 'done', 'steps': 2, 'tokens': 115}
 ```
 
-The difference shows up when a worker dies. Against a model server that took four seconds per call, killing the worker with `kill -9` during the second model call and starting a new one gave this history (from `temporal workflow show -w <workflow-id>`): the first model call and the tool call ran once and were never repeated; the in-flight model call was retried on the new worker as attempt 2, after the recorded failure "activity StartToClose timeout"; the run finished with the correct answer. The retry waited about 90 seconds, because the server only knows an activity is lost when its `start_to_close_timeout` expires. Set that timeout close to the longest real model call, and give long activities a heartbeat timeout so a dead worker is noticed sooner.
+To see the run's event history, open `http://localhost:8233` in a browser and select the workflow `run-001`. Each model call and tool call appears as a scheduled, started and completed activity.
 
-### Retries, Timeouts, and Idempotent Tools
+The difference from the plain loop appears when a worker dies. Suppose the model server takes four seconds per call and you kill the worker with `kill -9` during the second model call, then start a new worker. The history (in the web UI, or from `temporal workflow show -w <workflow-id>` with the Temporal CLI installed on your workstation) shows this: the first model call and the tool call ran once and are never repeated; the model call that was running is retried on the new worker as attempt 2, after the recorded failure "activity StartToClose timeout"; the run finishes with the correct answer. The retry waits about 90 seconds, because the server only knows an activity is lost when its `start_to_close_timeout` expires. Set that timeout close to the longest real model call. For long activities, also set a heartbeat timeout: the activity reports progress at intervals (a heartbeat), and when heartbeats stop for longer than the timeout, the server retries the activity on another worker without waiting for the full `start_to_close_timeout`.
 
-Temporal's default activity retry policy starts at a 1 second interval, doubles it each time (backoff coefficient 2.0), caps the interval at 100 times the initial interval, and retries without limit; workflows do not retry by default. Unlimited retries suit a database write, not a model call that bills on every attempt, so the example caps attempts at five. Mark errors that can never succeed (an invalid request) as non-retryable so they fail fast.
+### Cap Retries and Make Tools Safe to Repeat
+
+Temporal's default activity retry policy starts at a 1 second interval, doubles it each time (backoff coefficient 2.0), caps the interval at 100 times the initial interval, and retries without limit; workflows do not retry by default. Unlimited retries suit a database write, not a model call that bills on every attempt, so the example caps attempts at five. Mark errors that can never succeed (an invalid request, a rejected API key) as non-retryable so they fail at once: raise `ApplicationError(..., non_retryable=True)` from `temporalio.exceptions` inside the activity, and Temporal does not retry it whatever the retry policy says.
 
 An activity may run more than once even when it is recorded as completing once: a worker can finish the work and crash before reporting it. Temporal's documentation therefore asks for idempotent activities and suggests the workflow run ID plus the activity ID as an idempotency key, because both stay the same across retries. The system you call must enforce the key, as a request ID, a deduplication header or a unique constraint. A ticket tool without a key will eventually open two tickets.
 
-The workflow ID is your run-level guard. While a run with a given ID is open, a second start with the same ID fails with `WorkflowAlreadyStartedError`, so a client that retries its own request does not start two agents. After the run closes, the default policy lets a new run reuse the ID. Choose IDs that mean something (`ticket-4711-triage`) rather than random ones.
+The workflow ID protects you at the level of the whole run. While a run with a given ID is open, a second start with the same ID fails with `WorkflowAlreadyStartedError`, so a client that retries its own request does not start two agents. After the run closes, the default policy lets a new run reuse the ID. Choose IDs that mean something (`ticket-4711-triage`) rather than random ones.
 
-### Other Durable Engines
+Workflow code has one more rule that matters in production: do not change it in a way that alters its decisions while runs are still open. A worker with new code replays an old run's history, makes a different decision, and fails the run's workflow task with a nondeterminism error. Wrap the change in `if workflow.patched("<change-id>"):` so old runs take the old branch and new runs take the new one, or wait until no old runs remain.
+
+### Other Durable Execution Engines
 
 Temporal is one option among several. Its Python SDK 1.38.0 ships integration modules under `temporalio.contrib` for, among others, the OpenAI Agents SDK, LangGraph and Google ADK; check each module's status before relying on it.
 
@@ -556,15 +563,15 @@ Temporal is one option among several. Its Python SDK 1.38.0 ships integration mo
 | DBOS Transact (`dbos` 3.7.0) | MIT | A library that records steps in your own PostgreSQL; no separate server |
 | Restate (1.8.1) | Business Source License 1.1, source-available, with a use restriction on offering it as a public service | A separate server with SDKs |
 
-Choose the lightest option that survives your failure model. A thirty-second run with no side effects needs none of them; a checkpointer covers pause and resume within one graph; a workflow engine earns its operational cost when runs are long and side effects are real.
+Choose the lightest option that survives the failures you expect. A thirty-second run with no side effects needs none of them. A checkpointer covers pause and resume within one graph. A workflow engine is worth its operating cost when runs are long and side effects are real.
 
 ## Deploy an Agent Service
 
-So far everything ran in a terminal. This section turns the loop into a service and deploys the Temporal server for teams that adopted durable execution. The agent is your own code, so no chart exists for it: you build an image and run it with Docker Compose or plain Kubernetes manifests. Temporal publishes an official Helm chart, the supported way to run its server on Kubernetes; hand-written Temporal manifests do not apply, because the chart's schema jobs and per-service deployments have no simpler equivalent. LangSmith Agent Server is left out because it requires a commercial license. The graph example needs no deployment of its own: it is a library inside your service, plus a checkpoint database.
+So far everything ran in a terminal. This section turns the loop into a service and deploys the Temporal server for teams that adopted durable execution. The agent is your own code, so no chart exists for it: you build an image and run it with Docker Compose or plain Kubernetes manifests. Temporal publishes an official Helm chart, the supported way to run its server on Kubernetes. This manual does not give hand-written manifests for Temporal, because the chart's schema job and its separate Deployment for each Temporal service have no simpler equivalent. LangSmith Agent Server is left out because it requires a commercial license. The graph example needs no deployment of its own: it is a library inside your service, plus a checkpoint database.
 
 ### Wrap the Loop in a Service
 
-A service answers to an operator who is not watching, so it needs a health endpoint, a readiness endpoint that reports whether it accepts work, a cap on concurrent runs, a token budget, and a kill switch that stops every run, including runs in progress. Save this as `serve.py` beside `agent_loop.py`:
+A service runs while nobody watches it, so it needs a health endpoint, a readiness endpoint that reports whether it accepts work, a cap on concurrent runs, a token budget, and a **kill switch**: one setting an operator changes to stop every run at once, including runs in progress. Save this as `serve.py` beside `agent_loop.py`:
 
 ```python
 """Serve the agent loop over HTTP with a kill switch and a token budget."""
@@ -632,7 +639,13 @@ if __name__ == "__main__":
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 ```
 
-Each finished run logs its status, steps and tokens, never the task text, which may hold sensitive data. The kill switch is a file: when it does not say `true`, `/readyz` returns 503, new runs are refused, and runs in progress stop at their next step through `should_stop`. It fails closed, so a missing file means no runs. The budget is per process and resets on restart, so it is a brake, not an accounting system. The cap that protects the bill is a spending limit on the API key at your model provider, which no bug in your service can exceed; set one there too.
+Each finished run logs one line with its status, steps and tokens, never the task text, which may hold sensitive data:
+
+```text
+{"status": "done", "steps": 2, "tokens": 115}
+```
+
+The kill switch is a file: when it does not say `true`, `/readyz` returns 503, new runs are refused, and runs in progress stop at their next step through `should_stop`. It fails closed, so a missing file means no runs. The token budget counts per process and resets on restart, so it limits how much one process can spend; it does not track your total spend. The cap that protects the bill is a spending limit on the API key at your model provider, which no bug in your service can exceed; set one there too.
 
 Save this as `Dockerfile`. It runs as an unprivileged user and pins the base image:
 
@@ -654,7 +667,7 @@ $ docker build -t registry.example.test/agent-loop:1.0.0 .
 
 ### On Kubernetes With Helm
 
-Choose this subsection when you adopted durable execution and run Kubernetes; skip it otherwise. The Temporal project publishes the official chart, [`temporalio/temporal` on Artifact Hub](https://artifacthub.io/packages/helm/temporalio/temporal), from the [`temporalio/helm-charts` repository](https://github.com/temporalio/helm-charts). Chart 1.9.0 installs Temporal Server 1.32.3, the admin tools and the web UI 2.59.0. It does not install a database: you provide PostgreSQL, MySQL or Cassandra yourself, as [the Databases manual](/docs/databases/) covers.
+This subsection installs the Temporal server, not the agent; the agent itself is deployed in [On Kubernetes With Manifests](#on-kubernetes-with-manifests). Use it when you adopted durable execution and run Kubernetes; skip it otherwise. The Temporal project publishes the official chart, [`temporalio/temporal` on Artifact Hub](https://artifacthub.io/packages/helm/temporalio/temporal), from the [`temporalio/helm-charts` repository](https://github.com/temporalio/helm-charts). Chart 1.9.0 installs Temporal Server 1.32.3, the admin tools and the web UI 2.59.0. It does not install a database: you provide PostgreSQL, MySQL or Cassandra yourself, as [the Databases manual](/docs/databases/) covers.
 
 Add the chart repository:
 
@@ -668,11 +681,13 @@ Fetch the current index:
 $ helm repo update temporal
 ```
 
-Create the namespace and the database password Secret before the install, because the chart's schema job reads it at once. Read the password from a file so it never lands in shell history:
+Create the namespace and the database password Secret before the install, because the chart's schema job reads the Secret at once. Create the namespace:
 
 ```console
 $ kubectl create namespace temporal
 ```
+
+Create the Secret. It reads the password from a file so the password never appears in shell history:
 
 ```console
 $ kubectl -n temporal create secret generic temporal-db-secret --from-file=password=./db-password.txt
@@ -717,7 +732,7 @@ web:
   enabled: true                   # the Temporal web UI, on port 8080
 ```
 
-The chart's own values file warns that `numHistoryShards` cannot be changed after the first deployment; it sets how far the cluster can scale, so decide it before the first install. Install the chart, pinned:
+The chart's own values file warns that `numHistoryShards` cannot be changed after the first deployment; it sets how far the cluster can scale, so decide it before the first install. Install the chart, pinned. By default the chart runs its schema job as a Helm pre-install hook, before it creates the server pods, so the command waits while the job creates the database tables. If the command does not return, read [Temporal Pods Crash Loop After the Helm Install](#temporal-pods-crash-loop-after-the-helm-install):
 
 ```console
 $ helm upgrade --install temporal temporal/temporal --version 1.9.0 --namespace temporal -f values.yaml --timeout 900s
@@ -739,11 +754,13 @@ Workers are your own Deployment: the `durable_agent.py worker` process in an ima
 
 ### On Kubernetes With Manifests
 
-The agent service is a stateless Deployment, so plain manifests fit it well. Create the namespace and the API key Secret first, from a file:
+The agent service is a stateless Deployment, so plain manifests fit it well. Create the namespace and the API key Secret first. Create the namespace:
 
 ```console
 $ kubectl create namespace agents
 ```
+
+Create the Secret from a file, so the key never appears in shell history:
 
 ```console
 $ kubectl -n agents create secret generic model-api-key --from-file=api-key=./model_api_key.txt
@@ -885,7 +902,7 @@ $ curl -s -X POST http://127.0.0.1:8080/run -d '{"task": "What is 2 plus 3?"}'
 {"status": "done", "answer": "The answer is 5.", "steps": 2, "tokens": 115}
 ```
 
-Pull the kill switch. Every pod's readiness fails, the Service stops routing to them, and runs in progress stop at their next step:
+To stop every run, set the kill switch to `false`. Every pod's readiness check fails, the Service stops routing to the pods, and runs in progress stop at their next step:
 
 ```console
 $ kubectl -n agents patch configmap agent-switch --type merge -p '{"data":{"enabled":"false"}}'
@@ -965,7 +982,7 @@ $ curl -s -X POST http://localhost:8080/run -d '{"task": "What is 2 plus 3?"}'
 {"status": "done", "answer": "The answer is 5.", "steps": 2, "tokens": 115}
 ```
 
-Pull the kill switch. Because the directory is bind-mounted, the change takes effect on the next request:
+To stop every run, write `false` to the switch file. Because the directory is bind-mounted, the change takes effect on the next request:
 
 ```console
 $ echo false > switch/enabled
@@ -1019,14 +1036,14 @@ These are lab starting points. For production, put TLS in front of the agent's H
 
 ## Evaluate, Trace, and Measure Cost
 
-A deployed agent changes behavior whenever its model, prompt, tools or context strategy changes, often with no code diff to review. The defense is measurement: offline evaluations before a change ships, traces after, and cost per task in both. [The LLMs and Agents manual](/docs/llms_agents/) covers building and grading a golden set; this section runs one against an agent.
+A deployed agent changes behavior whenever its model, prompt, tools or context strategy changes, often with no code diff to review. Measurement protects you: offline evaluations before a change ships, traces after, and cost per task in both. [The LLMs and Agents manual](/docs/llms_agents/) covers building and grading an evaluation set (also called a golden set); this section runs one against an agent.
 
 ### Regression Tests for Prompts and Tools
 
 An agent evaluation checks the status (did the loop finish or hit a cap), the path (how many steps), and the cost, not only the answer. Save this as `eval_agent.py` beside `agent_loop.py`:
 
 ```python
-"""Run a golden set through the agent several times; fail on any regression."""
+"""Run an evaluation set through the agent several times; fail on any regression."""
 import os
 import sys
 
@@ -1066,11 +1083,11 @@ PASS run 3: 'Check the time forever' -> repeating
 0 failures, 1149 tokens, $0.0034
 ```
 
-The second case tests the harness itself: if a change breaks the repeat detector, the eval fails before production does. Each case runs three times because a real model samples. The script exits nonzero on any failure, so it works as a CI gate ([the Pipelines manual](/docs/pipelines/)); run it on every change to a prompt, tool description, model ID, framework version or stop condition. Treat a case that flips between pass and fail the way [the Testing manual](/docs/testing/) treats a flaky test.
+The second case tests the harness itself: if a change breaks the repeat detector, the evaluation fails before production does. Each case runs three times because a real model's output varies from run to run. The script exits nonzero on any failure, so it works as a continuous integration (CI) gate, a pipeline step that blocks the change ([the Pipelines manual](/docs/pipelines/)); run it on every change to a prompt, tool description, model ID, framework version or stop condition. Treat a case that flips between pass and fail the way [the Testing manual](/docs/testing/) treats a flaky test.
 
 ### Trace Every Model Call and Tool Call
 
-Logs tell you a run failed; a trace tells you which step, after how long, and with what input. OpenTelemetry, which [the OpenTelemetry manual](/docs/opentelemetry/) covers end to end, defines GenAI semantic conventions: standard span names and attributes for model calls, tool calls and agent runs, so any backend can read them. Two facts shape how you adopt them. Their status is **Development**, meaning names can still change. And they have moved out of the main semantic conventions repository into their own, `open-telemetry/semantic-conventions-genai`, which tagged its first release, v0.1.0, on 2026-11-21; the GenAI pages on opentelemetry.io now point there.
+Logs tell you a run failed; a trace tells you which step, after how long, and with what input. A **trace** is the record of one run, made of **spans**: each span is one timed operation (a model call, a tool call) with a name, a start time, a duration and attributes. OpenTelemetry, which [the OpenTelemetry manual](/docs/opentelemetry/) covers end to end, defines GenAI (generative AI) semantic conventions: standard span names and attributes for model calls, tool calls and agent runs, so any backend can read them. Two facts shape how you adopt them. Their status is **Development**, meaning names can still change. And they have moved out of the main semantic conventions repository into their own, `open-telemetry/semantic-conventions-genai`, which tagged its first release, v0.1.0, on 2026-11-21; the GenAI pages on opentelemetry.io now point there.
 
 The conventions name spans by operation:
 
@@ -1089,7 +1106,7 @@ Install the OpenTelemetry SDK, pinned:
 $ python3 -m pip install opentelemetry-sdk==1.46.1
 ```
 
-Save this as `traced_loop.py` beside `agent_loop.py`. It prints spans to the console; in production you swap the console exporter for an OTLP exporter pointed at a Collector:
+Save this as `traced_loop.py` beside `agent_loop.py`. It prints spans to the console. In production, replace the console exporter with an OpenTelemetry Protocol (OTLP) exporter that sends spans to an OpenTelemetry Collector, as the OpenTelemetry manual shows:
 
 ```python
 """Wrap each model call and tool call in a span named by the GenAI conventions."""
@@ -1143,53 +1160,91 @@ The console shows one `invoke_agent agent-loop` span with no parent, and under i
 
 Cost is tokens times price, summed over every call in a run, including retries and subagents. Three numbers tell you whether an agent is affordable:
 
-- **Cost per run**: total tokens per run times your price, from the trace or the loop's own count. Watch the distribution, not the mean; the long tail is where the money goes.
+- **Cost per run**: total tokens per run times your price, from the trace or the loop's own count. Look at the distribution, not only the average: a few very long runs can cost more than all the short runs together.
 - **Cost per successful task**: total spend divided by tasks that passed. A cheaper model that needs twice the steps, or fails half the time, is not cheaper.
-- **Spend per hour against a limit**: an alert on the rate of spend catches a runaway loop or a retry storm within minutes instead of at month end.
+- **Spend per hour against a limit**: an alert on the rate of spend catches a runaway loop or a burst of retries within minutes instead of at month end.
 
 ## Run Agents in Production
 
 With the service deployed and measured, five practices keep it running:
 
-- **Pin everything that changes behavior**: the model ID, framework versions, the chart version and the base image. Run the evaluation set before any bump.
+- **Pin everything that changes behavior**: the model ID, framework versions, the chart version and the base image. Run the evaluation set before you change any of them.
 - **Enforce permissions in the harness, not the prompt.** Allowlists, approval gates and scoped credentials live in code; [the MCP Agents manual](/docs/mcp_agents/) covers scoping tools.
-- **Keep budgets in three places**: a per-run cap in the loop, a brake in the service, and a hard spending limit at the provider.
+- **Keep budgets in three places**: a per-run cap in the loop, a per-process budget in the service, and a hard spending limit at the provider.
 - **Back up state that resumes runs.** The Temporal database and any PostgreSQL checkpointer hold runs in progress.
 - **Plan for disconnection.** Point `MODEL_URL` at a local Ollama or vLLM server from [the LLMs and Agents manual](/docs/llms_agents/) and mirror images and packages locally; LangGraph, Temporal and the minimal loop then need no outside service.
 
 ## When It Breaks
 
-Agent failures look like ordinary service failures from the outside. Each entry starts from what you see.
+Agent failures look like ordinary service failures from the outside. Each entry starts from what you see, gives the likely causes with the most likely first, the check that tells them apart, and the fix. If spend is climbing while you diagnose, stop every run first with [Stop Every Run Now](#stop-every-run-now).
 
 ### The Agent Loops Forever
 
 Symptom: a run never returns, or returns only when a cap fires, and the trace shows the same tool called again and again.
 
-Likely causes, most likely first: no step cap (or a default so high it never fires, as with LangGraph's 10,007 super-steps); a tool that returns a bare failure, so the model retries the same call; a task with no natural end ("keep checking"). Read the last ten spans: identical calls with identical arguments point to the tool's error text, and varied calls that never converge point to the task or the prompt. Set a step cap from your eval data, make tool errors say what went wrong and what is allowed, add a repeat detector, and give open-ended tasks an explicit finish condition.
+Likely causes, most likely first: no step cap (or a default so high it never fires, as with LangGraph's 10,007 super-steps); a tool that returns a bare failure, so the model retries the same call; a task with no natural end ("keep checking").
+
+Check which cap ended the recent runs. The per-run log lines from `serve.py` carry each run's status. This reads the last hour from every replica (`--tail=-1` is needed because a label selector otherwise shows only 10 lines per pod):
+
+```console
+$ kubectl -n agents logs -l app=agent-loop --since=1h --tail=-1 --prefix
+```
+
+A status of `repeating` means identical calls with identical arguments: look at the tool's error text. A status of `max_steps` or `token_budget` with varied calls in the trace means the run never converged: look at the task or the prompt. Fix it by setting a step cap from your evaluation data, making tool errors say what went wrong and what is allowed, adding a repeat detector, and giving open-ended tasks an explicit finish condition.
 
 ### Costs Spike Overnight
 
 Symptom: the provider's usage page shows a jump in spend, often with no rise in requests.
 
-Likely causes: a runaway loop without a token budget; retries stacked on retries (an SDK's built-in retries inside a Temporal activity with unlimited attempts); compaction that stopped, so every call carries the full transcript; a job that fans out more subagents than intended. Find the expensive runs by sorting traces by tokens, or read the service's per-run log lines, which carry each run's status, steps and tokens:
+Likely causes: a runaway loop without a token budget; retries stacked on retries (an SDK's built-in retries inside a Temporal activity with unlimited attempts); compaction that stopped, so every call carries the full transcript; a job that starts more subagents than intended.
+
+Find the expensive runs by sorting traces by tokens, or read the service's per-run log lines from every replica, which carry each run's status, steps and tokens:
 
 ```console
-$ kubectl -n agents logs deployment/agent-loop --since=12h
+$ kubectl -n agents logs -l app=agent-loop --since=12h --tail=-1 --prefix
 ```
 
-Then check the top runs' step counts and statuses, and the retry attempts in their traces or workflow histories. Fix it by capping attempts on model-call activities, keeping retries in one layer only, adding per-run token budgets, and setting a spending limit and a spend-rate alert at the provider. Pull the kill switch first if the spend is still climbing.
+Then check the top runs' step counts and statuses, and the retry attempts in their traces or workflow histories. Fix it by capping attempts on model-call activities, keeping retries in one layer only, adding per-run token budgets, and setting a spending limit and a spend-rate alert at the provider.
+
+### Runs Fail at the First Model Call
+
+Symptom: a request to `/run` gets no response at all (without `-s`, `curl` prints `curl: (52) Empty reply from server`), and the service log shows a Python traceback ending in `urllib.error.HTTPError` or `urllib.error.URLError`.
+
+Likely causes: `MODEL_URL` is wrong (a missing `/v1` on an Ollama or vLLM base URL gives HTTP 404); the API key file holds the wrong key (HTTP 401), or the file named by `MODEL_API_KEY_FILE` does not exist (the traceback ends in `FileNotFoundError` instead); the model named in `MODEL_NAME` is not served; the server is unreachable from the pod (a NetworkPolicy, DNS, or a stopped server). The minimal loop does not catch these errors, so the request handler fails and the connection closes with no reply.
+
+Ask the model server which models it serves, from a machine or pod that can reach it. This example uses a local Ollama; replace the URL with your `MODEL_URL`:
+
+```console
+$ curl -s http://localhost:11434/v1/models
+```
+
+A JSON list of models means the address works: compare the names with `MODEL_NAME`, then check the key file. A connection error means the address or the network is wrong. Fix `MODEL_URL`, `MODEL_NAME` or the Secret, then restart the pods so they read the new values.
 
 ### A Crash Loses the Run
 
 Symptom: a pod restart, eviction or deploy ends a long run, and the client gets an error or nothing; restarting the run repeats work already done.
 
-Cause: the run's progress lives in process memory, as in the minimal loop and an uncheckpointed graph. Confirm by checking whether the run's state exists outside the process, as a checkpoint for the thread or a workflow history:
+Cause: the run's progress lives in process memory, as in the minimal loop and an uncheckpointed graph. Check whether the run's state exists outside the process: for a graph, a checkpoint for the thread; for a durable workflow, a workflow history:
 
 ```console
 $ temporal workflow show -w <workflow-id>
 ```
 
-Fix it by adding a persistent checkpointer (`PostgresSaver`) to a graph and resuming by thread ID, or by moving the loop into a durable workflow so a new worker continues from the last completed activity. Also set `terminationGracePeriodSeconds` and handle SIGTERM so a deploy lets short runs finish.
+Fix it by adding a persistent checkpointer (`PostgresSaver`) to a graph and resuming by thread ID, or by moving the loop into a durable workflow so a new worker continues from the last completed activity. For runs that keep no state outside the process, handle SIGTERM (stop accepting new runs, finish the current ones) and set `terminationGracePeriodSeconds` (30 seconds by default) above the length of your longest such run, so a deploy lets them finish.
+
+### A Workflow Starts but Never Makes Progress
+
+Symptom: `durable_agent.py start` waits with no output, and the web UI shows the workflow as Running with no new activities.
+
+Likely causes: no worker polls the task queue (the worker is stopped, it uses a different queue name, or it connects to a different server address or Temporal namespace); a worker with changed workflow code fails every workflow task with a nondeterminism error.
+
+List the workers that recently polled the queue:
+
+```console
+$ temporal task-queue describe --task-queue agent-loop
+```
+
+An empty list, or a last access time several minutes old, means no worker is polling that queue: start one with the same queue name and server address. If workers are listed, read the history with `temporal workflow show -w <workflow-id>`. A `WorkflowTaskFailed` event with a nondeterminism error means the workflow code changed while runs were still open. Roll the workers back to the old code, or add the change behind `workflow.patched()` as [Cap Retries and Make Tools Safe to Repeat](#cap-retries-and-make-tools-safe-to-repeat) describes.
 
 ### A Resumed Run Repeats a Side Effect
 
@@ -1205,9 +1260,9 @@ Cause: the run took more super-steps than `recursion_limit` allows, because the 
 
 ### Temporal Pods Crash Loop After the Helm Install
 
-Symptom: `kubectl -n temporal get pods` shows the frontend, history or matching pods in `CrashLoopBackOff`, or the schema job never completes.
+Symptom: `helm upgrade --install` does not return before its timeout and the schema job's pod keeps restarting, or `kubectl -n temporal get pods` shows the frontend, history or matching pods in `CrashLoopBackOff`.
 
-Likely causes: the `temporal-db-secret` Secret was missing when the chart ran; the `connectAddr` database address does not resolve or refuses connections; the database user cannot create the databases or schema. Read the schema job's log first, because the server pods fail until it succeeds:
+Likely causes: the `temporal-db-secret` Secret was missing when the chart ran; the `connectAddr` database address does not resolve or refuses connections; the database user cannot create the databases or schema. Read the schema job's log first, because the server pods are not created, or fail, until it succeeds:
 
 ```console
 $ kubectl -n temporal logs job/temporal-schema --all-containers
@@ -1219,19 +1274,25 @@ Fix the Secret or the connection details in `values.yaml`, then rerun `helm upgr
 
 Symptom: `POST /run` and `/readyz` both return 503, and the Kubernetes Service has no ready endpoints.
 
-Causes: the kill switch is off, the switch file is missing (the service fails closed), or the process spent its token budget. The readiness body says which. With `kubectl -n agents port-forward deployment/agent-loop 8080:8080` running in another terminal (it connects to a pod directly, so readiness does not matter), read it:
+Causes: the kill switch is set to `false`, the switch file is missing (the service fails closed), or the process spent its token budget. The readiness body says which. The Service does not route to pods that are not ready, so connect to one pod directly. In a separate terminal, forward a port to the Deployment:
+
+```console
+$ kubectl -n agents port-forward deployment/agent-loop 8080:8080
+```
+
+Read the readiness body:
 
 ```console
 $ curl -s http://127.0.0.1:8080/readyz
 ```
 
-If `enabled` is false, check the ConfigMap and remember the kubelet sync delay. If `spent` reached the budget, find out why before raising it: a restart resets the counter, which is a reason to fix the cause, not to restart.
+If `enabled` is false, check the ConfigMap and allow for the kubelet sync delay. If `spent` reached the budget, find out why before you raise it. A restart resets the counter, so restarting hides the cause instead of fixing it.
 
 ### Answers Get Worse as Runs Get Longer
 
 Symptom: short runs succeed, long runs drift: the agent forgets an early instruction, repeats work, or confuses similar files, with no error.
 
-Cause: the window filled with old tool results and dead ends, or compaction dropped a detail that mattered. A steady climb in tokens per call with no compaction is the signature. Apply the techniques in [Context Engineering](#context-engineering) and re-run the evaluation set after each change.
+Cause: the context window filled with old tool results and dead ends, or compaction dropped a detail that mattered. A steady climb in tokens per call with no compaction is the sign. Apply the techniques in [Keep the Context Window Small](#keep-the-context-window-small) and re-run the evaluation set after each change.
 
 ## Choosing a Loop, a Harness, a Graph, or a Durable Workflow
 
@@ -1244,19 +1305,32 @@ These four are layers, not rivals: a durable workflow can run a graph, a graph c
 | Fixed steps, mandatory approvals, a reviewable path, pause and resume | A graph framework with a persistent checkpointer | Control flow is explicit, testable per node, and resumable by thread ID | The path depends on tool results and you would be drawing a loop as a graph |
 | Long runs, real side effects, survival across crashes and deploys | A durable workflow engine | Completed steps are never repeated, retries are policy, runs resume on any worker | Runs take seconds and have no side effects; the engine is a cluster and a database to operate |
 
-Most teams land on one of two shapes: a plain loop or harness SDK for interactive work measured in seconds, and a durable workflow (sometimes running a graph) for anything long, scheduled or side-effecting. Revisit the choice with data from your traces, not with the latest release announcement.
+Most teams end up with one of two shapes: a plain loop or harness SDK for interactive work measured in seconds, and a durable workflow (sometimes running a graph) for anything long, scheduled or side-effecting. Revisit the choice with data from your traces, not with the latest release announcement.
 
 ## Quick Reference
 
 The commands and settings from this manual that you come back for.
 
+### Stop Every Run Now
+
+The kill switch in [Wrap the Loop in a Service](#wrap-the-loop-in-a-service) refuses new runs and stops runs in progress at their next step. Scaling to zero stops everything at once, without waiting for the kubelet to update the mounted ConfigMap.
+
+| Where | Stop Every Run | Allow Runs Again |
+| --- | --- | --- |
+| Kubernetes, kill switch | `kubectl -n agents patch configmap agent-switch --type merge -p '{"data":{"enabled":"false"}}'` | The same command with `"true"` |
+| Kubernetes, immediate | `kubectl -n agents scale deployment/agent-loop --replicas=0` | Scale back to the previous replica count |
+| Docker Compose | `echo false > switch/enabled` | `echo true > switch/enabled` |
+| Every deployment | Set or lower the spending limit on the API key at your model provider | Raise the limit after you find the cause |
+
 ### Stop Conditions
 
 | Control | Setting Here | Framework Equivalent |
 | --- | --- | --- |
-| Step cap | `AGENT_MAX_STEPS` | OpenAI Agents SDK `max_turns` (default 10); LangGraph `recursion_limit` (default 10,007) |
-| Token budget | `AGENT_MAX_TOKENS` | A token field in graph state checked by a routing function |
-| Wall clock | `AGENT_MAX_SECONDS` | Temporal `start_to_close_timeout` per activity |
+| Step cap | `AGENT_MAX_STEPS` (8) | OpenAI Agents SDK `max_turns` (default 10); LangGraph `recursion_limit` (default 10,007) |
+| Token budget per run | `AGENT_MAX_TOKENS` (20000) | A token field in graph state checked by a routing function |
+| Wall clock per run | `AGENT_MAX_SECONDS` (120) | Temporal `start_to_close_timeout` per activity |
+| Repeat detector | `MAX_REPEATS` (3 identical calls) | None built in; add it to the harness |
+| Token budget per process | `AGENT_PROCESS_TOKEN_BUDGET` (500000) | A spending limit at the model provider |
 | Retries | `RetryPolicy(maximum_attempts=5)` | Temporal default: 1 s initial, backoff 2.0, max 100x initial, unlimited attempts |
 | Kill switch | ConfigMap `agent-switch`, key `enabled` | `kubectl scale --replicas=0` for an immediate stop |
 
@@ -1264,14 +1338,20 @@ The commands and settings from this manual that you come back for.
 
 | Task | Command |
 | --- | --- |
+| Run the minimal loop | `python3 agent_loop.py "What is 2 plus 3?"` |
 | Resume a paused graph run | `python3 graph_agent.py <thread-id> resume yes` |
+| Start a lab Temporal server | `docker run --rm -p 7233:7233 -p 8233:8233 temporalio/temporal:1.10.2 server start-dev --ip 0.0.0.0` |
+| Start a Temporal worker | `python3 durable_agent.py worker` |
+| Start a durable run | `python3 durable_agent.py start <workflow-id> "<task>"` |
 | Show a workflow's history | `temporal workflow show -w <workflow-id>` |
+| List workers polling a task queue | `temporal task-queue describe --task-queue agent-loop` |
 | Install Temporal on Kubernetes | `helm upgrade --install temporal temporal/temporal --version 1.9.0 --namespace temporal -f values.yaml --timeout 900s` |
 | Test the Temporal install | `helm test temporal --namespace temporal` |
 | Deploy the agent | `kubectl apply -f agent-manifests.yaml` |
-| Pull the kill switch | `kubectl -n agents patch configmap agent-switch --type merge -p '{"data":{"enabled":"false"}}'` |
+| Read per-run log lines from every replica | `kubectl -n agents logs -l app=agent-loop --since=1h --tail=-1 --prefix` |
+| Check why the service refuses work | `curl -s http://127.0.0.1:8080/readyz` |
 | Run the agent with Compose | `docker compose up -d`, then `docker compose ps` |
-| Run the eval gate | `python3 eval_agent.py` |
+| Run the evaluation gate | `USD_PER_MTOK=<price> python3 eval_agent.py` |
 
 ## Sources
 
@@ -1289,8 +1369,11 @@ The commands and settings from this manual that you come back for.
 - [Temporal retry policies](https://docs.temporal.io/encyclopedia/retry-policies): default activity retry values and the fact that workflows do not retry by default.
 - [Temporal Activity definition](https://docs.temporal.io/activity-definition) and [Workflow definition](https://docs.temporal.io/workflow-definition): idempotent activities, idempotency keys from run ID and activity ID, and deterministic workflow code.
 - [Temporal CLI server commands](https://docs.temporal.io/cli/server): the `temporal server start-dev` development server.
+- [Temporal CLI task-queue commands](https://docs.temporal.io/cli/task-queue): `temporal task-queue describe` and the pollers it lists.
+- [Temporal Python failure detection](https://docs.temporal.io/develop/python/failure-detection) and [Python versioning](https://docs.temporal.io/develop/python/versioning): non-retryable `ApplicationError`, nondeterminism errors, and `workflow.patched()`.
 - [`temporalio/temporal` on Artifact Hub](https://artifacthub.io/packages/helm/temporalio/temporal) and the [`temporalio/helm-charts` repository](https://github.com/temporalio/helm-charts): the official chart, version 1.9.0 with Temporal Server 1.32.3, persistence settings and existing-Secret handling.
 - [DBOS Transact for Python](https://github.com/dbos-inc/dbos-transact-py) and the [Restate license](https://github.com/restatedev/restate/blob/main/LICENSE): alternative durable execution engines and their licenses.
 - [OpenTelemetry GenAI semantic conventions repository](https://github.com/open-telemetry/semantic-conventions-genai): Development status, span names for `chat`, `execute_tool`, `invoke_agent` and `invoke_workflow`, and usage and tool attributes.
 - [Kubernetes ConfigMaps](https://kubernetes.io/docs/concepts/configuration/configmap/): how mounted ConfigMap updates propagate, and why `subPath` mounts do not update.
+- [kubectl logs reference](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/): the `--selector`, `--tail` (10 lines per pod by default with a selector), `--since` and `--prefix` flags.
 - [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility): the `/v1/chat/completions` endpoint with tool support used by the minimal loop.

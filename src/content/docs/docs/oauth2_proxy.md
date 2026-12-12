@@ -10,33 +10,33 @@ Download the [oauth2-proxy PDF](/field-manuals/oauth2_proxy.pdf) for offline use
 
 ## About This Manual
 
-This manual shows you how to deploy oauth2-proxy and put it in front of an application that has no login of its own: connecting it to an identity provider, choosing a deployment mode, setting cookies and sessions, deciding who gets in, trusting identity headers safely, wiring it into nginx and Traefik, and fixing the failures you meet most. It leaves out the non-OIDC providers and the alpha YAML configuration format. You need the OAuth 2.0 and OpenID Connect terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, a working identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS, and Docker or another container runtime.
+This manual shows you how to put oauth2-proxy in front of a web application that has no login of its own. It covers connecting the proxy to an OpenID Connect (OIDC) identity provider, choosing a deployment mode, deploying it, setting cookies and sessions, deciding who gets in, trusting identity headers safely, wiring it into nginx and Traefik, and fixing the failures you meet most. It leaves out the providers that do not speak OIDC and the alpha YAML configuration format. You need the OAuth 2.0 and OIDC terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, a working identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS (the encryption behind HTTPS), Docker or another container runtime, and `curl` and `jq`. To set up a new proxy, read [What It Is](#what-it-is) and then follow the sections in order. To test a running proxy, use [Check That Login Works](#check-that-login-works). To fix a login that fails or loops, go to [When It Breaks](#when-it-breaks).
 
 Every flag, default, endpoint and log message was checked on 2026-12-12 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). [Deploy oauth2-proxy](#deploy-oauth2-proxy) pins the project's official Helm chart, **`oauth2-proxy/oauth2-proxy` 10.7.4**, whose `appVersion` matches v7.15.6 exactly. Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
 ## What It Is
 
-oauth2-proxy is a small reverse proxy that runs the OIDC login flow on an application's behalf. It answers every request first, sends anyone without a valid session to the identity provider (IdP), and lets everyone else through with their identity attached as headers. The application never sees a password or a token unless you deliberately pass one upstream.
+oauth2-proxy is a small reverse proxy that handles login for an application. A reverse proxy is a server that receives requests on behalf of another server and passes them on. oauth2-proxy answers every request first. It sends anyone without a valid session to the identity provider (IdP), the service that checks passwords and issues tokens. It lets everyone else through, with their identity attached as HTTP headers. The application never sees a password or a token unless you choose to pass one to it.
 
-For example, an internal metrics dashboard has no login. You put oauth2-proxy in front of it and register oauth2-proxy as a client at Keycloak. A visitor who opens the dashboard is sent to Keycloak, signs in, and comes back with a session cookie; oauth2-proxy then checks that the visitor is in the `operators` group and passes the request to the dashboard with `X-Forwarded-Email: alice@example.org` attached.
+For example, an internal metrics dashboard has no login. You put oauth2-proxy in front of it and register oauth2-proxy as a client at Keycloak. A visitor who opens the dashboard goes to Keycloak, signs in, and comes back with a session cookie. oauth2-proxy then checks that the visitor is in the `operators` group and passes the request to the dashboard with `X-Forwarded-Email: alice@example.org` attached.
 
-In OAuth terms, oauth2-proxy is a confidential client of your IdP. It uses the authorization code flow, validates the ID token it receives, and turns it into its own session. The [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) explains these terms and flows; this manual uses them the same way.
+In OAuth terms, oauth2-proxy is a confidential client of your IdP: a client that runs on a server and can keep a client secret. It uses the authorization code flow, in which the browser carries a short-lived code back to the proxy and the proxy exchanges that code for tokens. It validates the ID token it receives (the IdP's signed statement of who signed in) and turns it into its own session. The [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) explains these terms and flows; this manual uses them the same way.
 
-### The Moving Parts
+### The Parts and What Each Does
 
 | Part | What It Does |
 | --- | --- |
 | Identity provider (IdP) | Signs the person in and issues tokens. Any OIDC issuer works: Keycloak, Ory Hydra, Okta, Entra ID, Google. |
 | Client | oauth2-proxy's registration at the IdP: client ID, client secret, the allowed redirect URI and the allowed scopes. Give each proxy its own. |
 | oauth2-proxy | Runs the login flow, validates the ID token, applies its allow rules, stores the session, and forwards the request or answers a gateway. |
-| Session cookie | `_oauth2_proxy` by default. Holds the encrypted session, or only a ticket into a server-side session store. |
-| CSRF cookie | Protects one login flow against cross-site request forgery. Lives 15 minutes by default. |
+| Session cookie | `_oauth2_proxy` by default. Holds the encrypted session, or only a ticket that points to a session kept on the server. |
+| CSRF cookie | Protects one login flow against cross-site request forgery (CSRF), where another site tricks the browser into finishing a login it did not start. Lives 15 minutes by default. |
 | Upstream | The application. In reverse proxy mode it receives `X-Forwarded-User`, `X-Forwarded-Email`, `X-Forwarded-Groups` and `X-Forwarded-Preferred-Username`. |
 | Gateway (optional) | nginx or Traefik in front, either routing to the proxy or asking it for a verdict on each request. |
 
 ### The Endpoints It Owns
 
-Everything under `/oauth2/` belongs to the proxy, not the application; `--proxy-prefix` changes the prefix.
+Every path under `/oauth2/` belongs to the proxy, not the application. `--proxy-prefix` changes the prefix. The `rd` parameter that several paths take means "redirect destination": where the browser goes when the step is done.
 
 | Path | Purpose |
 | --- | --- |
@@ -55,38 +55,46 @@ Everything under `/oauth2/` belongs to the proxy, not the application; `--proxy-
 2. The IdP signs the person in and redirects back to `/oauth2/callback?code=...&state=...`.
 3. The proxy checks `state` against the CSRF cookie, redeems the code at the token endpoint, and verifies the ID token's signature, issuer and audience.
 4. It applies the allow rules: email domain, allowed groups, allowed emails. A failure here is a `403`.
-5. It writes the session cookie and redirects to `/page`. From then on, each request carries the cookie and goes straight through.
+5. It writes the session cookie and redirects to `/page`. From then on, each request carries the cookie and passes without a login.
 
 ## Choose a Deployment Mode
 
-oauth2-proxy sits in front of the application in one of two ways, and the choice decides which headers the application may trust later.
+Before you write any configuration, decide how oauth2-proxy sits in front of the application. There are two ways, and the choice decides which headers the application may trust later.
 
-**Reverse proxy mode** puts oauth2-proxy in the request path: the gateway, or the browser, talks to oauth2-proxy, and oauth2-proxy forwards to the application set in `--upstream`. One hop does both authentication and proxying. This is the simpler pattern and the right default for one application.
+**Reverse proxy mode** puts oauth2-proxy in the request path. The gateway, or the browser, talks to oauth2-proxy, and oauth2-proxy forwards to the application set in `--upstream`. One hop does both authentication and proxying. This is the simpler pattern and the right default for one application.
 
-**Auth-request mode** keeps the gateway in the request path: the gateway proxies to the application and, before each request, asks oauth2-proxy for a verdict. The proxy never touches application traffic; it returns identity in `X-Auth-Request-*` response headers, which the gateway copies onto the upstream request.
+**Auth-request mode** keeps the gateway in the request path. The gateway proxies to the application and, before each request, asks oauth2-proxy for a verdict. The proxy never touches application traffic. It returns identity in `X-Auth-Request-*` response headers, which the gateway copies onto the upstream request.
 
 | | Reverse Proxy Mode | Auth-Request Mode |
 | --- | --- | --- |
 | Who forwards to the app | oauth2-proxy | The gateway |
 | Identity headers upstream | The `X-Forwarded-*` headers the proxy sets | Whatever the gateway copies from `X-Auth-Request-*` |
 | Gateway config | One route to the proxy | A subrequest or forwardAuth middleware, plus a route for `/oauth2/` |
-| Where it bites | One more hop for every byte | Gateway-specific redirect handling |
+| Main cost | One more hop for every byte | Gateway-specific redirect handling |
 
-Either way, prefer one proxy per application: its own container, its own client at the IdP and its own cookie scoped to that application's host name. A shared proxy in front of several applications means one stolen cookie or one wrong allow rule affects all of them.
+In either mode, prefer one proxy per application: its own container, its own client at the IdP and its own cookie scoped to that application's host name. A shared proxy in front of several applications means one stolen cookie or one wrong allow rule affects all of them.
 
 ## Configure the Provider
 
-oauth2-proxy reads every flag from an environment variable named `OAUTH2_PROXY_` plus the flag name in capitals with underscores; flags that take a list use the plural (`--email-domain` becomes `OAUTH2_PROXY_EMAIL_DOMAINS`). Start by registering a confidential client at the IdP with the standard (authorization code) flow enabled, direct access grants off, and the redirect URI `https://app.example.org/oauth2/callback`.
+With the mode chosen, connect the proxy to your IdP. oauth2-proxy reads every flag from an environment variable named `OAUTH2_PROXY_` plus the flag name in capitals with underscores. Flags that take a list use the plural: `--email-domain` becomes `OAUTH2_PROXY_EMAIL_DOMAINS`.
 
-Read the issuer's discovery document before you set anything else; it names the exact issuer string and the endpoints the proxy will use:
+First, register a confidential client at the IdP with these settings:
+
+- The standard (authorization code) flow is on.
+- Direct access grants (password login through the API) are off.
+- The redirect URI is `https://app.example.org/oauth2/callback`.
+
+Next, read the issuer's discovery document, the JSON file at a well-known path that lists the IdP's endpoints. It names the exact issuer string and the endpoints the proxy uses:
 
 ```console
 $ curl -s https://auth.example.org/realms/demo/.well-known/openid-configuration | jq '{issuer, authorization_endpoint, token_endpoint, jwks_uri}'
 ```
 
-The issuer comparison is a plain string comparison. Set `--oidc-issuer-url` to exactly what the `issuer` field says, trailing slash or not (Keycloak has none), or the proxy refuses to start with `issuer did not match the issuer returned by provider`.
+The proxy compares the issuer as a plain string. Set `--oidc-issuer-url` to exactly what the `issuer` field says. Include a trailing slash only if the `issuer` field has one (Keycloak has none). Otherwise the proxy refuses to start with `issuer did not match the issuer returned by provider`.
 
-A minimal environment file for Keycloak, in reverse proxy mode behind a gateway:
+The example below also turns on PKCE (Proof Key for Code Exchange). With PKCE, the proxy sends a hash of a random value when the login starts and proves it knows the value when it redeems the code, so a stolen code is useless to anyone else. Set it for every client.
+
+This is a minimal environment file, `proxy.env`, for Keycloak in reverse proxy mode behind a gateway. `TRUSTED_PROXY_IPS` is the address range of the gateway; [Pass Identity Headers to the App Safely](#pass-identity-headers-to-the-app-safely) explains why it matters.
 
 ```ini
 OAUTH2_PROXY_PROVIDER=keycloak-oidc
@@ -103,26 +111,28 @@ OAUTH2_PROXY_REVERSE_PROXY=true
 OAUTH2_PROXY_TRUSTED_PROXY_IPS=172.18.0.0/16
 ```
 
-Validate the configuration without starting the proxy (useful in CI):
+Save the client secret from the IdP in a file named `client-secret`, with no trailing newline, and generate the cookie secret as [The Cookie Secret](#the-cookie-secret) shows.
+
+Validate the configuration without starting the proxy. This is useful in CI. It reports an invalid setting and exits instead of serving:
 
 ```console
 $ docker run --rm --env-file proxy.env -v "$PWD/client-secret:/run/secrets/client-secret:ro" quay.io/oauth2-proxy/oauth2-proxy:v7.15.6 --config-test
 ```
 
-Run it:
+Run the proxy in the background to try the configuration. This command publishes no port. Use it to read the startup log with `docker logs app-proxy`; the Compose setup in [Deploy oauth2-proxy](#deploy-oauth2-proxy) publishes port 4180:
 
 ```console
 $ docker run -d --name app-proxy --env-file proxy.env -v "$PWD/client-secret:/run/secrets/client-secret:ro" quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
 ```
 
-The provider flags you set most:
+These are the provider flags you set most:
 
 | Flag | Default | Use It To |
 | --- | --- | --- |
 | `--provider` | `google` | Pick the provider type. Use `oidc` for any standards-compliant issuer, or `keycloak-oidc` for Keycloak, which adds `--allowed-role`. |
 | `--oidc-issuer-url` | none | Point at the issuer. Must match the discovery document's `issuer` exactly. |
 | `--client-id`, `--client-secret` | none | Identify this proxy to the IdP. |
-| `--client-secret-file` | none | Read the secret from a file (no trailing newline) instead of the environment; the file can be rotated in place. |
+| `--client-secret-file` | none | Read the secret from a file (no trailing newline) instead of the environment; you can rotate the file in place. |
 | `--redirect-url` | derived from the request | Set the callback URL. Must be registered at the IdP, character for character. |
 | `--scope` | `openid email profile` for OIDC; when you leave it unset and set `--allowed-group`, `groups` is added | Request scopes. Add `offline_access` where the IdP needs it for a refresh token. |
 | `--oidc-groups-claim` | `groups` | Read groups from another claim. |
@@ -133,11 +143,16 @@ The provider flags you set most:
 | `--prompt` | none | Send the OIDC `prompt` parameter (`none`, `login`, `consent`, `select_account`). Takes priority over `--approval-prompt` (default `force`). |
 | `--insecure-oidc-allow-unverified-email` | `false` | Accept an ID token whose `email_verified` claim is false. Leave it off unless the IdP never verifies addresses. |
 
-With Keycloak, the oauth2-proxy Keycloak guide also adds an Audience mapper to the client, so the client ID appears in the access token's `aud` claim as well as the ID token's. Without it, the proxy logs `audience from claim aud with value [...] does not match with any of allowed audiences`.
+With Keycloak, the oauth2-proxy Keycloak guide also adds an Audience mapper to the client. The mapper puts the client ID in the access token's `aud` (audience) claim as well as the ID token's. Without it, the proxy logs `audience from claim aud with value [...] does not match with any of allowed audiences`.
 
 ### The Cookie Secret
 
-The cookie secret encrypts and signs every session cookie. oauth2-proxy first tries to decode it as base64 using the URL-safe alphabet (`-` and `_`, not `+` and `/`); if that yields 16, 24 or 32 bytes, it uses the decoded bytes, and otherwise it uses the raw string, which must then be 16, 24 or 32 characters long. That rule is a trap: `openssl rand -base64 32` produces 44 characters that pass only when the output happens to contain no `+` or `/`.
+The cookie secret encrypts and signs every session cookie. oauth2-proxy accepts it in two forms:
+
+1. It first tries to decode the value as base64 with the URL-safe alphabet (`-` and `_`, not `+` and `/`). If that gives 16, 24 or 32 bytes, it uses the decoded bytes.
+2. Otherwise it uses the raw string, which must then be 16, 24 or 32 characters long.
+
+This rule causes a common startup failure. `openssl rand -base64 32` produces 44 characters in the standard alphabet. The value passes only when the output happens to contain no `+` or `/`, so the same command works on one run and fails on the next.
 
 Generate a secret that always passes (32 hexadecimal characters, which decode as URL-safe base64 to 24 bytes):
 
@@ -152,16 +167,16 @@ $ openssl rand -base64 32 | tr -- '+/' '-_'
 ```
 
 :::caution
-Rotating the cookie secret invalidates every existing session at once; every user re-authenticates on their next request. Rotate in a planned window, never as a side effect of an unrelated redeploy.
+Rotating the cookie secret invalidates every existing session at once; every user signs in again on their next request. Rotate in a planned window, never as a side effect of an unrelated redeploy.
 :::
 
 ## Deploy oauth2-proxy
 
-The `docker run` commands above prove a configuration works; this section runs it as a standing service. All three methods apply: oauth2-proxy is a stateless HTTP process with no database of its own, so it runs equally well as a Kubernetes Deployment or a Compose service.
+The `docker run` commands above prove that a configuration works. This section runs the proxy as a standing service. oauth2-proxy is a stateless HTTP process with no database of its own, so it runs equally well as a Kubernetes Deployment or a Compose service. Pick one of the three methods below.
 
 ### On Kubernetes With Helm
 
-Choose Helm for the normal case: oauth2-proxy has no operator and no plain manifests of its own, so Helm is the project's only packaged install path. The project publishes the official chart, [`oauth2-proxy/oauth2-proxy` on Artifact Hub](https://artifacthub.io/packages/helm/oauth2-proxy/oauth2-proxy), from the `oauth2-proxy/manifests` repository.
+Choose Helm for the normal case. oauth2-proxy has no operator and no plain manifests of its own, so Helm is the project's only packaged install path. The project publishes the official chart, [`oauth2-proxy/oauth2-proxy` on Artifact Hub](https://artifacthub.io/packages/helm/oauth2-proxy/oauth2-proxy), from the `oauth2-proxy/manifests` repository. The [Helm manual](/docs/helm/) covers Helm itself.
 
 Add the chart repository:
 
@@ -175,13 +190,19 @@ Update the local chart index:
 $ helm repo update oauth2-proxy
 ```
 
-Create the Secret the chart expects instead of putting credentials in values, with keys `client-id`, `client-secret` and `cookie-secret`:
+Create the namespace. The credentials Secret must exist in it before the install:
+
+```console
+$ kubectl create namespace app
+```
+
+Create the Secret the chart reads, so credentials stay out of the values file. The chart expects the keys `client-id`, `client-secret` and `cookie-secret`:
 
 ```console
 $ kubectl create secret generic oauth2-proxy-creds -n app --from-literal=client-id=app-proxy --from-literal=client-secret='<client-secret>' --from-literal=cookie-secret='<cookie-secret>'
 ```
 
-Save `values.yaml` with the settings a reader actually changes: which Secret to read, the provider configuration (everything `OAUTH2_PROXY_*` maps to inside `config.configFile`), and the ingress that gets traffic to the proxy:
+Save `values.yaml` with the settings you change: which Secret to read, the provider configuration, and the ingress that gets traffic to the proxy. The provider configuration goes in `config.configFile`, in the config-file form of the same settings as `proxy.env` (lowercase, with the `OAUTH2_PROXY_` prefix removed). The upstream is the application's Kubernetes Service, named `<service>.<namespace>.svc.cluster.local`; here a Service named `app` in the namespace `app`.
 
 ```yaml
 config:
@@ -194,11 +215,13 @@ config:
     redirect_url = "https://app.example.org/oauth2/callback"
     code_challenge_method = "S256"
     email_domains = [ "*" ]
-    upstreams = [ "http://app.example.org.svc.cluster.local:8080" ]
+    upstreams = [ "http://app.app.svc.cluster.local:8080" ]
 
 extraArgs:
   # Any flag without its own values.yaml key goes here.
   reverse-proxy: "true"
+  # The address range of the ingress controller pods.
+  trusted-proxy-ip: "<pod-cidr>"
 
 ingress:
   enabled: true
@@ -207,7 +230,9 @@ ingress:
     - app.example.org
 ```
 
-Install the chart, pinned to the release this manual checked, into its own namespace:
+The chart also has `config.emailDomains` and `config.upstreams` keys, but a `config.configFile` you set replaces the file those keys generate. Keep both settings in `configFile`, as shown above. The chart already sets `--http-address=0.0.0.0:4180` for you.
+
+Install the chart into the namespace, pinned to the release this manual checked:
 
 ```console
 $ helm install app-proxy oauth2-proxy/oauth2-proxy --version 10.7.4 --namespace app --create-namespace -f values.yaml
@@ -219,17 +244,17 @@ Confirm the pod is running:
 $ kubectl get pods -n app -l app.kubernetes.io/instance=app-proxy
 ```
 
-Confirm the gateway verdict endpoint answers from inside the cluster:
+Confirm the proxy answers from inside the cluster. The chart's Service listens on port 80 and forwards to the container's port 4180, so the URL has no port. Expect `200`:
 
 ```console
 $ kubectl run -n app curl-test --rm -it --image=curlimages/curl --restart=Never -- curl -s -o /dev/null -w '%{http_code}\n' http://app-proxy-oauth2-proxy.app.svc.cluster.local/ping
 ```
 
-The chart has no `--upstream` or `--email-domain` value keys of its own; both go into `config.configFile` or `extraArgs`, as shown above.
-
 ### On Kubernetes With Manifests
 
-Skip hand-written manifests unless a cluster policy forbids Helm: oauth2-proxy publishes no manifests of its own, so anything you apply directly is a Deployment and Service you maintain yourself, with none of the chart's upgrade or templating support. Where that tradeoff is acceptable, pin the image, set resource requests, and probe `/ready` and `/ping`, the same endpoints the chart's own probes use:
+Skip hand-written manifests unless a cluster policy forbids Helm. oauth2-proxy publishes no manifests of its own, so anything you apply directly is a Deployment and Service you maintain yourself, with none of the chart's upgrade or templating support. Where that tradeoff is acceptable, pin the image, set resource requests, and probe `/ready` and `/ping`, the same endpoints the chart's own probes use. The `--http-address` argument is required here: the chart sets it for you, but a hand-written Deployment that leaves it out listens on `127.0.0.1` only, and both probes fail.
+
+Save this as `oauth2-proxy.yaml`:
 
 ```yaml
 apiVersion: apps/v1
@@ -254,6 +279,7 @@ spec:
           image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
           args:
             - --config=/etc/oauth2-proxy/oauth2_proxy.cfg
+            - --http-address=0.0.0.0:4180
           env:
             - name: OAUTH2_PROXY_CLIENT_ID
               valueFrom:
@@ -313,7 +339,7 @@ spec:
       targetPort: http
 ```
 
-The `ConfigMap` it mounts holds the same `oauth2_proxy.cfg` content shown in the Helm values above; create it and the credentials Secret the same way:
+The Deployment mounts a ConfigMap and reads the same credentials Secret as the Helm install. Create the Secret with the same `kubectl create secret` command. Save the `configFile` content from the Helm values above as `oauth2_proxy.cfg`, then create the ConfigMap from it:
 
 ```console
 $ kubectl create configmap oauth2-proxy-config -n app --from-file=oauth2_proxy.cfg
@@ -327,7 +353,7 @@ $ kubectl apply -f oauth2-proxy.yaml
 
 ### With Docker Compose
 
-Choose Compose for a lab or a single host without Kubernetes. The default image has no shell, `curl` or `wget`, so a container-exec healthcheck needs the `-alpine` variant of the same release instead. This `compose.yaml` reuses the `proxy.env` file from [Configure the Provider](#configure-the-provider) and adds a Redis session store, so a restart does not force every user to sign in again:
+Choose Compose for a lab or a single host without Kubernetes. The default image has no shell, `curl` or `wget`, so a healthcheck that runs a command inside the container needs the `-alpine` variant of the same release. This `compose.yaml` reuses `proxy.env` and `client-secret` from [Configure the Provider](#configure-the-provider) and adds a Redis session store, so a restart does not force every user to sign in again ([Move Sessions to a Store Instead of the Cookie](#move-sessions-to-a-store-instead-of-the-cookie) explains the store):
 
 ```yaml
 services:
@@ -380,19 +406,25 @@ Confirm both containers are healthy:
 $ docker compose ps
 ```
 
-Confirm the proxy answers:
+Confirm the proxy answers. Expect `200`:
 
 ```console
 $ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4180/ping
 ```
 
-Point `OAUTH2_PROXY_UPSTREAMS` in `proxy.env` at your application's own Compose service and add it to this file to complete a reverse-proxy mode lab.
+To complete a reverse proxy mode lab, add your application's service to this file and point `OAUTH2_PROXY_UPSTREAMS` in `proxy.env` at it.
 
-These three paths are a starting point for a lab. Before production, move `client-secret`, the cookie secret and the Redis password into a secret store rather than files and environment variables (see the [Secrets Field Manual](/docs/secrets/)), terminate real TLS in front of the proxy (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), and run at least two replicas behind a load balancer so a restart never drops every session at once.
+### Before Production
 
-## Cookie and Session Settings
+Treat the three methods above as a starting point. Before production:
 
-The session cookie is what keeps a user signed in, so its scope and lifetime decide both convenience and blast radius.
+- Move `client-secret`, the cookie secret and the Redis password out of files and environment variables into a secret store (see the [Secrets Field Manual](/docs/secrets/)).
+- Terminate real TLS in front of the proxy (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)).
+- Run at least two replicas behind a load balancer, so a restart of one replica does not stop sign-in. All replicas share the same cookie secret.
+
+## Set Cookie Scope and Session Lifetime
+
+Once the proxy runs, the session cookie is what keeps a user signed in. Its scope and lifetime decide both how often users sign in and how much one stolen cookie can open.
 
 | Flag | Default | Use It To |
 | --- | --- | --- |
@@ -408,11 +440,11 @@ The session cookie is what keeps a user signed in, so its scope and lifetime dec
 | `--cookie-csrf-expire` | `15m` | Bound the life of a CSRF cookie. |
 | `--session-cookie-minimal` | `false` | Keep only user, email and groups in the cookie and drop the tokens. |
 
-A wide cookie domain gives single sign-on across subdomains behind proxies that share the secret, and also lets a cookie stolen from one application open all of them. A per-host cookie costs one extra silent redirect per application. Prefer per-host unless you are deliberately building single sign-on.
+A wide cookie domain, such as `.example.org`, gives single sign-on across subdomains behind proxies that share the cookie secret. It also lets a cookie stolen from one application open all of them. A per-host cookie costs one extra silent redirect per application. Prefer per-host unless you are deliberately building single sign-on.
 
 ### Move Sessions to a Store Instead of the Cookie
 
-The default cookie store puts the whole encrypted session, tokens included, in the browser; when it grows past about 4 KB, oauth2-proxy splits it into `_oauth2_proxy` and `_oauth2_proxy_1`. A Redis store keeps the session server-side and leaves only a small ticket in the cookie, and sign-out then deletes the server-side session. Add these to the environment file:
+By default, the browser holds the whole encrypted session, tokens included, in the cookie. When the cookie grows past about 4 KB, oauth2-proxy splits it into `_oauth2_proxy` and `_oauth2_proxy_1`. A Redis store keeps the session on the server and leaves only a small ticket in the cookie. Sign-out then also deletes the server-side session. Add these lines to the environment file:
 
 ```ini
 OAUTH2_PROXY_SESSION_STORE_TYPE=redis
@@ -420,11 +452,11 @@ OAUTH2_PROXY_REDIS_CONNECTION_URL=redis://redis.example.org:6379
 OAUTH2_PROXY_REDIS_PASSWORD=<redis-password>
 ```
 
-`/ready` then also checks the store; if Redis is down, nobody can sign in or stay signed in. Run Redis with persistence and a password, or with `--redis-use-sentinel` or `--redis-use-cluster` for failover.
+With a store, `/ready` also checks Redis. If Redis is down, nobody can sign in or stay signed in. Run Redis with persistence and a password, or with `--redis-use-sentinel` or `--redis-use-cluster` for failover.
 
 ## Decide Who Gets In
 
-Authorization runs after a successful login. A user passes only if every configured check passes.
+After a user signs in successfully, the proxy runs its authorization checks. A user passes only if every configured check passes.
 
 | Flag | Check |
 | --- | --- |
@@ -434,18 +466,22 @@ Authorization runs after a successful login. A user passes only if every configu
 | `--allowed-role` | With `keycloak-oidc` only: the user holds the realm role, or `<client-id>:<role>` for a client role. |
 | `--htpasswd-file` | Also accept basic-auth users from a bcrypt htpasswd file. |
 
-The email check is mandatory. Leave it out, even with `--allowed-group` set, and the proxy refuses to start with `missing setting for email validation`. A group gate is therefore always two settings together:
+The email check is mandatory. Leave it out, even with `--allowed-group` set, and the proxy refuses to start with `missing setting for email validation`. A group check is therefore always two settings together:
 
 ```ini
 OAUTH2_PROXY_EMAIL_DOMAINS=*
 OAUTH2_PROXY_ALLOWED_GROUPS=platform-admin,iam-admin
 ```
 
-Group names are compared as exact strings, and case matters. Keycloak writes full group paths (`/platform-admin`) unless its group mapper has full path turned off; match whatever the token carries. Setting `--allowed-group` without `--scope` also adds `groups` to the requested scopes, so the IdP must offer a `groups` scope to this client; the [Keycloak Field Manual](/docs/keycloak/) shows how to create one. An authenticated door, one that refuses nobody who can sign in but records who came, leaves `ALLOWED_GROUPS` out and keeps `EMAIL_DOMAINS=*`.
+The proxy compares group names as exact strings, and case matters. Keycloak writes full group paths (`/platform-admin`) unless its group mapper has full path turned off; match whatever the token carries.
 
-## Headers Passed Upstream
+Setting `--allowed-group` without `--scope` also adds `groups` to the requested scopes, so the IdP must offer a `groups` scope to this client. The [Keycloak Field Manual](/docs/keycloak/#put-groups-in-the-token) shows how to create one.
 
-Once a user is in, the application learns who they are from headers, so you control exactly which headers it receives and which it can trust.
+To let in anyone who can sign in at the IdP, while still recording who came, keep `EMAIL_DOMAINS=*` and leave `ALLOWED_GROUPS` out.
+
+## Pass Identity Headers to the App Safely
+
+Once a user is in, the application learns who they are from HTTP headers. You control exactly which headers it receives and which of them it can trust.
 
 | Flag | Default | Effect |
 | --- | --- | --- |
@@ -459,7 +495,7 @@ Once a user is in, the application learns who they are from headers, so you cont
 | `--reverse-proxy` | `false` | Accept `X-Forwarded-*` and `X-Real-IP` from the gateway in front. Both official gateway integrations require it. |
 | `--trusted-proxy-ip` | none (trusts all) | Accept forwarded headers only from these proxy addresses or ranges. |
 
-Set `--reverse-proxy` only when a gateway sits in front, and always pair it with `--trusted-proxy-ip`. Left unset, the proxy trusts forwarded headers from every source address for backwards compatibility, so a client that can reach the proxy directly can spoof its own address and the original URL. The [nginx Field Manual](/docs/nginx/) covers the same rule for nginx's real-IP module.
+Set `--reverse-proxy` only when a gateway sits in front, and always pair it with `--trusted-proxy-ip`. When `--trusted-proxy-ip` is unset, the proxy trusts forwarded headers from every source address, for backwards compatibility. A client that can reach the proxy directly can then fake its own address and the original URL. The [nginx Field Manual](/docs/nginx/) covers the same rule for nginx's real-IP module.
 
 Which header family an application may trust depends on the deployment mode, because each mode resets a different set of names:
 
@@ -473,9 +509,9 @@ Which header family an application may trust depends on the deployment mode, bec
 The proxy resets only the identity headers it sets itself. In reverse proxy mode, a client-forged `X-Auth-Request-Groups` header passes through untouched, because that family belongs to auth-request mode. An application must trust only the header family its own mode resets, and only on requests that can reach it solely through the proxy. A network path that skips the proxy lets a caller forge any header it likes.
 :::
 
-## Fence an App With nginx auth_request
+## Protect an App With nginx auth_request
 
-In auth-request mode with nginx, nginx proxies to the application itself and asks oauth2-proxy about each request through an internal subrequest. Run the proxy with `--reverse-proxy`, `--set-xauthrequest` and `--trusted-proxy-ip` set to nginx's address. This configuration follows the project's own example:
+This section and the next set up auth-request mode with a gateway. With nginx, nginx proxies to the application itself and asks oauth2-proxy about each request through an internal subrequest (the `auth_request` directive). Run the proxy with `--reverse-proxy`, `--set-xauthrequest` and `--trusted-proxy-ip` set to nginx's address. This configuration follows the project's own example:
 
 ```nginx
 server {
@@ -522,13 +558,13 @@ server {
 }
 ```
 
-The upstream receives exactly the headers nginx sets, nothing else. The named location turns the `401` into a real `302`, which every browser follows. Older guides use `error_page 401 =403 /oauth2/sign_in;`; that returns a `403` carrying a `Location` header, which browsers do not follow, so with `--skip-provider-button` the user sees a bare "Found." link. For API paths that should get a plain `401` instead of a redirect, use a separate `location` with `auth_request` and no `error_page`.
+The upstream receives exactly the headers nginx sets, nothing else. The named location `@oauth2_signin` turns the `401` into a real `302` redirect, which every browser follows. Older guides use `error_page 401 =403 /oauth2/sign_in;`. That returns a `403` carrying a `Location` header, which browsers do not follow, so with `--skip-provider-button` the user sees a bare "Found." link. For API paths that should get a plain `401` instead of a redirect, use a separate `location` with `auth_request` and no `error_page`.
 
-nginx copies only the first `Set-Cookie` header from the subrequest. When a large session splits into `_oauth2_proxy` and `_oauth2_proxy_1`, the second part is lost and the user loops back to login. The project's nginx guide shows how to copy the second part; the simpler fix is a Redis session store or `--session-cookie-minimal`.
+nginx copies only the first `Set-Cookie` header from the subrequest. When a large session splits into `_oauth2_proxy` and `_oauth2_proxy_1`, the second part is lost and the user loops back to login. The project's nginx guide shows how to copy the second part. The simpler fix is a Redis session store or `--session-cookie-minimal`.
 
-## Fence an App With Traefik forwardAuth
+## Protect an App With Traefik forwardAuth
 
-With Traefik, point `forwardAuth` at the proxy's root, not at `/oauth2/auth`, and run the proxy with `--upstream=static://202` and `--reverse-proxy`. An authenticated request then gets a `202` and passes; an anonymous one gets the proxy's normal `302` to the IdP, which Traefik hands to the browser.
+With Traefik, the `forwardAuth` middleware asks oauth2-proxy for a verdict on each request. Point `forwardAuth` at the proxy's root, not at `/oauth2/auth`, and run the proxy with `--upstream=static://202` and `--reverse-proxy`. `static://202` tells the proxy to answer every authenticated request itself with a `202` instead of forwarding it. An authenticated request then gets a `202` and passes. An anonymous one gets the proxy's normal `302` to the IdP, which Traefik hands to the browser.
 
 ```yaml
 http:
@@ -558,29 +594,59 @@ http:
         servers: [{url: "http://oauth2-proxy:4180"}]
 ```
 
-`trustForwardHeader` passes the original host and path to the proxy in `X-Forwarded-*` headers, so `rd` points back to the page the user asked for. Traefik copies the `authResponseHeaders` onto the upstream request, replacing anything the client sent under those names; add `--set-xauthrequest` so the proxy sends them.
+`trustForwardHeader` passes the original host and path to the proxy in `X-Forwarded-*` headers, so `rd` points back to the page the user asked for. Traefik copies the `authResponseHeaders` onto the upstream request, replacing anything the client sent under those names. Add `--set-xauthrequest` so the proxy sends them.
 
-The project also documents the alternative: `address` set to `/oauth2/auth` plus an `errors` middleware that serves `/oauth2/sign_in?rd={url}` on `401`. That pattern needs `statusRewrites` with `"401": 302` on the errors middleware, which Traefik supports from v3.4. Without it, the browser receives a `401` carrying a redirect it does not follow.
+The project also documents another pattern: `address` set to `/oauth2/auth` plus an `errors` middleware that serves `/oauth2/sign_in?rd={url}` on `401`. That pattern needs `statusRewrites` with `"401": 302` on the errors middleware, which Traefik supports from v3.4. Without it, the browser receives a `401` carrying a redirect it does not follow.
+
+## Check That Login Works
+
+After the proxy runs behind your gateway, in either mode, check each stage from the command line before you send users to it. Start with what an anonymous visitor gets. Expect a `302` and a redirect URL at the IdP or at `/oauth2/sign_in`:
+
+```console
+$ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://app.example.org/
+```
+
+The next two checks need a signed-in session. Sign in once in a browser, open the developer tools, and copy the value of the `_oauth2_proxy` cookie for `app.example.org`. Cookies are under the Application tab in Chrome and Edge, and under the Storage tab in Firefox. If the session is split, send `_oauth2_proxy_1` as well, separated by `; `.
+
+Ask for the gateway verdict with that cookie. Expect `202`; a `401` means the proxy does not accept the session:
+
+```console
+$ curl -s -b '_oauth2_proxy=<cookie-value>' -o /dev/null -w '%{http_code}\n' https://app.example.org/oauth2/auth
+```
+
+Read what the session holds. The JSON shows the user, email and groups that the allow rules and the upstream headers use:
+
+```console
+$ curl -s -b '_oauth2_proxy=<cookie-value>' https://app.example.org/oauth2/userinfo
+```
 
 ## Sign Users Out
 
-Sign-out has two halves, and most setups get only the first. `/oauth2/sign_out` clears the proxy's own cookies, but the user is still signed in at the IdP, so the next request signs them straight back in. To end both, send the user to the IdP's end-session endpoint after the proxy clears its cookie, and add the IdP's host to `--whitelist-domain` so the proxy allows the redirect.
+Sign-out has two halves, and most setups get only the first. `/oauth2/sign_out` clears the proxy's own cookies, but the user is still signed in at the IdP, so the next request signs them in again without a password prompt. To end both, send the user to the IdP's end-session endpoint after the proxy clears its cookie. Add the IdP's host to `--whitelist-domain`, the list of domains the proxy accepts as a redirect destination. Without it, the proxy ignores the redirect.
 
-The `rd` value below (shown before URL encoding) sends the user to Keycloak's logout endpoint; the proxy replaces `{id_token}` with the session's ID token, which needs tokens kept in the session:
+The `rd` value below (shown before URL encoding) sends the user to Keycloak's logout endpoint. The proxy replaces `{id_token}` with the session's ID token, which needs tokens kept in the session (so not with `--session-cookie-minimal`):
 
 ```text
 https://app.example.org/oauth2/sign_out?rd=https://auth.example.org/realms/demo/protocol/openid-connect/logout?id_token_hint={id_token}&post_logout_redirect_uri=https://app.example.org/
 ```
 
-URL-encode the whole `rd` value in the link you publish, and register `https://app.example.org/` as a valid post-logout redirect URI on the client at the IdP.
+URL-encode the whole `rd` value in the link you publish. Register `https://app.example.org/` as a valid post-logout redirect URI on the client at the IdP.
 
 ## When It Breaks
 
-Start every investigation with the proxy's log; the line for the failed request almost always names the cause. Read recent authentication outcomes:
+Start every investigation with the proxy's log; the line for the failed request almost always names the cause. Read recent authentication outcomes from the `app-proxy` container that `docker run` started. With Compose, use `docker compose logs oauth2-proxy` in place of `docker logs app-proxy`:
 
 ```console
 $ docker logs --since 10m app-proxy 2>&1 | grep -E 'AuthSuccess|AuthFailure|Warning|ERROR'
 ```
+
+On Kubernetes, read the same lines from the Helm release's pods. With a label selector (`-l`), `kubectl logs` prints only the last 10 lines of each pod unless you set `--tail`, so `--tail=-1` asks for every line:
+
+```console
+$ kubectl logs -n app -l app.kubernetes.io/instance=app-proxy --since=10m --tail=-1 | grep -E 'AuthSuccess|AuthFailure|Warning|ERROR'
+```
+
+To run the other `docker logs` commands below on Kubernetes, use `kubectl logs -n app -l app.kubernetes.io/instance=app-proxy` in place of `docker logs app-proxy`, with the same options and `grep` filter. Add `--tail=-1` when the command has no `--tail` of its own.
 
 ### The Proxy Will Not Start or Keeps Restarting
 
@@ -603,9 +669,32 @@ A container that restarts shows `Up` between restarts. Check the restart count t
 $ docker inspect -f '{{.State.Status}} restarts={{.RestartCount}}' app-proxy
 ```
 
+### The Pod Never Starts or Crash Loops After the Helm Install
+
+The pod the chart created is not `Running`. The status column tells the two causes apart. List the pods:
+
+```console
+$ kubectl get pods -n app -l app.kubernetes.io/instance=app-proxy
+```
+
+- **`CreateContainerConfigError`**: the container never started, so it has no log. The Secret that `config.existingSecret` names is missing, or lacks the `client-id`, `client-secret` or `cookie-secret` key. The pod's events name the exact Secret and key. Create or fix the Secret, and the kubelet starts the container on its next attempt.
+- **`CrashLoopBackOff`**: the container starts and exits. This is the same startup failure as in [The Proxy Will Not Start or Keeps Restarting](#the-proxy-will-not-start-or-keeps-restarting), and the log names it. Fix the value in `values.yaml` and run `helm upgrade` with the same arguments as the install.
+
+Read the pod's events, which show `couldn't find key` or `secret ... not found` for a Secret problem:
+
+```console
+$ kubectl describe pods -n app -l app.kubernetes.io/instance=app-proxy
+```
+
+Read the startup error for a crash loop:
+
+```console
+$ kubectl logs -n app -l app.kubernetes.io/instance=app-proxy --tail=20
+```
+
 ### The Gateway Gets Connection Refused
 
-nginx or Traefik logs `connection refused` to port 4180, while the proxy logs show it started. The proxy listens on `127.0.0.1:4180` by default, which inside a container is unreachable from anywhere else. Set `OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180` and restart.
+nginx or Traefik logs `connection refused` to port 4180, while the proxy logs show it started. The proxy listens on `127.0.0.1:4180` by default, which inside a container is unreachable from anywhere else. Set `OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180` (or `--http-address=0.0.0.0:4180`) and restart.
 
 ### Endless Redirect Between the App and the IdP
 
@@ -622,18 +711,18 @@ The causes, most likely first:
 - **The redirect URL names a different host.** If `--redirect-url` points at `a.example.org` while users browse `b.example.org`, the cookie lands on `a` and every request to `b` starts over. The redirect URL's host must be the host in the address bar.
 - **A split session cookie lost its second part.** The log shows `AuthSuccess` and then a new login for the same client, repeating, with no error. Behind nginx `auth_request`, only the first `Set-Cookie` reaches the browser. Use Redis, `--session-cookie-minimal`, or the project's multi-part cookie recipe.
 
-Inspect from the browser side too: open developer tools, the Network tab, select the `/oauth2/callback` response, and read its `Set-Cookie` headers. A warning icon next to a cookie names the attribute the browser refused.
+Check from the browser side too. Open the developer tools, go to the Network tab, select the `/oauth2/callback` response, and read its `Set-Cookie` headers. A warning icon next to a cookie names the attribute the browser refused.
 
 ### Login Fails With CSRF Token Mismatch
 
-The user signed in at the IdP, but the callback returns `403` and the log reads `CSRF token mismatch, potential attack`. Two login flows started at once (two tabs, or a page and a background request) and overwrote one shared CSRF cookie. Set `--cookie-csrf-per-request=true` so each flow gets its own cookie, and list background polling paths in `--api-route` so they get a `401` instead of starting a login. Without that, the per-request CSRF cookies pile up until the browser sends `400 Request Header Or Cookie Too Large`.
+The user signed in at the IdP, but the callback returns `403` and the log reads `CSRF token mismatch, potential attack`. Two login flows started at once (two tabs, or a page and a background request) and overwrote one shared CSRF cookie. Set `--cookie-csrf-per-request=true` so each flow gets its own cookie. Also list background polling paths in `--api-route`, so they get a `401` instead of starting a login. Without that, the per-request CSRF cookies pile up until the browser sends `400 Request Header Or Cookie Too Large`.
 
 ### Login Succeeds, Then 403
 
-The IdP login works and the proxy answers `403`. The log line is `[AuthFailure] Invalid authentication via OAuth2: unauthorized` whatever rule failed, so test each one. The most common cause is a missing groups claim: the IdP does not map groups into the token. Check what the session holds:
+The IdP login works and the proxy answers `403`. The log line is `[AuthFailure] Invalid authentication via OAuth2: unauthorized` whatever rule failed, so test each one. The most common cause is a missing groups claim: the IdP does not put groups in the token. Check what the session holds, with the cookie value from [Check That Login Works](#check-that-login-works):
 
 ```console
-$ curl -s -b <cookie-jar> https://app.example.org/oauth2/userinfo
+$ curl -s -b '_oauth2_proxy=<cookie-value>' https://app.example.org/oauth2/userinfo
 ```
 
 No `groups` key means the fix is at the IdP (add a group mapper and allow the `groups` scope), not in a proxy flag. A `groups` key with `/platform-admin` where you configured `platform-admin` means the IdP sends full group paths.
@@ -642,27 +731,20 @@ No `groups` key means the fix is at the IdP (add a group mapper and allow the `g
 
 The IdP rejects the login request before showing its form, with an `invalid_scope` or `Invalid scopes` error. The proxy requested a scope the client does not have, usually `groups`, which `--allowed-group` adds automatically. Create and assign a `groups` client scope at the IdP, or set `--scope` explicitly to scopes the client allows.
 
-### Proxy Rejects Tokens for Audience
+### Login Fails With an Audience Mismatch
 
-The callback fails with `audience from claim aud with value [...] does not match with any of allowed audiences`. The token's `aud` claim does not contain the proxy's client ID. On Keycloak, add an Audience mapper for the client; on other IdPs, add the expected audience with `--oidc-extra-audience`.
+The callback fails with `audience from claim aud with value [...] does not match with any of allowed audiences`. The token's `aud` claim does not contain the proxy's client ID. On Keycloak, add an Audience mapper for the client. On other IdPs, add the audience the IdP sends with `--oidc-extra-audience`.
 
 ### The Session Dies After About an Hour
 
-Users are signed out roughly once an hour with no other symptom. The refresh is failing, so the session dies when the access token expires. Some IdPs issue a refresh token only when `offline_access` is in the requested scope; Keycloak issues one for a normal code flow. Add `offline_access` to `--scope` where the IdP needs it, confirm the client may request it, and check that `--cookie-refresh` is shorter than the IdP's access token lifetime.
+Users are signed out roughly once an hour with no other symptom. The token refresh is not happening or is failing, so the session ends when the tokens expire. Check these in order:
+
+1. `--cookie-refresh` is off by default. Set it to a value shorter than the IdP's access token lifetime.
+2. Some IdPs issue a refresh token only when `offline_access` is in the requested scope. Keycloak issues one for a normal code flow. Add `offline_access` to `--scope` where the IdP needs it, and confirm the client may request it.
 
 ### The Browser Shows a Found Link Instead of Redirecting
 
-The browser shows a `401` or `403` page with a "Found." link. The gateway kept an error status on what should have been a redirect. Use the named-location pattern for nginx and the root-address pattern (or `statusRewrites`) for Traefik, as shown above.
-
-### The Pod Crash Loops Right After the Helm Install
-
-The Deployment the chart created restarts every few seconds, and `kubectl logs` shows the same configuration error repeating. The proxy validates its configuration and contacts the issuer once at startup, so a missing Secret key or an unreachable issuer fails every attempt the same way. Read the error, not just the restart count:
-
-```console
-$ kubectl logs -n app -l app.kubernetes.io/instance=app-proxy --tail=20
-```
-
-A `could not read client secret file` or `no such key` names a Secret the chart's `config.existingSecret` points at that is missing the `client-id`, `client-secret` or `cookie-secret` key; a DNS or TLS error names an issuer the pod's network cannot reach. Fix the Secret or the issuer URL in `values.yaml` and let the Deployment restart on its own.
+The browser shows a `401` or `403` page with a "Found." link. The gateway kept an error status on what should have been a redirect. For nginx, use the named-location pattern in [Protect an App With nginx auth_request](#protect-an-app-with-nginx-auth_request). For Traefik, use the root-address pattern or `statusRewrites` in [Protect an App With Traefik forwardAuth](#protect-an-app-with-traefik-forwardauth).
 
 ## Quick Reference
 
@@ -678,8 +760,11 @@ A `could not read client secret file` or `no such key` names a Secret the chart'
 | `curl -s http://<host>:4180/ping` | Process liveness. |
 | `curl -s http://<host>:4180/ready` | Readiness, including the session store. |
 | `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://app.example.org/` | What an anonymous browser gets. |
-| `curl -s -b <jar> https://app.example.org/oauth2/userinfo` | The session's user, email and groups. |
-| `curl -s -b <jar> -o /dev/null -w '%{http_code}\n' https://app.example.org/oauth2/auth` | Gateway verdict: `202` or `401`. |
+| `curl -s -b '_oauth2_proxy=<cookie-value>' https://app.example.org/oauth2/userinfo` | The session's user, email and groups. |
+| `curl -s -b '_oauth2_proxy=<cookie-value>' -o /dev/null -w '%{http_code}\n' https://app.example.org/oauth2/auth` | Gateway verdict: `202` or `401`. |
+| `docker logs --since 10m <container> 2>&1 \| grep -E 'AuthSuccess\|AuthFailure\|Warning\|ERROR'` | Recent login outcomes. |
+| `kubectl logs -n app -l app.kubernetes.io/instance=app-proxy --since=10m --tail=-1 \| grep -E 'AuthSuccess\|AuthFailure\|Warning\|ERROR'` | Recent login outcomes on Kubernetes. |
+| `kubectl logs -n app -l app.kubernetes.io/instance=app-proxy --tail=20` | Startup error on Kubernetes. |
 | `docker inspect -f '{{.State.Status}} restarts={{.RestartCount}}' <container>` | Crash-loop check; run it twice. |
 | `openssl rand -hex 16` | A valid cookie secret. |
 
@@ -691,6 +776,7 @@ A `could not read client secret file` or `no such key` names a Secret the chart'
 | `OAUTH2_PROXY_SESSION_COOKIE_MINIMAL=true` | Oversized or split session cookies. |
 | `OAUTH2_PROXY_SESSION_STORE_TYPE=redis` | Large sessions, real sign-out. |
 | `OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST=true` | CSRF mismatches from parallel logins. |
+| `OAUTH2_PROXY_COOKIE_REFRESH=<duration>` | Sessions that end when the tokens expire. |
 | `OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256` | PKCE, recommended for every client. |
 
 ## Sources
@@ -701,6 +787,8 @@ A `could not read client secret file` or `no such key` names a Secret the chart'
 - [nginx integration](https://oauth2-proxy.github.io/oauth2-proxy/configuration/integrations/nginx): the `auth_request` configuration, the named-location redirect and multi-part cookies.
 - [Traefik integration](https://oauth2-proxy.github.io/oauth2-proxy/configuration/integrations/traefik): the root-address and errors-middleware `forwardAuth` patterns.
 - [Keycloak OIDC provider](https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/keycloak_oidc): `keycloak-oidc`, the audience and group mappers, `--allowed-role` and `--allowed-group`.
-- [oauth2-proxy releases](https://github.com/oauth2-proxy/oauth2-proxy/releases) and [source at v7.15.6](https://github.com/oauth2-proxy/oauth2-proxy/tree/v7.15.6): the release date, the cookie secret decoding rule, the default OIDC scopes and the log messages quoted above.
+- [oauth2-proxy releases](https://github.com/oauth2-proxy/oauth2-proxy/releases) and [source at v7.15.6](https://github.com/oauth2-proxy/oauth2-proxy/tree/v7.15.6): the release date, the cookie secret decoding rule, the default OIDC scopes, the `127.0.0.1:4180` listen default and the log messages quoted above.
+- [Chart templates in `oauth2-proxy/manifests`](https://github.com/oauth2-proxy/manifests/tree/main/helm/oauth2-proxy): the chart's `--http-address` argument, Service port 80, probes and the Secret keys it reads.
+- [Kubernetes DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/): the `<service>.<namespace>.svc.cluster.local` name used for the upstream.
 - [Traefik errors middleware](https://doc.traefik.io/traefik/v3.4/middlewares/http/errorpages/): `statusRewrites`, available from Traefik v3.4.
 - [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700): OAuth 2.0 security practice behind PKCE and exact redirect URI matching.

@@ -10,21 +10,17 @@ Download the [CloudEvents PDF](/field-manuals/cloudevents.pdf) for offline use, 
 
 ## About This Manual
 
-This manual covers the CloudEvents specification itself: the required and optional context attributes every CloudEvent carries, the two content modes HTTP uses to carry one, the separate bindings that map the same event onto Kafka, NATS and MQTT, the officially maintained SDKs, and the project's own advice on schemas and versioning. It leaves out operating any one broker, which belongs to [the Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/) and [the MQTT manual](/docs/mqtt/), and the wider design patterns for an event-driven system (delivery guarantees, idempotent consumers, the outbox pattern), which [the Event-Driven Architecture manual](/docs/event_driven/) owns; read that manual first if the concepts of a producer, a consumer and a broker are new to you. CloudEvents is a specification, not a program, so there is no install step; you need `curl`, Docker, and (for the Kubernetes example) `kubectl` to follow its examples.
+This manual covers the CloudEvents specification: the attributes every event carries, how HTTP, Kafka, NATS and MQTT each carry those attributes, the official SDKs, and how to change an event without breaking its consumers. It does not cover running a broker; [the Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/) and [the MQTT manual](/docs/mqtt/) own that. Delivery guarantees, idempotent consumers and the outbox pattern belong to [the Event-Driven Architecture manual](/docs/event_driven/); read it first if producers, consumers and brokers are new to you. CloudEvents is a document, not a program, so there is nothing to install. To follow the examples you need `curl`, Docker and, for the cluster example, `kubectl`. To learn the envelope, start at [What It Is](#what-it-is). To look up where each attribute goes on HTTP, Kafka, NATS or MQTT, use the table in [Quick Reference](#quick-reference). If a consumer cannot find the attributes it expects, go straight to [When It Breaks](#when-it-breaks).
 
-Every attribute, header name and binding rule in this manual was checked on **2026-12-12** against the tagged text of the **CloudEvents specification v1.0.2** (tag `ce@v1.0.2`, published 2022-02-06), the newest formally released version as of that check. The project's `main` branch tracks an in-progress `1.0.3-wip` draft, a patch-level revision, not a new minor or major version; no 1.1 or 2.0 draft exists, only an explicit wishlist of candidate ideas for a possible future v2 with no committed timeline, and draft-only behavior is marked explicitly wherever this manual relies on it. CloudEvents is a **graduated** specification project of the Cloud Native Computing Foundation (CNCF), reaching that status on 2024-01-25, per the CNCF project page; CNCF lists it among its graduated projects rather than in a separate category for specifications.
+This manual was checked on **2026-12-12** against **CloudEvents specification v1.0.2** (Git tag `ce@v1.0.2`, published 2022-02-06), the newest release on that date. The project's `main` branch holds a `1.0.3-wip` draft, a patch-level revision. No 1.1 or 2.0 draft exists; the repository keeps only a list of ideas for a possible version 2, with no date. Where this manual describes draft-only behavior, it says so. CloudEvents is a graduated project of the Cloud Native Computing Foundation (CNCF), since 2024-01-25.
 
 ## What It Is
 
-Every team that builds an event-driven system reinvents the same small decision: what does the envelope around "something happened" look like. One team calls the event's unique identifier `id`, another calls it `eventId`; one puts the timestamp in `time`, another in `occurred_at`. None of this is about the payload, the `data` describing what actually happened, only about the metadata around it, and when that metadata differs from service to service, no generic tool, router or logging pipeline can be written once and reused everywhere.
+Every event-driven system needs an **envelope**: the metadata around "something happened", separate from the details of what happened. Without a standard, each team picks its own field names. One service calls the unique identifier `id`, another calls it `eventId`. One puts the timestamp in `time`, another in `occurred_at`. A router, logging pipeline or audit tool then has to learn every service's format, and nobody can write such a tool once and reuse it.
 
-CloudEvents standardizes that envelope. A CloudEvent is a fixed set of **context attributes**, described below, plus an opaque `data` payload whose shape the specification does not constrain. [The Event-Driven Architecture manual](/docs/event_driven/#what-it-is) already introduces four of those attributes in passing; this manual is where they, and the rest of the specification, are defined in full.
+CloudEvents is a specification that defines one standard envelope. A **CloudEvent** is a small set of named **context attributes** plus a `data` payload. The specification defines the attributes and does not look inside `data`. [The Event-Driven Architecture manual](/docs/event_driven/#event-contracts) introduces the four required attributes; this manual defines all of them.
 
-A concrete example: an order service publishes an event with `type: com.example.order.placed`, `source: urn:example:orders`, and a unique `id`. Sent over HTTP, those three attributes become HTTP headers; sent over Kafka, the same three attributes become Kafka record headers with a different prefix; sent as a single JSON document, they sit beside `data` as ordinary fields. A generic event router that only understands the CloudEvents attributes, and never looks at the `data` payload's own shape, can filter, log or forward any of them the same way, regardless of which transport carried it or what the order service's payload looks like inside.
-
-CloudEvents sits beside a transport, not instead of one; it says nothing about delivery guarantees, ordering or how a broker stores anything, which is why it fits equally well over HTTP, Kafka, NATS or MQTT, each with their own answers to those questions. What it buys a platform is a single envelope shape that every producer, consumer, router and logging pipeline can agree on, independent of which transport a given event happened to travel over.
-
-Here is the same `order.placed` event as a single JSON document, attribute by attribute: the four required attributes first, then two of the optional ones, then the opaque `data` payload the specification does not look inside.
+Here is one order event as a single JSON document. The first four attributes are required, the next two are optional, and `data` is the payload:
 
 ```json
 {
@@ -41,43 +37,91 @@ Here is the same `order.placed` event as a single JSON document, attribute by at
 }
 ```
 
-Nothing about `orderId` or `total` is part of the specification; CloudEvents only standardizes the six fields above `data`. A consumer that understands CloudEvents can read `type`, `time` and `id` without knowing anything about orders, and a consumer that understands orders reads `data` the same way it always would.
+The fields `orderId` and `total` are not part of the specification. A tool that understands CloudEvents reads `type`, `time` and `id` without knowing anything about orders. A service that understands orders reads `data` the same way it always did.
+
+CloudEvents is not a transport. It says nothing about delivery guarantees, ordering or storage; the transport decides those. Instead, the specification has a **protocol binding** for each transport: a document that says where each attribute goes in that transport's message. Over HTTP the attributes can become headers, over Kafka they can become record headers with a different prefix, and in every transport they can travel inside one JSON body as shown above. The attributes keep the same names and meanings in every case.
 
 ## Required and Optional Attributes
 
-Four **context attributes** are required on every CloudEvent, defined in the core specification:
+Every CloudEvent carries the attributes in this section, and every binding later in this manual carries these same attributes. Four are required:
 
 | Attribute | Meaning |
 | --- | --- |
-| `id` | A non-empty string identifying this specific event. It must be unique within the scope of the producer that set it; a producer may reuse an `id` only when resending the identical event after a transport-level error, not for a genuinely new occurrence. |
-| `source` | A non-empty URI-reference identifying the context that produced the event, for example the service or device. An absolute URI is recommended but not required. Combined with `id`, the producer must make the pair unique for each distinct event; two events sharing a `source` and `id` pair may be treated by a consumer as duplicates of one another. |
-| `specversion` | The CloudEvents specification version the producer used, written as the literal string `1.0` for every version in the 1.0.x line, including this manual's 1.0.2; the attribute tracks the major and minor version, not the patch. |
-| `type` | A non-empty string describing what happened, in a vocabulary the producer defines. The specification recommends, but does not require, prefixing it with a reverse-DNS name, the way `com.example.order.placed` reads above. |
+| `id` | A non-empty string that identifies this event. It must be unique within the scope of the producer. A producer may reuse an `id` only when it resends the same event, for example after a network error. |
+| `source` | A non-empty URI-reference that identifies the context where the event happened, such as a service or device. A URI-reference is either an absolute URI, such as `urn:example:orders`, or a relative one, such as `/orders`. An absolute URI is recommended but not required. The producer must make the pair of `source` and `id` unique for each distinct event, and a consumer may treat two events with the same pair as duplicates. |
+| `specversion` | The specification version the event uses. For every 1.0.x release, including 1.0.2, the value is the string `1.0`. |
+| `type` | A non-empty string that says what happened, in a vocabulary the producer defines. The specification recommends a reverse-DNS prefix, which is your domain name written backward: `example.com` gives `com.example.order.placed`. |
 
-Four more attributes are optional, defined when they apply:
+Because the pair of `source` and `id` is unique, it works as an idempotency key: a consumer stores the pairs it has processed and skips a repeat. [The Event-Driven Architecture manual](/docs/event_driven/#idempotent-consumers) shows how to build that consumer.
+
+Four attributes are optional. Set each one when it applies:
 
 | Attribute | Meaning |
 | --- | --- |
-| `datacontenttype` | The media type of `data`, following RFC 2046. When absent and the event is carried in JSON, a consumer may assume `application/json`. |
-| `dataschema` | A URI identifying the schema `data` conforms to, when present. |
-| `subject` | A non-empty string naming the subject of the event within the context `source` already identifies, when present. |
-| `time` | An RFC 3339 timestamp, when present. |
+| `datacontenttype` | The media type of `data`, as defined by RFC 2046. A media type is the format label that HTTP also uses in `Content-Type`, for example `application/json`. In the JSON event format, an event without this attribute is treated as `application/json`. |
+| `dataschema` | A URI that identifies the schema `data` follows. |
+| `subject` | A non-empty string that names the subject of the event inside the context `source` identifies. For example, `source` names a storage bucket and `subject` names the file that was created in it. |
+| `time` | When the occurrence happened, as an RFC 3339 timestamp such as `2026-12-12T09:30:00Z`. |
 
-Beyond these eight, a producer may add its own **extension attributes**: any additional named attribute that follows the same naming rules and type system as the standard ones, with no meaning defined by the core specification itself. The non-normative primer that accompanies the spec recommends keeping extensions minimal, for a concrete reason: in the HTTP binary mode covered next, every extension becomes its own HTTP header, and most HTTP servers reject a request whose combined header size exceeds a limit as low as 8 KiB. A handful of documented community extensions (for example `partitioning`, `sequence` and `distributedtracing`) live as individual files in the specification repository rather than in one combined document, and the primer describes the extension mechanism as also serving to vet a new attribute before it is ever considered for promotion into the core specification.
+A producer can also add **extension attributes**: extra attributes that the core specification does not define. Every attribute name, standard or extension, must use only lowercase ASCII letters `a` to `z` and digits `0` to `9`, and should be no longer than 20 characters. So `tenantid` is valid, and `tenantId` or `tenant_id` is not. The rule exists because some transports treat names as case-sensitive and others do not.
 
-## The HTTP Binary and Structured Modes
+The specification repository documents several extensions, each in its own file. Three examples:
 
-HTTP carries a CloudEvent in one of two **content modes**, and which one a message uses changes where its attributes live.
+- The **partitioning** extension adds `partitionkey`, a value a broker can use to keep related events together.
+- The **sequence** extension adds `sequence`, an ordering value within one `source`.
+- The **distributed tracing** extension adds `traceparent` and `tracestate`, which carry a trace context.
 
-In **binary mode**, `data` is the HTTP body exactly as it is, `datacontenttype` becomes the ordinary HTTP `Content-Type` header, and every other context attribute, core or extension, becomes its own header named `ce-<attribute>`: `ce-id`, `ce-source`, `ce-specversion`, `ce-type`, and so on. In **structured mode**, the whole event, every attribute and `data` together, is encoded by one event format (JSON is the common case) into a single body, and `Content-Type` names that format's own media type, `application/cloudevents+json` for the JSON case, rather than the payload's type. A receiver tells the two apart by one rule: if `Content-Type` is prefixed `application/cloudevents`, the message is structured; otherwise, it is binary.
+Keep extensions few and small. In HTTP binary mode, described next, every attribute becomes its own HTTP header. The CloudEvents primer, the non-normative guide that accompanies the specification, warns that most HTTP servers reject requests with too much header data, with limits as low as 8 KiB. The primer also describes extensions as a way to test a new attribute: if an extension becomes widely used, the specification authors might move it into the core specification.
 
-Neither mode is better than the other in every case; they trade off differently. Binary mode leaves `data` untouched, so a producer that already has a JSON, Protobuf or raw byte payload sends it as-is with no second encoding pass, and a proxy that only needs to route on `type` or `source` can read those from headers without parsing the body at all. Structured mode packs the whole event into one opaque blob, which is simpler to log, store, queue or forward verbatim through a system that treats it as one unit, and it avoids the HTTP header size limit that the extension-attribute caution above warns about, since none of it rides in headers. A system carrying many extension attributes, or payloads too large to sit comfortably in headers' shadow, leans toward structured mode for that reason alone.
+## The HTTP Binary, Structured and Batched Modes
+
+HTTP is the most common transport for CloudEvents, and its binding defines three **content modes**. The content mode decides where the attributes travel: in headers or in the body. A consumer that looks in the wrong place finds nothing, so this section matters for every HTTP producer and consumer.
+
+### Binary Mode
+
+In **binary mode**, the HTTP body is `data` exactly as it is. The `datacontenttype` attribute becomes the normal `Content-Type` header. Every other attribute, required, optional or extension, becomes its own header named `ce-<attribute>`. Here is the order event from [What It Is](#what-it-is) as a binary-mode request:
+
+```text
+POST / HTTP/1.1
+ce-specversion: 1.0
+ce-id: a3b1f6e2-0001
+ce-source: urn:example:orders
+ce-type: com.example.order.placed
+ce-time: 2026-12-12T09:30:00Z
+Content-Type: application/json
+
+{"orderId":"example-001","total":42.50}
+```
+
+HTTP header values can hold only printable ASCII. So when an attribute value contains a space, a double quote, a percent sign or any character outside printable ASCII, the producer must percent-encode it: each byte of the character's UTF-8 form becomes `%` plus two hexadecimal digits. For example, the value `order placed` travels as `order%20placed`. The receiver decodes it once. The SDKs do this for you.
+
+### Structured Mode
+
+In **structured mode**, the whole event, attributes and `data` together, is encoded by one **event format** into the body. Every implementation that supports structured mode must support the JSON event format. The `Content-Type` header then names the event format, `application/cloudevents+json`, not the payload type. The JSON document in [What It Is](#what-it-is) is a structured-mode body.
+
+When `data` is binary, such as an image or a Protobuf message, the JSON event format cannot hold it as `data`. The format stores it Base64-encoded in a member named `data_base64` instead, and an event has either `data` or `data_base64`, never both.
+
+### Batched Mode
+
+In **batched mode**, one body carries several events, encoded as a JSON array with `Content-Type: application/cloudevents-batch+json`. A sender must not use batched mode unless the receiver asked for it.
+
+### How a Receiver Tells the Modes Apart
+
+A receiver reads the `Content-Type` header and applies one rule:
+
+- A value that starts with `application/cloudevents-batch` means batched mode.
+- A value that starts with `application/cloudevents` means structured mode.
+- Any other value means binary mode.
+
+### Choose a Mode
+
+Binary mode leaves `data` untouched. A producer that already has a JSON, Protobuf or raw byte payload sends it as-is, and a proxy that routes on `type` or `source` reads those from headers without parsing the body. Structured mode keeps the whole event in one body, which you can log, store, queue or forward as one unit. It also avoids header size limits, because no attribute travels in a header. Choose structured mode when an event carries many extension attributes or long attribute values.
 
 ## Deploy CloudEvents
 
-CloudEvents is a specification for an event's envelope, not a server, controller or daemon, so there is nothing a chart or an operator manages on its own, and Helm does not apply for the same reason it does not apply to a file format. What you deploy instead is a producer and a consumer that agree to speak it. This section builds a small consumer that logs every CloudEvents attribute it receives, run first with Docker Compose for a quick local check and then with Kubernetes manifests for a cluster, with `curl` acting as the producer in both content modes against whichever one you bring up.
+CloudEvents is a specification, not a server, so there is no chart or operator to install. What you deploy is a producer and a consumer that both use it. This section builds a small consumer that prints every CloudEvents attribute it receives. You run it first with Docker Compose and then on Kubernetes, and you use `curl` as the producer to send one event in each of the two common content modes.
 
-Save this as `receiver.py`. It is deliberately minimal: a standard-library HTTP server with no CloudEvents SDK, so you can see exactly which headers and body arrive, with no library translating them for you first.
+Save this as `receiver.py`. It uses only the Python standard library and no CloudEvents SDK, so you see the exact headers and body that arrive:
 
 ```python
 import http.server
@@ -102,9 +146,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 ```
 
+The script answers `GET` with `200`, which the health checks below use, and answers every `POST` with `204 No Content` after it prints one JSON line with the `ce-` headers, the `Content-Type` header and the body.
+
 ### With Docker Compose
 
-Save this beside `receiver.py` as `compose.yaml`. It mounts the script read-only into the official `python:3.13-slim` image rather than building a custom one, and its healthcheck uses `python3` itself, since the slim image has no `curl` or `wget` installed:
+Save this beside `receiver.py` as `compose.yaml`. It mounts the script read-only into the official `python:3.13-slim` image, so you build no image. The health check runs `python3`, because the slim image has no `curl` or `wget`:
 
 ```yaml
 services:
@@ -123,31 +169,31 @@ services:
       retries: 3
 ```
 
-Start it in the background:
+Start the receiver in the background:
 
 ```console
 $ docker compose up -d
 ```
 
-Confirm it reports healthy, not only running:
+Check its state. Wait until the `STATUS` column shows `(healthy)`, not only `Up`:
 
 ```console
 $ docker compose ps
 ```
 
-Act as the producer and send a binary-mode CloudEvent, the context attributes as `ce-` headers and `data` as the plain body:
+Act as the producer and send a binary-mode event, with the attributes as `ce-` headers and `data` as the body:
 
 ```console
 $ curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8080/ -H "ce-specversion: 1.0" -H "ce-id: 00001" -H "ce-source: urn:example:producer" -H "ce-type: com.example.order.placed" -H "Content-Type: application/json" -d '{"orderId":"example-001"}'
 ```
 
-This returns `204`. Send a structured-mode CloudEvent next, everything in one JSON body with the CloudEvents media type:
+The command prints `204`. Next, send a structured-mode event, with everything in one JSON body and the CloudEvents media type:
 
 ```console
 $ curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8080/ -H "Content-Type: application/cloudevents+json" -d '{"specversion":"1.0","id":"00002","source":"urn:example:producer","type":"com.example.order.placed","datacontenttype":"application/json","data":{"orderId":"example-002"}}'
 ```
 
-Read what the consumer actually received for both:
+This command also prints `204`. Read what the receiver got:
 
 ```console
 $ docker compose logs receiver --no-color
@@ -158,7 +204,7 @@ receiver-1  | {"headers": {"ce-specversion": "1.0", "ce-id": "00001", "ce-source
 receiver-1  | {"headers": {"Content-Type": "application/cloudevents+json"}, "body": "{\"specversion\":\"1.0\",\"id\":\"00002\",\"source\":\"urn:example:producer\",\"type\":\"com.example.order.placed\",\"datacontenttype\":\"application/json\",\"data\":{\"orderId\":\"example-002\"}}"}
 ```
 
-The first line shows the binary-mode attributes arriving as separate `ce-` headers with `data` as the plain body; the second shows the structured-mode event arriving as one JSON body under the `application/cloudevents+json` content type, with no `ce-` headers at all, because every attribute travelled inside the body instead. That difference is the whole content-mode rule made visible.
+The first line is the binary-mode event: separate `ce-` headers and `data` as the body. The second line is the structured-mode event: one JSON body under `application/cloudevents+json` and no `ce-` headers, because every attribute is inside the body.
 
 Stop and remove the stack:
 
@@ -168,7 +214,7 @@ $ docker compose down
 
 ### On Kubernetes With Manifests
 
-The same script runs as a Deployment, with the script itself in a ConfigMap instead of a bind mount. Save this as `receiver.yaml`:
+On a cluster, the same script runs as a Deployment, and a ConfigMap holds the script in place of the bind mount. Save this as `receiver.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -258,109 +304,295 @@ spec:
       targetPort: 8080
 ```
 
-Apply it:
+Apply the manifests:
 
 ```console
 $ kubectl apply -f receiver.yaml
 ```
 
-Wait for the pod to be ready:
+Wait for the pod to become ready. The command prints `condition met` when it is:
 
 ```console
 $ kubectl wait --for=condition=Ready pod -l app=cloudevents-receiver --timeout=60s
 ```
 
-Forward the Service to your workstation:
+Forward the Service to port 8080 on your workstation. The command keeps running until you stop it:
 
 ```console
 $ kubectl port-forward svc/cloudevents-receiver 8080:8080
 ```
 
-In a second terminal, send the same binary-mode and structured-mode requests shown above against `http://127.0.0.1:8080/`, then read what arrived from the pod's log:
+In a second terminal, send the same binary-mode and structured-mode `curl` requests from the Docker Compose steps to `http://127.0.0.1:8080/`. Then read what arrived in the pod's log:
 
 ```console
 $ kubectl logs -l app=cloudevents-receiver
 ```
 
-Before using either path for anything but a lab, put a real producer and consumer behind TLS with [the TLS and Certificates manual](/docs/tls_certificates/), and move any credentials the producer needs out of a plain manifest with [the Secrets manual](/docs/secrets/).
+The log shows the same two lines as the Docker Compose example, without the `receiver-1  |` prefix.
+
+This setup is a lab. Before you carry real events, put the producer and consumer behind TLS, as [the TLS Certificates manual](/docs/tls_certificates/) describes, and keep any credentials the producer needs out of plain manifests, as [the Secrets manual](/docs/secrets/) describes.
 
 ## The Kafka Protocol Binding
 
-Kafka's binding uses a different header prefix than HTTP, which catches people porting code between the two: in Kafka's binary mode, context attributes become Kafka record headers named `ce_<attribute>` with an **underscore**, `ce_id`, `ce_source`, `ce_specversion`, not the hyphenated `ce-` HTTP uses, and `datacontenttype` maps to a plain `content-type` header with no prefix at all. `data` is not a header; it is the Kafka record's value. In structured mode, the whole event is serialized by the chosen event format into the record value, the same way HTTP's structured mode uses the response body, and the `content-type` header, if present, names that format. The record's own key is not part of the CloudEvent at all; a producer may run an optional key-mapper function, often keyed on the `partitioning` extension attribute, to decide the Kafka key, but that function must read the event, not change it. One consequence worth knowing before you rely on Kafka's compaction: a CloudEvent with no `data` still produces a non-empty record value, because the event's metadata occupies it, so it does not behave as a Kafka tombstone record. [The Kafka manual](/docs/kafka/) covers running the broker this binding sends records to, including partition and key design in general.
+HTTP is one transport; Kafka is a common second one. A Kafka record has a key, a value and headers, and the Kafka binding says which part holds each attribute. The header prefix differs from HTTP, so consumer code copied from an HTTP consumer finds no attributes on a Kafka record.
+
+In **binary mode**:
+
+- `data` is the record value, as-is.
+- `datacontenttype` becomes a header named `content-type`, with no prefix.
+- Every other attribute becomes a header named `ce_<attribute>`, with an **underscore**: `ce_id`, `ce_source`, `ce_specversion`, `ce_type`. HTTP uses a hyphen; Kafka uses an underscore.
+
+Here is the order event as a binary-mode Kafka record:
+
+```text
+headers:
+  ce_specversion: 1.0
+  ce_id: a3b1f6e2-0001
+  ce_source: urn:example:orders
+  ce_type: com.example.order.placed
+  ce_time: 2026-12-12T09:30:00Z
+  content-type: application/json
+value:
+  {"orderId":"example-001","total":42.50}
+```
+
+Binary mode needs record headers, which Kafka added in version 0.11.0.0. With an older Kafka, the binding allows only structured mode with the JSON event format.
+
+In **structured mode**, the whole event is the record value, and the `content-type` header names the event format, such as `application/cloudevents+json`. A receiver tells the modes apart the same way an HTTP receiver does: a `content-type` that starts with `application/cloudevents` means structured mode, and anything else means binary mode.
+
+The record **key** is not part of the CloudEvent. By default, the producer's own key goes on the record. A producer may instead use a **key mapper**, a function that picks the key, for example from the `partitionkey` extension attribute. A key mapper must not change the event: it reads attributes but never adds or removes them.
+
+Events without `data` behave differently in the two modes on a compacted topic, a topic where Kafka keeps only the latest record for each key. The draft binding text on `main` documents this. In binary mode, an event with no `data` is a record with no value, which Kafka treats as a **tombstone**, a marker that deletes earlier records with that key during compaction. In structured mode, the value still holds the attributes, so the record is not a tombstone. [The Kafka manual](/docs/kafka/) covers running the broker, including partition and key design.
 
 ## The NATS Protocol Binding
 
-The NATS binding is the one binding in this manual where the released specification and the project's own in-progress draft genuinely disagree, and conflating them is an easy way to design something that only works against an unreleased NATS binding. In the **released v1.0.2 specification**, the one this manual is written against, CloudEvents over NATS supports **structured mode only, unconditionally**: the NATS message payload must be the JSON event format, with no binary mode at all. The unreleased `main`/1.0.3-wip draft adds a binary mode, but only for NATS 2.2 and later, because that is the version that introduced NATS message headers; against an older NATS server, even the draft falls back to structured mode only. Treat binary mode over NATS as draft behavior, not something you can rely on against the current released specification, and build against structured mode for NATS until a formal release says otherwise. [The NATS manual](/docs/nats/) covers running the server this binding carries events over.
+NATS is a lightweight messaging system, and its binding is the one where the released specification and the draft differ. A NATS message has a subject and a payload, and since NATS Server 2.2, it can also carry headers.
+
+- **Released v1.0.2:** NATS supports **structured mode only**. The message payload must be the JSON event format. There is no binary mode.
+- **Draft 1.0.3-wip on `main`:** NATS also supports binary mode on NATS 2.2 and later. Attributes become headers with the HTTP-style `ce-` prefix, and the receiver uses the `Content-Type` header to tell the modes apart. On a server older than 2.2, the draft still allows structured mode only.
+
+Build against structured mode for NATS. Binary mode over NATS is draft behavior, and a consumer built to the released specification does not look for attributes in headers. [The NATS manual](/docs/nats/) covers running the server.
 
 ## The MQTT Protocol Binding
 
-MQTT's binding splits along the same line MQTT itself does: whether the broker and client speak MQTT 3.1.1 or MQTT 5. **MQTT 3.1.1** has no mechanism for carrying custom metadata alongside a message, so the binding supports structured mode only there, the message payload always the JSON event format, the same constraint NATS has in its released form. **MQTT 5** added **User Properties**, arbitrary name-value pairs on a message, and the binding uses them for binary mode: `data` is the PUBLISH payload as-is, `datacontenttype` maps to MQTT 5's own `Content Type` property, and every other context attribute, core or extension, becomes a User Property with its name unchanged. A broker or client pinned to MQTT 3.1.1, which [the MQTT manual](/docs/mqtt/) notes is still common on distribution packages and older devices, cannot use CloudEvents binary mode at all; confirm which protocol version is actually in use before choosing a mode to design against.
+MQTT is a publish/subscribe protocol for small devices and unreliable networks. Its binding depends on the MQTT protocol version that the broker and clients speak, as [the MQTT manual](/docs/mqtt/#what-it-is) explains.
+
+- **MQTT 3.1.1** cannot carry custom metadata beside a message. The binding allows **structured mode only**: the payload is always the JSON event format.
+- **MQTT 5** added **User Properties**, name-value pairs on each message, and the binding uses them for binary mode. `data` is the PUBLISH payload as-is, and `datacontenttype` maps to the MQTT 5 `Content Type` property. Every other attribute becomes a User Property with its name unchanged: `id`, not `ce-id` or `ce_id`.
+
+In structured mode over MQTT 5, the `Content Type` property names the event format, such as `application/cloudevents+json`. A receiver uses that property to tell the modes apart, by the same prefix rule as HTTP.
+
+If any broker or client in the path speaks only MQTT 3.1.1, binary mode is not available. Confirm the protocol version every client uses before you choose a mode.
 
 ## Use an SDK Instead of Hand-Building Events
 
-The producer and consumer earlier in this manual build and read events by hand so the exact wire format is visible, but a real producer should build events with a maintained SDK instead, which enforces the required-attribute rules and content-mode encoding for you. The `cloudevents` GitHub organization maintains official SDKs for Go, Java, JavaScript and TypeScript, Python, C# (as `sdk-csharp`), Ruby, PowerShell, Rust, PHP and Kotlin, plus the specification repository itself; every one of those was active as of the check date. Each SDK follows the same shape: a typed event object with the required and optional attributes as fields, an encoder for each content mode, and transport bindings that build the actual HTTP, Kafka or other client call from an event you handed it, so switching a producer from binary to structured mode, or from HTTP to Kafka, is usually a matter of swapping which encoder or binding you call, not rewriting how the event itself is built. The one archived repository in the organization is `conformance`, a test-conformance project, not a language SDK, so its archival does not signal anything about the language SDKs themselves.
+The producer and consumer in [Deploy CloudEvents](#deploy-cloudevents) build and read events by hand so you can see the wire format. A real service should use an official SDK, which checks the required attributes and applies the encoding rules from the earlier sections for you, including `ce-` and `ce_` prefixes, percent-encoding and `data_base64`.
 
-## Schema and Versioning Advice
+The `cloudevents` GitHub organization maintains SDKs for Go, Java, JavaScript and TypeScript, Python, C# (the `sdk-csharp` repository), Ruby, PowerShell, Rust, PHP and Kotlin. Each SDK has the same shape:
 
-The specification deliberately leaves versioning undefined: it "does not mandate any particular pattern to be used, or even the use or consideration of versioning at all," leaving the decision to each system. The project's own non-normative primer gives working advice rather than a rule. When a change to `data` stays backward compatible, keep the same `type` value; when it does not, change `type` and consider having the producer emit both the old and new type for a transition period so existing consumers are not broken outright. A common convention some teams use, though the specification does not mandate it, is to fold a version number into `type` itself, for example moving from `com.example.order.placed` to `com.example.order.placed.v2` on an incompatible change, so a consumer can filter on the exact type it understands rather than inspecting `data` to tell versions apart.
+- An event object with the attributes as fields.
+- An encoder for each content mode.
+- Transport bindings that turn an event into an HTTP request, a Kafka record or another transport's message.
 
-Treat `dataschema` as informational, mainly useful during development and for tooling, not as a contract a consumer can rely on at runtime the way it might rely on `type`; update it alongside an incompatible `type` change, or keep its URI stable and update the schema the URI serves instead, which is simpler for producers but harder for a consumer that cached the old content. Favor extension attributes, not a bigger `data` payload, for metadata that routing or processing needs to see without parsing the payload, keeping the 8 KiB header-size caution from [Required and Optional Attributes](#required-and-optional-attributes) in mind for anything carried over HTTP binary mode.
+To move a producer from binary to structured mode, or from HTTP to Kafka, you change which encoder or binding you call. The code that builds the event stays the same. Pick the repository named `sdk-<language>` for your language. The organization's one archived repository, `conformance`, is a test project, not an SDK.
+
+## Change an Event Without Breaking Consumers
+
+Every event's `data` changes over time, and existing consumers break if a change is not planned. The specification does not require any versioning scheme; it leaves the choice to each producer. The primer gives this advice for the two attributes that matter, `type` and `dataschema`.
+
+For `type`:
+
+- When `data` changes in a backward-compatible way, such as a new optional field, keep the same `type`.
+- When `data` changes in an incompatible way, such as a removed or renamed field, change `type`. Consider having the producer send both the old and the new event for a transition period, so existing consumers keep working.
+
+A common way to change `type` is to add a version, for example `com.example.order.placed` becomes `com.example.order.placed.v2`. The primer also allows a date in the value, or no version at all. With a version in `type`, a consumer subscribes to the exact type it understands and never has to inspect `data` to find the version.
+
+For `dataschema`:
+
+- Treat it as information for developers and tooling, not as a runtime contract. Consumers should route and filter on `type`.
+- On a backward-compatible change, give `dataschema` a new URI. The alternative is to keep the URI and change the schema served at it. That is simpler for producers but worse for consumers that cache schemas by URI.
+- On an incompatible change, change `dataschema` together with `type`.
+
+When routers or consumers need a value without parsing `data`, put it in an extension attribute. Keep the HTTP header size warning from [Required and Optional Attributes](#required-and-optional-attributes) in mind for events sent in HTTP binary mode.
 
 ## When It Breaks
 
-### A Consumer Reads the Wrong Fields for a Message
+Most CloudEvents failures have one cause: the producer and the consumer disagree about where an attribute travels or how it is encoded. Each entry below starts with what you see.
 
-Symptom: a consumer expects `ce-` headers but finds the attributes missing, or expects a JSON body but gets an empty one. Cause: the message arrived in the other content mode than the consumer assumed. Check the `Content-Type` the message actually carried; a prefix of `application/cloudevents` means structured mode, anything else means binary mode. Fix the consumer to check that header before deciding where to look, rather than assuming one mode.
+### A Consumer Finds No Attributes Where It Looks
 
-### A Required Attribute Is Missing or Empty
+Symptom: the consumer expects `ce-` headers and finds none, or expects a JSON event body and finds only the payload.
 
-Symptom: an SDK or a strict consumer rejects an event outright. Cause: `id`, `source`, `specversion` or `type` is missing, or present but an empty string, which the specification treats the same as missing. Print the raw attributes the producer sent, in whichever content mode it used, and compare them against the four required attributes in [Required and Optional Attributes](#required-and-optional-attributes); fix the producer, since a strict consumer rejecting an invalid event is working as intended.
+Cause: the event arrived in the other content mode. The producer chooses the mode; the consumer must not assume it.
 
-### Two Events Share an id and source but Are Not Duplicates
+To tell which mode arrived, send the producer's event to the lab receiver from [Deploy CloudEvents](#deploy-cloudevents) and read the log line:
 
-Symptom: a consumer silently drops what the producer intended as two distinct events, treating them as a repeat. Cause: the producer reused an `id` for a genuinely new event instead of only for resending an identical one after a transport error, breaking the uniqueness guarantee the specification places on the `source` plus `id` pair. Fix the producer to generate a fresh `id` for every new occurrence; a consumer that treats a repeated pair as a duplicate is following the specification correctly.
+```console
+$ docker compose logs receiver --no-color
+```
 
-### A Kafka Consumer Never Sees the ce- Headers It Expects
+A `Content-Type` that starts with `application/cloudevents-batch` means batched mode. Any other value that starts with `application/cloudevents` means structured mode. Anything else means binary mode. Fix the consumer to read `Content-Type` first and then look in the headers or the body, or use an SDK, which does this for you.
 
-Symptom: code ported from an HTTP consumer finds no `ce-id` or `ce-source` header on a Kafka record. Cause: the Kafka binding uses an underscore prefix, `ce_id`, not the hyphenated `ce-id` HTTP uses, and `datacontenttype` has no prefix at all on Kafka. Read the record's actual header names before assuming the binding is broken; the fix is almost always correcting the prefix the consumer code looks for.
+### A Strict Consumer Rejects an Event as Invalid
 
-### A Binary-Mode CloudEvent Over MQTT Never Arrives With Its Attributes
+Symptom: an SDK or a validating consumer refuses the event.
 
-Symptom: context attributes are missing on an MQTT message that was built assuming binary mode. Cause: the broker or client is on MQTT 3.1.1, which has no User Properties and therefore no binary mode in this binding at all; only MQTT 5 supports it. Confirm the protocol version in use, as [the MQTT manual](/docs/mqtt/) covers, and send structured mode unconditionally if any client might still be on 3.1.1.
+Causes, most likely first:
 
-### An HTTP Request Is Rejected Before the Receiver Even Logs It
+1. A required attribute (`id`, `source`, `specversion` or `type`) is missing, or present as an empty string, which counts as missing.
+2. `specversion` is not the string `1.0`.
+3. An attribute name breaks the naming rule, for example `eventId` with an uppercase letter or `tenant_id` with an underscore.
 
-Symptom: a producer's request to an HTTP receiver fails at the connection or framing level, never reaching the application code that would log the event's attributes. Cause: binary mode put too many extension attributes into headers, and the combined header size crossed a limit the HTTP server enforces before your code runs, sometimes as low as 8 KiB. Count how many extension attributes the event carries and how large each one's value is; move metadata that is not needed for routing into `data` instead, or switch that producer to structured mode, which carries every attribute inside the body instead of headers.
+Print the attributes the producer sent, in whichever content mode it used, with the receiver log above. Compare them with [Required and Optional Attributes](#required-and-optional-attributes). Fix the producer. A strict consumer that rejects an invalid event is working correctly.
+
+### Two Distinct Events Are Dropped as Duplicates
+
+Symptom: the consumer processes one event and silently drops a second one that the producer meant as a new event.
+
+Cause: the producer reused an `id` within the same `source` for a new occurrence. The specification lets a consumer treat two events with the same `source` and `id` as duplicates, so the consumer is right.
+
+To confirm, compare the `id` and `source` of the processed and the dropped event in the producer's log or the receiver log. Fix the producer to create a new `id`, such as a UUID, for every new occurrence and to reuse an `id` only when it resends the same event. If several producers share one `source`, they must coordinate so their `id` values never collide.
+
+### A Kafka Consumer Finds No `ce-id` Header
+
+Symptom: consumer code moved from HTTP finds no `ce-id` or `ce-source` header on a Kafka record.
+
+Cause: the Kafka binding uses an underscore prefix, `ce_id`, and maps `datacontenttype` to a plain `content-type` header. A second cause is a structured-mode record, which carries the attributes in the value, not in headers.
+
+Print the real header names and values of a few records with the Kafka console consumer:
+
+```console
+$ bin/kafka-console-consumer.sh --bootstrap-server <broker>:9092 --topic <topic> --from-beginning --max-messages 5 --formatter-property print.headers=true
+```
+
+The `--formatter-property` flag exists since Kafka 4.2. On an older Kafka, use `--property print.headers=true` instead, as [the Kafka manual](/docs/kafka/) explains.
+
+Fix the prefix the consumer looks for, or use the SDK's Kafka binding. If the headers show only `content-type: application/cloudevents+json`, read the attributes from the value.
+
+### Events Without Data Disappear From a Compacted Kafka Topic
+
+Symptom: on a topic with log compaction, events that carry no `data` vanish, and earlier records with the same key vanish with them.
+
+Cause: in Kafka binary mode, an event with no `data` is a record with no value, and Kafka treats that as a tombstone that deletes the key during compaction.
+
+Show the topic's configuration, as [the Kafka manual](/docs/kafka/#topics-and-partitions) does:
+
+```console
+$ bin/kafka-configs.sh --bootstrap-server <broker>:9092 --entity-type topics --entity-name <topic> --describe
+```
+
+A `cleanup.policy` that includes `compact` confirms the cause. Fix it by sending events without `data` in structured mode, whose record value always holds the attributes, or by not using compaction on that topic.
+
+### MQTT Messages Arrive Without Their Attributes
+
+Symptom: a subscriber receives the payload of an event sent in binary mode but finds no attributes.
+
+Causes, most likely first:
+
+1. A client or broker in the path speaks only MQTT 3.1.1, which has no User Properties. Binary mode works only with MQTT 5.
+2. The subscriber looks for `ce-` or `ce_` names. MQTT 5 User Properties use the attribute names unchanged.
+
+Subscribe with MQTT 5 and print the `Content Type` property, the User Properties and the payload of each message:
+
+```console
+$ mosquitto_sub -h <host> -p <port> --cafile <ca> -u <user> -P <pass> -V 5 -t '<topic>' -F '%C | %P | %p'
+```
+
+If the User Properties are empty, find the client or broker that uses MQTT 3.1.1, as [the MQTT manual](/docs/mqtt/) covers, and send structured mode until every client uses MQTT 5.
+
+### A NATS Consumer Cannot Find the Event Attributes
+
+Symptom: a NATS consumer gets a payload that is not a JSON event, or gets an event with attributes in headers it does not read.
+
+Cause: the producer uses the draft binary mode, and the consumer follows the released specification, which allows only structured mode.
+
+Watch the messages on the subject; the NATS CLI shows each message's headers and payload:
+
+```console
+$ nats sub <subject>
+```
+
+If you see `ce-` headers and a bare payload, the producer uses binary mode. Fix the producer to send structured mode, the JSON event format in the payload.
+
+### An HTTP Request Fails Before the Receiver Logs It
+
+Symptom: the producer gets an error such as `431 Request Header Fields Too Large` or `400 Bad Request`, and the receiving application never logs the event.
+
+Cause: in binary mode, the extension attributes and long attribute values made the request headers larger than the server, proxy or load balancer allows. Some limits are as low as 8 KiB.
+
+Send the request with `curl -v` to see the status line and every header the producer sends. Count the extension attributes and the length of each value. Fix it by moving metadata that routing does not need into `data`, or by switching the producer to structured mode, which carries every attribute in the body.
+
+### Attribute Values Show Percent Signs or Garbled Text
+
+Symptom: over HTTP binary mode, a `subject` or extension value arrives as `order%20placed`, or as broken characters.
+
+Causes: the receiver does not percent-decode `ce-` header values, or the producer sent characters outside printable ASCII without encoding them.
+
+Look at the raw header in the receiver log. A `%20` or `%C3%A9` sequence means the value is encoded and the receiver must decode it once. Raw non-ASCII bytes mean the producer must encode. Fix the side that skipped the step, or use an SDK on both sides.
+
+### A Structured JSON Event Has No `data` Member
+
+Symptom: the consumer reads `data` from a structured JSON event and gets nothing, although the producer sent a payload.
+
+Cause: the payload is binary, such as Protobuf or an image, so the JSON event format stored it Base64-encoded in `data_base64`.
+
+Search the event body in the receiver log for `data_base64`. Fix the consumer to read `data_base64` when it is present and Base64-decode it, or use an SDK, which does this automatically.
 
 ## Quick Reference
 
+The tables below collect the attributes, the per-transport mappings and the commands from the body of this manual.
+
 | Attribute | Required | Meaning |
 | --- | --- | --- |
-| `id` | Yes | Unique within the producer's scope, paired with `source` |
-| `source` | Yes | URI-reference identifying the producing context |
-| `specversion` | Yes | Literal `1.0` for this entire 1.0.x line |
-| `type` | Yes | Producer-defined occurrence type |
+| `id` | Yes | Unique within the producer's scope; the pair of `source` and `id` is unique per event |
+| `source` | Yes | URI-reference for the context that produced the event |
+| `specversion` | Yes | The string `1.0` for every 1.0.x release |
+| `type` | Yes | Producer-defined event type, such as `com.example.order.placed` |
 | `datacontenttype` | No | Media type of `data` |
-| `dataschema` | No | URI identifying a schema for `data` |
+| `dataschema` | No | URI of the schema `data` follows |
 | `subject` | No | Subject of the event within `source` |
 | `time` | No | RFC 3339 timestamp |
 
-| Transport | Binary Mode | Structured Mode |
+Attribute names: lowercase `a` to `z` and `0` to `9` only, 20 characters or fewer recommended.
+
+| Transport | Binary mode | Structured mode |
 | --- | --- | --- |
-| HTTP | `ce-<attr>` headers, `data` as body | One body, `Content-Type: application/cloudevents+json` |
-| Kafka | `ce_<attr>` headers (underscore), `content-type` with no prefix | One record value, `content-type` names the format |
-| NATS (released v1.0.2) | Not supported | Always; payload is the JSON event format |
-| NATS (unreleased 1.0.3-wip) | NATS 2.2 and later only | Earlier than NATS 2.2 |
-| MQTT 3.1.1 | Not supported | Always; payload is the JSON event format |
-| MQTT 5 | Via User Properties | Supported |
+| HTTP | `ce-<attribute>` headers, `data` as body, `Content-Type` for `datacontenttype` | One body, `Content-Type: application/cloudevents+json` |
+| HTTP batched | Not applicable | Array body, `Content-Type: application/cloudevents-batch+json`, only when the receiver asks |
+| Kafka 0.11.0.0 and later | `ce_<attribute>` headers (underscore), `content-type` with no prefix, `data` as value | One record value, `content-type` names the event format |
+| Kafka 0.10 and earlier | Not supported | Required, JSON event format |
+| NATS (released v1.0.2) | Not supported | Required, JSON event format |
+| NATS (draft 1.0.3-wip) | NATS 2.2 and later, `ce-<attribute>` headers | Supported; required before NATS 2.2 |
+| MQTT 3.1.1 | Not supported | Required, JSON event format |
+| MQTT 5 | User Properties with unchanged names, `Content Type` property for `datacontenttype` | `Content Type` property names the event format |
+
+| Rule | Value |
+| --- | --- |
+| Mode detection | `Content-Type` starts with `application/cloudevents-batch`: batched; starts with `application/cloudevents`: structured; anything else: binary |
+| HTTP header values | Percent-encode space, `"`, `%` and anything outside printable ASCII; decode once |
+| Binary payload in JSON format | `data_base64`, Base64-encoded; never together with `data` |
+| Header size caution | Servers can reject headers above 8 KiB; keep extensions few and small |
+
+| Task | Command |
+| --- | --- |
+| Send a binary-mode event over HTTP | `curl -X POST <url> -H "ce-specversion: 1.0" -H "ce-id: <id>" -H "ce-source: <source>" -H "ce-type: <type>" -H "Content-Type: application/json" -d '<data>'` |
+| Send a structured-mode event over HTTP | `curl -X POST <url> -H "Content-Type: application/cloudevents+json" -d '<event-json>'` |
+| Show Kafka record headers (Kafka 4.2 and later; older: `--property`) | `bin/kafka-console-consumer.sh --bootstrap-server <broker>:9092 --topic <topic> --formatter-property print.headers=true` |
+| Show a Kafka topic's cleanup policy | `bin/kafka-configs.sh --bootstrap-server <broker>:9092 --entity-type topics --entity-name <topic> --describe` |
+| Show MQTT 5 User Properties | `mosquitto_sub ... -V 5 -t '<topic>' -F '%C \| %P \| %p'` |
+| Watch NATS messages and headers | `nats sub <subject>` |
 
 ## Sources
 
-- [CloudEvents core specification, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md): the required and optional attributes and the extension mechanism.
-- [CloudEvents HTTP protocol binding, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/http-protocol-binding.md): the `ce-` header prefix and content-mode detection.
-- [CloudEvents Kafka protocol binding, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/kafka-protocol-binding.md): the `ce_` header prefix and record value mapping.
-- [CloudEvents NATS protocol binding, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/nats-protocol-binding.md) and the [unreleased main-branch draft](https://github.com/cloudevents/spec/blob/main/cloudevents/bindings/nats-protocol-binding.md): the released structured-only rule and the draft's NATS 2.2 binary mode addition.
-- [CloudEvents MQTT protocol binding, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/mqtt-protocol-binding.md): the MQTT 3.1.1 and MQTT 5 User Properties split.
-- [CloudEvents primer](https://github.com/cloudevents/spec/blob/main/cloudevents/primer.md): extension-size guidance, versioning advice, and `dataschema` usage.
-- [CloudEvents SDKs](https://github.com/cloudevents): the maintained SDK repositories for each language.
-- [CNCF project page for CloudEvents](https://www.cncf.io/projects/cloudevents/): the 2024-01-25 graduation date.
+- [CloudEvents core specification, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md): the required and optional attributes, the attribute naming rule and the extension mechanism.
+- [CloudEvents HTTP protocol binding, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/http-protocol-binding.md): the three content modes, the `ce-` header prefix, mode detection and header percent-encoding.
+- [CloudEvents JSON event format, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/formats/json-format.md): the `application/cloudevents+json` and batch media types, the implied `application/json` content type and `data_base64`.
+- [CloudEvents Kafka protocol binding, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/kafka-protocol-binding.md) and the [draft on `main`](https://github.com/cloudevents/spec/blob/main/cloudevents/bindings/kafka-protocol-binding.md): the `ce_` header prefix, the Kafka 0.11.0.0 header requirement, key mapping, and the tombstone behavior the draft documents.
+- [CloudEvents NATS protocol binding, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/nats-protocol-binding.md) and the [draft on `main`](https://github.com/cloudevents/spec/blob/main/cloudevents/bindings/nats-protocol-binding.md): the released structured-only rule and the draft's binary mode for NATS 2.2 and later.
+- [CloudEvents MQTT protocol binding, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/mqtt-protocol-binding.md): structured-only MQTT 3.1.1 and MQTT 5 User Properties.
+- [CloudEvents extensions, v1.0.2](https://github.com/cloudevents/spec/tree/v1.0.2/cloudevents/extensions): the partitioning, sequence and distributed tracing extensions.
+- [CloudEvents primer, v1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/primer.md): extension size guidance, the 8 KiB header warning, and versioning advice for `type` and `dataschema`.
+- [CloudEvents specification releases](https://github.com/cloudevents/spec/releases) and the [version 2 consideration list](https://github.com/cloudevents/spec/blob/main/cloudevents/v2.md): the v1.0.2 release date and the status of a possible version 2.
+- [CloudEvents GitHub organization](https://github.com/cloudevents): the official SDK repositories for each language.
+- [CNCF project page for CloudEvents](https://www.cncf.io/projects/cloudevents/): graduated status and the 2024-01-25 graduation date.
+- [`mosquitto_sub` reference](https://mosquitto.org/man/mosquitto_sub-1.html): the `-V` protocol version option and the `%C` and `%P` output formats.

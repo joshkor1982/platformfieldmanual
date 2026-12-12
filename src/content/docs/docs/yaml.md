@@ -10,13 +10,13 @@ Download the [YAML PDF](/field-manuals/yaml.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers YAML as a platform engineer meets it: the structure of mappings and sequences, how a plain value becomes a string, number or boolean, the quoting rules, multi-line strings, anchors, aliases and merge keys, several documents in one file, comments, the differences between YAML 1.1 and 1.2 and which tools follow which, tags, indentation errors, linting with yamllint, and validating files against a schema. It ends by reading a Kubernetes manifest, a Helm values file and a Compose file line by line. Querying and editing YAML from the command line with `yq` is in [the jq and yq manual](/docs/jq_yq/); this manual covers the language those tools read.
+This manual covers YAML as a platform engineer meets it: the structure of mappings and sequences, how a plain value becomes a string, number or boolean, the quoting rules, multi-line strings, anchors, aliases and merge keys, several documents in one file, comments, the differences between YAML 1.1 and 1.2 and which tools follow which, tags, indentation errors, linting with yamllint, and validating files against a schema. It ends by reading a Kubernetes manifest, a Helm values file and a Compose file line by line. Querying and editing YAML from the command line with `yq` is in [the jq and yq manual](/docs/jq_yq/); this manual covers the language those tools read. If a file fails to parse, go first to [Fix Indentation Errors](#fix-indentation-errors) and [When It Breaks](#when-it-breaks). If a value arrives as the wrong type, read [Know What Type a Scalar Becomes](#know-what-type-a-scalar-becomes).
 
 Everything was checked on 2026-12-12 against the specification and the projects' official documentation. The manual follows the **YAML 1.2.2** specification, revised 2021-10-01, and notes where tools still follow YAML 1.1. Tool behavior was checked with **yamllint 1.38.0** (released 2026-01-13), **PyYAML 6.0.3** (6.0.4, released 2026-11-20, is the current release), `kubectl` against a test cluster, Helm, and **Docker Compose 5.8.1**. You need a text editor and, for the validation steps, the tools from [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/) and [the Docker manual](/docs/docker/).
 
 ## What YAML Is
 
-YAML is a text format for structured data. It describes the same things JSON does (maps of keys to values, ordered lists, strings, numbers, booleans and null) with less punctuation: indentation shows nesting, and most strings need no quotes. That makes it pleasant for humans to write, which is why Kubernetes manifests, Helm values, Compose files, Ansible playbooks and most CI pipelines use it.
+YAML (the name stands for "YAML Ain't Markup Language") is a text format for structured data. It describes the same things JSON (JavaScript Object Notation) does: maps of keys to values, ordered lists, strings, numbers, booleans and null. It uses less punctuation: indentation shows nesting, and most strings need no quotes. People find it easier to read and write than JSON, which is why Kubernetes manifests, Helm values, Compose files, [Ansible](/docs/ansible/) playbooks and most continuous integration (CI) pipelines use it.
 
 A YAML file is built from three kinds of **node**:
 
@@ -40,7 +40,7 @@ One idea explains most YAML surprises: **the parser, not you, decides the type o
 
 ## Write Mappings and Sequences
 
-Structure comes first, because every other rule sits on top of it. YAML marks nesting with indentation, and indentation must be **spaces**. The specification forbids tab characters in indentation; a tab produces an error such as `found character '\t' that cannot start any token`.
+Start with structure, because every other rule depends on it. YAML marks nesting with indentation, and indentation must be **spaces**. The specification forbids tab characters in indentation; a tab produces an error such as `found character '\t' that cannot start any token`.
 
 Use the same number of spaces for every level in a file; two is the convention for Kubernetes and Compose. A key followed by a colon and a newline opens a nested mapping or sequence:
 
@@ -57,7 +57,7 @@ spec:
 
 Each `- ` starts one item of a sequence. An item can itself be a mapping, as `containers` shows: `name` and `image` belong to the same item because they line up with each other, two spaces past the dash.
 
-A sequence inside a mapping may also sit at the same indentation as its key, a style called an **indentless sequence**. Both forms parse the same; yamllint's default configuration asks for the indented form, and you should pick one per repository:
+A sequence inside a mapping may also sit at the same indentation as its key, a style called an **indentless sequence**. Both forms parse the same. yamllint's default configuration asks for the indented form. Pick one form and use it in every file of a repository:
 
 ```yaml
 containers:
@@ -77,7 +77,7 @@ nodeSelector: {}
 
 Use flow style for short lists of strings and for empty collections (`[]`, `{}`); use block style for anything nested. Inside flow style, commas and brackets are special, so quote values that contain them.
 
-Keys in one mapping must be unique; the specification makes a duplicate key an error. Many parsers do not enforce that and silently keep the last value, so a duplicated `env` block in a manifest drops the first one without a word. yamllint's `key-duplicates` rule catches it.
+Keys in one mapping must be unique; the specification makes a duplicate key an error. Many parsers do not enforce that and silently keep the last value, so a duplicated `env` block in a manifest drops the first one with no error or warning. yamllint's `key-duplicates` rule catches it.
 
 ## Know What Type a Scalar Becomes
 
@@ -198,7 +198,7 @@ Use anchors for real repetition within one file, and keep them close to their al
 
 ## Put Several Documents in One File
 
-A Kubernetes manifest often holds a ConfigMap, a Deployment and a Service in one file. YAML allows several **documents** in one stream, separated by a line holding only `---`. A line of `...` ends a document explicitly, which matters only when streaming.
+A Kubernetes manifest often holds a ConfigMap, a Deployment and a Service in one file. YAML allows several **documents** in one stream, separated by a line holding only `---`. A line of `...` ends a document explicitly. You need it only when a program reads documents from a stream that stays open, such as a pipe, and must know where each one ends.
 
 ```yaml
 apiVersion: v1
@@ -220,7 +220,7 @@ Tools differ in how they treat several documents. `kubectl apply -f` applies eac
 
 A `#` starts a comment that runs to the end of the line. It must be at the start of a line or preceded by a space; `a#b` is a plain string, while `a #b` is `a` followed by a comment. YAML has no block comments.
 
-Most parsers throw comments away. A program that loads YAML and writes it back, such as a script using PyYAML, loses every comment in the file. Tools built to edit YAML in place, such as `yq`, keep most of them. Write comments that explain why a value is what it is, such as why a string is quoted, because the parser will not preserve the reasoning anywhere else.
+Most parsers discard comments. A program that loads YAML and writes it back, such as a script using PyYAML, loses every comment in the file. Tools built to edit YAML in place, such as `yq`, keep most of them. Write comments that explain why a value is what it is, such as why a string is quoted, because the parser will not preserve the reasoning anywhere else.
 
 ## Know Which YAML Version Your Tool Speaks
 
@@ -248,7 +248,7 @@ version: 1.10
 on: push
 ```
 
-Load it with PyYAML, which implements YAML 1.1:
+PyYAML is the Python YAML library that Ansible and yamllint use, and it implements YAML 1.1. If `import yaml` fails, install it with `python3 -m pip install --user pyyaml`. Load the file with PyYAML and print the result:
 
 ```console
 $ python3 -c 'import yaml; print(yaml.safe_load(open("types.yaml")))'
@@ -310,9 +310,9 @@ PyYAML reports `expected <block end>, but found '<block mapping start>'` at line
 
 Configure your editor to insert spaces for the Tab key in YAML files, show whitespace, and draw indentation guides. An `.editorconfig` entry with `indent_style = space` for `*.{yaml,yml}` sets that for everyone on the project.
 
-## Lint With yamllint
+## Lint With `yamllint`
 
-A file that parses can still hold the traps above: duplicated keys, `yes` where you meant a string, an octal mode. yamllint checks YAML for both syntax errors and those risky constructs. It is a Python program built on PyYAML.
+A file that parses can still hold the traps above: duplicated keys, `yes` where you meant a string, an octal mode. A **linter** is a program that checks source files for errors and risky patterns without running them. yamllint is the common linter for YAML: it reports syntax errors and those risky constructs. It is a Python program built on PyYAML.
 
 Install it with pip:
 
@@ -326,7 +326,7 @@ Homebrew and most Linux distributions also package it as `yamllint`. Check every
 $ yamllint .
 ```
 
-Each finding gives the line and column, the level (`error` or `warning`), the message and the rule name. yamllint exits 1 when it finds errors; warnings alone exit 0 unless you pass `--strict`, which makes them fail too. Use `--strict` in CI:
+Each finding gives the line and column, the level (`error` or `warning`), the message and the rule name. yamllint exits with status 1 when it finds errors. Warnings alone exit with status 0, unless you pass `--strict`, which makes yamllint exit with status 2 when it finds warnings. Use `--strict` in CI so that warnings fail the build:
 
 ```console
 $ yamllint --strict .
@@ -337,7 +337,7 @@ The default configuration enables most rules. The ones that matter most for plat
 | Rule | Catches |
 | --- | --- |
 | `key-duplicates` | The same key twice in a mapping |
-| `truthy` | `yes`, `no`, `on`, `off` and other non-`true`/`false` booleans, in values and keys |
+| `truthy` | `yes`, `no`, `on`, `off` and other non-`true`/`false` booleans, in values and keys (a warning by default) |
 | `octal-values` | `0755` and `0o755` (disabled by default) |
 | `indentation` | Inconsistent indentation; by default it wants sequences indented under their key |
 | `anchors` | Aliases with no matching anchor |
@@ -399,7 +399,7 @@ For Helm charts, a `values.schema.json` file in the chart makes `helm install`, 
 
 ## Read the Files You Deploy
 
-YAML itself is not deployed; the files written in it are. This section reads three of them line by line, naming the YAML feature behind each choice, and then validates each with the tools from the previous sections.
+Every rule so far shows up in the files you deploy most often. This section reads three of them line by line, names the YAML feature behind each choice, and then validates each file with the tools from the previous sections.
 
 ### A Kubernetes Manifest
 
@@ -532,7 +532,7 @@ The YAML features at work:
 
 - **Nested mappings** that mirror the chart's own `values.yaml`. Helm merges maps key by key, so `image.tag` here overrides only the tag and keeps the chart's `pullPolicy`.
 - **Quoted strings** for the image tag and the annotation. A tag written `tag: 1.30` renders as `nginx:1.3`, and an unquoted `true` annotation is rejected by the API server because annotation values must be strings.
-- **`null`**, which in a Helm values file deletes the key from the chart's defaults instead of setting it to an empty value. How the template then renders the missing key is up to the chart.
+- **`null`**, which in a Helm values file deletes the key from the chart's defaults instead of setting it to an empty value. How the template then renders the missing key is up to the chart. A template that wraps the probe in `with` or `if` leaves it out. A template that writes it unconditionally renders `livenessProbe: null`, which the API server reads as no probe.
 - **An empty flow sequence**, `[]`, stating explicitly that there are no tolerations.
 
 Values passed with `--set` on the command line follow Helm's own parsing rules, not YAML's; use `--set-string` when a value must stay a string. [The Helm manual](/docs/helm/) covers values precedence in full.
@@ -627,7 +627,7 @@ Run the full field validation on the server; the `demo` namespace must exist:
 $ kubectl apply --dry-run=server -f deployment.yaml
 ```
 
-Render the chart with your values file and read the result:
+Render the chart with your values file and read the result. `./web` is the chart directory, for example one made with `helm create web`. `helm template` runs locally and needs no cluster:
 
 ```console
 $ helm template web ./web -f values.yaml
@@ -639,7 +639,7 @@ Then pipe the same render into a server dry run, which catches values the chart 
 $ helm template web ./web -f values.yaml | kubectl apply --dry-run=server -n demo -f -
 ```
 
-Validate the Compose file and print it with every anchor, merge and variable resolved:
+Validate the Compose file and print it with every anchor, merge and variable resolved. Run it in the directory that holds `compose.yaml`; it reads the file and needs no running containers:
 
 ```console
 $ docker compose config
@@ -667,22 +667,50 @@ Move the field to the right level, then confirm with `kubectl apply --dry-run=se
 
 Symptom: `json: cannot unmarshal bool into Go struct field ConfigMap.data of type string`, or the same message for an annotation, label or `env` value.
 
-A plain `yes`, `no`, `on`, `off`, `true` or `false` was read as a boolean, and the field takes a string. The same happens with numbers: `value: 8080` in a Pod's `env` fails with `cannot unmarshal number into Go struct field EnvVar.spec.containers.env.value of type string`. Quote the value:
+A plain `yes`, `no`, `on`, `off`, `true` or `false` was read as a boolean, and the field takes a string. The same happens with numbers: `value: 8080` in a Pod's `env` fails with `cannot unmarshal number into Go struct field EnvVar.spec.containers.env.value of type string`. The field name in the message, such as `ConfigMap.data` or `EnvVar.spec.containers.env.value`, tells you which part of the file to look at. yamllint's `truthy` rule finds the boolean cases. For numbers, read the values of that field. Quote the value:
 
 ```yaml
 data:
   enabled: "yes"
 ```
 
+Confirm the fix against the API server without saving anything:
+
+```console
+$ kubectl apply --dry-run=server -f <file>
+```
+
 ### Mapping Values Are Not Allowed
 
 Symptom: a parser stops with `mapping values are not allowed here` or, from `kubectl`, `mapping values are not allowed in this context`, with a line number.
 
-A plain value contains `: `, for example `command: echo note: done`, or a line is indented under a scalar so that it looks like a key inside a string. Quote the value, or fix the indentation so the key lines up with its siblings. Check the file in isolation:
+There are two causes. In both, the line and column in the message point at the colon the parser rejected. Open that line to tell the causes apart:
+
+- The colon is inside a value, for example the second colon in `command: echo note: done`. A plain value cannot contain `: `. Quote the value: `command: "echo note: done"`.
+- The colon follows a key that is indented further than the line above, and that line already has a value, as `image` does here under `name: web`. The parser reads the deeper line as part of the value above it. Line the key up with its siblings.
+
+```text
+name: web
+  image: nginx
+```
+
+Check the file in isolation:
 
 ```console
 $ yamllint <file>
 ```
+
+### Did Not Find Expected Key or Expected Block End
+
+Symptom: a parser stops with `did not find expected key` (Go tools such as `kubectl` and Helm) or `expected <block end>, but found '<block mapping start>'` (PyYAML).
+
+A line is indented one or more spaces off from its siblings, so the parser cannot tell which mapping or sequence it belongs to. The reported line is often the line **after** the mistake. Print the lines around it with their line numbers. Replace `<start>` and `<end>` with line numbers a few lines before and after the reported line:
+
+```console
+$ cat -n <file> | sed -n '<start>,<end>p'
+```
+
+Compare the indentation of each key with the keys at the same level. Fix the indentation as shown in [Fix Indentation Errors](#fix-indentation-errors), then run `yamllint <file>` to confirm the file parses.
 
 ### Found Character That Cannot Start Any Token
 
@@ -698,15 +726,21 @@ Replace each tab with spaces. With another character, such as `@` or a backtick,
 
 ### A Value Changed Type After a Tool Read It
 
-Symptom: a version `1.10` arrives as `1.1`, a country code `NO` arrives as `false`, a port mapping `22:22` arrives as `1342`, or a ZIP code `01234` loses its leading zero.
+Symptom: a version `1.10` arrives as `1.1`, a country code `NO` arrives as `false`, a port mapping `22:22` arrives as `1342`, or a postal code `01234` arrives as a number: 668 in a YAML 1.1 tool, which reads the leading zero as octal, or 1234 in a YAML 1.2 tool.
 
-The value was unquoted, and the tool's schema turned it into a number or a boolean; the YAML 1.1 rules in [Know Which YAML Version Your Tool Speaks](#know-which-yaml-version-your-tool-speaks) produce most of these. Find every unquoted value that a YAML 1.1 parser would convert:
+The value was unquoted, and the tool's schema turned it into a number or a boolean; the YAML 1.1 rules in [Know Which YAML Version Your Tool Speaks](#know-which-yaml-version-your-tool-speaks) produce most of these. Find the unquoted booleans and octal numbers with yamllint:
 
 ```console
 $ yamllint -d '{extends: default, rules: {truthy: enable, octal-values: enable}}' <file>
 ```
 
-Quote the value. For values passed on the Helm command line, use `--set-string`.
+yamllint does not flag numbers such as `1.10` or base-60 values such as `22:22`. To see every value as a YAML 1.1 parser reads it, load the file with PyYAML and print each document:
+
+```console
+$ python3 -c 'import sys, yaml; [print(d) for d in yaml.safe_load_all(open(sys.argv[1]))]' <file>
+```
+
+Any value printed without quotes, such as `False`, `493` or `1.1`, is not a string. Quote the value in the file. For values passed on the Helm command line, use `--set-string`.
 
 ### The API Rejects a File Mode
 
@@ -720,7 +754,21 @@ $ kubectl get pod <name> -o jsonpath='{.spec.volumes[*].configMap.defaultMode}'
 
 Write modes as decimal integers: `420` for `0644`, `292` for `0444`, `493` for `0755`, `256` for `0400`.
 
-### yamllint Fails on Helm Templates
+### A Token or Script Has an Extra or Missing Newline
+
+Symptom: a password or token from a Secret fails authentication although it looks right, a header built from a value has a line break in it, or a script or certificate from a ConfigMap is missing its last newline.
+
+A literal block (`|`) with no chomping indicator ends the value with one newline, and the program uses that newline as part of the token. The opposite case is `|-`, which strips the final newline that some files need. Print the value as a JSON string, so that a trailing newline shows as `\n`:
+
+```console
+$ yq -o=json '.stringData.token' <file>
+```
+
+Output such as `"s3cr3t-value\n"` shows that the value ends with a newline.
+
+Use `|-` for tokens, passwords and one-line values, or write them as a quoted string. Keep `|` for files that end with a newline. [Write Multi-Line Strings](#write-multi-line-strings) explains the chomping indicators.
+
+### `yamllint` Fails on Helm Templates
 
 Symptom: yamllint reports `too many spaces inside braces` and syntax errors on every file under a chart's `templates/` directory.
 
@@ -734,7 +782,13 @@ $ helm template web ./web -f values.yaml | yamllint -
 
 Symptom: a `<<: *defaults` line is rejected, or the merged keys are missing and a literal `<<` key appears in the parsed data.
 
-The tool follows YAML 1.2 strictly and does not support merge keys. Check the tool against the table in [Reuse Nodes With Anchors, Aliases and Merge Keys](#reuse-nodes-with-anchors-aliases-and-merge-keys). Replace the merge with plain aliases of whole nodes, or with the tool's own reuse mechanism, such as reusable workflows in GitHub Actions.
+The tool follows YAML 1.2 strictly and does not support merge keys. First confirm that the file itself is correct by expanding it with `yq`:
+
+```console
+$ yq 'explode(.)' <file>
+```
+
+If the output shows the merged keys in place, the file is correct and the tool is the problem. Check the tool against the table in [Reuse Nodes With Anchors, Aliases and Merge Keys](#reuse-nodes-with-anchors-aliases-and-merge-keys). Replace the merge with plain aliases of whole nodes, or with the tool's own reuse mechanism, such as reusable workflows in GitHub Actions.
 
 ### A Setting Is Silently Ignored
 
@@ -747,6 +801,18 @@ $ yamllint -d '{rules: {key-duplicates: enable}}' <file>
 ```
 
 Merge the two blocks into one.
+
+### Python Says Expected a Single Document in the Stream
+
+Symptom: a Python script fails with `yaml.composer.ComposerError: expected a single document in the stream` and `but found another document`.
+
+The file holds several documents separated by `---`, and the script calls `yaml.safe_load`, which accepts only one. Count the documents with the loader that accepts several:
+
+```console
+$ python3 -c 'import sys, yaml; print(len(list(yaml.safe_load_all(open(sys.argv[1])))))' <file>
+```
+
+Change the script to call `yaml.safe_load_all`, which returns one result per document, as shown in [Put Several Documents in One File](#put-several-documents-in-one-file).
 
 ## Quick Reference
 
@@ -764,7 +830,8 @@ Merge the two blocks into one.
 | Several documents | `---` between them |
 | Literal `$` in Compose | `$$` |
 | Lint | `yamllint --strict .` |
-| Parse with a YAML 1.1 loader | `python3 -c 'import sys,yaml; list(yaml.safe_load_all(open(sys.argv[1])))' <file>` |
+| Parse and print each document as YAML 1.1 reads it | `python3 -c 'import sys, yaml; [print(d) for d in yaml.safe_load_all(open(sys.argv[1]))]' <file>` |
+| Show a trailing newline in a value | `yq -o=json '.<path>' <file>` |
 | Expand anchors and merges | `yq 'explode(.)' <file>` |
 | Kubernetes parse check | `kubectl apply --dry-run=client -f <file>` |
 | Kubernetes field validation | `kubectl apply --dry-run=server -f <file>` |

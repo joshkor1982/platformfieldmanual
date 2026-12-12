@@ -10,7 +10,7 @@ Download the [Edge Hardware PDF](/field-manuals/edge_hardware.pdf) for offline u
 
 ## About This Manual
 
-This manual covers small computers that run outside a data center: single-board computers in the Raspberry Pi class, GPU edge boards in the NVIDIA Jetson class, mini PCs and fanless industrial boxes, and rugged short-depth servers. It covers choosing, storing, powering, imaging, securing, recovering and networking them, joining them to a K3s cluster, and their common field failures. It leaves out operating system hardening ([the Linux Hardening manual](/docs/linux_hardening/)), cluster node hardening ([the Node Hardening manual](/docs/node_hardening/)), Kubernetes fundamentals ([the Kubernetes manual](/docs/kubernetes/)), network fundamentals ([the Networking manual](/docs/networking/)), tunnels ([the WireGuard manual](/docs/wireguard/)) and packaging for disconnected sites ([the Zarf manual](/docs/zarf/)). It is for platform engineers who buy, build, ship and support edge devices; read the Networking and Kubernetes manuals first if those topics are new.
+This manual covers small computers that run outside a data center: single-board computers in the Raspberry Pi class, GPU edge boards in the NVIDIA Jetson class, mini PCs and fanless industrial boxes, and rugged short-depth servers. It covers choosing, storing, powering, imaging, securing, recovering and networking them, joining them to a K3s cluster, replacing failed units, and their common field failures. It leaves out operating system hardening ([the Linux Hardening manual](/docs/linux_hardening/)), cluster node hardening ([the Node Hardening manual](/docs/node_hardening/)), Kubernetes fundamentals ([the Kubernetes manual](/docs/kubernetes/)), network fundamentals ([the Networking manual](/docs/networking/)), switch configuration ([the Network Switches manual](/docs/network_switches/)), rack server BMCs ([the Servers and Out-of-Band Management manual](/docs/servers_oob/)), UPS sizing and site power ([the Power manual](/docs/power/)), tunnels ([the WireGuard manual](/docs/wireguard/)) and packaging for disconnected sites ([the Zarf manual](/docs/zarf/)). It is for platform engineers who buy, build, ship and support edge devices; read the Networking and Kubernetes manuals first if those topics are new. If a device is failing now, go to [When It Breaks](#when-it-breaks). To bring up a new unit, start at [Image and Flash Devices](#image-and-flash-devices), then [Join an Edge Node With K3s](#join-an-edge-node-with-k3s). To swap a dead one, go to [Replace a Failed Unit](#replace-a-failed-unit).
 
 Every version, flag and default was checked against vendor and project documentation on 2026-12-12. It was written against **K3s v1.37.3+k3s1** (released 2026-12-02, the current `stable` channel), **Node Feature Discovery v0.20.1** with Helm chart **0.20.1** (released 2026-10-23), **Raspberry Pi Imager 2.0.12** (released 2026-10-08), **JetPack 7.2.2 with Jetson Linux 39.2.2**, and the images `quay.io/prometheus/node-exporter:v1.13.1` and `eclipse-mosquitto:2.1.4-alpine`. K3s is a CNCF Sandbox project, accepted on 2020-08-19; Node Feature Discovery is a Kubernetes SIGs project, not a separate CNCF project. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
@@ -24,26 +24,26 @@ Four classes of hardware cover most edge work:
 | --- | --- | --- | --- | --- |
 | Single-board computer (SBC), Raspberry Pi class | ARM64 | microSD, eMMC, or NVMe through an adapter | Serial console only | Sensor gateways, protocol bridges |
 | GPU edge board, NVIDIA Jetson class | ARM64 with an integrated GPU | eMMC or NVMe | Debug serial console; USB recovery | Video analytics and inference near the sensor |
-| Mini PC or fanless industrial box | x86-64, sometimes ARM64 | NVMe or SATA SSD | Intel AMT on some business models | Site services, small clusters |
+| Mini PC or fanless industrial box | x86-64, sometimes ARM64 | NVMe or SATA SSD | Intel Active Management Technology (AMT) on some business models | Site services, small clusters |
 | Rugged short-depth server | x86-64 | Enterprise SSDs, often with power-loss protection | A baseboard management controller (BMC) | K3s servers, storage, many workloads |
 
 Three ideas run through the rest of this manual:
 
-1. **The image is the unit of deployment.** Build one tested image per hardware class; first-boot configuration gives each unit its identity.
+1. **The image is the unit of deployment.** Build one tested image per hardware class. A small file read at first boot gives each unit its own name, network settings and credentials.
 2. **Every write and every power event is a risk.** Flash wears out, and a power cut mid-write can corrupt a filesystem. The device must survive losing power at any instant.
-3. **The recovery path cannot depend on the thing that broke.** If SSH over the primary link is the only way in, one bad network change strands the box.
+3. **The recovery path cannot depend on the thing that broke.** If SSH over the primary link is the only way in, one bad network change leaves the box unreachable until someone visits.
 
 A concrete example: a remote site runs a short-depth server as the K3s server, two Jetson-class boards running video inference, and a Raspberry Pi bridging a serial sensor to MQTT, all in one cluster. Labels and taints keep inference pods on the GPU boards and general workloads off the Pi. Each device boots a signed image and rolls back by itself if an update fails to come up healthy.
 
 ## Choose the Hardware
 
-Every later decision, from images to scheduling, follows from what you buy. Write down per site: the workload, the power budget, the environment, and how a failed unit gets replaced.
+Every later decision, from images to scheduling, follows from what you buy. Before you buy, write down four things for each site: the workload, the power budget, the environment, and how a failed unit gets replaced. [The Capacity Math manual](/docs/capacity_math/) covers sizing memory, CPU and disk for a workload.
 
 ### Choose a CPU Architecture
 
 Edge hardware uses two CPU architectures. ARM64 (also called AArch64) runs SBCs, Jetson boards and some fanless boxes. x86-64 (called AMD64 by distributions, registries and Kubernetes) runs most mini PCs and servers. A binary built for one does not run on the other.
 
-Containers make this visible. An image tag can point to an index with one image per architecture, and the runtime pulls the one that matches. If a tag has no ARM64 entry, an ARM64 node fails with `exec format error`. Check before you depend on an image:
+Containers make this visible. An image tag can point to an index with one image per architecture, and the runtime pulls the one that matches. If the tag points to a single AMD64 image instead, an ARM64 node pulls it and the container fails with `exec format error`. If the tag is an index with no ARM64 entry, the pull itself fails. Check before you depend on an image:
 
 ```console
 $ docker buildx imagetools inspect quay.io/prometheus/node-exporter:v1.13.1
@@ -61,7 +61,7 @@ Memory on SBCs and Jetson modules is soldered, so buy the size you need for the 
 
 A GPU at the edge is either integrated, as on Jetson, or a discrete PCIe card. The difference matters to Kubernetes: a discrete NVIDIA card appears on the PCI bus where tools can detect it, and a Jetson's integrated GPU does not. [On Kubernetes With Helm](#on-kubernetes-with-helm) labels both.
 
-Count the ports a site needs (uplink, sensors, management) and prefer chips with mainline Linux drivers; USB network adapters drop out under vibration.
+Count the network ports a site needs (uplink, sensors, management) and buy them on the board. Prefer network chips with mainline Linux drivers, meaning drivers included in the standard Linux kernel, so they keep working after kernel updates. USB network adapters lose their connection under vibration.
 
 ### Budget Power and Heat
 
@@ -73,7 +73,7 @@ Every SoC (system on a chip, the processor package on an SBC or Jetson) slows do
 $ sudo nvpmodel -q
 ```
 
-A fanless box uses its chassis as the heatsink, so in a sealed cabinet in direct sun it can throttle well inside its datasheet range.
+A fanless box uses its chassis as the heatsink, so in a sealed cabinet in direct sun it can throttle well inside its datasheet range. [The Power manual](/docs/power/#the-power-budget-is-the-cooling-budget) shows how to turn watts into the cooling a cabinet or room needs.
 
 ### Match the Environment
 
@@ -83,7 +83,7 @@ For dust and vibration, prefer fanless designs (fans pull dust in), avoid spinni
 
 ## Store Data So It Survives
 
-Storage fails at the edge more than any other component: flash wears out as you write to it, and a power cut mid-write can leave a filesystem inconsistent. This section picks the medium, then reduces both risks.
+Storage fails at the edge more than any other component: flash wears out as you write to it, and a power cut mid-write can leave a filesystem inconsistent. This section picks the medium, shows how to read its wear, then reduces both risks.
 
 ### Pick the Medium
 
@@ -94,7 +94,7 @@ Storage fails at the edge more than any other component: flash wears out as you 
 | NVMe SSD, consumer | High; rated in TBW (terabytes written) | SMART log with percentage used | Most edge devices with real write loads |
 | SSD with power-loss protection | High | Full SMART log | Servers, databases, anything that must survive power cuts |
 
-Power-loss protection (PLP) is an enterprise SSD feature: capacitors hold enough charge to write the drive's cache to flash when power drops; without it, acknowledged writes can be lost. The K3s documentation says SD cards and eMMC cannot handle etcd's I/O load, so put a K3s server on an SSD; an agent can run from eMMC.
+SMART (Self-Monitoring, Analysis and Reporting Technology) is the health data a drive reports about itself, such as wear and error counts. Power-loss protection (PLP) is an enterprise SSD feature: capacitors hold enough charge to write the drive's cache to flash when power drops; without it, acknowledged writes can be lost. The K3s documentation says SD cards and eMMC cannot handle the I/O load of etcd, the database that stores cluster state, so put a K3s server on an SSD; an agent can run from eMMC. [The etcd manual](/docs/etcd/) explains why etcd is sensitive to slow disks.
 
 Check eMMC wear with `mmc-utils`. The life-time estimates step from `0x01` (0 to 10 percent of rated life used) toward `0x0a` (90 to 100 percent), and a pre-end-of-life value above `0x01` means reserved blocks are in use:
 
@@ -108,7 +108,7 @@ Check NVMe wear with `nvme-cli`. Watch `percentage_used`, `media_errors` and `cr
 $ sudo nvme smart-log /dev/nvme0
 ```
 
-Collect these on a schedule; a drive at 80 percent used is a planned replacement, not an outage.
+Collect these on a schedule. A drive at 80 percent used is a planned replacement, not an outage.
 
 ### Write Less
 
@@ -145,11 +145,11 @@ On an overlay system, a package you install is gone after the next reboot. Eithe
 
 ## Keep the Power On and the Box Booting
 
-A filesystem that survives a power cut still needs the box to come back. This section covers riding through short outages, powering on when power returns, and rebooting a hung system.
+A filesystem that survives a power cut still needs the box to come back. This section covers riding through short outages, reading a board's power history, powering on when power returns, and rebooting a hung system.
 
 ### Ride Through Brownouts With a UPS
 
-A brownout is a voltage dip short of an outage, enough to reset an SBC or corrupt a write. An uninterruptible power supply (UPS) bridges short dips and gives time for a clean shutdown in a long outage; small DC UPS units fit SBCs and routers. Network UPS Tools (NUT) reads the UPS over USB or the network, and its `upsmon` shuts the host down on low battery. Ask NUT for the status:
+A brownout is a voltage dip short of an outage, enough to reset an SBC or corrupt a write. An uninterruptible power supply (UPS) bridges short dips and gives time for a clean shutdown in a long outage; small DC UPS units fit SBCs and routers. Network UPS Tools (NUT) reads the UPS over USB or the network, and its `upsmon` service shuts the host down on low battery. [The Power manual](/docs/power/#how-nut-coordinates-a-shutdown) covers UPS sizing and a coordinated shutdown across several hosts. Ask NUT for the status:
 
 ```console
 $ upsc <ups-name>@localhost ups.status
@@ -157,23 +157,38 @@ $ upsc <ups-name>@localhost ups.status
 
 `OL` means on line power, `OB` on battery, `LB` low battery. Test the chain once by pulling the UPS plug and watching the device shut down cleanly.
 
-A Raspberry Pi reports undervoltage and throttling in one bit field:
+### Read a Raspberry Pi's Power and Heat History
+
+A Raspberry Pi records undervoltage and throttling in one number, a bit field where each bit is a separate flag. Read it:
 
 ```console
 $ vcgencmd get_throttled
 ```
 
-`throttled=0x0` is clean. `0x1` means undervoltage now, `0x4` throttled now, `0x8` soft temperature limit active. The high bits record history since boot: `0x10000` undervoltage has occurred, `0x40000` throttling has occurred. So `0x50000` says the board saw undervoltage and throttled since boot, even if it looks healthy now.
+`throttled=0x0` is clean. The low bits describe the board now, and the high bits record what happened since boot:
+
+| Bit Value | Meaning |
+| --- | --- |
+| `0x1` | Undervoltage detected now |
+| `0x2` | Arm CPU frequency capped now |
+| `0x4` | Throttled now |
+| `0x8` | Soft temperature limit active now |
+| `0x10000` | Undervoltage has occurred since boot |
+| `0x20000` | Arm CPU frequency capping has occurred since boot |
+| `0x40000` | Throttling has occurred since boot |
+| `0x80000` | Soft temperature limit has occurred since boot |
+
+Add the values to read a result. For example, `0x50000` is `0x40000` plus `0x10000`: the board saw undervoltage and throttled since boot, even if it looks healthy now. Any undervoltage bit means the supply or cable is too weak; replace it before you look for software causes.
 
 ### Power On After an Outage
 
-A box that waits for its power button after an outage stays dark until someone visits. On x86-64 machines, set the firmware option named something like "Restore on AC Power Loss" to Power On before the box ships. On a server, set the BMC's power restore policy. With IPMI (Intelligent Platform Management Interface), `-E` reads the password from `IPMI_PASSWORD` so it stays out of shell history:
+A box that waits for its power button after an outage stays off until someone visits. On x86-64 machines, set the firmware option named something like "Restore on AC Power Loss" to Power On before the box ships. On a server, set the power restore policy in the BMC, the separate management chip that controls power and console even when the OS is down. With IPMI (Intelligent Platform Management Interface), `-E` reads the password from `IPMI_PASSWORD` so it stays out of shell history:
 
 ```console
 $ ipmitool -I lanplus -H <bmc-address> -U <bmc-user> -E chassis policy always-on
 ```
 
-Redfish, the current BMC API standard, exposes the same setting as `PowerRestorePolicy` on the computer system resource.
+Redfish, the current BMC API standard, exposes the same setting as `PowerRestorePolicy` on the computer system resource. [The Servers and Out-of-Band Management manual](/docs/servers_oob/#talk-to-a-bmc-with-ipmi-and-redfish) covers both protocols.
 
 A Raspberry Pi boots when power is applied. On a Raspberry Pi 5, keep `WAIT_FOR_POWER_BUTTON` at its default `0`: with it and `POWER_OFF_ON_HALT` both `1`, the board waits for its button after every power loss. Read the bootloader configuration with `rpi-eeprom-config`. Jetson carrier boards differ; read your carrier board's documentation for automatic power-on and test it by cutting power.
 
@@ -209,7 +224,9 @@ With hardware and power settled, you need a repeatable way to put software on a 
 
 ### Build a Golden Image
 
-A golden image is a tested, versioned disk image for one hardware class, built from a script. It holds the OS, drivers, the container runtime or K3s binary, and your baseline hardening, and nothing unique to one device. Strip identity before capturing it. An empty `/etc/machine-id` makes systemd generate a new one at first boot; units that share one confuse DHCP, journald and cluster tools:
+A golden image is a tested, versioned disk image for one hardware class, built from a script. It holds the OS, drivers, the container runtime or K3s binary, and your baseline hardening, and nothing unique to one device. cloud-init, the standard Linux tool that configures a machine at first boot from a small data file, then gives each unit its identity.
+
+Strip identity from the image before you capture it. An empty `/etc/machine-id` makes systemd generate a new one at first boot; units that share one confuse DHCP, journald and cluster tools:
 
 ```console
 $ sudo truncate -s 0 /etc/machine-id
@@ -221,11 +238,11 @@ Delete the SSH host keys so each unit generates its own at first boot (cloud-ini
 $ sudo rm -f /etc/ssh/ssh_host_*
 ```
 
-Give each unit its name, network settings and join credentials at first boot from cloud-init data, not by editing the image. Publish a SHA-256 checksum and a signature with every image version; [the Cosign manual](/docs/cosign/) covers signing.
+Give each unit its name, network settings and join credentials at first boot from cloud-init user data, not by editing the image. Publish a SHA-256 checksum and a signature with every image version; [the Cosign manual](/docs/cosign/) covers signing.
 
 ### Flash SBC Storage
 
-Writing to the wrong device destroys it, so identify the target first:
+Flashing writes the golden image to a microSD card, eMMC module or NVMe drive attached to a Linux workstation. Writing to the wrong device destroys its contents, so identify the target first:
 
 ```console
 $ lsblk -o NAME,SIZE,MODEL,TRAN,RM
@@ -261,7 +278,7 @@ $ sudo rpi-eeprom-config --edit
 
 ### Flash GPU Edge Boards From Native Linux
 
-A Jetson board flashes over USB from a Linux host while in Force Recovery mode. On a developer kit: hold Force Recovery, press and release Power, release Force Recovery. Confirm the host sees it; NVIDIA uses USB vendor ID `0955`:
+A Jetson board does not boot from a card you write on a workstation. Instead, a Linux host writes the board's storage over USB while the board waits in Force Recovery mode, a USB boot mode built into the module. To enter it on a developer kit: hold Force Recovery, press and release Power, release Force Recovery. Confirm the host sees it; NVIDIA uses USB vendor ID `0955`:
 
 ```console
 $ lsusb | grep 0955
@@ -285,7 +302,7 @@ Support differs sharply by class:
 
 | Class | Secure Boot | TPM | What to Know |
 | --- | --- | --- | --- |
-| x86-64 mini PC or server | Standard UEFI Secure Boot | Usually TPM 2.0 | The mature path: LUKS with a TPM-bound key. |
+| x86-64 mini PC or server | Standard UEFI Secure Boot | Usually TPM 2.0 | The mature path: LUKS (Linux Unified Key Setup, the standard Linux disk encryption format) with a TPM-bound key. |
 | Raspberry Pi | Signed boot, set up with the `usbboot` tools | No hardware-protected key store | Signed boot writes OTP (one-time programmable) memory and is irreversible. Raspberry Pi OS does not support an encrypted root filesystem. |
 | Jetson Orin and Thor | Hardware root of trust in fuses, then UEFI Secure Boot | Firmware TPM 2.0 in OP-TEE, a trusted execution environment | Fuse burning is irreversible; after the production-mode fuse is burned, further fuse writes are blocked. |
 
@@ -307,7 +324,7 @@ For the irreversible Raspberry Pi and Jetson paths, practice on a unit you can l
 
 ## Manage and Recover Remotely
 
-Sooner or later a device stops answering on its primary link. This section builds the second way in, then the update mechanism that undoes a bad update without you.
+Every remote device eventually stops answering on its primary link. This section builds the second way in, then the update mechanism that undoes a bad update without you.
 
 ### Plan an Out-of-Band Path
 
@@ -316,8 +333,8 @@ An out-of-band path reaches a device without going through its OS or primary net
 | Option | Hardware | What It Gives You |
 | --- | --- | --- |
 | BMC with Redfish or IPMI | Servers, some industrial boxes | Power, console, sensors and logs while the OS is down |
-| Intel AMT | Some business-class x86 mini PCs | Power and console where supported |
-| IP KVM | Anything with video out and USB in | Keyboard, video and mouse, including firmware screens |
+| Intel AMT, management built into some Intel business chipsets | Some business-class x86 mini PCs | Power and console where supported |
+| IP KVM, a small appliance that carries keyboard, video and mouse over the network | Anything with video out and USB in | Keyboard, video and mouse, including firmware screens |
 | Serial console | Nearly every SBC, Jetson board and server | Login prompt and kernel messages |
 | Switched power outlet | Any device | Remote power cycling, the last resort |
 | Cellular modem | Any device with USB or M.2 | A second network path |
@@ -348,11 +365,11 @@ A cellular modem gives a site a path that does not share the primary link's fail
 $ mmcli -m 0
 ```
 
-Never expose SSH or a BMC on a cellular address. Have the device dial out over WireGuard to a hub you control, so it needs no inbound rule and works behind carrier NAT, with `PersistentKeepalive` set to hold the NAT mapping open. [The WireGuard manual](/docs/wireguard/) covers the configuration, and [the Networking manual](/docs/networking/#detecting-carrier-grade-nat) covers detecting carrier-grade NAT.
+Never expose SSH or a BMC on a cellular address. Have the device dial out over WireGuard to a hub you control, so it needs no inbound rule and works behind carrier NAT (network address translation, where the carrier shares one public address among many devices and blocks inbound connections), with `PersistentKeepalive` set to hold the NAT mapping open. [The WireGuard manual](/docs/wireguard/) covers the configuration, and [the Networking manual](/docs/networking/#detecting-carrier-grade-nat) covers detecting carrier-grade NAT.
 
 ### A/B Updates and Automatic Rollback
 
-An in-place update that fails halfway leaves a device that boots neither version. An A/B update keeps two root slots: the device writes the new image into the idle slot and boots it on probation. If it comes up healthy, the device marks it good; if not, the bootloader returns to the old slot unattended.
+An in-place update that fails halfway leaves a device that boots neither version. An A/B update keeps two root slots: the device writes the new image into the idle slot and boots it once as a trial. If it comes up healthy, the device marks it good; if not, the bootloader returns to the old slot unattended.
 
 The health check is the part you design. "The kernel booted" is not enough: confirm the network is up, the K3s agent runs and the node is `Ready`, and the site's service answers. Then mark the boot good. The mechanisms exist on every class:
 
@@ -375,7 +392,7 @@ Test rollback first: give a lab unit an image that fails its health check and co
 
 ## Network the Device
 
-Most edge network failures are badly negotiated links and mismatched MTUs. [The Networking manual](/docs/networking/) owns addressing and routing; this section covers what bites small devices.
+A device that is imaged and recoverable still needs a working link and a correct clock before it can join a cluster. Most edge network failures are badly negotiated links and mismatched MTUs, and a wrong clock breaks every TLS connection. [The Networking manual](/docs/networking/) owns addressing and routing, and [the Network Switches manual](/docs/network_switches/) owns the switch side; this section covers the three problems that most often affect small devices.
 
 **Link negotiation.** Ethernet ports agree on speed and duplex through auto-negotiation. Leave it on at both ends; forcing speed on one side causes a duplex mismatch that collapses throughput. Check the `Speed:`, `Duplex:` and `Auto-negotiation:` lines:
 
@@ -383,15 +400,15 @@ Most edge network failures are badly negotiated links and mismatched MTUs. [The 
 $ ethtool eth0
 ```
 
-**MTU.** The MTU (maximum transmission unit) is the largest packet an interface sends; Ethernet's default is 1500 bytes. Jumbo frames (9000 bytes or more) work only when every interface, switch port and router on the path is set at least that high. One hop at 1500 drops the large packets, and if a firewall also filters the ICMP messages that would report it, large transfers hang while small requests succeed. Keep edge devices at 1500 unless you have configured every hop between the endpoints. Tunnels need less; see the [WireGuard manual's MTU section](/docs/wireguard/#mtu).
+**MTU.** The MTU (maximum transmission unit) is the largest packet an interface sends; Ethernet's default is 1500 bytes. Jumbo frames (9000 bytes or more) work only when every interface, switch port and router on the path is set at least that high. One hop at 1500 drops the large packets, and if a firewall also filters the ICMP messages that would report it, large transfers hang while small requests succeed. Keep edge devices at 1500 unless you have configured every hop between the endpoints; [the Network Switches manual](/docs/network_switches/#set-mtu-end-to-end) shows how. Tunnels need less; see the [WireGuard manual's MTU section](/docs/wireguard/#mtu).
 
 **Time.** A Raspberry Pi 4 has no real-time clock, and the Raspberry Pi 5's keeps time through a power cut only with a battery on its J5 connector. Until NTP corrects the clock, TLS certificate checks fail, including the K3s join. Make NTP reachable on the device's first network path; [the Linux Hardening manual](/docs/linux_hardening/#time-sync-as-a-security-control) covers time sync.
 
 ## Deploy to Edge Nodes
 
-With devices imaged, powered and reachable, you can put them to work. What applies is joining edge devices to a Kubernetes cluster and steering workloads onto them on purpose: install the K3s agent, label and taint edge nodes, install Node Feature Discovery with Helm so the cluster learns what each device can do, and run a DaemonSet pinned to ARM64 edge nodes from a plain manifest. For a single box with no cluster, Docker Compose applies, and the last subsection shows one. [The Kubernetes manual](/docs/kubernetes/) covers DaemonSets, labels and taints if they are new to you.
+With devices imaged, powered and reachable, you can put them to work. This section joins edge devices to a Kubernetes cluster and sends workloads to them on purpose, in four steps: install the K3s agent, label and taint edge nodes, install Node Feature Discovery with Helm so the cluster learns what each device can do, and run a DaemonSet pinned to ARM64 edge nodes from a plain manifest. For a single box with no cluster, skip to [With Docker Compose](#with-docker-compose). [The Kubernetes manual](/docs/kubernetes/) covers DaemonSets, labels and taints if they are new to you.
 
-K3s is a lightweight Kubernetes distribution packaged as one binary. A K3s server runs the control plane; a K3s agent runs the kubelet and container runtime and joins a server. An agent needs at least 1 CPU core and 512 MB of RAM; a server needs 2 cores and 2 GB. Agents reach servers on TCP 6443, and nodes reach each other on UDP 8472 for the default Flannel VXLAN network and TCP 10250 for the kubelet.
+K3s is a lightweight Kubernetes distribution packaged as one binary. A K3s server runs the control plane, the components that store cluster state and decide where pods run. A K3s agent runs the kubelet (the node agent that starts and watches pods) and the container runtime, and joins a server. An agent needs at least 1 CPU core and 512 MB of RAM; a server needs 2 cores and 2 GB. Agents reach servers on TCP 6443. Nodes reach each other on UDP 8472 for Flannel, the default pod network, which wraps pod traffic in VXLAN (a format that carries Ethernet frames inside UDP packets), and on TCP 10250 for the kubelet.
 
 ### Join an Edge Node With K3s
 
@@ -409,7 +426,7 @@ node-taint:
   - "edge.example.com/dedicated=true:NoSchedule"   # applied only at first registration
 ```
 
-K3s reapplies `node-label` at every start but never removes a deleted one, and applies `node-taint` only at first registration. Download the install script so you can read it:
+K3s reapplies `node-label` at every start but never removes one you delete from the file, and applies `node-taint` only at first registration. Download the install script so you can read it:
 
 ```console
 $ curl -sfL https://get.k3s.io -o k3s-install.sh
@@ -530,7 +547,7 @@ Then rename it into place, so NFD never reads a half-written file:
 $ sudo mv /etc/kubernetes/node-feature-discovery/features.d/.edge-gpu /etc/kubernetes/node-feature-discovery/features.d/edge-gpu
 ```
 
-The node gets `edge.example.com/gpu=integrated` at the worker's next pass; NFD allows labels in any namespace outside `kubernetes.io` by default. Running GPU workloads takes two more pieces. The NVIDIA Container Toolkit must be on the node (1.11.0 or later for integrated GPUs on Tegra-based systems such as Jetson); K3s detects it at start and adds an `nvidia` RuntimeClass that pods request with `runtimeClassName: nvidia`. The NVIDIA device plugin then advertises the `nvidia.com/gpu` resource that pods request in their limits.
+The node gets `edge.example.com/gpu=integrated` at the worker's next pass; NFD allows labels in any namespace outside `kubernetes.io` by default. Running GPU workloads takes two more pieces. The NVIDIA Container Toolkit, which lets containers use the GPU, must be on the node (1.11.0 or later for integrated GPUs on Tegra-based systems such as Jetson). K3s detects it at start and adds an `nvidia` RuntimeClass, a Kubernetes object that names which container runtime runs a pod; pods request it with `runtimeClassName: nvidia`. The NVIDIA device plugin then advertises the `nvidia.com/gpu` resource that pods request in their limits.
 
 ### On Kubernetes With Manifests
 
@@ -667,7 +684,7 @@ services:
       retries: 3
       start_period: 10s
     logging:
-      driver: local                 # compressed, rotated logs, kinder to flash storage
+      driver: local                 # compressed, rotated logs, fewer writes to flash
       options:
         max-size: "10m"
         max-file: "3"
@@ -733,6 +750,32 @@ $ curl --fail -s http://localhost:9100/metrics
 
 These steps are a lab starting point. For production, put the broker behind TLS and passwords from your secrets store ([the Secrets manual](/docs/secrets/), [the TLS Certificates manual](/docs/tls_certificates/)), run more than one K3s server so the control plane survives losing a box, harden each node as [the Node Hardening manual](/docs/node_hardening/) describes, and run NFD's master with two or more replicas.
 
+## Replace a Failed Unit
+
+Edge units fail permanently: a card wears out, a board fails electrically, a box is crushed. Because the image is the unit of deployment, a replacement is a flash and a join, not a rebuild. Most of the work is removing the old node cleanly so the new one can take its name.
+
+The name matters because of how K3s registers agents. Each agent picks a random node password at first join and keeps it in `/etc/rancher/node/password`. The server stores a hash of it in the Secret `<node-name>.node-password.k3s` in the `kube-system` namespace. A new unit that joins under the old name has a different password, so the server rejects it until you delete the old node, which also deletes that Secret.
+
+If the old node still answers, move its pods off first. This deletes the contents of any `emptyDir` volume on the node:
+
+```console
+$ kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data
+```
+
+Delete the node object, which also removes its node password Secret:
+
+```console
+$ kubectl delete node <node-name>
+```
+
+Flash the golden image to the spare as [Flash SBC Storage](#flash-sbc-storage) or [Flash GPU Edge Boards From Native Linux](#flash-gpu-edge-boards-from-native-linux) describes, give it the old unit's first-boot data, and install the agent as in [Join an Edge Node With K3s](#join-an-edge-node-with-k3s). Labels and taints from `/etc/rancher/k3s/config.yaml` return at registration. Labels you added with `kubectl`, such as `node-restriction.kubernetes.io/edge=true` and the `node-role.kubernetes.io/edge` role, were stored on the deleted node object, so apply them again as in [Label and Taint Edge Nodes](#label-and-taint-edge-nodes). Then confirm the node's pods came back:
+
+```console
+$ kubectl get pods --all-namespaces -o wide --field-selector spec.nodeName=<node-name>
+```
+
+Before the failed unit leaves the site, wipe or remove its storage, because it holds the join token and any credentials the device used. If you cannot wipe it, treat it as a lost device, as the next section describes.
+
 ## Protect the Box Physically
 
 Physical controls make holding the device harder, and a plan limits the damage when one goes missing. Use a locked cabinet or a case with security screws, and tamper-evident seals on the case and on unused ports. Many servers and industrial boxes have a chassis intrusion switch that the BMC records; read the event log after every site visit with `ipmitool sel list` or the Redfish log service. In firmware, set an administrator password, disable booting from USB and the network unless recovery needs it, and turn off unused ports and radios such as Wi-Fi and Bluetooth.
@@ -743,55 +786,13 @@ Keep an inventory tying each serial number to its node name, credentials and key
 
 ## When It Breaks
 
-Each entry gives the symptom, the likely causes in order, the command that tells them apart, and the fix.
+Each entry is named for what you see. It gives the symptom, the likely causes in order, the command that tells them apart, and the fix. Power and storage failures come first, then heat, flashing and the network, then the cluster.
 
-### Link Negotiates at 10 Mbps
-
-Symptom: a gigabit device is reachable but slow, and its switch port light differs from its neighbors.
-
-Causes, most likely first: a damaged or poorly crimped cable, a loose or corroded connector, one end with speed forced, or a failing port. Check the negotiated speed:
-
-```console
-$ ethtool eth0
-```
-
-`Speed: 10Mb/s` or `100Mb/s` with `Auto-negotiation: on` points at the cable. Check the error counters:
-
-```console
-$ ip -s link show dev eth0
-```
-
-Rising `RX errors`, or CRC errors in `ethtool -S eth0`, confirm a physical fault. Swap in a known-good cable first, then try another switch port, and confirm neither end forces speed. Do not force 1000 Mb/s to hide it: gigabit over copper requires auto-negotiation.
-
-### Large Transfers Stall but Small Ones Work
-
-Symptom: ping and SSH work and small API calls succeed, but file copies, image pulls or TLS handshakes hang.
-
-Causes, most likely first: an MTU mismatch on part of the path, often one device or switch port set to jumbo frames while another hop stays at 1500; a tunnel MTU with no room for its headers; a firewall dropping the ICMP that would report the problem. Send full-size packets with don't-fragment set (1472 bytes of payload plus 28 bytes of headers is 1500):
-
-```console
-$ ping -c 3 -M do -s 1472 <peer-address>
-```
-
-If 1472 fails and smaller sizes pass, a hop has a smaller MTU; compare `ip link show` on each interface on the path. Set every edge interface back to 1500 unless every hop is configured for jumbo frames. For tunnels, subtract the overhead as the [Networking manual](/docs/networking/#large-transfers-hang-small-ones-work) shows.
-
-### Flash Fails With a Checksum Error
-
-Symptom: flashing a GPU edge board stops partway, reports a checksum or MD5 mismatch, or completes but the board will not boot.
-
-Causes, most likely first: flashing through USB passthrough from a VM or WSL; a long cable, hub or front-panel port; a corrupt BSP download; a host Ubuntu release the BSP does not list. Watch the host's kernel log during the flash for USB disconnects and resets:
-
-```console
-$ sudo dmesg --follow
-```
-
-Flash from a native Linux host on a listed Ubuntu release, with a short cable into a port on the host. Re-extract the BSP from a download whose checksum you verified. If the board was left half-flashed, put it back in Force Recovery and flash again with `--erase-all`.
-
-### SD Card Corrupts After a Power Loss
+### A Board Fails to Boot After a Power Cut
 
 Symptom: after a power cut, a board fails to boot, drops to an emergency shell, mounts root read-only, or loses recent files.
 
-Causes, most likely first: a write in progress when power dropped; a worn-out card, which often fails into read-only mode; undervoltage corrupting writes; a counterfeit card smaller than its label. Look for storage errors in the kernel log:
+Causes, most likely first: a write in progress when power dropped; a worn-out SD card, which often fails into read-only mode; undervoltage corrupting writes; a counterfeit card smaller than its label. Look for storage errors in the kernel log:
 
 ```console
 $ sudo dmesg | grep -iE 'mmc|ext4|i/o error'
@@ -799,11 +800,53 @@ $ sudo dmesg | grep -iE 'mmc|ext4|i/o error'
 
 On a Raspberry Pi, `vcgencmd get_throttled` shows whether undervoltage occurred. Replace the card; do not trust one that corrupted once. Then remove the cause: move write-heavy data to an SSD, turn on the overlay root, keep the journal in RAM, add a UPS, and fix undervoltage. Keep a spare imaged card at every site.
 
+### A Board Resets at Random
+
+Symptom: the device reboots without a command, uptime keeps resetting, and the log of the previous boot ends with no shutdown messages.
+
+Causes, most likely first: undervoltage from a weak supply or a long, thin power cable; the watchdog resetting a hung system; a brownout the device has no UPS for. On a Raspberry Pi, check for undervoltage first:
+
+```console
+$ vcgencmd get_throttled
+```
+
+Any `0x1` or `0x10000` bit means the supply or cable is too weak; use the vendor's recommended supply and a short cable. On any Linux device, list recent boots:
+
+```console
+$ sudo journalctl --list-boots
+```
+
+Then read the last lines of the previous boot:
+
+```console
+$ sudo journalctl -b -1 -n 50
+```
+
+A log that stops mid-task with no shutdown messages means power loss or a hardware reset. If the last messages show a service or the kernel stuck, the watchdog did its job; fix the hang, not the watchdog. A journal kept in RAM (`Storage=volatile`) loses this history, so check the logs you ship off the box. On a server, the BMC event log (`ipmitool sel list`) records watchdog and power events.
+
+### A Box Stays Off After Power Returns
+
+Symptom: site power is back, but a device stays off until someone presses its button.
+
+Causes, most likely first: the firmware power restore option is set to stay off or to restore the last state; on a Raspberry Pi 5, `WAIT_FOR_POWER_BUTTON=1`; the UPS has not turned its outputs back on. On a server, read the restore policy from the BMC:
+
+```console
+$ ipmitool -I lanplus -H <bmc-address> -U <bmc-user> -E chassis status
+```
+
+The `Power Restore Policy` line should read `always-on`; set it as [Power On After an Outage](#power-on-after-an-outage) shows. On a Raspberry Pi, read the bootloader configuration and confirm `WAIT_FOR_POWER_BUTTON` is `0` or absent:
+
+```console
+$ rpi-eeprom-config
+```
+
+On mini PCs and Jetson carrier boards, set the firmware option and test it by cutting power. If the UPS is the cause, [the Power manual](/docs/power/#hosts-stay-off-after-power-returns) covers UPS restart behavior.
+
 ### The Device Slows Down Under Load
 
 Symptom: throughput or inference rate drops after a few minutes of load and recovers when it stops, often worse in the afternoon or in a closed cabinet.
 
-Causes, most likely first: thermal throttling from poor airflow, a failed fan or a loose heatsink; a power mode that caps clocks; undervoltage. On a Raspberry Pi, read the temperature, then check `vcgencmd get_throttled` for `0x4` or `0x8` now or `0x40000` and `0x80000` since boot:
+Causes, most likely first: thermal throttling from poor airflow, a failed fan or a loose heatsink; a power mode that caps clocks; undervoltage. On a Raspberry Pi, read the temperature, then check `vcgencmd get_throttled` for `0x4` or `0x8` now, or `0x40000` and `0x80000` since boot:
 
 ```console
 $ vcgencmd measure_temp
@@ -823,17 +866,47 @@ $ cat /sys/class/thermal/thermal_zone*/temp
 
 Fix airflow first: clean filters, replace the fan, give a fanless chassis space, shade an outdoor enclosure. On a Jetson, check `sudo nvpmodel -q` for a low power mode. Alert on temperature from the node exporter.
 
-### Edge Pods Stay Pending
+### Flash Fails With a Checksum Error
 
-Symptom: a workload meant for edge nodes stays `Pending`, or a DaemonSet wants fewer pods than you have edge nodes.
+Symptom: flashing a GPU edge board stops partway, reports a checksum or MD5 mismatch, or completes but the board will not boot.
 
-Causes, most likely first: the pod does not tolerate the edge taint; the `nodeSelector` names a label the nodes lack (a typo, or a `node-restriction.kubernetes.io/` label nobody applied); the node is `NotReady`. Read the scheduler's reason:
+Causes, most likely first: flashing through USB passthrough from a VM or WSL; a long cable, hub or front-panel port; a corrupt BSP download; a host Ubuntu release the BSP does not list. Watch the host's kernel log during the flash for USB disconnects and resets:
 
 ```console
-$ kubectl describe pod <pod-name> -n <namespace>
+$ sudo dmesg --follow
 ```
 
-`had untolerated taint {edge.example.com/dedicated: true}` means the toleration is missing; `didn't match Pod's node affinity/selector` means the labels do not match, so compare with `kubectl get nodes --show-labels`. If the pod schedules but the container fails with `exec format error`, the image has no `linux/arm64` variant. If NFD's master or garbage collector is the pending pod on a cluster where every node is an edge node, add the toleration under `master.tolerations` and `gc.tolerations` in the chart values.
+Flash from a native Linux host on a listed Ubuntu release, with a short cable into a port on the host. Re-extract the BSP from a download whose checksum you verified. If the board was left half-flashed, put it back in Force Recovery and flash again with `--erase-all`.
+
+### Link Comes Up at 10 or 100 Mbps
+
+Symptom: a gigabit device is reachable but slow, and its switch port light differs from its neighbors.
+
+Causes, most likely first: a damaged or poorly crimped cable, a loose or corroded connector, one end with speed forced, or a failing port. Check the negotiated speed:
+
+```console
+$ ethtool eth0
+```
+
+`Speed: 10Mb/s` or `100Mb/s` with `Auto-negotiation: on` points at the cable. Check the error counters:
+
+```console
+$ ip -s link show dev eth0
+```
+
+Rising `RX errors`, or CRC errors in `ethtool -S eth0`, confirm a physical fault. Swap in a known-good cable first, then try another switch port, and confirm neither end forces speed. Do not force 1000 Mb/s to hide it: gigabit over copper requires auto-negotiation. [The Network Switches manual](/docs/network_switches/#link-comes-up-at-10-mbps-or-flaps) covers the switch side.
+
+### Large Transfers Stall but Small Ones Work
+
+Symptom: ping and SSH work and small API calls succeed, but file copies, image pulls or TLS handshakes hang.
+
+Causes, most likely first: an MTU mismatch on part of the path, often one device or switch port set to jumbo frames while another hop stays at 1500; a tunnel MTU with no room for its headers; a firewall dropping the ICMP that would report the problem. Send full-size packets with don't-fragment set (1472 bytes of payload plus 28 bytes of headers is 1500):
+
+```console
+$ ping -c 3 -M do -s 1472 <peer-address>
+```
+
+If 1472 fails and smaller sizes pass, a hop has a smaller MTU; compare `ip link show` on each interface on the path. Set every edge interface back to 1500 unless every hop is configured for jumbo frames. For tunnels, subtract the overhead as the [Networking manual](/docs/networking/#large-transfers-hang-small-ones-work) shows.
 
 ### The Agent Never Joins the Cluster
 
@@ -845,28 +918,87 @@ Causes, most likely first: no route to the server on TCP 6443; a wrong or rotate
 $ sudo journalctl -u k3s-agent --since "10 minutes ago"
 ```
 
-Timeouts or refused connections point at the network or a firewall; test with `nc -vz k3s-server.example.test 6443`. An x509 error about validity points at the clock; check `timedatectl` and fix NTP. An authentication error points at the token file. A memory cgroup message on a Pi means the `cmdline.txt` change from [Join an Edge Node With K3s](#join-an-edge-node-with-k3s) is missing or was not followed by a reboot.
+Timeouts or refused connections point at the network or a firewall; test with `nc -vz k3s-server.example.test 6443`. An x509 error about validity points at the clock; check `timedatectl` and fix NTP. An authentication error points at the token file. A memory cgroup message on a Pi means the `cmdline.txt` change from [Join an Edge Node With K3s](#join-an-edge-node-with-k3s) is missing or was not followed by a reboot. A message that the node password was rejected is the next entry.
+
+### A Replacement Node Is Rejected by the Server
+
+Symptom: a new or reflashed unit that uses an old unit's name cannot register, and the agent log reports a rejected node password or a duplicate hostname.
+
+Causes, most likely first: the old node object, and with it the node password Secret, still exists; two units were given the same hostname; `/etc/rancher/node/` was removed on a unit that kept its name. Look for the old node and its Secret:
+
+```console
+$ kubectl get secret -n kube-system <node-name>.node-password.k3s
+```
+
+If the Secret exists and the old unit is gone, delete the node object as [Replace a Failed Unit](#replace-a-failed-unit) shows, then restart the agent on the new unit with `sudo systemctl restart k3s-agent`. If two live units share a name, give one a new hostname in its first-boot data instead. If your fleet reuses hostnames on purpose, start the agents with `--with-node-id` (in `config.yaml`, `with-node-id: true`), which adds a unique ID to each node name.
+
+### Edge Pods Stay Pending
+
+Symptom: a workload meant for edge nodes stays `Pending`, or a DaemonSet wants fewer pods than you have edge nodes.
+
+Causes, most likely first: the pod does not tolerate the edge taint; the `nodeSelector` names a label the nodes lack (a typo, or a `node-restriction.kubernetes.io/` label nobody applied); the node is `NotReady`. Read the scheduler's reason:
+
+```console
+$ kubectl describe pod <pod-name> -n <namespace>
+```
+
+`had untolerated taint {edge.example.com/dedicated: true}` means the toleration is missing; `didn't match Pod's node affinity/selector` means the labels do not match, so compare with `kubectl get nodes --show-labels`. If NFD's master or garbage collector is the pending pod on a cluster where every node is an edge node, add the toleration under `master.tolerations` and `gc.tolerations` in the chart values.
+
+### A Container Fails With `exec format error`
+
+Symptom: a pod schedules on an ARM64 node but its container exits at once and restarts in a loop, and its log shows `exec format error`.
+
+Causes, most likely first: the tag points to a single AMD64 image instead of a multi-architecture index, so the node pulled and ran an AMD64 image; the image was pinned by the digest of one architecture's image instead of the digest of the index; a binary copied into the image was built for the wrong architecture. Read the container's log:
+
+```console
+$ kubectl logs <pod-name> -n <namespace>
+```
+
+List the architectures the tag provides:
+
+```console
+$ docker buildx imagetools inspect <image>:<tag>
+```
+
+If `linux/arm64` is missing, use an image that publishes it, or build one that does. This builds and pushes both architectures under one tag:
+
+```console
+$ docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.test/<image>:<tag> --push .
+```
+
+[The Docker manual](/docs/docker/) covers multi-architecture builds.
 
 ## Quick Reference
+
+The commands and values below are the ones explained in the sections above, grouped as you reach for them in the field.
 
 | Task | Command |
 | --- | --- |
 | Write an image with Raspberry Pi Imager | `sudo rpi-imager --cli --cloudinit-userdata user-data <image> /dev/<device>` |
+| Identify the target before flashing | `lsblk -o NAME,SIZE,MODEL,TRAN,RM` |
 | Enable the Raspberry Pi overlay root | `sudo raspi-config nonint do_overlayfs 0` |
 | Flash a Jetson Orin Nano developer kit | `sudo ./l4t_initrd_flash.sh --erase-all jetson-orin-nano-devkit internal` |
 | Show Jetson A/B slots | `sudo nvbootctrl dump-slots-info` |
 | Raspberry Pi throttle and voltage history | `vcgencmd get_throttled` |
 | Jetson temperatures, clocks and power | `tegrastats --interval 1000` |
 | NVMe wear and unsafe shutdowns | `sudo nvme smart-log /dev/nvme0` |
+| eMMC wear | `sudo mmc extcsd read /dev/mmcblk0 \| grep -E 'Life Time\|Pre EOL'` |
 | UPS status | `upsc <ups-name>@localhost ups.status` |
+| Set a server to power on after an outage | `ipmitool -I lanplus -H <bmc-address> -U <bmc-user> -E chassis policy always-on` |
+| Confirm the hardware watchdog | `sudo wdctl` |
+| Read the previous boot's last log lines | `sudo journalctl -b -1 -n 50` |
 | Secure Boot state, TPM present | `mokutil --sb-state`, `systemd-analyze has-tpm2` |
 | Link speed and errors | `ethtool eth0`, `ip -s link show dev eth0` |
 | Path MTU test | `ping -c 3 -M do -s 1472 <peer-address>` |
+| Open a serial console from a laptop | `picocom -b 115200 /dev/ttyUSB0` |
+| Check an image's architectures | `docker buildx imagetools inspect <image>:<tag>` |
 | Install a pinned K3s agent | `sudo INSTALL_K3S_VERSION=v1.37.3+k3s1 INSTALL_K3S_EXEC=agent sh k3s-install.sh` |
+| Read the K3s agent log | `sudo journalctl -u k3s-agent --since "10 minutes ago"` |
 | Mark and taint an edge node | `kubectl label node <node-name> node-restriction.kubernetes.io/edge=true`, `kubectl taint nodes <node-name> edge.example.com/dedicated=true:NoSchedule` |
 | Install Node Feature Discovery | `helm upgrade --install nfd nfd/node-feature-discovery --version 0.20.1 --namespace node-feature-discovery --create-namespace -f nfd-values.yaml` |
 | Apply the edge DaemonSet | `kubectl apply -f edge-node-exporter.yaml` |
 | Start and check the single-box stack | `docker compose up -d`, `docker compose ps` |
+| Remove a failed node before its replacement joins | `kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data`, `kubectl delete node <node-name>` |
 
 | Setting | Value or Default |
 | --- | --- |
@@ -875,8 +1007,13 @@ Timeouts or refused connections point at the network or a firewall; test with `n
 | K3s agent to server | TCP 6443 |
 | K3s join token | `/var/lib/rancher/k3s/server/node-token` |
 | K3s configuration file | `/etc/rancher/k3s/config.yaml` |
+| K3s agent node password | `/etc/rancher/node/password`; server keeps a hash in Secret `<node-name>.node-password.k3s` in `kube-system` |
+| Node to node | UDP 8472 (Flannel VXLAN), TCP 10250 (kubelet) |
 | NFD feature files | `/etc/kubernetes/node-feature-discovery/features.d/` |
 | Ethernet default MTU | 1500 bytes |
+| Raspberry Pi 5 NVMe-first boot order | `BOOT_ORDER=0xf416` |
+| systemd watchdog (this manual's example) | `RuntimeWatchdogSec=30s`, `RebootWatchdogSec=10min` |
+| Raspberry Pi `get_throttled` bits | `0x1` undervoltage now, `0x4` throttled now, `0x10000` undervoltage since boot, `0x40000` throttled since boot |
 
 ## Sources
 
@@ -885,6 +1022,7 @@ Timeouts or refused connections point at the network or a firewall; test with `n
 - [K3s quick start](https://docs.k3s.io/quick-start) and [air-gap install](https://docs.k3s.io/installation/airgap): install script, token path, offline install.
 - [K3s v1.37.3+k3s1 release](https://github.com/k3s-io/k3s/releases/tag/v1.37.3%2Bk3s1): the pinned version and its ARM64 artifacts.
 - [K3s advanced options](https://docs.k3s.io/advanced) and [`k3s token`](https://docs.k3s.io/cli/token): the `nvidia` RuntimeClass and token rotation.
+- [K3s architecture](https://docs.k3s.io/architecture): agent registration, node passwords and rejoining a node under an existing name.
 - [K3s on cncf.io](https://www.cncf.io/projects/k3s/): Sandbox maturity and acceptance date.
 - [NFD Helm deployment](https://kubernetes-sigs.github.io/node-feature-discovery/v0.20/deployment/helm.html) and [chart on Artifact Hub](https://artifacthub.io/packages/helm/node-feature-discovery/node-feature-discovery): repository, OCI location, values, version.
 - [NFD customization guide](https://kubernetes-sigs.github.io/node-feature-discovery/v0.20/usage/customization-guide.html) and [feature labels](https://kubernetes-sigs.github.io/node-feature-discovery/v0.20/usage/features.html): feature files, PCI labels, label namespaces.

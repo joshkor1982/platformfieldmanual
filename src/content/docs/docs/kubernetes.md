@@ -10,7 +10,7 @@ Download the [Kubernetes PDF](/field-manuals/kubernetes.pdf) for offline use, th
 
 ## About This Manual
 
-This manual covers the core Kubernetes objects and the `kubectl` commands you use to run and debug them: installing `kubectl`, contexts, discovery, reading and changing objects, rollouts, scaling, debugging pods, nodes, Services, storage, access checks, and triage by symptom. It is for an engineer who has a cluster to operate and needs the exact commands. It leaves out building a cluster, RBAC and Pod Security design ([the Kubernetes Security manual](/docs/kubernetes_security/)), etcd operation and backup ([the etcd manual](/docs/etcd/)), packaging with [Helm](/docs/helm/), and container networking plugins such as [Cilium](/docs/cilium/). You should know what a container image is; [the Docker manual](/docs/docker/) covers that.
+This manual covers the core Kubernetes objects and the `kubectl` commands you use to run and debug them: installing `kubectl`, contexts, finding and reading objects, changing them, rollouts, scaling, debugging pods, node maintenance, Services, storage, permission checks, and triage by symptom. It is for an engineer who has a cluster to operate and needs the exact commands. If something is broken now, start at [When It Breaks](#when-it-breaks). To run your own app for the first time, start at [Deploy a Workload](#deploy-a-workload). The manual leaves out building a cluster, role-based access control (RBAC) and Pod Security design ([the Kubernetes Security manual](/docs/kubernetes_security/)), etcd operation and backup ([the etcd manual](/docs/etcd/)), packaging apps as charts ([the Helm manual](/docs/helm/)), and container networking plugins such as [Cilium](/docs/cilium/). You should know what a container image is; [the Docker manual](/docs/docker/) covers that.
 
 It was written against **Kubernetes v1.37**; the newest patch on 2026-12-09 is v1.37.4, released 2026-12-08. The supported release lines on that date are v1.35, v1.36 and v1.37, and v1.38 is planned for 2026-12-16. `kubectl` works against a control plane within one minor version in either direction, so a v1.37 client talks to v1.36, v1.37 and v1.38 clusters. Commands were checked against the official `kubectl` reference and release notes, most recently on 2026-12-12, and version-dependent behavior is flagged inline.
 
@@ -20,7 +20,7 @@ Kubernetes runs containers across a group of machines and keeps them running. Yo
 
 A cluster has two halves:
 
-- **The control plane** decides what should run. The **kube-apiserver** is the front door: every change, from you or from inside the cluster, is an HTTPS request to it, by default on port 6443. **etcd** stores the cluster's state. The **kube-scheduler** picks a node for each new pod. The **kube-controller-manager** runs the controllers that do the reconciling.
+- **The control plane** decides what should run. The **kube-apiserver** is the single entry point: every read and every change, from you or from inside the cluster, is an HTTPS request to it, by default on port 6443. **etcd** stores the cluster's state. The **kube-scheduler** picks a node for each new pod. The **kube-controller-manager** runs the controllers that do the reconciling.
 - **Nodes** run the work. On each node the **kubelet** starts and watches containers through a **container runtime** such as [containerd](/docs/containerd/), and **kube-proxy** (or a networking plugin that replaces it) routes Service traffic to the right pods.
 
 You never start a container directly. You create **objects**, records in the API that describe what you want, and controllers act on them. Every object has a kind, a name, usually a **namespace** (a named group of objects, used to separate teams or apps), **labels** (key-value tags used to select groups of objects), a `spec` that you write and a `status` that Kubernetes writes.
@@ -38,7 +38,7 @@ You never start a container directly. You create **objects**, records in the API
 | PersistentVolumeClaim | A request for storage. A StorageClass says how to create the volume that satisfies it. |
 | Node | A machine in the cluster, registered by its kubelet. |
 
-A small web app shows how the objects fit together. This file describes a Deployment that keeps two nginx pods running and a Service that gives them one address:
+A small web app shows how the objects fit together. This file describes a Deployment that keeps two pods of the nginx web server running, and a Service that gives them one address:
 
 ```yaml
 apiVersion: apps/v1
@@ -80,20 +80,10 @@ spec:
 ```
 
 - `<1>` The Deployment manages every pod with this label, and its template stamps the label on each pod it creates.
-- `<2>` The kubelet sends the pod traffic only after this check passes. A pod that is running but not ready gets no Service traffic.
+- `<2>` The kubelet runs this check, and the Service sends the pod traffic only after it passes. A pod that is running but not ready gets no Service traffic.
 - `<3>` The Service sends traffic to every ready pod carrying this label, in this namespace.
 
-Create the namespace, then apply the file:
-
-```console
-$ kubectl create namespace demo
-```
-
-```console
-$ kubectl apply -f web.yaml
-```
-
-Delete one of the pods, and the ReplicaSet behind the Deployment creates a replacement within seconds. That is reconciliation at work.
+If you delete one of these pods, the ReplicaSet behind the Deployment sees one pod missing and creates a replacement within seconds. That is reconciliation. After you install `kubectl` in the next section, [Deploy a Workload](#deploy-a-workload) applies a fuller version of this example and shows the replacement happen.
 
 ## Install kubectl
 
@@ -129,9 +119,9 @@ Print the client version, and the server version when a cluster is reachable:
 $ kubectl version
 ```
 
-## Contexts and Namespaces
+## Choose the Cluster and Namespace
 
-`kubectl` reads its connection details from a kubeconfig file, `~/.kube/config` by default or the files named in the `KUBECONFIG` variable. A kubeconfig holds clusters (API server address and CA), users (credentials) and contexts. A context binds one cluster, one user and a default namespace under one name. Check it before every destructive command, because the same command against the wrong context changes the wrong cluster.
+Before `kubectl` can do anything, it needs to know which cluster to talk to, as whom, and in which namespace. `kubectl` reads these connection details from a kubeconfig file, `~/.kube/config` by default or the files named in the `KUBECONFIG` variable. A kubeconfig holds clusters (the API server address and the certificate authority (CA) certificate that proves the server is genuine), users (credentials) and contexts. A context binds one cluster, one user and a default namespace under one name, for example `staging-admin`. Check the active context before every destructive command, because the same command against the wrong context changes the wrong cluster.
 
 Print the active context:
 
@@ -175,11 +165,15 @@ Use another kubeconfig for one command:
 $ kubectl --kubeconfig <path> get nodes
 ```
 
+Most commands in this manual also take `-n <namespace>` to work in another namespace for one command, and `-A` (all namespaces) to list across every namespace. Without `-n`, a command uses the context's default namespace, which is `default` unless you set another.
+
 ## Deploy a Workload
 
-Kubernetes has no install step the way a chart or a container image does. What you actually come here to do is run your own work, and that means writing a handful of objects and applying them. Every workload needs at minimum a Deployment and a Service, plus the probes that tell Kubernetes when a pod can safely take traffic. This section builds one complete, production-shaped example and proves it answers; the sections after it cover reading, changing, scaling and debugging whatever you deploy this way.
+This manual does not build a cluster, so there is no Kubernetes install step here. With a cluster and a working context, the job is to run your own app, and that means writing a few objects and applying them. A typical stateless web app needs a Deployment, a Service, and probes. A probe is a check the kubelet runs against the container, for example an HTTP request to `/`, to decide whether the pod can take traffic and whether the container needs a restart. This section builds one complete example and proves that it answers. The sections after it cover reading, changing, scaling and debugging what you deploy this way.
 
-Save this as `web-deploy.yaml`. It pins the image tag, requests resources so the scheduler can place the pod sensibly, runs as a non-root user, and adds both probes:
+You need permission to create a namespace and objects in it; [Check What You Are Allowed to Do](#check-what-you-are-allowed-to-do) shows how to confirm that.
+
+Save this as `web-deploy.yaml`. It pins the image tag, sets resource requests and limits, runs as a non-root user, and adds both probes:
 
 ```yaml
 apiVersion: v1
@@ -206,7 +200,7 @@ spec:
         runAsNonRoot: true          # <1>
       containers:
         - name: web
-          image: nginx/nginx-unprivileged:1.29.8
+          image: nginxinc/nginx-unprivileged:1.29.8
           ports:
             - containerPort: 8080
           resources:
@@ -242,8 +236,8 @@ spec:
       targetPort: 8080
 ```
 
-- `<1>` `nginx/nginx-unprivileged` listens on an unprivileged port so the container can run as a non-root user; the stock `nginx` image binds port 80 and needs root to do it.
-- `<2>` A request without a limit lets the pod use spare CPU on the node; the memory limit is set because an unbounded memory limit lets one pod starve its node.
+- `<1>` `nginxinc/nginx-unprivileged` listens on an unprivileged port so the container can run as a non-root user; the stock `nginx` image binds port 80 and needs root to do it. Releases from nginx 1.30.6 (stable) and 1.31.7 (mainline) onward are published as `nginx/nginx-unprivileged`; older tags such as 1.29.8 stay under `nginxinc/nginx-unprivileged`.
+- `<2>` A request is the amount of CPU or memory the scheduler reserves for the container when it picks a node; `100m` means one tenth of a CPU core and `64Mi` means 64 mebibytes. A limit is the most the container may use. This example sets no CPU limit, so the pod can use spare CPU on the node. It does set a memory limit, because without one a single pod can use all of its node's memory and starve the other pods there. A container that goes over its memory limit is killed; see [Container Killed for Memory](#container-killed-for-memory-oomkilled).
 - `<3>` The readiness probe decides whether the pod receives Service traffic right now. A short initial delay is fine here because this image starts in well under two seconds.
 - `<4>` The liveness probe decides whether the kubelet restarts the container. Give it a longer delay and period than the readiness probe, so a slow start never looks like a hang; see [Pod Keeps Restarting](#pod-keeps-restarting-crashloopbackoff) for what happens when this probe fails.
 
@@ -259,27 +253,45 @@ Wait for the rollout to finish:
 $ kubectl rollout status deployment/web -n pfm-web
 ```
 
-Confirm both pods are ready:
+Confirm both pods are ready. Each pod shows `1/1` in the `READY` column and `Running` in the `STATUS` column:
 
 ```console
 $ kubectl get pods -n pfm-web -o wide
 ```
 
-Prove the Service answers, from a throwaway pod inside the cluster:
+Prove the Service answers, from a temporary pod inside the cluster. The command prints the HTML of the nginx welcome page, then deletes the temporary pod:
 
 ```console
 $ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -n pfm-web -- wget -qO- --timeout=3 http://web/
 ```
 
-Treat this manifest as a lab starting point. A workload bound for production adds a PodDisruptionBudget, pulls its credentials from [the Secrets manual](/docs/secrets/) instead of the image, and serves TLS instead of plain HTTP; [the TLS Certificates manual](/docs/tls_certificates/) covers issuing the certificate. Delete the namespace when you are done with the example; it removes every object in it:
+Now watch reconciliation happen. Delete one of the two pods, using a name from the `get pods` output:
+
+```console
+$ kubectl delete pod <pod> -n pfm-web
+```
+
+List the pods again. A new pod with a different name is already starting, and the Deployment is back to two pods within seconds:
+
+```console
+$ kubectl get pods -n pfm-web
+```
+
+Treat this manifest as a lab starting point. A workload bound for production adds a PodDisruptionBudget (an object that limits how many of its pods may be down at once during maintenance; see [Maintain Nodes](#maintain-nodes)), reads its credentials from a Secret instead of storing them in the image ([the Secrets manual](/docs/secrets/) covers how), and serves HTTPS with TLS (Transport Layer Security) instead of plain HTTP ([the TLS Certificates manual](/docs/tls_certificates/) covers issuing the certificate).
+
+:::caution
+Deleting a namespace deletes every object in it. That includes its PersistentVolumeClaims, and with them any volume whose reclaim policy is `Delete`.
+:::
+
+Delete the namespace when you are done with the example:
 
 ```console
 $ kubectl delete namespace pfm-web
 ```
 
-## Discovery
+## Find Resource Types and Objects
 
-With the right context selected, the next question is what the cluster offers. Every kind of object is a resource type in an API group, and custom resource definitions (CRDs) installed by operators add more. These commands list them and explain their fields from the cluster's own schema, which works with no internet access.
+With a workload running, the next questions are what kinds of objects the cluster supports, what each kind can contain, and how to find the objects you need. Every kind of object is a resource type. Resource types are grouped into API groups, for example `apps` for Deployments and `batch` for Jobs. Add-ons extend the list with custom resource definitions (CRDs), which define new kinds such as a Certificate or an Application. These commands list the types and explain their fields from the cluster's own schema, which works with no internet access. After that, `kubectl get` lists the objects of one type and narrows the list.
 
 List every resource type the API server knows, with short names and API groups:
 
@@ -329,7 +341,7 @@ List pods by a field selector, here every pod not in the `Running` phase:
 $ kubectl get pods -A --field-selector=status.phase!=Running
 ```
 
-List pods with the newest last:
+List pods sorted by age, with the newest last:
 
 ```console
 $ kubectl get pods --sort-by=.metadata.creationTimestamp
@@ -347,9 +359,9 @@ Watch a listing update live:
 $ kubectl get pods -w
 ```
 
-## Reading Objects
+## Read Objects and Events
 
-Once you have found an object, you read it in one of three depths: `describe` for a human summary with recent events, `get -o yaml` for the full stored object, and JSONPath or custom columns for one field across many objects.
+Once you have found an object, you read it at one of three levels of detail: `describe` for a human summary with recent events, `get -o yaml` for the full stored object, and JSONPath (a syntax for picking fields out of a JSON document) or custom columns for one field across many objects.
 
 Print an object with its conditions, related state and events:
 
@@ -357,13 +369,13 @@ Print an object with its conditions, related state and events:
 $ kubectl describe deployment <name> -n <namespace>
 ```
 
-Dump the full live object:
+Print the full live object as stored in the API:
 
 ```console
 $ kubectl get deployment <name> -n <namespace> -o yaml
 ```
 
-Since v1.37, `-o kyaml` prints the same object in KYAML, a stricter subset of YAML that avoids quoting surprises; every KYAML file is also valid YAML.
+Since v1.37, `-o kyaml` prints the same object in KYAML, a stricter subset of YAML that quotes values so they cannot be misread (for example, `no` read as `false`); every KYAML file is also valid YAML.
 
 Extract one field with JSONPath, here the first container image:
 
@@ -401,9 +413,9 @@ $ kubectl events --for pod/<pod> --watch
 `kubectl events` replaces `kubectl get events` for triage: it sorts events by time and filters with `--for` and `--types`.
 :::
 
-## Creating and Changing
+## Create and Change Objects
 
-There are two ways to change a cluster. The declarative way keeps manifests in files, ideally in git, and applies them; the files stay the record of what should exist. The imperative way runs a command that changes one thing now. Use declarative changes for anything you want to keep, and imperative commands for emergencies and for generating manifests. [The Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/) cover applying manifests from git automatically.
+After reading an object, you often need to change it. There are two ways to change a cluster. The declarative way keeps manifests in files, ideally in git, and applies them; the files stay the record of what should exist. The imperative way runs a command that changes one thing now. Use declarative changes for anything you want to keep, and imperative commands for emergencies and for generating manifests. [The Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/) cover applying manifests from git automatically.
 
 Apply a manifest, creating or updating what it describes:
 
@@ -429,13 +441,13 @@ Edit a live object in your editor:
 $ kubectl edit deployment/<name>
 ```
 
-Patch one field with a merge patch:
+Patch one field with a merge patch, a partial object that the API server merges into the live one:
 
 ```console
 $ kubectl patch deployment <name> --type merge -p '{"spec":{"replicas":3}}'
 ```
 
-Patch a list element with a JSON patch:
+Patch a list element with a JSON patch, a list of operations on field paths. Use it when a merge patch would replace a whole list:
 
 ```console
 $ kubectl patch deployment <name> --type json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"<image>"}]'
@@ -475,9 +487,15 @@ Delete the objects a manifest describes:
 $ kubectl delete -f <file.yaml>
 ```
 
-## Rollouts
+## Roll Out and Roll Back a Change
 
-Changing a Deployment's pod template, usually the image, starts a rollout: the Deployment creates a new ReplicaSet, scales it up and scales the old one down, a few pods at a time, waiting for new pods to become ready. These commands watch, inspect and reverse that process.
+Changing a Deployment's pod template, usually the image, starts a rollout: the Deployment creates a new ReplicaSet, scales it up and scales the old one down, a few pods at a time, waiting for new pods to become ready. Each rollout is recorded as a numbered revision, so you can go back to an earlier one. These commands start, watch, inspect and reverse that process.
+
+Change the image of one container, which starts a rollout. Prefer editing the manifest and applying it, so the file stays the record; use this command when you need the change now:
+
+```console
+$ kubectl set image deployment/<name> <container>=<image>
+```
 
 Watch a rollout until it completes or fails:
 
@@ -498,7 +516,7 @@ $ kubectl rollout history deployment/<name> --revision=2
 ```
 
 :::caution
-Undo replaces the running pod template with an older one and rolls every pod. Confirm the target revision with the history command first.
+Undo replaces the running pod template with an older one and replaces every pod. Confirm the target revision with the history command first.
 :::
 
 Roll back to the previous revision:
@@ -521,7 +539,7 @@ $ kubectl rollout restart deployment/<name>
 
 ## Scaling
 
-Scaling changes how many pods a workload runs, either by hand or automatically with a HorizontalPodAutoscaler (HPA), which adjusts the replica count from observed load.
+Once a workload runs the right version, the next question is how many copies of it run. Scaling changes how many pods a workload runs, either by hand or automatically with a HorizontalPodAutoscaler (HPA), which adjusts the replica count from observed load.
 
 Set the replica count:
 
@@ -545,17 +563,17 @@ Create an HPA that targets 80 percent of requested CPU:
 $ kubectl autoscale deployment <name> --min=2 --max=10 --cpu=80%
 ```
 
-`--cpu` and `--memory` accept a percentage of the request or an absolute quantity such as `500m`. The older `--cpu-percent` flag is deprecated; you will still see it in older guides. CPU and memory targets need [metrics-server](https://github.com/kubernetes-sigs/metrics-server) installed, which serves the `metrics.k8s.io` API that became stable in v1.37.
+`--cpu` and `--memory` accept a percentage of the request or an absolute quantity such as `500m`. The older `--cpu-percent` flag is deprecated; you will still see it in older guides. CPU and memory targets need [metrics-server](https://github.com/kubernetes-sigs/metrics-server) installed. metrics-server is a cluster add-on that collects CPU and memory use from every kubelet and serves it through the `metrics.k8s.io` API, which became stable in v1.37.
 
-Check what the autoscaler is doing:
+Check what the autoscaler is doing. The `TARGETS` column shows current use against the target, for example `cpu: 45%/80%`. A value such as `cpu: <unknown>/80%` means the autoscaler gets no metrics (see [`kubectl top` Says Metrics API Not Available](#kubectl-top-says-metrics-api-not-available)):
 
 ```console
 $ kubectl get hpa -n <namespace>
 ```
 
-## Debugging Pods
+## Debug a Pod
 
-When a pod misbehaves, you read its logs, run commands inside it, reach it over a forwarded port, or attach a debug container with the tools the image lacks. Work in roughly that order.
+When a pod misbehaves, you read its logs, run commands inside it, reach it over a forwarded port, or attach a debug container with the tools the image lacks. Work in that order, because each step costs more than the one before. If you do not yet know which pod is the problem, start at [When It Breaks](#when-it-breaks).
 
 Print a container's log:
 
@@ -653,9 +671,9 @@ $ kubectl debug node/<node> -it --image=busybox:1.37
 You cannot remove an ephemeral container from a pod; delete the pod when you finish. Pods created by `--copy-to` and by `kubectl debug node/...` stay until you delete them.
 :::
 
-## Nodes
+## Maintain Nodes
 
-Node work is maintenance: take a node out of service, move its pods elsewhere, fix or upgrade it, and bring it back. Cordoning stops new pods from landing on a node; draining also evicts the pods already there, respecting PodDisruptionBudgets, the objects that cap how many pods of an app may be down at once.
+Pods are not the only thing that needs care; the machines under them do too. Node work is maintenance: take a node out of service, move its pods elsewhere, fix or upgrade it, and bring it back. Cordoning stops new pods from landing on a node. Draining also evicts the pods already there, which means asking the API server to delete each pod so its controller recreates it on another node. Draining respects PodDisruptionBudgets (PDBs), the objects that cap how many pods of an app may be down at once. If a drain never finishes, see [Drain Never Finishes](#drain-never-finishes).
 
 List nodes with addresses, versions and runtime:
 
@@ -670,7 +688,7 @@ $ kubectl cordon <node>
 ```
 
 :::caution
-Drain evicts every evictable pod on the node. Pods using `emptyDir` lose that data, and `--force` deletes bare pods that nothing will recreate.
+Drain evicts every evictable pod on the node. Pods using `emptyDir` volumes (scratch space on the node) lose that data, and `--force` deletes bare pods (pods that no controller manages) that nothing will recreate.
 :::
 
 Drain a node for maintenance:
@@ -679,13 +697,13 @@ Drain a node for maintenance:
 $ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force --grace-period=60 --timeout=5m
 ```
 
-Return the node to service:
+Return the node to service after the work is done:
 
 ```console
 $ kubectl uncordon <node>
 ```
 
-A taint repels pods from a node unless they carry a matching toleration. Taint a node so only tolerating pods schedule there:
+A taint keeps pods off a node unless they carry a matching toleration. For example, a taint `gpu=true:NoSchedule` keeps ordinary pods off a GPU node, and only pods that tolerate `gpu=true` schedule there. Taint a node so only tolerating pods schedule there:
 
 ```console
 $ kubectl taint nodes <node> <key>=<value>:NoSchedule
@@ -709,9 +727,9 @@ Show the pods using the most memory, cluster-wide:
 $ kubectl top pod -A --sort-by=memory
 ```
 
-## Services and Networking
+## Check Services and Network Paths
 
-A Service gives a set of pods one stable address, and cluster DNS gives the Service a name: `<service>.<namespace>.svc.cluster.local`, served by CoreDNS ([the CoreDNS manual](/docs/coredns/)). Most "network" problems are a Service with no ready backends, so start with the EndpointSlices.
+Pods that run but cannot be reached are the next common problem. A Service gives a set of pods one stable address, and cluster DNS gives the Service a name: `<service>.<namespace>.svc.cluster.local`, served by CoreDNS ([the CoreDNS manual](/docs/coredns/)). Most problems that look like network failures are a Service with no ready backends, so start with the EndpointSlices.
 
 List Services everywhere:
 
@@ -735,13 +753,13 @@ Describe a Service to see its selector and ports:
 $ kubectl describe svc <service> -n <namespace>
 ```
 
-Test cluster DNS from a throwaway pod, using the test image the Kubernetes DNS debugging guide uses; `--command` runs `nslookup` in place of the image's own entrypoint:
+Test cluster DNS from a temporary pod, using the test image the Kubernetes DNS debugging guide uses; `--command` runs `nslookup` in place of the image's own entrypoint:
 
 ```console
 $ kubectl run dnstest --rm -it --restart=Never --image=registry.k8s.io/e2e-test-images/agnhost:2.39 --command -- nslookup <service>.<namespace>.svc.cluster.local
 ```
 
-Test raw reachability to a Service port from a throwaway pod:
+Test raw reachability to a Service port from a temporary pod:
 
 ```console
 $ kubectl run nettest --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- --timeout=3 http://<service>.<namespace>:<port>
@@ -761,9 +779,9 @@ Read what one policy selects and allows:
 $ kubectl describe networkpolicy <name> -n <namespace>
 ```
 
-## Storage
+## Check Storage Claims
 
-Pods get durable storage by claiming it. A PersistentVolumeClaim (PVC) asks for a size and access mode; a PersistentVolume (PV) is the actual volume; a StorageClass names the provisioner that creates PVs on demand. These commands show where in that chain a claim is stuck.
+Pods that keep data, such as databases, need storage that survives a pod restart. Pods get durable storage by claiming it. A PersistentVolumeClaim (PVC) asks for a size and access mode; a PersistentVolume (PV) is the actual volume; a StorageClass names the provisioner that creates PVs on demand. These commands show where in that chain a claim is stuck.
 
 List claims and their status everywhere:
 
@@ -795,7 +813,7 @@ Print a StorageClass's binding mode; `WaitForFirstConsumer` means the claim bind
 $ kubectl get storageclass <class> -o jsonpath='{.volumeBindingMode}'
 ```
 
-## Access Checks
+## Check What You Are Allowed to Do
 
 Every request you make is checked against the cluster's authorization rules, usually role-based access control (RBAC). These commands tell you what you, or a workload's service account, may do. [The Kubernetes Security manual](/docs/kubernetes_security/) covers designing roles and auditing who holds them.
 
@@ -823,13 +841,15 @@ Ask the server who it thinks you are:
 $ kubectl auth whoami
 ```
 
-## Cluster State and Backups
+## Back Up Cluster State
 
-Everything `kubectl` shows you lives in etcd. A cluster you run yourself needs etcd snapshots on a schedule, copied off the control plane, because a snapshot is the only way back from losing the control plane's disks. [The etcd manual](/docs/etcd/) covers taking and restoring them on kubeadm and k3s. Snapshots restore the whole cluster to one point in time; to back up and restore individual namespaces and their volumes, use [Velero](/docs/velero/). Managed services such as EKS, GKE and AKS run etcd for you and do not expose it.
+Everything `kubectl` shows you lives in etcd, the key-value database of the control plane. A cluster you run yourself needs etcd snapshots on a schedule, copied off the control plane, because a snapshot is the only way back from losing the control plane's disks. [The etcd manual](/docs/etcd/) covers taking and restoring them on kubeadm and k3s. Snapshots restore the whole cluster to one point in time; to back up and restore individual namespaces and their volumes, use [Velero](/docs/velero/). Managed services such as EKS, GKE and AKS run etcd for you and do not expose it.
 
-## Changes to Watch in v1.37
+## Deprecations to Handle Before You Upgrade
 
-Each Kubernetes minor release deprecates or removes something you may rely on. These are the changes in v1.37 and the announced v1.38 plans that touch the commands and nodes in this manual. Read the full release notes before you upgrade a cluster.
+Each Kubernetes minor release deprecates or removes something you may rely on. A deprecated feature still works, often with a warning, until the release that removes it; a removed feature stops working. These are the changes in v1.37 and the announced v1.38 plans that touch the commands and nodes in this manual. Read the full release notes before you upgrade a cluster.
+
+Two node terms appear in the table. kube-proxy modes (`iptables`, `ipvs` and `nftables`) name the Linux kernel feature that kube-proxy uses to route Service traffic. Control groups (cgroups) are the Linux kernel feature that limits a container's CPU and memory; cgroup v2 is the current version and cgroup v1 the old one.
 
 | Change | What To Do |
 | --- | --- |
@@ -840,8 +860,8 @@ Each Kubernetes minor release deprecates or removes something you may rely on. T
 | kube-proxy `ipvs` mode is deprecated in v1.37; disabled by default by v1.40, removed by v1.43 | Move to `nftables` or `iptables` mode, or a plugin that replaces kube-proxy. |
 | kube-dns is deprecated; no new packages expected after v1.40 | Run CoreDNS. |
 | Since v1.35 the kubelet refuses to start on cgroup v1 nodes unless `failCgroupV1: false` is set | Move nodes to a cgroup v2 distribution; treat the override as temporary. |
-| Static pods can no longer reference Secrets or ConfigMaps in v1.37 | Put the values in files on the node. |
-| v1.38 (planned) removes the `KUBECTL_REMOTE_COMMAND_WEBSOCKETS` and `KUBECTL_PORT_FORWARD_WEBSOCKETS` opt-outs | Remove them from scripts; `kubectl exec`, `cp` and `port-forward` use WebSockets and fall back to SPDY on their own. |
+| Static pods (pods the kubelet starts from files on the node, without the API server) can no longer reference Secrets or ConfigMaps in v1.37 | Put the values in files on the node. |
+| v1.38 (planned) removes the `KUBECTL_REMOTE_COMMAND_WEBSOCKETS` and `KUBECTL_PORT_FORWARD_WEBSOCKETS` opt-outs | Remove them from scripts; `kubectl exec`, `cp` and `port-forward` use WebSockets and fall back to the older SPDY protocol on their own. |
 | v1.38 (planned) makes the kubelet read the cgroup driver from the container runtime and reject `cgroupDriver` in its configuration | Upgrade the container runtime to a version that reports its cgroup driver before you upgrade nodes. |
 
 Check which mode kube-proxy runs in:
@@ -852,7 +872,7 @@ $ kubectl -n kube-system get configmap kube-proxy -o jsonpath='{.data.config\.co
 
 ## When It Breaks
 
-When something is broken and you know nothing yet, run these three commands in order, then go to the section that matches the status you see.
+This section lists the failures you meet most, named by what you see. When something is broken and you know nothing yet, run these three commands in order, then go to the entry that matches the status you see. For a method that covers the whole platform (hosts, DNS, TLS, storage), see [the Platform Triage manual](/docs/platform_triage/).
 
 List pods with status, restarts and node placement:
 
@@ -872,14 +892,23 @@ Read the log of the previous, crashed container instance:
 $ kubectl logs <pod> -n <namespace> --previous
 ```
 
-| Status | Go To |
+| What You See | Go To |
 | --- | --- |
 | `Pending` | [Pod Stuck Pending](#pod-stuck-pending) |
 | `CrashLoopBackOff` | [Pod Keeps Restarting](#pod-keeps-restarting-crashloopbackoff) |
 | `ImagePullBackOff`, `ErrImagePull` | [Image Will Not Pull](#image-will-not-pull-imagepullbackoff) |
+| `CreateContainerConfigError` | [Pod Shows CreateContainerConfigError](#pod-shows-createcontainerconfigerror) |
 | `OOMKilled` in last state | [Container Killed for Memory](#container-killed-for-memory-oomkilled) |
+| `Terminating` that never ends | [Pod Stuck Terminating](#pod-stuck-terminating) |
 | `Running` but unreachable | [Service Unreachable](#service-unreachable) |
+| `no such host` inside a pod | [Names Do Not Resolve Inside Pods](#names-do-not-resolve-inside-pods) |
 | Node `NotReady` | [Node NotReady](#node-notready) |
+| New pods never become ready after a change | [Rollout Never Finishes](#rollout-never-finishes) |
+| `kubectl drain` repeats an eviction error | [Drain Never Finishes](#drain-never-finishes) |
+| PersistentVolumeClaim `Pending` | [PVC Stuck Pending](#pvc-stuck-pending) |
+| `kubectl top` fails, HPA shows `<unknown>` | [`kubectl top` Says Metrics API Not Available](#kubectl-top-says-metrics-api-not-available) |
+| `Unauthorized`, `x509`, or `localhost:8080` refused | [Context or Auth Errors](#context-or-auth-errors) |
+| Every `kubectl` command hangs or times out | [API Server Unreachable](#api-server-unreachable) |
 
 ### Pod Stuck Pending
 
@@ -903,7 +932,7 @@ If the requests exceed what any node can offer, lower them:
 $ kubectl patch deployment <name> --type merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"<container>","resources":{"requests":{"cpu":"250m","memory":"256Mi"}}}]}}}}'
 ```
 
-For a taint, either add a toleration to the pod or remove the taint from the node, as shown in [Nodes](#nodes).
+For a taint, either add a toleration to the pod or remove the taint from the node, as shown in [Maintain Nodes](#maintain-nodes).
 
 ### Pod Keeps Restarting (CrashLoopBackOff)
 
@@ -921,7 +950,7 @@ Check the exit code and reason:
 $ kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].lastState.terminated}'
 ```
 
-Exit code 1 or another small number is the application failing, usually on bad configuration or a missing dependency, and the log says which. Exit code 137 is a kill signal, usually from a memory limit or a failing liveness probe; `describe` shows `Liveness probe failed` events when the probe is the cause. If the entrypoint itself is broken, debug a copy with a shell in its place:
+Exit code 1 or another small number is the application failing, usually on bad configuration or a missing dependency, and the log says which. Exit code 137 means the container was killed with SIGKILL (128 plus signal 9), usually by a memory limit or a failing liveness probe. Exit code 143 means it stopped on SIGTERM (128 plus signal 15), which is what the kubelet sends first when a liveness probe fails. `describe` shows `Liveness probe failed` events when the probe is the cause; if the app is slow to start, give the probe a longer `initialDelaySeconds`, or add a startup probe, which holds off the liveness probe until the app has started. If the entrypoint itself is broken, debug a copy with a shell in its place:
 
 ```console
 $ kubectl debug <pod> -it --copy-to=<debug-pod> --container=<container> -- sh
@@ -955,6 +984,24 @@ Attach it to the namespace's default service account so every pod there uses it:
 $ kubectl patch serviceaccount default -n <namespace> -p '{"imagePullSecrets":[{"name":"regcred"}]}'
 ```
 
+### Pod Shows CreateContainerConfigError
+
+Symptom: status `CreateContainerConfigError`; the image pulled, but the kubelet cannot build the container's configuration. Events show a message such as `Error: configmap "<name>" not found`, `Error: secret "<name>" not found`, or `Error: container has runAsNonRoot and image will run as root`.
+
+Read the exact error in the pod's events:
+
+```console
+$ kubectl describe pod <pod> -n <namespace>
+```
+
+List the ConfigMaps and Secrets that exist in the pod's namespace:
+
+```console
+$ kubectl get configmap,secret -n <namespace>
+```
+
+The usual causes, in order: a ConfigMap or Secret that the pod references does not exist, or exists in another namespace (a pod can only use ones in its own namespace); the object exists but lacks the referenced key; or `runAsNonRoot: true` is set and the image runs as root. Create the missing object in the pod's namespace or correct the name or key. The kubelet keeps retrying and starts the container once the reference resolves, with no need to delete the pod. For the root-user error, use an image built to run as a non-root user, as the [Deploy a Workload](#deploy-a-workload) example does, or set `runAsUser` to a non-zero user ID that the image supports.
+
 ### Container Killed for Memory (OOMKilled)
 
 Symptom: restarts with last state `OOMKilled` and exit code 137; the kernel killed the container when it reached its memory limit.
@@ -975,6 +1022,64 @@ If the application needs more memory, raise the limit; if its use keeps growing 
 
 ```console
 $ kubectl patch deployment <name> --type merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"<container>","resources":{"limits":{"memory":"1Gi"}}}]}}}}'
+```
+
+### Pod Stuck Terminating
+
+Symptom: a pod shows `Terminating` long after its grace period, which is 30 seconds unless the pod sets `terminationGracePeriodSeconds`.
+
+Find the node the pod runs on:
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o wide
+```
+
+Check whether that node is `Ready`:
+
+```console
+$ kubectl get node <node>
+```
+
+Check whether a finalizer is holding the pod. A finalizer is a marker that tells the API server to wait for some controller to finish cleanup before it removes the object:
+
+```console
+$ kubectl get pod <pod> -n <namespace> -o jsonpath='{.metadata.finalizers}'
+```
+
+The usual causes, in order: the node is down or unreachable, so no kubelet confirms that the containers stopped; or a finalizer waits on a controller that is missing or failing. For a dead node, bring it back, or delete its Node object once you are sure the machine is off, and the pods go with it. For a finalizer, fix or reinstall the controller that owns it.
+
+:::caution
+Force deletion removes the pod from the API without confirmation that its containers stopped. For a StatefulSet pod, the replacement can then run beside a copy that is still alive on an unreachable node, with the same identity and storage, which can corrupt data. Force delete only when you know the old pod is gone.
+:::
+
+Force delete the pod:
+
+```console
+$ kubectl delete pod <pod> -n <namespace> --grace-period=0 --force
+```
+
+### Rollout Never Finishes
+
+Symptom: after you change a Deployment, `kubectl rollout status` waits and then prints `error: deployment "<name>" exceeded its progress deadline`. New pods are not ready, and some old pods keep serving.
+
+The Deployment controller gives a rollout 600 seconds by default (`spec.progressDeadlineSeconds`) to make progress. After that it marks the Deployment's `Progressing` condition `False` with reason `ProgressDeadlineExceeded`. It keeps retrying, and it does not roll back on its own.
+
+Read the Deployment's conditions and events:
+
+```console
+$ kubectl describe deployment <name> -n <namespace>
+```
+
+List the pods of the new and old ReplicaSets with their status:
+
+```console
+$ kubectl get pods -n <namespace> -l <label>=<value>
+```
+
+The new pods' status names the cause, and each cause has its own entry in this section: a failing readiness probe (pods `Running` but not ready), image pull errors, `CreateContainerConfigError`, `Pending` pods that do not fit on any node, or an app that crashes with its new configuration. If no new pods appear at all, a ResourceQuota or LimitRange (namespace limits on resource use) is usually rejecting them. The `Conditions` list in the `describe` output above then shows `ReplicaFailure` with reason `FailedCreate`, and `kubectl describe rs <replicaset> -n <namespace>` shows the error that names the quota or limit. Fix the cause and apply again. To restore service first, roll back:
+
+```console
+$ kubectl rollout undo deployment/<name> -n <namespace>
 ```
 
 ### Node NotReady
@@ -1007,11 +1112,31 @@ $ sudo systemctl restart kubelet
 
 `DiskPressure`, `MemoryPressure` or `PIDPressure` conditions mean the node needs space, memory or processes freed, not a kubelet restart. [The Linux and systemd manual](/docs/linux_systemd/) covers reading the journal and unit state.
 
+### Drain Never Finishes
+
+Symptom: `kubectl drain` repeats `Cannot evict pod as it would violate the pod's disruption budget` and does not finish. Without `--timeout`, it retries forever; with `--timeout`, it stops with an error when that time runs out.
+
+A PodDisruptionBudget allows no more disruptions for that app. This happens when the app runs exactly as many ready replicas as the budget's `minAvailable`, for example one replica and `minAvailable: 1`, or when some of its pods are already not ready.
+
+List the budgets and their `ALLOWED DISRUPTIONS` column; `0` blocks the drain:
+
+```console
+$ kubectl get pdb -A
+```
+
+Read which pods one budget covers and how many are healthy:
+
+```console
+$ kubectl describe pdb <pdb> -n <namespace>
+```
+
+Scale the app up so one pod can go, or fix its unready pods so the budget has room, then run the drain again. If the app owner agrees, lower the budget's `minAvailable` (or raise its `maxUnavailable`) for the maintenance window, and restore it afterwards. Do not force delete the blocked pod to get past the budget: the budget exists to keep that app available.
+
 ### Service Unreachable
 
 Symptom: connections to the Service time out or are refused while the pods look `Running`.
 
-Check for ready backends; an EndpointSlice with no addresses is the tell:
+Check for ready backends; an EndpointSlice with no addresses means no pod is ready to take the traffic:
 
 ```console
 $ kubectl get endpointslices -n <namespace> -l kubernetes.io/service-name=<service>
@@ -1029,9 +1154,9 @@ Bypass the Service to prove the pod itself answers:
 $ kubectl port-forward pod/<pod> 8080:<container-port>
 ```
 
-The three usual causes: a selector that matches no pods, a `targetPort` that misses the container port, and a failing readiness probe. If the pod answers through port-forward and the EndpointSlice lists it, look for a NetworkPolicy that blocks the caller.
+The three usual causes: a selector that matches no pods, a `targetPort` that does not match the container port, and a failing readiness probe. If the pod answers through port-forward and the EndpointSlice lists it, look for a NetworkPolicy that blocks the caller.
 
-### DNS Failing
+### Names Do Not Resolve Inside Pods
 
 Symptom: pods resolve nothing, with errors such as `no such host` for names that exist.
 
@@ -1053,13 +1178,13 @@ Read their logs for errors:
 $ kubectl logs -n kube-system -l k8s-app=kube-dns --tail=50
 ```
 
-Restart CoreDNS if it is wedged:
+Restart CoreDNS if its pods run but do not answer:
 
 ```console
 $ kubectl rollout restart deployment/coredns -n kube-system
 ```
 
-If CoreDNS is healthy but one namespace cannot resolve, a default-deny egress NetworkPolicy is blocking port 53; the Kubernetes Security manual shows the policy that allows it.
+If CoreDNS is healthy but one namespace cannot resolve, a default-deny egress NetworkPolicy is blocking port 53; [the Kubernetes Security manual](/docs/kubernetes_security/) shows the policy that allows it.
 
 ### PVC Stuck Pending
 
@@ -1083,6 +1208,32 @@ $ kubectl get storageclass
 $ kubectl patch storageclass <class> -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
 ```
 
+### `kubectl top` Says Metrics API Not Available
+
+Symptom: `kubectl top` prints `error: Metrics API not available`, and HorizontalPodAutoscalers show `<unknown>` in their `TARGETS` column.
+
+The resource metrics API (`metrics.k8s.io`) is not registered or not healthy. metrics-server is either not installed, still starting, or unreachable from the API server.
+
+Check whether the API is registered, and whether its `AVAILABLE` column says `True`:
+
+```console
+$ kubectl get apiservices | grep metrics.k8s.io
+```
+
+Check the metrics-server pods:
+
+```console
+$ kubectl get pods -n kube-system -l k8s-app=metrics-server
+```
+
+Read their log for the reason they fail:
+
+```console
+$ kubectl logs -n kube-system deployment/metrics-server --tail=50
+```
+
+No API service and no pods means metrics-server is not installed; many clusters do not include it. Install it from the [metrics-server project](https://github.com/kubernetes-sigs/metrics-server). If it was installed in the last minute or two, wait; it needs one collection cycle before `kubectl top` returns data. If the API service shows `False`, the API server cannot reach metrics-server, often because of a NetworkPolicy or a TLS error against the kubelets, and the log names which.
+
 ### Context or Auth Errors
 
 Symptom: `The connection to the server localhost:8080 was refused` (no kubeconfig loaded), `error: You must be logged in to the server (Unauthorized)` (expired or wrong credentials), or `x509: certificate signed by unknown authority` (wrong CA for this cluster).
@@ -1099,13 +1250,13 @@ Inspect that context's cluster, user and namespace:
 $ kubectl config view --minify
 ```
 
-Switch to the right context, or renew the credentials the context uses: a client certificate, a token, or an exec plugin that logs you in. For `localhost:8080`, `kubectl` found no kubeconfig at all; set `KUBECONFIG` or pass `--kubeconfig <path>`.
+Switch to the right context, or renew the credentials the context uses: a client certificate, a token, or an exec plugin (a helper program that `kubectl` runs to fetch a token for you). For `localhost:8080`, `kubectl` found no kubeconfig at all; set `KUBECONFIG` or pass `--kubeconfig <path>`.
 
 ### API Server Unreachable
 
 Symptom: every `kubectl` command hangs or fails with `Unable to connect to the server`, a timeout, or connection refused.
 
-Confirm the address `kubectl` is dialing:
+Confirm the address `kubectl` connects to:
 
 ```console
 $ kubectl cluster-info
@@ -1127,20 +1278,25 @@ A dead port means the control plane or your path to it is down: check the VPN or
 
 ## Quick Reference
 
+These are the commands and values you come back for. The body sections above explain each one.
+
 | Task | Command |
 | --- | --- |
 | Client and server versions | `kubectl version` |
 | Active context | `kubectl config current-context` |
-| Set default namespace | `kubectl config set-context --current --namespace=<ns>` |
+| Switch context | `kubectl config use-context <context>` |
+| Set default namespace | `kubectl config set-context --current --namespace=<namespace>` |
 | Resource types | `kubectl api-resources` |
 | Field documentation | `kubectl explain <resource>.<field>` |
 | Pods everywhere, with nodes | `kubectl get pods -A -o wide` |
 | Full object | `kubectl get <kind> <name> -o yaml` |
 | Summary with events | `kubectl describe <kind> <name>` |
 | Recent warnings | `kubectl events -A --types=Warning` |
+| Events for one object | `kubectl events --for pod/<pod> --watch` |
 | Preview a change | `kubectl diff -f <file>` |
 | Apply a change | `kubectl apply -f <file>` |
 | Generate a manifest | `kubectl create <kind> ... --dry-run=client -o yaml` |
+| Change an image now | `kubectl set image deployment/<name> <container>=<image>` |
 | Watch a rollout | `kubectl rollout status deployment/<name>` |
 | Roll back | `kubectl rollout undo deployment/<name>` |
 | Restart pods | `kubectl rollout restart deployment/<name>` |
@@ -1151,10 +1307,14 @@ A dead port means the control plane or your path to it is down: check the VPN or
 | Debug container | `kubectl debug <pod> -it --image=busybox:1.37 --target=<container>` |
 | Node shell | `kubectl debug node/<node> -it --image=busybox:1.37` |
 | Port forward | `kubectl port-forward svc/<service> 8080:80` |
+| Cordon a node | `kubectl cordon <node>` |
 | Drain a node | `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data` |
+| Return a node to service | `kubectl uncordon <node>` |
+| Disruption budgets | `kubectl get pdb -A` |
 | Service backends | `kubectl get endpointslices -l kubernetes.io/service-name=<service>` |
 | Resource use | `kubectl top pod -A --sort-by=memory` |
-| Permission check | `kubectl auth can-i <verb> <resource> -n <ns>` |
+| Permission check | `kubectl auth can-i <verb> <resource> -n <namespace>` |
+| Who am I | `kubectl auth whoami` |
 | API server readiness | `kubectl get --raw '/readyz?verbose'` |
 
 | Status Or Code | Meaning |
@@ -1162,9 +1322,13 @@ A dead port means the control plane or your path to it is down: check the VPN or
 | `Pending` | Not scheduled yet, or waiting on a volume |
 | `CrashLoopBackOff` | Container exits repeatedly; read `logs --previous` |
 | `ImagePullBackOff` | Image name, tag, credentials or registry reach |
-| Exit code 137 | Killed: memory limit or failed liveness probe |
+| `CreateContainerConfigError` | Missing ConfigMap, Secret or key, or a root image with `runAsNonRoot` |
+| Exit code 137 | Killed with SIGKILL: memory limit or failed liveness probe |
+| Exit code 143 | Stopped with SIGTERM, for example after a failed liveness probe |
+| `ProgressDeadlineExceeded` | Rollout made no progress for 600 seconds (default) |
 | `NotReady` node | Kubelet, runtime, certificate or cgroup problem on the node |
 | Empty EndpointSlice | No ready pods match the Service selector |
+| `ALLOWED DISRUPTIONS` 0 | A PodDisruptionBudget blocks eviction and drains |
 
 ## Sources
 
@@ -1181,3 +1345,8 @@ A dead port means the control plane or your path to it is down: check the VPN or
 - [https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) (readiness versus liveness probe behavior)
 - [https://kubernetes.io/docs/tasks/configure-pod-container/security-context/](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/) (`runAsNonRoot` and `allowPrivilegeEscalation`)
 - [https://github.com/nginx/docker-nginx-unprivileged](https://github.com/nginx/docker-nginx-unprivileged) (the non-root nginx image used in the Deploy a Workload example)
+- [https://kubernetes.io/docs/concepts/workloads/controllers/deployment/](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/) (`kubectl set image`, `progressDeadlineSeconds` default of 600, the `ProgressDeadlineExceeded` condition and its causes)
+- [https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/) (evictions blocked by a PodDisruptionBudget)
+- [https://kubernetes.io/docs/tasks/run-application/force-delete-stateful-set-pod/](https://kubernetes.io/docs/tasks/run-application/force-delete-stateful-set-pod/) (pods stuck Terminating on an unreachable node, force deletion and its risk)
+- [https://github.com/kubernetes-sigs/metrics-server](https://github.com/kubernetes-sigs/metrics-server) (metrics-server install and the `metrics.k8s.io` API)
+- [https://github.com/kubernetes/kubernetes/blob/master/pkg/printers/internalversion/printers.go](https://github.com/kubernetes/kubernetes/blob/master/pkg/printers/internalversion/printers.go) (format of the HorizontalPodAutoscaler `TARGETS` column, such as `cpu: 45%/80%`)

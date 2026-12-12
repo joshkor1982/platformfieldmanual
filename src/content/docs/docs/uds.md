@@ -10,38 +10,38 @@ Download the [UDS PDF](/field-manuals/uds.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual covers UDS (Unified Defense Stack), the open source delivery platform maintained by Defense Unicorns, from the operator's chair: installing the `uds` CLI, bringing up UDS Core on a lab cluster, writing and deploying bundles, plugging an application into the platform with the `Package` resource, handling admission policy and exemptions, signing and verifying what you ship, and upgrading, backing up, and running disconnected. It leaves out the commercial add-ons and the private `unicorn` image flavor, the source code of the CLI and operator (it explains how they work instead), and the alpha Next bundle format beyond a summary. Read [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/), and [the Zarf manual](/docs/zarf/) first: every UDS bundle is a set of Zarf packages, and most packages carry Helm charts. The labs need Docker, k3d, and a machine that can give containers 4 CPU cores, 10 GiB of RAM, and 40 GiB of disk.
+This manual covers UDS (Unified Defense Stack), the open source delivery platform maintained by Defense Unicorns, from the operator's chair: installing the `uds` CLI, bringing up UDS Core on a lab cluster, writing and deploying bundles, plugging an application into the platform with the `Package` resource, handling admission policy and exemptions, signing and verifying what you ship, and upgrading, backing up, and running disconnected. It leaves out the commercial add-ons and the private `unicorn` image flavor, the source code of the CLI and operator (it explains how they work instead), and the alpha Next bundle format beyond a summary. Read [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/), and [the Zarf manual](/docs/zarf/) first: every UDS bundle is a set of Zarf packages, and most packages carry Helm charts. The labs need Docker, k3d (a tool that runs the k3s Kubernetes distribution inside Docker containers), and a machine that can give containers 4 CPU cores, 10 GiB of RAM, and 40 GiB of disk. To stand up a lab now, go to [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster). To expose an application, go to [Plug an Application Into UDS Core](#plug-an-application-into-uds-core). When a deploy or a pod fails, go to [When It Breaks](#when-it-breaks), and for the commands, go to [Quick Reference](#quick-reference).
 
 Every command, flag, and field was checked on 2026-12-12 against the official documentation at [docs.defenseunicorns.com](https://docs.defenseunicorns.com/), the v0.43.0 and v1.19.0 repository tags, and the published OCI artifacts. The manual was written against **UDS CLI 0.43.0** and **UDS Core 1.19.0** (both published on GitHub on 2026-12-08), with the **Zarf v1.1.0** library and **Maru 0.7.0** task runner that UDS CLI 0.43.0 embeds. UDS is not a CNCF project: neither UDS nor Pepr appears on the CNCF landscape, where Defense Unicorns is listed as a member company. UDS Core and UDS CLI are licensed AGPL-3.0-or-later, with a commercial license also offered. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
-A Kubernetes platform is never one application. A secure cluster needs a service mesh, an identity provider, an admission policy engine, logging, metrics, runtime detection, and backup, and then your workloads on top, each with its own configuration and all of them in a specific order. In a disconnected network, every one of those pieces must also be carried in as files, because nothing can be pulled from the internet at deploy time.
+A Kubernetes platform is never one application. A secure cluster needs a service mesh, an identity provider, an admission policy engine, logging, metrics, runtime detection, and backup, and then your workloads on top, each with its own configuration and all of them in a specific order. In a disconnected network (often called an air-gapped network, because no cable connects it to the internet), every one of those pieces must also be carried in as files, because nothing can be pulled from the internet at deploy time.
 
-Zarf solves the carrying problem for one application: it packs the charts, manifests, and images into one file and installs it with no network. UDS solves the next problem up. It composes many Zarf packages into one artifact with one deploy order and one configuration surface, and it ships a ready-made platform, UDS Core, built the same way. The project was first published as "Unicorn Delivery Service"; current releases and documentation call it the **Unified Defense Stack**, and the documentation moved to `docs.defenseunicorns.com`. Older blog posts and READMEs use the first name for the same products.
+Zarf solves the carrying problem for one application: it packs the charts, manifests, and images into one file and installs it with no network. UDS works one level higher. It composes many Zarf packages into one artifact with one deploy order and one configuration surface, and it ships a ready-made platform, UDS Core, built the same way. The project was first published as "Unicorn Delivery Service"; current releases and documentation call it the **Unified Defense Stack**, and the documentation moved to `docs.defenseunicorns.com`. Older blog posts and READMEs use the first name for the same products.
 
-A concrete example: a site needs Zarf's in-cluster registry, UDS Core, and two applications. Without UDS, an operator carries four Zarf packages across the gap and runs four deploys in the right order with the right flags. With UDS, one `uds-bundle.yaml` lists the four packages and their settings, `uds create` turns it into one file, and `uds deploy` installs all four in order.
+A concrete example: a site needs Zarf's in-cluster registry, UDS Core, and two applications. Without UDS, an operator carries four Zarf packages into the disconnected network and runs four deploys in the right order with the right flags. With UDS, one `uds-bundle.yaml` lists the four packages and their settings, `uds create` turns it into one file, and `uds deploy` installs all four in order.
 
 ### The Words the Rest of the Manual Uses
 
 - **UDS CLI (`uds`)**: one Go binary that builds and deploys bundles. It links Zarf in as a library and exposes it as `uds zarf ...`, including `uds zarf tools kubectl`, so a lab needs no separate Zarf or kubectl install.
-- **Zarf package**: one application packed for delivery without network access, a `.tar.zst` file or an OCI artifact. You author it with Zarf; UDS consumes it.
+- **Zarf package**: one application packed for delivery without network access, a `.tar.zst` file or an OCI artifact (a file stored in a container registry in the Open Container Initiative format, the same way images are stored). You author it with Zarf; UDS consumes it.
 - **Bundle**: an OCI artifact that holds several Zarf packages, pinned by digest, plus the overrides and variables that configure them and the order they deploy in. The file `uds-bundle.yaml` (kind `UDSBundle`) defines it.
 - **Override and variable**: an override changes a Helm value inside a package from the bundle, without rebuilding the package. A variable is an override whose value the deployer supplies at deploy time.
-- **UDS Core**: a curated platform, shipped as Zarf packages: Istio, Keycloak, Authservice, Pepr, Prometheus, Grafana, Alertmanager, Blackbox Exporter, Metrics Server, Loki, Vector, Falco, and Velero.
+- **UDS Core**: a curated platform, shipped as Zarf packages: Istio (the service mesh that routes and encrypts traffic), Keycloak (the identity provider) and Authservice (which enforces login in the mesh), Pepr (which runs the admission policy and the UDS Operator), Prometheus, Grafana, Alertmanager, Blackbox Exporter, and Metrics Server (metrics, dashboards, and alerts), Loki and Vector (log storage and collection), Falco (runtime threat detection), and Velero (backup).
 - **UDS Operator and Policy Engine**: two programs built on [Pepr](/docs/pepr/), the TypeScript admission and operator framework. The operator turns each application's `Package` resource into mesh, identity, and monitoring configuration. The Policy Engine is an admission webhook that mutates and rejects workloads against a security baseline.
-- **`Package` resource**: a custom resource (`uds.dev/v1alpha1`, kind `Package`) that an application ships to declare what it needs from the platform: which service to expose, which traffic to allow, which single sign-on client to create, and which endpoints to scrape. It is not a Zarf package; a Zarf package usually *contains* one.
-- **Flavor**: which images a UDS Core build uses. Since 1.19.0 there are two: `upstream` (public images from each open source project) and `unicorn` (curated images with FIPS-validated cryptography, distributed through a support agreement).
+- **`Package` resource**: a custom resource (`uds.dev/v1alpha1`, kind `Package`) that an application ships to declare what it needs from the platform: which service to expose, which traffic to allow, which single sign-on (SSO, one login for many applications) client to create, and which endpoints to scrape. It is not a Zarf package; a Zarf package usually *contains* one.
+- **Flavor**: which images a UDS Core build uses. Since 1.19.0 there are two: `upstream` (public images from each open source project) and `unicorn` (curated images with cryptography validated under FIPS 140, the US government standard for cryptographic modules, distributed through a support agreement).
 
-The division of labor is the idea to hold onto: **Zarf installs software, and the UDS Operator wires it together.** Zarf gets Keycloak running; the operator creates the Keycloak client your application needs. Zarf gets Istio running; the operator writes the routing that exposes your application through it. The two fail independently, so you debug them separately.
+The rule to remember: **Zarf installs software, and the UDS Operator wires it together.** Zarf gets Keycloak running; the operator creates the Keycloak client your application needs. Zarf gets Istio running; the operator writes the routing that exposes your application through it. The two fail independently, so you debug them separately.
 
 ### Two Bundle Formats
 
-UDS CLI 0.43.0 carries two command trees in one binary. **Legacy mode** is the default: it reads `uds-bundle.yaml` and uses top-level commands (`uds create`, `uds deploy`, `uds inspect`, `uds publish`, `uds pull`, `uds remove`). **Next mode** is an alpha preview behind the `NextMode` feature flag: it reads `bundle.uds.hcl` and `config.uds.hcl`, written in HCL (HashiCorp Configuration Language), and moves the commands under `uds bundle`. The project plans to make Next the default in its beta and remove Legacy after a migration window. This manual teaches Legacy, which is what production bundles and the UDS Core documentation use today, and summarizes Next in [Next Mode in Brief](#next-mode-in-brief). Most early confusion comes from running a command from one tree against a file from the other.
+UDS CLI 0.43.0 carries two command trees in one binary. **Legacy mode** is the default: it reads `uds-bundle.yaml` and uses top-level commands (`uds create`, `uds deploy`, `uds inspect`, `uds publish`, `uds pull`, `uds remove`). **Next mode** is an alpha preview behind the `NextMode` feature flag: it reads `bundle.uds.hcl` and `config.uds.hcl`, written in HCL (HashiCorp Configuration Language), and moves the commands under `uds bundle`. The project plans to make Next the default in its beta and remove Legacy after a migration window. This manual teaches Legacy, which is what production bundles and the UDS Core documentation use today, and summarizes Next in [Next Mode in Brief](#next-mode-in-brief). A common early mistake is running a command from one tree against a file from the other: `uds create` looks for `uds-bundle.yaml`, and the `uds bundle` commands that read `bundle.uds.hcl` exist only when the `NextMode` flag is on.
 
 ## Deploy UDS
 
-With the pieces named, stand them up. UDS installs software through bundles of Zarf packages, so the deploy path is always the same three steps: install the `uds` CLI on your workstation, deploy UDS Core, then deploy your application bundles on top. Kubernetes is the only target.
+With the pieces named, you can install them. UDS installs software through bundles of Zarf packages, so the deploy path is always the same three steps: install the `uds` CLI on your workstation, deploy UDS Core, then deploy your application bundles on top. Kubernetes is the only target.
 
 There is no `helm install` for UDS Core and no plain-manifest install. Helm charts are inside the Zarf packages, and Zarf installs them as Helm releases during `uds deploy`; you configure them through bundle overrides, covered in [Write a Bundle](#write-a-bundle), not with `helm upgrade`. Docker Compose does not apply: UDS Core is a set of Kubernetes controllers, admission webhooks, and workloads that only run inside a cluster. Defense Unicorns publishes an experimental converter, compose-bridge-uds, that turns a Compose application into a Helm chart for a UDS package; its README states that it is not a supported product pathway, so do not plan a delivery around it.
 
@@ -85,7 +85,7 @@ $ uds version
 
 ### Deploy UDS Core on a Lab Cluster
 
-UDS Core publishes ready-made lab bundles to GitHub's container registry. Each one starts with a `uds-k3d` package that creates a local k3d cluster named `uds` with MetalLB, a local storage provisioner, MinIO, and an NGINX front end, then deploys Zarf's init package and UDS Core on top. Two sizes exist:
+UDS Core publishes ready-made lab bundles to GitHub's container registry. Each one starts with a `uds-k3d` package that creates a local k3d cluster named `uds` with MetalLB (a load balancer for clusters without a cloud provider), a local storage provisioner, MinIO (an S3-compatible object store), and an NGINX front end. It then deploys Zarf's init package (which sets up Zarf's in-cluster registry) and UDS Core on top. Two sizes exist:
 
 | Bundle | What it deploys | Use it for |
 |---|---|---|
@@ -192,11 +192,17 @@ $ uds zarf tools kubectl get pods -n podinfo
 
 The application now runs, but nothing exposes it: UDS Core denies traffic by default. The next sections add the `Package` resource that publishes it at `https://podinfo.uds.dev`.
 
-These steps are a lab starting point. For production, deploy onto a cluster you provision separately (no `uds-k3d` package), use the `core` package from `ghcr.io/defenseunicorns/packages/uds/core` pinned as `1.19.0-upstream` with keyless signature verification, supply real TLS certificates and object storage through `uds-config.yaml` (see [the TLS Certificates manual](/docs/tls_certificates/) and [the Object Storage manual](/docs/object_storage/)), keep credentials out of the bundle as [the Secrets manual](/docs/secrets/) describes, and restrict the admin gateway, as [Secure the Platform](#secure-the-platform) explains.
+These steps are a lab starting point. For production:
+
+- Deploy onto a cluster you provision separately, with no `uds-k3d` package.
+- Use the `core` package from `ghcr.io/defenseunicorns/packages/uds/core`, pinned as `1.19.0-upstream`, with keyless signature verification ([Package Signatures](#package-signatures) shows the entry).
+- Supply real TLS certificates and object storage through `uds-config.yaml`. See [the TLS Certificates manual](/docs/tls_certificates/) and [the Object Storage manual](/docs/object_storage/).
+- Keep credentials out of the bundle, as [the Secrets manual](/docs/secrets/) describes.
+- Restrict the admin gateway, as [Secure the Platform](#secure-the-platform) explains.
 
 ## Write a Bundle
 
-The demo bundle showed the shape; this section is the reference you write from. A bundle is entirely declarative: `uds deploy` never stops to ask about optional Zarf components, so everything the deploy needs is in the file or in deploy-time configuration.
+The podinfo bundle showed the shape; this section is the reference you write from. A bundle is entirely declarative: `uds deploy` never stops to ask about optional Zarf components, so everything the deploy needs is in the file or in deploy-time configuration.
 
 ### Packages and Their Order
 
@@ -215,7 +221,7 @@ Each entry under `packages` names one Zarf package and deploys in list order, to
 
 A typical platform bundle lists Zarf init, then UDS Core, then application packages. The UDS Core documentation recommends small, focused bundles (one for the platform layers, one per group of related applications) over one bundle for a whole environment, so a change to one application does not redeploy the platform.
 
-When you run `uds create`, every `ref` is resolved and recorded as `<tag>@sha256:<digest>` in the built bundle. Running `uds inspect` on the artifact shows those digests. The bundle you carry is therefore immune to someone moving a tag later.
+When you run `uds create`, every `ref` is resolved and recorded as `<tag>@sha256:<digest>` in the built bundle. Running `uds inspect` on the artifact shows those digests. If someone later moves a tag to different content, the bundle you carry does not change.
 
 ### Overrides and Variables
 
@@ -223,7 +229,7 @@ An override reaches into a package by two names: the Zarf component that holds t
 
 - `values`: static Helm values, fixed when you create the bundle. Each has a dot-notation `path` into the chart's `values.yaml` and a `value`.
 - `valuesFiles`: whole YAML files of values, for bulk changes. Later files win over earlier ones, and `values` win over all files.
-- `variables`: a named knob with a `path`, an optional `default`, `sensitive: true` to mask the value in output, and `type: file` to load a file's contents instead of a literal.
+- `variables`: a named setting with a `path`, an optional `default`, `sensitive: true` to mask the value in output, and `type: file` to load a file's contents instead of a literal.
 - `namespace`: move the chart to another namespace, which lets one Zarf package deploy twice under two bundle names.
 
 The deployer sets variables three ways. In increasing precedence: `uds-config.yaml` (a `shared` block applies to every package, a `variables` block to one), environment variables named `UDS_<VARIABLE>`, and `--set` on the command line. The full order, lowest first, is: the Zarf package default, a value imported from another package's export, `shared` in `uds-config.yaml`, `variables` in `uds-config.yaml`, the `UDS_` environment variable, then `--set`.
@@ -254,9 +260,35 @@ $ uds zarf package inspect definition oci://registry.example.test/apps/my-app:1.
 
 If the first line of the definition reads `apiVersion: zarf.dev/v1beta1`, move the setting into a bundle override or the package's values. [The Zarf manual](/docs/zarf/) covers package values.
 
+### Publish, List, and Remove Bundles
+
+A bundle tarball works for one transfer. To share a bundle between teams or sites, publish it to an OCI registry, and deployers pull or deploy it by reference. If the registry needs credentials, log in first, as [Pulling or Publishing Fails With an Authentication Error](#pulling-or-publishing-fails-with-an-authentication-error) shows.
+
+Publish the tarball to a registry path. UDS adds the bundle name and version, so this bundle lands at `registry.example.test/bundles/podinfo-app:0.1.0`:
+
+```console
+$ uds publish uds-bundle-podinfo-app-amd64-0.1.0.tar.zst oci://registry.example.test/bundles
+```
+
+`uds create . -o oci://registry.example.test/bundles` builds and publishes in one step. Set the version at create time with `-v` (`--version`); the `--version` flag on `uds publish` is deprecated.
+
+List the bundles deployed in the current cluster. This command is alpha. When a deployed package cannot be read or has incomplete bundle annotations, it reports an error rather than an incomplete list:
+
+```console
+$ uds list
+```
+
+Removing a bundle uninstalls every package it deployed and deletes the workloads in them. Back up any data you need first. Name the bundle by tarball or OCI reference:
+
+```console
+$ uds remove uds-bundle-podinfo-app-amd64-0.1.0.tar.zst --confirm
+```
+
+Add `--packages <name>` to remove only some packages from the bundle. Removal always needs `--confirm`.
+
 ## Plug an Application Into UDS Core
 
-A bundle gets an application running; the `Package` resource makes it part of the platform. Each application namespace gets one `Package`, usually shipped as a manifest or chart template inside the application's Zarf package. When it appears, the UDS Operator reconciles it and generates the plumbing: Istio `VirtualService` and `AuthorizationPolicy` objects for exposed services, Kubernetes `NetworkPolicy` objects for declared traffic, Keycloak clients (with their credentials in a Secret in your namespace), an Authservice configuration when you ask for one, and Prometheus `ServiceMonitor`, `PodMonitor`, and blackbox `Probe` resources. Application teams do not write Istio or Keycloak configuration by hand on a UDS cluster.
+A bundle gets an application running; the `Package` resource makes it part of the platform. Each application namespace gets one `Package`, and UDS Core allows only one per namespace. It is usually shipped as a manifest or chart template inside the application's Zarf package. When it appears, the UDS Operator reconciles it and generates the plumbing: Istio `VirtualService` and `AuthorizationPolicy` objects for exposed services, Kubernetes `NetworkPolicy` objects for declared traffic, Keycloak clients (with their credentials in a Secret in your namespace), an Authservice configuration when you ask for one, and Prometheus `ServiceMonitor`, `PodMonitor`, and blackbox `Probe` resources. Application teams do not write Istio or Keycloak configuration by hand on a UDS cluster.
 
 ### Expose `podinfo` and Allow Its Traffic
 
@@ -335,8 +367,8 @@ To let podinfo call an external API at `api.example.com` over HTTPS, add an egre
 
 Keycloak is the platform's identity provider and can federate to an external one. An `sso` entry makes the operator register a client with the right redirect URIs. You then choose one of two patterns:
 
-- **Native SSO**: the application speaks OIDC or SAML itself, using the client secret the operator writes into a Secret in its namespace. Choose it when the application has both public and protected routes or manages its own sessions.
-- **Authservice**: set `enableAuthserviceSelector` to the pods' labels, and the browser login flow is enforced at the mesh before a request reaches the application, which receives the ID token. Choose it for applications without trustworthy OIDC support of their own.
+- **Native SSO**: the application speaks OIDC (OpenID Connect, a login protocol built on OAuth 2.0) or SAML (Security Assertion Markup Language, an older XML-based login protocol) itself, using the client secret the operator writes into a Secret in its namespace. Choose it when the application has both public and protected routes or manages its own sessions.
+- **Authservice**: set `enableAuthserviceSelector` to the pods' labels, and the browser login flow is enforced at the mesh before a request reaches the application, which receives the ID token (a signed token that names the logged-in user). Choose it for applications without trustworthy OIDC support of their own.
 
 ```yaml
   sso:
@@ -353,7 +385,7 @@ Keycloak is the platform's identity provider and can federate to an external one
 
 `groups.anyOf` is a coarse gate applied during browser login. It does not restrict machine clients using client credentials, so authorize those separately. UDS Core creates two groups, `/UDS Core/Admin` and `/UDS Core/Auditor` (read-only access to Grafana and logs). [The Keycloak manual](/docs/keycloak/) covers realms and clients in depth.
 
-Keycloak's realm, theme, plugins, and certificate truststore come from **UDS Identity Config**, a separate project that builds the Keycloak configuration image UDS Core's identity layer consumes. Its README is explicit that it is not designed or supported for use outside UDS, so customize it through its documented options when the default realm does not fit, rather than reusing it with a standalone Keycloak.
+Keycloak's realm, theme, plugins, and certificate truststore come from **UDS Identity Config**, a separate project that builds the Keycloak configuration image UDS Core's identity layer consumes. Its README states that it is not designed or supported for use outside UDS. When the default realm does not fit, customize it through its documented options; do not reuse it with a standalone Keycloak.
 
 ### What You Get Without Asking
 
@@ -361,7 +393,7 @@ Some platform behavior needs no `Package` entry. Vector collects every container
 
 ## Automate Package Work With UDS Tasks
 
-Packaging an application for UDS repeats the same steps: build the Zarf package, deploy it to a lab cluster, test, publish. UDS repositories script these steps in a `tasks.yaml` file run by `uds run`, which is **Maru**, the task runner from the `defenseunicorns/maru-runner` project, built into the UDS CLI (UDS CLI 0.43.0 embeds Maru 0.7.0). Maru is actively maintained again and also ships as a standalone `maru` binary on its releases page and in the Defense Unicorns Homebrew tap, for repositories that want tasks without the UDS CLI. Its syntax follows Zarf's `actions`: a task is a named list of actions, and each action is a shell `cmd` or another `task`.
+Packaging an application for UDS repeats the same steps: build the Zarf package, deploy it to a lab cluster, test, publish. UDS repositories script these steps in a `tasks.yaml` file run by `uds run`, which is **Maru**, the task runner from the `defenseunicorns/maru-runner` project, built into the UDS CLI (UDS CLI 0.43.0 embeds Maru 0.7.0). Maru is maintained and also ships as a standalone `maru` binary on its releases page and in the Defense Unicorns Homebrew tap, for repositories that want tasks without the UDS CLI. Its syntax follows Zarf's `actions`: a task is a named list of actions, and each action is a shell `cmd` or another `task`.
 
 This `tasks.yaml` builds the Zarf package in the current directory and deploys it:
 
@@ -399,7 +431,13 @@ $ uds run build
 
 Task variables declared under a top-level `variables` key take defaults and can be overridden with `UDS_`-prefixed environment variables (`UDS_VERSION=0.2.0 uds run build`). An `includes` block pulls tasks from other files or URLs, and `uds run --list-all` shows them; many UDS repositories include shared tasks from the `uds-common` repository. Pin remote includes to a tag rather than a branch, and vendor them for disconnected builds.
 
-Package maintainers add **UDS Package Kit** (`uds-pk`, from `defenseunicorns/uds-pk`; version 0.3.2 was released 2026-12-10), a separate CLI for the release side of package work: `uds-pk release check`, `update-yaml`, and `github` or `gitlab` automate version bumps, tags, and releases from a `releaser.yaml` file; `uds-pk scan` and `compare-scans` scan a package's images with Grype and compare the results with the last release; and `uds-pk stig` produces STIG checklists. The UDS Core documentation's "Create a UDS Package" guide starts from the `uds-packages/template` repository, which wires these tools together.
+Package maintainers add **UDS Package Kit** (`uds-pk`, from `defenseunicorns/uds-pk`; version 0.3.2 was released 2026-12-10), a separate CLI for the release side of package work:
+
+- `uds-pk release check`, `update-yaml`, and `github` or `gitlab` automate version bumps, tags, and releases from a `releaser.yaml` file.
+- `uds-pk scan` and `compare-scans` scan a package's images with the Grype vulnerability scanner and compare the results with the last release.
+- `uds-pk stig` produces STIG (Security Technical Implementation Guide) checklists, which [the STIGs manual](/docs/stigs/) explains.
+
+The UDS Core documentation's "Create a UDS Package" guide starts from the `uds-packages/template` repository, which wires these tools together.
 
 ## Admission Policy and Exemptions
 
@@ -407,7 +445,7 @@ The UDS Policy Engine sits in front of every workload the cluster admits. It is 
 
 ### What It Changes and What It Rejects
 
-Mutations run first. When a pod leaves the setting unset, the engine sets `allowPrivilegeEscalation: false`, sets `runAsNonRoot: true` with `runAsUser`, `runAsGroup`, and `fsGroup` defaulting to `1000` (override these with the `uds/user`, `uds/group`, and `uds/fsgroup` pod labels), and sets `capabilities.drop: ["ALL"]` on every container. This is why a pod with no security context deploys cleanly but runs as UID 1000.
+Mutations run first. When a pod leaves the setting unset, the engine sets `allowPrivilegeEscalation: false`, sets `runAsNonRoot: true` with `runAsUser`, `runAsGroup`, and `fsGroup` defaulting to `1000` (override these with the `uds/user`, `uds/group`, and `uds/fsgroup` pod labels), and sets `capabilities.drop: ["ALL"]` on every container. This is why a pod with no security context deploys without errors but runs as user ID (UID) 1000.
 
 Validations then deny what remains. The names below are the exemption names you type:
 
@@ -458,7 +496,7 @@ $ uds monitor pepr denied
 
 ### Grant an Exemption
 
-Fix the workload first; an exemption lowers the cluster's security posture. When a workload genuinely needs the access (a node monitoring agent, for example), write an `Exemption` resource naming only the policies it needs. Exemptions live in the `uds-policy-exemptions` namespace by default, which keeps RBAC on them in one place:
+Fix the workload first; an exemption lowers the cluster's security posture. When a workload needs the access to do its job (a node monitoring agent, for example), write an `Exemption` resource naming only the policies it needs. Exemptions live in the `uds-policy-exemptions` namespace by default, which keeps role-based access control (RBAC, the Kubernetes permissions on who can create them) in one place:
 
 ```yaml
 # exemption.yaml
@@ -516,7 +554,7 @@ Show only the last five minutes of denials:
 $ uds monitor pepr denied --since 5m
 ```
 
-The global `-n` flag limits monitoring to one namespace. In Next mode the same command is `uds core operator monitor`.
+The `-n` (`--namespace`) flag of `uds monitor` limits monitoring to one namespace. In Next mode the same command is `uds core operator monitor`.
 
 A `Package` moves through a small set of phases: `Pending` while the operator works, `Ready` on success, `Retrying` or `Failed` on errors, and `Removing` or `RemovalFailed` during deletion. Its status also carries `observedGeneration`. When that number trails the resource's `metadata.generation`, the operator has not caught up with your latest change. Read both:
 
@@ -528,11 +566,11 @@ Delete a `Package` rather than the Istio, Keycloak, or monitoring objects it pro
 
 ## Sign and Verify
 
-A bundle is meant to cross a gap and run where nobody can check it against its source, so its signatures carry the trust. There are two layers: each Zarf package's own signature, and the bundle's signature over its index of package digests.
+A bundle is built to move into a disconnected network and run where nobody can check it against its source, so its signatures are the only proof of where it came from. There are two layers: each Zarf package's own signature, and the bundle's signature over its index of package digests.
 
 ### Package Signatures
 
-Each package entry declares how to verify it: `publicKey` (a cosign public key, inline) or `keylessVerification` (a Sigstore certificate identity and OIDC issuer, which pins the signer to a specific CI workflow). UDS CLI checks package signatures when it creates, inspects, and deploys a bundle, and it stops on failure. A package that is signed but has no verification material in the bundle is an error, not a warning. UDS Core's published packages are keyless-signed by its release workflow:
+Each package entry declares how to verify it: `publicKey` (a cosign public key, inline) or `keylessVerification` (a certificate identity from Sigstore, the open source signing service, plus an OIDC issuer; together they pin the signer to a specific continuous integration (CI) workflow). UDS CLI checks package signatures when it creates, inspects, and deploys a bundle, and it stops on failure. A package that is signed but has no verification material in the bundle is an error, not a warning. UDS Core's published packages are keyless-signed by its release workflow:
 
 ```yaml
   - name: core
@@ -543,7 +581,7 @@ Each package entry declares how to verify it: `publicKey` (a cosign public key, 
       certificateOIDCIssuer: https://token.actions.githubusercontent.com
 ```
 
-Keyless verification consults the public Rekor transparency log by default. A site that runs its own Sigstore infrastructure can supply `trustedRoot`, and `insecureIgnoreTlog: true` turns the log check off when no log is reachable; treat that as a documented risk decision. The global `--skip-signature-validation` flag (and `--insecure`) turns verification off entirely; treat any production use as a finding. [The Cosign manual](/docs/cosign/) explains keys, keyless signing, and transparency logs.
+Keyless verification consults the public Rekor transparency log by default. A site that runs its own Sigstore infrastructure can supply `trustedRoot`, and `insecureIgnoreTlog: true` turns the log check off when no log is reachable; treat that as a documented risk decision. The global `--skip-signature-validation` flag (and `--insecure`) turns verification off entirely; treat any production use as a security finding to fix. [The Cosign manual](/docs/cosign/) explains keys, keyless signing, and transparency logs.
 
 ### Bundle Signatures
 
@@ -618,7 +656,17 @@ The UDS CLI documentation includes a Legacy to Next migration guide for when the
 
 ## Operate UDS Core
 
-The platform is running and applications are plugged in. Operating it means upgrading on a two-week cadence, keeping backups you have restored, holding the security line, and doing all of it without a network.
+The platform is running and applications are plugged in. Operating it means knowing where cluster-wide settings live, upgrading on a two-week cadence, keeping backups you have test-restored, keeping the platform secure, and doing all of it without a network.
+
+### Find the Cluster-Wide Settings
+
+`Package` and `Exemption` resources belong to applications. Settings that apply to the whole cluster live in one `ClusterConfig` resource (`uds.dev/v1alpha1`) named `uds-cluster-config`: the tenant and admin domains, custom CA certificates passed to platform components, the Kubernetes API and node address ranges used in generated network policies, policy settings such as whether exemptions may live outside `uds-policy-exemptions`, and the cluster's name and tags. Platform operators own it; application teams do not edit it. You change it through overrides and variables on the Core package in your bundle, then redeploy Core.
+
+Read the current settings:
+
+```console
+$ uds zarf tools kubectl get clusterconfig uds-cluster-config -o yaml
+```
 
 ### Upgrade
 
@@ -636,29 +684,35 @@ UDS Core 1.19.0 retired the `registry1` flavor: new releases publish only `upstr
 
 ### Back Up and Restore
 
-The backup layer runs Velero, which by default takes a daily backup at 03:00 UTC and keeps it for 10 days (`240h`). It needs object storage, configured through bundle overrides on the `velero` chart, and you adjust the schedule and retention the same way. A backup you have never restored is not a backup: restore a namespace into a staging cluster on a schedule. Keycloak's state lives in its PostgreSQL database, so in production point Keycloak at an external database and back that database up as well. [The Velero manual](/docs/velero/) and [the Backup and Recovery manual](/docs/backup_recovery/) cover the procedures.
+The backup layer runs Velero, which by default takes a daily backup at 03:00 UTC and keeps it for 10 days (`240h`). It needs object storage, configured through bundle overrides on the `velero` chart, and you adjust the schedule and retention the same way. A backup you have never restored may not restore when you need it, so restore a namespace into a staging cluster on a schedule. Keycloak's state lives in its PostgreSQL database, so in production point Keycloak at an external database and back that database up as well. [The Velero manual](/docs/velero/) and [the Backup and Recovery manual](/docs/backup_recovery/) cover the procedures.
 
 ### Secure the Platform
+
+UDS Core ships with a strict baseline, but five settings depend on your site:
 
 - **Restrict the admin gateway.** It serves Grafana and the Keycloak admin console. Put its load balancer on an internal network, VPN, or bastion subnet through bundle overrides on the `istio-admin-gateway` chart's service annotations; only the tenant gateway faces users.
 - **Keep every Core package on one flavor**, and never run `upstream` where your accreditation requires curated images.
 - **Pin and verify.** Pin every `ref`, keep `keylessVerification` or `publicKey` on every package, and keep the signed artifact you deployed so you can inspect it again later.
 - **Treat exemptions as reviewed exceptions**: keep them in `uds-policy-exemptions`, give each a `title` and `description`, and review the list on a schedule.
-- **Trust your own certificate authority.** A site with a private PKI distributes its CA bundle through the platform's trust-bundle settings so Keycloak and the SSO flows accept internal certificates; see [the TLS Certificates manual](/docs/tls_certificates/).
+- **Trust your own certificate authority.** A site that runs its own certificate authority (CA) distributes its CA bundle through the platform's trust-bundle settings in `ClusterConfig`, so Keycloak and the SSO flows accept internal certificates; see [the TLS Certificates manual](/docs/tls_certificates/).
 
 ### Run Disconnected
 
-Disconnected operation is the reason UDS exists, and the workflow is short. On a connected machine, build or pull the bundle as a file. `uds create` writes a tarball, and `uds pull` turns a published bundle into one:
+UDS is built for disconnected operation, and the workflow has three steps: build or pull, carry, deploy. On a connected machine, build or pull the bundle as a file. `uds create` writes a tarball, and `uds pull` turns a published bundle into one:
 
 ```console
 $ uds pull oci://registry.example.test/bundles/platform:0.2.0 -o ./transfer
 ```
 
-Carry the tarball, the `uds` binary for the target architecture, your `uds-config.yaml`, and the public keys you verify with across the gap, with checksums, as [the Moving Data manual](/docs/moving_data/) describes. On the far side, `uds deploy` installs everything from the file with no network access: the bundle's Zarf init package stands up the in-cluster registry, and every later package pushes its images there. Two details catch people. Build the bundle for the target's architecture with `-a amd64` or `-a arm64`, and plan how keyless verification will work without the public transparency log before you leave the network.
+Carry the tarball, the `uds` binary for the target architecture, your `uds-config.yaml`, and the public keys you verify with into the disconnected network, with checksums, as [the Moving Data manual](/docs/moving_data/) describes. Inside the disconnected network, `uds deploy` installs everything from the file with no network access: the bundle's Zarf init package sets up the in-cluster registry, and every later package pushes its images there. Two details often cause failures. Build the bundle for the target's architecture with `-a amd64` or `-a arm64`, and plan how keyless verification will work without the public transparency log before you leave the network.
 
 ## When It Breaks
 
-Work from the outside in: confirm the kubeconfig context, inspect the artifact without a cluster, then read the deploy output, which names the package that failed because UDS deploys one package at a time in order. `uds logs` prints the log of the most recent CLI operation.
+Check in this order: confirm the kubeconfig context, inspect the artifact without a cluster (`uds inspect <bundle>`), then read the deploy output. UDS deploys one package at a time in order, so the output names the package that failed. `uds logs` prints the log of the most recent CLI operation:
+
+```console
+$ uds logs
+```
 
 ### The Deploy Hit the Wrong Cluster
 
@@ -668,25 +722,53 @@ The cause is almost always a stale kubeconfig context; the lab bundles also swit
 $ uds zarf tools kubectl config current-context
 ```
 
-The fix is to switch context explicitly and to keep production kubeconfigs out of the default path on lab machines.
+Switch to the cluster you meant explicitly:
+
+```console
+$ uds zarf tools kubectl config use-context <context-name>
+```
+
+Keep production kubeconfigs out of the default path on lab machines, so a lab command cannot reach production.
 
 ### Create or Deploy Says the Package Is Signed but No Verification Material Was Provided
 
 The package carries a signature and the bundle entry has neither `publicKey` nor `keylessVerification`. Read the publisher's signing identity (for UDS Core, the keyless identity in [Package Signatures](#package-signatures)) and add it to the entry. A keyless error naming the identity or issuer means one of the two required constraints is missing. Use `--skip-signature-validation` only after verifying the package another way.
 
-### Bundle Architecture Mismatch
+### Deploy Fails With Bundle Architecture Mismatch
 
-The bundle was built for a different CPU architecture than the cluster's nodes. Compare the node architecture:
+The bundle was built for a different CPU architecture than the cluster's nodes, and `uds deploy` checks the two before it changes anything. Compare the node architecture:
 
 ```console
 $ uds zarf tools kubectl get nodes -o custom-columns=NAME:.metadata.name,ARCH:.status.nodeInfo.architecture
 ```
 
-Rebuild with `uds create . -a amd64` (or `arm64`) for the target.
+Rebuild with `uds create . -a amd64` (or `arm64`) for the target. The error suggests `--skip-architecture-check`; that flag is meant for development and testing, because images for the wrong architecture fail to start.
+
+### Pulling or Publishing Fails With an Authentication Error
+
+`uds create`, `uds pull`, `uds publish`, or `uds deploy` from an OCI reference stops with an unauthorized or denied error from the registry. The registry needs credentials that this machine does not have, or the stored credentials have expired. Log in to the registry, passing a token on standard input so it does not appear in your shell history:
+
+```console
+$ printf '%s' "$REGISTRY_TOKEN" | uds zarf tools registry login registry.example.test --username <username> --password-stdin
+```
+
+Retry the command. If it still fails, check that the account can read (for pull) or write (for publish) the repository path.
 
 ### A Package Times Out During Deploy
 
-Usual causes, in order: slow image pushes into the in-cluster registry, a chart whose pods never become ready (a missing storage class or an unschedulable pod), or a Policy Engine denial that keeps a ReplicaSet from creating pods. Run `uds monitor pepr denied` to rule out the policy cause, and `uds zarf tools kubectl get events -n <namespace> --sort-by=.lastTimestamp` to see scheduling and image errors. Fix the cause, or raise `timeout` on the package entry when the package is slow by nature. `uds deploy --resume` skips packages that already deployed.
+Usual causes, in order: slow image pushes into the in-cluster registry, a chart whose pods never become ready (a missing storage class or an unschedulable pod), or a Policy Engine denial that keeps a ReplicaSet from creating pods. Rule out the policy cause first:
+
+```console
+$ uds monitor pepr denied
+```
+
+Then read recent events in the package's namespace to see scheduling and image errors:
+
+```console
+$ uds zarf tools kubectl get events -n <namespace> --sort-by=.lastTimestamp
+```
+
+Fix the cause, or raise `timeout` on the package entry when the package is large and always slow to deploy. `uds deploy` already retries each package deploy 3 times by default; `--retries` changes that number. After a fix, `uds deploy --resume` skips packages that already deployed.
 
 ### An Override Has No Effect
 
@@ -710,7 +792,7 @@ The operator cannot finish the SSO, network, or monitoring wiring, usually becau
 $ uds monitor pepr operator --since 10m
 ```
 
-Confirm the platform pods are healthy first, fix the field the error names, and reapply. A `Retrying` phase means the operator is backing off and will try again.
+Confirm the platform pods are healthy first, fix the field the error names, and reapply. A `Retrying` phase means the operator hit an error and waits before it tries again.
 
 ### The App Is Not Reachable at Its Host Name
 
@@ -734,7 +816,7 @@ The Policy Engine denied the workload. The deny event names the policy:
 $ uds monitor pepr denied --since 15m
 ```
 
-Fix the workload's security context first. Write an `Exemption` only for access the workload genuinely needs, naming the specific policies.
+Fix the workload's security context first. Write an `Exemption`, as [Grant an Exemption](#grant-an-exemption) shows, only for access the workload needs to do its job, naming the specific policies.
 
 ### A Pod's Security Settings Changed After Admission
 
@@ -758,11 +840,11 @@ The container runtime has too little CPU, memory, or disk, or a stale `uds` clus
 $ docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes'
 ```
 
-Give the runtime at least 4 cores, 10 GiB of RAM, and 40 GiB of disk (on WSL, which sees half the host's memory by default, use a host with 8 cores and 20 GiB), delete the old cluster with `k3d cluster delete uds`, and deploy again.
+Give the runtime at least 4 cores, 10 GiB of RAM, and 40 GiB of disk. On Windows Subsystem for Linux (WSL), which sees half the host's memory by default, use a host with 8 cores and 20 GiB. Delete the old cluster with `k3d cluster delete uds`, and deploy again.
 
 ## Choosing UDS
 
-UDS earns its place when you deliver a full, secured Kubernetes platform and its applications into environments you cannot reach after deploy, and when the same baseline must hold across many clusters. It is opinionated: it brings its own mesh, identity provider, policy engine, and observability stack, and it expects applications to integrate through the `Package` resource.
+UDS fits when you deliver a full, secured Kubernetes platform and its applications into environments you cannot reach after deploy, and when the same baseline must hold across many clusters. It is opinionated: it brings its own mesh, identity provider, policy engine, and observability stack, and it expects applications to integrate through the `Package` resource.
 
 - **UDS versus Zarf alone**: Zarf packs and deploys one application at a time. Use Zarf alone when you ship a handful of packages onto a platform someone else maintains; add UDS when you need multi-package bundles with deploy-time configuration, or the UDS Core platform itself.
 - **UDS versus Helm with GitOps**: [Helm](/docs/helm/) with [Argo CD](/docs/argocd/) or [Flux](/docs/flux/) assumes the cluster can reach a Git server and a registry continuously. Where it can, GitOps gives continuous reconciliation that a bundle deploy does not. Where it cannot, UDS's single signed artifact is the simpler delivery path, and nothing stops you running GitOps inside a UDS cluster for application changes.
@@ -785,13 +867,16 @@ UDS earns its place when you deliver a full, secured Kubernetes platform and its
 | `uds deploy <bundle> --set <pkg>.<VAR>=<value>` | Set a variable for one package |
 | `uds publish <tarball> oci://<registry>/<path>` | Upload a bundle |
 | `uds pull oci://<ref> -o <dir>` | Download a bundle as a tarball |
+| `uds list` | Bundles deployed in the current cluster (alpha) |
 | `uds remove <bundle> --confirm` | Remove a deployed bundle |
+| `uds zarf tools registry login <registry> --username <user> --password-stdin` | Log in to an OCI registry |
 | `uds monitor pepr [operator, policies, allowed, denied, mutated, failed]` | Stream operator and policy events |
 | `uds logs` | Log of the most recent CLI operation |
 | `uds run --list` | Tasks in `tasks.yaml` (`--list-all` adds included files) |
 | `uds run <task>` | Run a task with the embedded Maru runner |
 | `uds zarf tools kubectl get packages -A` | Every `Package` and its phase |
 | `uds zarf tools kubectl get exemptions -n uds-policy-exemptions` | Active policy exemptions |
+| `uds zarf tools kubectl get clusterconfig uds-cluster-config -o yaml` | Cluster-wide domains, CA certificates, and policy settings |
 
 | Setting | Meaning |
 |---|---|
@@ -808,7 +893,8 @@ UDS earns its place when you deliver a full, secured Kubernetes platform and its
 
 - [UDS documentation](https://docs.defenseunicorns.com/): the current documentation home and the Unified Defense Stack name.
 - [UDS CLI v0.43.0 release](https://github.com/defenseunicorns/uds-cli/releases/tag/v0.43.0) and [repository](https://github.com/defenseunicorns/uds-cli): version, binaries and checksums, the Zarf v1.1.0 dependency, Legacy and Next modes, and the command reference under `docs/reference/commands`.
-- [UDS CLI installation](https://docs.defenseunicorns.com/cli/getting-started/installation/) and [Legacy quickstart](https://docs.defenseunicorns.com/cli/getting-started/quickstart/): the Homebrew install, `uds create`, and `uds deploy`.
+- [UDS CLI installation](https://docs.defenseunicorns.com/cli/getting-started/installation/) and [Legacy quickstart](https://docs.defenseunicorns.com/cli/getting-started/quickstart/): the Homebrew install, `uds create`, `uds deploy`, and the troubleshooting for architecture mismatch and registry login.
+- [UDS CLI command reference at v0.43.0](https://github.com/defenseunicorns/uds-cli/tree/v0.43.0/docs/reference/commands): flags for `uds publish`, `uds list`, `uds remove`, `uds deploy --retries` and `--skip-architecture-check`, and `uds monitor --namespace`.
 - [Use bundle overrides](https://docs.defenseunicorns.com/cli/how-to-guides/use-bundle-overrides/): `values`, `valuesFiles`, `variables`, `uds-config.yaml`, and variable precedence.
 - [Verify keyless package signatures](https://docs.defenseunicorns.com/cli/how-to-guides/verify-keyless-package-signatures/): `keylessVerification`, `trustedRoot`, and `insecureIgnoreTlog`.
 - [UDS Core v1.19.0 release](https://github.com/defenseunicorns/uds-core/releases/tag/v1.19.0) and [1.19 release notes](https://docs.defenseunicorns.com/core/operations/release-notes/1-19/): the version and the `registry1` retirement.
@@ -816,6 +902,7 @@ UDS earns its place when you deliver a full, secured Kubernetes platform and its
 - [UDS Core flavors](https://docs.defenseunicorns.com/core/concepts/platform/flavors/) and [functional layers](https://docs.defenseunicorns.com/core/concepts/platform/functional-layers/): `upstream` and `unicorn`, the layer list, and dependency order.
 - [UDS Core production bundle guide](https://docs.defenseunicorns.com/core/getting-started/production/build-your-bundle/): Core `ref` format, keyless identity, object storage, TLS, and admin gateway overrides.
 - [Package CR reference](https://docs.defenseunicorns.com/core/reference/operator-and-crds/packages-v1alpha1-cr/) and [networking concepts](https://docs.defenseunicorns.com/core/concepts/core-features/networking/): `expose`, `allow`, generated remotes, and gateways.
+- [UDS Core CRDs](https://docs.defenseunicorns.com/core/concepts/configuration-and-packaging/crd-overviews/): `Package`, `Exemption`, and the single `ClusterConfig` resource and its settings.
 - [Identity and authorization](https://docs.defenseunicorns.com/core/concepts/core-features/identity-and-authorization/): native SSO, Authservice, `groups.anyOf`, and the built-in groups.
 - [Policy Engine reference](https://docs.defenseunicorns.com/core/reference/operator-and-crds/policy-engine/) and [policy exemptions](https://docs.defenseunicorns.com/core/how-to-guides/policy-and-compliance/create-policy-exemptions/): mutations, validations, exemption names, and the `Exemption` resource.
 - [UDS Core upgrades](https://docs.defenseunicorns.com/core/operations/upgrades/overview/) and [versioning](https://docs.defenseunicorns.com/core/concepts/platform/versioning-and-releases/): release cadence, sequential upgrades, rollback guidance, and support window.
