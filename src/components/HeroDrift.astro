@@ -1,0 +1,27 @@
+---
+// Decorative background for the landing hero: the official single-color icons
+// of the CNCF projects this library covers, drifting slowly right to left in
+// three lanes at different speeds, sizes, and opacities for depth.
+//
+// The icons are the unmodified black variants from github.com/cncf/artwork,
+// self-hosted in public/cncf-logos/. In dark mode pro.css inverts them to
+// white, which matches CNCF's published white variants for single-color icons.
+// Each lane repeats its icons twice so the loop is seamless. Hidden from
+// assistive technology, never clickable, and still for reduced-motion users.
+const LOGOS = [
+  'kubernetes', 'prometheus', 'envoy', 'helm', 'cilium', 'argo', 'etcd', 'linkerd', 'falco', 'opentelemetry', 'harbor', 'flux',
+  'containerd', 'istio', 'kyverno', 'jaeger', 'nats', 'crossplane', 'coredns', 'keda', 'rook', 'dapr', 'spire',
+  'grpc', 'cert-manager', 'opa', 'backstage', 'vitess', 'kubevirt', 'cloudevents', 'crio', 'kubescape', 'keycloak', 'longhorn',
+];
+const lanes = [[], [], []];
+LOGOS.forEach((logo, i) => lanes[i % 3].push(logo));
+---
+<div class="hero-drift" aria-hidden="true">
+  {lanes.map((lane, i) => (
+    <div class={`drift-lane drift-lane-${i + 1}`}>
+      {[...lane, ...lane].map((logo, j) => (
+        <img class="drift-item" src={`/cncf-logos/${logo}.svg`} alt="" decoding="async" style={`--bob-delay:-${(j * 1.9) % 9}s`} />
+      ))}
+    </div>
+  ))}
+</div>

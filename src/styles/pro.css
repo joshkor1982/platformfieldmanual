@@ -61,8 +61,8 @@
   --btn-primary-bg-hi: #ea6f62;
   --btn-primary-ink: #ffffff;
 
-  --cover-shadow: 0 10px 24px rgb(10 16 23 / .14);
-  --card-shadow:  0 1px 2px rgb(10 16 23 / .05), 0 6px 20px rgb(10 16 23 / .05);
+  --cover-shadow: 0 10px 24px rgb(10 16 23 / .14), 0 14px 34px -14px rgb(184 69 63 / .22);
+  --card-shadow:  0 1px 2px rgb(10 16 23 / .05), 0 6px 20px rgb(10 16 23 / .05), 0 16px 36px -18px rgb(184 69 63 / .20);
   --hero-glow-1:  rgba(224, 85, 73, 0.20);
   --hero-glow-2:  rgba(224, 85, 73, 0.22);
   --hero-dot:     rgba(10, 16, 23, 0.05);
@@ -96,8 +96,8 @@
   --btn-primary-bg-hi: #ea6f62;
   --btn-primary-ink: #ffffff;
 
-  --cover-shadow: 0 10px 26px rgb(0 0 0 / .5);
-  --card-shadow:  0 1px 2px rgb(0 0 0 / .4);
+  --cover-shadow: 0 10px 26px rgb(0 0 0 / .5), 0 14px 40px -12px rgb(224 85 73 / .20);
+  --card-shadow:  0 1px 2px rgb(0 0 0 / .4), 0 16px 40px -16px rgb(224 85 73 / .18);
   --hero-glow-1:  rgba(224, 85, 73, 0.10);
   --hero-glow-2:  rgba(224, 85, 73, 0.11);
   --hero-dot:     rgba(232, 237, 242, 0.05);
@@ -302,7 +302,7 @@ body.pfm {
   margin: 0; font-size: 23px; font-weight: 700; color: var(--fg-strong);
   letter-spacing: .005em; font-family: var(--font-display);
 }
-.pfm .band-head .rule { flex: 1; height: 2px; background: var(--rule-gold); min-width: 60px; border-radius: 1px; opacity: .85; }
+.pfm .band-head .rule { flex: 1; height: 2.5px; background: var(--rule-gold); min-width: 60px; border-radius: 1px; opacity: .85; }
 .pfm .band-head .band-link { color: var(--fg-muted); font-size: 14px; text-decoration: none; }
 .pfm .band-head .band-link:hover { color: var(--accent); }
 .pfm .band-sub { color: var(--fg-muted); margin: calc(-1 * var(--space-3)) 0 var(--space-5); max-width: 660px; }
@@ -316,7 +316,7 @@ body.pfm {
 .pfm .vol { display: flex; flex-direction: column; min-width: 0; }
 .pfm .vol-cover {
   display: block; border-radius: var(--radius-m); overflow: hidden;
-  border: 1px solid var(--line-color);
+  border: 1.5px solid var(--line-color);
   background: var(--bg-surface);
   box-shadow: var(--cover-shadow);
   transition: transform var(--speed), border-color var(--speed), box-shadow var(--speed);
@@ -424,7 +424,7 @@ body.pfm {
   display: flex; flex-direction: column; gap: var(--space-2);
   text-decoration: none;
   background: var(--bg-surface);
-  border: 1px solid var(--line-color);
+  border: 1.5px solid var(--line-color);
   border-radius: var(--radius-l);
   padding: var(--space-5);
   box-shadow: var(--card-shadow);
@@ -486,3 +486,34 @@ body.pfm {
 :root[data-theme='dark'] .pfm .cover img.cover-l { display: none; }
 :root[data-theme='dark'] .pfm .cover img.cover-d { display: block; }
 .pfm .band-head .tile-icon { margin-bottom: 0; }
+
+/* ---------- Hero: CNCF project icons drifting right to left ---------- */
+.pfm .hero > :not(.hero-drift) { position: relative; z-index: 1; }
+.pfm .hero-drift {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+          mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+}
+.pfm .drift-lane {
+  position: absolute; left: 0; display: flex; align-items: center; width: max-content;
+  animation: pfm-drift linear infinite; will-change: transform;
+}
+.pfm .drift-lane-1 { top: 9%;  animation-duration: 150s; }
+.pfm .drift-lane-2 { top: 43%; animation-duration: 115s; }
+.pfm .drift-lane-3 { top: 77%; animation-duration: 185s; }
+.pfm .drift-item {
+  display: block; object-fit: contain; flex: 0 0 auto;
+  animation: pfm-bob 9s ease-in-out infinite alternate; animation-delay: var(--bob-delay, 0s);
+}
+.pfm .drift-lane-1 .drift-item { width: 34px; height: 34px; margin-right: 128px; opacity: .07; }
+.pfm .drift-lane-2 .drift-item { width: 46px; height: 46px; margin-right: 176px; opacity: .055; }
+.pfm .drift-lane-3 .drift-item { width: 28px; height: 28px; margin-right: 150px; opacity: .08; }
+:root[data-theme='dark'] .pfm .drift-item { filter: invert(1); }
+:root[data-theme='dark'] .pfm .drift-lane-1 .drift-item { opacity: .06; }
+:root[data-theme='dark'] .pfm .drift-lane-2 .drift-item { opacity: .045; }
+:root[data-theme='dark'] .pfm .drift-lane-3 .drift-item { opacity: .07; }
+@keyframes pfm-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
+@keyframes pfm-bob { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
+@media (prefers-reduced-motion: reduce) {
+  .pfm .drift-lane, .pfm .drift-item { animation: none; }
+}
