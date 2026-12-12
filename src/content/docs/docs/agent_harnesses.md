@@ -3,7 +3,7 @@ title: "Harnesses, Graphs, and Loops Field Manual"
 description: "Build an agent loop from zero, decide when a harness SDK, a graph framework or a durable workflow engine earns its place, and run agents in production with budgets, checkpoints, evals and traces."
 sidebar:
   label: "Harnesses, Graphs, and Loops"
-  order: 112
+  order: 113
 ---
 
 Download the [Harnesses, Graphs, and Loops PDF](/field-manuals/agent_harnesses.pdf) for offline use, the [EPUB](/field-manuals/epub/agent_harnesses.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#harnesses-graphs-and-loops-field-manual).

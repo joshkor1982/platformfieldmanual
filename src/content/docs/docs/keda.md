@@ -3,7 +3,7 @@ title: "KEDA Field Manual"
 description: "Install KEDA, scale a Deployment on Kafka or NATS lag and a Prometheus query, run a ScaledJob per message, and read why a ScaledObject did or did not scale."
 sidebar:
   label: "KEDA"
-  order: 8
+  order: 9
 ---
 
 Download the [KEDA PDF](/field-manuals/keda.pdf) for offline use, the [EPUB](/field-manuals/epub/keda.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#keda-field-manual).

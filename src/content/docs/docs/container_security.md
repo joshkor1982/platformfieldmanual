@@ -3,7 +3,7 @@ title: "Container Security Field Manual"
 description: "Choose a hardened base image, build a non-root service on it, produce an SBOM, scan and triage it, sign it, and admit only signed images from your own registry, in connected and disconnected sites."
 sidebar:
   label: "Container Security"
-  order: 60
+  order: 62
 ---
 
 Download the [Container Security PDF](/field-manuals/container_security.pdf) for offline use, the [EPUB](/field-manuals/epub/container_security.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#container-security-field-manual).

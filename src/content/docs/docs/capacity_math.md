@@ -3,7 +3,7 @@ title: "Capacity Math Field Manual"
 description: "Answer will it fit, how long will it last and how much hardware to order in minutes: units, disk and retention, storage redundancy, IOPS, memory, CPU, node counts, network transfer time, power and growth."
 sidebar:
   label: "Capacity Math"
-  order: 32
+  order: 33
 ---
 
 Download the [Capacity Math PDF](/field-manuals/capacity_math.pdf) for offline use, the [EPUB](/field-manuals/epub/capacity_math.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#capacity-math-field-manual).

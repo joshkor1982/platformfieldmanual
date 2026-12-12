@@ -3,7 +3,7 @@ title: "HAProxy Field Manual"
 description: "Run HAProxy as a TCP and HTTP load balancer: backend pools, health checks, TLS, client addresses, rate limits, draining servers through the runtime API, and the failures you meet most."
 sidebar:
   label: "HAProxy"
-  order: 23
+  order: 24
 ---
 
 Download the [HAProxy PDF](/field-manuals/haproxy.pdf) for offline use, the [EPUB](/field-manuals/epub/haproxy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#haproxy-field-manual).

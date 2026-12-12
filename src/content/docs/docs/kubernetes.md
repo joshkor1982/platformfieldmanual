@@ -3,7 +3,7 @@ title: "Kubernetes Field Manual"
 description: "The core Kubernetes objects and kubectl: install, contexts, reading and changing objects, rollouts, debugging pods and nodes, and cluster triage by symptom."
 sidebar:
   label: "Kubernetes"
-  order: 2
+  order: 3
 ---
 
 Download the [Kubernetes PDF](/field-manuals/kubernetes.pdf) for offline use, the [EPUB](/field-manuals/epub/kubernetes.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubernetes-field-manual).

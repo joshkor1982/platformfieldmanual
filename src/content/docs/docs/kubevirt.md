@@ -3,7 +3,7 @@ title: "KubeVirt Field Manual"
 description: "Run virtual machines on Kubernetes with KubeVirt: install the operator, import disk images with CDI, create and access VMs with virtctl, live migrate them, and find where a VM fails to start."
 sidebar:
   label: "KubeVirt"
-  order: 9
+  order: 10
 ---
 
 Download the [KubeVirt PDF](/field-manuals/kubevirt.pdf) for offline use, the [EPUB](/field-manuals/epub/kubevirt.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubevirt-field-manual).

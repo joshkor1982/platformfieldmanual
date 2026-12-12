@@ -38,7 +38,7 @@ export const CATEGORIES = [
     key: 'provisioning',
     title: 'Provisioning',
     blurb: 'Turning bare machines and accounts into platforms, repeatably.',
-    slugs: ['terraform', 'ansible', 'harbor', 'zarf', 'pulumi', 'crossplane', 'uds'],
+    slugs: ['bare_metal_hypervisors', 'terraform', 'ansible', 'harbor', 'zarf', 'pulumi', 'crossplane', 'uds'],
   },
   {
     key: 'identity',

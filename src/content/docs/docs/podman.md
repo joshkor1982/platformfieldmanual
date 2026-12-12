@@ -3,7 +3,7 @@ title: "Podman Field Manual"
 description: "Daemonless, rootless containers with Podman: pods, SELinux volumes, pasta networking, Quadlet systemd units, auto-update, and the Podman machine VM on macOS and Windows."
 sidebar:
   label: "Podman"
-  order: 11
+  order: 12
 ---
 
 Download the [Podman PDF](/field-manuals/podman.pdf) for offline use, the [EPUB](/field-manuals/epub/podman.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#podman-field-manual).

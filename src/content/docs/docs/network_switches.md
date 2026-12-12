@@ -3,7 +3,7 @@ title: "Network Switches Field Manual"
 description: "Configure and operate the Ethernet switches under your clusters: VLANs, trunks, LACP and MLAG, spanning tree, MTU, LLDP and access-port protection, with NetBox and Ansible as the source of truth."
 sidebar:
   label: "Network Switches"
-  order: 30
+  order: 31
 ---
 
 Download the [Network Switches PDF](/field-manuals/network_switches.pdf) for offline use, the [EPUB](/field-manuals/epub/network_switches.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#network-switches-field-manual).
