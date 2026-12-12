@@ -20,7 +20,12 @@ export default defineConfig({
       logo: {
         light: './src/assets/pfm-mark-ink.png',
         dark: './src/assets/pfm-mark.png',
-        alt: 'PFM',
+        alt: 'Platform Field Manual',
+        replacesTitle: true,
+      },
+      components: {
+        ThemeSelect: './src/components/DocsThemeSelect.astro',
+        SocialIcons: './src/components/DocsSocialIcons.astro',
       },
       customCss: ['./src/styles/fonts.css', './src/styles/pro.css'],
       expressiveCode: {
