@@ -22,3 +22,7 @@ Sources and versions sit beside the claims they support. A design proposal, a
 documented capability, and a reproduced result are different kinds of evidence,
 and the manuals keep that distinction visible, so you can tell what is proven
 from what is planned.
+
+## Trademarks
+
+Project names and logos on this site are trademarks of their respective owners. They appear only to refer to the projects these manuals cover, and their use does not imply endorsement.
