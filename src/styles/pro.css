@@ -553,6 +553,10 @@ body.pfm {
 .header .site-title img { height: 26px; width: auto; }
 
 /* ---------- Start Here: one centered tile above the category grid ---------- */
-.pfm .start-row { display: flex; justify-content: center; margin-bottom: var(--space-4); }
-.pfm .start-row .tile-start { width: min(100%, 560px); text-align: center; align-items: center; border-color: var(--accent); border-width: 2px; }
-.pfm .start-row .tile-start .tile-icon { margin-inline: auto; }
+/* Same tile, same size: the row uses the category grid and the tile sits in the middle column. */
+.pfm .start-row { display: grid; gap: var(--space-4); grid-template-columns: repeat(3, 1fr); margin-bottom: var(--space-4); }
+.pfm .start-row .tile-start { grid-column: 2; }
+@media (max-width: 999px) {
+  .pfm .start-row { display: flex; justify-content: center; }
+  .pfm .start-row .tile-start { width: min(100%, calc(50% - var(--space-4) / 2)); min-width: min(100%, 300px); }
+}
