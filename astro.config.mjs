@@ -16,17 +16,12 @@ export default defineConfig({
         'The one stop for platform engineers at the tactical edge: technology choices, design guidance, field manuals, and docs, with or without Kubernetes.',
       tagline: 'Engineering knowledge that works when the network does not.',
       lastUpdated: false,
-      // The site is dark by design: pin Starlight's theme before it paints.
-      head: [{ tag: 'script', content: "try{localStorage.setItem('starlight-theme','dark')}catch(e){}document.documentElement.dataset.theme='dark';" }],
       pagination: true,
       logo: {
-        src: './src/assets/pfm-mark.png',
+        src: './src/assets/pfm-mark.svg',
         alt: 'PFM',
       },
       customCss: ['./src/styles/fonts.css', './src/styles/pro.css'],
-      components: {
-        ThemeSelect: './src/components/Empty.astro',
-      },
       expressiveCode: {
         styleOverrides: {
           borderRadius: '4px',

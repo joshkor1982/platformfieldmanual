@@ -1,58 +1,123 @@
 /* Platform Field Manual: the professional theme.
    One token source for the landing page and the Starlight docs pages.
-   Dark by design: calm slate surfaces, the logo's gold as the only accent. */
+   Light by default, with a full dark theme. The palette is the book covers':
+   a gold hex-compass mark, a cyan-blue secondary, and near-navy ink. */
 
 /* ---------- Tokens ---------- */
 :root {
-  /* Primitives */
+  /* Primitives: paper + ink (the light surfaces and text) */
+  --c-paper-0:   #ffffff;
+  --c-paper-50:  #f6f8fb;
+  --c-paper-100: #eef2f7;
+  --c-paper-200: #e4eaf1;
+  --c-paper-line:#d4dde6;
+  --c-ink-950:   #0a1017;
+  --c-ink-900:   #16202b;
+  --c-ink-700:   #35424f;
+  --c-ink-500:   #51606e;
+  --c-ink-300:   #aab6c1;
+
+  /* Primitives: slate (the dark surfaces and text) */
   --c-slate-950: #0b0f14;
   --c-slate-900: #10151c;
   --c-slate-850: #141b23;
   --c-slate-800: #1a222c;
-  --c-slate-600: #5a6878;
+  --c-slate-700: #26323f;
+  --c-slate-600: #3a4a59;
   --c-slate-400: #9aa7b2;
+  --c-slate-200: #c3ccd4;
   --c-slate-100: #e6ebf0;
-  --c-white: #ffffff;
-  --c-red-600: #9d3a35;
-  --c-red-500: #b8453f;
-  --c-red-400: #e05549;
-  --c-red-350: #ea6f62;
+  --c-white:     #ffffff;
+
+  /* Primitives: brand gold and blue, with contrast-safe variants */
+  --c-gold:      #f2ca71;  /* the cover gold: for dark surfaces */
+  --c-gold-rule: #c79a3a;  /* decorative rule on light (>=3:1 on white) */
+  --c-gold-deep: #8a640f;  /* gold text on white (>=4.5:1) */
+  --c-blue:      #89dcf5;  /* the cover cyan: for dark surfaces */
+  --c-blue-deep: #0f6fb3;  /* link blue on white (>=4.5:1) */
+  --c-blue-700:  #0a567f;  /* link hover on white */
 
   --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
   --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 72px;
-  --radius-s: 4px; --radius-m: 8px; --radius-l: 12px;
+  --radius-s: 4px; --radius-m: 8px; --radius-l: 12px; --radius-xl: 18px;
 
-  /* Semantic */
-  --bg-page: var(--c-slate-950);
-  --bg-surface: var(--c-slate-900);
-  --bg-raised: var(--c-slate-850);
-  --bg-hover: var(--c-slate-800);
-  --fg-body: var(--c-slate-100);
-  --fg-strong: var(--c-white);
-  --fg-muted: var(--c-slate-400);
-  --line-color: var(--c-slate-600);
-  --line-soft: color-mix(in srgb, var(--c-slate-600) 55%, transparent);
-  --accent: var(--c-red-400);
-  --accent-strong: var(--c-red-500);
-  --accent-hover: var(--c-red-350);
-  --accent-fill-hover: var(--c-red-600);
-  --accent-ink: var(--c-white);
+  /* Semantic: the light theme is the default */
+  --bg-page:    var(--c-paper-50);
+  --bg-surface: var(--c-paper-0);
+  --bg-raised:  var(--c-paper-100);
+  --bg-hover:   var(--c-paper-100);
+  --fg-body:    var(--c-ink-900);
+  --fg-strong:  var(--c-ink-950);
+  --fg-muted:   var(--c-ink-500);
+  --line-color: var(--c-paper-line);
+  --line-soft:  var(--c-paper-200);
+
+  --accent:        var(--c-blue-deep);   /* interactive text and links */
+  --accent-hover:  var(--c-blue-700);
+  --rule-gold:     var(--c-gold-rule);   /* decorative bars and ticks */
+  --brand-gold:    var(--c-gold-deep);   /* gold-toned text (kickers) */
+
+  --btn-primary-bg:    var(--c-gold);    /* the gold key action, both themes */
+  --btn-primary-bg-hi: #f7d78c;
+  --btn-primary-ink:   #0b0f14;
+
+  --cover-shadow: 0 10px 24px rgb(10 16 23 / .14);
+  --card-shadow:  0 1px 2px rgb(10 16 23 / .05), 0 6px 20px rgb(10 16 23 / .05);
+  --hero-glow-1:  rgba(242, 202, 113, 0.20);
+  --hero-glow-2:  rgba(137, 220, 245, 0.22);
+  --hero-dot:     rgba(10, 16, 23, 0.05);
 
   --font-sans: 'Saira', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Chakra Petch', 'Saira', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   --page-max: 1120px;
   --speed: 150ms;
 }
 
-/* ---------- Starlight mapping (docs pages inherit the same palette) ---------- */
+/* Dark theme: swap the semantic values, same token names. */
 :root[data-theme='dark'] {
-  --sl-color-accent-low: #3a1613;
-  --sl-color-accent: var(--c-red-500);
-  --sl-color-accent-high: var(--c-red-400);
+  --bg-page:    var(--c-slate-950);
+  --bg-surface: var(--c-slate-900);
+  --bg-raised:  var(--c-slate-850);
+  --bg-hover:   var(--c-slate-800);
+  --fg-body:    var(--c-slate-100);
+  --fg-strong:  var(--c-white);
+  --fg-muted:   var(--c-slate-400);
+  --line-color: var(--c-slate-700);
+  --line-soft:  color-mix(in srgb, var(--c-slate-700) 72%, transparent);
+
+  --accent:        var(--c-blue);
+  --accent-hover:  #ace7fb;
+  --rule-gold:     var(--c-gold);
+  --brand-gold:    var(--c-gold);
+
+  --btn-primary-bg:    var(--c-gold);
+  --btn-primary-bg-hi: #f7d78c;
+  --btn-primary-ink:   #0b0f14;
+
+  --cover-shadow: 0 10px 26px rgb(0 0 0 / .5);
+  --card-shadow:  0 1px 2px rgb(0 0 0 / .4);
+  --hero-glow-1:  rgba(242, 202, 113, 0.10);
+  --hero-glow-2:  rgba(137, 220, 245, 0.11);
+  --hero-dot:     rgba(232, 237, 242, 0.05);
+}
+
+/* ---------- Starlight mapping (docs pages inherit the same palette) ---------- */
+:root {
+  --sl-color-accent-low: #d6ebf8;
+  --sl-color-accent: var(--c-blue-deep);
+  --sl-color-accent-high: #0a4f78;
+  --doc-code-bg: #f4f7fa;
+  --doc-code-edge: var(--c-paper-line);
+}
+:root[data-theme='dark'] {
+  --sl-color-accent-low: #10303f;
+  --sl-color-accent: #1f82b8;
+  --sl-color-accent-high: var(--c-blue);
   --sl-color-white: var(--fg-strong);
   --sl-color-gray-1: var(--fg-body);
-  --sl-color-gray-2: #c3ccd4;
+  --sl-color-gray-2: var(--c-slate-200);
   --sl-color-gray-3: var(--fg-muted);
   --sl-color-gray-4: #5b6773;
   --sl-color-gray-5: #232c36;
@@ -75,6 +140,7 @@ body.pfm {
   font-size: 16px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 .pfm :focus-visible {
@@ -83,7 +149,7 @@ body.pfm {
   border-radius: var(--radius-s);
 }
 
-.pfm ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.pfm ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 
 .pfm .page {
   max-width: var(--page-max);
@@ -94,22 +160,23 @@ body.pfm {
 /* ---------- Top navigation ---------- */
 .pfm .topnav {
   position: sticky; top: 0; z-index: 50;
-  background: color-mix(in srgb, var(--c-slate-950) 88%, transparent);
+  background: color-mix(in srgb, var(--bg-page) 86%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line-soft);
 }
 .pfm .topnav-inner {
   max-width: var(--page-max); margin: 0 auto; padding: 0 var(--space-5);
-  display: flex; align-items: center; gap: var(--space-5);
-  min-height: 56px;
+  display: flex; align-items: center; gap: var(--space-4);
+  min-height: 58px;
 }
 .pfm .brand {
   display: flex; align-items: center; gap: var(--space-3);
   color: var(--fg-strong); text-decoration: none; font-weight: 600;
-  letter-spacing: .02em;
+  letter-spacing: .01em; font-family: var(--font-display);
 }
-.pfm .brand img { height: 30px; width: auto; display: block; }
-.pfm .topnav nav { display: flex; gap: var(--space-2); margin-left: auto; flex-wrap: wrap; }
+.pfm .brand img { height: 32px; width: 32px; display: block; border-radius: 8px; }
+.pfm .brand span { font-size: 15.5px; }
+.pfm .topnav nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; flex-wrap: wrap; }
 .pfm .topnav nav a {
   color: var(--fg-muted); text-decoration: none; font-size: 14.5px; font-weight: 500;
   padding: var(--space-2) var(--space-3); border-radius: var(--radius-s);
@@ -118,6 +185,22 @@ body.pfm {
 .pfm .topnav nav a:hover { color: var(--fg-strong); background: var(--bg-hover); }
 .pfm .topnav .nav-github { display: inline-flex; align-items: center; gap: 6px; }
 .pfm .topnav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
+
+/* ---------- Theme toggle ---------- */
+.pfm .theme-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 38px; height: 38px; margin-left: var(--space-1);
+  border: 1px solid var(--line-color); border-radius: var(--radius-s);
+  background: var(--bg-surface); color: var(--fg-body); cursor: pointer;
+  transition: color var(--speed), background var(--speed), border-color var(--speed);
+}
+.pfm .theme-toggle:hover { color: var(--fg-strong); border-color: var(--fg-muted); background: var(--bg-hover); }
+.pfm .theme-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Show the sun in dark mode (tap for light), the moon in light mode (tap for dark). */
+.pfm .theme-toggle .i-sun { display: none; }
+.pfm .theme-toggle .i-moon { display: block; }
+:root[data-theme='dark'] .pfm .theme-toggle .i-sun { display: block; }
+:root[data-theme='dark'] .pfm .theme-toggle .i-moon { display: none; }
 
 /* ---------- Hero ---------- */
 .pfm .hero {
@@ -139,13 +222,13 @@ body.pfm {
 }
 .pfm .hero::before {
   background:
-    radial-gradient(42% 56% at 26% 38%, rgba(184, 69, 63, 0.11), transparent 70%),
-    radial-gradient(36% 50% at 76% 28%, rgba(90, 104, 120, 0.13), transparent 70%),
-    radial-gradient(52% 62% at 54% 88%, rgba(184, 69, 63, 0.07), transparent 72%);
+    radial-gradient(42% 56% at 24% 36%, var(--hero-glow-1), transparent 70%),
+    radial-gradient(38% 52% at 78% 28%, var(--hero-glow-2), transparent 70%),
+    radial-gradient(52% 62% at 56% 92%, var(--hero-glow-1), transparent 72%);
   animation: hero-drift 38s ease-in-out infinite alternate;
 }
 .pfm .hero::after {
-  background-image: radial-gradient(rgba(232, 237, 242, 0.055) 1px, transparent 1.4px);
+  background-image: radial-gradient(var(--hero-dot) 1px, transparent 1.4px);
   background-size: 26px 26px;
   -webkit-mask-image: radial-gradient(72% 92% at 50% 42%, #000 28%, transparent 78%);
   mask-image: radial-gradient(72% 92% at 50% 42%, #000 28%, transparent 78%);
@@ -159,21 +242,36 @@ body.pfm {
   from { background-position: 0 0; }
   to { background-position: 260px 130px; }
 }
-.pfm .hero .logo { width: min(460px, 82vw); height: auto; display: block; margin: 0 auto; }
-.pfm .hero h1 {
-  margin: var(--space-6) auto var(--space-3);
-  max-width: 620px;
-  font-size: clamp(22px, 3.2vw, 30px);
-  line-height: 1.25;
-  font-weight: 600;
-  color: var(--fg-strong);
-  letter-spacing: .01em;
+.pfm .hero .hero-mark {
+  width: 84px; height: 84px; display: block; margin: 0 auto var(--space-5);
+  filter: drop-shadow(0 8px 20px rgb(10 16 23 / .18));
 }
-.pfm .hero .dek {
-  margin: 0 auto;
-  max-width: 560px;
+.pfm .hero .eyebrow {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  font-family: var(--font-mono); font-size: 12px; font-weight: 500;
+  letter-spacing: .22em; text-transform: uppercase;
+  color: var(--brand-gold); margin: 0 0 var(--space-4);
+}
+.pfm .hero .eyebrow::before,
+.pfm .hero .eyebrow::after { content: ""; width: 26px; height: 1px; background: var(--rule-gold); opacity: .7; }
+.pfm .hero .wordmark {
+  margin: 0 auto var(--space-4);
+  font-family: var(--font-display);
+  font-size: clamp(34px, 6vw, 58px);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: .005em;
+  color: var(--fg-strong);
+}
+.pfm .hero .wordmark .accent { color: var(--brand-gold); }
+.pfm .hero h1 {
+  margin: 0 auto var(--space-3);
+  max-width: 640px;
+  font-size: clamp(18px, 2.4vw, 22px);
+  line-height: 1.4;
+  font-weight: 500;
   color: var(--fg-muted);
-  font-size: 16.5px;
+  letter-spacing: .005em;
 }
 .pfm .hero .cta {
   margin-top: var(--space-6);
@@ -183,68 +281,75 @@ body.pfm {
 /* ---------- Buttons ---------- */
 .pfm .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 40px; padding: 0 18px;
+  height: 42px; padding: 0 20px;
   border-radius: var(--radius-s);
   font-family: var(--font-sans); font-size: 14.5px; font-weight: 600;
   text-decoration: none; cursor: pointer;
   border: 1px solid transparent;
-  transition: background var(--speed), border-color var(--speed), color var(--speed);
+  transition: background var(--speed), border-color var(--speed), color var(--speed), transform var(--speed);
 }
-.pfm .btn-primary { background: var(--accent-strong); color: var(--accent-ink); }
-.pfm .btn-primary:hover { background: var(--accent-fill-hover); }
-.pfm .btn-ghost { border-color: var(--line-color); color: var(--fg-body); background: transparent; }
-.pfm .btn-ghost:hover { border-color: var(--fg-muted); background: var(--bg-hover); }
-.pfm .btn-small { height: 30px; padding: 0 12px; font-size: 13px; }
+.pfm .btn-primary { background: var(--btn-primary-bg); color: var(--btn-primary-ink); box-shadow: 0 1px 2px rgb(10 16 23 / .12); }
+.pfm .btn-primary:hover { background: var(--btn-primary-bg-hi); transform: translateY(-1px); }
+.pfm .btn-ghost { border-color: var(--line-color); color: var(--fg-body); background: var(--bg-surface); }
+.pfm .btn-ghost:hover { border-color: var(--fg-muted); background: var(--bg-hover); color: var(--fg-strong); }
+.pfm .btn-small { height: 32px; padding: 0 14px; font-size: 13px; }
 
 /* ---------- Sections ---------- */
 .pfm section.band { padding: var(--space-7) 0; }
 .pfm section.band + section.band { border-top: 1px solid var(--line-soft); }
-.pfm .band-head { display: flex; align-items: baseline; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap; }
+.pfm .band-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap; }
 .pfm .band-head h2 {
-  margin: 0; font-size: 22px; font-weight: 600; color: var(--fg-strong); letter-spacing: .01em;
+  margin: 0; font-size: 23px; font-weight: 700; color: var(--fg-strong);
+  letter-spacing: .005em; font-family: var(--font-display);
 }
-.pfm .band-head .rule { flex: 1; height: 2px; background: var(--accent-strong); min-width: 60px; border-radius: 1px; }
+.pfm .band-head .rule { flex: 1; height: 2px; background: var(--rule-gold); min-width: 60px; border-radius: 1px; opacity: .85; }
 .pfm .band-head .band-link { color: var(--fg-muted); font-size: 14px; text-decoration: none; }
 .pfm .band-head .band-link:hover { color: var(--accent); }
-.pfm .band-sub { color: var(--fg-muted); margin: calc(-1 * var(--space-3)) 0 var(--space-5); max-width: 640px; }
+.pfm .band-sub { color: var(--fg-muted); margin: calc(-1 * var(--space-3)) 0 var(--space-5); max-width: 660px; }
 
 /* ---------- Library shelves ---------- */
 .pfm .shelf-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: var(--space-5) var(--space-4);
+  gap: var(--space-6) var(--space-4);
 }
 .pfm .vol { display: flex; flex-direction: column; min-width: 0; }
 .pfm .vol-cover {
   display: block; border-radius: var(--radius-m); overflow: hidden;
   border: 1px solid var(--line-color);
   background: var(--bg-surface);
-  transition: transform var(--speed), border-color var(--speed);
+  box-shadow: var(--cover-shadow);
+  transition: transform var(--speed), border-color var(--speed), box-shadow var(--speed);
 }
 .pfm .vol-cover img { display: block; width: 100%; height: auto; aspect-ratio: 19 / 30; object-fit: cover; }
-.pfm .vol-cover:hover { transform: translateY(-3px); border-color: var(--line-color); }
+.pfm .vol-cover:hover { transform: translateY(-4px); border-color: var(--accent); box-shadow: 0 16px 34px rgb(10 16 23 / .18); }
 .pfm .vol h3 {
   margin: var(--space-3) 0 2px;
   font-size: 15px; font-weight: 600; color: var(--fg-strong); line-height: 1.35;
 }
 .pfm .vol p { margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.5; }
 .pfm .vol-meta { color: var(--fg-muted); font-size: 12.5px; margin-top: 4px; font-family: var(--font-mono); }
-.pfm .vol-actions { margin-top: var(--space-2); display: flex; gap: var(--space-3); }
-.pfm .vol-actions a { color: var(--accent); font-size: 13.5px; font-weight: 600; text-decoration: none; display: inline-block; padding: 5px 4px; }
-.pfm .vol-actions a:hover { color: var(--accent-hover); text-decoration: underline; }
+.pfm .vol-actions { margin-top: var(--space-2); display: flex; gap: var(--space-2); align-items: center; }
+.pfm .vol-actions a {
+  color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none;
+  display: inline-block; padding: 4px 8px; border: 1px solid var(--line-color); border-radius: var(--radius-s);
+  transition: color var(--speed), border-color var(--speed), background var(--speed);
+}
+.pfm .vol-actions a:hover { color: var(--accent-hover); border-color: var(--accent); background: var(--bg-hover); }
 
 /* The complete-edition card at the head of the manuals shelf */
 .pfm .complete {
-  display: flex; gap: var(--space-5); align-items: center;
+  display: flex; gap: var(--space-6); align-items: center;
   background: var(--bg-surface); border: 1px solid var(--line-color);
-  border-radius: var(--radius-l); padding: var(--space-5);
+  border-radius: var(--radius-l); padding: var(--space-6);
   margin-bottom: var(--space-6);
+  box-shadow: var(--card-shadow);
   flex-wrap: wrap;
 }
-.pfm .complete img { width: 132px; height: auto; flex: 0 0 auto; border-radius: var(--radius-s); border: 1px solid var(--line-soft); }
+.pfm .complete img { width: 148px; height: auto; flex: 0 0 auto; border-radius: var(--radius-s); border: 1px solid var(--line-soft); box-shadow: var(--cover-shadow); }
 .pfm .complete-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 .pfm .complete .complete-text { flex: 1; min-width: 240px; }
-.pfm .complete h3 { margin: 0 0 var(--space-1); color: var(--fg-strong); font-size: 18px; }
+.pfm .complete h3 { margin: 0 0 var(--space-2); color: var(--fg-strong); font-size: 20px; font-family: var(--font-display); }
 .pfm .complete p { margin: 0 0 var(--space-4); color: var(--fg-muted); font-size: 14.5px; }
 
 /* ---------- Guides cards ---------- */
@@ -258,9 +363,10 @@ body.pfm {
   border: 1px solid var(--line-color);
   border-radius: var(--radius-m);
   padding: var(--space-5);
-  transition: border-color var(--speed), background var(--speed);
+  box-shadow: var(--card-shadow);
+  transition: border-color var(--speed), background var(--speed), transform var(--speed);
 }
-.pfm .card:hover { border-color: var(--line-color); background: var(--bg-raised); }
+.pfm .card:hover { border-color: var(--accent); background: var(--bg-raised); transform: translateY(-2px); }
 .pfm .card h3 { margin: 0 0 var(--space-2); font-size: 16px; color: var(--fg-strong); }
 .pfm .card p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; }
 .pfm .card .card-go { display: inline-block; margin-top: var(--space-3); color: var(--accent); font-size: 13.5px; font-weight: 600; }
@@ -272,15 +378,17 @@ body.pfm {
   border: 1px solid var(--line-color);
   border-radius: var(--radius-l);
   padding: var(--space-6);
+  box-shadow: var(--card-shadow);
   flex-wrap: wrap;
 }
 .pfm .author .author-text { flex: 1; min-width: 260px; }
 .pfm .author .kicker {
-  color: var(--accent); font-size: 13px; font-weight: 600;
-  letter-spacing: .08em; text-transform: uppercase; margin: 0 0 var(--space-2);
+  color: var(--brand-gold); font-size: 12.5px; font-weight: 600;
+  letter-spacing: .14em; text-transform: uppercase; margin: 0 0 var(--space-2);
+  font-family: var(--font-mono);
 }
-.pfm .author h2 { margin: 0 0 var(--space-3); color: var(--fg-strong); font-size: 21px; }
-.pfm .author p { margin: 0 0 var(--space-4); color: var(--fg-body); max-width: 640px; font-size: 15.5px; }
+.pfm .author h2 { margin: 0 0 var(--space-3); color: var(--fg-strong); font-size: 22px; font-family: var(--font-display); }
+.pfm .author p { margin: 0 0 var(--space-4); color: var(--fg-body); max-width: 660px; font-size: 15.5px; }
 .pfm .author .author-links { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 
 /* ---------- Footer ---------- */
@@ -316,17 +424,18 @@ body.pfm {
   border: 1px solid var(--line-color);
   border-radius: var(--radius-l);
   padding: var(--space-5);
-  transition: border-color var(--speed), background var(--speed), transform var(--speed);
+  box-shadow: var(--card-shadow);
+  transition: border-color var(--speed), background var(--speed), transform var(--speed), box-shadow var(--speed);
 }
-.pfm .tile:hover { border-color: var(--line-color); background: var(--bg-raised); transform: translateY(-2px); }
-.pfm .tile-covers { display: flex; margin-bottom: var(--space-2); }
+.pfm .tile:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: 0 14px 30px rgb(10 16 23 / .12); }
+.pfm .tile-covers { display: flex; margin-bottom: var(--space-2); padding-left: 2px; }
 .pfm .tile-covers img {
-  width: 64px; height: auto; aspect-ratio: 19 / 30; object-fit: cover;
+  width: 66px; height: auto; aspect-ratio: 19 / 30; object-fit: cover;
   border-radius: var(--radius-s); border: 1px solid var(--line-color);
-  margin-right: -26px; box-shadow: 4px 0 10px rgb(0 0 0 / .45);
+  margin-right: -26px; box-shadow: var(--cover-shadow);
 }
 .pfm .tile-covers img:last-child { margin-right: 0; }
-.pfm .tile h3 { margin: 0; font-size: 17px; color: var(--fg-strong); }
+.pfm .tile h3 { margin: 0; font-size: 17px; color: var(--fg-strong); font-family: var(--font-display); }
 .pfm .tile p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; flex: 1; }
 .pfm .tile-foot {
   display: flex; justify-content: space-between; align-items: baseline;
@@ -334,7 +443,7 @@ body.pfm {
   border-top: 1px solid var(--line-soft);
   color: var(--fg-muted); font-size: 13px;
 }
-.pfm .tile-foot b { color: var(--fg-body); font-family: var(--font-mono); }
+.pfm .tile-foot b { color: var(--fg-body); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .pfm .tile-go { color: var(--accent); font-weight: 600; }
 
 /* ---------- Breadcrumb ---------- */
@@ -346,7 +455,7 @@ body.pfm {
 /* ---------- Skip link ---------- */
 .pfm .skip-link {
   position: absolute; left: -9999px; top: 0; z-index: 100;
-  background: var(--accent-strong); color: var(--accent-ink);
+  background: var(--accent); color: var(--c-white);
   padding: var(--space-2) var(--space-4); border-radius: 0 0 var(--radius-s) 0;
   font-weight: 600; text-decoration: none;
 }
@@ -354,10 +463,10 @@ body.pfm {
 
 /* ---------- Small screens ---------- */
 @media (max-width: 640px) {
-  .pfm .topnav-inner { flex-wrap: wrap; padding-top: var(--space-2); padding-bottom: var(--space-2); gap: var(--space-2) var(--space-4); }
+  .pfm .topnav-inner { flex-wrap: wrap; padding-top: var(--space-2); padding-bottom: var(--space-2); gap: var(--space-2) var(--space-3); }
   .pfm .topnav nav { margin-left: 0; width: 100%; justify-content: flex-start; }
   .pfm .hero { padding-top: var(--space-7); }
 }
 
 /* Starlight docs pages: match the landing focus ring */
-[data-theme='dark'] :focus-visible { outline: 2px solid var(--sl-color-accent-high, #e05549); outline-offset: 2px; }
+:focus-visible { outline-color: var(--sl-color-accent, #0f6fb3); }

@@ -12,7 +12,7 @@ Pipeline per manual:
      instead of literal text), using scripts/print-assets/print.css.
   3. Print that HTML to PDF with headless Chrome, at the pocket page size
      (342pt x 540pt) the existing PDFs already use.
-  4. Prepend the manual's dark cover (public/field-manuals/covers-dark/) as
+  4. Prepend the manual's light cover (public/field-manuals/covers-light/) as
      a new page one, scaled to the page size. These PDFs have no cover of
      their own yet, so this inserts rather than replaces (contrast with
      scripts/pdf_covers.py, which replaces an existing page one).
@@ -36,7 +36,7 @@ from pypdf import PdfReader, PdfWriter
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = REPO_ROOT / "src" / "content" / "docs" / "docs"
 PDF_DIR = REPO_ROOT / "public" / "field-manuals"
-COVERS_DIR = PDF_DIR / "covers-dark"
+COVERS_DIR = PDF_DIR / "covers-light"
 FONTS_DIR = REPO_ROOT / "public" / "fonts"
 CSS_TEMPLATE = Path(__file__).resolve().parent / "print-assets" / "print.css"
 

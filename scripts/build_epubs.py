@@ -39,7 +39,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = REPO_ROOT / "src" / "content" / "docs" / "docs"
-COVERS_DARK_DIR = REPO_ROOT / "public" / "field-manuals" / "covers-dark"
+COVERS_DIR = REPO_ROOT / "public" / "field-manuals" / "covers-light"
 OUT_DIR = REPO_ROOT / "public" / "field-manuals" / "epub"
 CSS_PATH = REPO_ROOT / "scripts" / "epub-assets" / "epub.css"
 
@@ -95,7 +95,7 @@ def resolve_paths(slug: str) -> dict[str, Path]:
     cover_slug = COVER_SLUG_OVERRIDES.get(slug, slug)
     return {
         "md": DOCS_DIR / f"{slug}.md",
-        "cover": COVERS_DARK_DIR / f"{cover_slug}.png",
+        "cover": COVERS_DIR / f"{cover_slug}.png",
         "out": OUT_DIR / f"{slug}.epub",
     }
 

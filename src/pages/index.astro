@@ -4,6 +4,7 @@ import '../styles/fonts.css';
 import '../styles/pro.css';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
+import ThemeBoot from '../components/ThemeBoot.astro';
 import { loadCatalog } from '../lib/catalog';
 import { CATEGORIES } from '../lib/categories.mjs';
 
@@ -12,23 +13,25 @@ const bySlug = new Map(modules.map((m) => [m.url.replace(/^\/docs\//, '').replac
 const tiles = CATEGORIES.map((c) => ({
   ...c,
   count: c.slugs.length,
-  covers: c.slugs.slice(0, 3).map((s) => `/field-manuals/covers-dark/${s}.png`),
+  covers: c.slugs.slice(0, 3).map((s) => `/field-manuals/covers-light/${s}.png`),
 }));
-const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: '/field-manuals/covers-dark/complete-field-manual.png' };
+const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: '/field-manuals/covers-light/complete-field-manual.png' };
 
 const title = 'Platform Field Manual';
 const description = 'The field manual library for platform engineers: one manual per tool, organized by CNCF category, readable online or as PDFs.';
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="dark">
+<html lang="en" class="pfm" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <ThemeBoot />
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta name="theme-color" content="#0e1116" />
+    <meta name="theme-color" content="#f6f8fb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body class="pfm">
@@ -36,10 +39,13 @@ const description = 'The field manual library for platform engineers: one manual
 
     <main id="main">
       <section class="hero">
-        <img class="logo" src="/pfm-logo-new.png" alt="PFM: Platform Field Manual" width="1146" height="431" />
-        <h1>Built first for platform engineers at the edge.</h1>
+        <img class="hero-mark" src="/pfm-mark.svg" alt="" width="84" height="84" />
+        <p class="eyebrow">Field Edition</p>
+        <p class="wordmark">Platform <span class="accent">Field Manual</span></p>
+        <h1>Engineering knowledge that works when the network does not. One manual per tool, written for platform engineers at the tactical edge, with or without Kubernetes.</h1>
         <div class="cta">
-          <a class="btn btn-ghost" href={library.url}>Read the Complete Edition</a>
+          <a class="btn btn-primary" href={library.url}>Read the Complete Edition</a>
+          <a class="btn btn-ghost" href="/manuals/">Browse All Manuals</a>
         </div>
       </section>
 

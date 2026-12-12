@@ -1,0 +1,19 @@
+---
+// Pre-paint theme resolver for the custom (non-Starlight) pages.
+// Runs in <head> before first paint so there is no flash. One storage key,
+// 'starlight-theme', shared with the docs pages so the choice follows the
+// reader across the whole site. When nothing is stored, honor the OS setting.
+---
+<script is:inline>
+  (function () {
+    try {
+      var v = localStorage.getItem('starlight-theme');
+      var t = (v === 'light' || v === 'dark')
+        ? v
+        : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.dataset.theme = t;
+    } catch (e) {
+      document.documentElement.dataset.theme = 'light';
+    }
+  })();
+</script>
