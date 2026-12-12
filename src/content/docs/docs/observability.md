@@ -3,7 +3,7 @@ title: "Observability Field Manual"
 description: "Choose what to measure, set SLOs and error budgets, and design alerts that page only for real user pain."
 sidebar:
   label: "Observability"
-  order: 87
+  order: 88
 ---
 
 Download the [Observability PDF](/field-manuals/observability.pdf) for offline use, the [EPUB](/field-manuals/epub/observability.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#observability-field-manual).

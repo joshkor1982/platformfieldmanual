@@ -3,7 +3,7 @@ title: "gRPC Field Manual"
 description: "Define gRPC services with Protocol Buffers, use all four call types, set deadlines and read status codes, secure connections with TLS and mTLS, and deploy a sample service with health checks behind a proxy."
 sidebar:
   label: "gRPC"
-  order: 28
+  order: 29
 ---
 
 Download the [gRPC PDF](/field-manuals/grpc.pdf) for offline use, the [EPUB](/field-manuals/epub/grpc.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#grpc-field-manual).

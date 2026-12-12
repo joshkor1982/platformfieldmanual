@@ -3,7 +3,7 @@ title: "Compliance Field Manual"
 description: "Take a system through the Risk Management Framework to an Authority to Operate: categorize it, tailor NIST SP 800-53 controls, harden and scan against STIGs, prove FIPS-validated cryptography, inherit controls from a FedRAMP-certified cloud, support a contractor's NIST SP 800-171 and CMMC assessment, and keep the evidence current as OSCAL data."
 sidebar:
   label: "Compliance"
-  order: 59
+  order: 60
 ---
 
 Download the [Compliance PDF](/field-manuals/compliance.pdf) for offline use, the [EPUB](/field-manuals/epub/compliance.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#compliance-field-manual).
