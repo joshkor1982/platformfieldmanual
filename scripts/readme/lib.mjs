@@ -18,12 +18,21 @@ const loadFont = (file) => {
   const buf = readFileSync(join(ROOT, ".github", "readme", "fonts", file));
   return opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
 };
+const loadSiteFont = (file) => {
+  const buf = readFileSync(join(ROOT, "public", "fonts", file));
+  return opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+};
 const FONTS = {
   mono: loadFont("IBMPlexMono-400.shape.ttf"),
   sans: loadFont("IBMPlexSans-Regular.ttf"),
   sansSemi: loadFont("IBMPlexSans-Medium.ttf"),
   disp: loadFont("IBMPlexSans-SemiBold.ttf"),
   brand: loadFont("Saira-700.shape.ttf"), // Preserve the existing JM avatar artwork.
+  // The site's own faces, for panels that mirror the site.
+  saira: loadFont("Saira-500.shape.ttf"),
+  sairaSemi: loadFont("Saira-600.shape.ttf"),
+  chakra: loadSiteFont("ChakraPetch-SemiBold.ttf"),
+  chakraBold: loadSiteFont("ChakraPetch-Bold.ttf"),
 };
 
 export function esc(s) {
