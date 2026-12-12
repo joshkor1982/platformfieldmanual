@@ -3,7 +3,7 @@ title: "Grafana Field Manual"
 description: "Run Grafana 13: data sources and dashboards provisioned as code, the dashboard JSON model, variables, Grafana alerting, reverse proxy setup and database backup."
 sidebar:
   label: "Grafana"
-  order: 79
+  order: 85
 ---
 
 Download the [Grafana PDF](/field-manuals/grafana.pdf) for offline use, the [EPUB](/field-manuals/epub/grafana.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#grafana-field-manual).

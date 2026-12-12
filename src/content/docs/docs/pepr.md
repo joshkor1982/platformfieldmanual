@@ -3,7 +3,7 @@ title: "Pepr Field Manual"
 description: "Scaffold, build, and deploy Pepr modules that mutate, validate, and reconcile Kubernetes resources in TypeScript, choose their failure policy deliberately, and debug the webhook when admission misbehaves."
 sidebar:
   label: "Pepr"
-  order: 51
+  order: 54
 ---
 
 Download the [Pepr PDF](/field-manuals/pepr.pdf) for offline use, the [EPUB](/field-manuals/epub/pepr.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#pepr-field-manual).

@@ -3,7 +3,7 @@ title: "Fluent Bit Field Manual"
 description: "Deploy Fluent Bit as a Kubernetes DaemonSet or a standalone host agent, build an input-parser-filter-output pipeline that enriches logs with Kubernetes metadata, and keep it delivering when a backend goes down."
 sidebar:
   label: "Fluent Bit"
-  order: 82
+  order: 88
 ---
 
 Download the [Fluent Bit PDF](/field-manuals/fluent_bit.pdf) for offline use, the [EPUB](/field-manuals/epub/fluent_bit.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#fluent-bit-field-manual).

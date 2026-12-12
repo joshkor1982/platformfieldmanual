@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 99 field manuals, one page per tool."
+description: "The online edition of all 108 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 99 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 108 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 99 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 108 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Orchestration and Management
 
@@ -51,6 +51,14 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Envoy | Configure Envoy's listeners, routes and clusters, terminate TLS, read its admin stats, deploy it standalone, and know when Envoy Gateway is the better fit | [Read](/docs/envoy/) |  |  |
 | gRPC | Define gRPC services with Protocol Buffers, use all four call types, set deadlines and read status codes, secure connections with TLS and mTLS, and deploy a sample service with health checks behind a proxy | [Read](/docs/grpc/) |  |  |
 
+## Hardware
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
+| Edge Hardware | Choose, image, power, secure, network and recover small edge computers, from single-board computers to rugged servers, and join them to a K3s cluster that schedules work onto them on purpose | [Read](/docs/edge_hardware/) |  |  |
+| Servers and Out-of-Band | Run rack servers end to end through their BMCs: power, console, virtual media and sensors over IPMI and Redfish, the firmware, storage and NIC settings that matter, bare-metal provisioning, fleet firmware updates, and hardware monitoring in Prometheus | [Read](/docs/servers_oob/) |  |  |
+| Network Switches | Configure and operate the Ethernet switches under your clusters: VLANs, trunks, LACP and MLAG, spanning tree, MTU, LLDP and access-port protection, with NetBox and Ansible as the source of truth | [Read](/docs/network_switches/) |  |  |
+
 ## Provisioning
 
 | Manual | Covers | Online | PDF | EPUB |
@@ -91,6 +99,8 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Pepr | Scaffold, build, and deploy Pepr modules that mutate, validate, and reconcile Kubernetes resources in TypeScript, choose their failure policy deliberately, and debug the webhook when admission misbehaves | [Read](/docs/pepr/) |  |  |
 | Compliance | Take a system through the Risk Management Framework to an Authority to Operate: categorize it, tailor NIST SP 800-53 controls, harden and scan against STIGs, prove FIPS-validated cryptography, and keep the evidence current as OSCAL data | [Read](/docs/compliance/) |  |  |
 | Lula | Keep compliance controls as YAML in Git and flag pull requests that touch compliance-relevant code with the current Lula, and check OSCAL component definitions against real systems with Lula 1, gating CI on the evaluate step that catches drift | [Read](/docs/lula/) |  |  |
+| Container Security | Choose a hardened base image, build a non-root service on it, produce an SBOM, scan and triage it, sign it, and admit only signed images from your own registry, in connected and disconnected sites | [Read](/docs/container_security/) |  |  |
+| Node and VM Hardening | Harden a fleet of Kubernetes nodes and virtual machines: build signed golden images, choose a node OS, automate CIS and STIG baselines, check kubelets with kube-bench, coordinate reboots, and protect disks, boot and metadata | [Read](/docs/node_hardening/) |  |  |
 
 ## App Definition and Delivery
 
@@ -133,6 +143,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Zenoh | Install a Zenoh router, design key expressions, lock it down with mTLS and access control, add storage where replay matters, and diagnose the failures that report success | [Read](/docs/zenoh/) | [Download](/field-manuals/zenoh.pdf) | [Download](/field-manuals/epub/zenoh.epub) |
 | Event-Driven Architecture | Queues, pub/sub, logs and key-value watches; delivery guarantees and idempotent consumers; event contracts; the outbox, CDC, event sourcing and saga patterns; choosing a transport; and running brokers on Kubernetes or a single node | [Read](/docs/event_driven/) | [Download](/field-manuals/event_driven.pdf) | [Download](/field-manuals/epub/event_driven.epub) |
 | CloudEvents | Write portable event envelopes with the CloudEvents specification: required and optional attributes, the HTTP binary and structured modes, the Kafka, NATS and MQTT protocol bindings, official SDKs, and schema and versioning advice | [Read](/docs/cloudevents/) |  |  |
+| Aster | Evaluate Aster, an offline-first data mesh, in a lab: build it from source, run two nodes that publish while disconnected and catch up on contact, understand its identity and protection model, and read the failures you will meet | [Read](/docs/aster/) |  |  |
 
 ## Observability and Analysis
 
@@ -183,3 +194,6 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
 | LLMs and Agents | How a language model works, choosing and pinning one by evaluation, prompting, tool use and the Model Context Protocol, and running agents safely against prompt injection | [Read](/docs/llms_agents/) | [Download](/field-manuals/llms_agents.pdf) | [Download](/field-manuals/epub/llms_agents.epub) |
+| Generative AI on Kubernetes | Run generative AI as a platform service on Kubernetes: schedule and share GPUs, serve models with vLLM, KServe and llm-d, autoscale on queue depth, cache and sign model weights, and operate the stack on a disconnected network | [Read](/docs/genai_kubernetes/) |  |  |
+| MCP Agents | Build, test, deploy, authorize and secure Model Context Protocol servers so agents can use tools without handing them more reach than you can afford to lose | [Read](/docs/mcp_agents/) |  |  |
+| Harnesses, Graphs, and Loops | Build an agent loop from zero, decide when a harness SDK, a graph framework or a durable workflow engine earns its place, and run agents in production with budgets, checkpoints, evals and traces | [Read](/docs/agent_harnesses/) |  |  |

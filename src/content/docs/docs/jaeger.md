@@ -3,7 +3,7 @@ title: "Jaeger Field Manual"
 description: "Run Jaeger 2.x, the OpenTelemetry Collector based tracing backend, to store, search and read distributed traces, from a one container lab to a Helm deployment backed by Elasticsearch."
 sidebar:
   label: "Jaeger"
-  order: 81
+  order: 87
 ---
 
 Download the [Jaeger PDF](/field-manuals/jaeger.pdf) for offline use, the [EPUB](/field-manuals/epub/jaeger.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#jaeger-field-manual).

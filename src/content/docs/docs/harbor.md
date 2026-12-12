@@ -3,7 +3,7 @@ title: "Harbor Field Manual"
 description: "Install, secure, replicate, scan, sign, back up, and repair a private Harbor registry, on Kubernetes or a single disconnected host."
 sidebar:
   label: "Harbor"
-  order: 30
+  order: 33
 ---
 
 Download the [Harbor PDF](/field-manuals/harbor.pdf) for offline use, the [EPUB](/field-manuals/epub/harbor.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#harbor-field-manual).

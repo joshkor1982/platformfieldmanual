@@ -3,7 +3,7 @@ title: "Google Cloud Field Manual"
 description: "Google Cloud in plain words: how projects, the resource hierarchy and IAM fit together, the services you meet every week, gcloud, the bills that surprise you, and the same service on AWS and Azure."
 sidebar:
   label: "Google Cloud"
-  order: 63
+  order: 68
 ---
 
 Download the [Google Cloud PDF](/field-manuals/gcp.pdf) for offline use, the [EPUB](/field-manuals/epub/gcp.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#google-cloud-field-manual).

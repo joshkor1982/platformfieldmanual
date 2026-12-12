@@ -22,6 +22,12 @@ export const CATEGORIES = [
     slugs: ['networking', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'cilium', 'envoy', 'grpc'],
   },
   {
+    key: 'hardware',
+    title: 'Hardware',
+    blurb: 'The metal under the platform: edge devices, rack servers and their management controllers, and the switches that connect them.',
+    slugs: ['edge_hardware', 'servers_oob', 'network_switches'],
+  },
+  {
     key: 'provisioning',
     title: 'Provisioning',
     blurb: 'Turning bare machines and accounts into platforms, repeatably.',
@@ -37,7 +43,7 @@ export const CATEGORIES = [
     key: 'policy',
     title: 'Policy and Scanning',
     blurb: 'Enforcing the rules and proving you meet them: admission policy, runtime detection, scanning, signing, hardening and compliance.',
-    slugs: ['kyverno', 'falco', 'trivy', 'cosign', 'linux_hardening', 'opa', 'kubescape', 'pepr', 'compliance', 'lula'],
+    slugs: ['kyverno', 'falco', 'trivy', 'cosign', 'linux_hardening', 'opa', 'kubescape', 'pepr', 'compliance', 'lula', 'container_security', 'node_hardening'],
   },
   {
     key: 'delivery',
@@ -61,7 +67,7 @@ export const CATEGORIES = [
     key: 'messaging',
     title: 'Streaming and Messaging',
     blurb: 'Moving events between systems: brokers, protocols and the patterns above them.',
-    slugs: ['kafka', 'nats', 'mqtt', 'zenoh', 'event_driven', 'cloudevents'],
+    slugs: ['kafka', 'nats', 'mqtt', 'zenoh', 'event_driven', 'cloudevents', 'aster'],
   },
   {
     key: 'observability',
@@ -91,6 +97,6 @@ export const CATEGORIES = [
     key: 'ai',
     title: 'AI and Agents',
     blurb: 'Large language models and coding agents: what they are good for, and how to run them safely.',
-    slugs: ['llms_agents'],
+    slugs: ['llms_agents', 'genai_kubernetes', 'mcp_agents', 'agent_harnesses'],
   },
 ];

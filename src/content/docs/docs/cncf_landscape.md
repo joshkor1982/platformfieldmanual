@@ -3,7 +3,7 @@ title: "CNCF Landscape Field Manual"
 description: "Every graduated and must-know incubating CNCF project, grouped by area, with what it replaces and the one gotcha that bites."
 sidebar:
   label: "CNCF Landscape"
-  order: 99
+  order: 105
 ---
 
 Download the [CNCF Landscape PDF](/field-manuals/cncf_landscape.pdf) for offline use, the [EPUB](/field-manuals/epub/cncf_landscape.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cncf-landscape-field-manual).

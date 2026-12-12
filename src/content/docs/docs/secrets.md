@@ -3,7 +3,7 @@ title: "Secrets Management Field Manual"
 description: "Keep credentials out of git, images and logs: encrypt them in git, pull them from a store, or inject them at runtime, then rotate without an outage."
 sidebar:
   label: "Secrets"
-  order: 42
+  order: 45
 ---
 
 Download the [Secrets PDF](/field-manuals/secrets.pdf) for offline use, the [EPUB](/field-manuals/epub/secrets.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#secrets-management-field-manual).

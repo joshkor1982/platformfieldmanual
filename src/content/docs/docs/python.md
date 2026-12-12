@@ -3,7 +3,7 @@ title: "Python Field Manual"
 description: "The data model, idioms, type hints, async done honestly, and testing with pytest, through two hands-on tools, to writing Python a reviewer approves and deploying it."
 sidebar:
   label: "Python"
-  order: 84
+  order: 90
 ---
 
 Download the [Python PDF](/field-manuals/python.pdf) for offline use, the [EPUB](/field-manuals/epub/python.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#python-field-manual).

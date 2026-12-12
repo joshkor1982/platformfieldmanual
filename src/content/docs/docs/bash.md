@@ -3,7 +3,7 @@ title: "Bash Field Manual"
 description: "Write Bash scripts that fail safely: strict mode and its traps, quoting, parameter expansion, arrays, functions, trap, getopts, ShellCheck, bats-core tests, and running a script as a Kubernetes Job, a CronJob or a Compose service."
 sidebar:
   label: "Bash"
-  order: 83
+  order: 89
 ---
 
 Download the [Bash PDF](/field-manuals/bash.pdf) for offline use, the [EPUB](/field-manuals/epub/bash.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#bash-field-manual).

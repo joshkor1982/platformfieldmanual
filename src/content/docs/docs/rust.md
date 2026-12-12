@@ -3,7 +3,7 @@ title: "Rust Field Manual"
 description: "Ownership, borrowing, traits, and async with Tokio, through hands-on labs and a Zenoh codebase tour, to writing Rust a reviewer approves and deploying it."
 sidebar:
   label: "Rust"
-  order: 86
+  order: 92
 ---
 
 Download the [Rust PDF](/field-manuals/rust.pdf) for offline use, the [EPUB](/field-manuals/epub/rust.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#rust-field-manual).

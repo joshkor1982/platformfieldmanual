@@ -3,7 +3,7 @@ title: "UDS Field Manual"
 description: "Install the uds CLI, bring up UDS Core in a lab, compose and deploy bundles of Zarf packages, plug applications into the platform with the Package resource, and fix the failures you meet."
 sidebar:
   label: "UDS"
-  order: 34
+  order: 37
 ---
 
 Download the [UDS PDF](/field-manuals/uds.pdf) for offline use, the [EPUB](/field-manuals/epub/uds.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#uds-field-manual).

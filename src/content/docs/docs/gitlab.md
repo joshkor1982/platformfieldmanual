@@ -3,7 +3,7 @@ title: "GitLab Field Manual"
 description: "Write GitLab 19.6 pipelines, run and register runners, drive GitLab from glab and the REST API, and back up and upgrade a self-managed instance."
 sidebar:
   label: "GitLab"
-  order: 55
+  order: 60
 ---
 
 Download the [GitLab PDF](/field-manuals/gitlab.pdf) for offline use, the [EPUB](/field-manuals/epub/gitlab.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#gitlab-field-manual).

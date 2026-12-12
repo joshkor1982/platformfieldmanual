@@ -3,7 +3,7 @@ title: "Open Policy Agent Field Manual"
 description: "Write and test Rego policy with Open Policy Agent, run OPA as a standalone decision service, and enforce ConstraintTemplates and Constraints on Kubernetes with Gatekeeper."
 sidebar:
   label: "OPA"
-  order: 49
+  order: 52
 ---
 
 Download the [Open Policy Agent PDF](/field-manuals/opa.pdf) for offline use, the [EPUB](/field-manuals/epub/opa.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#open-policy-agent-field-manual).

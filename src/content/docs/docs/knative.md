@@ -3,7 +3,7 @@ title: "Knative Field Manual"
 description: "Install Knative Serving and Eventing in a lab cluster, deploy a scale-to-zero Service, split traffic across Revisions, wire a Source through a Broker and Trigger, and find why a cold start or an event never arrives."
 sidebar:
   label: "Knative"
-  order: 60
+  order: 65
 ---
 
 Download the [Knative PDF](/field-manuals/knative.pdf) for offline use, the [EPUB](/field-manuals/epub/knative.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#knative-field-manual).

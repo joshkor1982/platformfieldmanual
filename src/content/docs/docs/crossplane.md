@@ -3,7 +3,7 @@ title: "Crossplane Field Manual"
 description: "Turn a Kubernetes cluster into a control plane with Crossplane: install providers, manage cloud resources, build custom APIs with composite resources and composition functions, and offer them as claims."
 sidebar:
   label: "Crossplane"
-  order: 33
+  order: 36
 ---
 
 Download the [Crossplane PDF](/field-manuals/crossplane.pdf) for offline use, the [EPUB](/field-manuals/epub/crossplane.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#crossplane-field-manual).

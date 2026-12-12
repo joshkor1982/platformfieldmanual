@@ -1,0 +1,1245 @@
+---
+title: "Generative AI on Kubernetes Field Manual"
+description: "Run generative AI as a platform service on Kubernetes: schedule and share GPUs, serve models with vLLM, KServe and llm-d, autoscale on queue depth, cache and sign model weights, and operate the stack on a disconnected network."
+sidebar:
+  label: "Generative AI on Kubernetes"
+  order: 107
+---
+
+Download the [Generative AI on Kubernetes PDF](/field-manuals/genai_kubernetes.pdf) for offline use, the [EPUB](/field-manuals/epub/genai_kubernetes.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#generative-ai-on-kubernetes-field-manual).
+
+## About This Manual
+
+This manual covers running generative AI as a platform on Kubernetes: scheduling and sharing GPUs, serving models with vLLM, KServe and llm-d, routing with the Gateway API Inference Extension, autoscaling on queue depth, storing model weights, a retrieval stack, fine-tuning jobs, observability, quotas, model supply-chain security, and running disconnected. It does not teach how a language model works, prompting, choosing a model or the basic single-server deploy; [the LLMs and Agents manual](/docs/llms_agents/) owns those, so read it first. Tool servers belong to [the MCP Agents manual](/docs/mcp_agents/) and agent loops to [the Harnesses, Graphs, and Loops manual](/docs/agent_harnesses/). It is for platform engineers who give other teams a model endpoint they can depend on. You need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/) at working level and admin access to a lab cluster with an NVIDIA GPU node.
+
+Everything here was checked against official documentation and release pages on 2026-12-12, against Kubernetes 1.37, the **NVIDIA GPU Operator v26.7.3** (2026-11-17, bundling device plugin v0.20.2 and DCGM Exporter 4.9.0), **vLLM v0.35.0** (2026-12-08), **KServe v0.21.0**, **llm-d v1.1.0**, the **Gateway API Inference Extension v1.6.2**, **KEDA 2.21.1**, **Kueue 0.21.1**, **Kubeflow Trainer 2.4.0**, **KubeRay 1.8.0**, **pgvector 1.0.0** on **CloudNativePG 1.31.0**, **Qdrant 1.20.3** and Sigstore **`model-signing` 1.1.1**. On the Cloud Native Computing Foundation (CNCF) maturity ladder (sandbox, incubating, graduated), checked on cncf.io the same day, KServe is **incubating** (since 2025-09-29), llm-d is **sandbox** (since 2026-03-12), and Kubeflow and KEDA are **graduated**. The `$` is the shell prompt; do not type it.
+
+## What It Is
+
+A generative AI platform is the set of cluster services that turns "a team wants a model" into an endpoint with an owner, a quota, a dashboard and an upgrade path. Without one, each team rents a GPU machine, downloads weights from the internet and hands out an address. That works until the second team arrives, the machine reboots, or the network has no internet.
+
+Kubernetes suits this because model serving is mostly ordinary platform work: Deployments, Services, probes, autoscaling, storage and secrets. Four things make it different from serving a web app:
+
+- **GPUs are scarce, whole devices.** The scheduler counts GPUs as integers. A pod that asks for one gets all of it unless you set up sharing.
+- **Model servers start slowly.** Loading tens of gigabytes of weights into GPU memory takes minutes, so probes, rollouts and autoscaling must allow for it.
+- **Load is measured in tokens.** One request may produce 5 tokens or 5,000, so CPU and request rate are poor scaling signals; queue depth and token throughput are good ones.
+- **GPU memory is usually the limit.** The weights take a fixed share. The rest holds the KV cache, the per-request memory that stores attention state for every token in flight. When it runs out, the server queues requests.
+
+Every request has two phases whose names appear in metrics. **Prefill** reads the whole prompt and produces the first token; it sets **time to first token (TTFT)**. **Decode** produces one token at a time; it sets **time per output token (TPOT)**, also called inter-token latency. A chat user feels TTFT as "is it thinking?" and TPOT as reading speed.
+
+| Layer | What It Does | Projects in This Manual |
+| --- | --- | --- |
+| Device | Makes GPUs schedulable and shareable | NVIDIA GPU Operator, Dynamic Resource Allocation |
+| Serving engine | Loads the model and runs batched inference | vLLM |
+| Serving control plane | Turns "serve this model" into workloads | KServe, llm-d |
+| Routing | Sends each request to the best replica | Gateway API Inference Extension |
+| Scaling and queuing | Scales on queue depth; queues batch work | KEDA, Kueue |
+| Data | Weights, caches and vectors | OCI registry, PVCs, pgvector, Qdrant |
+| Operations | Metrics, supply chain, disconnected install | DCGM Exporter, Sigstore model signing, Zarf |
+
+A concrete example: a team wants a help-desk chat model. You install the GPU Operator once, so GPU nodes advertise `nvidia.com/gpu`. You deploy vLLM serving `Qwen/Qwen2.5-7B-Instruct` on one GPU with its weights cached on a volume. KEDA adds a replica when more than five requests wait, Grafana shows TTFT beside GPU memory, and the team's namespace has a two-GPU quota. Each later section expands one part of that picture.
+
+## Deploy a GPU Inference Stack
+
+The stack goes on in three steps: the GPU Operator through its official Helm chart, a vLLM server as plain manifests, and KServe through its official OCI Helm charts as the managed alternative. The GPU Operator and KServe are cluster operators, so they run only on Kubernetes. Docker Compose applies only to a single GPU host outside Kubernetes.
+
+### On Kubernetes With Helm: The GPU Operator
+
+Choose the GPU Operator when you want the driver, container toolkit, device plugin and GPU monitoring managed as one unit. NVIDIA publishes the official chart, [`nvidia/gpu-operator` on Artifact Hub](https://artifacthub.io/packages/helm/gpu-operator/gpu-operator), from the repository `https://helm.ngc.nvidia.com/nvidia`.
+
+Add the chart repository:
+
+```console
+$ helm repo add nvidia https://helm.ngc.nvidia.com/nvidia
+```
+
+Fetch the current index:
+
+```console
+$ helm repo update
+```
+
+The operator's driver and toolkit pods need privileged access to the host. If your cluster enforces Pod Security Admission, create the namespace first:
+
+```console
+$ kubectl create namespace gpu-operator
+```
+
+Then label it so privileged pods are admitted there:
+
+```console
+$ kubectl label --overwrite namespace gpu-operator pod-security.kubernetes.io/enforce=privileged
+```
+
+Save the settings you change as `values.yaml`. The defaults install everything; you most often flip `driver.enabled` and `toolkit.enabled` for node images that already ship them:
+
+```yaml
+# values.yaml for nvidia/gpu-operator v26.7.3
+driver:
+  enabled: true          # set false when the node image already ships the NVIDIA driver
+toolkit:
+  enabled: true          # set false when the NVIDIA Container Toolkit is preinstalled
+cdi:
+  enabled: true          # inject GPUs through the Container Device Interface (the default)
+nfd:
+  enabled: true          # set false if Node Feature Discovery already runs in the cluster
+mig:
+  strategy: single       # how MIG slices are advertised; "mixed" exposes one resource per profile
+dcgmExporter:
+  enabled: true
+  serviceMonitor:
+    enabled: true        # needs the Prometheus Operator CRDs; set false without them
+daemonsets:
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule # matches the taint you put on GPU nodes
+```
+
+Install chart version v26.7.3:
+
+```console
+$ helm upgrade --install gpu-operator nvidia/gpu-operator --version v26.7.3 --namespace gpu-operator --create-namespace -f values.yaml --wait
+```
+
+Every operator pod should end `Running` or `Completed`. The driver pod compiles or loads a kernel module and can take several minutes:
+
+```console
+$ kubectl -n gpu-operator get pods
+```
+
+The operator records overall health in its `ClusterPolicy` resource, which should report `ready`:
+
+```console
+$ kubectl get clusterpolicy
+```
+
+Confirm that GPU nodes now advertise the `nvidia.com/gpu` resource:
+
+```console
+$ kubectl get nodes -o json | jq '.items[] | select(.status.allocatable["nvidia.com/gpu"] != null) | {name: .metadata.name, gpus: .status.allocatable["nvidia.com/gpu"]}'
+```
+
+Prove a container can use a GPU with NVIDIA's CUDA sample. Save this as `cuda-test.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cuda-vectoradd
+  namespace: gpu-operator
+spec:
+  restartPolicy: OnFailure
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+  containers:
+    - name: cuda-vectoradd
+      image: nvcr.io/nvidia/k8s/cuda-sample:vectoradd-cuda12.5.0-ubuntu22.04
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f cuda-test.yaml
+```
+
+Read its log, which ends with `Test PASSED` on a working node:
+
+```console
+$ kubectl -n gpu-operator logs cuda-vectoradd
+```
+
+### On Kubernetes With Manifests: A vLLM Model Server
+
+Plain manifests suit a few models when you want to see every moving part: a Deployment, a Service and a cache volume are the whole install. The vLLM project's Helm chart for a multi-replica stack is in [the LLMs and Agents manual](/docs/llms_agents/#deploy-a-local-model-server).
+
+The server needs an API key so the endpoint is not open to every pod in the cluster. Create the namespace first:
+
+```console
+$ kubectl create namespace llm
+```
+
+Store a generated key as a Secret, so nobody has to type or remember it:
+
+```console
+$ kubectl -n llm create secret generic vllm-api-key --from-literal=key="$(openssl rand -hex 32)"
+```
+
+Save the rest as `vllm.yaml`. The image runs as root by default; the security context below uses its built-in `vllm` user (UID 2000, GID 0) with the cache under `/home/vllm`:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-cache
+  namespace: llm
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qwen
+  namespace: llm
+  labels:
+    app: qwen
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate              # one GPU, one pod: stop the old pod before starting the new one
+  selector:
+    matchLabels:
+      app: qwen
+  template:
+    metadata:
+      labels:
+        app: qwen
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 2000           # the image's built-in vllm user
+        runAsGroup: 0
+        fsGroup: 0
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.35.0
+          args:
+            - Qwen/Qwen2.5-7B-Instruct
+            - --served-model-name
+            - qwen2.5-7b
+            - --max-model-len
+            - "16384"
+          env:
+            - name: HF_HOME
+              value: /home/vllm/.cache/huggingface
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: vllm-api-key
+                  key: key
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: "4"
+              memory: 24Gi
+              nvidia.com/gpu: 1
+            limits:
+              memory: 32Gi
+              nvidia.com/gpu: 1
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 90      # allows 15 minutes to download and load the weights
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - name: model-cache
+              mountPath: /home/vllm/.cache/huggingface
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: model-cache
+          persistentVolumeClaim:
+            claimName: model-cache
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qwen
+  namespace: llm
+spec:
+  selector:
+    app: qwen
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+```
+
+The image's entrypoint is `vllm serve`, so the first argument is the model. Kubernetes requires GPU requests and limits to match. The startup probe allows 15 minutes for the download and load, and `/health` answers only once the model is loaded. `Recreate` matters with one GPU: a rolling update would start a second pod that waits forever for the GPU the first still holds. `/dev/shm` gives the server shared memory for tensor-parallel work. `Qwen/Qwen2.5-7B-Instruct` is Apache 2.0 with no access gate; a gated model also needs an `HF_TOKEN` variable from a Secret.
+
+Apply the manifests:
+
+```console
+$ kubectl apply -f vllm.yaml
+```
+
+Wait for the rollout, which includes the download on first start:
+
+```console
+$ kubectl -n llm rollout status deployment/qwen --timeout=20m
+```
+
+Forward the Service to your workstation in a second terminal:
+
+```console
+$ kubectl -n llm port-forward service/qwen 8000:8000
+```
+
+List the served model through the OpenAI-compatible API, passing the key from the Secret:
+
+```console
+$ curl -s http://localhost:8000/v1/models -H "Authorization: Bearer $(kubectl -n llm get secret vllm-api-key -o jsonpath='{.data.key}' | base64 -d)"
+```
+
+The response lists `qwen2.5-7b`.
+
+### KServe as the Managed Alternative
+
+Choose KServe when many teams deploy many models and you want each declared as one `InferenceService` resource instead of hand-written manifests. KServe publishes its charts as OCI artifacts under `oci://ghcr.io/kserve/charts`, not on Artifact Hub; the [chart sources are in the KServe repository](https://github.com/kserve/kserve/tree/master/charts). KServe 0.21 needs Kubernetes 1.32 or later and cert-manager 1.15.0 or later, which [the cert-manager manual](/docs/cert_manager/) installs. Its default **Knative** mode needs [Knative](/docs/knative/) and gives request-driven scale to zero; **Standard** mode (called RawDeployment before 0.17) creates plain Deployments and Services and is the simpler start.
+
+Install the custom resource definitions (CRDs) first:
+
+```console
+$ helm upgrade --install kserve-crd oci://ghcr.io/kserve/charts/kserve-crd --version v0.21.0 --namespace kserve --create-namespace
+```
+
+Save the controller settings as `kserve-values.yaml`:
+
+```yaml
+# values.yaml for oci://ghcr.io/kserve/charts/kserve-resources v0.21.0
+kserve:
+  controller:
+    deploymentMode: Standard          # plain Deployments and Services; the default "Knative" needs Knative Serving
+    gateway:
+      disableIngressCreation: true    # lab: reach models through their Service; set up Gateway API for real traffic
+```
+
+Install the controller:
+
+```console
+$ helm upgrade --install kserve oci://ghcr.io/kserve/charts/kserve-resources --version v0.21.0 --namespace kserve -f kserve-values.yaml
+```
+
+Install the cluster-wide serving runtimes. They are off by default in this chart, and without them an `InferenceService` has nothing to run:
+
+```console
+$ helm upgrade --install kserve-runtime-configs oci://ghcr.io/kserve/charts/kserve-runtime-configs --version v0.21.0 --namespace kserve --set kserve.servingruntime.enabled=true
+```
+
+Confirm the controller is running:
+
+```console
+$ kubectl -n kserve get pods
+```
+
+Declare a model. KServe's Hugging Face runtime uses vLLM as its backend by default, and its storage initializer downloads the `hf://` URI before the server starts. Save this as `isvc.yaml`:
+
+```yaml
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: qwen
+  namespace: models
+spec:
+  predictor:
+    model:
+      modelFormat:
+        name: huggingface
+      args:
+        - --model_name=qwen
+      storageUri: hf://Qwen/Qwen2.5-7B-Instruct
+      resources:
+        requests:
+          cpu: "4"
+          memory: 24Gi
+          nvidia.com/gpu: "1"
+        limits:
+          memory: 32Gi
+          nvidia.com/gpu: "1"
+```
+
+Create the namespace:
+
+```console
+$ kubectl create namespace models
+```
+
+Apply the model:
+
+```console
+$ kubectl apply -f isvc.yaml
+```
+
+Wait until `READY` shows `True`:
+
+```console
+$ kubectl -n models get inferenceservice qwen
+```
+
+KServe names the predictor Service `<name>-predictor` and serves it on port 80. Forward it in a second terminal:
+
+```console
+$ kubectl -n models port-forward service/qwen-predictor 8080:80
+```
+
+The runtime serves the OpenAI-compatible API under an `/openai` prefix:
+
+```console
+$ curl -s http://localhost:8080/openai/v1/chat/completions -H "Content-Type: application/json" -d '{"model": "qwen", "messages": [{"role": "user", "content": "Say hello."}]}'
+```
+
+### With Docker Compose
+
+Compose fits one GPU host with no cluster, such as a development box or an edge server, with the NVIDIA driver and Container Toolkit installed. Compose requests a GPU through `deploy.resources.reservations.devices`; `capabilities` is required, and `count` and `device_ids` are mutually exclusive. Save this as `compose.yaml`:
+
+```yaml
+services:
+  vllm:
+    image: vllm/vllm-openai:v0.35.0
+    command:
+      - Qwen/Qwen2.5-7B-Instruct
+      - --served-model-name
+      - qwen2.5-7b
+      - --max-model-len
+      - "16384"
+    environment:
+      VLLM_API_KEY: ${VLLM_API_KEY:?set VLLM_API_KEY in .env}
+    ports:
+      - "8000:8000"
+    volumes:
+      - model-cache:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15m
+    restart: unless-stopped
+
+volumes:
+  model-cache:
+```
+
+`ipc: host` gives the server shared memory, as vLLM's Docker instructions do. The healthcheck uses Python, which the image always has, and `start_period` covers the download. `${VLLM_API_KEY:?...}` makes Compose refuse to start without a key. Put the key in a `.env` file beside `compose.yaml`:
+
+```console
+$ printf 'VLLM_API_KEY=%s\n' "$(openssl rand -hex 32)" > .env
+```
+
+Check the file renders, which also catches indentation errors:
+
+```console
+$ docker compose config --quiet
+```
+
+Start the server:
+
+```console
+$ docker compose up -d
+```
+
+Watch it until the status shows `healthy`:
+
+```console
+$ docker compose ps
+```
+
+Confirm the API answers, reading the key from `.env`:
+
+```console
+$ curl -s http://localhost:8000/v1/models -H "Authorization: Bearer $(sed -n 's/^VLLM_API_KEY=//p' .env)"
+```
+
+These steps are a lab starting point. For production, run replicas on more than one GPU node behind a gateway that serves TLS ([the TLS Certificates manual](/docs/tls_certificates/)), keep keys in a secret store ([the Secrets manual](/docs/secrets/)), and load weights from your own registry, as [Store, Cache and Pre-Pull Model Weights](#store-cache-and-pre-pull-model-weights) explains.
+
+## Schedule and Share GPUs
+
+With a stack running, the next job is controlling which workloads land on which GPUs and how many share one.
+
+### How a Pod Gets a GPU
+
+Kubernetes does not know what a GPU is. A **device plugin**, a node agent from the hardware vendor, tells the kubelet how many devices of type `nvidia.com/gpu` the node has, and the kubelet publishes that count as an **extended resource**. A pod requesting `nvidia.com/gpu: 1` schedules only where one is unallocated. Extended resources are whole integers: no half GPUs, no overcommit. Besides the device plugin, the GPU Operator runs the driver container (driver 595.91.07 by default in v26.7.3), the Container Toolkit, which injects GPUs through the Container Device Interface (CDI), GPU Feature Discovery, the MIG Manager, DCGM Exporter, Node Feature Discovery and a validator.
+
+### Labels and Taints
+
+GPU Feature Discovery labels each GPU node: `nvidia.com/gpu.product` (the model), `nvidia.com/gpu.memory` (MiB per GPU), `nvidia.com/gpu.count` and, with sharing on, `nvidia.com/gpu.replicas`. The operator also sets `nvidia.com/gpu.present=true`. Select on `nvidia.com/gpu.product` when a model needs a particular card. List a node's GPU labels:
+
+```console
+$ kubectl get node <node> -o json | jq '.metadata.labels | with_entries(select(.key | startswith("nvidia.com/gpu")))'
+```
+
+A taint keeps CPU-only pods from filling a GPU node's CPU and memory and stranding its GPUs. Many managed services taint GPU pools for you; check before adding one:
+
+```console
+$ kubectl taint nodes <node> nvidia.com/gpu=present:NoSchedule
+```
+
+GPU pods then carry a matching toleration, as the manifests here do. The operator's own DaemonSets tolerate `nvidia.com/gpu` by default.
+
+### Share One GPU: MIG and Time-Slicing
+
+A 7-billion-parameter model on an 80 GB GPU wastes most of the card. Two sharing methods fix that with opposite trade-offs.
+
+**Multi-Instance GPU (MIG)** partitions a supported data-center GPU into up to seven hardware-isolated instances, each with its own memory and compute. One tenant's crash cannot touch another's. The cost is rigidity: fixed profiles, and changing the layout terminates every GPU pod on the node. Cordon the node, then apply a profile through the MIG Manager's label:
+
+```console
+$ kubectl label nodes <node> nvidia.com/mig.config=all-1g.10gb --overwrite
+```
+
+Watch `nvidia.com/mig.config.state` reach `success`; some environments reboot the node. With `mig.strategy: single`, every slice appears as `nvidia.com/gpu`, so manifests do not change, but every GPU on the node needs the same profile. With `mixed`, each profile is its own resource, such as `nvidia.com/mig-1g.10gb`. The strategy only controls advertising; the label turns MIG on.
+
+**Time-slicing** lets pods take turns on one GPU. It works on any NVIDIA GPU with no reboot, but gives no memory or fault isolation: one pod can take all the memory and crash its neighbors. Use it for development, never between tenants who do not trust each other. Save this as `time-slicing.yaml` to advertise each GPU as four:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: time-slicing-config
+  namespace: gpu-operator
+data:
+  any: |-
+    version: v1
+    flags:
+      migStrategy: none
+    sharing:
+      timeSlicing:
+        resources:
+          - name: nvidia.com/gpu
+            replicas: 4
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f time-slicing.yaml
+```
+
+Point the device plugin at it:
+
+```console
+$ kubectl patch clusterpolicies.nvidia.com/cluster-policy -n gpu-operator --type merge -p '{"spec": {"devicePlugin": {"config": {"name": "time-slicing-config", "default": "any"}}}}'
+```
+
+Nodes then report four times as many GPUs, set `nvidia.com/gpu.replicas=4` and add `-SHARED` to the product label. The operator does not watch the ConfigMap; restart the device plugin pods after editing it. DCGM Exporter cannot attribute metrics to containers on a time-sliced GPU. The device plugin also offers CUDA Multi-Process Service (MPS) sharing; read NVIDIA's GPU sharing guide before choosing it.
+
+### Dynamic Resource Allocation
+
+The device plugin lets a pod ask for "one `nvidia.com/gpu`" and nothing more specific. **Dynamic Resource Allocation (DRA)** replaces the count with a claim. A driver publishes devices and their attributes in `ResourceSlice` objects, an administrator defines `DeviceClass` objects, and a workload's `ResourceClaim` (or a `ResourceClaimTemplate`, one claim per pod) selects devices with Common Expression Language (CEL) expressions, shares a device between containers, or passes device configuration.
+
+DRA reached general availability in Kubernetes 1.34 with the `resource.k8s.io/v1` API; its feature gate is locked on since 1.35. Sub-features move separately: partitionable devices, for overlapping MIG-style partitions, are beta and on by default since 1.36. The scheduler does not preempt pods to free DRA devices, so a high-priority pod waits for one to free up.
+
+The NVIDIA DRA driver (`kubernetes-sigs/dra-driver-nvidia-gpu`, v0.5.1) officially supports ComputeDomains for Multi-Node NVLink systems. Its GPU allocation side is not yet officially supported, and that kubelet plugin is off by default. GPU Operator v26.7.3 can deploy it through an experimental `GPUCluster` resource, which cannot coexist with `ClusterPolicy`. Keep the device plugin for production serving and try DRA in a lab, starting with the device classes your drivers installed:
+
+```console
+$ kubectl get deviceclasses
+```
+
+### AMD and Intel GPUs
+
+Other vendors follow the same pattern with different names. AMD's GPU Operator (v1.5.1, chart `rocm/gpu-operator-charts` from `https://rocm.github.io/gpu-operator`, needing cert-manager) advertises `amd.com/gpu`. Intel's device plugins (v0.37.3) advertise `gpu.intel.com/i915` or `gpu.intel.com/xe`, by kernel driver. vLLM publishes `vllm/vllm-openai-rocm` and `vllm/vllm-openai-xpu` images. Change the resource name, image and toleration; the rest of this manual applies.
+
+## Size a Model to a GPU
+
+Do this arithmetic before you deploy; most out-of-memory incidents are a sizing mistake.
+
+GPU memory holds the weights, the KV cache and a working buffer. Weights cost parameters times bytes per parameter. The KV cache costs, per token, 2 (key and value) times layers times key-value heads times head dimension times bytes per value.
+
+For `Qwen/Qwen2.5-7B-Instruct`, the published config gives 7.6 billion parameters, 28 layers, 4 key-value heads and head dimension 128, in bfloat16 (2 bytes):
+
+| Item | Arithmetic | Result |
+| --- | --- | --- |
+| Weights | 7.62 billion x 2 bytes | about 15.2 GB (14.2 GiB) |
+| KV cache per token | 2 x 28 x 4 x 128 x 2 bytes | 57,344 bytes (56 KiB) |
+| One full 32,768-token sequence | 57,344 x 32,768 | 1.75 GiB |
+| One 16,384-token sequence | half of that | 0.875 GiB |
+
+On a 24 GB GPU about 8 GiB remains after the weights: room for a handful of full-length sequences or many short chat turns. That is why the manifest sets `--max-model-len 16384`. On a 16 GB GPU the bfloat16 weights do not fit; use a quantized model or a bigger card.
+
+vLLM fills what the weights leave with KV cache at startup. In v0.35.0, `--gpu-memory-utilization` is unset by default and resolves to 1.0 with its extensible KV cache (0.92 otherwise); lower it only when something vLLM does not measure shares the GPU. A GPU that looks full in `nvidia-smi` right after start is working as designed.
+
+When one GPU is not enough, `--tensor-parallel-size N` splits each layer across N GPUs in one pod that requests `nvidia.com/gpu: N`. Splitting a model across nodes is a different design, which llm-d and KServe's multi-node runtime handle.
+
+## Serve Models: vLLM, KServe and llm-d
+
+Serving at platform scale adds three questions: who declares models, how requests reach replicas, and how far you split the work.
+
+### vLLM: The Engine
+
+vLLM is the engine under most of this stack. **Continuous batching** adds new requests to the running batch at every decode step, and **paged KV cache management** stores each request's cache in fixed-size blocks so no memory sits reserved and unused. Together they let one GPU serve many users. vLLM exposes an OpenAI-compatible API (`/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/models`), `/health`, and Prometheus metrics at `/metrics`.
+
+Treat the vLLM version like a database version: releases arrive every few weeks and change flags, defaults and metric names. Pin the image by digest (`vllm/vllm-openai:v0.35.0` is `sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56`) and re-run your [evaluation set](/docs/llms_agents/#evaluating-agent-output) on every bump.
+
+### KServe: Models as Resources
+
+KServe adds a control plane above the engine. A `ClusterServingRuntime` describes how to run a model format. An `InferenceService` names a format and a `storageUri`, and KServe picks the runtime, fetches the weights, creates the Deployment and Service, and handles autoscaling and canary rollouts. One resource per model is easier to review and hand to a team than several hand-written ones.
+
+For large language models, KServe also offers `LLMInferenceService` (API `v1alpha2` in 0.21), which builds on llm-d's routing and disaggregation. It moves faster than `InferenceService`; read the release notes before adopting it.
+
+### llm-d: Distributed Serving
+
+llm-d is a Kubernetes-native distributed inference stack built on vLLM, the Gateway API Inference Extension and its own router. It targets cases where one replica per GPU behind a plain Service wastes capacity:
+
+- **Cache-aware routing.** Requests that share a long prefix, such as a system prompt, answer faster on the replica already holding that prefix in its KV cache. The router scores replicas on cache contents, queue depth and load.
+- **Prefill and decode disaggregation.** Prefill is compute-heavy and decode is memory-bound; separate pools let each scale for its own bottleneck.
+- **Wide expert parallelism** for mixture-of-experts models too large for one node.
+
+llm-d ships these as "well-lit path" Helm-based guides such as `optimized-baseline`, `pd-disaggregation`, `precise-prefix-cache-routing` and `wide-ep`. Since v1.0.0 its core components share version numbers. Start with the optimized baseline, and add disaggregation only when metrics show prefill and decode competing for GPUs.
+
+### The Gateway API Inference Extension
+
+The Gateway API Inference Extension is the Kubernetes project that turns a Gateway API gateway into an **inference gateway**. Its `InferencePool` (API `inference.networking.k8s.io/v1`) is a label-selected set of model-server pods used as an `HTTPRoute` backend in place of a Service. For each request the gateway asks an **endpoint picker (EPP)**, an external processing service that reads each server's queue depth and KV cache usage, which pod should answer.
+
+Release v1.6.0 narrowed the project to specifications, CRDs and conformance. The full endpoint picker and the alpha `InferenceObjective` resource moved to llm-d; the project keeps only a lightweight reference picker for conformance tests. Implementing gateways include Envoy Gateway, kgateway and GKE Gateway.
+
+An `InferencePool` for the deploy section's vLLM pods, and its route, look like this; the picker named in `endpointPickerRef` comes from llm-d's router chart:
+
+```yaml
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  name: qwen
+  namespace: llm
+spec:
+  selector:
+    matchLabels:
+      app: qwen
+  targetPorts:
+    - number: 8000
+  endpointPickerRef:
+    name: qwen-epp
+    port:
+      number: 9002
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: qwen
+  namespace: llm
+spec:
+  parentRefs:
+    - name: inference-gateway
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1
+      backendRefs:
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: qwen
+```
+
+`endpointPickerRef.failureMode` defaults to `FailClose`, so requests fail if the picker is down. Set `FailOpen` only if a slower answer beats no answer.
+
+## Autoscale on Queue Depth and Tokens
+
+With requests routed, the next question is how many replicas to run. CPU-based autoscaling fails here: a model server's CPU stays low while its GPU saturates and its queue grows. Scale on what users feel, requests waiting.
+
+vLLM exports `vllm:num_requests_waiting`, the requests queued because the running batch is full, labeled with `model_name`. A rising queue is the earliest sign that TTFT will climb. KEDA, which [the KEDA manual](/docs/keda/) covers, scales on any Prometheus query. Save this as `scaledobject.yaml`:
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: qwen
+  namespace: llm
+spec:
+  scaleTargetRef:
+    name: qwen
+  minReplicaCount: 1
+  maxReplicaCount: 4
+  pollingInterval: 15
+  cooldownPeriod: 600
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+        query: sum(vllm:num_requests_waiting{namespace="llm", model_name="qwen2.5-7b"})
+        threshold: "5"
+        activationThreshold: "1"
+```
+
+`threshold: "5"` means one replica per five waiting requests; tune it in a load test to the depth where TTFT crosses your target. `vllm:kv_cache_usage_perc` near 1.0 and `rate(vllm:generation_tokens_total[2m])` against one replica's capacity are good additional triggers.
+
+`cooldownPeriod: 600` waits ten minutes before removing a replica that took minutes to start. Above one replica, switch the Deployment from `Recreate` to a rolling update and keep a spare GPU for the surge pod.
+
+### Scale to Zero and Its Trade-Offs
+
+Scaling to zero frees an idle model's GPU. The price is the cold start: scheduling, perhaps a new node, the image pull, the weight load and warm-up, which take minutes for a 7-billion-parameter model.
+
+Zero also needs something to hold requests while a replica starts, since no pod exists to accept them and a metric query cannot see them. KServe in Knative mode uses Knative's activator. With KEDA, the KEDA HTTP add-on (v0.16.1) puts an interceptor in front of the Service that queues requests and reports them as a scaling signal.
+
+Use scale to zero for internal tools and evaluation models where a slow first answer is acceptable, and keep `minReplicaCount: 1` for anything interactive. Weights cached near the GPU cut cold starts the most.
+
+## Store, Cache and Pre-Pull Model Weights
+
+Every starting replica must load tens of gigabytes of weights. Where they come from decides start time, internet dependence, and whether you can prove which model runs.
+
+Downloading from a public hub at start time, as most examples do, is the worst option for a platform: slow, broken when egress fails, and a moved tag silently changes the model. Use one of three better patterns.
+
+**A PVC cache.** Mount a PersistentVolumeClaim at the Hugging Face cache, as the vLLM manifest does; the first pod downloads and later pods start from disk. `ReadWriteOnce` suits one replica; several need `ReadWriteMany` or a volume per node. Once populated, set `HF_HUB_OFFLINE=1` so the server never reaches out.
+
+**Weights as OCI artifacts.** Push the model directory to your registry as an OCI artifact or image and get digests, signatures, mirroring and access control for free; [the Harbor manual](/docs/harbor/) covers the registry. Kubernetes mounts it read-only as an **image volume**, stable since 1.36 and needing a container runtime that supports it:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: qwen-from-oci
+  namespace: llm
+spec:
+  containers:
+    - name: vllm
+      image: vllm/vllm-openai:v0.35.0
+      args: ["/models/qwen2.5-7b-instruct", "--served-model-name", "qwen2.5-7b"]
+      env:
+        - name: HF_HUB_OFFLINE
+          value: "1"
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+      volumeMounts:
+        - name: weights
+          mountPath: /models/qwen2.5-7b-instruct
+          readOnly: true
+  volumes:
+    - name: weights
+      image:
+        reference: registry.example.test/models/qwen2.5-7b-instruct:2025-09-19
+        pullPolicy: IfNotPresent
+```
+
+The kubelet pulls and caches it like an image, so the next pod on that node skips the download. Pin `reference` by digest. KServe's equivalent is **modelcars**: a `storageUri` such as `oci://registry.example.test/models/qwen:1.0`, enabled by `"enableModelcar": true` in the `storageInitializer` entry of the `inferenceservice-config` ConfigMap. A modelcar image needs a shell, so do not build it `FROM scratch`. KServe's `LocalModelCache` resource pre-downloads models to chosen nodes' disks.
+
+**Pre-pulling.** Pulls happen when a pod lands, exactly when a user waits. A DaemonSet whose init container references the weights image and the large vLLM image keeps both cached on every GPU node. Roll it before you roll a new model version.
+
+## Build a Retrieval Stack
+
+Many features answer from your documents rather than from the model's memory. **Retrieval-augmented generation (RAG)** does this. It splits documents into chunks, turns each into an **embedding** (a vector whose distance from another tracks how similar the texts are), and stores the vectors. At question time it embeds the question, fetches the nearest chunks and puts them in the prompt.
+
+The embedding model runs on the same stack; vLLM serves `/v1/embeddings`, and a small embedding model usually fits on a GPU slice. Pin it carefully: vectors from two embedding models are not comparable, so changing models means re-embedding every chunk.
+
+### pgvector on CloudNativePG
+
+Start with PostgreSQL unless you have measured a reason not to. pgvector adds a `vector` type, distance operators and approximate nearest-neighbor indexes, so chunks, metadata and access rules share one database and its backups; [the Databases manual](/docs/databases/) covers PostgreSQL and the CloudNativePG operator. pgvector 1.0.0 enables iterative HNSW index scans by default, so filtered queries no longer return fewer rows than their `LIMIT`.
+
+CloudNativePG's `standard` images include pgvector. This cluster creates the extension at bootstrap:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: rag-db
+  namespace: rag
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
+  storage:
+    size: 50Gi
+  bootstrap:
+    initdb:
+      database: rag
+      owner: rag
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vector
+```
+
+Create a table whose dimension matches your embedding model (1024 here) and an HNSW index for cosine distance:
+
+```sql
+CREATE TABLE chunks (
+  id        bigserial PRIMARY KEY,
+  source    text NOT NULL,
+  body      text NOT NULL,
+  embedding vector(1024) NOT NULL
+);
+CREATE INDEX chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops);
+```
+
+Fetch the five nearest chunks with the `<=>` cosine distance operator, passing the question's embedding:
+
+```sql
+SELECT source, body
+FROM chunks
+ORDER BY embedding <=> $1
+LIMIT 5;
+```
+
+Match operator and index: `vector_cosine_ops` serves `<=>`, while `<->` (Euclidean) needs `vector_l2_ops`. A mismatch falls back to a sequential scan, which [`EXPLAIN` reveals](/docs/databases/#slow-queries-and-explain).
+
+### Qdrant as a Dedicated Vector Store
+
+A dedicated vector database earns its place when vectors outgrow one PostgreSQL primary or you need built-in sharding. Qdrant serves HTTP on 6333 and gRPC on 6334, and publishes the official chart `qdrant/qdrant` 1.20.3 from `https://qdrant.github.io/qdrant-helm`. Enable its API key and back it up with its snapshot API.
+
+Whichever store you use, filter chunks by the source document's access labels inside the query, so a user's prompt never receives text that user may not read.
+
+## Run Fine-Tuning and Batch Jobs
+
+Fine-tuning, evaluation and bulk embedding are jobs that run on many GPUs and then release them. They need gang scheduling (all workers start together or none do), queuing and fair sharing.
+
+**Kubeflow Trainer** (v2.4.0) runs distributed training as a `TrainJob` that names a `ClusterTrainingRuntime`, such as `torch-distributed`, which the platform team maintains. Trainer v2 replaced the earlier Training Operator's per-framework job types. Install it from its OCI chart:
+
+```console
+$ helm upgrade --install kubeflow-trainer oci://ghcr.io/kubeflow/charts/kubeflow-trainer --version 2.4.0 --namespace kubeflow-system --create-namespace --set runtimes.defaultEnabled=true
+```
+
+A job on two nodes with four GPUs each, sent to a Kueue queue:
+
+```yaml
+apiVersion: trainer.kubeflow.org/v1alpha1
+kind: TrainJob
+metadata:
+  name: finetune-qwen
+  namespace: team-a
+  labels:
+    kueue.x-k8s.io/queue-name: team-a
+spec:
+  runtimeRef:
+    name: torch-distributed
+  trainer:
+    image: registry.example.test/ml/finetune:1.4.0
+    command: ["torchrun", "/workspace/train.py"]
+    numNodes: 2
+    resourcesPerNode:
+      limits:
+        nvidia.com/gpu: 4
+```
+
+Trainer 2.4 breaks two things: replicated job names in a runtime are limited to 20 characters, and suspended MPI-based jobs from before the upgrade cannot resume.
+
+**KubeRay** (v1.8.0) runs Ray, a Python distributed computing framework: `RayJob` for runs to completion, `RayCluster` for a standing cluster and `RayService` for Ray Serve. Choose it when your teams already write Ray. The official chart is `kuberay/kuberay-operator` 1.8.0 from `https://ray-project.github.io/kuberay-helm/`. Both work with Kueue, covered under quotas.
+
+## Observe the Stack
+
+A model endpoint needs three views: hardware, engine and cost. [The Prometheus manual](/docs/prometheus/) owns scraping and PromQL and [the OpenTelemetry manual](/docs/opentelemetry/) owns tracing; this section names the signals.
+
+### GPU Metrics From DCGM Exporter
+
+DCGM Exporter publishes metrics from NVIDIA's Data Center GPU Manager (DCGM), labeled with the `namespace`, `pod` and `container` using each GPU. Version 4.9.0, which the operator ships, renamed the defaults and changed units: utilization is a 0 to 1 ratio, memory is in bytes, clocks in hertz. Dashboards on the old names go blank.
+
+| Question | Metric (DCGM Exporter 4.9.0 and Later) |
+| --- | --- |
+| Is any kernel running? | `DCGM_FI_DEV_GPU_UTIL_RATIO` |
+| How busy are the compute engines? | `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO`, `DCGM_FI_PROF_TENSOR_UTIL_RATIO` |
+| How full is GPU memory? | `DCGM_FI_DEV_FB_USED_BYTES` and `DCGM_FI_DEV_FB_CAPACITY_BYTES` |
+| Is it overheating or power-limited? | `DCGM_FI_DEV_GPU_TEMP_CELSIUS`, `DCGM_FI_DEV_BOARD_POWER_WATTS` |
+| Has the hardware reported a fault? | `DCGM_FI_DEV_XID_ERROR`, `DCGM_FI_DEV_ROW_REMAP_FAILED` |
+
+`DCGM_FI_DEV_GPU_UTIL_RATIO` only means some kernel ran during the sample, so judge real load with the profiling ratios. The standalone 4.10.0 release renamed four more profiling metrics, such as `DCGM_FI_PROF_PCIE_TX_BYTES` to `DCGM_FI_PROF_PCIE_TX_BYTES_PER_SECOND`.
+
+### Engine Metrics From vLLM
+
+vLLM's `/metrics` endpoint gives the user-facing view:
+
+| Question | Query |
+| --- | --- |
+| p95 time to first token | `histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:time_to_first_token_seconds_bucket[5m])))` |
+| p95 time between output tokens | `histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:inter_token_latency_seconds_bucket[5m])))` |
+| Output tokens per second | `sum by (model_name) (rate(vllm:generation_tokens_total[5m]))` |
+| Prompt tokens per second | `sum by (model_name) (rate(vllm:prompt_tokens_total[5m]))` |
+| Requests waiting | `sum by (model_name) (vllm:num_requests_waiting)` |
+| KV cache pressure | `max by (model_name) (vllm:kv_cache_usage_perc)` |
+| Preemptions (requests evicted for lack of cache) | `sum by (model_name) (rate(vllm:num_preemptions_total[5m]))` |
+
+Older dashboards use `vllm:gpu_cache_usage_perc`, now `vllm:kv_cache_usage_perc`. Set objectives on p95 TTFT and inter-token latency, and alert on a sustained queue, not a spike.
+
+### Cost per Million Tokens
+
+Divide hourly GPU cost by tokens produced per hour. If a one-GPU node costs 4.00 an hour and sustains 1,500 output tokens per second, it makes 5.4 million tokens an hour, about 0.74 per million. Keep the price as a recording rule or dashboard constant and divide by `vllm:generation_tokens_total`. An idle replica still costs 4.00 an hour and makes nothing.
+
+### Traces
+
+Trace requests with OpenTelemetry from the client or gateway. The GenAI semantic conventions, now in their own repository (first release v0.1.0, 2026-11-21), define attributes such as `gen_ai.request.model` and metrics such as `gen_ai.client.token.usage` and `gen_ai.server.time_to_first_token`. They are marked Development, so expect renames.
+
+## Share the Platform: Multi-Tenancy and Quotas
+
+A shared GPU pool needs rules, or the first team to deploy takes everything.
+
+**Namespaces and ResourceQuota.** Give each team a namespace and cap its GPUs; quotas on extended resources use the `requests.` prefix:
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: gpu-quota
+  namespace: team-a
+spec:
+  hard:
+    requests.nvidia.com/gpu: "4"
+```
+
+A pod over quota is rejected at creation, which suits serving workloads with a fixed budget.
+
+**Kueue for queued work.** Training jobs should wait, not be rejected. Kueue (v0.21.1) admits whole jobs from queues when quota is free. A `ResourceFlavor` names a kind of node, a `ClusterQueue` holds the quota, and each team's `LocalQueue` points at it:
+
+```yaml
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: gpu-node
+spec:
+  nodeLabels:
+    nvidia.com/gpu.present: "true"
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: training
+spec:
+  namespaceSelector: {}
+  resourceGroups:
+    - coveredResources: ["cpu", "memory", "nvidia.com/gpu"]
+      flavors:
+        - name: gpu-node
+          resources:
+            - name: cpu
+              nominalQuota: 64
+            - name: memory
+              nominalQuota: 512Gi
+            - name: nvidia.com/gpu
+              nominalQuota: 8
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: team-a
+  namespace: team-a
+spec:
+  clusterQueue: training
+```
+
+Jobs opt in with the `kueue.x-k8s.io/queue-name` label. Cohorts let `ClusterQueue` objects borrow each other's unused quota.
+
+**Isolation.** A quota does not stop one team's pod from hurting another's on a shared GPU. Give tenants who do not trust each other whole GPUs or MIG slices, never time-sliced replicas. Give each team its own namespace with network policy ([the Kubernetes Security manual](/docs/kubernetes_security/)) and its own gateway key, so you can attribute and revoke usage per team.
+
+## Secure Models and Endpoints
+
+A model is executable input: it decides what code runs at load time and what the server can reach. Secure it like any supply chain, then lock down the endpoint.
+
+### The Model Supply Chain
+
+**Prefer safetensors.** Older PyTorch checkpoints use Python's pickle format, which can run arbitrary code on load; safetensors holds only tensors and metadata.
+
+**Refuse remote code.** `--trust-remote-code` runs Python shipped in the model repository inside your server. Leave it off unless you have read the code and pinned the revision.
+
+**Pin and verify the bytes.** Pin a revision, mirror it, and sign it. The OpenSSF Model Signing (OMS) specification defines one detached signature, in Sigstore bundle format, over a manifest of every file in the model directory. Its reference implementation, the Sigstore `model-signing` package (1.1.1), signs with keyless Sigstore identities, keys, certificates or PKCS #11 hardware.
+
+Install it in a virtual environment; if it then fails to import `certifi` or `OpenSSL`, also install `certifi` and `pyopenssl`:
+
+```console
+$ python3 -m pip install model-signing==1.1.1
+```
+
+Sign a model directory with a private key:
+
+```console
+$ model_signing sign key qwen2.5-7b-instruct --private_key signing.key --signature qwen2.5-7b-instruct.sig
+```
+
+Verify before you publish or load; a changed file fails with a hash mismatch naming it:
+
+```console
+$ model_signing verify key qwen2.5-7b-instruct --signature qwen2.5-7b-instruct.sig --public_key signing.pub
+```
+
+For keyless signing in CI, `model_signing sign <dir>` runs the Sigstore OpenID Connect (OIDC) flow and `verify` takes `--identity` and `--identity_provider`. When weights travel as OCI artifacts, also sign the digest with [Cosign](/docs/cosign/) and enforce it at admission.
+
+### Lock Down the Endpoint
+
+vLLM's `--api-key` (or `VLLM_API_KEY`) protects only `/v1`, `/v2`, `/inference` and `/cohere`. Other endpoints on the same port, including `/invocations`, `/pooling`, `/classify` and `/score`, answer without a key, and vLLM's security guide says not to rely on it alone. Keep the Service `ClusterIP` and put an authenticating gateway in front that forwards only the paths you intend.
+
+Keep keys and hub tokens in Secrets fed from your secret store, never in values or Compose files ([the Secrets manual](/docs/secrets/)), and give each consuming team its own key.
+
+### Restrict Network Egress
+
+Once weights are local, a model server needs no internet, and denying it stops a compromised server, or a model manipulated into fetching a URL, from reaching out. This NetworkPolicy allows the vLLM pods only DNS; add your metrics and tracing endpoints:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: model-server-egress
+  namespace: llm
+spec:
+  podSelector:
+    matchLabels:
+      app: qwen
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+```
+
+A server that still tries to download then fails at start, which flags a missing `HF_HUB_OFFLINE=1` or local path. Agents need allowlisted egress instead, which [the MCP Agents manual](/docs/mcp_agents/) covers.
+
+## Run It Air-Gapped
+
+On a disconnected network every byte must be carried in. The work is an inventory: list what the stack pulls, mirror it, and prove the install with the outside world unplugged.
+
+| Item | What to Mirror | Notes |
+| --- | --- | --- |
+| GPU Operator | Every image in the chart: operator, driver, toolkit, device plugin, GFD, DCGM Exporter, MIG Manager, validator, NFD | The driver image is built per operating system release; mirror the tag for each OS your nodes run, or preinstall drivers and set `driver.enabled: false` |
+| Charts | `nvidia/gpu-operator`, the KServe OCI charts, KEDA, Kueue, CloudNativePG | Pull with `helm pull`; OCI charts mirror like images |
+| Serving images | `vllm/vllm-openai:v0.35.0`, KServe runtimes such as `kserve/huggingfaceserver:v0.21.0`, the storage initializer | The vLLM image is many gigabytes; budget transfer time |
+| Model weights | Each model as an OCI artifact or modelcar image, plus its signature | Record the source revision you mirrored |
+| Data services | The CloudNativePG `standard` image, Qdrant | Include the embedding model too |
+
+Point every chart's image repository at your registry, for example `registry.example.test/nvidia`, pinned by digest. Set `HF_HUB_OFFLINE=1` so a missing file fails loudly, and give KServe `oci://` or `pvc://` URIs instead of `hf://`.
+
+Zarf packages the charts and every image, including modelcar images holding your weights, into one signed archive, and the build fails if anything is unreachable on the connected side; [the Zarf manual](/docs/zarf/) teaches it.
+
+Prove it: with egress blocked, delete a model pod and confirm it serves again from local weights, and replace a GPU node and confirm the driver rebuilds from mirrored images. An install on warm caches proves nothing.
+
+## Upgrade the Stack
+
+Each layer upgrades on its own schedule with its own trap.
+
+- **GPU driver.** The driver DaemonSet uses `OnDelete`; the operator's upgrade controller rolls nodes one at a time, evicting GPU pods. Keep spare capacity.
+- **GPU Operator chart.** Read the bundled components' notes; DCGM Exporter 4.9.0 renamed metrics.
+- **vLLM.** Run the new version beside the old, compare evaluation results, TTFT and throughput, then shift traffic.
+- **KServe and llm-d.** Upgrade CRD charts first and watch for API version changes.
+- **Models.** A new version is a new digest and signature; canary it and keep the old one deployable.
+
+## When It Breaks
+
+Each entry starts from what you see.
+
+### Pods Stay Pending With Insufficient `nvidia.com/gpu`
+
+Symptom: a model server pod stays `Pending`, and its events say `0/N nodes are available: N Insufficient nvidia.com/gpu`.
+
+Causes, most likely first: the GPU Operator is unhealthy so no node advertises GPUs; every GPU is allocated, often to the old pod in a rolling update; the pod lacks the taint's toleration; or a node selector names a GPU you lack. Read the scheduler's message:
+
+```console
+$ kubectl -n llm describe pod -l app=qwen
+```
+
+Compare allocatable and allocated GPUs per node:
+
+```console
+$ kubectl describe nodes | grep -E "^Name:|nvidia.com/gpu"
+```
+
+No node listing `nvidia.com/gpu` means fix the operator (next entry). All allocated during a rollout means `Recreate` or another GPU. An untolerated taint means add the toleration.
+
+### GPU Operator Pods Crash or the Driver Pod Never Finishes
+
+Symptom: `nvidia-driver-daemonset` pods loop in `Init` or `CrashLoopBackOff`, and validator pods never complete.
+
+Causes: no driver build for the node's kernel or OS release; a host-installed driver conflicts; Secure Boot rejects the module; or, offline, the OS-specific driver image is not mirrored. Read the driver log:
+
+```console
+$ kubectl -n gpu-operator logs -l app=nvidia-driver-daemonset --all-containers --tail=50
+```
+
+With a host driver, set `driver.enabled: false`. Otherwise move to a supported OS image, or mirror the driver tag for each node OS.
+
+### The Model Loads but Requests Time Out
+
+Symptom: the pod is `Ready` and `/v1/models` answers, but chat requests hang until the client gives up.
+
+Causes: requests queue behind a full batch; prompts or `max_tokens` are huge; or a proxy times out before generation ends. Check queue and cache:
+
+```console
+$ kubectl -n llm exec deploy/qwen -- python3 -c "import urllib.request; print(''.join(l for l in urllib.request.urlopen('http://localhost:8000/metrics').read().decode().splitlines(True) if l.startswith(('vllm:num_requests_waiting', 'vllm:num_requests_running', 'vllm:kv_cache_usage_perc'))))"
+```
+
+A growing queue with `kv_cache_usage_perc` near 1.0 is capacity: add replicas, lower `--max-model-len`, or use a bigger GPU. A short queue with slow requests is request size: cap `max_tokens` at the gateway. Requests completing server-side while clients time out means raise the proxy timeout and stream responses.
+
+### Out of Memory on a GPU That Should Fit the Model
+
+Symptom: the server exits at startup with a CUDA out-of-memory error, or its log says there is not enough memory for the KV cache, even though the weights are smaller than the GPU.
+
+Causes: the model's default maximum context needs more KV cache than the weights leave; another process shares the GPU; or a MIG slice is smaller than assumed. See who holds GPU memory:
+
+```console
+$ kubectl -n gpu-operator exec ds/nvidia-driver-daemonset -- nvidia-smi
+```
+
+Redo the arithmetic in [Size a Model to a GPU](#size-a-model-to-a-gpu) and set `--max-model-len` to the context users need; that is the usual fix. With a sharer, set `--gpu-memory-utilization` to this server's share. Otherwise quantize, use a larger GPU, or add `--tensor-parallel-size`.
+
+### The Pod Restarts While the Model Is Still Loading
+
+Symptom: the pod restarts every few minutes and never becomes `Ready`; the log ends in the middle of loading, sometimes with `KeyboardInterrupt: terminated`.
+
+Cause: a probe fails before loading finishes and the kubelet kills the pod, restarting the download if the cache is not persistent. Check the reason and probe events:
+
+```console
+$ kubectl -n llm describe pod -l app=qwen
+```
+
+Time a start without probes and set the startup probe's `periodSeconds` times `failureThreshold` well above it. Keep weights on a PVC or image volume.
+
+### GPU Dashboards Show No Data After an Upgrade
+
+Symptom: after upgrading the GPU Operator or DCGM Exporter, GPU utilization and memory panels go blank while the exporter pods are healthy.
+
+Cause: DCGM Exporter 4.9.0 renamed metrics and changed units, for example `DCGM_FI_DEV_GPU_UTIL` (percent) to `DCGM_FI_DEV_GPU_UTIL_RATIO` (0 to 1) and `DCGM_FI_DEV_FB_USED` (MiB) to `DCGM_FI_DEV_FB_USED_BYTES`. The exporter image is distroless, with no shell, so forward its Service port in a second terminal:
+
+```console
+$ kubectl -n gpu-operator port-forward service/nvidia-dcgm-exporter 9400:9400
+```
+
+Then list the metric names it now emits:
+
+```console
+$ curl -s http://localhost:9400/metrics | grep -o '^DCGM_FI_[A-Z_]*' | sort -u
+```
+
+Update queries and alerts to the new names and rescale thresholds: above 90 becomes above 0.9.
+
+### The First Requests After Idle Fail
+
+Symptom: with scale to zero enabled, the first requests after a quiet period return errors or time out, and later ones succeed.
+
+Cause: nothing holds requests while the first replica starts, or clients time out first. Check the scaling events:
+
+```console
+$ kubectl -n llm describe scaledobject qwen
+```
+
+Add a request-holding proxy (the KEDA HTTP add-on, or KServe in Knative mode), cache weights near the GPU, or keep `minReplicaCount: 1` for interactive endpoints.
+
+## Choosing a Serving Stack
+
+The serving options overlap, and the right one depends on how many models you run and how much scale each needs. They also stack: KServe and llm-d both run vLLM underneath, and llm-d's router plugs into the Gateway API Inference Extension.
+
+| If You Need | Choose | Why | Watch For |
+| --- | --- | --- | --- |
+| One or two models on one GPU host, no cluster | vLLM with Docker Compose | Fewest moving parts | No failover; you own restarts and upgrades |
+| A few models in a cluster, full control | vLLM with plain manifests, plus KEDA | Every object visible and reviewable | Repetitive YAML per model; you build canaries yourself |
+| Many models, many teams, a standard way to declare them | KServe `InferenceService` | One resource per model; runtimes, storage and canaries built in | Another control plane to upgrade; Knative mode adds Knative |
+| Large models or high traffic where cache reuse and prefill load dominate | llm-d (or KServe `LLMInferenceService`) | Cache-aware routing, prefill and decode split, multi-node | Newer and faster-moving; needs an inference gateway |
+| Smarter load balancing in front of any of the above | Gateway API Inference Extension with an endpoint picker | Routes on queue depth and KV cache instead of round robin | Needs a gateway that implements it |
+| Hosted model APIs only | No serving stack; a gateway with keys and egress control | Nothing to run on GPUs | Data leaves your network; see the LLMs and Agents manual |
+
+A sensible path for most platforms: start with vLLM manifests and KEDA for the first models, move to KServe when a third or fourth team asks, and add llm-d or an inference gateway when metrics show replicas unevenly loaded or prefill starving decode.
+
+## Quick Reference
+
+The commands and settings from this manual that you return to.
+
+### Install and Verify
+
+| Task | Command |
+| --- | --- |
+| Install the GPU Operator | `helm upgrade --install gpu-operator nvidia/gpu-operator --version v26.7.3 -n gpu-operator --create-namespace -f values.yaml --wait` |
+| Check operator health | `kubectl get clusterpolicy` |
+| List GPUs per node | `kubectl get nodes -o json \| jq '.items[] \| {name: .metadata.name, gpus: .status.allocatable["nvidia.com/gpu"]}'` |
+| Deploy the vLLM manifests | `kubectl apply -f vllm.yaml` |
+| Wait for the model | `kubectl -n llm rollout status deployment/qwen --timeout=20m` |
+| Install KServe CRDs | `helm upgrade --install kserve-crd oci://ghcr.io/kserve/charts/kserve-crd --version v0.21.0 -n kserve --create-namespace` |
+| Install KServe | `helm upgrade --install kserve oci://ghcr.io/kserve/charts/kserve-resources --version v0.21.0 -n kserve -f kserve-values.yaml` |
+| Check an InferenceService | `kubectl -n models get inferenceservice qwen` |
+| Start with Compose | `docker compose up -d` |
+| Check the API | `curl -s http://localhost:8000/v1/models -H "Authorization: Bearer <key>"` |
+
+### Resource Names and Labels
+
+| Item | Value |
+| --- | --- |
+| NVIDIA GPU resource | `nvidia.com/gpu` (MIG mixed: `nvidia.com/mig-<profile>`) |
+| AMD GPU resource | `amd.com/gpu` |
+| Intel GPU resources | `gpu.intel.com/i915`, `gpu.intel.com/xe` |
+| GPU node taint | `nvidia.com/gpu=present:NoSchedule` |
+| GPU model label | `nvidia.com/gpu.product` |
+| MIG layout label | `nvidia.com/mig.config` (state in `nvidia.com/mig.config.state`) |
+| Device plugin config label | `nvidia.com/device-plugin.config` |
+| GPU quota key | `requests.nvidia.com/gpu` |
+| DRA API | `resource.k8s.io/v1` (GA since Kubernetes 1.34) |
+| Inference pool API | `inference.networking.k8s.io/v1`, kind `InferencePool` |
+
+### vLLM Settings and Signals
+
+| Item | Value |
+| --- | --- |
+| Pinned image | `vllm/vllm-openai:v0.35.0` (non-root user UID 2000, GID 0) |
+| Port and health | 8000, `/health` |
+| Limit context | `--max-model-len <tokens>` |
+| Cap memory share | `--gpu-memory-utilization <fraction>` (unset by default) |
+| Split across GPUs | `--tensor-parallel-size <n>` |
+| API key | `--api-key` or `VLLM_API_KEY` (protects `/v1`, `/v2`, `/inference`, `/cohere` only) |
+| Offline loading | `HF_HUB_OFFLINE=1` |
+| Scale signal | `vllm:num_requests_waiting` |
+| Latency | `vllm:time_to_first_token_seconds`, `vllm:inter_token_latency_seconds` |
+| Throughput | `vllm:generation_tokens_total`, `vllm:prompt_tokens_total` |
+| Cache pressure | `vllm:kv_cache_usage_perc`, `vllm:num_preemptions_total` |
+| GPU busy and memory | `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO`, `DCGM_FI_DEV_FB_USED_BYTES` |
+
+### Sizing Arithmetic
+
+| Quantity | Formula |
+| --- | --- |
+| Weights | parameters x bytes per parameter (2 for bfloat16) |
+| KV cache per token | 2 x layers x KV heads x head dimension x bytes per value |
+| Cost per million output tokens | hourly GPU cost / (output tokens per second x 3,600 / 1,000,000) |
+
+## Sources
+
+- [NVIDIA GPU Operator installation guide](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html): the chart repository, install command, Pod Security label, chart options and verification steps for v26.7.3.
+- [`nvidia/gpu-operator` on Artifact Hub](https://artifacthub.io/packages/helm/gpu-operator/gpu-operator) and the [GPU Operator releases](https://github.com/NVIDIA/gpu-operator/releases): the official chart, its version and the bundled component versions.
+- [NVIDIA GPU Operator GPU sharing](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html) and [MIG support](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-mig.html): the time-slicing ConfigMap, its limitations, MIG strategies, profile labels and disruption warnings.
+- [NVIDIA k8s-device-plugin](https://github.com/NVIDIA/k8s-device-plugin): the device plugin and GPU Feature Discovery labels.
+- [Kubernetes Dynamic Resource Allocation](https://kubernetes.io/docs/concepts/scheduling-eviction/dynamic-resource-allocation/), [DRA features](https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/dra-features/), [allocating devices with DRA](https://kubernetes.io/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/) and the [v1.34 DRA graduation post](https://kubernetes.io/blog/2025/09/01/kubernetes-v1-34-dra-updates/): DRA status, API kinds, examples and the preemption limitation.
+- [DRA Driver for NVIDIA GPUs](https://github.com/kubernetes-sigs/dra-driver-nvidia-gpu): support status of GPU allocation and ComputeDomains.
+- [Kubernetes image volumes](https://kubernetes.io/docs/tasks/configure-pod-container/image-volumes/): the `image` volume source, its stable status since v1.36 and `subPath` support.
+- [vLLM documentation](https://docs.vllm.ai/), [Using Docker](https://docs.vllm.ai/en/latest/deployment/docker.html), [Kubernetes deployment](https://docs.vllm.ai/en/latest/deployment/k8s.html), [security guide](https://docs.vllm.ai/en/latest/usage/security.html) and [metrics design](https://docs.vllm.ai/en/latest/design/metrics.html): the image, non-root user, probes, API key coverage and metric names.
+- [vLLM releases](https://github.com/vllm-project/vllm/releases) and the [vLLM image on Docker Hub](https://hub.docker.com/r/vllm/vllm-openai): v0.35.0, its date and digest.
+- [KServe Standard mode installation](https://kserve.github.io/website/docs/admin-guide/kubernetes-deployment), [first GenAI InferenceService](https://kserve.github.io/website/docs/getting-started/genai-first-isvc) and [KServe charts](https://github.com/kserve/kserve/tree/master/charts): the OCI charts, prerequisites, deployment modes, the Hugging Face runtime and the `/openai` path.
+- [KServe storage options](https://kserve.github.io/website/docs/model-serving/storage/overview) and [configuration reference](https://kserve.github.io/website/docs/admin-guide/configurations): `hf://`, `oci://` modelcars and `enableModelcar`.
+- [KServe on cncf.io](https://www.cncf.io/projects/kserve/), [llm-d on cncf.io](https://www.cncf.io/projects/llm-d/), [Kubeflow on cncf.io](https://www.cncf.io/projects/kubeflow/): CNCF maturity levels and dates.
+- [llm-d repository and v1.1.0 release notes](https://github.com/llm-d/llm-d/releases/tag/v1.1.0): components, version alignment and the well-lit path guides.
+- [Gateway API Inference Extension](https://gateway-api-inference-extension.sigs.k8s.io/) and its [v1.6.0 release notes](https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/tag/v1.6.0): InferencePool, the endpoint picker, implementing gateways and the move of components to llm-d.
+- [KEDA Prometheus scaler](https://keda.sh/docs/latest/scalers/prometheus/) and the [KEDA HTTP add-on](https://github.com/kedacore/http-add-on): the trigger fields and request-holding scale to zero.
+- [Kueue documentation](https://kueue.sigs.k8s.io/docs/) and [releases](https://github.com/kubernetes-sigs/kueue/releases): ResourceFlavor, ClusterQueue, LocalQueue and v0.21.1.
+- [Kubeflow Trainer v2.4.0 release](https://github.com/kubeflow/trainer/releases/tag/v2.4.0): the Helm install, TrainJob API and breaking changes.
+- [KubeRay](https://github.com/ray-project/kuberay) and its [Helm charts](https://github.com/ray-project/kuberay-helm): RayJob, RayCluster, RayService and chart 1.8.0.
+- [NVIDIA DCGM Exporter releases](https://github.com/NVIDIA/dcgm-exporter/releases): the 4.9.0 and 4.10.0 metric renames, units and default counters.
+- [OpenTelemetry GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai): metric and attribute names and their Development status.
+- [pgvector](https://github.com/pgvector/pgvector) and [CloudNativePG PostgreSQL images](https://github.com/cloudnative-pg/postgres-containers): pgvector 1.0.0, distance operators, HNSW indexes and the `standard` image contents.
+- [Qdrant Helm chart](https://github.com/qdrant/qdrant-helm): the official chart and version 1.20.3.
+- [Sigstore model-transparency](https://github.com/sigstore/model-transparency) and the [OpenSSF Model Signing specification](https://github.com/ossf/model-signing-spec): the `model_signing` CLI and the OMS signature format.
+- [Docker Compose GPU support](https://docs.docker.com/compose/how-tos/gpu-support/): the device reservation syntax and its rules.
+- [AMD GPU Operator](https://github.com/ROCm/gpu-operator) and [Intel device plugins for Kubernetes](https://github.com/intel/intel-device-plugins-for-kubernetes): AMD and Intel GPU resource names and installs.

@@ -3,7 +3,7 @@ title: "Backstage Field Manual"
 description: "Stand up Backstage's software catalog, scaffold a service with a template, render its docs, sign users in, and deploy, upgrade and back it up in production."
 sidebar:
   label: "Backstage"
-  order: 59
+  order: 64
 ---
 
 Download the [Backstage PDF](/field-manuals/backstage.pdf) for offline use, the [EPUB](/field-manuals/epub/backstage.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#backstage-field-manual).

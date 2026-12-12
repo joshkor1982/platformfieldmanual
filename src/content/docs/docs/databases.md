@@ -3,7 +3,7 @@ title: "Databases Field Manual"
 description: "Choose the right database family, then run PostgreSQL like an operator: triage, connections, locks, slow queries, vacuum, replication and pgBackRest, plus safe SQLite backups."
 sidebar:
   label: "Databases"
-  order: 65
+  order: 70
 ---
 
 Download the [Databases PDF](/field-manuals/databases.pdf) for offline use, the [EPUB](/field-manuals/epub/databases.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#databases-field-manual).

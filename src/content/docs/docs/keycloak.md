@@ -3,7 +3,7 @@ title: "Keycloak Field Manual"
 description: "OAuth 2.0 and OpenID Connect from zero, then running Keycloak: realms, clients, users, tokens, kcadm.sh administration and the failures you meet in production."
 sidebar:
   label: "Keycloak"
-  order: 35
+  order: 38
 ---
 
 Download the [Keycloak PDF](/field-manuals/keycloak.pdf) for offline use, the [EPUB](/field-manuals/epub/keycloak.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#keycloak-field-manual).

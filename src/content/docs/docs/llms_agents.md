@@ -3,7 +3,7 @@ title: "LLMs and Agents Field Manual"
 description: "How a language model works, choosing and pinning one by evaluation, prompting, tool use and the Model Context Protocol, and running agents safely against prompt injection."
 sidebar:
   label: "LLMs and Agents"
-  order: 100
+  order: 106
 ---
 
 Download the [LLMs and Agents PDF](/field-manuals/llms_agents.pdf) for offline use, the [EPUB](/field-manuals/epub/llms_agents.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#llms-and-agents-field-manual).

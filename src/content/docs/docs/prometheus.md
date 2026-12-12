@@ -3,7 +3,7 @@ title: "Prometheus Field Manual"
 description: "Run Prometheus 3.x: scrape configuration, PromQL for operators, recording and alerting rules, Alertmanager routing, federation, remote write and cardinality control."
 sidebar:
   label: "Prometheus"
-  order: 78
+  order: 84
 ---
 
 Download the [Prometheus PDF](/field-manuals/prometheus.pdf) for offline use, the [EPUB](/field-manuals/epub/prometheus.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#prometheus-field-manual).

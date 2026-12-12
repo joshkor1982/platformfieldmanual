@@ -3,7 +3,7 @@ title: "Kubescape Field Manual"
 description: "Scan clusters, manifests, and images for misconfiguration and vulnerabilities, score them against named compliance frameworks, and run the scanner continuously with the Kubescape Operator."
 sidebar:
   label: "Kubescape"
-  order: 50
+  order: 53
 ---
 
 Download the [Kubescape PDF](/field-manuals/kubescape.pdf) for offline use, the [EPUB](/field-manuals/epub/kubescape.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubescape-field-manual).

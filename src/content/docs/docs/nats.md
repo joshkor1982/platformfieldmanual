@@ -3,7 +3,7 @@ title: "NATS Field Manual"
 description: "Run NATS Server 2.15 with JetStream: core and durable delivery, streams and consumers, restart and backup, sites that keep working while disconnected, and the failures you will meet."
 sidebar:
   label: "NATS"
-  order: 71
+  order: 76
 ---
 
 Download the [NATS PDF](/field-manuals/nats.pdf) for offline use, the [EPUB](/field-manuals/epub/nats.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#nats-field-manual).

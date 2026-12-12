@@ -3,7 +3,7 @@ title: "YAML Field Manual"
 description: "Read and write YAML the way Kubernetes, Helm and Compose parse it: scalars and quoting, multi-line strings, anchors and merge keys, YAML 1.1 versus 1.2, indentation errors, yamllint, and schema validation."
 sidebar:
   label: "YAML"
-  order: 88
+  order: 94
 ---
 
 Download the [YAML PDF](/field-manuals/yaml.pdf) for offline use, the [EPUB](/field-manuals/epub/yaml.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#yaml-field-manual).
