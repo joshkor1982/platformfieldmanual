@@ -1,28 +1,34 @@
 #!/usr/bin/env python3
-"""Generate the dark site edition of every cover into covers-dark/ folders."""
+"""Generate every PFM cover, dark and light, into covers-dark/ and covers-light/."""
 import re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from dark_cover import render
 
 SITE = Path(__file__).resolve().parent.parent
-fm_out = SITE / "public/field-manuals/covers-dark"; fm_out.mkdir(exist_ok=True)
+DOCS = SITE / "src/content/docs/docs"
 
-def fm(path):
-    t = path.read_text()
-    m = re.search(r'^title:\s*"(.*?)"', t, re.M); title = m.group(1)
-    m = re.search(r'^description:\s*"(.*?)"', t, re.M); dek = m.group(1) if m else ""
-    short = re.sub(r"\s*Field Manual$", "", title)
-    return short, dek
+def field(text, key):
+    m = re.search(rf'^{key}:\s*"(.*)"\s*$', text, re.M) or re.search(rf"^{key}:\s*(.*?)\s*$", text, re.M)
+    return m.group(1) if m else ""
 
-docs = sorted((SITE / "src/content/docs/docs").glob("*.md"))
-n = 0
-for p in docs:
-    slug = p.stem
-    if slug in ("overview",): continue
-    short, dek = fm(p)
-    out = fm_out / (("complete-field-manual" if slug == "complete" else slug) + ".png")
-    sub = "The Complete Edition" if slug == "complete" else "Field Manual"
-    render(out, short, sub, dek, "PLATFORMFIELDMANUAL.COM", "FIELD EDITION")
-    n += 1
-print("manual covers:", n)
+def render_all(themes=("dark", "light")):
+    n = 0
+    for theme in themes:
+        out_dir = SITE / "public/field-manuals" / f"covers-{theme}"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for p in sorted(DOCS.glob("*.md")):
+            slug = p.stem
+            if slug in ("overview", "index"):
+                continue
+            t = p.read_text(encoding="utf-8")
+            short = re.sub(r"\s*Field Manual$", "", field(t, "title")) or slug
+            dek = field(t, "description")
+            name = "complete-field-manual" if slug == "complete" else slug
+            sub = "The Complete Edition" if slug == "complete" else "Field Manual"
+            render(out_dir / f"{name}.png", short, sub, dek, "PLATFORMFIELDMANUAL.COM", "FIELD EDITION", theme=theme)
+            n += 1
+    print("covers rendered:", n)
+
+if __name__ == "__main__":
+    render_all()

@@ -1,0 +1,12 @@
+---
+// A theme-aware cover thumbnail. It emits both the light and the dark PFM cover
+// for a slug; pro.css shows the one that matches the current data-theme, so the
+// thumbnails follow the theme control with no script and no flash. Wrapped in a
+// span so overlap and sizing rules target a stable element, not whichever img
+// happens to be visible.
+const { slug, loading = 'lazy' } = Astro.props;
+---
+<span class="cover">
+  <img class="cover-l" src={`/field-manuals/covers-light/${slug}.png`} alt="" width="570" height="900" loading={loading} decoding="async" />
+  <img class="cover-d" src={`/field-manuals/covers-dark/${slug}.png`} alt="" width="570" height="900" loading={loading} decoding="async" />
+</span>

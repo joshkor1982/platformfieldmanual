@@ -5,6 +5,7 @@ import '../styles/pro.css';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import ThemeBoot from '../components/ThemeBoot.astro';
+import Cover from '../components/Cover.astro';
 import { loadCatalog } from '../lib/catalog';
 import { CATEGORIES } from '../lib/categories.mjs';
 
@@ -13,9 +14,9 @@ const bySlug = new Map(modules.map((m) => [m.url.replace(/^\/docs\//, '').replac
 const tiles = CATEGORIES.map((c) => ({
   ...c,
   count: c.slugs.length,
-  covers: c.slugs.slice(0, 3).map((s) => `/field-manuals/covers-light/${s}.png`),
+  covers: c.slugs.slice(0, 3),
 }));
-const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: '/field-manuals/covers-light/complete-field-manual.png' };
+const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: 'complete-field-manual' };
 
 const title = 'Platform Field Manual';
 const description = 'The field manual library for platform engineers: one manual per tool, organized by CNCF category, readable online or as PDFs.';
@@ -39,9 +40,8 @@ const description = 'The field manual library for platform engineers: one manual
 
     <main id="main">
       <section class="hero">
-        <img class="hero-mark" src="/pfm-mark.svg" alt="" width="84" height="84" />
-        <p class="eyebrow">Field Edition</p>
-        <p class="wordmark">Platform <span class="accent">Field Manual</span></p>
+        <img class="hero-logo pfm-l" src="/pfm-logo-ink.png" alt="PFM: Platform Field Manual" width="1146" height="431" />
+        <img class="hero-logo pfm-d" src="/pfm-logo-new.png" alt="PFM: Platform Field Manual" width="1146" height="431" />
         <h1>Engineering knowledge that works when the network does not. One manual per tool, written for platform engineers at the tactical edge, with or without Kubernetes.</h1>
         <div class="cta">
           <a class="btn btn-primary" href={library.url}>Read the Complete Edition</a>
@@ -60,7 +60,7 @@ const description = 'The field manual library for platform engineers: one manual
             {tiles.map((t) => (
               <a class="tile" href={`/category/${t.key}/`}>
                 <span class="tile-covers" aria-hidden="true">
-                  {t.covers.map((c) => <img src={c} alt="" width="570" height="900" loading="lazy" decoding="async" />)}
+                  {t.covers.map((s) => <Cover slug={s} />)}
                 </span>
                 <h3>{t.title}</h3>
                 <p>{t.blurb}</p>
@@ -72,7 +72,7 @@ const description = 'The field manual library for platform engineers: one manual
 
         <section class="band" aria-labelledby="completeHeading">
           <div class="complete">
-            <img src={library.cover} alt="" width="570" height="900" loading="lazy" decoding="async" />
+            <Cover slug={library.cover} />
             <div class="complete-text">
               <h3 id="completeHeading">The Complete Field Manual</h3>
               <p>Every manual in one bound edition, in reading order, with a single index. The whole library offline.</p>

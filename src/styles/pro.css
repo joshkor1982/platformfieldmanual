@@ -174,7 +174,7 @@ body.pfm {
   color: var(--fg-strong); text-decoration: none; font-weight: 600;
   letter-spacing: .01em; font-family: var(--font-display);
 }
-.pfm .brand img { height: 32px; width: 32px; display: block; border-radius: 8px; }
+.pfm .brand img { height: 26px; width: auto; display: block; }
 .pfm .brand span { font-size: 15.5px; }
 .pfm .topnav nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; flex-wrap: wrap; }
 .pfm .topnav nav a {
@@ -245,9 +245,8 @@ body.pfm {
   from { background-position: 0 0; }
   to { background-position: 260px 130px; }
 }
-.pfm .hero .hero-mark {
-  width: 84px; height: 84px; display: block; margin: 0 auto var(--space-5);
-  filter: drop-shadow(0 8px 20px rgb(10 16 23 / .18));
+.pfm .hero .hero-logo {
+  width: min(440px, 82%); height: auto; display: block; margin: 0 auto var(--space-5);
 }
 .pfm .hero .eyebrow {
   display: inline-flex; align-items: center; gap: var(--space-2);
@@ -349,7 +348,8 @@ body.pfm {
   box-shadow: var(--card-shadow);
   flex-wrap: wrap;
 }
-.pfm .complete img { width: 148px; height: auto; flex: 0 0 auto; border-radius: var(--radius-s); border: 1px solid var(--line-soft); box-shadow: var(--cover-shadow); }
+.pfm .complete .cover { width: 148px; flex: 0 0 auto; }
+.pfm .complete .cover img { width: 100%; height: auto; border-radius: var(--radius-s); border: 1px solid var(--line-soft); box-shadow: var(--cover-shadow); }
 .pfm .complete-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 .pfm .complete .complete-text { flex: 1; min-width: 240px; }
 .pfm .complete h3 { margin: 0 0 var(--space-2); color: var(--fg-strong); font-size: 20px; font-family: var(--font-display); }
@@ -432,12 +432,13 @@ body.pfm {
 }
 .pfm .tile:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: 0 14px 30px rgb(10 16 23 / .12); }
 .pfm .tile-covers { display: flex; margin-bottom: var(--space-2); padding-left: 2px; }
-.pfm .tile-covers img {
-  width: 66px; height: auto; aspect-ratio: 19 / 30; object-fit: cover;
+.pfm .tile-covers .cover { width: 66px; flex: 0 0 auto; margin-right: -26px; }
+.pfm .tile-covers .cover:last-child { margin-right: 0; }
+.pfm .tile-covers .cover img {
+  width: 100%; height: auto; aspect-ratio: 19 / 30; object-fit: cover;
   border-radius: var(--radius-s); border: 1px solid var(--line-color);
-  margin-right: -26px; box-shadow: var(--cover-shadow);
+  box-shadow: var(--cover-shadow);
 }
-.pfm .tile-covers img:last-child { margin-right: 0; }
 .pfm .tile h3 { margin: 0; font-size: 17px; color: var(--fg-strong); font-family: var(--font-display); }
 .pfm .tile p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; flex: 1; }
 .pfm .tile-foot {
@@ -473,3 +474,13 @@ body.pfm {
 
 /* Starlight docs pages: match the landing focus ring */
 :focus-visible { outline-color: var(--sl-color-accent, #9b1c1c); }
+
+/* ---------- PFM marks and covers: show the variant for the current theme ---------- */
+.pfm .brand img.pfm-d, .pfm .hero img.pfm-d { display: none; }
+:root[data-theme='dark'] .pfm .brand img.pfm-l, :root[data-theme='dark'] .pfm .hero img.pfm-l { display: none; }
+:root[data-theme='dark'] .pfm .brand img.pfm-d, :root[data-theme='dark'] .pfm .hero img.pfm-d { display: block; }
+.pfm .cover { display: block; }
+.pfm .cover img.cover-d { display: none; }
+.pfm .cover img.cover-l { display: block; }
+:root[data-theme='dark'] .pfm .cover img.cover-l { display: none; }
+:root[data-theme='dark'] .pfm .cover img.cover-d { display: block; }
