@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 112 field manuals, one page per tool."
+description: "The online edition of all 113 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 112 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 113 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 112 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 113 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -54,6 +54,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | HAProxy | Run HAProxy as a TCP and HTTP load balancer: backend pools, health checks, TLS, client addresses, rate limits, draining servers through the runtime API, and the failures you meet most | [Read](/docs/haproxy/) | [Download](/field-manuals/haproxy.pdf) | [Download](/field-manuals/epub/haproxy.epub) |
 | Traefik | Run Traefik Proxy v3: install and routing configuration, the file, Docker and Kubernetes providers, certificates and ACME, mutual TLS, backend TLS, upgrades and the failures you meet most | [Read](/docs/traefik/) | [Download](/field-manuals/traefik.pdf) | [Download](/field-manuals/epub/traefik.epub) |
 | Cilium | Install Cilium in a lab cluster, prove pod connectivity, enforce and observe network policy with Hubble, and find where packets stop | [Read](/docs/cilium/) | [Download](/field-manuals/cilium.pdf) | [Download](/field-manuals/epub/cilium.epub) |
+| Multus and SR-IOV | Give a Kubernetes pod a second network interface on a physical VLAN with Multus, or a hardware slice of a network card with SR-IOV, on RKE2, K3s or any cluster, and find the fault when the interface does not appear | [Read](/docs/multus_sriov/) |  |  |
 | Envoy | Configure Envoy's listeners, routes and clusters, terminate TLS, read its admin stats, deploy it standalone, and know when Envoy Gateway is the better fit | [Read](/docs/envoy/) |  |  |
 | gRPC | Define gRPC services with Protocol Buffers, use all four call types, set deadlines and read status codes, secure connections with TLS and mTLS, and deploy a sample service with health checks behind a proxy | [Read](/docs/grpc/) |  |  |
 

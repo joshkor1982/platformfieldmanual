@@ -3,7 +3,7 @@ title: "Bare Metal and Hypervisors Field Manual"
 description: "Choose how Kubernetes runs on servers you own, pick a hypervisor, node operating system and distribution, describe clusters as data with Cluster API and OpenTofu, and fix nodes that will not boot, join or migrate."
 sidebar:
   label: "Bare Metal and Hypervisors"
-  order: 34
+  order: 35
 ---
 
 Download the [Bare Metal and Hypervisors PDF](/field-manuals/bare_metal_hypervisors.pdf) for offline use, the [EPUB](/field-manuals/epub/bare_metal_hypervisors.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#bare-metal-and-hypervisors-field-manual).

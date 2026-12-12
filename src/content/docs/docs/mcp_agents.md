@@ -3,7 +3,7 @@ title: "MCP Agents Field Manual"
 description: "Build, test, deploy, authorize and secure Model Context Protocol servers so agents can use tools without handing them more reach than you can afford to lose."
 sidebar:
   label: "MCP Agents"
-  order: 112
+  order: 113
 ---
 
 Download the [MCP Agents PDF](/field-manuals/mcp_agents.pdf) for offline use, the [EPUB](/field-manuals/epub/mcp_agents.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#mcp-agents-field-manual).

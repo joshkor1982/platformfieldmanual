@@ -3,7 +3,7 @@ title: "Edge Hardware Field Manual"
 description: "Choose, image, power, secure, network and recover small edge computers, from single-board computers to rugged servers, and join them to a K3s cluster that schedules work onto them on purpose."
 sidebar:
   label: "Edge Hardware"
-  order: 29
+  order: 30
 ---
 
 Download the [Edge Hardware PDF](/field-manuals/edge_hardware.pdf) for offline use, the [EPUB](/field-manuals/epub/edge_hardware.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#edge-hardware-field-manual).

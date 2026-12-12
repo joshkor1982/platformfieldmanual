@@ -3,7 +3,7 @@ title: "Power Field Manual"
 description: "Read a power label, budget a kit's power and cooling for any country, size a UPS and its runtime, keep running on generators and dirty power, shut hosts down cleanly with NUT, watch UPS health in Prometheus, and ship batteries within the rules."
 sidebar:
   label: "Power"
-  order: 32
+  order: 33
 ---
 
 Download the [Power PDF](/field-manuals/power.pdf) for offline use, the [EPUB](/field-manuals/epub/power.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#power-field-manual).
