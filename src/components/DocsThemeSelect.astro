@@ -1,0 +1,44 @@
+---
+// Replaces Starlight's theme dropdown on the manual pages with the same
+// Light / Dark / System control the rest of the site uses. Same storage key
+// ('starlight-theme') and values as Starlight, so the choice carries across.
+---
+<div class="theme-seg" role="group" aria-label="Color theme">
+  <button type="button" data-mode="light" aria-label="Light theme" aria-pressed="false" title="Light">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"/></svg>
+  </button>
+  <button type="button" data-mode="dark" aria-label="Dark theme" aria-pressed="false" title="Dark">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+  </button>
+  <button type="button" data-mode="system" aria-label="System theme" aria-pressed="false" title="System">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20"/></svg>
+  </button>
+</div>
+<script is:inline>
+  (function () {
+    if (window.__pfmThemeSeg) { window.__pfmThemeSeg(); return; }
+    var KEY = 'starlight-theme';
+    var mql = window.matchMedia('(prefers-color-scheme: dark)');
+    function stored() {
+      try { var v = localStorage.getItem(KEY); return (v === 'light' || v === 'dark') ? v : 'system'; }
+      catch (e) { return 'system'; }
+    }
+    function apply(mode) {
+      document.documentElement.dataset.theme = mode === 'system' ? (mql.matches ? 'dark' : 'light') : mode;
+      document.querySelectorAll('.theme-seg button[data-mode]').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === mode));
+      });
+    }
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('.theme-seg button[data-mode]');
+      if (!b) return;
+      var mode = b.getAttribute('data-mode');
+      try { localStorage.setItem(KEY, mode === 'system' ? '' : mode); } catch (e2) {}
+      apply(mode);
+    });
+    mql.addEventListener('change', function () { if (stored() === 'system') apply('system'); });
+    window.addEventListener('storage', function (e) { if (e.key === KEY) apply(stored()); });
+    window.__pfmThemeSeg = function () { apply(stored()); };
+    apply(stored());
+  })();
+</script>
