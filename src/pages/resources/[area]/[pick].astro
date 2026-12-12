@@ -14,7 +14,21 @@ const { p, area } = Astro.props;
 const install = Array.isArray(p.install) ? p.install : [];
 const quick = Array.isArray(p.quickstart) ? p.quickstart : [];
 const hasCmd = (s) => s && s.cmd && s.cmd.trim().length > 0;
-const tryFallback = !install.length && !quick.some(hasCmd) && p.try ? [{ label: 'Try it', cmd: p.try }] : [];
+// Only fall back to the one-line 'try' when a pick has no steps at all, and only if it is a command.
+const looksLikeCommand = (s) => !!s && /^[a-z0-9$.\/(~]/.test(s.trim());
+const tryFallback = !install.length && !quick.length && looksLikeCommand(p.try) ? [{ label: 'Try it', cmd: p.try }] : [];
+// Turn web addresses inside a step's text into links.
+const URL_RE = /(https?:\/\/[^\s)]+[^\s).,]|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|io|org|dev|sh|net|ai|md)(?:\/[^\s)]*[^\s).,])?)/gi;
+const parts = (text) => {
+  const out = []; let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    if (m.index > last) out.push({ t: text.slice(last, m.index) });
+    out.push({ t: m[0], href: m[0].startsWith('http') ? m[0] : `https://${m[0]}` });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push({ t: text.slice(last) });
+  return out;
+};
 ---
 <!doctype html>
 <html lang="en" class="pfm" data-theme="light">
@@ -42,8 +56,8 @@ const tryFallback = !install.length && !quick.some(hasCmd) && p.try ? [{ label: 
             <h2>Install</h2>
             {install.map((s) => (
               <div class="d-step">
-                <p>{s.label}</p>
-                <div class="d-code"><pre><code>{s.cmd}</code></pre><button type="button" class="d-copy">Copy</button></div>
+                <p><span>{parts(s.label).map((x) => x.href ? <a href={x.href} rel="noopener">{x.t}</a> : x.t)}</span></p>
+                {hasCmd(s) && <div class="d-code"><pre><code>{s.cmd}</code></pre><button type="button" class="d-copy">Copy</button></div>}
               </div>
             ))}
           </section>
@@ -54,7 +68,7 @@ const tryFallback = !install.length && !quick.some(hasCmd) && p.try ? [{ label: 
             <h2>{quick.some(hasCmd) || tryFallback.length ? 'First Commands' : 'Where to Start'}</h2>
             {[...quick, ...tryFallback].map((s, i) => (
               <div class="d-step">
-                <p><span class="d-num">{i + 1}</span>{s.label}</p>
+                <p><span class="d-num">{i + 1}</span><span>{parts(s.label).map((x) => x.href ? <a href={x.href} rel="noopener">{x.t}</a> : x.t)}{s.keys && <>: press <kbd>{s.keys}</kbd></>}</span></p>
                 {hasCmd(s) && <div class="d-code"><pre><code>{s.cmd}</code></pre><button type="button" class="d-copy">Copy</button></div>}
               </div>
             ))}
@@ -96,6 +110,8 @@ const tryFallback = !install.length && !quick.some(hasCmd) && p.try ? [{ label: 
   .d-code code { font-family: var(--font-mono); font-size: 13.5px; color: var(--fg-strong); white-space: pre-wrap; word-break: break-word; }
   .d-copy { position: absolute; top: 50%; transform: translateY(-50%); right: 8px; height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-s); background: var(--btn-primary-bg); color: var(--btn-primary-ink); font-family: var(--font-sans); font-weight: 600; font-size: 13px; cursor: pointer; }
   .d-copy:hover { background: var(--btn-primary-bg-hi); }
+  .d-step a { color: var(--accent); }
+  .d-step kbd { font-family: var(--font-mono); font-size: 13px; padding: 2px 7px; border-radius: var(--radius-s); border: 1px solid var(--line-color); background: var(--bg-raised); color: var(--fg-strong); }
   .d-back a { color: var(--accent); text-decoration: none; }
   .d-back a:hover { text-decoration: underline; }
 </style>
