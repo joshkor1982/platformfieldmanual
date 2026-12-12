@@ -43,6 +43,7 @@ COVERS_DIR = REPO_ROOT / "public" / "field-manuals" / "covers-light"
 OUT_DIR = REPO_ROOT / "public" / "field-manuals" / "epub"
 CSS_PATH = REPO_ROOT / "scripts" / "epub-assets" / "epub.css"
 
+AUTHOR = "Platform Field Manual"
 LANGUAGE = "en"
 
 # A couple of slugs on the site do not line up 1:1 with the cover and PDF

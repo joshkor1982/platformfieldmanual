@@ -50,6 +50,7 @@ body {{ width:570px; height:900px; background:{P['bg']}; color:{P['body']}; font
   <p class="sub">&gt; {subtitle}_</p>
   <p class="dek">{dek}</p>
 </div>
+<div class="foot"><div><small>FIELD SERIES</small></div><small>{foot_right}</small></div>
 </body></html>"""
     with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as f:
         f.write(html); tmp = f.name
