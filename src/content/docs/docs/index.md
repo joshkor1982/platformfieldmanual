@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 108 field manuals, one page per tool."
+description: "The online edition of all 111 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 108 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 111 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 108 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 111 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Orchestration and Management
 
@@ -58,6 +58,8 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Edge Hardware | Choose, image, power, secure, network and recover small edge computers, from single-board computers to rugged servers, and join them to a K3s cluster that schedules work onto them on purpose | [Read](/docs/edge_hardware/) |  |  |
 | Servers and Out-of-Band | Run rack servers end to end through their BMCs: power, console, virtual media and sensors over IPMI and Redfish, the firmware, storage and NIC settings that matter, bare-metal provisioning, fleet firmware updates, and hardware monitoring in Prometheus | [Read](/docs/servers_oob/) |  |  |
 | Network Switches | Configure and operate the Ethernet switches under your clusters: VLANs, trunks, LACP and MLAG, spanning tree, MTU, LLDP and access-port protection, with NetBox and Ansible as the source of truth | [Read](/docs/network_switches/) |  |  |
+| Power | Read a power label, budget a kit's power and cooling for any country, size a UPS and its runtime, ride through generators and dirty power, shut hosts down cleanly with NUT, watch UPS health in Prometheus, and ship batteries within the rules | [Read](/docs/power/) |  |  |
+| Capacity Math | Answer will it fit, how long will it last and how big a box to order in minutes: units, disk and retention, storage redundancy, IOPS, memory, CPU, node counts, network transfer time, power and growth | [Read](/docs/capacity_math/) |  |  |
 
 ## Provisioning
 
@@ -97,7 +99,8 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | OPA | Write and test Rego policy with Open Policy Agent, run OPA as a standalone decision service, and enforce ConstraintTemplates and Constraints on Kubernetes with Gatekeeper | [Read](/docs/opa/) |  |  |
 | Kubescape | Scan clusters, manifests, and images for misconfiguration and vulnerabilities, score them against named compliance frameworks, and run the scanner continuously with the Kubescape Operator | [Read](/docs/kubescape/) |  |  |
 | Pepr | Scaffold, build, and deploy Pepr modules that mutate, validate, and reconcile Kubernetes resources in TypeScript, choose their failure policy deliberately, and debug the webhook when admission misbehaves | [Read](/docs/pepr/) |  |  |
-| Compliance | Take a system through the Risk Management Framework to an Authority to Operate: categorize it, tailor NIST SP 800-53 controls, harden and scan against STIGs, prove FIPS-validated cryptography, and keep the evidence current as OSCAL data | [Read](/docs/compliance/) |  |  |
+| Compliance | Take a system through the Risk Management Framework to an Authority to Operate: categorize it, tailor NIST SP 800-53 controls, harden and scan against STIGs, prove FIPS-validated cryptography, inherit controls from a FedRAMP-certified cloud, support a contractor's NIST SP 800-171 and CMMC assessment, and keep the evidence current as OSCAL data | [Read](/docs/compliance/) |  |  |
+| STIGs in Practice | Get the right STIG and SCAP content, scan hosts and images with OpenSCAP, turn results into STIG Viewer checklists, apply and verify fixes, write exceptions an assessor accepts, and keep findings from creeping back | [Read](/docs/stigs/) |  |  |
 | Lula | Keep compliance controls as YAML in Git and flag pull requests that touch compliance-relevant code with the current Lula, and check OSCAL component definitions against real systems with Lula 1, gating CI on the evaluate step that catches drift | [Read](/docs/lula/) |  |  |
 | Container Security | Choose a hardened base image, build a non-root service on it, produce an SBOM, scan and triage it, sign it, and admit only signed images from your own registry, in connected and disconnected sites | [Read](/docs/container_security/) |  |  |
 | Node and VM Hardening | Harden a fleet of Kubernetes nodes and virtual machines: build signed golden images, choose a node OS, automate CIS and STIG baselines, check kubelets with kube-bench, coordinate reboots, and protect disks, boot and metadata | [Read](/docs/node_hardening/) |  |  |
