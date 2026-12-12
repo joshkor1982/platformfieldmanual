@@ -101,7 +101,7 @@ The three dots in `origin/main...refs/pr/<n>` diff from the merge base, so you s
 
 ### Scripts Worth Writing
 
-Once you review often, wrap the repeated sequences in small scripts on your `PATH`. The examples in this manual use the names below and show one possible output format; write them in any language, and keep them read-only, so they only read from GitHub and your local clone.
+Once you review often, wrap the repeated sequences in small scripts on your `PATH`. The examples in this manual use the seven scripts below. Each one is listed in full in [The Scripts](#the-scripts) at the end of this manual. All of them are read-only: they read from GitHub and your local clone and never push, comment, or merge.
 
 | Script | What it does | Built from |
 | --- | --- | --- |
@@ -959,6 +959,458 @@ $ gh api repos/<owner>/<repo>/pulls/<n> | jq --arg x "<value>" '{x: $x, title}'
 | Update a behind branch | `gh pr update-branch <n>` |
 | Merge the reviewed head only | `gh pr merge <n> --squash --delete-branch --match-head-commit <sha>` |
 | Remove a worktree | `git worktree remove --force <path>` |
+
+## The Scripts
+
+These are the seven scripts this manual uses. Each one runs inside a clone of the repository you review, uses `gh` for GitHub, and only reads: nothing here pushes, comments, approves, or merges. They run in bash on macOS and Linux.
+
+You need bash, git 2.38 or later, and the GitHub CLI signed in. `pr-probes.sh` also needs `jq`.
+
+Make a directory on your `PATH` for them:
+
+```bash
+mkdir -p ~/bin
+```
+
+Save each script below into `~/bin` under its name, then make them executable:
+
+```bash
+chmod +x ~/bin/pr-*.sh
+```
+
+### pr-sweep.sh
+
+Test-merges every open pull request against `main` and prints one row each, oldest first. It needs git 2.38 or later for `git merge-tree --write-tree`:
+
+```bash title="pr-sweep.sh"
+#!/usr/bin/env bash
+# pr-sweep.sh: one line per open pull request, oldest first, showing whether it
+# still applies to main. Needs git 2.38 or later (merge-tree --write-tree).
+#
+#   pr-sweep.sh <owner>/<repo>        run inside a clone of that repository
+#
+# Columns: PR, age in days, commits main gained since the PR's base, files the
+# PR touches, how many of those main has changed since, and the test merge:
+#   NOOP           merging changes nothing: the work is already on main
+#   clean:F,+A,-D  merges cleanly and would still change F files
+#   CONFLICT:N     N conflict messages from the test merge
+set -euo pipefail
+
+repo="${1:?usage: pr-sweep.sh <owner>/<repo>}"
+git fetch --quiet origin main '+refs/pull/*/head:refs/pr/*'
+main=$(git rev-parse origin/main)
+main_tree=$(git rev-parse "${main}^{tree}")
+now=$(date +%s)
+
+printf 'PR\tAGE\tBEHIND\tFILES\tMAIN_TOUCHED\tTEST_MERGE\tTITLE\n'
+gh pr list -R "$repo" --state open --limit 1000 \
+  --json number,createdAt,title \
+  --jq 'sort_by(.createdAt)[] | [.number, .createdAt, .title] | @tsv' |
+while IFS=$'\t' read -r n created title; do
+  head="refs/pr/$n"
+  git rev-parse --quiet --verify "$head" >/dev/null || continue
+  created_s=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$created" +%s 2>/dev/null ||
+              date -u -d "$created" +%s)
+  age=$(( (now - created_s) / 86400 ))
+  base=$(git merge-base "$main" "$head")
+  behind=$(git rev-list --count "$base..$main")
+  files=$(git diff --name-only "$base" "$head")
+  nfiles=$(printf '%s\n' "$files" | grep -c . || true)
+  touched=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -n "$(git rev-list -1 "$base..$main" -- "$f")" ] && touched=$((touched + 1))
+  done <<<"$files"
+  if out=$(git merge-tree --write-tree "$main" "$head" 2>/dev/null); then
+    tree=$(head -1 <<<"$out")
+    if [ "$tree" = "$main_tree" ]; then
+      result=NOOP
+    else
+      result="clean:$(git diff --shortstat "$main_tree" "$tree" |
+        sed -E 's/ files? changed//; s/ insertions?\(\+\)//; s/ deletions?\(-\)//; s/ //g')"
+    fi
+  else
+    result="CONFLICT:$(grep -c '^CONFLICT' <<<"$out" || true)"
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$n" "$age" "$behind" "$nfiles" "$touched" "$result" "${title:0:60}"
+done
+```
+
+### pr-overlap.sh
+
+Lists every file that more than one open pull request touches, so you can spot duplicates and stacks:
+
+```bash title="pr-overlap.sh"
+#!/usr/bin/env bash
+# pr-overlap.sh: which open pull requests touch the same files. Overlapping PRs
+# are duplicates, a stack that must merge in order, or a future conflict.
+#
+#   pr-overlap.sh <owner>/<repo>               run inside a clone
+set -euo pipefail
+
+repo="${1:?usage: pr-overlap.sh <owner>/<repo>}"
+git fetch --quiet origin main '+refs/pull/*/head:refs/pr/*'
+
+gh pr list -R "$repo" --state open --limit 1000 --json number --jq '.[].number' |
+while read -r n; do
+  git rev-parse --quiet --verify "refs/pr/$n" >/dev/null || continue
+  base=$(git merge-base origin/main "refs/pr/$n")
+  git diff --name-only "$base" "refs/pr/$n" | sed "s/^/$n\t/"
+done |
+awk -F'\t' '
+  { prs[$2] = prs[$2] ? prs[$2] " #" $1 : "#" $1; count[$2]++ }
+  END { for (f in count) if (count[f] > 1) printf "%d\t%s\t%s\n", count[f], f, prs[f] }' |
+sort -rn
+```
+
+### pr-intake.sh
+
+Prints the one-screen summary you read before any code: metadata, reviews and the commit each one covers, checks, files, linked issues, and the body:
+
+```bash title="pr-intake.sh"
+#!/usr/bin/env bash
+# pr-intake.sh: everything you need before reading a pull request's code, on
+# one screen. Read-only.
+#
+#   pr-intake.sh <owner>/<repo> <pr-number>
+set -euo pipefail
+
+repo="${1:?usage: pr-intake.sh <owner>/<repo> <pr-number>}"
+n="${2:?usage: pr-intake.sh <owner>/<repo> <pr-number>}"
+
+echo "== Metadata"
+gh pr view "$n" -R "$repo" \
+  --json title,author,isDraft,createdAt,updatedAt,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,reviewDecision,additions,deletions,changedFiles \
+  --jq '"\(.title)
+author \(.author.login)   draft \(.isDraft)   opened \(.createdAt[0:10])   last activity \(.updatedAt[0:10])
+\(.baseRefName) <- \(.headRefName) at \(.headRefOid[0:10])   +\(.additions)/-\(.deletions) in \(.changedFiles) files
+mergeable \(.mergeable)   state \(.mergeStateStatus)   review \(.reviewDecision // "none")"'
+
+echo
+echo "== Reviews (a review on an older head may not cover the current code)"
+gh api "repos/$repo/pulls/$n/reviews" \
+  --jq '.[] | "\(.submitted_at[0:16])  \(.user.login)  \(.state)  on \(.commit_id[0:10])"'
+
+echo
+echo "== Checks"
+gh pr checks "$n" -R "$repo" 2>/dev/null |
+  awk -F'\t' '{count[$2]++} $2 == "fail" {print "  FAIL " $1} END {for (s in count) printf "  %s %d\n", s, count[s]}' || true
+
+echo
+echo "== Files"
+gh pr view "$n" -R "$repo" --json files \
+  --jq '.files[] | "  +\(.additions)\t-\(.deletions)\t\(.path)"'
+
+echo
+echo "== Linked issues"
+gh pr view "$n" -R "$repo" --json closingIssuesReferences \
+  --jq '.closingIssuesReferences[] | "  #\(.number) \(.title)"'
+
+echo
+echo "== Body"
+gh pr view "$n" -R "$repo" --json body --jq .body | head -60
+```
+
+### pr-superseded.sh
+
+Checks whether a pull request's work already landed on `main`, by commit history, by similar merged titles, and by its added lines:
+
+```bash title="pr-superseded.sh"
+#!/usr/bin/env bash
+# pr-superseded.sh: is this pull request's work already on main? Lists what main
+# did to the same files since the PR branched, merged PRs with similar titles,
+# and which of the PR's added lines main already contains. Read-only.
+#
+#   pr-superseded.sh <owner>/<repo> <pr-number>     run inside a clone
+set -euo pipefail
+
+repo="${1:?usage: pr-superseded.sh <owner>/<repo> <pr-number>}"
+n="${2:?usage: pr-superseded.sh <owner>/<repo> <pr-number>}"
+git fetch --quiet origin main "+refs/pull/$n/head:refs/pr/$n"
+head="refs/pr/$n"
+base=$(git merge-base origin/main "$head")
+
+echo "== Commits on main since the PR's base that touch its files"
+files=()
+while IFS= read -r f; do files+=("$f"); done < <(git diff --name-only "$base" "$head")
+git log --oneline --no-merges "$base..origin/main" -- "${files[@]}" | head -25
+
+echo
+echo "== Merged pull requests with words from this title"
+title=$(gh pr view "$n" -R "$repo" --json title --jq .title)
+words=$(sed -E 's/^[a-z]+(\([^)]*\))?!?: //' <<<"$title" | tr -c 'A-Za-z0-9-' ' ' |
+  tr ' ' '\n' | awk 'length > 4' | head -4 | tr '\n' ' ')
+gh pr list -R "$repo" --state merged --search "$words" --limit 10 \
+  --json number,title,mergedAt --jq '.[] | "  #\(.number)  \(.mergedAt[0:10])  \(.title)"'
+
+echo
+echo "== Added lines main already has (high = probably landed another way)"
+total=0; found=0
+while IFS= read -r line; do
+  [ "${#line}" -ge 25 ] || continue          # skip short, generic lines
+  total=$((total + 1))
+  if git grep -qF -- "$line" origin/main -- "${files[@]}" 2>/dev/null; then
+    found=$((found + 1))
+  fi
+done < <(git diff "$base" "$head" | sed -n 's/^+[[:space:]]*//p' | grep -v '^++' | sort -u)
+echo "  $found of $total distinctive added lines are already on main"
+```
+
+### pr-merged-tree.sh
+
+Builds `main` plus the pull request in a throwaway worktree and prints the path. The merge is staged, not committed, so nothing asks you to sign:
+
+```bash title="pr-merged-tree.sh"
+#!/usr/bin/env bash
+# pr-merged-tree.sh: build the tree you would get if the pull request merged
+# into today's main, in a throwaway worktree, so you test what will actually
+# ship. The merge is staged, not committed, so no signing prompt. Prints the
+# worktree path. Remove it with:
+#   git worktree remove --force <path>
+#
+#   pr-merged-tree.sh <pr-number> [<dir>]      run inside a clone
+set -euo pipefail
+
+n="${1:?usage: pr-merged-tree.sh <pr-number> [<dir>]}"
+dir="${2:-${TMPDIR:-/tmp}/pr-$n-merged}"
+git fetch --quiet origin main "+refs/pull/$n/head:refs/pr/$n"
+git worktree add --quiet --detach "$dir" origin/main
+if ! git -C "$dir" merge --quiet --no-ff --no-commit "refs/pr/$n" >/dev/null 2>&1; then
+  echo "CONFLICT: the PR does not merge into main; conflicted files:" >&2
+  git -C "$dir" diff --name-only --diff-filter=U >&2
+  git -C "$dir" merge --abort
+  git worktree remove --force "$dir"
+  exit 1
+fi
+echo "$dir"
+```
+
+### pr-regress.sh
+
+Runs the same checks on `main` and on the merged tree and compares them. It detects Go, Rust, Python, and shell checks from the touched files, or runs the command you pass after `--`:
+
+```bash title="pr-regress.sh"
+#!/usr/bin/env bash
+# pr-regress.sh: run the same checks on main and on main plus the pull request,
+# then compare. A check that fails only with the pull request is a regression.
+# A check that fails on both was already broken; the pull request does not own
+# it. Read-only on GitHub; builds two throwaway worktrees.
+#
+#   pr-regress.sh <pr-number>                       detect checks from the touched files
+#   pr-regress.sh <pr-number> -- <command> [args]   run your own command on both trees
+#
+# Detected checks, one per touched area:
+#   Go      go vet, then go test, for each touched package
+#   Rust    cargo test --locked in each touched crate
+#   Python  pytest in each touched directory that holds tests
+#   Shell   shellcheck -S warning on each touched script
+# Logs go to $TMPDIR/pr-<n>-regress/.
+set -uo pipefail
+
+n="${1:?usage: pr-regress.sh <pr-number> [-- <command>]}"
+shift
+custom=()
+if [ "${1:-}" = "--" ]; then shift; custom=("$@"); fi
+
+git fetch --quiet origin main "+refs/pull/$n/head:refs/pr/$n" || exit 1
+work="${TMPDIR:-/tmp}/pr-$n-regress"
+rm -rf "$work"; git worktree prune; mkdir -p "$work/logs"
+git worktree add --quiet --detach "$work/main" origin/main
+git worktree add --quiet --detach "$work/merged" origin/main
+cleanup() { git worktree remove --force "$work/main"; git worktree remove --force "$work/merged"; }
+trap cleanup EXIT
+if ! git -C "$work/merged" merge --quiet --no-ff --no-commit "refs/pr/$n" >/dev/null 2>&1; then
+  echo "CONFLICT: resolve the merge first; conflicted files:"
+  git -C "$work/merged" diff --name-only --diff-filter=U
+  exit 1
+fi
+
+# Build the list of checks: "label|directory|command".
+checks=()
+nearest() { # nearest ancestor directory of $2 (in tree $1) that holds file $3
+  local d; d=$(dirname "$2")
+  while :; do
+    [ -f "$1/$d/$3" ] && { echo "$d"; return; }
+    [ "$d" = "." ] && return 1
+    d=$(dirname "$d")
+  done
+}
+if [ "${#custom[@]}" -gt 0 ]; then
+  checks+=("custom|.|${custom[*]}")
+else
+  changed=$(git -C "$work/merged" diff --cached --name-only --diff-filter=AMR origin/main)
+  while IFS= read -r f; do
+    case "$f" in
+      *.go|*/go.mod|go.mod)
+        mod=$(nearest "$work/merged" "$f" go.mod) || continue
+        pkg=$(dirname "${f#"$mod"/}"); [ "$mod" = "." ] && pkg=$(dirname "$f")
+        case "$f" in *go.mod) pkg=".";; esac
+        checks+=("go vet $mod/$pkg|$mod|go vet ./$pkg/..." "go test $mod/$pkg|$mod|go test ./$pkg/...") ;;
+      *.rs|*Cargo.toml|*Cargo.lock)
+        crate=$(nearest "$work/merged" "$f" Cargo.toml) || continue
+        checks+=("cargo test $crate|$crate|cargo test --locked -q") ;;
+      *.py)
+        dir=$(dirname "$f")
+        if compgen -G "$work/merged/$dir/test_*.py" >/dev/null ||
+           compgen -G "$work/merged/$dir/*_test.py" >/dev/null ||
+           [ -d "$work/merged/$dir/tests" ]; then
+          if python3 -m pytest --version >/dev/null 2>&1; then
+            checks+=("pytest $dir|$dir|python3 -m pytest -q")
+          else
+            checks+=("unittest $dir|$dir|python3 -m unittest discover -s . -p 'test_*.py'")
+          fi
+        fi ;;
+      *.sh)
+        checks+=("shellcheck $f|.|shellcheck -S warning $f") ;;
+    esac
+  done <<<"$changed"
+fi
+if [ "${#checks[@]}" -eq 0 ]; then
+  echo "No checks detected for the touched files. Pass one: pr-regress.sh $n -- <command>"
+  exit 0
+fi
+
+log_of() { echo "$work/logs/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')-$2.log"; }
+run() { # tree label dir command -> prints PASS, FAIL, SKIPPED or ABSENT; writes a log
+  local tree=$1 label=$2 dir=$3 cmd=$4 log tool
+  log=$(log_of "$label" "$tree")
+  tool=${cmd%% *}
+  if ! command -v "$tool" >/dev/null 2>&1; then echo "$tool is not installed" >"$log"; echo SKIPPED; return; fi
+  if [ ! -d "$work/$tree/$dir" ]; then echo "ABSENT"; return; fi
+  if (cd "$work/$tree/$dir" && bash -c "$cmd") >"$log" 2>&1; then echo PASS; else echo FAIL; fi
+}
+
+printf '%-50s %-7s %-7s %s\n' CHECK MAIN MERGED VERDICT
+regressions=0
+for c in $(printf '%s\n' "${checks[@]}" | sort -u | tr ' ' '\037'); do
+  c=$(tr '\037' ' ' <<<"$c")
+  IFS='|' read -r label dir cmd <<<"$c"
+  before=$(run main "$label" "$dir" "$cmd")
+  after=$(run merged "$label" "$dir" "$cmd")
+  case "$before/$after" in
+    PASS/PASS)   verdict="ok" ;;
+    PASS/FAIL)   verdict="REGRESSION"; regressions=$((regressions + 1)) ;;
+    ABSENT/FAIL) verdict="NEW CHECK FAILS"; regressions=$((regressions + 1)) ;;
+    FAIL/PASS)   verdict="fixed by this PR" ;;
+    FAIL/FAIL)   verdict="already failing on main" ;;
+    ABSENT/PASS) verdict="new, passes" ;;
+    SKIPPED/*)   verdict="not run: $(head -1 "$(log_of "$label" main)")" ;;
+    *)           verdict="$before/$after" ;;
+  esac
+  printf '%-50s %-7s %-7s %s\n' "${label:0:50}" "$before" "$after" "$verdict"
+  if [ "$after" = FAIL ]; then
+    printf '%52s %s\n' "why:" "$(grep -v '^[[:space:]]*$' "$(log_of "$label" merged)" | tail -1 | cut -c1-90)"
+  fi
+done
+echo "Logs: $work/logs"
+[ "$regressions" -eq 0 ]
+```
+
+### pr-probes.sh
+
+Runs the ten mechanical probes from [Run the Same Probes Every Time](#run-the-same-probes-every-time) and prints only what needs a human look. It also needs `jq`:
+
+```bash title="pr-probes.sh"
+#!/usr/bin/env bash
+# pr-probes.sh: run the mechanical probes on one pull request and print only
+# what needs a human look. Each probe is cheap; together they find most of
+# what a careful reviewer finds before reading a line of code. Read-only.
+#
+#   pr-probes.sh <owner>/<repo> <pr-number>        run inside a clone
+set -euo pipefail
+
+repo="${1:?usage: pr-probes.sh <owner>/<repo> <pr-number>}"
+n="${2:?usage: pr-probes.sh <owner>/<repo> <pr-number>}"
+git fetch --quiet origin main "+refs/pull/$n/head:refs/pr/$n"
+main=$(git rev-parse origin/main)
+head=$(git rev-parse "refs/pr/$n")
+base=$(git merge-base "$main" "$head")
+flag() { printf '  [!] %s\n' "$*"; }
+ok() { printf '  ok  %s\n' "$*"; }
+
+pr_json=$(gh pr view "$n" -R "$repo" --json headRefOid,files,isDraft,updatedAt)
+reviews=$(gh api "repos/$repo/pulls/$n/reviews")
+
+echo "== 1. Does it still change anything? (test merge into main)"
+if out=$(git merge-tree --write-tree "$main" "$head" 2>/dev/null); then
+  if [ "$(head -1 <<<"$out")" = "$(git rev-parse "$main^{tree}")" ]; then
+    flag "NOOP: merging changes nothing. The work is already on main."
+  else
+    ok "merges cleanly and still changes $(git diff --name-only "$main" "$(head -1 <<<"$out")" | wc -l | tr -d ' ') files"
+  fi
+else
+  conflicted=$(git merge-tree --write-tree --name-only "$main" "$head" 2>/dev/null |
+    sed -n '2,/^$/p' | grep . | tr '\n' ' ' || true)
+  flag "conflicts with main in: $conflicted"
+fi
+
+echo "== 2. Has main moved under it?"
+behind=$(git rev-list --count "$base..$main")
+files=()
+while IFS= read -r f; do files+=("$f"); done < <(git diff --name-only "$base" "$head")
+moved=$(git log --oneline --no-merges "$base..$main" -- "${files[@]}" | wc -l | tr -d ' ')
+if [ "$moved" -gt 0 ]; then
+  flag "$behind commits behind; $moved of them touch this PR's files: read them (git log -p $base..origin/main -- <file>)"
+else
+  ok "$behind commits behind; none touch its files"
+fi
+
+echo "== 3. Does every approval cover the current head?"
+stale=$(jq -r --arg h "$head" '.[] | select(.state == "APPROVED" and .commit_id != $h) | "\(.user.login) approved \(.commit_id[0:10])"' <<<"$reviews")
+if [ -n "$stale" ]; then flag "approval on an older commit: $stale"; else ok "no stale approvals"; fi
+
+echo "== 4. Is every commit signed and verified?"
+bad=$(gh api "repos/$repo/pulls/$n/commits" --jq '.[] | select(.commit.verification.reason != "valid") | "\(.sha[0:10]) \(.commit.verification.reason)"')
+if [ -n "$bad" ]; then flag "unverified: $bad"; else ok "all commits verified"; fi
+
+echo "== 5. Did CI run the code it changes?"
+for wf in $(printf '%s\n' "${files[@]}" | grep -E '^\.github/workflows/.*\.ya?ml$' || true); do
+  if git show "$main:$wf" 2>/dev/null | grep -qE 'pull_request_target|workflow_run'; then
+    flag "$wf runs from main (pull_request_target or workflow_run): its new version did not run on this PR"
+  fi
+done
+skipped=$(gh pr checks "$n" -R "$repo" 2>/dev/null | awk -F'\t' '$2 == "skipping"' | cut -f1 | head -5 | tr '\n' ';' || true)
+[ -n "$skipped" ] && flag "skipped checks (does a path filter hide a relevant job?): $skipped"
+
+echo "== 6. Does it add or change a test?"
+tests=$(printf '%s\n' "${files[@]}" | grep -ciE '(^|/)(tests?|spec)/|_test\.|test_|\.test\.' || true)
+code=$(printf '%s\n' "${files[@]}" | grep -ciE '\.(go|rs|py|ts|js|sh|java|c|cc|cpp)$' || true)
+if [ "$code" -gt 0 ] && [ "$tests" -eq 0 ]; then
+  flag "$code code files changed and no test files: ask how it was verified"
+else
+  ok "$tests test files, $code code files"
+fi
+
+echo "== 7. Does it hand-edit a generated file?"
+for f in "${files[@]}"; do
+  marker=$(git show "$head:$f" 2>/dev/null | head -5 |
+    grep -iE 'generated by|@generated|code generated|do not edit' | head -1 || true)
+  [ -n "$marker" ] && flag "$f is generated ($(sed -E 's/^[^A-Za-z@]*//' <<<"${marker:0:70}")): rerun its generator and confirm the output matches"
+done
+
+echo "== 8. Does it remove something main still uses?"
+removed=$(git diff "$base" "$head" |
+  sed -nE 's/^-[[:space:]]*(pub )?(func|def|fn|function|class) +([A-Za-z_][A-Za-z0-9_]*).*/\3/p' | sort -u)
+for sym in $removed; do
+  if ! git diff "$base" "$head" | grep -qE "^\+.*(func|def|fn|function|class) +$sym\b"; then
+    users=$(git grep -l -w "$sym" "$main" 2>/dev/null | grep -vxFf <(printf '%s\n' "${files[@]/#/$main:}") | head -3 | tr '\n' ' ' || true)
+    [ -n "$users" ] && flag "removes $sym, still referenced on main in: $users"
+  fi
+done
+while IFS= read -r gone; do
+  [ -n "$gone" ] || continue
+  refs=$(git grep -l -F "$(basename "$gone")" "$main" 2>/dev/null | head -3 | tr '\n' ' ' || true)
+  [ -n "$refs" ] && flag "deletes $gone, its name still appears on main in: $refs"
+done < <(git diff --name-only --diff-filter=D "$base" "$head")
+
+echo "== 9. Does it touch deployable or privileged paths?"
+printf '%s\n' "${files[@]}" | grep -E 'Dockerfile|compose|\.service$|templates/|group_vars|migrations?/|CODEOWNERS|\.github/workflows/' |
+  sed 's/^/  [?] review blast radius: /' || ok "no deploy, migration or CI paths"
+
+echo "== 10. Is it abandoned?"
+jq -r '"  draft \(.isDraft), last activity \(.updatedAt[0:10])"' <<<"$pr_json"
+```
 
 ## Sources
 
