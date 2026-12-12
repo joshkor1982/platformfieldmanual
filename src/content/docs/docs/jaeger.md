@@ -10,43 +10,105 @@ Download the [Jaeger PDF](/field-manuals/jaeger.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers Jaeger as a tracing backend: the version 2 architecture built on the OpenTelemetry Collector, running a lab instance, deploying it with Helm or Docker Compose, choosing a storage backend, understanding who owns sampling decisions today, and reading traces in the Jaeger UI. It covers operations you will actually do: upgrades, retention and backup for stateful storage, securing the deployment, and running it at a disconnected site. It leaves out instrumenting your own applications and the general configuration model of the OpenTelemetry Collector (receivers, processors, exporters and pipelines); the [OpenTelemetry Field Manual](/docs/opentelemetry/) owns both, and Jaeger v2 is itself one configuration of that Collector. It also leaves out building dashboards and alerts on top of trace data; the [Observability Field Manual](/docs/observability/) owns the general practice of what to measure, and the [Grafana Field Manual](/docs/grafana/) owns dashboards and data sources. Read the OpenTelemetry manual first if you have not instrumented a service yet; this manual assumes spans are already arriving over OTLP (OpenTelemetry Protocol, the wire format OpenTelemetry SDKs and Collectors use to send telemetry).
+This manual covers Jaeger as a tracing backend: the version 2 design built on the OpenTelemetry Collector, a lab instance, deployment with Helm or Docker Compose, storage backends, sampling, reading traces in the UI, and the operations work of upgrades, retention, security and disconnected sites. It does not cover instrumenting applications or the general Collector configuration model; [the OpenTelemetry Field Manual](/docs/opentelemetry/) owns both. [The Observability Field Manual](/docs/observability/) owns what to measure, and [the Grafana Field Manual](/docs/grafana/) owns dashboards. This manual assumes your services already send spans over OTLP (OpenTelemetry Protocol, the wire format OpenTelemetry SDKs and Collectors use to send telemetry).
 
-Every command, port, default and chart value in this manual was checked against the official Jaeger documentation, the `jaegertracing/jaeger` GitHub repository, the `jaegertracing/helm-charts` repository and Artifact Hub on 2026-12-09. It was written against **Jaeger 2.23.0**, released on 2026-11-05 according to its GitHub release page, and the official Helm chart **`jaegertracing/jaeger` version 4.21.0** (which pins Jaeger app version 2.23.0 as its default). Jaeger has held **Graduated** status in the Cloud Native Computing Foundation (CNCF, the foundation that hosts Kubernetes, Prometheus and this project) since October 31, 2019, confirmed against the CNCF's own project page. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders with your own values.
+The commands, ports, defaults and chart values were checked against the official Jaeger documentation, the `jaegertracing/jaeger` and `jaegertracing/helm-charts` repositories and Artifact Hub on 2026-12-09, for **Jaeger 2.23.0** (released 2026-11-05) and Helm chart **`jaegertracing/jaeger` 4.21.0**, which installs Jaeger 2.23.0 by default. Where to go first: to see Jaeger work in five minutes, read [Run a Minimal Lab Instance](#run-a-minimal-lab-instance); to install it in a cluster, read [Deploy Jaeger](#deploy-jaeger) and [Configure Storage](#configure-storage); if traces are missing, go to [When It Breaks](#when-it-breaks). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders with your own values.
 
 ## What It Is
 
-A **trace** is the record of one request as it crosses every service that handled it. A **span** is one unit of work inside that trace: one HTTP call, one database query, one function that matters. Each span carries a start time, a duration, the service and operation name, and a set of key and value tags. Spans link to each other by ID, so a trace is really a tree of spans with one root.
+A **trace** is the record of one request as it crosses every service that handled it. A **span** is one unit of work inside that trace: one HTTP call, one database query, or one function that matters. Each span carries a start time, a duration, the service and operation name, and a set of key and value tags. Spans link to each other by ID, so a trace is a tree of spans with one root. Every span in a trace carries the same **trace ID**, a 32-character hexadecimal value such as `4bf92f3577b34da6a3ce929d0e0e4736`.
 
-Say a checkout request hits a web frontend, which calls an inventory service, which calls a pricing service, which calls a database. Your logs tell you the frontend logged a 2 second response and the database logged a query that took 40 milliseconds. Nothing in any single service's log tells you where the other 1.96 seconds went, because no one service saw the whole request. Grepping four log files by request ID and lining up timestamps by hand works for one request, once. A trace view shows the same request as a single waterfall: frontend 2000ms, inventory 1950ms, pricing 1900ms, and inside pricing, one span for a currency-conversion call sitting at 1850ms while everything else is single-digit milliseconds. The slow span is the one thing you could not have found by reading logs in order; it is only visible because every span from every service is stored together, keyed by the same trace.
+Here is an example. A checkout request goes to a web frontend. The frontend calls an inventory service, which calls a pricing service, which calls a database. The frontend logs a 2 second response. The database logs a query that took 40 milliseconds. No single service log tells you where the other 1.96 seconds went, because no one service saw the whole request. A trace view shows the same request as one waterfall: frontend 2000 ms, inventory 1950 ms, pricing 1900 ms. Inside pricing, one span for a currency-conversion call takes 1850 ms, and every other span takes a few milliseconds. You find that slow span because every span from every service is stored together under the same trace ID.
 
-That storage and retrieval is Jaeger's job. Getting the spans out of your services in the first place, deciding what to tag them with, and keeping the exporter from falling over during a backend outage are instrumentation concerns, and they belong to the OpenTelemetry SDKs and Collector that the [OpenTelemetry Field Manual](/docs/opentelemetry/) covers. Jaeger receives spans, writes them to a storage backend, and serves the search and query API and UI that read them back. The split matters when something breaks: a missing span is usually an instrumentation or Collector pipeline problem, while a span that arrived but will not search or display is a Jaeger problem.
+Jaeger stores and retrieves those spans. It receives spans, writes them to a storage backend, and serves a query API and a web UI that read them back. Getting spans out of your services is a separate job: the OpenTelemetry SDKs and Collector do it, and [the OpenTelemetry Field Manual](/docs/opentelemetry/) covers them. This split tells you where to look when something breaks. A span that never arrives is usually an instrumentation or Collector problem. A span that arrived but does not appear in search is a Jaeger or storage problem.
+
+Jaeger is a Graduated project of the Cloud Native Computing Foundation (CNCF, the foundation that hosts Kubernetes and Prometheus). It reached Graduated status on October 31, 2019, according to the CNCF project page.
 
 ### What Changed Since Jaeger 1
 
-If you learned Jaeger before 2024, update your mental model before you touch a current installation. Jaeger version 1 shipped as several independent programs: a `jaeger-agent` sidecar on each host that forwarded spans from the application to a central `jaeger-collector`, a separate `jaeger-query` service that served the UI and API, and an optional `jaeger-ingester` that read from Kafka. Each spoke a Jaeger-specific protocol and needed its own configuration format.
+If you learned Jaeger before 2024, read this section before you change a current installation. Jaeger version 1 shipped as several separate programs. A `jaeger-agent` sidecar on each host forwarded spans from the application to a central `jaeger-collector`. A separate `jaeger-query` service served the UI and API. An optional `jaeger-ingester` read spans from Kafka. Each program had its own flags and its own Jaeger-specific protocol.
 
-Jaeger version 2 is a single binary, confusingly also just called `jaeger`, built directly on top of the OpenTelemetry Collector framework (the same Go program model that the OpenTelemetry Collector itself uses, of **receivers** that accept data, **processors** that transform it in flight, **exporters** that send it onward, and **extensions** that add capabilities like health checks or storage access, wired together into named **pipelines**). Jaeger's own pieces plug into that framework as a `jaeger_storage` extension (a hub for storage backend drivers), a `jaeger_storage_exporter` (the pipeline exporter that writes spans to whichever backend the extension configured), and a `jaeger_query` extension (the query API and the Jaeger UI, served from the same process). Because it is an OpenTelemetry Collector distribution, the binary accepts OTLP natively on its receivers; there is no translation step from an OpenTelemetry wire format into a Jaeger-specific one, because Jaeger spans and OpenTelemetry spans are now the same data model.
+Jaeger version 2 is one binary, also named `jaeger`, built on the OpenTelemetry Collector framework. That framework connects four kinds of components into named **pipelines**:
 
-The one binary runs in different **roles** depending on its configuration: `collector` (receive and write to storage), `query` (serve the API and UI), `ingester` (read from Kafka and write to storage), and `all-in-one` (collector and query together in one process, the shape most lab and demo deployments use). The `agent` role still exists for compatibility, but the project's own documentation recommends using a standard OpenTelemetry Collector in front of Jaeger instead, since you will likely need it anyway to handle metrics and logs alongside traces. Collector and query roles are stateless, so you run as many of each as you need behind a load balancer; only the storage backend behind them holds state.
+- **Receivers** accept data, for example OTLP over gRPC.
+- **Processors** change data in flight, for example to batch or sample it.
+- **Exporters** send data onward, for example to storage.
+- **Extensions** add capabilities outside the data path, such as health checks or the query UI.
 
-Jaeger v1 is no longer the project's maintained line. The CNCF's own retrospective on the project states that v1 had its last release in December 2025 and was fully deprecated the following month. If you inherit a running v1 deployment (separate `jaeger-agent`, `jaeger-collector` and `jaeger-query` processes with `--span-storage.type` flags), treat it as a decommission candidate rather than a baseline to extend; everything in this manual describes the current v2 binary and its YAML configuration.
+Jaeger adds three components to that framework. The `jaeger_storage` extension holds the storage backend drivers. The `jaeger_storage_exporter` writes spans from the pipeline to a backend that `jaeger_storage` defines. The `jaeger_query` extension serves the query API and the Jaeger UI from the same process. Because Jaeger v2 is a Collector distribution, it accepts OTLP directly. Jaeger spans and OpenTelemetry spans use the same data model, so there is no translation step.
+
+The binary runs in different **roles**, chosen by its configuration:
+
+- `collector`: receive spans and write them to storage.
+- `query`: serve the API and UI.
+- `ingester`: read spans from Kafka and write them to storage.
+- `all-in-one`: collector and query in one process. Most labs and demos use this role.
+
+The `agent` role still exists for compatibility, but the Jaeger documentation recommends a standard OpenTelemetry Collector in front of Jaeger instead, because you usually need one for metrics and logs anyway. The collector and query roles keep no state, so you can run several copies of each behind a load balancer. Only the storage backend holds state.
+
+Jaeger v1 is no longer maintained. According to the CNCF article on the project's tenth year, v1 had its last release in December 2025 and was fully deprecated the following month. If you inherit a v1 deployment (separate `jaeger-agent`, `jaeger-collector` and `jaeger-query` processes configured with flags such as `--span-storage.type`), plan to replace it rather than extend it. Everything in this manual describes the v2 binary and its YAML configuration.
 
 ## Run a Minimal Lab Instance
 
-Before deploying anything, run the all-in-one container once to see Jaeger work end to end. This uses the project's own official image and needs nothing but Docker.
+Before you deploy anything, run the all-in-one container once to see Jaeger work end to end. You need only Docker.
 
-Start the all-in-one container, publishing the UI port and the receiver ports it listens on:
+Start the all-in-one container, publishing the UI port and the receiver ports:
 
 ```console
 $ docker run --rm --name jaeger -p 16686:16686 -p 4317:4317 -p 4318:4318 -p 5778:5778 -p 9411:9411 cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
 ```
 
-Open `http://localhost:16686` in a browser. The Jaeger UI loads with an empty search page, because nothing has sent it a span yet; a running UI with no data is a working Jaeger, not a broken one.
+The ports are the UI and query API (16686), OTLP over gRPC (4317), OTLP over HTTP (4318), the remote sampling API (5778) and a Zipkin-compatible receiver (9411). The container also listens on 8888 for its own metrics and 13133 for its health check. This command does not publish those two; add `-p 8888:8888 -p 13133:13133` if you want to reach them from the host, as some checks in [When It Breaks](#when-it-breaks) do.
 
-If you have an application instrumented with an OpenTelemetry SDK, point its OTLP exporter at `localhost:4317` (gRPC) or `localhost:4318` (HTTP) and send a request through it; its trace appears in the search page within a few seconds. Without an instrumented application handy, the [OpenTelemetry Field Manual](/docs/opentelemetry/) covers instrumenting one.
+With port 13133 published, this command asks the health check for its status:
 
-This all-in-one process stores spans in memory only. Stop the container and every trace is gone; that is correct for a five-minute check and wrong for anything you want to keep. Stop it before moving on:
+```console
+$ curl -s http://localhost:13133/status
+```
+
+A healthy instance returns a JSON object that contains `"healthy":true` and `"status":"StatusOK"`.
+
+Open `http://localhost:16686` in a browser. The search page is empty because nothing has sent a span yet. An empty UI is a working Jaeger.
+
+### Send a Test Span Without an Application
+
+You can prove the whole path (receive, store, search) with one hand-written span. Save this OTLP span in JSON as `span.json`. The `NOW` markers stand for the current time, which the next command fills in, because the UI searches recent traces by default:
+
+```json
+{
+  "resourceSpans": [{
+    "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "smoke-test"}}]},
+    "scopeSpans": [{
+      "spans": [{
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "spanId": "00f067aa0ba902b7",
+        "name": "smoke-span",
+        "kind": 1,
+        "startTimeUnixNano": "NOW000000000",
+        "endTimeUnixNano": "NOW250000000"
+      }]
+    }]
+  }]
+}
+```
+
+In a second terminal, replace `NOW` with the current time in seconds and send the span to the OTLP HTTP receiver:
+
+```console
+$ sed "s/NOW/$(date +%s)/g" span.json | curl -s -X POST http://localhost:4318/v1/traces -H 'Content-Type: application/json' --data @-
+```
+
+The receiver replies with this line when it accepts every span:
+
+```text
+{"partialSuccess":{}}
+```
+
+Open `http://localhost:16686/trace/4bf92f3577b34da6a3ce929d0e0e4736` to see the trace, or pick `smoke-test` in the **Service** list on the search page and select **Find Traces**.
+
+For a real application, point its OpenTelemetry SDK exporter at `localhost:4317` (gRPC) or `localhost:4318` (HTTP) and send a request through it. Its trace appears on the search page within a few seconds. [The OpenTelemetry Field Manual](/docs/opentelemetry/) covers instrumenting an application.
+
+This all-in-one process keeps spans in memory only. When the container stops, every trace is gone. That is fine for a five-minute check and wrong for anything you want to keep. Stop the container before you continue:
 
 ```console
 $ docker stop jaeger
@@ -54,13 +116,13 @@ $ docker stop jaeger
 
 ## Deploy Jaeger
 
-Jaeger runs equally well as a container on a single host or as a workload in Kubernetes, so both Helm and Docker Compose apply. Plain Kubernetes manifests do not apply on their own merits: the project ships an official Helm chart and no separate manifest bundle, so hand-writing Deployment and Service YAML would only duplicate what the chart already generates, worse.
+The lab instance proves Jaeger works; this section installs it so it keeps running. Jaeger runs as a container on a single host or as a workload in Kubernetes, so both Helm and Docker Compose apply. The project ships an official Helm chart and no separate manifest bundle, so for plain manifests you render the chart instead of writing your own.
 
-Treat the chart as genuinely current but not yet settled. The Jaeger project's helm-charts repository now ships a chart that deploys the v2 architecture by default, a real improvement over the period right after the v2 release when the chart still only knew how to install v1. Its own README calls it out directly: it is experimental, under active development, with no stability guarantees, and breaking changes may land in a minor version bump. Pin the chart version, read the diff before every upgrade, and do not assume this quarter's values file still applies next quarter.
+The chart deploys the v2 design by default, but its README marks it as experimental: it is under active development, has no stability guarantees, and can make breaking changes in a minor version. Pin the chart version, read the changes before every upgrade, and check that your values file still applies after each one.
 
 ### On Kubernetes With Helm
 
-Choose Helm when Jaeger runs in a cluster you already manage with Helm, and especially when you are pointing it at a real storage backend like Elasticsearch or OpenSearch rather than the in-memory default. The project publishes the official chart, [`jaegertracing/jaeger` on Artifact Hub](https://artifacthub.io/packages/helm/jaegertracing/jaeger).
+Choose Helm when Jaeger runs in a cluster you already manage with Helm, and especially when Jaeger writes to a real storage backend such as Elasticsearch or OpenSearch instead of memory. The official chart is [`jaegertracing/jaeger` on Artifact Hub](https://artifacthub.io/packages/helm/jaegertracing/jaeger). [The Helm Field Manual](/docs/helm/) covers Helm itself.
 
 Add the chart repository:
 
@@ -74,13 +136,13 @@ Fetch the current index:
 $ helm repo update
 ```
 
-Save the settings you actually change: a pinned image tag independent of the chart's own default, and the storage backend configured directly in OpenTelemetry Collector style under `userconfig`, the way Jaeger v2 expects it (see [Configure Storage](#configure-storage) for what each key means):
+Save the settings you change in `values.yaml`. This file pins the image tag separately from the chart default and sets the full Jaeger configuration under `userconfig`, in the Collector format that Jaeger v2 reads. [Configure Storage](#configure-storage) explains the storage keys.
 
 ```yaml
 # values.yaml
 jaeger:
   image:
-    tag: "2.23.0"           # pin the app version; do not trust the chart default to stay in step
+    tag: "2.23.0"           # pin the app version; do not rely on the chart default
   replicas: 1
 
 userconfig:
@@ -127,7 +189,9 @@ Confirm the pod is running:
 $ kubectl -n observability get pods -l app.kubernetes.io/name=jaeger
 ```
 
-Port-forward the query UI to check it reaches storage, instead of exposing it before you have decided on ingress and authentication:
+The pod shows `Running` with all containers ready. If it does not, see [The Jaeger Pod Is Not Running After the Helm Install](#the-jaeger-pod-is-not-running-after-the-helm-install).
+
+Forward the UI port to your workstation to check that the UI loads and reaches storage. This avoids exposing the UI before you decide on ingress and authentication:
 
 ```console
 $ kubectl -n observability port-forward svc/jaeger 16686:16686
@@ -135,7 +199,7 @@ $ kubectl -n observability port-forward svc/jaeger 16686:16686
 
 ### On Kubernetes With Manifests
 
-The chart above is the project's own packaging of the Deployment, Service, ServiceAccount and ConfigMap a hand-written manifest set would otherwise duplicate, and Jaeger ships no separate manifest bundle to point you at instead. If your delivery pipeline applies plain YAML rather than running `helm install` directly, render the chart to static manifests and commit or apply that output:
+The chart already generates the Deployment, Service, ServiceAccount and ConfigMap that hand-written manifests would contain. If your delivery pipeline applies plain YAML instead of running Helm, render the chart to a static file and commit or apply that file:
 
 ```console
 $ helm template jaeger jaegertracing/jaeger --version 4.21.0 --namespace observability -f values.yaml > jaeger-manifests.yaml
@@ -143,7 +207,7 @@ $ helm template jaeger jaegertracing/jaeger --version 4.21.0 --namespace observa
 
 ### With Docker Compose
 
-For a single host, run the same official all-in-one image from a `compose.yaml` instead of a bare `docker run`, with a healthcheck and a restart policy:
+On a single host, run the same all-in-one image from a `compose.yaml` file. Compose adds a health check and a restart policy that a bare `docker run` lacks:
 
 ```yaml
 # compose.yaml
@@ -164,13 +228,15 @@ services:
     restart: unless-stopped
 ```
 
-There is no named volume here, because the all-in-one's default storage lives in memory and a volume would not make it durable; use this path only for a lab, a demo, or a short-lived environment, and point to the Helm path above once traces need to survive a restart. Start it:
+This file has no volume. The all-in-one default storage is memory, so a volume would not keep traces across a restart. Use this file for a lab, a demo or a short-lived environment. When traces must survive a restart, configure a real backend as [Configure Storage](#configure-storage) describes.
+
+Start the service in the background:
 
 ```console
 $ docker compose up -d
 ```
 
-Confirm the container reports healthy:
+Confirm the container reports `healthy` in the status column:
 
 ```console
 $ docker compose ps
@@ -182,166 +248,282 @@ Confirm the UI answers:
 $ curl --fail http://localhost:16686/
 ```
 
-These three paths are a lab starting point. For anything you depend on, replace the in-memory default with a real backend as [Configure Storage](#configure-storage) describes, run more than one replica of the collector and query roles behind their Service, put TLS in front of the OTLP receivers and the UI as [the TLS Certificates manual](/docs/tls_certificates/) covers, and keep the Elasticsearch or OpenSearch credentials in the `userconfig` block out of plain values files; [the Secrets manual](/docs/secrets/) covers where those belong.
+All three paths are a lab starting point. For a deployment you depend on, do four more things:
+
+- Replace the in-memory default with a real backend, as [Configure Storage](#configure-storage) describes.
+- Run more than one replica of the collector and query roles behind their Service.
+- Put TLS in front of the OTLP receivers and the UI, as [the TLS Certificates Field Manual](/docs/tls_certificates/) covers.
+- Keep storage credentials out of plain values files, as [Secure Jaeger](#secure-jaeger) describes.
 
 ## Configure Storage
 
-Jaeger writes every span somewhere, and which backend you pick decides how much data you can keep, how fast search returns, and what you operate. The all-in-one default is **memory**: nothing is written to disk, every span is gone on restart, and there is no practical size limit enforcement beyond the process running out of RAM. It is correct for the lab in this manual and wrong for anything else.
+Jaeger writes every span to a storage backend. Your choice decides how much data you can keep, how fast search returns, and what you must operate.
 
-**Badger** is an embedded key-value store that writes to the local disk of the single process running it. It survives a restart of that process and needs no separate service, which makes it the right choice for a single-node edge deployment that must keep recent traces without operating a database, at the cost of not scaling past one node and not being searchable across a fleet.
+- **Memory** is the all-in-one default. Nothing is written to disk, and every span is gone on restart. The all-in-one configuration caps it at 100,000 traces with the `max_traces` setting. Use it for a lab only.
+- **Badger** is an embedded key-value store that writes to the local disk of the one process that runs it. Traces survive a restart, and you run no separate database. It fits a single-node edge site that must keep recent traces. It does not scale past one node.
+- **Elasticsearch**, **OpenSearch** and **Cassandra** are the primary distributed backends in the Jaeger documentation. Use one of them when you run more than one Jaeger instance or keep more data than one disk holds. For new large deployments, the documentation recommends OpenSearch over Cassandra.
+- **ClickHouse** support is marked experimental. Test it as you would any experimental dependency before you rely on it.
+- **Kafka** is not storage. It sits between the collector role and the ingester role as a durable buffer. When storage is down, spans wait in Kafka instead of being dropped. The cost is running a Kafka cluster; [the Kafka Field Manual](/docs/kafka/) covers that.
 
-For anything with more than one Jaeger instance or more data than one disk holds, Jaeger's documentation treats **Elasticsearch**, **OpenSearch** and **Cassandra** as the primary distributed backends, and currently recommends OpenSearch over Cassandra for new large-scale deployments. **Kafka** is not a storage backend on its own; it sits between the collector and an ingester role as a durable buffer, so a storage outage queues spans instead of dropping them, at the cost of running and operating a Kafka cluster. **ClickHouse** support exists and is explicitly marked experimental in the current documentation; test it like any experimental dependency before relying on it.
+Every backend is configured the same way in v2. You define it as a named entry in the `backends` map of the `jaeger_storage` extension. The `jaeger_storage_exporter` writes to it by name, and the `jaeger_query` extension reads from it by name. The `values.yaml` in [Deploy Jaeger](#deploy-jaeger) does this for Elasticsearch with the name `primary_store`. To switch backends, you change the contents of that one entry; the pipeline stays the same.
 
-Every backend is configured the same way in v2: as a named backend inside the `jaeger_storage` extension's `backends` map, referenced by name from the `jaeger_storage_exporter` that writes to it and the `jaeger_query` extension that reads from it. The `values.yaml` in [Deploy Jaeger](#deploy-jaeger) shows this for Elasticsearch; switching backends means changing the contents of one backend entry, not the pipeline around it. Jaeger also defines a separate **archive storage** role, a second backend reserved for traces you want to keep far longer (even indefinitely) than your primary retention window; archived traces are reachable only by trace ID, not by search, which keeps your main index small.
+Jaeger also supports **archive storage**: a second backend with a much longer retention, even unlimited. Jaeger never archives a trace automatically. You save a trace to the archive from the trace page in the UI, and you find it again by its trace ID, not by search. To turn this on, define a second entry in `backends`, name it under `jaeger_query.storage.traces_archive`, and set `archiveEnabled` to `true` in the UI configuration so the archive button appears. The archive backend can be a different type from the primary one.
 
-If none of the built-in drivers fit, Jaeger exposes a gRPC-based Remote Storage API that lets a backend run as its own gRPC server outside the Jaeger process; a community-maintained PostgreSQL backend uses exactly this interface. Treat a remote storage plugin as its own dependency to operate and upgrade, separate from Jaeger's own release cycle.
+If no built-in driver fits, Jaeger offers a gRPC-based Remote Storage API. A backend runs as its own gRPC server outside the Jaeger process, and Jaeger connects to it with the `grpc` storage type. A community-maintained PostgreSQL backend uses this interface. Treat a remote storage server as its own dependency, with its own upgrades separate from Jaeger releases.
 
 ## Configure Sampling
 
-Not every span needs to be stored forever; **sampling** is the decision of which traces to keep. Jaeger v2 splits that decision between two owners, and knowing which one applies to a given trace tells you where to look when sampling behaves unexpectedly.
+Storage costs grow with every span you keep, so most deployments keep only some traces. **Sampling** is the decision about which traces to keep. Two different components can make that decision, and knowing which one did tells you where to look when sampling behaves in a way you do not expect.
 
-**Head-based sampling** decides at the start of a trace, usually inside the OpenTelemetry SDK in the application itself, before most of the trace even exists. This is standard OpenTelemetry SDK behavior, not a Jaeger-specific feature; the [OpenTelemetry Field Manual](/docs/opentelemetry/) covers configuring it. Jaeger still offers one head-based mechanism of its own: the `remote_sampling` extension serves sampling strategies to SDKs that speak Jaeger's remote sampling protocol, so a fleet of services can pull a shared, centrally updated sampling rate instead of each one hardcoding its own. It generates strategies two ways: a static file that reloads automatically when it changes, or an **adaptive** mode that recalculates each service's sampling probability from observed traffic to hit a target rate of samples per second, which itself needs a `sampling_store` backend to record what it has seen. Under the hood it offers two sampler types: probabilistic (a fixed percentage, decided at random per trace) and rate limiting (a constant cap on traces per second regardless of volume).
+**Head-based sampling** decides when a trace starts, usually inside the OpenTelemetry SDK in the application, before most of the trace exists. This is standard SDK behavior, and [the OpenTelemetry Field Manual](/docs/opentelemetry/) covers it. Jaeger adds one head-based feature of its own: the `remote_sampling` extension serves sampling strategies on port 5778 to SDKs that support the Jaeger remote sampling protocol. With it, every service fetches one central sampling setting instead of hardcoding its own. The extension builds strategies in one of two ways:
 
-**Tail-based sampling** decides after a trace finishes, which is the only way to reliably keep the traces that matter most: the slow ones and the ones that errored, which you cannot identify until you have seen the whole trace. Jaeger does not implement this itself; it relies on the OpenTelemetry Collector's own tail sampling processor, run either inside Jaeger's own Collector based binary or in a standalone OpenTelemetry Collector placed in front of it. Because that processor has to hold every span of a trace in memory until the trace completes or times out, it needs every span of one trace to land on the same Collector instance, which the [OpenTelemetry Field Manual](/docs/opentelemetry/) covers under load balancing exporters and processor sizing; do not add a tail sampling processor to a fleet of Jaeger collectors without routing traces consistently first.
+- From a **static file** that Jaeger reloads when the file changes.
+- In **adaptive** mode, which recalculates each service's sampling probability from observed traffic to reach a target number of traces per second. Adaptive mode needs a `sampling_store` backend to record what it has seen.
 
-In short: if a decision happens before the trace is complete and lives in the SDK or in Jaeger's own `remote_sampling` extension, it is Jaeger's surface to configure. If it happens after the trace completes, it is the OpenTelemetry Collector's tail sampling processor, wherever you run it.
+A strategy uses one of two sampler types. A **probabilistic** sampler keeps a fixed percentage of traces, chosen at random. A **rate limiting** sampler keeps at most a fixed number of traces per second, whatever the traffic.
+
+**Tail-based sampling** decides after a trace finishes. Only this method can reliably keep the traces you care most about, the slow ones and the failed ones, because you cannot know a trace is slow until it ends. Jaeger does not implement tail sampling itself. It uses the OpenTelemetry Collector tail sampling processor, which you add to Jaeger's own pipeline or run in a separate Collector in front of Jaeger. That processor holds every span of a trace in memory until the trace completes or times out, so every span of one trace must reach the same Collector instance. [The OpenTelemetry Field Manual](/docs/opentelemetry/) covers that routing and the memory sizing. Do not add a tail sampling processor to several Jaeger collectors until traces are routed consistently.
+
+To find which component made a decision, ask when it happened. A decision at the start of the trace came from the SDK, possibly using a strategy from Jaeger's `remote_sampling` extension. A decision after the trace completed came from a tail sampling processor, wherever you run it.
 
 ## Search and Read Traces in the UI
 
-The Jaeger UI is not a separate install; it is the `jaeger_query` extension running inside the same binary as the collector, reachable at `16686` by default. It gives you three views you will use in order when diagnosing a problem.
+After Jaeger stores the sampled spans, you read them in the Jaeger UI. The UI is not a separate install. The `jaeger_query` extension serves it from the same binary on port 16686, and serves the query API over gRPC on port 16685. You use three views, usually in this order.
 
-The **search page** filters by service name, operation name, tags, and a duration range, scoped to a lookback window; a search with no results is as informative as one with results, because it tells you either nothing matching was sampled and stored, or your filter does not match what you expect the data to look like. The **trace page** renders one trace as a waterfall: every span as a horizontal bar sized to its duration, nested under its parent, so the slowest branch of the tree is visually the longest bar. It also highlights the **critical path**, the chain of spans that together account for the trace's total duration, which is the fastest way to find the one span actually responsible for a slow request rather than every span that happened to run during it. The **dependencies view** renders a directed graph of which services called which, with a configurable cap on how many services it will draw before disabling the view entirely.
+The **search page** finds traces. Pick a **Service**, and optionally an **Operation**. The **Tags** field takes `key=value` pairs separated by spaces, for example `error=true http.response.status_code=500`. **Min Duration** and **Max Duration** take values such as `100ms` or `1.5s`. **Lookback** sets the time window and defaults to the last hour, so older traces need a longer window. If you already have a trace ID, for example from a log line, paste it into the trace ID lookup box at the top of the page and skip the search. An empty result also tells you something: either no matching trace was sampled and stored, or your filter does not match the stored data.
 
-That dependencies graph is not computed by the UI from the traces you can search. Current Jaeger documentation says production deployments need an external process that aggregates stored traces and computes the service-to-service links the graph displays, with the project's own `spark-dependencies` Spark job as the reference implementation. If the dependencies view is empty while the search page returns traces normally, that is expected until you run the aggregation job against your storage backend, not a sign that search and storage are broken.
+The **trace page** shows one trace as a waterfall. Each span is a horizontal bar sized to its duration and nested under its parent, so the slowest branch has the longest bars. The page also highlights the **critical path**: the chain of spans that together make up the total duration of the trace. Follow the critical path to find the span that made the request slow, rather than every span that happened to run at the same time.
 
-If your organization already standardizes on Grafana for dashboards, you do not have to choose between the Jaeger UI and Grafana: Grafana ships with a Jaeger data source built in, which lets you search and view Jaeger traces inside a Grafana panel and link a log line to the trace it came from. The [Grafana Field Manual](/docs/grafana/) covers configuring data sources in general; point it at the same query endpoint the standalone UI uses.
+The **dependencies view** draws a graph of which services call which. It stops drawing when the number of services exceeds a configurable limit, which defaults to 200 (`dependencies.dagMaxNumServices` in the UI configuration).
+
+The UI does not build the dependencies graph from the traces you search. Production deployments need a separate job that reads stored traces and writes the service-to-service links that the graph displays. The Jaeger project's `spark-dependencies` job is the reference implementation. If the dependencies view is empty while search works, the job is not running yet; search and storage are fine.
+
+If your team already uses Grafana, you can use both. Grafana includes a Jaeger data source that searches and shows Jaeger traces in Grafana and links a log line to its trace. Point the data source at the same port 16686 endpoint the Jaeger UI uses. [The Grafana Field Manual](/docs/grafana/) covers data sources.
 
 ## Upgrade Jaeger
 
-Jaeger's collector and query roles are stateless, so an upgrade is mostly a question of rolling out a new image without losing in-flight spans, not a question of migrating data. The project's own deployment guidance gives a safe order when you run separate roles: upgrade `query` first, then `ingester` if you use Kafka, then `collector` last, so that older collectors never have to talk to a query version that cannot understand what they wrote. Read the release notes for every version you cross; v2 is still shipping breaking changes in minor releases, including changes to configuration keys and storage behavior, so a diff against your current `userconfig` is part of every upgrade, not an occasional extra step.
+With Jaeger running and in use, upgrades are the most frequent operations task. The collector and query roles keep no state, so an upgrade rolls out a new image; it does not migrate data. Read the release notes for every version you cross. Jaeger v2 still makes breaking changes in minor releases, including changes to configuration keys and storage behavior, so compare the notes against your `userconfig` on every upgrade.
 
-On Kubernetes, bump the chart version deliberately rather than letting `helm upgrade` pick up a newer default; `--version 4.21.0` in the install command above is doing exactly that. Diff the rendered manifests before applying a chart version bump:
+When you run separate roles, the Jaeger deployment guide gives this order for breaking changes: upgrade `query` first, then `ingester` if you use Kafka, then `collector` last. The order starts at the end of the pipeline, so each component that receives data already runs the newer version and understands any protocol change. Confirm each role works before you start the next.
+
+On Kubernetes, change the chart version on purpose. The `--version 4.21.0` flag in the install command stops `helm upgrade` from picking up a newer chart by itself. Before you apply a new chart version, render it to a file:
 
 ```console
 $ helm template jaeger jaegertracing/jaeger --version <new-chart-version> --namespace observability -f values.yaml > jaeger-manifests-new.yaml
 ```
 
-Compare that output against the previous render and confirm nothing besides the intended change moved. Roll the collector role out first if you run separate roles, confirm it still serves OTLP correctly, then the query role.
+Compare the new file with the file from the current version:
+
+```console
+$ diff jaeger-manifests.yaml jaeger-manifests-new.yaml
+```
+
+Confirm that only the changes you expect appear, then run `helm upgrade --install` with the new `--version`.
 
 ## Back Up and Retain Trace Data
 
-Jaeger itself holds no state to back up; whatever state exists lives in your storage backend, and that backend's own backup story applies unchanged. For Elasticsearch or OpenSearch, that means snapshots of the indices Jaeger writes to; for Cassandra, that means the keyspace backup and restore process for your Cassandra cluster. Jaeger adds index lifecycle jobs on top of Elasticsearch and OpenSearch (an index cleaner that deletes indices past your retention window, and a rollover job that creates the next time-based index), which the Helm chart can deploy as scheduled jobs. Set the retention window those jobs enforce to match what you actually need to investigate an incident, and confirm the job is actually running on schedule, not just that it is configured; a retention job that silently stops leaves you believing you have a longer window than you do.
+Jaeger itself holds no state to back up. All state lives in the storage backend, and that backend's own backup procedure applies. For Elasticsearch or OpenSearch, take snapshots of the indices Jaeger writes. For Cassandra, use your cluster's keyspace backup and restore procedure.
 
-For a single-node Badger deployment, back up the data directory the same way you would back up any other application's local disk state, and test a restore onto a fresh instance before you need it for real; a backup you have not restored is a hope, not a backup. [The Backup and Recovery manual's](/docs/backup_recovery/) general discipline of scheduled backups, retention and restore testing applies to whichever backend holds your spans; this manual does not repeat it.
+For Elasticsearch and OpenSearch, Jaeger adds two index jobs that the Helm chart can run on a schedule. The index cleaner deletes indices older than your retention window. The rollover job creates the next time-based index. Set the retention window to how far back you need to investigate an incident. Then confirm the jobs run on schedule, not only that they are configured. A cleaner that stops running fills the disk, and one that runs with the wrong window deletes traces you expected to keep.
+
+For a single-node Badger deployment, back up its data directory as you would any application's local disk state. Restore it onto a new instance before you need it, to prove the backup works. [The Backup and Recovery Field Manual](/docs/backup_recovery/) covers scheduling, retention and restore testing for any backend.
 
 ## Secure Jaeger
 
-Jaeger's own binary does not add authentication in front of the OTLP receivers or the query API; both accept any client that can reach them unless you put something in front. Put the OTLP ports behind the same network boundary your other internal telemetry traffic uses, and terminate TLS at a reverse proxy or service mesh sidecar in front of the UI and the query API rather than exposing either directly; [the TLS Certificates manual](/docs/tls_certificates/) covers issuing and rotating the certificates that requires.
+The `jaeger` binary does not add authentication to the OTLP receivers or the query API. Any client that reaches those ports can send spans or read every trace. Place the OTLP ports inside the same network boundary as your other internal telemetry traffic. Put a reverse proxy or a service mesh in front of the UI and query API to add TLS and authentication, and do not expose either port directly. [The TLS Certificates Field Manual](/docs/tls_certificates/) covers issuing and rotating the certificates.
 
-Treat the credentials inside the `jaeger_storage` extension's backend configuration (the Elasticsearch or OpenSearch username and password in the example `values.yaml` above) as secrets, not configuration: do not commit them into a values file in version control, and use your cluster's secret mechanism to inject them, as [the Secrets manual](/docs/secrets/) describes. Spans themselves can carry sensitive data in tags: a span tag with a customer email address, an API key, or a full request body is stored and searchable exactly like any other tag. Controlling what goes into a span tag in the first place is an instrumentation decision the [OpenTelemetry Field Manual](/docs/opentelemetry/) covers; Jaeger stores whatever it receives.
+Storage credentials are secrets, not configuration. If your backend entry in `jaeger_storage` needs a username and password, for example for Elasticsearch or OpenSearch, do not commit them in a values file. Inject them with your cluster's secret mechanism, as [the Secrets Field Manual](/docs/secrets/) describes.
+
+Spans can also carry sensitive data. A span tag that holds a customer email address, an API key or a full request body is stored and searchable like any other tag. Jaeger stores whatever it receives. What goes into a span tag is an instrumentation decision, and [the OpenTelemetry Field Manual](/docs/opentelemetry/) covers how to control it.
 
 ## Run Disconnected
 
-A site that loses its uplink to a shared Jaeger backend does not need to lose tracing while it is cut off, if you plan for it. Run a local Jaeger all-in-one or a local collector and query pair with its own storage backend at the site, so instrumentation keeps exporting over OTLP to a server that is actually reachable rather than queueing against a dead connection. A Badger-backed local instance suits this well: it is one process, writes to local disk, and needs no database to operate at a site with no one to run one.
+Some sites lose their network link to a central Jaeger backend for hours or days. If you plan for this, the site keeps tracing while it is cut off. Run a local Jaeger at the site, either all-in-one or a collector and query pair, with its own storage. Instrumentation then exports over OTLP to a server it can reach, instead of queueing against a link that is down. A Badger-backed local instance fits this case: it is one process, writes to local disk, and needs no database.
 
-Decide in advance whether a disconnected site's traces need to reach a central Jaeger instance at all, or whether local-only tracing for local troubleshooting is the actual requirement; Jaeger has no built-in federation or cross-site merge of two independently stored sets of traces. If central visibility matters, the OpenTelemetry Collector running at the site is the right place to buffer and forward spans once the link returns, the same way it buffers any other telemetry; the [OpenTelemetry Field Manual's](/docs/opentelemetry/) coverage of bounding exporter outages and sizing queues for a long outage applies directly, because the export path from the site's Collector to the central Jaeger collector is an ordinary OTLP export with the same failure modes as any other backend.
+Decide in advance whether the site's traces must reach a central Jaeger at all, or whether local troubleshooting at the site is the real requirement. Jaeger cannot merge two separately stored sets of traces. If you need central visibility, run an OpenTelemetry Collector at the site to buffer spans and forward them when the link returns. The export from the site Collector to the central Jaeger is an ordinary OTLP export, so [the OpenTelemetry Field Manual](/docs/opentelemetry/) guidance on exporter outages and queue sizing applies directly.
 
 ## When It Breaks
 
+Each entry below starts from what you see, lists the likely causes from most to least common, gives a command that tells the causes apart, and gives the fix. For general Kubernetes triage, see [the Platform Triage Field Manual](/docs/platform_triage/).
+
 ### No Traces Appear in the UI
 
-Symptom: the search page loads, but a service you know is handling traffic never shows up, and the search returns nothing for any time range.
+Symptom: the search page loads, but a service you know is handling traffic does not appear in the **Service** list, or every search returns nothing.
 
-Likely causes, in order: the application is not actually exporting (wrong OTLP endpoint, exporter disabled, or the SDK never initialized); the spans are arriving at a Collector that is not the one you are querying; or the storage backend has nothing to return because the exporter failed silently. Confirm the receiver is seeing traffic at all by checking Jaeger's own internal metrics endpoint:
+Likely causes, in order:
+
+1. The application is not exporting: wrong OTLP endpoint, exporter disabled, or the SDK never started.
+2. The spans reach a different Jaeger or Collector instance from the one you query.
+3. The spans arrive, but the write to storage fails.
+
+Check whether this instance receives spans by reading its internal metrics on port 8888. In the lab, start the container with `-p 8888:8888`; on Kubernetes, forward port 8888 from the pod first.
 
 ```console
 $ curl -s http://localhost:8888/metrics | grep otelcol_receiver_accepted_spans
 ```
 
-A zero or missing counter means spans never reached this instance; fix the application's OTLP endpoint and credentials before touching Jaeger. A nonzero, growing counter with no search results means the exporter to storage is failing; check the process logs for the storage backend's connection errors.
+The counter appears only after the first span arrives. A missing or zero counter for the `otlp` receiver means no spans reached this instance; fix the application's OTLP endpoint before you change Jaeger. A counter that grows while search finds nothing means the write to storage fails; read the Jaeger log for storage connection errors, as [Jaeger Exits or Restarts at Startup](#jaeger-exits-or-restarts-at-startup) shows. To prove the receiver path without the application, send the test span from [Send a Test Span Without an Application](#send-a-test-span-without-an-application).
 
-### The Collector Rejects Spans
+### Traces Disappear After a Restart
 
-Symptom: the application's OTLP exporter logs errors, and Jaeger's own logs show spans being refused rather than silently dropped.
+Symptom: traces were in the UI, and after Jaeger restarted, they are gone.
 
-Likely causes, in order: a receiver protocol mismatch (the application is sending OTLP/HTTP to the gRPC port or the reverse); the span payload is larger than the receiver's configured limit; or a `remote_sampling` or admission configuration is rejecting traffic from this service. Confirm which protocol and port the application is actually using against the receiver configuration under `receivers.otlp.protocols` in your running configuration, and test the correct port directly:
+Cause: Jaeger uses the in-memory default store. The all-in-one image without a `--config` flag always uses memory, and so does any configuration whose backend entry is `memory`. Check the start of the log:
+
+```console
+$ docker logs jaeger 2>&1 | head -5
+```
+
+The line `No '--config' flags detected, using default All-in-One configuration with memory storage.` confirms it. Fix it by configuring Badger or a distributed backend, as [Configure Storage](#configure-storage) describes. Traces lost from memory cannot be recovered.
+
+### Jaeger Exits or Restarts at Startup
+
+Symptom: the container exits right after it starts, or the pod shows `CrashLoopBackOff`.
+
+Likely causes, in order:
+
+1. A configuration error: a misspelled key, a wrong indent, or a component listed in `service.pipelines` but not defined.
+2. A key that a newer Jaeger version renamed or removed, after an upgrade.
+3. A storage backend that rejects the connection, for example because of wrong credentials or TLS settings.
+
+Read the log of the last failed start on Kubernetes:
+
+```console
+$ kubectl -n observability logs -l app.kubernetes.io/name=jaeger --previous --tail=50
+```
+
+A configuration error names the key it cannot read, for example `'elasticsearch' has invalid keys: serverurls`. Correct that key in `userconfig`, using the release notes if the key changed in an upgrade.
+
+When the storage backend is unreachable, Jaeger does not exit at once. The log stops at `Initializing storage 'primary_store'`, the UI does not answer, and the process looks `Running` until the connection attempt fails, which can take minutes. Then Jaeger exits with an error such as `failed to initialize storage 'primary_store': failed to create Elasticsearch data client`, followed by the network error. Check the backend address, credentials and TLS settings in the backend entry, and check that the Jaeger pod can reach the backend over the network.
+
+### The Application's Exporter Reports Errors
+
+Symptom: the application's OTLP exporter logs send errors or timeouts, and its spans never appear.
+
+Likely causes, in order:
+
+1. Protocol mismatch: the application sends OTLP over HTTP to the gRPC port 4317, or gRPC to the HTTP port 4318.
+2. TLS mismatch: the application uses TLS and the receiver does not, or the other way around.
+3. A payload larger than the receiver's configured limit.
+
+Compare the application's exporter protocol and endpoint with `receivers.otlp.protocols` in your Jaeger configuration. Then test each port. This command posts an empty OTLP payload to the HTTP port:
+
+```console
+$ curl -s -X POST http://localhost:4318/v1/traces -H 'Content-Type: application/json' -d '{}'
+```
+
+A reply of `{"partialSuccess":{}}` means an OTLP HTTP receiver answers on 4318 without TLS. This command checks the gRPC port with `grpcurl`:
 
 ```console
 $ grpcurl -plaintext localhost:4317 list
 ```
 
-Match the application's exporter protocol and endpoint to the receiver it is supposed to reach.
+The expected result is an error:
 
-### Traces Show Gaps or Missing Services
+```text
+Failed to list services: server does not support the reflection API
+```
 
-Symptom: a trace renders in the UI, but one service you expected to see is absent from the waterfall entirely, as if it was never called.
+That error means a gRPC server answered on 4317 without TLS. The server does not offer the optional service listing, which is why the command reports an error. A connection timeout or refusal instead means nothing listens there, or it expects TLS. Match the application's exporter protocol, port and TLS setting to the receiver.
 
-Likely causes, in order: that service's instrumentation is not propagating trace context (the incoming request's trace and span IDs) to its outgoing calls, breaking the parent-child link; that service is sampled out independently of the rest of the trace; or that service's spans land in a different storage backend or Jaeger instance than the rest of the trace. Compare the trace ID in the UI's URL against what the missing service's own logs or local instrumentation report for the same request; a missing or different trace ID on that service's side points to broken context propagation, which is an instrumentation fix the [OpenTelemetry Field Manual](/docs/opentelemetry/) covers, not a Jaeger storage problem.
+### A Service Is Missing From a Trace
+
+Symptom: a trace appears in the UI, but one service you expected is not in the waterfall, as if it was never called.
+
+Likely causes, in order:
+
+1. The service does not pass trace context (the incoming trace ID and span ID) to its outgoing calls, so its spans start a new trace.
+2. The service samples its own spans out, separately from the rest of the trace.
+3. The service sends its spans to a different Jaeger instance or storage backend.
+
+Compare the trace ID in the UI address with the trace ID that the missing service logs for the same request. A missing or different trace ID on that service means context propagation is broken. That is an instrumentation fix, covered in [the OpenTelemetry Field Manual](/docs/opentelemetry/), not a Jaeger storage problem. If the trace IDs match, search for the trace ID on the other Jaeger instances the service might send to.
+
+### Old Traces Are Missing From Search
+
+Symptom: recent traces appear, but traces from yesterday or last week do not.
+
+Likely causes, in order:
+
+1. The search **Lookback** is still at its default of the last hour.
+2. The index cleaner deleted those indices because they are older than the retention window.
+3. The trace was never stored, because it was sampled out.
+
+Set **Lookback** to a longer window and search again, or open the trace directly by its trace ID. If it is still missing, check the retention window the index cleaner job uses, as [Back Up and Retain Trace Data](#back-up-and-retain-trace-data) describes. Deleted indices come back only from a storage snapshot. For traces you must keep longer than the retention window, save them to [archive storage](#configure-storage).
 
 ### The Dependency Graph Is Empty
 
-Symptom: trace search and the trace waterfall both work, but the dependencies view shows no graph at all.
+Symptom: search and the trace waterfall work, but the dependencies view shows no graph.
 
-Cause: the dependencies view reads from aggregated service-link data that nothing is currently computing; Jaeger does not calculate it from raw stored traces on demand. Confirm whether a dependency aggregation job (`spark-dependencies` or an equivalent your deployment runs) is scheduled and has actually run successfully against your storage backend. Schedule it, or accept that the dependencies view stays empty if you have decided it is not worth operating a Spark job for.
+Cause: the dependencies view reads service-link data that a separate job computes, and that job is not running. Jaeger does not compute the links from stored traces on demand. Check whether a dependency job (`spark-dependencies` or an equivalent) is scheduled and has finished successfully against your storage backend. Schedule the job, or accept an empty dependencies view if you decide not to run a Spark job.
 
-### Pods Stay Pending After the Helm Install
+### The Jaeger Pod Is Not Running After the Helm Install
 
-Symptom: `helm upgrade --install` succeeds, but `kubectl get pods -n observability -l app.kubernetes.io/name=jaeger` shows the pod stuck in `Pending`.
+Symptom: `helm upgrade --install` succeeds, but `kubectl -n observability get pods -l app.kubernetes.io/name=jaeger` does not show the pod as `Running` and ready.
 
-Likely causes, in order: the cluster has no node matching the pod's resource requests; the `userconfig` section has a YAML syntax error that keeps the ConfigMap from rendering correctly, which the chart's templating can still produce successfully while the container fails to start on it; or an image pull failure for the pinned tag. Check the pod's scheduling and startup events:
+The `STATUS` column tells the causes apart:
+
+- `Pending`: no node has enough free CPU or memory for the pod's resource requests, or a volume claim is not bound.
+- `ErrImagePull` or `ImagePullBackOff`: the pinned image tag does not exist, or the node cannot reach the registry.
+- `CrashLoopBackOff`: the container starts and exits, usually because of an error in `userconfig`. Helm renders the ConfigMap even when the Jaeger configuration inside it is wrong. See [Jaeger Exits or Restarts at Startup](#jaeger-exits-or-restarts-at-startup).
+
+Read the pod's scheduling and startup events:
 
 ```console
 $ kubectl -n observability describe pod -l app.kubernetes.io/name=jaeger
 ```
 
-Fix the resource request, correct the `userconfig` YAML, or confirm the pinned image tag actually exists in the registry.
+The `Events` section at the end names the reason. Lower the resource requests or add capacity, fix the image tag or registry access, or correct the `userconfig` YAML. [The Platform Triage Field Manual](/docs/platform_triage/#tell-pending-pods-from-crashing-pods) explains these pod states in more depth.
 
 ## Choosing Jaeger
 
-Jaeger and Grafana Tempo solve the same core problem and are both built to ingest OTLP natively, so the choice is less about capability and more about what you already operate. Tempo is designed to pair tightly with the rest of the Grafana stack (Mimir for metrics, Loki for logs) and typically runs against object storage directly. Jaeger's storage options center on Elasticsearch, OpenSearch and Cassandra, databases many platform teams already run for other purposes, and it ships its own UI rather than assuming Grafana is the front end. If your team already standardizes on Elasticsearch or OpenSearch and wants trace search as one more thing that database does, Jaeger fits with less new infrastructure. If your team already standardizes on Grafana and object storage, Tempo fits the same way.
+Jaeger and Grafana Tempo solve the same problem, and both accept OTLP directly, so the choice depends mostly on what you already operate. Tempo is designed to work with the rest of the Grafana stack (Mimir for metrics, Loki for logs) and usually stores traces in object storage. Jaeger stores traces mainly in Elasticsearch, OpenSearch or Cassandra, and ships its own UI instead of relying on Grafana. If your team already runs Elasticsearch or OpenSearch, Jaeger adds trace search with little new infrastructure. If your team already runs Grafana and object storage, Tempo fits the same way.
 
-A vendor-hosted tracing backend removes the storage and upgrade operations this manual covers entirely, at the cost of sending span data, which can include request content in tags, to a third party, and a per-span or per-host pricing model that scales with your traffic. Self-hosting Jaeger trades that operational cost for data staying inside your own infrastructure and a cost model tied to the storage and compute you already size for other services. Neither choice is universally correct; it depends on what your organization already operates and what it is willing to send off its own network.
+A vendor-hosted tracing service removes the storage and upgrade work this manual covers. In exchange, you send span data, which can include request content in tags, to a third party, and you pay per span or per host, so cost grows with traffic. Self-hosting Jaeger keeps the data inside your own infrastructure, and its cost follows the storage and compute you size yourself. Decide based on what you already operate and what data you may send outside your network.
 
 ## Quick Reference
 
 | Command | Purpose |
 | --- | --- |
 | `docker run ... cr.jaegertracing.io/jaegertracing/jaeger:2.23.0` | Run the all-in-one lab instance |
+| `sed "s/NOW/$(date +%s)/g" span.json \| curl -s -X POST http://localhost:4318/v1/traces -H 'Content-Type: application/json' --data @-` | Send the test span over OTLP HTTP |
 | `helm repo add jaegertracing https://jaegertracing.github.io/helm-charts` | Add the official chart repository |
-| `helm upgrade --install jaeger jaegertracing/jaeger --version 4.21.0 -n <ns> -f values.yaml` | Install or upgrade the chart |
-| `helm template jaeger jaegertracing/jaeger --version 4.21.0 -n <ns> -f values.yaml` | Render manifests without installing |
-| `kubectl -n <ns> get pods -l app.kubernetes.io/name=jaeger` | Check pod status |
+| `helm upgrade --install jaeger jaegertracing/jaeger --version 4.21.0 --namespace <namespace> -f values.yaml` | Install or upgrade the chart |
+| `helm template jaeger jaegertracing/jaeger --version 4.21.0 --namespace <namespace> -f values.yaml` | Render manifests without installing |
+| `kubectl -n <namespace> get pods -l app.kubernetes.io/name=jaeger` | Check pod status |
+| `kubectl -n <namespace> logs -l app.kubernetes.io/name=jaeger --previous --tail=50` | Read the log of the last failed start |
 | `docker compose up -d` | Start the Compose lab instance |
 | `curl --fail http://localhost:16686/` | Confirm the UI answers |
-| `curl -s http://localhost:8888/metrics \| grep otelcol_receiver_accepted_spans` | Confirm spans are reaching the receiver |
+| `curl -s http://localhost:13133/status` | Confirm the health check reports healthy |
+| `curl -s http://localhost:8888/metrics \| grep otelcol_receiver_accepted_spans` | Confirm spans reach the receiver |
 
 | Port | Purpose |
 | --- | --- |
-| 16686 | Query UI and API |
+| 16686 | Query UI and HTTP API |
+| 16685 | Query gRPC API |
 | 4317 | OTLP gRPC receiver |
 | 4318 | OTLP HTTP receiver |
 | 5778 | Remote sampling HTTP API |
 | 9411 | Zipkin-compatible receiver |
-| 8888 | Internal Prometheus-style metrics |
+| 8888 | Internal Prometheus-format metrics |
 | 13133 | Health check (`healthcheckv2` extension) |
 
 | Storage Backend | Fits |
 | --- | --- |
 | Memory | Lab or demo only; gone on restart |
 | Badger | Single node, local disk, no extra service to run |
-| Elasticsearch / OpenSearch | Primary recommended distributed backend; OpenSearch preferred for new large deployments |
-| Cassandra | Supported distributed backend; more operational overhead than OpenSearch for most teams |
+| Elasticsearch or OpenSearch | Primary distributed backend; OpenSearch recommended over Cassandra for new large deployments |
+| Cassandra | Primary distributed backend; more to operate than OpenSearch for most teams |
 | ClickHouse | Experimental; test before relying on it |
-| Kafka | Not storage itself; a durable buffer in front of an ingester role |
+| Kafka | Not storage; a durable buffer between the collector and ingester roles |
 
 ## Sources
 
 - [Jaeger architecture](https://www.jaegertracing.io/docs/latest/architecture/): the v2 single-binary design, roles, and how `jaeger_storage`, `jaeger_storage_exporter` and `jaeger_query` plug into the OpenTelemetry Collector framework.
-- [Jaeger getting started](https://www.jaegertracing.io/docs/latest/getting-started/): the all-in-one image name, tag and ports, and the `docker run` command this manual verified.
-- [Jaeger storage](https://www.jaegertracing.io/docs/latest/storage/): the current list of storage backends and which are primary, experimental or community-maintained.
+- [Jaeger getting started](https://www.jaegertracing.io/docs/latest/getting-started/): the all-in-one image name, tag and ports, and the `docker run` command this manual uses.
+- [Jaeger storage](https://www.jaegertracing.io/docs/latest/storage/): the current list of storage backends, which are primary or experimental, archive storage, and the Remote Storage API.
 - [Jaeger sampling](https://www.jaegertracing.io/docs/latest/sampling/): head-based and tail-based sampling, the `remote_sampling` extension, and the tail sampling processor.
-- [Jaeger deployment](https://www.jaegertracing.io/docs/latest/deployment/): deployment roles, ports, the safe upgrade order, and the dependency graph's external aggregation requirement.
-- [Jaeger frontend UI](https://www.jaegertracing.io/docs/latest/frontend-ui/): the search page, trace page, critical path highlighting and the dependencies view.
+- [Jaeger deployment](https://www.jaegertracing.io/docs/latest/deployment/): deployment roles, ports, the upgrade order for breaking changes, and the dependency graph's external aggregation requirement.
+- [Jaeger frontend UI](https://www.jaegertracing.io/docs/latest/frontend-ui/): the search page, trace page, critical path highlighting and the dependencies view limit.
 - [Jaeger APIs](https://www.jaegertracing.io/docs/latest/apis/): what each receiver port serves.
 - [Jaeger on Kubernetes](https://www.jaegertracing.io/docs/latest/kubernetes/): the pointer to the current Helm chart and the OpenTelemetry Operator as the two supported Kubernetes paths.
 - [`jaegertracing/jaeger` Helm chart on Artifact Hub](https://artifacthub.io/packages/helm/jaegertracing/jaeger): the current chart and app version this manual pins.

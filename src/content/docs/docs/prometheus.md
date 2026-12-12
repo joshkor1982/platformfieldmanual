@@ -10,26 +10,26 @@ Download the [Prometheus PDF](/field-manuals/prometheus.pdf) for offline use, th
 
 ## About This Manual
 
-This manual covers running Prometheus as a platform operator: what it is, a minimal server, deploying it with Helm, Kubernetes manifests or Docker Compose, scrape configuration, the PromQL you write under pressure, recording and alerting rules, Alertmanager routing, federation and remote write, cardinality control, upgrades, and the failures you meet most. It owns PromQL and alerting rules for the series. Dashboards, data sources and provisioning belong to [the Grafana manual](/docs/grafana/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` (see [the jq and yq manual](/docs/jq_yq/)); the Kubernetes examples assume [the Kubernetes manual](/docs/kubernetes/).
+This manual covers running Prometheus as a platform operator: a minimal server, deployment with [Helm](/docs/helm/), Kubernetes manifests or Docker Compose, scrape configuration, the PromQL you write during an incident, recording and alerting rules, Alertmanager routing, federation, remote write, cardinality control, upgrades and the most common failures. Other manuals in this library point here for PromQL and alerting rules. Dashboards belong to [the Grafana manual](/docs/grafana/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` ([the jq and yq manual](/docs/jq_yq/)); the Kubernetes examples assume [the Kubernetes manual](/docs/kubernetes/). To install, go to [Deploy Prometheus](#deploy-prometheus). To fix a problem now, go to [When It Breaks](#when-it-breaks). For a query, go to [The Ten Queries That Answer Most Questions](#the-ten-queries-that-answer-most-questions).
 
-It was written against **Prometheus 3.16.0** (released 2026-11-05) and the **Prometheus 3.13 long-term support (LTS) line** (3.13.7, released 2026-12-09, supported until 2027-07-31), with **Alertmanager 0.35.1** (released 2026-11-24). Prometheus 3.17.0 became the current stable release on 2026-12-10; the Deploy Prometheus section's Helm chart installs it by default, with a note on pinning back to 3.16.0 to match the rest of this manual. Every version, flag, default and command was checked against the official Prometheus documentation, the [`kube-prometheus-stack` chart](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack) (version 96.2.1) and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and `example.org` names; placeholders sit in angle brackets.
+It was written against **Prometheus 3.16.0** (released 2026-11-05) and the **Prometheus 3.13 long-term support (LTS) line** (3.13.7, released 2026-12-09, supported until 2027-07-31), with **Alertmanager 0.35.1** (released 2026-11-24). Prometheus 3.17.0 became the current stable release on 2026-12-10. The Helm chart and the Compose example in Deploy Prometheus install 3.17.0; the Helm section shows how to pin 3.16.0 instead. Every version, flag, default and command was checked against the official Prometheus documentation, the [`kube-prometheus-stack` chart](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack) (version 96.2.1) and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and `example.org` names; placeholders sit in angle brackets.
 
 ## What Prometheus Is
 
-Prometheus is a monitoring server that collects numeric measurements from your systems, stores them on local disk as time series, and lets you query and alert on them. It is a Cloud Native Computing Foundation (CNCF) graduated project and the default metrics system in most Kubernetes platforms.
+Prometheus is a monitoring server. It collects numeric measurements from your systems, stores them on local disk as time series, and lets you query them and alert on them. It is a Cloud Native Computing Foundation (CNCF) graduated project and the default metrics system in most Kubernetes platforms.
 
-It works by pulling. Each application or agent you want to watch exposes a plain-text page, usually at `/metrics` over HTTP, listing its current values. An **exporter** is a small program that produces that page for something that cannot do it natively: `node_exporter` does it for a Linux host's CPU, memory and disks. Prometheus fetches (scrapes) every configured page on a fixed interval, stores what it reads in its own time series database (the TSDB), and evaluates rules against the stored data. When an alerting rule fires, Prometheus sends the alert to **Alertmanager**, a separate program that groups, silences and delivers notifications. Grafana or the built-in web UI draws the graphs.
+Prometheus pulls data. Each application or agent that you want to watch serves a plain-text page, usually at `/metrics` over HTTP, that lists its current values. An **exporter** is a small program that serves that page for a system that cannot do it natively. For example, `node_exporter` serves the CPU, memory and disk values of a Linux host. Prometheus fetches (**scrapes**) every configured page on a fixed interval. It stores the values in its own time series database (the **TSDB**) and evaluates rules against the stored data. When an alerting rule fires, Prometheus sends the alert to **Alertmanager**, a separate program that groups, silences and delivers notifications. Grafana or the built-in web UI draws the graphs.
 
-A concrete example: `node_exporter` on a host at 192.0.2.11 serves a line like `node_filesystem_avail_bytes{mountpoint="/"} 4.2e+10`. Every 15 seconds Prometheus scrapes it, so you can ask "how fast is free space on `/` shrinking?" and page someone before it reaches zero.
+Here is a concrete example. `node_exporter` on a host at 192.0.2.11 serves a line like `node_filesystem_avail_bytes{mountpoint="/"} 4.2e+10` (42 GB free). Prometheus scrapes it every 15 seconds. You can then ask "how fast is free space on `/` going down?" and page someone before it reaches zero.
 
-Four ideas carry the rest of the manual:
+The rest of the manual depends on four ideas:
 
 - **Time series.** Each series is a metric name plus a set of key-value **labels**, for example `http_requests_total{job="api", code="500"}`. Every distinct label combination is its own series, with its own list of timestamped samples.
-- **Metric types.** A **counter** only goes up and resets to zero when the process restarts (requests served). A **gauge** goes up and down (memory in use). A **histogram** counts observations into buckets so you can estimate percentiles; it comes in a classic form (one series per bucket) and a native form (the whole distribution in one sample). A **summary** computes quantiles in the client. Everything else, including recording rules, derives from these four.
+- **Metric types.** A **counter** only goes up, and resets to zero when the process restarts (for example, requests served). A **gauge** goes up and down (for example, memory in use). A **histogram** counts observations into buckets so that you can estimate percentiles. It comes in a classic form (one series per bucket) and a native form (the whole distribution in one sample). A **summary** computes quantiles in the client. Everything else, including recording rules, derives from these four types.
 - **PromQL** is the query language. Dashboards, alerts and recording rules are all PromQL expressions.
-- **Pull, not push.** Prometheus decides when to scrape. A target that cannot be reached shows up as `up == 0`, which is itself a signal you can alert on.
+- **Pull, not push.** Prometheus decides when to scrape. A target that Prometheus cannot reach shows up as `up == 0`, and you can alert on that value.
 
-Prometheus is not long-term or clustered storage. One server keeps data on its own disk, 15 days by default. For longer retention or a global view you federate servers or remote write to a backend, both covered below. To instrument applications with vendor-neutral SDKs and ship metrics through a collector, see [the OpenTelemetry manual](/docs/opentelemetry/); Prometheus 3.x can receive OpenTelemetry Protocol (OTLP) metrics directly when started with `--web.enable-otlp-receiver`.
+Prometheus is not long-term or clustered storage. One server keeps data on its own disk, 15 days by default. For longer retention or a view across many servers, you federate servers or remote write to a backend; [Federation and Remote Write](#federation-and-remote-write) covers both. To instrument applications with vendor-neutral SDKs and send metrics through a collector, see [the OpenTelemetry manual](/docs/opentelemetry/). Prometheus 3.x can also receive OpenTelemetry Protocol (OTLP) metrics directly when you start it with `--web.enable-otlp-receiver`.
 
 ## Run a Minimal Server
 
@@ -53,29 +53,40 @@ scrape_configs:
       - targets: [localhost:9090]
 ```
 
-`scrape_interval` defaults to 1m and `scrape_timeout` to 10s when you leave them out. Retention moved into the configuration file in the 3.x line; the older `--storage.tsdb.retention.time` and `--storage.tsdb.retention.size` flags still work but are deprecated, and the file setting wins when both are present. Without either, Prometheus keeps 15 days.
+If you leave them out, `scrape_interval` defaults to 1m and `scrape_timeout` defaults to 10s. In the 3.x line, retention moved into the configuration file. The older `--storage.tsdb.retention.time` and `--storage.tsdb.retention.size` flags still work but are deprecated, and the file setting wins when both are present. Without either, Prometheus keeps 15 days.
 
-Run the server in a container from the directory that holds the file. Arguments after the image name replace the image's defaults, so the command repeats `--config.file` and `--storage.tsdb.path` and adds `--web.enable-lifecycle` to allow reloads over HTTP:
+Run the server in a container from the directory that holds the file ([the Docker manual](/docs/docker/) covers containers). Arguments after the image name replace the image's default arguments. For that reason the command repeats `--config.file` and `--storage.tsdb.path`, and it adds `--web.enable-lifecycle` so that you can reload the configuration over HTTP:
 
 ```console
 $ docker run -d --name prometheus -p 9090:9090 -v "$PWD/prometheus.yml:/etc/prometheus/prometheus.yml:ro" -v prometheus-data:/prometheus prom/prometheus:v3.16.0 --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --web.enable-lifecycle
 ```
 
-Confirm the server is up and report its version:
+Confirm that the server is up and report its version. The command prints `"3.16.0"`:
 
 ```console
 $ curl -s http://localhost:9090/api/v1/status/buildinfo | jq '.data.version'
 ```
 
-For hosts without containers, the release tarballs on GitHub ship the `prometheus` and `promtool` binaries; run them under a systemd unit as described in [the Linux systemd manual](/docs/linux_systemd/). The PromQL and rules below are the same wherever the server runs.
+The web UI is at `http://localhost:9090`. You can type every PromQL expression in this manual into its query box.
+
+For hosts without containers, the release tarballs on GitHub contain the `prometheus` and `promtool` binaries. Run them under a systemd unit as described in [the Linux systemd manual](/docs/linux_systemd/). The PromQL and the rules in this manual are the same wherever the server runs.
 
 ## Deploy Prometheus
 
-The container command above is enough to learn PromQL, but it has no Alertmanager, no Operator-managed scrape discovery, and nothing that survives a host rebuild. For a cluster or a host you keep around, use one of these paths instead.
+The container command above is enough to learn PromQL. It has no Alertmanager, no automatic discovery of Kubernetes targets, and nothing that survives a host rebuild. For a cluster or a host that you keep, use one of the three paths below.
 
 ### On Kubernetes With Helm
 
-Choose Helm when Prometheus runs on Kubernetes and you want scrape targets discovered from `ServiceMonitor` and `PodMonitor` objects instead of a hand-maintained `prometheus.yml`. prometheus-community, the CNCF-recognized home for the project's Helm charts, publishes the de facto standard chart for this: [`prometheus-community/kube-prometheus-stack`](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack). It installs the Prometheus Operator, a `Prometheus` custom resource, Alertmanager, node_exporter and kube-state-metrics together, and it also bundles Grafana, which you do not need here; [the Grafana manual](/docs/grafana/) covers deploying Grafana on its own. If you want a server with no Operator and no custom resource definitions (CRDs), the lighter [`prometheus-community/prometheus`](https://artifacthub.io/packages/helm/prometheus-community/prometheus) chart installs Prometheus and Alertmanager straight from a `prometheus.yml` you manage by hand, closer to the minimal server above.
+Choose Helm when Prometheus runs on Kubernetes and you want it to find scrape targets from Kubernetes objects instead of a `prometheus.yml` that you edit by hand. The chart for this is [`prometheus-community/kube-prometheus-stack`](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack), published by prometheus-community, the project's home for Helm charts. It installs these parts together:
+
+- The **Prometheus Operator**, a Kubernetes controller that creates and configures Prometheus and Alertmanager from custom resources. A **custom resource definition (CRD)** adds a new object type to the Kubernetes API.
+- A `Prometheus` custom resource, which the Operator turns into a running Prometheus server.
+- Alertmanager, `node_exporter` on every node, and kube-state-metrics, which turns the state of Kubernetes objects (Deployments, Pods, Nodes) into metrics.
+- Grafana, which you do not need here. [The Grafana manual](/docs/grafana/) covers deploying Grafana on its own.
+
+With the Operator, you add a scrape target by creating a **`ServiceMonitor`** or **`PodMonitor`** object. These are custom resources that tell the Operator which Services or Pods to scrape. [Scrape a Kubernetes Service With a ServiceMonitor](#scrape-a-kubernetes-service-with-a-servicemonitor) shows one.
+
+If you want a server with no Operator and no CRDs, the smaller [`prometheus-community/prometheus`](https://artifacthub.io/packages/helm/prometheus-community/prometheus) chart installs Prometheus and Alertmanager from a `prometheus.yml` that you manage by hand, closer to the minimal server above.
 
 Add the chart repository:
 
@@ -89,7 +100,7 @@ Fetch the current index:
 $ helm repo update
 ```
 
-Save the settings you actually need to change. `grafana.enabled: false` skips the bundled Grafana; `prometheus.prometheusSpec.retention` matches the retention you set by hand earlier:
+Save only the settings you need to change in a values file. `grafana.enabled: false` skips the bundled Grafana. `prometheus.prometheusSpec.retention` sets 30 days, the same as the minimal server; the chart's own default is 10 days:
 
 ```yaml
 # values.yaml
@@ -110,31 +121,57 @@ grafana:
   enabled: false
 ```
 
-Install chart version 96.2.1 into its own namespace. This version pins the Prometheus Operator at v0.95.2 and defaults its managed Prometheus to 3.17.0 and Alertmanager to 0.35.1, the Alertmanager version this manual already targets; to match this manual's 3.16.0 Prometheus baseline instead, add `prometheus.prometheusSpec.image.tag: v3.16.0-distroless` to the values file:
+Without a `storageSpec`, the Operator stores the TSDB in an `emptyDir` volume, which Kubernetes deletes with the pod. A pod is deleted on every upgrade and every move to another node, so the data is lost each time. To keep data, add a `PersistentVolumeClaim` template under `prometheus.prometheusSpec` in the same file. Size it from your retention and series count:
+
+```yaml
+prometheus:
+  prometheusSpec:
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 50Gi
+```
+
+Chart version 96.2.1 pins the Prometheus Operator at v0.95.2. It installs Prometheus 3.17.0 and Alertmanager 0.35.1 by default. To match this manual's 3.16.0 baseline instead, add `prometheus.prometheusSpec.image.tag: v3.16.0-distroless` to the values file.
+
+Install the chart into its own namespace:
 
 ```console
 $ helm upgrade --install prometheus prometheus-community/kube-prometheus-stack --version 96.2.1 --namespace monitoring --create-namespace -f values.yaml
 ```
 
-Confirm every pod is running:
+Confirm that every pod is running:
 
 ```console
 $ kubectl -n monitoring get pods
 ```
 
-Confirm the Operator reconciled the `Prometheus` custom resource:
+Confirm that the Operator reconciled the `Prometheus` custom resource:
 
 ```console
 $ kubectl -n monitoring get prometheus
 ```
 
+The chart names the Prometheus Service after the release. With the release name `prometheus`, the Service is `prometheus-kube-prometheus-prometheus`. Forward it to your workstation so that the web UI and every `curl` command in this manual work at `http://localhost:9090`:
+
+```console
+$ kubectl -n monitoring port-forward svc/prometheus-kube-prometheus-prometheus 9090:9090
+```
+
 ### On Kubernetes With Manifests
 
-The chart above packages [kube-prometheus](https://github.com/prometheus-operator/kube-prometheus), which also publishes ready-to-apply manifests for the same stack: the Operator, its CRDs, `Prometheus`, Alertmanager, node_exporter and kube-state-metrics. Clone a tagged release rather than `main`, which the project calls experimental, and apply the setup directory first so the CRDs exist before anything that depends on them:
+The chart above packages [kube-prometheus](https://github.com/prometheus-operator/kube-prometheus). That project also publishes ready-to-apply manifests for the same stack: the Operator, its CRDs, `Prometheus`, Alertmanager, `node_exporter` and kube-state-metrics. Clone a release branch, not `main`, which the project calls experimental. Pick the branch that supports your Kubernetes version from the compatibility table in the project README. `release-0.19` supports Kubernetes 1.35 to 1.37 and installs Prometheus 3.14.0.
+
+Clone the release branch:
 
 ```console
 $ git clone --depth 1 --branch release-0.19 https://github.com/prometheus-operator/kube-prometheus.git
 ```
+
+Apply the `setup` directory first, so that the CRDs exist before the objects that use them:
 
 ```console
 $ kubectl apply --server-side -f kube-prometheus/manifests/setup
@@ -152,17 +189,23 @@ Apply the rest:
 $ kubectl apply -f kube-prometheus/manifests/
 ```
 
-Confirm every pod is running, the same check as the Helm path:
+Confirm that every pod is running, the same check as the Helm path:
 
 ```console
 $ kubectl -n monitoring get pods
 ```
 
-Writing a bare Deployment for Prometheus by hand loses the Operator's config reload and the generated scrape configuration that `ServiceMonitor` objects depend on; use the generated manifests above or the Helm chart rather than a hand-written copy.
+The Prometheus Service in these manifests is `prometheus-k8s`. Forward it to your workstation:
+
+```console
+$ kubectl -n monitoring port-forward svc/prometheus-k8s 9090:9090
+```
+
+Do not write a bare Deployment for Prometheus by hand. A hand-written copy loses the Operator's configuration reload and the generated scrape configuration that `ServiceMonitor` objects depend on. Use the manifests above or the Helm chart.
 
 ### With Docker Compose
 
-For a single host with no Kubernetes, run the same image from a `compose.yaml` instead of a bare `docker run`, with a named volume for the TSDB and a healthcheck. This reuses the `prometheus.yml` from [Run a Minimal Server](#run-a-minimal-server) above.
+For a single host with no Kubernetes, run the same image from a `compose.yaml` file instead of a bare `docker run`. The file adds a named volume for the TSDB and a health check. It reuses the `prometheus.yml` from [Run a Minimal Server](#run-a-minimal-server). The health check uses `wget`, which the default image includes; the `-distroless` image variants do not include it.
 
 ```yaml
 # compose.yaml
@@ -195,27 +238,29 @@ Start it:
 $ docker compose up -d
 ```
 
-Confirm the container is healthy:
+Confirm that the container is healthy:
 
 ```console
 $ docker compose ps
 ```
 
-Confirm the server answers and report its version:
+Confirm that the server answers and report its version. The command prints `"3.17.0"`:
 
 ```console
 $ curl -s http://localhost:9090/api/v1/status/buildinfo | jq '.data.version'
 ```
 
-Add Alertmanager to the same file as its own service once you have written an `alertmanager.yml`; [Alertmanager Routing](#alertmanager-routing) below covers that file.
+After you write an `alertmanager.yml`, add Alertmanager to the same file as its own service. [Alertmanager Routing](#alertmanager-routing) covers that file.
 
-These three paths are a lab starting point. For production, add persistent storage sized from your real retention and query load, run Alertmanager with its own replicas and routing, and keep credentials for remote write and notification receivers out of the values file; [the Secrets manual](/docs/secrets/) covers where those belong.
+These three paths are a lab starting point. For production, add persistent storage sized from your real retention and query load, run Alertmanager with its own replicas and routing, and keep credentials for remote write and notification receivers out of the values file. [The Secrets manual](/docs/secrets/) covers where credentials belong.
 
-## Scrape Configuration
+## Tell Prometheus What to Scrape
 
-With a server running, the next job is telling it what to scrape. A scrape config is a job: a name, an interval, a path, and a way to find targets. Static targets suit a lab; service discovery (Kubernetes, Consul, DNS or a file Prometheus watches) replaces `static_configs` anywhere targets come and go.
+With a server running, the next step is to tell it what to scrape. Each entry under `scrape_configs` is a **job**: a name, an interval, a path, and a way to find targets. Static targets suit a lab. Service discovery (Kubernetes, Consul, DNS, or a file that Prometheus watches) replaces `static_configs` anywhere targets come and go.
 
-A minimal static job for two hosts running `node_exporter`:
+### Scrape Fixed Hosts
+
+This job scrapes two hosts that run `node_exporter` and adds an `env` label to every series from them:
 
 ```yaml
 scrape_configs:
@@ -231,9 +276,11 @@ scrape_configs:
           env: staging
 ```
 
-`scrape_timeout` cannot exceed `scrape_interval`; Prometheus rejects the config if it does.
+`scrape_timeout` cannot be longer than `scrape_interval`. Prometheus rejects the configuration if it is.
 
-Kubernetes pod discovery, scraping any pod that opts in with an annotation:
+### Discover Kubernetes Pods
+
+This job uses Kubernetes pod discovery to scrape any pod that opts in with the annotation `prometheus.io/scrape: "true"`. Use it when you run Prometheus from a plain `prometheus.yml`; with the Operator, use a `ServiceMonitor` (next section) instead.
 
 ```yaml
 scrape_configs:
@@ -254,9 +301,57 @@ scrape_configs:
         target_label: pod
 ```
 
-Relabeling rewrites labels with rules, and it runs at two points. `relabel_configs` run before the scrape, against the discovery metadata (`__meta_*` labels) and the target's own `__address__` and `__scheme__`; they decide what gets scraped and what the target's labels look like. `metric_relabel_configs` run after the scrape, against the samples that came back; that is where you drop high-cardinality labels or whole metrics before they reach storage. Relabeling regular expressions are anchored at both ends.
+The `relabel_configs` rules in this job are explained in [Keep or Drop Targets, Labels and Metrics](#keep-or-drop-targets-labels-and-metrics).
 
-Drop a noisy label after scraping. The `labeldrop` action matches `regex` against label names and takes no `source_labels`:
+### Scrape a Kubernetes Service With a ServiceMonitor
+
+With the Prometheus Operator (both Kubernetes paths in Deploy Prometheus), you do not edit `prometheus.yml`. You create a `ServiceMonitor`, and the Operator writes the scrape configuration for you. A `ServiceMonitor` selects Services by label and scrapes the endpoints behind a named Service port.
+
+This example scrapes every Service labeled `app: api` on its port named `http-metrics`. The `release: prometheus` label matters for the Helm chart: by default, the chart's Prometheus only selects `ServiceMonitor` objects that carry the label `release: <helm-release-name>`.
+
+```yaml
+# servicemonitor.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: api
+  namespace: <app-namespace>
+  labels:
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: api
+  endpoints:
+    - port: http-metrics
+      path: /metrics
+      interval: 30s
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f servicemonitor.yaml
+```
+
+Within a minute or two, the target appears in the targets list. With the port-forward from Deploy Prometheus running, check the list:
+
+```console
+$ curl -s http://localhost:9090/api/v1/targets | jq '.data.activeTargets[] | select(.labels.service=="<service-name>") | {scrapeUrl, health, lastError}'
+```
+
+If nothing appears, see [A ServiceMonitor Target Never Appears](#a-servicemonitor-target-never-appears).
+
+### Keep or Drop Targets, Labels and Metrics
+
+**Relabeling** rewrites labels with rules. It runs at two points:
+
+- `relabel_configs` run before the scrape. They see the discovery metadata (labels that start with `__meta_`) and the target's own `__address__` and `__scheme__`. They decide what gets scraped and which labels the target gets.
+- `metric_relabel_configs` run after the scrape, on the samples that came back. Use them to drop high-cardinality labels or whole metrics before they reach storage.
+
+Relabeling regular expressions are anchored at both ends: `regex: api` matches `api` but not `api-v2`.
+
+To drop a noisy label after scraping, use the `labeldrop` action. It matches `regex` against label names and takes no `source_labels`:
 
 ```yaml
 scrape_configs:
@@ -268,7 +363,7 @@ scrape_configs:
         action: labeldrop
 ```
 
-Drop whole metrics you do not want stored:
+To drop whole metrics that you do not want stored, match on the metric name, which Prometheus holds in the `__name__` label:
 
 ```yaml
 scrape_configs:
@@ -281,21 +376,25 @@ scrape_configs:
         action: drop
 ```
 
-Native histograms are stable since Prometheus 3.8, but scraping them is still opt in. Set `scrape_native_histograms: true` globally or per job; add `always_scrape_classic_histograms: true` during a migration to ingest both forms. The old `--enable-feature=native-histograms` flag does nothing from 3.9 onward.
+### Scrape Native Histograms
 
-Validate a config file before you reload or restart on it:
+Native histograms are stable since Prometheus 3.8, but scraping them is still opt in. Set `scrape_native_histograms: true` globally or per job. During a migration, add `always_scrape_classic_histograms: true` to store both forms. The old `--enable-feature=native-histograms` flag does nothing from 3.9 onward.
+
+### Validate and Reload the Configuration
+
+Validate a configuration file before you reload or restart the server with it:
 
 ```console
 $ promtool check config prometheus.yml
 ```
 
-Reload a running server without restarting it (requires `--web.enable-lifecycle`):
+Reload a running server without a restart. This needs the `--web.enable-lifecycle` flag:
 
 ```console
 $ curl -X POST http://192.0.2.10:9090/-/reload
 ```
 
-Without that flag, send `SIGHUP` to the process instead:
+Without that flag, send the `SIGHUP` signal to the process instead:
 
 ```console
 $ sudo kill -HUP <pid>
@@ -303,59 +402,64 @@ $ sudo kill -HUP <pid>
 
 ## PromQL for Operators
 
-Once data is flowing, PromQL is how you read it. An **instant vector** is one sample per series at one timestamp. A **range vector** is a window of samples per series, written with a duration in brackets: `up{job="node"}[5m]`. Functions that take a range (`rate`, `increase`, `avg_over_time`) return an instant vector; graphs, alert expressions and recording rules all end as instant vectors.
+Once data is flowing, PromQL is how you read it. Two kinds of result matter:
 
-The rule that matters most: **rate before aggregate**. `sum(rate(x[5m]))` is correct. `rate(sum(x)[5m:])` hides counter resets inside the sum and gives wrong answers. Apply `rate()` or `increase()` first, then `sum`, `avg` or whatever aggregation you need on top.
+- An **instant vector** is one sample per series at one timestamp. `up{job="node"}` returns one.
+- A **range vector** is a window of samples per series, written with a duration in brackets: `up{job="node"}[5m]`.
+
+Functions that take a range (`rate`, `increase`, `avg_over_time`) return an instant vector. Graphs, alert expressions and recording rules all end as instant vectors.
+
+The rule that matters most is **rate before aggregate**. `sum(rate(x[5m]))` is correct. `rate(sum(x)[5m:])`, a **subquery** that sums first and then takes the rate, hides counter resets inside the sum and gives wrong answers. Apply `rate()` or `increase()` first, then `sum`, `avg` or another aggregation on top.
 
 You can run every expression in this section in the web UI at `http://<host>:9090`, or through the HTTP API as shown in [When It Breaks](#when-it-breaks).
 
-### rate() and increase()
+### Rates From Counters With `rate()` and `increase()`
 
-Per-second rate over a window, the default shape for dashboards and alerts on a counter:
+A raw counter value, such as 1,204,331 requests since the process started, tells you little. You almost always want how fast it is growing. `rate()` gives the per-second rate over a window, the default shape for dashboards and alerts on a counter:
 
 ```text
 rate(http_requests_total[5m])
 ```
 
-`rate()` adjusts for counter resets (a process restart zeroes the counter) and extrapolates to the window edges. Use a window at least four times your scrape interval so a missed scrape or two does not starve the calculation.
+`rate()` adjusts for counter resets (a process restart sets the counter to zero) and extrapolates to the edges of the window. Use a window at least four times your scrape interval, so that the window still holds at least two samples when one or two scrapes fail. With a 15s scrape interval, `[1m]` is the minimum and `[5m]` is a common choice.
 
-The same thing as a total over the window instead of per second, for a human-readable count:
+`increase()` gives the total over the window instead of a per-second value, which is easier for a person to read:
 
 ```text
 increase(http_requests_total[1h])
 ```
 
-`increase()` is `rate()` multiplied by the number of seconds in the window. Use it for display; use `rate()` inside recording rules and further arithmetic.
+`increase()` is `rate()` multiplied by the number of seconds in the window. Use it for display. Use `rate()` inside recording rules and in further arithmetic.
 
-`irate()` uses only the last two samples in the window. It reacts faster to spikes and is noisier; use it for ad hoc graphs of fast-moving counters, never in an alert, because a single odd sample can trigger or clear it.
+`irate()` uses only the last two samples in the window. It reacts faster to spikes and is noisier. Use it for ad hoc graphs of fast-moving counters. Never use it in an alert, because a single odd sample can trigger or clear the alert.
 
 ```text
 irate(http_requests_total[5m])
 ```
 
-### histogram_quantile()
+### Percentiles With `histogram_quantile()`
 
-`histogram_quantile()` estimates a quantile (a number from 0 to 1, so 0.99 is the 99th percentile) from a histogram. The two histogram forms are written differently.
+`histogram_quantile()` estimates a quantile from a histogram. A quantile is a number from 0 to 1, so 0.99 is the 99th percentile (p99): 99 percent of requests were faster than this value. The two histogram forms are written differently.
 
-A classic histogram stores one series per bucket, named with a `_bucket` suffix and carrying an `le` (less than or equal) label for the bucket's upper bound. Keep `le` through any aggregation, or the function has nothing to interpolate across:
+A classic histogram stores one series per bucket. The series name has a `_bucket` suffix and an `le` (less than or equal) label that holds the bucket's upper bound. Keep `le` through any aggregation, or the function has no buckets to interpolate between:
 
 ```text
 histogram_quantile(0.99, sum by (le, job) (rate(http_request_duration_seconds_bucket[5m])))
 ```
 
-A native histogram holds the whole distribution in one sample, so there is no `_bucket` suffix and no `le` label to preserve:
+A native histogram holds the whole distribution in one sample. It has no `_bucket` suffix and no `le` label to keep:
 
 ```text
 histogram_quantile(0.99, sum by (job) (rate(http_request_duration_seconds[5m])))
 ```
 
-The function returns `NaN` (not a number) when there were zero observations in the window, which is usually why a latency panel goes blank on an idle service. For classic histograms it also returns `NaN` when there are fewer than two buckets or when the highest bucket's bound is not `+Inf`.
+The function returns `NaN` (not a number) when the window had zero observations. That is the usual reason a latency panel goes blank on an idle service. For classic histograms, it also returns `NaN` when there are fewer than two buckets or when the highest bucket's bound is not `+Inf`.
 
-Prometheus 3.0 normalizes `le` and `quantile` label values to floats, so `le="1"` is stored as `le="1.0"`. A rule or dashboard that matches `le="1"` exactly stops matching after an upgrade from 2.x.
+Prometheus 3.0 normalizes `le` and `quantile` label values to floating-point numbers, so `le="1"` is stored as `le="1.0"`. A rule or dashboard that matches `le="1"` exactly stops matching after an upgrade from 2.x.
 
-### Aggregation
+### Aggregate Series With `by` and `without`
 
-Aggregation operators collapse many series into fewer by grouping on labels. `by` keeps only the labels you name; `without` drops only the labels you name and keeps the rest.
+Aggregation operators combine many series into fewer by grouping on labels. `by` keeps only the labels you name. `without` removes only the labels you name and keeps the rest.
 
 Sum, keeping only `job`:
 
@@ -363,15 +467,17 @@ Sum, keeping only `job`:
 sum by (job) (rate(http_requests_total[5m]))
 ```
 
-Sum, dropping `instance` and keeping everything else:
+Sum, removing `instance` and keeping every other label:
 
 ```text
 sum without (instance) (rate(http_requests_total[5m]))
 ```
 
-Other aggregators you reach for: `avg`, `max`, `min`, `count` (number of series, not their values), `topk(n, ...)`, `bottomk(n, ...)`, and `group` (always returns 1, useful to test presence).
+Other aggregators you use often: `avg`, `max`, `min`, `count` (the number of series, not their values), `topk(n, ...)`, `bottomk(n, ...)`, and `group` (always returns 1, useful to test whether a series exists).
 
 ### The Ten Queries That Answer Most Questions
+
+These queries answer the questions asked most often during an incident. The `node_` metrics come from `node_exporter`; the `http_` metrics are typical application metrics, so replace the names with the ones your services expose.
 
 1. Are any targets down right now:
 
@@ -379,37 +485,37 @@ Other aggregators you reach for: `avg`, `max`, `min`, `count` (number of series,
 up == 0
 ```
 
-2. Request error ratio over 5 minutes, the standard service level objective (SLO) ratio of bad requests to all requests:
+2. Request error ratio over 5 minutes. This is the standard service level objective (SLO) ratio, bad requests divided by all requests:
 
 ```text
 sum(rate(http_requests_total{code=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
 ```
 
-3. p99 latency from a classic histogram:
+3. 99th percentile (p99) latency from a classic histogram:
 
 ```text
 histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))
 ```
 
-4. Request rate by job, the shape of almost every top panel:
+4. Request rate by job, the shape of most top-level dashboard panels:
 
 ```text
 sum by (job) (rate(http_requests_total[5m]))
 ```
 
-5. CPU busy fraction per instance, from `node_exporter`:
+5. Fraction of CPU time busy per instance:
 
 ```text
 1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))
 ```
 
-6. Memory headroom fraction:
+6. Fraction of memory still available:
 
 ```text
 node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes
 ```
 
-7. Filesystems under 10 percent free:
+7. Filesystems with less than 10 percent free:
 
 ```text
 node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.10
@@ -425,33 +531,33 @@ count by (job) (up)
 count by (job) (up == 1)
 ```
 
-9. Disk fill forecast: will this filesystem hit zero in the next 4 hours, projected from the last hour's trend:
+9. Disk fill forecast: will this filesystem reach zero in the next 4 hours, based on the trend of the last hour:
 
 ```text
 predict_linear(node_filesystem_avail_bytes[1h], 4 * 3600) < 0
 ```
 
-10. The 10 busiest series right now, for "what is driving this number":
+10. The 10 series with the highest request rate right now, to see what is causing a high total:
 
 ```text
 topk(10, rate(http_requests_total[5m]))
 ```
 
-### Other Functions Worth Knowing
+### Other Functions: `absent()`, `clamp_max()` and `label_replace()`
 
-`absent()` returns a single sample with value 1 when the selector matches nothing, and nothing when it matches something. It is the standard way to alert on a metric or target that vanished rather than one whose value is bad:
+`absent()` returns a single sample with value 1 when the selector matches nothing, and returns nothing when the selector matches something. It is the standard way to alert on a metric or target that disappeared, as opposed to one whose value is bad:
 
 ```text
 absent(up{job="critical-exporter"})
 ```
 
-`clamp_min()` and `clamp_max()` bound a value, for example to keep a ratio inside 0 to 1 after floating point noise:
+`clamp_min()` and `clamp_max()` limit a value. For example, keep a ratio inside 0 to 1 when floating-point rounding pushes it slightly over:
 
 ```text
 clamp_max(sum(rate(errors_total[5m])) / sum(rate(requests_total[5m])), 1)
 ```
 
-`label_replace()` derives a new label from an existing one with a regular expression, for joining series that are labeled almost, but not quite, the same:
+`label_replace()` creates a new label from an existing one with a regular expression. Use it to join series whose labels are similar but not identical. This example copies `api` from `job="api-prod"` into a new `job_short` label:
 
 ```text
 label_replace(up, "job_short", "$1", "job", "(.*)-prod")
@@ -459,7 +565,16 @@ label_replace(up, "job_short", "$1", "job", "(.*)-prod")
 
 ## Recording and Alerting Rules
 
-Queries you run by hand become rules when you want them evaluated all the time. A **recording rule** precomputes an expensive or frequently reused query into a new, cheap series. An **alerting rule** evaluates an expression on a schedule and fires when it stays true for the `for` duration. Both live in rule files listed under `rule_files` in `prometheus.yml`, organized into groups that share an evaluation interval.
+A query that you run by hand becomes a rule when you want Prometheus to evaluate it all the time. There are two kinds:
+
+- A **recording rule** precomputes an expensive or often-used query and stores the result as a new series that is cheap to query.
+- An **alerting rule** evaluates an expression on a schedule and fires when the expression stays true for the `for` duration.
+
+Both kinds live in rule files. The `rule_files` setting in `prometheus.yml` lists those files. Inside a file, rules sit in **groups**; all rules in a group share an evaluation interval.
+
+### Write a Rule File
+
+This file records a request rate and an error ratio per job, then alerts when the error ratio stays above 5 percent for 10 minutes:
 
 ```yaml
 # rules/http.yml
@@ -486,24 +601,62 @@ groups:
           description: "Current ratio: {{ $value | humanizePercentage }}"
 ```
 
-Point the server at the rule files:
+Point the server at the rule files in `prometheus.yml`:
 
 ```yaml
 rule_files:
   - rules/*.yml
 ```
 
-Recording rule names follow the convention `level:metric:operations`, for example `job:http_requests:rate5m`: the aggregation level, the base metric, and the operations applied, read left to right. Prometheus does not enforce it, but dashboards built against it stay readable.
+Recording rule names follow the convention `level:metric:operations`, for example `job:http_requests:rate5m`. Read left to right, the parts are the aggregation level (`job`), the base metric (`http_requests`) and the operations applied (`rate5m`). Prometheus does not enforce the convention, but dashboards built on it stay readable.
 
-`for` separates a blip from an incident. While the expression is true but `for` has not elapsed, the alert is `pending`; after that it is `firing`. A short `for` (or none) pages on a single bad evaluation; a long one delays a real outage. Match it to how long the condition must hold before a human should act, usually 2 to 15 minutes for a service-level alert.
+With the Prometheus Operator, rules go in a `PrometheusRule` custom resource instead of a file. The `spec.groups` field takes the same groups as a rule file. The Helm chart selects `PrometheusRule` objects with the same `release: <helm-release-name>` label that it uses for `ServiceMonitor` objects. This example holds the error ratio recording rule and the alerting rule from the file above:
 
-Validate rule files for syntax and for duplicate rules (the default lint check):
+```yaml
+# prometheusrule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: http-slo
+  namespace: monitoring
+  labels:
+    release: prometheus
+spec:
+  groups:
+    - name: http-slo
+      interval: 30s
+      rules:
+        - record: job:http_errors:ratio5m
+          expr: >
+            sum by (job) (rate(http_requests_total{code=~"5.."}[5m]))
+            /
+            sum by (job) (rate(http_requests_total[5m]))
+        - alert: HighErrorRatio
+          expr: job:http_errors:ratio5m > 0.05
+          for: 10m
+          labels:
+            severity: page
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f prometheusrule.yaml
+```
+
+### Choose the `for` Duration
+
+`for` separates a short spike from a real incident. While the expression is true but the `for` time has not passed, the alert is `pending`. After that, it is `firing`. A short `for` (or none) pages on a single bad evaluation. A long `for` delays the page for a real outage. Set it to how long the condition must hold before a person should act, usually 2 to 15 minutes for a service-level alert. For alerts based on how fast a service uses its error budget, see [Alert on Burn Rate in the Observability manual](/docs/observability/#alert-on-burn-rate).
+
+### Test Rules With `promtool`
+
+Check rule files for syntax errors and duplicate rules (the default lint check):
 
 ```console
 $ promtool check rules rules/http.yml
 ```
 
-Test rules against synthetic input before they reach production. Keep test files outside the `rule_files` glob so the server does not try to load them as rules. This test feeds a steady 9 percent error ratio and expects the alert to be pending, not firing, at 5 minutes and firing at 16 minutes:
+Test rules against synthetic input before they reach production. Keep test files outside the `rule_files` pattern, so that the server does not try to load them as rules. This test feeds a steady error ratio of about 9 percent (10 errors for every 110 requests). It expects the alert to be pending, not firing, at 5 minutes, and firing at 16 minutes:
 
 ```yaml
 # tests/http_test.yml
@@ -532,23 +685,29 @@ tests:
               description: "Current ratio: 9.091%"
 ```
 
+In `values`, `0+10x40` means "start at 0 and add 10 on each of 40 steps", one step per `interval`.
+
 Run the test:
 
 ```console
 $ promtool test rules tests/http_test.yml
 ```
 
-List currently firing and pending alerts on a live server:
+List the alerts that are firing or pending on a live server:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/alerts | jq
 ```
 
-Grafana can also evaluate alert rules itself, against any of its data sources. Keep rules about Prometheus data in Prometheus rule files, where `promtool` can test them, unless your team has standardized on Grafana alerting; [the Grafana manual](/docs/grafana/) covers that path.
+Grafana can also evaluate alert rules itself, against any of its data sources. Keep rules about Prometheus data in Prometheus rule files, where `promtool` can test them, unless your team uses Grafana alerting as its standard. [The Grafana manual](/docs/grafana/) covers that path.
 
 ## Alertmanager Routing
 
-Prometheus decides when an alert fires; Alertmanager decides who hears about it. Prometheus sends firing alerts to Alertmanager over HTTP, and Alertmanager groups them, applies silences and inhibitions, and delivers notifications. Point Prometheus at it in `prometheus.yml`:
+Prometheus decides when an alert fires. Alertmanager decides who receives it. Prometheus sends firing alerts to Alertmanager over HTTP. Alertmanager groups them, applies silences and inhibitions (both explained below), and delivers notifications to **receivers**, the destinations such as Slack, PagerDuty or email.
+
+### Connect Prometheus to Alertmanager
+
+Point Prometheus at Alertmanager in `prometheus.yml`:
 
 ```yaml
 alerting:
@@ -557,7 +716,11 @@ alerting:
         - targets: [192.0.2.15:9093]
 ```
 
-The routing config is one tree. The top-level `route` matches everything, child `routes` narrow by label matchers, and an alert stops at the first matching child unless that child sets `continue: true`.
+The Helm chart and the kube-prometheus manifests make this connection for you.
+
+### Write the Routing Tree
+
+The routing configuration is one tree. The top-level `route` matches every alert. Child `routes` narrow the match with label matchers. An alert stops at the first child that matches, unless that child sets `continue: true`.
 
 ```yaml
 # alertmanager.yml
@@ -600,19 +763,28 @@ inhibit_rules:
     equal: ["alertname", "job"]
 ```
 
-Slack receivers need a webhook URL, either per receiver (`api_url`) or once in `global.slack_api_url`; without one, the config fails validation. Keep the real URL and the PagerDuty key out of Git; Alertmanager reads them from files with `slack_api_url_file` and `routing_key_file` (see [the Secrets manual](/docs/secrets/)).
+Slack receivers need a webhook URL, either per receiver (`api_url`) or once in `global.slack_api_url`. Without one, the configuration fails validation. Keep the real URL and the PagerDuty key out of Git. Alertmanager can read them from files with `slack_api_url_file` and `routing_key_file` (see [the Secrets manual](/docs/secrets/)).
 
-`group_by` batches alerts that share those labels into one notification. `group_wait` holds a new group briefly to catch siblings, `group_interval` paces updates to an existing group, and `repeat_interval` sets how often an unresolved group re-notifies. `matchers` is the current list syntax (`label = "value"` or `label =~ "regex"`); the older `match` and `match_re` maps still load but are deprecated, so write new routes with `matchers`.
+The four timing settings control how often people are notified:
 
-An `inhibit_rule` mutes a target alert while a matching source alert fires, so a critical outage does not also page separately for every warning it causes. `equal` names the labels that must match between the two.
+- `group_by` puts alerts that share these labels into one notification.
+- `group_wait` holds a new group for a short time to collect related alerts before the first notification.
+- `group_interval` sets how often Alertmanager sends updates for a group that already notified.
+- `repeat_interval` sets how often an unresolved group notifies again.
 
-Validate the config:
+`matchers` is the current syntax for label matching (`label = "value"` or `label =~ "regex"`). The older `match` and `match_re` maps still load but are deprecated, so write new routes with `matchers`.
+
+An **inhibit rule** mutes a target alert while a matching source alert fires. In the example, a `critical` alert mutes the `warning` alerts with the same `alertname` and `job`, so one outage does not also send a separate notification for every warning it causes. `equal` names the labels that must match between the two alerts.
+
+### Test Routes and Manage Silences
+
+Validate the configuration:
 
 ```console
 $ amtool check-config alertmanager.yml
 ```
 
-Trace which receiver an alert with given labels would reach, without sending anything. With the config above, this prints `oncall-pager`, because the `severity` route matches first and does not continue:
+Show which receiver an alert with given labels would reach, without sending anything. With the configuration above, this prints `oncall-pager`, because the `severity` route matches first and does not set `continue`:
 
 ```console
 $ amtool config routes test --config.file=alertmanager.yml severity=page team=payments
@@ -624,13 +796,13 @@ List current alerts:
 $ amtool alert query --alertmanager.url=http://192.0.2.15:9093
 ```
 
-List active silences:
+A **silence** mutes notifications for alerts that match its labels until it expires. List active silences:
 
 ```console
 $ amtool silence query --alertmanager.url=http://192.0.2.15:9093
 ```
 
-Silence a known issue for a fixed window instead of letting it page, with a comment that tells the next person why:
+Silence a known issue for a fixed time instead of letting it page. Add a comment that tells the next person why:
 
 ```console
 $ amtool silence add --alertmanager.url=http://192.0.2.15:9093 --duration=2h --comment="disk replacement scheduled" alertname="DiskFillingUp" instance="192.0.2.12:9100"
@@ -638,11 +810,14 @@ $ amtool silence add --alertmanager.url=http://192.0.2.15:9093 --duration=2h --c
 
 ## Federation and Remote Write
 
-One server eventually runs out of reach or retention. Federation and remote write solve different parts of that. Federation lets one Prometheus scrape a selected slice of another's series, for a higher-level aggregate view. Remote write pushes every ingested sample from a server to a separate long-term or cross-cluster backend.
+One server eventually needs data from other servers, or needs to keep data longer than its disk allows. Federation and remote write solve different parts of that problem:
+
+- **Federation** lets one Prometheus scrape a selected set of another Prometheus's series. Use it for a summary view across several servers.
+- **Remote write** sends every ingested sample from a server to a separate backend for long-term or cross-cluster storage.
 
 ### Federation
 
-Every server exposes `/federate`; the caller supplies one or more `match[]` selectors naming the series it wants.
+Every Prometheus server serves a `/federate` endpoint. The server that scrapes it passes one or more `match[]` selectors that name the series it wants:
 
 ```yaml
 scrape_configs:
@@ -660,11 +835,13 @@ scrape_configs:
           - prometheus-b.example.org:9090
 ```
 
-`honor_labels: true` keeps the source server's labels instead of letting the federating server's target labels overwrite them; without it you lose the per-region identity you federate to preserve. Federate recording-rule output (the `job:*` names above), not raw high-cardinality series: federation re-scrapes on every interval, so pulling raw series across a wide area link multiplies the cost at both ends for data a recording rule already summarized.
+`honor_labels: true` keeps the labels from the source server. Without it, the federating server's own target labels overwrite them, and you lose the labels that tell you which source server a series came from.
+
+Federate recording rule output (the `job:*` names above), not raw high-cardinality series. Federation transfers every matched series on every interval. Pulling raw series over a slow link between sites multiplies the cost at both ends, for data that a recording rule already summarized.
 
 ### Remote Write
 
-Remote write streams samples to an external endpoint in parallel with local storage. The `queue_config` values below are the defaults, shown so you know which knobs exist:
+Remote write sends samples to an external endpoint while Prometheus also stores them locally. Prometheus sends in parallel through **shards**, which are separate sending queues. The `queue_config` values below are the defaults, shown so that you know which settings exist:
 
 ```yaml
 remote_write:
@@ -683,57 +860,75 @@ remote_write:
         action: drop
 ```
 
-`write_relabel_configs` applies only to what leaves over this remote write target. It is the cheapest place to stop shipping noisy internal metrics to a backend that bills per sample, without touching local retention. Watch `prometheus_remote_storage_shards` and `prometheus_remote_storage_samples_pending`: a pending count that keeps climbing while shards sit at `max_shards` means the receiver is the bottleneck.
+`write_relabel_configs` applies only to what leaves through this remote write target. It is the cheapest place to stop sending noisy internal metrics to a backend that charges per sample, and it does not change local retention.
 
-Remote write sends the Remote Write 1.0 message by default. Set `protobuf_message: io.prometheus.write.v2.Request` for Remote Write 2.0, which also carries metadata and native histograms, only after confirming your backend accepts it. Native histograms over Remote Write 1.0 need `send_native_histograms: true`.
+Watch two metrics. `prometheus_remote_storage_shards` shows how many shards are running. `prometheus_remote_storage_samples_pending` shows how many samples wait to be sent. If the pending count keeps rising while shards stay at `max_shards`, the receiver is the bottleneck.
 
-## Cardinality Discipline
+Remote write sends the Remote Write 1.0 message format by default. Set `protobuf_message: io.prometheus.write.v2.Request` for Remote Write 2.0, which also carries metadata and native histograms. Do this only after you confirm that your backend accepts 2.0. To send native histograms over Remote Write 1.0, set `send_native_histograms: true`.
 
-Cardinality is the number of unique label combinations a metric name produces. Every combination is its own series with its own memory in the head block (the most recent couple of hours of data, held in RAM). A label with unbounded values (user ID, request ID, raw URL path, a UUID) turns one metric into millions of series and is the most common reason a Prometheus server runs out of memory.
+## Control Cardinality
 
-Show the metric names with the most series right now (the endpoint returns the top 10 per list by default; add `?limit=<n>` for more):
+**Cardinality** is the number of unique label combinations that a metric name produces. Every combination is its own series and uses its own memory in the **head block**, which holds the most recent two hours or so of data in RAM. A label with unlimited values (a user ID, a request ID, a raw URL path, a UUID) turns one metric into millions of series. This is the most common reason a Prometheus server runs out of memory.
+
+For example, `http_requests_total` with labels `method` (4 values) and `code` (5 values) produces up to 20 series. Add a `user_id` label with 100,000 users and it can produce 2,000,000.
+
+Show the metric names with the most series right now. The endpoint returns the top 10 per list by default; add `?limit=<n>` for more:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/status/tsdb | jq '.data.seriesCountByMetricName'
 ```
 
-Show the label names with the most distinct values, which points at the label driving the count:
+Show the label names with the most distinct values. This points at the label that drives the count:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/status/tsdb | jq '.data.labelValueCountByLabelName'
 ```
 
-Analyze the on-disk blocks directly, useful when the API itself is struggling:
+Analyze the blocks on disk directly. This works even when the API is slow or the server is overloaded. Replace the path with your data directory (`/prometheus` in the official container image):
 
 ```console
 $ promtool tsdb analyze /var/lib/prometheus/data
 ```
 
-Rules of thumb: never put a user ID, session ID, request ID, email address, raw path, or any other unbounded value into a label; keep enum-like labels (status code, method, result) to the handful of values they have; bucket continuous values before they become labels; and use `metric_relabel_configs` with `drop` or `labeldrop` to stop an offending metric or label at scrape time, because once it is in the TSDB the memory is already spent.
+Follow these guidelines:
+
+- Never put a user ID, session ID, request ID, email address, raw path, or any other unlimited value into a label.
+- Keep labels that hold a fixed set of values (status code, method, result) to the few values they have.
+- Group continuous values into ranges before they become labels.
+- Use `metric_relabel_configs` with `drop` or `labeldrop` to stop a bad metric or label at scrape time. Once a series is in the TSDB, the memory is already used.
 
 ## Upgrades and Long-Term Support
 
-Prometheus ships a minor release roughly every six weeks, and the project designates one LTS release a year. An LTS line receives fixes for high-severity issues (CVSS 7.0 or higher) and selected bug fixes for about a year; experimental and unstable features are excluded. Consecutive LTS lines overlap by at least a month.
+Prometheus ships a minor release about every six weeks, and the project names one release each year as long-term support (LTS). An LTS line receives fixes for high-severity security issues (a Common Vulnerability Scoring System, CVSS, score of 7.0 or higher) and selected bug fixes for about a year. Experimental and unstable features are excluded. Consecutive LTS lines overlap by at least a month.
 
-| Line | Released | Supported until | Status on 2026-12-09 |
+### Choose a Release Line
+
+| Line | Released | Supported until | Status on 2026-12-12 |
 | --- | --- | --- | --- |
 | 3.5 LTS | 2025-07-14 | 2026-07-31 | End of life |
 | 3.13 LTS | 2026-07-01 | 2027-07-31 | Supported |
-| 3.16 | 2026-11-05 | Until the next minor | Current stable |
+| 3.16 | 2026-11-05 | Until the next minor | Replaced by 3.17 |
+| 3.17 | 2026-12-10 | Until the next minor | Current stable |
 
-Run the LTS line when you want fewer upgrades; run the latest minor when you need new features. Whichever you pick, read the release notes for every version you skip.
+Run the LTS line when you want fewer upgrades. Run the latest minor when you need new features. In both cases, read the release notes for every version you skip.
 
-If you still run 2.x, upgrade to 2.55 first. The TSDB format changed in 2.55, and a 3.x data directory can only be read by 2.55 or newer, so 2.55 is the only safe rollback target. The 3.0 changes most likely to break an existing setup:
+### Upgrade From Prometheus 2 to Prometheus 3
 
-- **Range selectors are left-open.** A `[5m]` window no longer includes a sample exactly at its start, so some subqueries return one point fewer.
-- **`le` and `quantile` values are floats**, as described under histogram_quantile() above.
-- **Scrapes fail on a missing or invalid `Content-Type`** instead of assuming text format. Set `fallback_scrape_protocol` on jobs with sloppy exporters.
+If you still run 2.x, upgrade to 2.55 first. The TSDB format changed in 2.55, and only 2.55 or newer can read a 3.x data directory, so 2.55 is the only safe rollback target. These 3.0 changes are the most likely to break an existing setup:
+
+- **Range selectors exclude their start.** A `[5m]` window no longer includes a sample exactly at its start, so some subqueries return one point fewer.
+- **`le` and `quantile` values are floating-point numbers**, as described in [Percentiles With `histogram_quantile()`](#percentiles-with-histogram_quantile).
+- **Scrapes fail on a missing or invalid `Content-Type` header** instead of assuming the text format. Set `fallback_scrape_protocol` on jobs whose exporters send a wrong or missing header.
 - **UTF-8 metric and label names are allowed.** Set `metric_name_validation_scheme: legacy` to keep the old character rules.
 - **`.` in a regular expression now matches a newline.**
-- **Flags moved:** agent mode is `--agent`, the remote write receiver is `--web.enable-remote-write-receiver`, and `holt_winters` is now the experimental `double_exponential_smoothing`.
-- **Alertmanager API v1 is gone.** Prometheus 3 needs Alertmanager 0.16 or later on API v2.
+- **Flags moved.** Agent mode is `--agent`, the remote write receiver is `--web.enable-remote-write-receiver`, and the `holt_winters` function is now the experimental `double_exponential_smoothing`.
+- **Alertmanager API v1 is gone.** Prometheus 3 needs Alertmanager 0.16 or later, on API v2.
 
-Back up the data directory before a major upgrade, using the snapshot API (requires `--web.enable-admin-api`) so you copy a consistent set of blocks; [the Backup and Recovery manual](/docs/backup_recovery/) covers where to keep it.
+### Back Up Before an Upgrade
+
+Back up the data directory before a major upgrade. Use the snapshot API, so that you copy a consistent set of blocks. The API needs the `--web.enable-admin-api` flag, which is off by default; the admin API can also delete data, so enable it only where the API is not reachable by untrusted clients. [The Backup and Recovery manual](/docs/backup_recovery/) covers where to keep the copy.
+
+Take a snapshot. The response names a new directory under `<data-dir>/snapshots/`; copy that directory off the host:
 
 ```console
 $ curl -s -X POST http://192.0.2.10:9090/api/v1/admin/tsdb/snapshot
@@ -741,21 +936,21 @@ $ curl -s -X POST http://192.0.2.10:9090/api/v1/admin/tsdb/snapshot
 
 ## When It Breaks
 
-Start every investigation with three checks, in order, before you change anything.
+Start every investigation with three checks, in this order, before you change anything. On Kubernetes, start the port-forward from [Deploy Prometheus](#deploy-prometheus) and replace `192.0.2.10` with `localhost`.
 
-Confirm the server is up and report its build:
+Confirm that the server is up and report its build:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/status/buildinfo | jq
 ```
 
-Confirm the target you care about is being scraped:
+Confirm that the target you care about is being scraped:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/targets | jq '.data.activeTargets[] | select(.labels.job=="<job>") | {instance: .labels.instance, health: .health, lastError: .lastError}'
 ```
 
-Confirm the query you are staring at evaluates the way you think. `-G` with `--data-urlencode` encodes the braces and quotes in PromQL for you:
+Confirm that the query you are looking at evaluates the way you expect. `-G` with `--data-urlencode` encodes the braces and quotes in PromQL for you:
 
 ```console
 $ curl -s -G http://192.0.2.10:9090/api/v1/query --data-urlencode 'query=up{job="<job>"}' | jq
@@ -763,21 +958,41 @@ $ curl -s -G http://192.0.2.10:9090/api/v1/query --data-urlencode 'query=up{job=
 
 ### Pods Stay Pending After the Helm Install
 
-Symptom: `kubectl -n monitoring get pods` shows the Prometheus or Alertmanager pod stuck `Pending` after `helm upgrade --install`.
+Symptom: `kubectl -n monitoring get pods` shows the Prometheus or Alertmanager pod stuck in `Pending` after `helm upgrade --install`.
 
-Likely causes, in order: no node satisfies the chart's default resource requests, no default `StorageClass` exists for the Operator-managed `PersistentVolumeClaim`, or a `PodMonitor` or `ServiceMonitor` CRD from an older install conflicts with the chart's version. Check the reason Kubernetes gives:
+`Pending` means Kubernetes cannot place the pod on a node. The likely causes, in order:
+
+1. No node has enough free CPU or memory for the pod's resource requests.
+2. You added a `storageSpec`, and its `PersistentVolumeClaim` cannot bind because the cluster has no default `StorageClass`.
+3. A node taint or node selector keeps the pod off every node.
+
+The events at the bottom of the output name the reason (`Insufficient cpu`, `Insufficient memory`, `unbound immediate PersistentVolumeClaims`, or `untolerated taint`):
 
 ```console
 $ kubectl -n monitoring describe pod -l app.kubernetes.io/name=prometheus
 ```
 
-Lower the requests in `values.yaml` to fit the node, confirm `kubectl get storageclass` lists a default, or run `kubectl get crd | grep monitoring.coreos.com` and delete CRDs left by an unrelated, older Operator install before retrying.
+For resources, lower the requests in `values.yaml` to fit the node. For storage, check that a default exists:
+
+```console
+$ kubectl get storageclass
+```
+
+If none is marked `(default)`, set `storageClassName` in the `volumeClaimTemplate`. For a taint, add a matching toleration under `prometheus.prometheusSpec.tolerations`.
+
+If `helm upgrade --install` itself fails with a CRD error, an older Prometheus Operator install may have left CRDs from a different version. List them:
+
+```console
+$ kubectl get crd | grep monitoring.coreos.com
+```
+
+Delete CRDs left by an unrelated, older Operator install, then retry. Deleting a CRD also deletes every object of that type in the cluster.
 
 ### A Target Shows Down
 
 Symptom: `up{job="<job>"} == 0`, and the targets API shows a `lastError`.
 
-Read the exact error Prometheus got:
+Read the exact error that Prometheus got:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/targets | jq '.data.activeTargets[] | select(.health=="down") | {scrapeUrl, lastError}'
@@ -789,29 +1004,65 @@ Test reachability from the Prometheus host itself:
 $ curl -v http://192.0.2.20:9100/metrics
 ```
 
-Connection refused means the exporter is down or the port is wrong. A timeout means a network path or firewall problem (see [the Networking manual](/docs/networking/)). A 200 from `curl` with a scrape error in Prometheus usually means the response was too large, malformed, or had no valid `Content-Type`. Check the server's own counters for oversized responses, which climb when a target trips `body_size_limit`:
+Read the result:
+
+- **Connection refused:** the exporter is down or the port is wrong.
+- **Timeout:** a network path or firewall problem (see [the Networking manual](/docs/networking/)).
+- **HTTP 200 from `curl`, but a scrape error in Prometheus:** the response was too large, malformed, or had no valid `Content-Type` header.
+
+Check the server's own counters for oversized responses. They increase when a target exceeds `body_size_limit`:
 
 ```console
 $ curl -s http://192.0.2.10:9090/metrics | grep prometheus_target_scrapes_exceeded
 ```
 
+### A ServiceMonitor Target Never Appears
+
+Symptom: you applied a `ServiceMonitor`, but the target never shows in the targets list, not even as down.
+
+The likely causes, in order:
+
+1. The `ServiceMonitor` lacks the label that the `Prometheus` resource selects. With the Helm chart, that is `release: <helm-release-name>`.
+2. `spec.selector` does not match the Service's labels, or `endpoints[].port` does not match the name of a Service port. The port name must match; a port number does not work there.
+3. Prometheus has no permission to read the namespace. The kube-prometheus manifests only grant access to the `default`, `kube-system` and `monitoring` namespaces.
+
+Show which labels the `Prometheus` resource selects on:
+
+```console
+$ kubectl -n monitoring get prometheus -o jsonpath='{.items[0].spec.serviceMonitorSelector}'
+```
+
+Compare that with the labels on your `ServiceMonitor`:
+
+```console
+$ kubectl -n <app-namespace> get servicemonitor <name> --show-labels
+```
+
+Compare the selector and port name with the Service:
+
+```console
+$ kubectl -n <app-namespace> get service -l app=api -o yaml
+```
+
+Fix the label or the port name. For a permission problem, the Prometheus pod logs show `forbidden` errors for the namespace; add a Role and RoleBinding for that namespace, as the manifests do for `default`.
+
 ### A Metric Is Missing
 
 Symptom: the target is up, but a query for a metric you expect returns nothing. Work through the causes in order.
 
-Confirm the exporter emits the metric, bypassing Prometheus:
+Confirm that the exporter emits the metric, bypassing Prometheus:
 
 ```console
 $ curl -s http://192.0.2.20:9100/metrics | grep <metric_name>
 ```
 
-If it is in the raw scrape but not in queries, a relabel rule probably dropped it. Read the configuration the server is running (not the file on disk, which may differ) and look for a `metric_relabel_configs` regex that matches the metric or one of its labels:
+If the metric is in the raw scrape but not in queries, a relabel rule probably dropped it. Read the configuration the server is running (not the file on disk, which may differ). Look for a `metric_relabel_configs` regex that matches the metric or one of its labels:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/status/config | jq -r '.data.yaml'
 ```
 
-Check the time range. An instant query only looks back 5 minutes by default (`--query.lookback-delta`), and Prometheus marks a series stale as soon as it disappears from a scrape, so a metric that stopped moments ago reads as absent. A range query shows whether it existed recently:
+Check the time range. By default, an instant query looks back only 5 minutes (`--query.lookback-delta`). Prometheus also marks a series stale as soon as it disappears from a scrape, so a metric that stopped a moment ago reads as absent. A range query shows whether the metric existed recently:
 
 ```text
 <metric_name>[10m]
@@ -819,19 +1070,22 @@ Check the time range. An instant query only looks back 5 minutes by default (`--
 
 Check the label matcher. `job="Api"` and `job="api"` are different values, and a selector that matches nothing returns an empty result, not an error.
 
-Check whether a recording rule was supposed to produce it, and whether that rule group is loaded:
+Check whether a recording rule should produce the metric, and whether that rule's group is loaded:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/rules | jq '.data.groups[].rules[] | select(.name=="<rule_name>")'
 ```
 
-If the panel is a `histogram_quantile`, remember it returns `NaN` on zero observations; that looks like missing data but is a different cause.
+If the panel uses `histogram_quantile`, remember that it returns `NaN` when there were zero observations. That looks like missing data, but the cause is different.
 
 ### Samples Rejected as Out of Order
 
 Symptom: logs show `out of order sample` or `out of bounds`, and some data never appears.
 
-By default the TSDB only accepts a sample newer than the latest one already stored for that series. The usual causes are two Prometheus servers or a remote-write sender writing the same series, or a target exposing its own timestamps from a skewed clock.
+By default, the TSDB only accepts a sample that is newer than the latest sample already stored for that series. The usual causes are:
+
+1. Two Prometheus servers, or a remote write sender, write the same series.
+2. A target sends its own timestamps from a clock that is wrong.
 
 Check the ingestion error counters:
 
@@ -839,7 +1093,7 @@ Check the ingestion error counters:
 $ curl -s http://192.0.2.10:9090/metrics | grep -E 'prometheus_tsdb_out_of_order_samples_total|prometheus_target_scrapes_sample_out_of_(order|bounds)_total'
 ```
 
-Fix the duplicate writer or the clock first (time sync with chrony or NTP on both ends). Only when late data is expected, for example from devices that buffer offline and upload later, set a window that accepts it:
+Fix the duplicate writer or the clock first: run time sync with chrony or another Network Time Protocol (NTP) client on both ends. Only when late data is expected, for example from devices that buffer data offline and upload it later, set a window that accepts it:
 
 ```yaml
 storage:
@@ -849,19 +1103,52 @@ storage:
 
 ### Memory Grows Until the Process Is Killed
 
-Symptom: the Prometheus process grows until the kernel's out-of-memory killer ends it, usually after a deploy that added labels.
+Symptom: the Prometheus process grows until the kernel's out-of-memory (OOM) killer ends it, often after a deploy that added labels. On Kubernetes, `kubectl -n monitoring describe pod <pod>` shows `Last State: Terminated` with `Reason: OOMKilled`.
 
-Confirm it is series count, not retention:
+Confirm that the cause is the number of series, not retention. Compare `numSeries` with what the server normally holds:
 
 ```console
 $ curl -s http://192.0.2.10:9090/api/v1/status/tsdb | jq '.data.headStats'
 ```
 
-Find and drop the offending metric or label with the cardinality commands above, then restart. Lowering retention helps disk, not memory: the head block lives in RAM and scales with active series, not with how many days you keep.
+Find and drop the metric or label that causes the growth with the commands in [Control Cardinality](#control-cardinality), then restart. Lower retention helps disk, not memory: the head block lives in RAM and grows with active series, not with how many days you keep.
 
-### Rule Evaluation Falls Behind
+### The Disk Fills Up
 
-Symptom: `prometheus_rule_group_last_duration_seconds` approaches or exceeds the group's `interval`, `prometheus_rule_group_iterations_missed_total` climbs, and alerts fire late.
+Symptom: the volume that holds the data directory reaches 100 percent, and the logs show `no space left on device`.
+
+The likely causes, in order:
+
+1. Only time-based retention is set, and the series count or scrape rate grew, so the same number of days now needs more space.
+2. Retention is set larger than the volume can hold.
+
+Prometheus needs roughly 1 to 2 bytes per sample, so the space needed is about `retention_seconds * samples_per_second * 2 bytes`. For example, 10,000 samples per second kept for 30 days (2,592,000 seconds) needs about 10,000 * 2,592,000 * 2 = 51,840,000,000 bytes, or about 52 GB. Check the rate at which the server stores samples:
+
+```text
+rate(prometheus_tsdb_head_samples_appended_total[5m])
+```
+
+Add a size limit next to the time limit. When both are set, whichever limit Prometheus reaches first removes old data. Set the size to at most 80 to 85 percent of the volume, because compaction (merging small blocks into larger ones) needs temporary extra space:
+
+```yaml
+storage:
+  tsdb:
+    retention:
+      time: 30d
+      size: 40GB
+```
+
+With the Helm chart, set `prometheus.prometheusSpec.retentionSize` (for example `40GiB`) instead. Prometheus removes expired blocks in the background, which can take up to two hours. Also reduce the series count with [Control Cardinality](#control-cardinality), because fewer series is the most effective way to use less disk.
+
+### Restart Takes Minutes Before Queries Work
+
+Symptom: after a restart, Prometheus logs WAL replay progress for minutes before it answers queries.
+
+The **write-ahead log (WAL)** records every new sample on disk before it goes into the head block. After a restart, Prometheus replays the WAL to rebuild the head block in memory. A long replay points at too many active series more often than at a slow disk. Reduce the series count with [Control Cardinality](#control-cardinality) instead of tuning around the symptom.
+
+### Alerts Fire Late Because Rules Fall Behind
+
+Symptom: alerts fire later than expected. `prometheus_rule_group_last_duration_seconds` approaches or exceeds the group's `interval`, and `prometheus_rule_group_iterations_missed_total` increases.
 
 Find the slow group:
 
@@ -869,31 +1156,25 @@ Find the slow group:
 $ curl -s http://192.0.2.10:9090/metrics | grep prometheus_rule_group_last_duration_seconds
 ```
 
-Rule groups run concurrently with each other, but rules inside one group run in order. Split a slow group into smaller groups, or simplify the expression; a recording rule that re-aggregates a huge raw series on every tick is the usual culprit. The `concurrent-rule-eval` feature flag, bounded by `--rules.max-concurrent-evals`, also lets independent rules inside a group run in parallel.
+Rule groups run at the same time as each other, but the rules inside one group run in order. Split a slow group into smaller groups, or simplify the expression. The usual cause is a recording rule that aggregates a very large raw metric on every evaluation. The `--enable-feature=concurrent-rule-eval` flag also lets rules inside a group run in parallel when they do not depend on each other; `--rules.max-concurrent-evals` (default 4) limits how many run at once.
 
-### Restart Takes Minutes Before Queries Work
+### Alerts Fire but No Notification Arrives
 
-Symptom: after a restart, Prometheus logs WAL replay progress for minutes before it serves queries.
+Symptom: alerts show `firing` in Prometheus, but nothing arrives in Slack, PagerDuty or email.
 
-The write-ahead log (WAL) must replay to rebuild the head block in memory. A long replay points at too many active series more often than at slow disk. Reduce series count with the cardinality commands above rather than tuning around the symptom.
-
-### Alertmanager Does Not Notify
-
-Symptom: alerts show `firing` in Prometheus but nothing arrives in Slack, PagerDuty or email.
-
-Confirm Alertmanager received the alert:
+Confirm that Alertmanager received the alert:
 
 ```console
 $ curl -s http://192.0.2.15:9093/api/v2/alerts | jq
 ```
 
-Trace the route it should take:
+If the list is empty, Prometheus cannot reach Alertmanager. Check the `alerting` section of the running configuration and the network path. If the alert is there, show the route it should take:
 
 ```console
 $ amtool config routes test --config.file=alertmanager.yml <label>=<value>
 ```
 
-If the route is right and nothing arrived, check for an active silence or inhibition first (a silence that matches more than intended is the most common self-inflicted cause), then the receiver's credentials and the Alertmanager logs for a delivery error.
+If the route is correct and nothing arrived, check for an active silence or inhibition first. A silence that matches more alerts than intended is the most common cause. Then check the receiver's credentials and look for a delivery error in the Alertmanager logs. To detect a monitoring path that fails without any alert, see [Monitor the Monitoring in the Observability manual](/docs/observability/#monitor-the-monitoring).
 
 ## Quick Reference
 
@@ -901,7 +1182,10 @@ If the route is right and nothing arrived, check for an active silence or inhibi
 | --- | --- |
 | Install the Helm chart | `helm upgrade --install prometheus prometheus-community/kube-prometheus-stack --version 96.2.1 -n monitoring --create-namespace -f values.yaml` |
 | Check Helm-installed pods | `kubectl -n monitoring get pods` |
+| Open the UI from Kubernetes (Helm) | `kubectl -n monitoring port-forward svc/prometheus-kube-prometheus-prometheus 9090:9090` |
+| Open the UI from Kubernetes (manifests) | `kubectl -n monitoring port-forward svc/prometheus-k8s 9090:9090` |
 | Start the Compose stack | `docker compose up -d` |
+| Show the server version | `curl -s http://<host>:9090/api/v1/status/buildinfo` |
 | Validate config | `promtool check config prometheus.yml` |
 | Validate rules | `promtool check rules rules/*.yml` |
 | Unit test rules | `promtool test rules tests/http_test.yml` |
@@ -909,12 +1193,13 @@ If the route is right and nothing arrived, check for an active silence or inhibi
 | Show running config | `curl -s http://<host>:9090/api/v1/status/config` |
 | Instant query | `curl -s -G http://<host>:9090/api/v1/query --data-urlencode 'query=<expr>'` |
 | List targets | `curl -s http://<host>:9090/api/v1/targets` |
-| List firing alerts | `curl -s http://<host>:9090/api/v1/alerts` |
+| List firing and pending alerts | `curl -s http://<host>:9090/api/v1/alerts` |
 | Cardinality breakdown | `curl -s http://<host>:9090/api/v1/status/tsdb` |
 | Analyze on-disk blocks | `promtool tsdb analyze <data-dir>` |
+| Take a TSDB snapshot | `curl -s -X POST http://<host>:9090/api/v1/admin/tsdb/snapshot` |
 | Validate Alertmanager config | `amtool check-config alertmanager.yml` |
 | Trace a route | `amtool config routes test --config.file=<file> <label>=<value>` |
-| Silence an alert | `amtool silence add --duration=<dur> --comment="<why>" <matcher>` |
+| Silence an alert | `amtool silence add --alertmanager.url=http://<host>:9093 --duration=<dur> --comment="<why>" <matcher>` |
 
 | Setting | Default | Where |
 | --- | --- | --- |
@@ -922,20 +1207,30 @@ If the route is right and nothing arrived, check for an active silence or inhibi
 | `scrape_timeout` | 10s | `global` or per job |
 | `evaluation_interval` | 1m | `global` |
 | `storage.tsdb.retention.time` | 15d | config file (3.x); flag deprecated |
+| `storage.tsdb.retention.size` | 0 (no size limit) | config file (3.x); flag deprecated |
+| `storage.tsdb.out_of_order_time_window` | 0s (reject late samples) | config file |
 | `scrape_native_histograms` | false | `global` or per job |
 | `--query.lookback-delta` | 5m | flag |
 | `--web.enable-lifecycle` | off | flag; enables `/-/reload` |
+| `--web.enable-admin-api` | off | flag; enables the snapshot API |
+| `prometheus.prometheusSpec.retention` | 10d | `kube-prometheus-stack` values |
+| `prometheus.prometheusSpec.retentionSize` | empty (no size limit) | `kube-prometheus-stack` values |
+| `prometheus.prometheusSpec.storageSpec` | empty (`emptyDir`, data lost with the pod) | `kube-prometheus-stack` values |
 | Ports | 9090 Prometheus, 9093 Alertmanager, 9100 `node_exporter` | |
 
 ## Sources
 
 - [`kube-prometheus-stack` on Artifact Hub](https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack): the Helm chart that installs the Prometheus Operator, Prometheus, Alertmanager and node_exporter together.
-- [kube-prometheus](https://github.com/prometheus-operator/kube-prometheus): the pre-built Kubernetes manifests the Deploy Prometheus section applies directly.
+- [`kube-prometheus-stack` values file](https://github.com/prometheus-community/helm-charts/blob/main/charts/kube-prometheus-stack/values.yaml): the chart defaults for retention, `storageSpec` and the `ServiceMonitor` selector.
+- [kube-prometheus](https://github.com/prometheus-operator/kube-prometheus): the pre-built Kubernetes manifests the Deploy Prometheus section applies directly, and the Kubernetes compatibility table.
+- [Prometheus Operator `ServiceMonitor` API reference](https://prometheus-operator.dev/docs/api-reference/api/): the fields of `ServiceMonitor`, `PodMonitor` and `PrometheusRule`.
 - [Prometheus Docker image](https://hub.docker.com/r/prom/prometheus): the official container image used in the minimal server and the Compose deployment.
 - Prometheus overview and concepts: [https://prometheus.io/docs/introduction/overview/](https://prometheus.io/docs/introduction/overview/)
 - Configuration reference, including scrape, relabel, remote write and TSDB retention settings and their defaults: [https://prometheus.io/docs/prometheus/latest/configuration/configuration/](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)
+- Storage, including disk sizing, retention behavior and the 80 to 85 percent size guidance: [https://prometheus.io/docs/prometheus/latest/storage/](https://prometheus.io/docs/prometheus/latest/storage/)
 - PromQL functions, including `histogram_quantile` special cases: [https://prometheus.io/docs/prometheus/latest/querying/functions/](https://prometheus.io/docs/prometheus/latest/querying/functions/)
 - HTTP API, including the TSDB stats, config and snapshot endpoints: [https://prometheus.io/docs/prometheus/latest/querying/api/](https://prometheus.io/docs/prometheus/latest/querying/api/)
+- Feature flags, including `concurrent-rule-eval`: [https://prometheus.io/docs/prometheus/latest/feature_flags/](https://prometheus.io/docs/prometheus/latest/feature_flags/)
 - Native histograms specification, stability in 3.8 and `scrape_native_histograms`: [https://prometheus.io/docs/specs/native_histograms/](https://prometheus.io/docs/specs/native_histograms/)
 - Migrating from 2.x to 3.0: [https://prometheus.io/docs/prometheus/latest/migration/](https://prometheus.io/docs/prometheus/latest/migration/)
 - Release cycle and LTS dates: [https://prometheus.io/docs/introduction/release-cycle/](https://prometheus.io/docs/introduction/release-cycle/)

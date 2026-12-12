@@ -10,46 +10,60 @@ Download the [Argo CD PDF](/field-manuals/argocd.pdf) for offline use, the [EPUB
 
 ## About This Manual
 
-This manual covers running Argo CD from the `argocd` CLI: a minimal install, creating and syncing Applications, reading diffs and health, rolling back, managing repositories and projects, and diagnosing the failures you meet most. It does not cover high-availability sizing, Argo Rollouts or the source hydrator. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/).
+This manual covers running Argo CD from the `argocd` command-line interface (CLI): a minimal install, connecting repositories and clusters, creating and syncing Applications, reading diffs and health, rolling back, limiting teams with projects, backing up, and fixing the failures you meet most. It does not cover high-availability sizing, Argo Rollouts or the source hydrator. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/). To install, go to [Deploy Argo CD](#deploy-argo-cd). To ship a change, go to [Sync Applications](#sync-applications). To undo a bad deploy, go to [Roll Back a Bad Deploy](#roll-back-a-bad-deploy). When something fails, go to [When It Breaks](#when-it-breaks).
 
-It was checked against the official Argo CD documentation on 2026-12-12 and written against **Argo CD 3.6**. Version 3.6.0 shipped on 2026-11-03, and the newest patch on the check date was 3.6.6 (2026-12-10); 3.6.5 was tagged but never published, after its release build failed on a missing platform in a pinned base image, so 3.6.6 carries everything that would have shipped in it. Argo CD ships a minor release every three months and patches only the three most recent minors, so 3.6, 3.5 and 3.4 were supported on that date; 3.6 is tested against Kubernetes 1.34 to 1.37. The Deploy Argo CD section also pins the community Helm chart, `argo/argo-cd` **10.20.9**, whose `appVersion` matches 3.6.6. In the examples, `<app>` is an Application name, `<project>` a project name, and `argocd.example.test` stands in for your API server.
+It was checked against the official Argo CD documentation on 2026-12-12 and written against **Argo CD 3.6**. Version 3.6.0 shipped on 2026-11-03, and the newest patch on the check date was 3.6.6 (2026-12-10). Version 3.6.5 was tagged but never published, because its release build failed, so 3.6.6 carries everything that would have shipped in it. Argo CD ships a minor release every three months and patches only the three most recent minors, so 3.6, 3.5 and 3.4 were supported on that date; 3.6 is tested against Kubernetes 1.34 to 1.37. The Helm install pins the community chart `argo/argo-cd` **10.20.9**, whose `appVersion` matches 3.6.6. In the examples, `<app>` is an Application name, `<project>` a project name, `<namespace>` a Kubernetes namespace, `<sha>` a Git commit hash, and `argocd.example.test` stands in for your Argo CD server.
 
 ## What Argo CD Is
 
-Argo CD is a GitOps controller for Kubernetes. GitOps is a way of running systems in which the desired state lives as declarative files in a version-controlled source such as Git, and a software agent running beside the system pulls that state and continuously reconciles the live system toward it. The OpenGitOps project states this as four principles: declarative, versioned and immutable, pulled automatically, and continuously reconciled. A change to production is a commit; undoing it is a revert.
+Argo CD is a GitOps controller for Kubernetes. GitOps is a way of running systems in which the desired state lives as declarative files in a version-controlled source such as Git. A software agent running beside the system pulls that state and keeps moving the live system toward it. The OpenGitOps project states this as four principles: declarative, versioned and immutable, pulled automatically, and continuously reconciled. In practice, a change to production is a commit, and undoing it is a revert.
 
-Argo CD is the agent. You tell it "the YAML in `apps/web` on branch `main` of this repository belongs in namespace `web` of this cluster." It clones the repository, renders the manifests (plain YAML, [Helm](/docs/helm/) charts, or Kustomize overlays), compares the result with what is running, and applies the difference.
+Argo CD is that agent. You tell it: "the YAML in `apps/web` on branch `main` of this repository belongs in namespace `web` of this cluster." Argo CD clones the repository, renders the manifests (plain YAML, [Helm](/docs/helm/) charts, or Kustomize overlays), compares the result with what is running, and applies the difference.
 
-The terms the rest of this manual uses:
+The rest of this manual uses these terms:
 
 - An **Application** is the Argo CD object that pairs one source (a repository path or a chart) with one destination (a cluster and namespace). Applications live in the `argocd` namespace by default.
 - **Sync** applies the rendered manifests to the destination. **Sync status** is `Synced` when live matches Git and `OutOfSync` when it does not.
-- **Health** says whether the synced objects work: a Deployment can be `Synced` but `Degraded` because its Pods crash.
-- **Refresh** re-reads Git and the cluster and recomputes sync status. Argo CD refreshes on its own every 3 minutes by default (120 seconds plus up to 60 seconds of jitter), or at once when a Git webhook arrives.
-- An **AppProject** (project) limits which repositories, clusters, namespaces and kinds its Applications may use, and carries roles and sync windows.
+- **Health** says whether the synced objects work. For example, a Deployment can be `Synced` but `Degraded` because its Pods crash.
+- **Refresh** re-reads Git and the cluster and recomputes sync status. Argo CD refreshes on its own every 3 minutes by default: 120 seconds plus up to 60 seconds of jitter, a random extra delay so that all Applications do not refresh at the same moment. It also refreshes at once when a Git webhook arrives (an HTTP request your Git server sends on every push).
+- An **AppProject** (project) limits which repositories, clusters, namespaces and resource kinds its Applications may use. It also carries roles and **sync windows**, time ranges in which syncs are allowed or denied.
 - With **automated sync**, Argo CD syncs whenever it sees Git change. **Prune** lets it delete objects you removed from Git, and **self-heal** lets it revert manual changes made on the cluster. Both are off by default.
 
-Argo CD runs as a few components in the `argocd` namespace. The API server (`argocd-server`) serves the web UI, the CLI and the API. The repo server (`argocd-repo-server`) clones repositories and renders manifests. The application controller (`argocd-application-controller`) compares, syncs and assesses health. Redis caches rendered manifests, Dex brokers single sign-on, and the ApplicationSet controller generates Applications from templates.
+Argo CD runs as a few components in the `argocd` namespace:
 
-[Flux](/docs/flux/) implements the same GitOps principles. Pick Argo CD when teams want a web UI, SSO-backed RBAC and one control plane that deploys to many clusters; pick Flux when you want lightweight per-cluster controllers configured only through Kubernetes objects, with no UI or API server to run.
+- The API server (`argocd-server`) serves the web UI, the CLI and the API.
+- The repo server (`argocd-repo-server`) clones repositories and renders manifests.
+- The application controller (`argocd-application-controller`) compares, syncs and assesses health.
+- Redis, an in-memory cache, holds rendered manifests.
+- Dex (`argocd-dex-server`) connects Argo CD to your single sign-on (SSO) provider.
+- The ApplicationSet controller generates Applications from templates.
+- The notifications controller sends alerts about Application events.
+
+Access is controlled by role-based access control (RBAC): rules that say which user or group may do which action on which object.
+
+[Flux](/docs/flux/) implements the same GitOps principles. Pick Argo CD when teams want a web UI, SSO-backed RBAC and one control plane that deploys to many clusters. Pick Flux when you want lightweight per-cluster controllers configured only through Kubernetes objects, with no UI or API server to run.
 
 ## Deploy Argo CD
 
-Argo CD's three controllers only reconcile against a Kubernetes API, so it runs on Kubernetes alone; Docker Compose does not apply. Use the official manifests when you want exactly what the project tests and documents. Use Helm only if your cluster already standardizes installs on Helm and you accept a chart the Argo project does not maintain itself.
+Argo CD's controllers reconcile only against a Kubernetes API, so Argo CD runs on Kubernetes alone; Docker Compose does not apply. Use the official manifests when you want exactly what the project tests and documents. Use Helm only if your cluster already installs every add-on with Helm and you accept a chart that the Argo CD maintainers do not maintain themselves.
 
 ### On Kubernetes With Helm
 
-Choose Helm when your team manages every cluster add-on through one `helm install` workflow and is willing to track a chart release that lags or leads the core project independently. The chart lives in the separate `argo-helm` project; its own README says plainly, "This is a community maintained chart," so it is not the Argo CD maintainers' own packaging. Add the repository and update it:
+Choose Helm when your team manages every cluster add-on through one `helm install` workflow. The chart lives in the separate `argo-helm` project, and its README states "This is a community maintained chart." Its releases follow their own schedule, so check that the chart's `appVersion` matches the Argo CD release you want.
+
+Add the chart repository:
 
 ```console
 $ helm repo add argo https://argoproj.github.io/argo-helm
 ```
 
+Update the local chart index:
+
 ```console
 $ helm repo update
 ```
 
-Save the settings a lab actually changes. `configs.params.create` turns on the `argocd-cmd-params-cm` ConfigMap, which is where chart users set server flags such as `server.insecure` instead of a dedicated value:
+Save the settings a lab changes in a values file. `configs.params.create` turns on the `argocd-cmd-params-cm` ConfigMap. Chart users set server flags such as `server.insecure` in that ConfigMap; the chart has no dedicated value for them.
 
 ```yaml
 # values.yaml
@@ -78,9 +92,11 @@ Confirm every component came up:
 $ kubectl get pods -n argocd
 ```
 
+Every Pod should reach `Running` with all containers ready within a few minutes. With the values above there is no Dex Pod. To add SSO later, see [the Keycloak manual](/docs/keycloak/).
+
 ### On Kubernetes With Manifests
 
-This is the path the Argo CD project itself tests and documents, so prefer it over the Helm chart when you want the exact thing the release notes describe. A single-replica install is enough for a lab and for learning the CLI. For production, apply the HA manifests (`manifests/ha/install.yaml`) instead and put the API server behind your ingress with TLS from [cert-manager](/docs/cert_manager/).
+The Argo CD project tests and documents this path, so prefer it over the Helm chart when you want the exact thing the release notes describe. A single-replica install is enough for a lab and for learning the CLI. For production, apply the high-availability (HA) manifests (`manifests/ha/install.yaml`) instead, and put the API server behind your ingress with TLS from [cert-manager](/docs/cert_manager/).
 
 Create the namespace:
 
@@ -88,7 +104,7 @@ Create the namespace:
 $ kubectl create namespace argocd
 ```
 
-Apply the install manifest for a pinned release. Server-side apply is required because some CRDs exceed the client-side annotation limit:
+Apply the install manifest for a pinned release. Server-side apply is required: it lets the Kubernetes API server track field ownership, instead of `kubectl` storing the whole object in an annotation that some of Argo CD's CustomResourceDefinitions (CRDs) are too large for. `--force-conflicts` lets this apply take ownership of fields another tool set earlier.
 
 ```console
 $ kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/install.yaml
@@ -100,9 +116,15 @@ Confirm every component came up:
 $ kubectl get pods -n argocd
 ```
 
-These steps are a lab starting point. For production, move to the HA manifests or the chart's HA values, add real replica counts, put TLS in front of `argocd-server`, and keep repository and cluster credentials in a secret store rather than plain Secrets manifests; see [the Secrets manual](/docs/secrets/) and [the TLS Certificates manual](/docs/tls_certificates/).
+You should see the API server, repo server, application controller, Redis, Dex, ApplicationSet controller and notifications controller Pods, each `Running`. If the apply itself failed, see [Install Fails With Annotation Too Long](#install-fails-with-annotation-too-long).
+
+These steps are a lab starting point. For production, move to the HA manifests or the chart's HA values, set real replica counts, put TLS in front of `argocd-server`, and keep repository and cluster credentials in a secret store rather than in plain Secret manifests. See [the Secrets manual](/docs/secrets/) and [the TLS Certificates manual](/docs/tls_certificates/).
 
 ## Install the CLI and Sign In
+
+Every task after the install goes through the `argocd` CLI, which talks to the API server. This section installs the CLI, signs you in the first time, and shows how to manage sign-ins to several servers.
+
+### Install the CLI
 
 Install the CLI with Homebrew:
 
@@ -128,13 +150,15 @@ Print the CLI version without contacting a server:
 $ argocd version --client
 ```
 
-Reach the API server from your machine without an ingress (leave it running in its own terminal):
+### Sign In the First Time
+
+A new install has no ingress, so you reach the API server through a `kubectl` port-forward, which tunnels a local port to the Service. Leave this command running in its own terminal:
 
 ```console
 $ kubectl port-forward svc/argocd-server -n argocd 8080:443
 ```
 
-Print the initial `admin` password generated at install:
+The install generates a password for the built-in `admin` account. Print it:
 
 ```console
 $ argocd admin initial-password -n argocd
@@ -146,11 +170,23 @@ Log in through the port-forward:
 $ argocd login localhost:8080 --username admin
 ```
 
-Change the password with `argocd account update-password`, then delete the `argocd-initial-admin-secret` Secret. It only holds the generated password in clear text, and Argo CD recreates it if a new admin password ever has to be generated.
+A new install serves a self-signed certificate, so the CLI warns about it and asks whether to proceed. Answer `y` for this lab sign-in. For anything beyond a lab, give the server a trusted certificate instead.
 
-## Login and Contexts
+Change the password:
 
-Every CLI command after install talks to the API server. The CLI stores one context per server in `~/.config/argocd/config`.
+```console
+$ argocd account update-password
+```
+
+Then delete the `argocd-initial-admin-secret` Secret. It holds only the generated password, in clear text, and Argo CD recreates it if a new admin password ever has to be generated.
+
+```console
+$ kubectl delete secret argocd-initial-admin-secret -n argocd
+```
+
+### Sign In to Other Servers and Switch Contexts
+
+The CLI stores one context (server address plus your token) per server in `~/.config/argocd/config`, so you can work with several Argo CD installs from one machine.
 
 Log in with a local account:
 
@@ -158,19 +194,19 @@ Log in with a local account:
 $ argocd login argocd.example.test --username admin
 ```
 
-Log in through single sign-on:
+Log in through SSO; the CLI opens a browser for the sign-in:
 
 ```console
 $ argocd login argocd.example.test --sso
 ```
 
-Log in behind a proxy that cannot pass HTTP/2 by adding the global `--grpc-web` flag:
+The CLI speaks gRPC, a protocol that runs over HTTP/2. If a load balancer or proxy between you and the server cannot pass HTTP/2, add the global `--grpc-web` flag, which wraps the same calls in plain HTTP:
 
 ```console
 $ argocd login argocd.example.test --sso --grpc-web
 ```
 
-Skip the API server and run against the Kubernetes API with your kubeconfig (core mode, useful when the API server is down):
+Core mode skips the API server and runs the CLI directly against the Kubernetes API with your kubeconfig. Use it when the API server is down, or on installs that run without one:
 
 ```console
 $ argocd login argocd.example.test --core
@@ -194,21 +230,95 @@ Switch to another context:
 $ argocd context argocd-staging.example.test
 ```
 
-Change your own password:
-
-```console
-$ argocd account update-password
-```
-
 Log out of a context when you leave a shared machine:
 
 ```console
 $ argocd logout argocd.example.test
 ```
 
-## Apps
+## Connect Git and Helm Repositories
 
-With a working login, you create Applications. In production, define them as YAML in Git (often through an App of Apps, below); the CLI forms here are for learning, labs and inspection.
+Argo CD needs read access to every repository an Application uses. Public repositories work without registration. Register each private repository once with its credentials. A credential template (`repocreds`) covers a whole URL prefix, so new repositories under that prefix need nothing more.
+
+List registered repositories and their connection state:
+
+```console
+$ argocd repo list
+```
+
+Add an HTTPS Git repository with a username and an access token:
+
+```console
+$ argocd repo add https://git.example.test/org/fleet.git --username git --password <token>
+```
+
+Add a Git repository over SSH with a private key:
+
+```console
+$ argocd repo add git@git.example.test:org/fleet.git --ssh-private-key-path ~/.ssh/id_ed25519
+```
+
+Add an SSH repository on a nonstandard port; this form requires the `ssh://` URL style:
+
+```console
+$ argocd repo add ssh://git@git.example.test:2222/org/fleet.git --ssh-private-key-path ~/.ssh/id_ed25519
+```
+
+Add a Helm chart repository:
+
+```console
+$ argocd repo add https://charts.example.test --type helm --name charts
+```
+
+OCI registries are container registries (Open Container Initiative format) that can also store Helm charts. Add one that hosts Helm charts:
+
+```console
+$ argocd repo add registry.example.test/charts --type helm --name charts --enable-oci --username <user> --password <token>
+```
+
+Plain manifests published as OCI artifacts use `--type oci` with an `oci://` URL instead.
+
+Add credentials for every repository under a URL prefix:
+
+```console
+$ argocd repocreds add https://git.example.test/org/ --username git --password <token>
+```
+
+List credential templates:
+
+```console
+$ argocd repocreds list
+```
+
+Argo CD stores repository credentials as Kubernetes Secrets in the `argocd` namespace. Keep the source of those Secrets out of plain Git; [the Secrets manual](/docs/secrets/) covers the options. If a repository shows `Failed`, see [Repository Connection Failed](#repository-connection-failed).
+
+## Register Clusters to Deploy To
+
+Argo CD can deploy to the cluster it runs in and to other clusters. The cluster it runs in is always available as the destination `https://kubernetes.default.svc`, and needs no registration. Register every other cluster once.
+
+List the kubeconfig contexts you can choose from:
+
+```console
+$ kubectl config get-contexts -o name
+```
+
+Register the cluster behind one of those contexts:
+
+```console
+$ argocd cluster add <context-name>
+```
+
+This command creates a ServiceAccount named `argocd-manager` in the `kube-system` namespace of that cluster and binds it to an admin-level ClusterRole. Argo CD then uses that ServiceAccount's token to deploy and watch resources. You can restrict that role to write only to some namespaces and kinds, but Argo CD still needs cluster-wide `get`, `list` and `watch` rights.
+
+List registered clusters and their connection state:
+
+```console
+$ argocd cluster list
+```
+
+## Create and Inspect Applications
+
+With repositories and clusters in place, you create Applications. In production, define Applications as YAML in Git, often through an App of Apps (described below). The CLI forms in this section are for learning, labs and inspection.
 
 List every application:
 
@@ -234,7 +344,9 @@ Create an application from a repository path:
 $ argocd app create <app> --repo https://git.example.test/org/fleet.git --path apps/web --revision main --dest-server https://kubernetes.default.svc --dest-namespace web
 ```
 
-Create one that syncs itself, prunes, and self-heals:
+If the destination namespace does not exist yet, add `--sync-option CreateNamespace=true` so the first sync creates it. Without it, the sync fails.
+
+Create an application that syncs itself, prunes, and self-heals:
 
 ```console
 $ argocd app create <app> --repo https://git.example.test/org/fleet.git --path apps/web --dest-server https://kubernetes.default.svc --dest-namespace web --sync-policy automated --auto-prune --self-heal
@@ -248,7 +360,7 @@ $ argocd app set <app> --helm-set replicaCount=3
 
 A value set this way lives only in the Application object on the cluster, not in Git. Put lasting changes in the repository.
 
-Block in a script until the application is synced and healthy; the timeout is in seconds and the command exits nonzero when it expires:
+Block in a script until the application is synced and healthy. The timeout is in seconds, and the command exits nonzero when it expires:
 
 ```console
 $ argocd app wait <app> --timeout 300
@@ -264,7 +376,53 @@ Delete an application and its resources:
 $ argocd app delete <app>
 ```
 
-An ApplicationSet stamps out Applications from a generator, such as a list of clusters, the directories in a Git repository, or open pull requests. Manage them with their own command group.
+### Define an Application in Git
+
+The same Application as a manifest is what you keep in Git. This one deploys `apps/web` to the `web` namespace with automated sync, prune and self-heal, and creates the namespace if needed:
+
+```yaml
+# web-app.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+  namespace: argocd
+  labels:
+    fleet: root
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://git.example.test/org/fleet.git
+    targetRevision: main
+    path: apps/web
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: web
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+```
+
+A finalizer is a marker that makes Kubernetes wait, before it deletes an object, until a controller removes the marker. The `resources-finalizer.argocd.argoproj.io` finalizer makes a deleted Application delete its managed resources first. Without it, deleting the Application with `kubectl delete` leaves those resources running and unmanaged.
+
+Apply the manifest to the cluster where Argo CD runs:
+
+```console
+$ kubectl apply -n argocd -f web-app.yaml
+```
+
+### App of Apps
+
+An App of Apps is a root Application whose path contains only Application manifests, like the one above. Syncing the root creates the children, and each child then syncs its own workload. This lets you bootstrap a cluster with one command and keep every Application definition in Git. Give each child a common label in its manifest, such as `metadata.labels.fleet: <root-app>`, so you can act on the whole set from the CLI (see [Sync Applications](#sync-applications)).
+
+### ApplicationSets
+
+An ApplicationSet creates Applications from a template and a generator. A generator is a list of inputs, such as a list of clusters, the directories in a Git repository, or open pull requests; the ApplicationSet creates one Application per input. Manage ApplicationSets with their own command group.
 
 List ApplicationSets:
 
@@ -278,13 +436,9 @@ Create one from its manifest:
 $ argocd appset create appset.yaml
 ```
 
-### App of Apps
+## Sync Applications
 
-An App of Apps is a root Application whose path contains only Application manifests. Syncing the root creates the children; each child then syncs its own workload. This is how you bootstrap a cluster from one command and keep every Application definition in Git. Give each child a common label in its manifest, such as `metadata.labels.fleet: <root-app>`, so you can act on the whole set from the CLI (see [Syncing](#syncing)).
-
-## Syncing
-
-Sync is where Git reaches the cluster. Most sync trouble comes from prune, hooks (Jobs that run before or after a sync), or a sync window.
+Sync is where Git reaches the cluster. Most sync trouble comes from three places: prune, hooks, or a sync window. Hooks are resources, usually Jobs, that carry the `argocd.argoproj.io/hook` annotation and run at a set phase, such as `PreSync` (before the main apply) or `PostSync` (after it).
 
 Sync one application:
 
@@ -299,7 +453,7 @@ $ argocd app sync <app> --dry-run
 ```
 
 :::caution
-`--prune` deletes live resources that are no longer in Git. A bad revision, a path typo, or an empty render prunes the whole application's resources. Run the dry-run first and read the delete list.
+`--prune` deletes live resources that are no longer in Git. A bad revision, a path typo, or an empty render prunes all of the application's resources. Run the dry run first and read the delete list.
 :::
 
 Sync and delete what Git no longer defines:
@@ -308,7 +462,7 @@ Sync and delete what Git no longer defines:
 $ argocd app sync <app> --prune
 ```
 
-Sync a single resource instead of the whole application, as `GROUP:KIND:NAME` (leave the group empty for core kinds, as in `:Service:web`):
+Sync a single resource instead of the whole application, as `GROUP:KIND:NAME`. Leave the group empty for core kinds, as in `:Service:web`:
 
 ```console
 $ argocd app sync <app> --resource apps:Deployment:web
@@ -326,15 +480,15 @@ Sync every Application that carries a label, such as the children of an App of A
 $ argocd app sync -l fleet=<root-app>
 ```
 
-Argo CD 3.0 changed resource tracking from the `app.kubernetes.io/instance` label to an annotation, so older runbooks that select children with `-l app.kubernetes.io/instance=<root-app>` match nothing on a default 3.x install. Use a label you set yourself in Git.
+Argo CD 3.0 changed resource tracking from the `app.kubernetes.io/instance` label to an annotation. Older runbooks that select children with `-l app.kubernetes.io/instance=<root-app>` match nothing on a default 3.x install. Use a label you set yourself in Git.
 
-Retry a flaky sync automatically, with backoff between attempts:
+Retry a failed sync automatically, with a longer wait before each new attempt:
 
 ```console
 $ argocd app sync <app> --retry-limit 3
 ```
 
-Check the project's sync windows before blaming anything else; a deny window blocks syncs:
+When a sync is refused, check the project's sync windows first; a deny window blocks syncs during its time range:
 
 ```console
 $ argocd proj windows list <project>
@@ -346,7 +500,7 @@ Stop a sync operation that is stuck:
 $ argocd app terminate-op <app>
 ```
 
-The sync flags that change behavior, not only output:
+These sync flags change behavior, not only output:
 
 | Flag | Effect |
 | --- | --- |
@@ -360,9 +514,9 @@ The sync flags that change behavior, not only output:
 | `--async` | Return immediately instead of waiting. |
 | `--retry-limit <n>` | Retry a failed sync with backoff. |
 
-## Diff and Drift
+## See What Differs Between Git and the Cluster
 
-Before or after a sync, diff shows exactly what differs between the rendered target state and the live cluster. The command exits 0 when there is no diff, 1 when a diff exists, and 2 on an error, which makes it usable as a CI gate.
+A diff shows exactly what differs between the rendered target state (what Git says) and the live cluster. Read it before a sync to see what will change, and after a sync to find drift, meaning live changes nobody made in Git. The command exits 0 when there is no diff, 1 when a diff exists, and 2 on an error, so you can use it as a gate in a CI pipeline.
 
 Show the live-versus-target diff:
 
@@ -384,7 +538,7 @@ $ argocd app diff <app> --local ./apps/web --server-side-generate
 
 With `--server-side-generate`, the CLI uploads files matching `*.yaml`, `*.yml`, `*.json`, `*.tpl` and `Chart.lock` by default (the last two were added in 3.6). Passing `--local-include` replaces that list rather than adding to it, so a Kustomize app that reads `.env` files must list every pattern it needs.
 
-A **refresh** recomputes sync status from Git and the live cluster, using cached rendered manifests where Git has not changed. A **hard refresh** also discards the rendered-manifest cache and renders from scratch; use it when the repository moved but the diff looks stale.
+A **refresh** recomputes sync status from Git and the live cluster, and uses cached rendered manifests where Git has not changed. A **hard refresh** also discards the rendered-manifest cache and renders from scratch. Use a hard refresh when the repository changed but the diff looks stale.
 
 Refresh while fetching status:
 
@@ -398,9 +552,9 @@ Hard refresh, invalidating the manifest cache:
 $ argocd app get <app> --hard-refresh
 ```
 
-## History and Rollback
+## Roll Back a Bad Deploy
 
-Every sync records a history entry with its revision, which gives you a fast way back while you fix Git.
+Every sync records a history entry with its revision. Rollback re-applies one of those earlier entries, which gets the cluster back to a working state while you fix Git.
 
 Show the deployment history and IDs:
 
@@ -409,7 +563,7 @@ $ argocd app history <app>
 ```
 
 :::caution
-Rollback re-applies an old revision and changes nothing in Git. Argo CD refuses to roll back an application with automated sync enabled, so disable automation first; the application then shows `OutOfSync` until you revert the commit in Git and re-enable automation.
+Rollback re-applies an old revision and changes nothing in Git. Argo CD refuses to roll back an application with automated sync enabled, so disable automation first. The application then shows `OutOfSync` until you revert the commit in Git and re-enable automation.
 :::
 
 Turn off automated sync:
@@ -430,11 +584,29 @@ Roll back to the immediately previous version by omitting the ID:
 $ argocd app rollback <app>
 ```
 
-## Health and Troubleshooting
+Then fix Git so the bad change does not come back. In your clone of the repository, revert the bad commit ([the Git manual](/docs/git/) covers revert):
 
-When an application is synced but not working, read status in this order: which resources, what they say, what the controller did.
+```console
+$ git revert <sha>
+```
 
-The health states you will read all day:
+Push the revert to the branch the application tracks:
+
+```console
+$ git push origin main
+```
+
+Turn automated sync back on once Git holds the good state. Turning automated sync off also cleared prune and self-heal, so this command sets them again. Leave out `--auto-prune` and `--self-heal` if the application did not use them:
+
+```console
+$ argocd app set <app> --sync-policy automated --auto-prune --self-heal
+```
+
+## Find Out Why an Application Is Not Healthy
+
+When an application is synced but not working, read its status in this order: which resources are unhealthy, what those resources say, and what the controller did.
+
+These are the health states you read most:
 
 | State | Meaning |
 | --- | --- |
@@ -443,7 +615,7 @@ The health states you will read all day:
 | `Degraded` | Failed, or missed its progress deadline. |
 | `Suspended` | Intentionally paused, such as a suspended CronJob. |
 | `Missing` | In Git, not on the cluster. |
-| `Unknown` | Health assessment failed or returned no status; see [When It Breaks](#when-it-breaks). |
+| `Unknown` | Health assessment failed or returned no status; see [Resources Show Unknown Health](#resources-show-unknown-health). |
 
 List every resource the application manages, with health and sync state:
 
@@ -457,7 +629,7 @@ Show the same resources as a parent-child tree, the way the UI draws them:
 $ argocd app get <app> --output tree
 ```
 
-Tail logs from the application's Pods, filtered to one workload:
+Follow logs from the application's Pods, filtered to one workload:
 
 ```console
 $ argocd app logs <app> --kind Deployment --name web --follow
@@ -469,7 +641,7 @@ Show the last lines from a specific container:
 $ argocd app logs <app> --container app --tail 100
 ```
 
-The CLI has no `app events` subcommand; read the Application object's events from the cluster where Argo CD runs:
+The CLI has no `app events` subcommand. Read the Application object's events from the cluster where Argo CD runs:
 
 ```console
 $ kubectl describe application <app> -n argocd
@@ -493,65 +665,37 @@ Show the current or last operation when a sync misbehaves:
 $ argocd app get <app> --show-operation
 ```
 
-## Repos and Credentials
+### Read the Argo CD Component Logs
 
-Argo CD needs read access to every repository an Application uses. Register each repository once with its credentials; a credential template (`repocreds`) covers a whole URL prefix, so new repositories under it need nothing more.
+When the CLI output does not explain a failure, read the logs of the Argo CD components themselves. Each component logs a different part of the work.
 
-List registered repositories and their connection state:
-
-```console
-$ argocd repo list
-```
-
-Add an HTTPS Git repository with a username and token:
+Show recent API server logs (sign-in, RBAC and API errors):
 
 ```console
-$ argocd repo add https://git.example.test/org/fleet.git --username git --password <token>
+$ kubectl logs -n argocd deployment/argocd-server --tail 100
 ```
 
-Add a Git repository over SSH with a private key:
+Show recent application controller logs, where sync and health decisions happen:
 
 ```console
-$ argocd repo add git@git.example.test:org/fleet.git --ssh-private-key-path ~/.ssh/id_ed25519
+$ kubectl logs -n argocd statefulset/argocd-application-controller --tail 100
 ```
 
-Add an SSH repository on a nonstandard port; this form requires the `ssh://` URL style:
+Show recent repo server logs, where rendering and Git fetches happen:
 
 ```console
-$ argocd repo add ssh://git@git.example.test:2222/org/fleet.git --ssh-private-key-path ~/.ssh/id_ed25519
+$ kubectl logs -n argocd deployment/argocd-repo-server --tail 100
 ```
 
-Add a Helm repository:
+## Limit Teams With Projects and RBAC
+
+Projects are how Argo CD separates teams. A project limits what its applications may deploy, from which repositories, and to which clusters and namespaces. It also carries roles and sync windows. Every Application belongs to one project. The built-in `default` project allows everything, so create a tighter project for each team.
+
+Create a project that allows one repository and one destination namespace:
 
 ```console
-$ argocd repo add https://charts.example.test --type helm --name charts
+$ argocd proj create <project> --src https://git.example.test/org/fleet.git --dest https://kubernetes.default.svc,<namespace>
 ```
-
-Add an OCI registry that hosts Helm charts:
-
-```console
-$ argocd repo add registry.example.test/charts --type helm --name charts --enable-oci --username <user> --password <token>
-```
-
-Plain manifests published as OCI artifacts use `--type oci` with an `oci://` URL instead.
-
-Add credentials for every repository under a URL prefix:
-
-```console
-$ argocd repocreds add https://git.example.test/org/ --username git --password <token>
-```
-
-List credential templates:
-
-```console
-$ argocd repocreds list
-```
-
-Repository credentials are stored as Kubernetes Secrets in the `argocd` namespace. Keep the source of those Secrets out of plain Git; [the Secrets manual](/docs/secrets/) covers the options.
-
-## Projects
-
-Projects are Argo CD's tenancy boundary. A project bounds what its applications may deploy, from where, and to where, and carries roles and sync windows. Every Application belongs to one; the built-in `default` project allows everything, so create tighter projects for each team.
 
 List projects:
 
@@ -565,19 +709,23 @@ Show one project's restrictions:
 $ argocd proj get <project>
 ```
 
-List a project's roles; roles carry JWT tokens and policies for automation:
+Project roles give automation, such as a CI pipeline, a JSON Web Token (JWT) and a policy limited to that project. List a project's roles:
 
 ```console
 $ argocd proj role list <project>
 ```
 
-Test what your login can do before blaming RBAC:
+Argo CD RBAC rules live in the `argocd-rbac-cm` ConfigMap. Test what your login can do before you change any rule:
 
 ```console
 $ argocd account can-i sync applications '<project>/<app>'
 ```
 
-## Admin Operations
+When a rule seems wrong, see [Permission Denied in One Client but Not the Other](#permission-denied-in-one-client-but-not-the-other).
+
+## Back Up, Restore and Upgrade Argo CD
+
+Your workloads are defined in Git, so you can rebuild them from Git. What Git does not hold is Argo CD's own state: registered repositories and clusters, credentials, projects, and settings. Back that state up, and back up the clusters themselves with a tool such as [Velero](/docs/velero/).
 
 The `argocd admin` commands run against the Kubernetes API with your kubeconfig, not through the API server, so they work when the API server is down.
 
@@ -605,43 +753,61 @@ Restore from the backup:
 $ argocd admin import -n argocd argocd-backup.yaml
 ```
 
-Tail the API server logs:
+### Upgrade to a New Release
+
+Before a minor upgrade, read the upgrade notes for every minor you cross. Argo CD 3.0 made breaking changes that still surprise teams moving from 2.x: annotation-based tracking (see [Sync Applications](#sync-applications)) and stricter RBAC (see [Permission Denied in One Client but Not the Other](#permission-denied-in-one-client-but-not-the-other)). Argo CD 3.6 changed diffing for applications that use server-side apply (see [CRD Sync Fails With Annotation Too Long](#crd-sync-fails-with-annotation-too-long)). Take an `argocd admin export` backup first.
+
+With the manifest install, apply the same command as the install, with the new release tag in place of `v3.6.6`:
 
 ```console
-$ kubectl logs -n argocd deployment/argocd-server --tail 100
+$ kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/<new-tag>/manifests/install.yaml
 ```
 
-Tail the application controller, where sync and health decisions happen:
+With the Helm install, upgrade to the chart version whose `appVersion` matches the new release:
 
 ```console
-$ kubectl logs -n argocd statefulset/argocd-application-controller --tail 100
+$ helm upgrade argocd argo/argo-cd --version <chart-version> --namespace argocd -f values.yaml
 ```
 
-Tail the repo server, where rendering and Git fetches happen:
-
-```console
-$ kubectl logs -n argocd deployment/argocd-repo-server --tail 100
-```
-
-Before a minor upgrade, read the upgrade notes for every minor you cross. Argo CD 3.0 made breaking changes that still surprise teams moving from 2.x (annotation-based tracking and stricter RBAC, covered below), and 3.6 changed diffing for applications that use server-side apply.
+Then run `kubectl get pods -n argocd` and wait until every Pod is `Running` again, and update the CLI to the same release.
 
 ## When It Breaks
 
+Each entry starts with the symptom you see, then gives the cause, the command that confirms it, and the fix.
+
 ### Install Fails With Annotation Too Long
 
-Symptom: `kubectl apply -f install.yaml` fails immediately with `metadata.annotations: Too long: must have at most 262144 bytes`, before Argo CD runs at all.
+Symptom: `kubectl apply -f install.yaml` fails at once with `metadata.annotations: Too long: must have at most 262144 bytes`, before Argo CD runs at all.
 
-Cause: a plain `kubectl apply` stores the whole manifest in the `kubectl.kubernetes.io/last-applied-configuration` annotation, and the Application CRD exceeds that limit on its own. Re-run with server-side apply, which the install command above already uses:
+Cause: a plain `kubectl apply` stores the whole manifest in the `kubectl.kubernetes.io/last-applied-configuration` annotation, and the Application CRD alone exceeds that limit. Re-run with server-side apply, which the install command in [On Kubernetes With Manifests](#on-kubernetes-with-manifests) already uses:
 
 ```console
 $ kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/install.yaml
 ```
 
-If a runbook or script strips `--server-side` to make an older `kubectl` happy, upgrade `kubectl` instead; the CRD does not fit in a client-side annotation regardless of version.
+If a runbook or script removes `--server-side` to work with an older `kubectl`, upgrade `kubectl` instead. The CRD does not fit in a client-side annotation with any `kubectl` version.
 
-### OutOfSync That Will Not Converge
+### Sync Fails Because the Namespace Does Not Exist
 
-Symptom: the application reports `OutOfSync` seconds after every successful sync, forever.
+Symptom: the first sync of a new application fails, and the sync result says `namespaces "<namespace>" not found`.
+
+Cause: Argo CD does not create the destination namespace unless you ask it to. Confirm the namespace is missing on the destination cluster:
+
+```console
+$ kubectl get namespace <namespace>
+```
+
+Fix: add the `CreateNamespace=true` sync option to the Application (see [Define an Application in Git](#define-an-application-in-git)), or set it on the existing application:
+
+```console
+$ argocd app set <app> --sync-option CreateNamespace=true
+```
+
+Then sync again.
+
+### App Shows OutOfSync Again Right After Every Sync
+
+Symptom: the application reports `OutOfSync` seconds after every successful sync, and never settles.
 
 See exactly which fields differ:
 
@@ -649,17 +815,32 @@ See exactly which fields differ:
 $ argocd app diff <app>
 ```
 
-Three usual causes. A controller mutates fields after apply (replicas under a HorizontalPodAutoscaler, injected sidecars, webhook defaults): add an `ignoreDifferences` entry to the Application spec for that field. Resources deleted from Git but still live: sync with `--prune`. Hook resources regenerated on every render (generated names): mark them with the `argocd.argoproj.io/hook-delete-policy` annotation so each run cleans up.
+There are three usual causes:
 
-Apply the prune case:
+1. A controller changes fields after apply, such as replicas under a HorizontalPodAutoscaler (HPA), injected sidecar containers, or defaults set by an admission webhook. Add an `ignoreDifferences` entry to the Application spec for that field.
+2. Resources deleted from Git are still live. Sync with `--prune`.
+3. Hook resources get a generated name on every render. Add the `argocd.argoproj.io/hook-delete-policy` annotation so each run cleans up the last one.
+
+For the first cause, this entry in the Application spec tells Argo CD to ignore the replica count that an HPA manages:
+
+```yaml
+spec:
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+```
+
+For the second cause, sync with prune:
 
 ```console
 $ argocd app sync <app> --prune
 ```
 
-### Health Stuck Unknown
+### Resources Show Unknown Health
 
-Symptom: resources show `Unknown` health and the application never goes green, usually custom resources whose health check fails or returns no status.
+Symptom: resources show `Unknown` health and the application never turns `Healthy`. These are usually custom resources whose health check fails or returns no status.
 
 Confirm which kinds are `Unknown`:
 
@@ -667,15 +848,34 @@ Confirm which kinds are `Unknown`:
 $ argocd app resources <app>
 ```
 
-Fix it by adding a Lua health check for that kind under `resource.customizations.health.<group>_<kind>` in the `argocd-cm` ConfigMap, then hard refresh:
+Fix it by adding a health check for that kind in the `argocd-cm` ConfigMap, under the key `resource.customizations.health.<group>_<kind>`. Health checks are written in Lua, a small scripting language. They read the object as `obj` and return a status and a message. This example marks a `Widget` from the `example.com` group `Healthy` when its `Ready` condition is `True`:
+
+```yaml
+data:
+  resource.customizations.health.example.com_Widget: |
+    hs = {}
+    hs.status = "Progressing"
+    hs.message = "Waiting for Ready condition"
+    if obj.status ~= nil and obj.status.conditions ~= nil then
+      for i, condition in ipairs(obj.status.conditions) do
+        if condition.type == "Ready" and condition.status == "True" then
+          hs.status = "Healthy"
+          hs.message = condition.message
+        end
+      end
+    end
+    return hs
+```
+
+After you change `argocd-cm`, hard refresh the application:
 
 ```console
 $ argocd app get <app> --hard-refresh
 ```
 
-### Sync Stuck on a PreSync Hook
+### Sync Hangs on a PreSync Hook
 
-Symptom: the operation phase sits in `Running` with a PreSync hook (usually a Job) that never completes; nothing else applies until it does.
+Symptom: the operation phase stays at `Running`, with a PreSync hook (usually a Job) that never completes. Nothing else applies until the hook finishes.
 
 Identify the hook and its state:
 
@@ -697,31 +897,47 @@ $ argocd app terminate-op <app>
 
 ### Repository Connection Failed
 
-Symptom: `repo list` shows `Failed`, or syncs error with `knownhosts: key is unknown` for SSH or `x509: certificate signed by unknown authority` for HTTPS.
+Symptom: `argocd repo list` shows `Failed`, or syncs fail with `knownhosts: key is unknown` for SSH or `x509: certificate signed by unknown authority` for HTTPS.
 
-Check the connection state:
+Check the connection state and its message:
 
 ```console
 $ argocd repo list
 ```
 
-Trust the Git server's SSH host key:
+For the SSH error, Argo CD does not know the Git server's host key yet. Add it:
 
 ```console
 $ ssh-keyscan git.example.test | argocd cert add-ssh --batch
 ```
 
-Trust a private certificate authority for the Git server:
+For the HTTPS error, the Git server's certificate comes from a private certificate authority. Trust that certificate authority for the Git server:
 
 ```console
 $ argocd cert add-tls git.example.test --from ./ca.crt
 ```
 
-[The SSH manual](/docs/ssh/) and [the TLS Certificates manual](/docs/tls_certificates/) cover host keys and private certificate authorities in depth.
+If neither error appears, check the credentials: re-add the repository with a valid token or key. [The SSH manual](/docs/ssh/) and [the TLS Certificates manual](/docs/tls_certificates/) cover host keys and private certificate authorities in depth.
+
+### CLI Hangs or Fails Through a Load Balancer
+
+Symptom: the web UI works, but `argocd login` or other CLI commands hang, time out, or fail with gRPC errors.
+
+Cause: a load balancer, ingress or proxy between you and the server does not pass HTTP/2, which gRPC needs. Confirm it by retrying the same command with `--grpc-web`:
+
+```console
+$ argocd login argocd.example.test --sso --grpc-web
+```
+
+Fix: if that works, add `--grpc-web` to every command, or set it once for your shell with the `ARGOCD_OPTS` environment variable, which the CLI reads for default flags:
+
+```console
+$ export ARGOCD_OPTS='--grpc-web'
+```
 
 ### Permission Denied in One Client but Not the Other
 
-Symptom: an action works in the CLI and returns `permission denied` in the UI, or the reverse. Both clients use the same RBAC rules; the difference is almost always which account or SSO group you are logged in as in each.
+Symptom: an action works in the CLI and returns `permission denied` in the UI, or the reverse. Both clients use the same RBAC rules. The difference is nearly always the account or SSO group you are logged in as in each one.
 
 Confirm the subject each client runs as:
 
@@ -741,11 +957,11 @@ Fix the policy in the `argocd-rbac-cm` ConfigMap (`policy.csv`), mapping the SSO
 $ argocd admin settings rbac can role:deployers sync application '<project>/<app>' --policy-file policy.csv
 ```
 
-After an upgrade from 2.x, two 3.0 changes cause new denials. The `update` and `delete` actions on an application no longer cover its managed resources; grant `update/*` or `delete/*` explicitly. Viewing Pod logs now always requires an explicit `logs, get` permission.
+After an upgrade from 2.x, two 3.0 changes cause new denials. The `update` and `delete` actions on an application no longer cover its managed resources, so grant `update/*` or `delete/*` explicitly. Viewing Pod logs now always requires an explicit `logs, get` permission.
 
-### Application Stuck Deleting
+### Application Will Not Finish Deleting
 
-Symptom: `argocd app delete` hangs and the Application sits in a deleting state indefinitely, usually because the destination cluster is unreachable so the cascade cannot finish.
+Symptom: `argocd app delete` hangs, and the Application stays in a deleting state with no end. This usually happens because the destination cluster is unreachable, so the cascade delete cannot finish.
 
 Check the finalizer holding it open:
 
@@ -753,8 +969,10 @@ Check the finalizer holding it open:
 $ kubectl get application <app> -n argocd -o jsonpath='{.metadata.finalizers}'
 ```
 
+First try to make the destination cluster reachable again (`argocd cluster list` shows its connection state); the delete then completes on its own.
+
 :::caution
-Removing the `resources-finalizer.argocd.argoproj.io` finalizer deletes only the Application object; every resource it managed stays live on the destination cluster, unmanaged, and you must clean them up yourself.
+Removing the `resources-finalizer.argocd.argoproj.io` finalizer deletes only the Application object. Every resource it managed stays live on the destination cluster, unmanaged, and you must clean them up yourself.
 :::
 
 Release the stuck Application:
@@ -763,9 +981,9 @@ Release the stuck Application:
 $ kubectl patch application <app> -n argocd --type merge -p '{"metadata":{"finalizers":null}}'
 ```
 
-### Stale Diff After a Force-Push
+### Diff Shows Old Content After a Force-Push
 
-Symptom: syncs fail with a revision that no longer exists, or the diff shows content Git no longer contains, after history was rewritten upstream.
+Symptom: someone force-pushed (rewrote history on the remote branch). Now syncs fail with a revision that no longer exists, or the diff shows content Git no longer contains.
 
 Throw away the cached manifests for the application:
 
@@ -773,7 +991,7 @@ Throw away the cached manifests for the application:
 $ argocd app get <app> --hard-refresh
 ```
 
-If every application on that repository is affected, restart the repo server to drop its cache wholesale:
+If every application on that repository is affected, restart the repo server to drop its whole cache:
 
 ```console
 $ kubectl rollout restart deployment/argocd-repo-server -n argocd
@@ -781,7 +999,7 @@ $ kubectl rollout restart deployment/argocd-repo-server -n argocd
 
 ### CRD Sync Fails With Annotation Too Long
 
-Symptom: syncing a large CRD fails with `metadata.annotations: Too long: must have at most 262144 bytes`. Client-side apply stores the whole object in the `kubectl.kubernetes.io/last-applied-configuration` annotation, and big CRDs exceed the limit.
+Symptom: syncing a large CRD fails with `metadata.annotations: Too long: must have at most 262144 bytes`. This is the same limit as [Install Fails With Annotation Too Long](#install-fails-with-annotation-too-long): client-side apply stores the whole object in the `kubectl.kubernetes.io/last-applied-configuration` annotation, and big CRDs exceed it.
 
 Sync that application with server-side apply:
 
@@ -789,7 +1007,7 @@ Sync that application with server-side apply:
 $ argocd app sync <app> --server-side
 ```
 
-To make it permanent, add the `ServerSideApply=true` sync option to the Application spec, or set the `argocd.argoproj.io/sync-options: ServerSideApply=true` annotation on the one resource in Git. Since 3.6, applications with this option also compute diffs server-side, which adds load on the Kubernetes API server and lets validating webhooks reject a change at diff time.
+To make it permanent, add the `ServerSideApply=true` sync option to the Application spec, or set the `argocd.argoproj.io/sync-options: ServerSideApply=true` annotation on the one resource in Git. Since 3.6, applications with this option also compute diffs on the Kubernetes API server. That adds load on the API server, and lets validating webhooks reject a change when Argo CD computes the diff, before any sync.
 
 ## Quick Reference
 
@@ -798,8 +1016,11 @@ To make it permanent, add the `ServerSideApply=true` sync option to the Applicat
 | Install (manifests) | `kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/install.yaml` |
 | Install (Helm) | `helm install argocd argo/argo-cd --version 10.20.9 --namespace argocd --create-namespace -f values.yaml` |
 | Verify the install | `kubectl get pods -n argocd` |
-| Log in | `argocd login <server> --sso` (or `--username admin`) |
+| First admin password | `argocd admin initial-password -n argocd` |
+| Log in | `argocd login <server> --sso` (or `--username admin`; add `--grpc-web` through a proxy) |
 | Who am I | `argocd account get-user-info` |
+| Add a repository | `argocd repo add <url> --username git --password <token>` |
+| Add a cluster | `argocd cluster add <context-name>` |
 | List apps | `argocd app list` |
 | App status | `argocd app get <app>` (`--refresh`, `--hard-refresh`) |
 | Resource tree | `argocd app get <app> --output tree` |
@@ -809,8 +1030,9 @@ To make it permanent, add the `ServerSideApply=true` sync option to the Applicat
 | Wait for healthy | `argocd app wait <app> --timeout 300` |
 | Stop a stuck sync | `argocd app terminate-op <app>` |
 | History and rollback | `argocd app history <app>`, then `argocd app rollback <app> <id>` |
+| Create a project | `argocd proj create <project> --src <repo-url> --dest <server>,<namespace>` |
 | Check a permission | `argocd account can-i <action> applications '<project>/<app>'` |
-| Back up | `argocd admin export -n argocd > backup.yaml` |
+| Back up | `argocd admin export -n argocd > argocd-backup.yaml` |
 
 | Setting | Default |
 | --- | --- |
@@ -818,15 +1040,16 @@ To make it permanent, add the `ServerSideApply=true` sync option to the Applicat
 | Automated prune and self-heal | Off |
 | Resource tracking | Annotation (since 3.0) |
 | Install namespace | `argocd` |
+| In-cluster destination | `https://kubernetes.default.svc` |
 | CLI config | `~/.config/argocd/config` |
 
 ## Sources
 
 - [Argo CD command reference](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd/) (every `argocd` command and flag used here, diff exit codes)
-- [Getting started](https://argo-cd.readthedocs.io/en/stable/getting_started/) (install manifest, CLI install, initial password, port-forward login)
+- [Getting started](https://argo-cd.readthedocs.io/en/stable/getting_started/) (install manifest, CLI install, initial password, port-forward login, `argocd cluster add` and the `argocd-manager` ServiceAccount)
 - [`argo-helm` chart `argo-cd` on Artifact Hub](https://artifacthub.io/packages/helm/argo/argo-cd) (chart version, `appVersion`, and the values this manual sets)
 - [Automated sync policy](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/) (prune and self-heal defaults, refresh interval, rollback restriction)
-- [Sync options](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/) (server-side apply and other sync options)
+- [Sync options](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/) (`CreateNamespace=true`, server-side apply and other sync options)
 - [Diffing customization](https://argo-cd.readthedocs.io/en/stable/user-guide/diffing/) (`ignoreDifferences`)
 - [Resource health](https://argo-cd.readthedocs.io/en/stable/operator-manual/health/) (health states and Lua health checks)
 - [RBAC configuration](https://argo-cd.readthedocs.io/en/stable/operator-manual/rbac/) (policy format and actions)

@@ -10,7 +10,7 @@ Download the [Servers and Out-of-Band Management PDF](/field-manuals/servers_oob
 
 ## About This Manual
 
-This manual covers the physical server under a platform: the baseboard management controller (BMC) and its protocols, IPMI and Redfish; UEFI settings; storage controllers and disk health; host NICs; bare-metal provisioning; fleet firmware updates; BMC security; and hardware monitoring. It leaves out operating system hardening, which the [Linux Hardening Field Manual](/docs/linux_hardening/) and the [Node and VM Hardening Field Manual](/docs/node_hardening/) own; switch configuration, which the [Network Switches Field Manual](/docs/network_switches/) owns; and small or rugged devices at remote sites, which the [Edge Hardware Field Manual](/docs/edge_hardware/) owns. It is for platform engineers who own rack servers end to end. Read the [Networking Field Manual](/docs/networking/) first, and the [Prometheus Field Manual](/docs/prometheus/) before the monitoring section.
+This manual covers the physical server under a platform: the baseboard management controller (BMC) and its protocols, IPMI and Redfish; UEFI settings; storage controllers and disk health; host NICs; bare-metal provisioning; fleet firmware updates; BMC security; and hardware monitoring. It leaves out operating system hardening, which the [Linux Hardening Field Manual](/docs/linux_hardening/) and the [Node and VM Hardening Field Manual](/docs/node_hardening/) own; switch configuration, which the [Network Switches Field Manual](/docs/network_switches/) owns; and small or rugged devices at remote sites, which the [Edge Hardware Field Manual](/docs/edge_hardware/) owns. It is for platform engineers who own rack servers end to end. Read the [Networking Field Manual](/docs/networking/) first, and the [Prometheus Field Manual](/docs/prometheus/) before the monitoring section. Where to start: to reach or restart a hung host, go to [Talk to a BMC With IPMI and Redfish](#talk-to-a-bmc-with-ipmi-and-redfish); to install a new server, [Provision Bare Metal](#provision-bare-metal); to get alerts on hardware faults, [Deploy Hardware Monitoring](#deploy-hardware-monitoring); and when something has already failed, [When It Breaks](#when-it-breaks).
 
 It was written against the DMTF Redfish schema bundle **2026.2** (DSP8010), ipmitool **1.8.19**, smartmontools **7.5**, nvme-cli **3.3**, iPXE **2.0.0**, MAAS **3.8**, Tinkerbell **0.26.0**, Metal3 Bare Metal Operator **0.14.3**, and the Prometheus IPMI exporter **1.10.1** with its community Helm chart **0.8.2**, and checked against the DMTF schemas and each project's documentation and release pages on 2026-12-12. Metal3 is a CNCF incubating project and Tinkerbell a CNCF sandbox project, as listed on cncf.io that day. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
@@ -26,14 +26,14 @@ When a host hangs, SSH is gone, but the BMC still answers. Through it you can:
 | Console | Show the host's screen over the network (KVM, keyboard-video-mouse), or its serial console as text (Serial over LAN, SOL). | Watch the boot stop at a firmware prompt. |
 | Virtual media | Present an ISO image from a network server to the host as a USB or DVD drive. | Boot an installer without a USB stick. |
 | Sensors and event log | Read temperatures, fans, voltages and power draw, and keep a System Event Log (SEL) of hardware faults. | See that a memory module logged correctable errors all week. |
-| Firmware | Update the BMC, the system firmware (UEFI), and often disk, NIC and controller firmware. | Patch a BMC vulnerability across 200 servers. |
+| Firmware | Update the BMC, the system firmware that starts the host (UEFI, Unified Extensible Firmware Interface), and often disk, NIC and controller firmware. | Patch a BMC vulnerability across 200 servers. |
 | Inventory | Report model, serial number, components and their firmware versions. | Find every server still on an old NIC firmware. |
 
 The BMC usually has a dedicated management port. Some servers can also share a host NIC port with it (often called shared LOM, LAN on motherboard). A dedicated port on a separate management network is the safer default, because whoever reaches the BMC controls the server below the operating system; [Secure the BMC](#secure-the-bmc) explains why.
 
 Two protocols talk to a BMC. IPMI (Intelligent Platform Management Interface) is the older one: a binary protocol over UDP port 623 that nearly every server BMC still speaks. Redfish, published by the DMTF (Distributed Management Task Force), is the modern one: a REST API returning JSON over HTTPS on port 443. The companies that wrote IPMI have stated that no further updates to its specification are planned, and Intel's IPMI page points to Redfish. You will meet both for years.
 
-A concrete case: a new server arrives. You change its BMC password, and through Redfish set UEFI boot mode, Secure Boot and a one-time PXE boot, then reset it. It installs over the network. From then on, an exporter reads its sensors through the BMC, and an alert fires when a fan fails.
+A concrete case: a new server arrives. You change its BMC password, and through Redfish set UEFI boot mode, Secure Boot and a one-time PXE boot (a boot from the network), then reset it. It installs over the network. From then on, an exporter reads its sensors through the BMC, and an alert fires when a fan fails.
 
 ## Talk to a BMC With IPMI and Redfish
 
@@ -41,7 +41,9 @@ Every later task uses one of these protocols, so learn both on a lab server. The
 
 ### Use `ipmitool`
 
-ipmitool is the common IPMI client; its upstream moved from GitHub to Codeberg, and 1.8.19 is the release distributions package. Remote BMCs use the `lanplus` interface (IPMI 2.0 RMCP+), which authenticates and encrypts the session. Since 1.8.19 the default cipher suite is 17 (HMAC-SHA256, AES-CBC-128); earlier versions defaulted to the weaker suite 3.
+ipmitool is the common IPMI client. Install the `ipmitool` package from your distribution. Its upstream project moved from GitHub to Codeberg, and distributions package release 1.8.19.
+
+Remote BMCs use the `lanplus` interface: IPMI 2.0 over RMCP+ (Remote Management Control Protocol, the IPMI 2.0 session protocol), which authenticates and encrypts the session. A cipher suite is a numbered set of algorithms for login, integrity and encryption. Since 1.8.19 the default cipher suite is 17 (HMAC-SHA256, AES-CBC-128); earlier versions defaulted to the weaker suite 3. Some older BMCs do not offer suite 17; [ipmitool Cannot Establish an RMCP+ Session](#ipmitool-cannot-establish-an-rmcp-session) covers that case.
 
 The `-E` option reads the password from the `IPMI_PASSWORD` environment variable, which keeps it out of the process list. Read it without echoing:
 
@@ -61,6 +63,14 @@ Ask for the host's power state:
 $ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis power status
 ```
 
+The next command hard-resets the host, the same as pressing its reset button. Anything the host had not written to disk is lost. Use it on a host that is hung:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis power reset
+```
+
+The other power commands are `on`, `off` (cut power at once), `cycle` (power off, then on) and `soft` (ask the operating system to shut down cleanly through ACPI, the firmware power interface). Use `soft` first when the host still responds.
+
 List every sensor with its reading and status:
 
 ```console
@@ -79,19 +89,41 @@ Set the next boot, and only the next boot, to PXE in UEFI mode:
 $ ipmitool -I lanplus -H 192.0.2.10 -U operator -E chassis bootdev pxe options=efiboot
 ```
 
-Attach to the serial console. Type `~.` at the start of a line to leave:
+Attach to the serial console. Type `~.` at the start of a line to leave. If you run ipmitool inside an SSH session, type `~~.` instead, because SSH takes a single `~.` for itself and closes your SSH connection:
 
 ```console
 $ ipmitool -I lanplus -H 192.0.2.10 -U operator -E sol activate
 ```
 
-SOL shows output only when firmware and kernel send their console to serial (for example `console=ttyS0,115200`); otherwise use the graphical KVM.
+SOL shows output only when firmware and kernel send their console to serial (for example `console=ttyS0,115200`); otherwise use the graphical KVM. A BMC allows one SOL session at a time. If ipmitool reports that the SOL payload is already active on another session, someone else holds it, or an old session did not close. Free it, then activate again:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E sol deactivate
+```
+
+### Run `ipmitool` on the Host Itself
+
+When the host still runs but its BMC does not answer on the network, ipmitool on the host can talk to the BMC through the kernel IPMI driver. This is called in-band access. It needs root, but no network and no BMC password. Load the device interface module, which creates `/dev/ipmi0` (most servers load the `ipmi_si` driver under it automatically; if `/dev/ipmi0` is still missing, load `ipmi_si` the same way):
+
+```console
+$ sudo modprobe ipmi_devintf
+```
+
+Print the BMC's network settings: its address, how it got the address (static or DHCP), its MAC address and its VLAN tag. The LAN channel is usually 1, but some vendors use another number:
+
+```console
+$ sudo ipmitool lan print 1
+```
+
+[The BMC Does Not Answer on the Network](#the-bmc-does-not-answer-on-the-network) uses this output.
 
 ### Use Redfish
 
-A Redfish service is a tree of JSON resources under `/redfish/v1`. The service root is the only resource readable without credentials. Three collections matter most: `Systems` (the host: power, boot, BIOS, Secure Boot), `Chassis` (the enclosure: sensors, fans, power supplies) and `Managers` (the BMC itself: network settings, certificates, logs). Member IDs differ by vendor, so read each collection instead of guessing.
+A Redfish service is a tree of JSON resources under `/redfish/v1`. The service root is the only resource readable without credentials. Three collections matter most: `Systems` (the host: power, boot, BIOS, Secure Boot), `Chassis` (the enclosure: sensors, fans, power supplies) and `Managers` (the BMC itself: network settings, certificates, logs). A collection lists its members as links, and each link's `@odata.id` is the URI of one member. Member IDs differ by vendor (for example `1`, `System.Embedded.1` or `system`), so read each collection instead of guessing.
 
-Redfish accepts HTTP Basic authentication or a session token; Basic suits the command line. The examples trust `bmc-ca.pem`, the authority that signed the BMC certificates ([Secure the BMC](#secure-the-bmc) covers replacing the factory one), and `-u operator` makes curl prompt for the password.
+Redfish accepts HTTP Basic authentication or a session token. For a session, a client posts a user name and password to `/redfish/v1/SessionService/Sessions` and sends the returned `X-Auth-Token` header on later requests. Basic suits the command line. The examples trust `bmc-ca.pem`, the certificate authority that signed the BMC certificates, and `-u operator` makes curl prompt for the password.
+
+A new BMC presents a factory self-signed certificate, so curl stops with exit code 60 and prints `SSL certificate problem`. For that first contact only, on the isolated management network, `-k` (`--insecure`) skips the check. Use it to install a certificate from your own authority, as [Keep Firmware Current and Replace the Certificate](#keep-firmware-current-and-replace-the-certificate) describes, then stop using it.
 
 List the systems this BMC manages and note the ID in each URI:
 
@@ -123,7 +155,7 @@ $ curl -s --cacert bmc-ca.pem -u operator -X PATCH -H 'Content-Type: application
 
 `BootSourceOverrideEnabled` takes `Disabled`, `Once` or `Continuous`; `BootSourceOverrideTarget` takes values such as `Pxe`, `Cd`, `Hdd`, `Usb`, `BiosSetup` and `UefiHttp`. Some BMCs answer a `PATCH` with HTTP 428 (Precondition Required) unless an `If-Match` header carries the resource's current `@odata.etag`; read it and send it back.
 
-Sensors live under the chassis. Chassis schema 1.15 deprecated `Thermal` and `Power` in favor of `ThermalSubsystem` and `PowerSubsystem`, but many BMCs in service offer only the older pair, so check which links yours returns. Long operations such as firmware updates return a task; follow the URI in the `Location` header until its `TaskState` reads `Completed`.
+Sensors live under the chassis. Chassis schema 1.15 deprecated `Thermal` and `Power` in favor of `ThermalSubsystem` and `PowerSubsystem`, but many BMCs in service offer only the older pair, so check which links yours returns. Long operations such as firmware updates answer `202 Accepted` and return a task resource; read the task until its `TaskState` reads `Completed`, as [Roll Out in Stages: Lab, Canary, Then Waves](#roll-out-in-stages-lab-canary-then-waves) shows.
 
 ### Vendor Names for the Same Concepts
 
@@ -143,17 +175,17 @@ With the BMC reachable, the next layer is the system firmware that runs before t
 
 | Setting | Recommended Value | Why |
 | --- | --- | --- |
-| Boot mode | UEFI, with legacy CSM (Compatibility Support Module) off where still offered | Secure Boot, large GPT disks, UEFI HTTP boot and current iPXE builds assume UEFI. |
+| Boot mode | UEFI, with legacy CSM (Compatibility Support Module, the old BIOS emulation) off where still offered | Secure Boot, large GPT (GUID Partition Table) disks, UEFI HTTP boot and current iPXE builds assume UEFI. |
 | Secure Boot | On, once your boot chain is signed | Firmware refuses an unsigned bootloader or kernel. The [Linux Hardening Field Manual](/docs/linux_hardening/) covers keys, `mokutil` and TPM-bound disk encryption. |
-| TPM | Enabled, TPM 2.0 | Measured boot and disk keys sealed to the boot state. |
-| CPU virtualization | Intel VT-x or AMD-V (SVM) on | Required for KVM guests, including [KubeVirt](/docs/kubevirt/) VMs. |
+| TPM (Trusted Platform Module, a security chip that stores keys) | Enabled, TPM 2.0 | Measured boot (a record of each boot stage) and disk keys sealed to that boot state. |
+| CPU virtualization | Intel VT-x or AMD-V (SVM) on | Required for virtual machines under the Linux KVM hypervisor (a different KVM from the keyboard-video-mouse console), including [KubeVirt](/docs/kubevirt/) VMs. |
 | IOMMU | Intel VT-d or AMD-Vi on | Required for device passthrough and SR-IOV. |
 | SR-IOV | Enabled globally, then per NIC | Lets one NIC present many virtual functions. |
 | Power profile | Performance, or "OS controlled" when Linux manages power | Deep power saving adds wake-up latency to idle CPUs. |
 | Power restore policy | Last state, or always on | Decides whether the host powers on after a power cut. Redfish calls it `PowerRestorePolicy`: `AlwaysOn`, `AlwaysOff` or `LastState`. |
 | Network boot | On for the one port cabled to the provisioning network, off on the rest | A host that tries every port wastes minutes and may boot from the wrong network. |
 
-Redfish exposes these through the `Bios` resource under each system. Attribute names are vendor-defined, so read them first:
+You can set these in the firmware setup screen through the BMC console, but for more than a few servers set them through Redfish. Redfish exposes them through the `Bios` resource under each system. Attribute names are vendor-defined, so read them first:
 
 ```console
 $ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id>/Bios | jq '.Attributes'
@@ -185,25 +217,25 @@ $ ls /sys/kernel/iommu_groups | wc -l
 
 On Intel hosts the kernel may also need `intel_iommu=on` on its command line, depending on how the distribution built it.
 
-Store the attribute values per hardware model in Git and apply them with the `redfish_config` module from the `community.general` Ansible collection; the [Ansible Field Manual](/docs/ansible/) covers the workflow. Drift then becomes a diff.
+Store the attribute values per hardware model in Git and apply them with the `redfish_config` module from the `community.general` Ansible collection; the [Ansible Field Manual](/docs/ansible/) covers the workflow. When someone changes a setting by hand, the difference from Git then shows which server drifted and which setting changed.
 
-## Storage Controllers and Disk Health
+## Set Up Storage Controllers and Check Disk Health
 
-Firmware decides how the host boots; the storage controller decides what the operating system sees as a disk. That matters most when the software above it handles redundancy itself.
+Firmware decides how the host boots; the storage controller decides what the operating system sees as a disk. That matters most when the software above it handles redundancy itself. This section helps you pick the controller mode, protect its write cache, and read the health of each disk.
 
 ### Choose RAID Mode or HBA Mode
 
-A hardware RAID controller combines physical disks into a virtual drive and presents only that to the operating system. An HBA (host bus adapter), or a RAID controller in HBA, JBOD or passthrough mode, presents each physical disk as it is. Many controllers can run either way, set in their firmware menu or CLI.
+A hardware RAID controller combines physical disks into a virtual drive and presents only that to the operating system. An HBA (host bus adapter), or a RAID controller in HBA, JBOD (just a bunch of disks) or passthrough mode, presents each physical disk as it is. Many controllers can run either way, set in their firmware menu or CLI.
 
-Use hardware RAID for a boot disk pair when the operating system does not mirror its own boot disk, or for a single-host database that benefits from the controller cache. Use HBA mode for software-defined storage. Ceph, as run by [Rook](/docs/rook/), and [Longhorn](/docs/longhorn/) replicate across hosts and need each disk, its errors and its SMART data directly. Ceph's hardware guidance prefers plain HBAs, or RAID controllers in IT or JBOD mode, for its per-disk OSDs (object storage daemons), and says software mirroring (Linux MD or ZFS) is enough for boot volumes. A RAID virtual drive under Ceph hides a failing disk from the system meant to react to it.
+Use hardware RAID for a boot disk pair when the operating system does not mirror its own boot disk, or for a single-host database that benefits from the controller cache. Use HBA mode for software-defined storage. Ceph, as run by [Rook](/docs/rook/), and [Longhorn](/docs/longhorn/) replicate across hosts and need each disk, its errors and its SMART data directly. Ceph's hardware guidance prefers plain HBAs, or RAID controllers in IT (initiator target, a plain HBA firmware) or JBOD mode, for its per-disk OSDs (object storage daemons), and says software mirroring (Linux MD or ZFS) is enough for boot volumes. A RAID virtual drive under Ceph hides a failing disk from the system meant to react to it.
 
 NVMe drives usually connect directly to PCIe with no controller. Tri-mode controllers that put NVMe behind RAID are the exception; treat those like any RAID controller.
 
-### Cache and Battery
+### Protect the Controller Write Cache
 
 With write-back cache, a RAID controller acknowledges a write once it reaches controller memory, which a battery backup unit (BBU) or a supercapacitor with flash must protect through a power cut. When that protection fails or is still charging, the controller falls back to write-through (acknowledge only after the disk has the data), and latency jumps. Alert on the cache policy and protection health. Never force write-back on failed protection: that trades latency for data loss on the next power cut.
 
-### Read Disk Health
+### Read Disk Health With SMART
 
 SMART (Self-Monitoring, Analysis and Reporting Technology) is the health data each drive keeps about itself. smartmontools provides `smartctl` for SATA, SAS and NVMe; nvme-cli provides `nvme`. Both need root.
 
@@ -237,11 +269,11 @@ $ sudo nvme log smart /dev/nvme0
 
 In nvme-cli 3.0, `nvme log smart` replaced `nvme smart-log`, which remains a deprecated alias; nvme-cli 2.x has only the old form. Act on a non-zero `critical_warning`, `available_spare` falling toward its threshold, rising `media_errors`, and `percentage_used` near 100, the drive's own estimate of rated endurance used.
 
-## Network Interfaces on the Host
+## Configure Host Network Interfaces
 
-Most NIC surprises come from settings that differ between the host, the NIC firmware and the switch, so check all three. The [Networking Field Manual](/docs/networking/) covers addressing and routing; the switch side of every setting below belongs to the [Network Switches Field Manual](/docs/network_switches/).
+With storage settled, the next layer is the host's network cards (NICs). Most NIC problems come from settings that differ between the host, the NIC firmware and the switch, so check all three. The [Networking Field Manual](/docs/networking/) covers addressing and routing; the switch side of every setting below belongs to the [Network Switches Field Manual](/docs/network_switches/).
 
-### Driver, Firmware and Offloads
+### Check the NIC Driver, Firmware and Offloads
 
 Show the driver and NIC firmware version:
 
@@ -251,7 +283,7 @@ $ ethtool -i <interface>
 
 `ethtool -S <interface>` shows the NIC's own counters, where drops and CRC errors appear before the kernel notices. NIC firmware and kernel drivers ship separately but are tested in pairs, so read the vendor's compatibility notes before updating either.
 
-Offloads move per-packet work from the CPU to the NIC: checksums, segmenting large sends (TSO and GSO), and merging received packets (GRO and LRO, generic and large receive offload). Show what is on:
+Offloads move per-packet work from the CPU to the NIC: checksums, splitting large sends into packets (TSO and GSO, TCP and generic segmentation offload), and merging received packets (GRO and LRO, generic and large receive offload). Show what is on:
 
 ```console
 $ ethtool -k <interface>
@@ -259,7 +291,7 @@ $ ethtool -k <interface>
 
 Leave the defaults unless you have a reason. LRO merges packets in a way that breaks forwarding, so hosts that route or bridge (Kubernetes nodes, hypervisors) keep it off, and the kernel disables it when forwarding is on. A firmware bug in one offload can also corrupt traffic; turning that offload off with `ethtool -K <interface> <feature> off` proves the cause. `ethtool -K` changes last until reboot, so persist them in the distribution's network configuration.
 
-### SR-IOV
+### Create SR-IOV Virtual Functions
 
 SR-IOV (Single Root I/O Virtualization) lets one NIC port present many virtual functions (VFs), each a lightweight PCIe device you hand to a VM or pod, bypassing the host's software switch. It needs the IOMMU and SR-IOV enabled in firmware. Create four VFs; if some exist, write `0` first, because the kernel refuses to change a non-zero count directly:
 
@@ -267,14 +299,22 @@ SR-IOV (Single Root I/O Virtualization) lets one NIC port present many virtual f
 $ echo 4 | sudo tee /sys/class/net/<interface>/device/sriov_numvfs
 ```
 
-### Link Aggregation on the Host
+Confirm they exist; the output lists one `vf` line per virtual function under the port:
 
-Bonding joins NIC ports into one logical interface. Two modes cover most needs:
+```console
+$ ip link show <interface>
+```
+
+The count resets at reboot. Set it again at boot from your network configuration tool or a systemd unit.
+
+### Bond NIC Ports for Redundancy
+
+Bonding joins NIC ports into one logical interface, so the host stays on the network when one port, cable or switch fails. Two modes cover most needs:
 
 - **active-backup**: one port carries traffic, the other waits. No switch configuration, and it works across two independent switches.
-- **802.3ad (LACP, Link Aggregation Control Protocol)**: all ports carry traffic, and host and switch negotiate membership. It needs matching LACP on the switch, with both ports on one switch or a pair that acts as one (MLAG or a vendor equivalent).
+- **802.3ad (LACP, Link Aggregation Control Protocol)**: all ports carry traffic, and host and switch negotiate membership. It needs matching LACP on the switch, with both ports on one switch or a pair that acts as one (MLAG, multi-chassis link aggregation, or a vendor equivalent). The [Network Switches Field Manual](/docs/network_switches/#bundle-links-with-lacp-and-mlag) covers the switch side.
 
-A netplan bond using LACP, with a layer 3 and 4 hash so connections spread across both ports:
+On Ubuntu, netplan holds the network configuration. This netplan bond uses LACP, with a layer 3 and 4 hash so connections spread across both ports. Save it as a file under `/etc/netplan/`, for example `/etc/netplan/60-bond0.yaml`:
 
 ```yaml
 network:
@@ -296,17 +336,23 @@ network:
         transmit-hash-policy: layer3+4
 ```
 
+Apply it. Run this from the BMC console, not over SSH, because a mistake in the file can cut off the network you are connected through:
+
+```console
+$ sudo netplan apply
+```
+
 Read the bond's live state, including each member's LACP partner:
 
 ```console
 $ cat /proc/net/bonding/bond0
 ```
 
-One TCP connection still uses one member, so a single flow never exceeds one port's speed. Firmware PXE cannot speak LACP; [The Server Will Not PXE Boot](#the-server-will-not-pxe-boot) covers the switch setting that copes.
+One TCP connection still uses one member, so a single flow never exceeds one port's speed. Firmware PXE cannot speak LACP; [The Server Will Not PXE Boot](#the-server-will-not-pxe-boot) covers the switch setting that lets such a port boot.
 
-### MTU
+### Set the Host MTU for Jumbo Frames
 
-The MTU (maximum transmission unit) is the largest packet a link carries; Ethernet's default is 1500 bytes. Jumbo frames (commonly a 9000-byte host MTU) cut per-packet overhead for bulk storage and replication, which is why they get turned on with 25G and faster NICs. They work only when every hop agrees: both hosts, every switch port and VLAN interface, and any router between. One hop left at 1500 produces [Large Transfers Stall but Small Ones Work](#large-transfers-stall-but-small-ones-work).
+The MTU (maximum transmission unit) is the largest packet a link carries; Ethernet's default is 1500 bytes. Jumbo frames (commonly a 9000-byte host MTU) cut per-packet overhead for bulk storage and replication, which is why teams turn them on with 25G and faster NICs. They work only when every hop agrees: both hosts, every switch port and VLAN interface, and any router between. One hop left at 1500 produces [Large Transfers Stall but Small Ones Work](#large-transfers-stall-but-small-ones-work).
 
 Keep 1500 unless you control every hop end to end and have measured a benefit. If you raise it, prove the path with a ping that forbids fragmentation and carries the largest payload that fits, 9000 minus 28 bytes of headers:
 
@@ -314,15 +360,15 @@ Keep 1500 unless you control every hop end to end and have measured a benefit. I
 $ ping -M do -s 8972 -c 3 <peer-address>
 ```
 
-Switch vendors count MTU differently (some include the Ethernet header, so their maximum reads 9216), so matching numbers are not proof. The ping is.
+Switch vendors count MTU differently (some include the Ethernet header, so their maximum reads 9216), so matching numbers are not proof. The ping is. The [Network Switches Field Manual](/docs/network_switches/#set-mtu-end-to-end) covers the switch settings.
 
 ## Provision Bare Metal
 
-Provisioning takes a server with empty disks to a running operating system without anyone at the console. The installer arrives over the network with PXE and iPXE, or as a disk image through virtual media.
+With firmware, disks and NICs set, the server is ready for an operating system. Provisioning takes a server with empty disks to a running operating system without anyone at the console. The installer arrives over the network with PXE and iPXE, or as a disk image through virtual media.
 
 ### Boot Over the Network With PXE and iPXE
 
-PXE (Preboot Execution Environment) is the network boot in every server NIC's firmware. The firmware sends a DHCP request, receives an address and a boot file name, fetches the file over TFTP (Trivial File Transfer Protocol) and runs it. TFTP is slow and unauthenticated, so the usual pattern is to chainload: PXE fetches iPXE, a small open-source bootloader, which then fetches the kernel, initrd and a boot script over HTTP or HTTPS. iPXE 2.0.0 added UEFI Secure Boot support through a dedicated iPXE shim and publishes Secure Boot builds for x86-64 and AArch64.
+PXE (Preboot Execution Environment) is the network boot in every server NIC's firmware. The firmware sends a DHCP request, receives an address and a boot file name, fetches the file over TFTP (Trivial File Transfer Protocol) and runs it. TFTP is slow and unauthenticated, so the usual pattern is to chainload: PXE fetches iPXE, a small open-source bootloader, which then fetches the kernel, the initrd (initial RAM disk, a small file system the kernel starts from) and a boot script over HTTP or HTTPS. iPXE 2.0.0 added UEFI Secure Boot support through a dedicated iPXE shim and publishes Secure Boot builds for x86-64 and AArch64.
 
 DHCP must answer two clients differently: firmware PXE needs the iPXE binary for its architecture, and iPXE needs the script. Three DHCP options tell them apart:
 
@@ -332,7 +378,7 @@ DHCP must answer two clients differently: firmware PXE needs the iPXE binary for
 | 77 | User class | iPXE sends `iPXE`, marking the second stage. |
 | 67 | Boot file name | A TFTP path for the first stage, an HTTP URL for the second. Option 66 names the TFTP server when it is not the DHCP server. |
 
-dnsmasq is a small DHCP, DNS and TFTP server that suits a provisioning network. Save this as `/etc/dnsmasq.d/pxe.conf`:
+dnsmasq is a small DHCP, DNS and TFTP server that suits a provisioning network. Run this DHCP server only on an isolated provisioning network or VLAN: on a shared network it answers other machines' DHCP requests and can make them boot an installer. Save this as `/etc/dnsmasq.d/pxe.conf`:
 
 ```ini
 # Serve DHCP only on the provisioning interface.
@@ -363,6 +409,12 @@ Check the syntax before restarting the service:
 $ sudo dnsmasq --test --conf-file=/etc/dnsmasq.d/pxe.conf
 ```
 
+Restart dnsmasq to load the file:
+
+```console
+$ sudo systemctl restart dnsmasq
+```
+
 The `ipxeboot.tar.gz` archive on the iPXE release page holds the boot binaries; place `undionly.kpxe` and `ipxe.efi` in `/srv/tftp`. A minimal `boot.ipxe` for an installer:
 
 ```text
@@ -372,7 +424,7 @@ initrd http://192.0.2.5/images/initrd.img
 boot
 ```
 
-Run this DHCP server only on an isolated provisioning network or VLAN.
+The `http://192.0.2.5/` paths in the script and in `pxe.conf` point at any web server that serves these files. To test, set a one-time PXE boot through the BMC and reset the host, then watch its console.
 
 ### Use a Provisioning System
 
@@ -382,9 +434,9 @@ A DHCP server and a script install one server. A fleet needs inventory, per-mach
 | --- | --- | --- |
 | MAAS (Metal as a Service) | Standalone service from Canonical that discovers, commissions and deploys images over PXE, with power control through IPMI, Redfish and vendor drivers. | 3.8, the first long-term support release, announced November 2026. |
 | Tinkerbell | Workflow engine for bare metal: DHCP and iPXE (Smee), metadata (Tootles), workflows (Tink) and BMC control (Rufio), installed on Kubernetes, with network and ISO booting. | CNCF sandbox; release 0.26.0, November 2026. |
-| Metal3 | Kubernetes-native: a `BareMetalHost` resource per server, reconciled by the Bare Metal Operator through Ironic; the usual Cluster API provider for bare metal. | CNCF incubating since August 2025; Bare Metal Operator 0.14.3, November 2026. |
+| Metal3 | Kubernetes-native: a `BareMetalHost` resource per server, reconciled by the Bare Metal Operator through Ironic (the OpenStack bare-metal provisioning service); the usual Cluster API provider for bare metal (Cluster API creates Kubernetes clusters from Kubernetes resources). | CNCF incubating since August 2025; Bare Metal Operator 0.14.3, November 2026. |
 
-Choose MAAS when the install is the end of the job, Metal3 when hosts should be Kubernetes objects managed with GitOps, and Tinkerbell to compose your own workflow. All three hold BMC credentials, which belong in a secret store ([the Secrets manual](/docs/secrets/)); declare the surrounding infrastructure as code, as the [Terraform Field Manual](/docs/terraform/) shows.
+Choose MAAS when the install is the end of the job, Metal3 when hosts should be Kubernetes objects managed with GitOps (Git as the source of desired state, as in [the Argo CD manual](/docs/argocd/)), and Tinkerbell to build your own workflow. All three hold BMC credentials, which belong in a secret store ([the Secrets manual](/docs/secrets/)); declare the surrounding infrastructure as code, as the [Terraform Field Manual](/docs/terraform/) shows.
 
 ### Use Redfish Virtual Media Instead
 
@@ -404,9 +456,9 @@ Set a one-time boot override to `Cd` with the `PATCH` from [Use Redfish](#use-re
 
 With servers installed, the remaining task is watching the hardware. A Prometheus exporter translates something that does not speak Prometheus into metrics; a hardware exporter reads each BMC, so sensor data arrives even when the host is down.
 
-This section deploys the Prometheus IPMI exporter, `prometheus-community/ipmi_exporter`, release **1.10.1**: actively maintained in the Prometheus community organization (with fixes merged in December 2026), and packaged as a community Helm chart. It reads BMCs over IPMI with the FreeIPMI tools bundled in its image, and follows the multi-target exporter pattern: one exporter serves many BMCs, and Prometheus names the BMC in a `target` URL parameter on each scrape. Because it needs IPMI over LAN, it conflicts with turning IPMI off in [Secure the BMC](#secure-the-bmc); [If IPMI Over LAN Is Off](#if-ipmi-over-lan-is-off) gives the Redfish alternative.
+This section deploys the Prometheus IPMI exporter, `prometheus-community/ipmi_exporter`, release **1.10.1**: actively maintained in the Prometheus community organization (with fixes merged in December 2026), and packaged as a community Helm chart. It reads BMCs over IPMI with FreeIPMI (an open-source set of IPMI command-line tools) bundled in its image, and follows the multi-target exporter pattern: one exporter serves many BMCs, and Prometheus names the BMC in a `target` URL parameter on each scrape. Because it needs IPMI over LAN, it conflicts with turning IPMI off in [Secure the BMC](#secure-the-bmc); [If IPMI Over LAN Is Off](#if-ipmi-over-lan-is-off) gives the Redfish alternative.
 
-All three methods apply, because the exporter is a stateless HTTP service. Each needs reach to the BMC network on UDP 623.
+The section shows three ways to run the exporter: Helm on Kubernetes, plain Kubernetes manifests, and Docker Compose. Any of them works, because the exporter keeps no state. Whichever you choose, the exporter needs a network path to the BMCs on UDP 623.
 
 Create a monitoring account on each BMC with the IPMI `user` privilege (Redfish role `ReadOnly`), so the exporter cannot change anything. A module in the configuration is a named set of credentials and collectors; `default` applies when a scrape names none. Save it as `ipmi_exporter_config.yml`:
 
@@ -488,12 +540,13 @@ resources:
     cpu: 500m
     memory: 256Mi
 
-# Set true only if the Prometheus Operator CRDs are installed.
+# Set true only if the Prometheus Operator CRDs (custom resource
+# definitions) are installed.
 serviceMonitor:
   enabled: false
 ```
 
-The image's user is the name `nobody`, and the kubelet can enforce `runAsNonRoot` only against a numeric user, hence `runAsUser: 65534`. Install the pinned chart:
+The image's user is the name `nobody`, and the kubelet can enforce `runAsNonRoot` only against a numeric user, so the values set `runAsUser: 65534`. Install the pinned chart:
 
 ```console
 $ helm upgrade --install ipmi-exporter prometheus-community/prometheus-ipmi-exporter --version 0.8.2 --namespace hardware-monitoring --create-namespace -f values.yaml
@@ -719,11 +772,43 @@ scrape_configs:
         replacement: ipmi-exporter.hardware-monitoring.svc:9290
 ```
 
-Collectors run in sequence, each able to wait the module's `timeout`, so size `scrape_timeout` for your slowest BMC. Alert first on `ipmi_up == 0`, on `ipmi_fan_speed_state`, `ipmi_temperature_state`, `ipmi_voltage_state` or `ipmi_sensor_state` above 0 (a sensor outside its nominal range), and on `ipmi_chassis_power_state == 0` for hosts that should be on.
+Collectors run in sequence, each able to wait the module's `timeout`, so size `scrape_timeout` for your slowest BMC.
+
+### Alert on Hardware Faults
+
+Metrics help only when someone acts on them, and alerting rules tell Prometheus when to notify a person. Alert first on `ipmi_up == 0` (the exporter could not read a BMC), on `ipmi_fan_speed_state`, `ipmi_temperature_state`, `ipmi_voltage_state` or `ipmi_sensor_state` above 0 (a sensor outside its nominal range), and on `ipmi_chassis_power_state == 0` for hosts that should be on. Each `_state` metric is `0` for nominal, `1` for warning and `2` for critical. A starting rule file; save it as `hardware.rules.yml` and list it under `rule_files` in `prometheus.yml`:
+
+```yaml
+groups:
+  - name: hardware
+    rules:
+      # The exporter cannot read this BMC: network, account or BMC fault.
+      - alert: BMCUnreachable
+        expr: ipmi_up == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: collector {{ $labels.collector }} cannot read the BMC"
+      # A fan, temperature, voltage or other sensor left its nominal range.
+      - alert: HardwareSensorNotNominal
+        expr: >
+          ipmi_fan_speed_state > 0 or ipmi_temperature_state > 0
+          or ipmi_voltage_state > 0 or ipmi_sensor_state > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: sensor {{ $labels.name }} is not nominal"
+```
+
+The [Prometheus Field Manual](/docs/prometheus/#recording-and-alerting-rules) covers rule files, the `for` duration and routing alerts to people.
 
 ### If IPMI Over LAN Is Off
 
 When you turn IPMI over LAN off, the IPMI exporter has nothing to read. The Redfish exporter with the most recent activity is fishymetrics: release **0.21.0** in December 2026, image `comcast/fishymetrics`, the same multi-target pattern (`/scrape?model=<model>&target=<bmc>`), credentials from the `BMC_USERNAME` and `BMC_PASSWORD` environment variables or HashiCorp Vault, and a Helm chart kept in its repository rather than a published chart repository. Its collectors are tuned to the server models its maintainers run, so test it against yours first.
+
+### Prepare the Exporter for Production
 
 These deployments are a lab starting point. For production, source BMC credentials from your secret store ([the Secrets manual](/docs/secrets/)), add TLS and basic authentication with `--web.config.file` if anything besides Prometheus can reach the exporter ([the TLS Certificates manual](/docs/tls_certificates/)), and run one exporter per management network.
 
@@ -767,15 +852,15 @@ The same `NetworkProtocol` resource controls SSH, SNMP, SSDP, Telnet and the BMC
 
 BMC firmware is an embedded operating system with a web server, TLS library and network stack, and it receives security fixes like any other. Subscribe to each vendor's advisories and patch BMCs on a schedule; [Update Firmware Across a Fleet](#update-firmware-across-a-fleet) covers how.
 
-A BMC ships with a self-signed certificate, which trains everyone to click through warnings and lets an attacker on the management network impersonate it. Replace it with one from your internal certificate authority. Redfish standardizes this in `CertificateService`: `GenerateCSR` makes the BMC create a key and a signing request, and `ReplaceCertificate` installs the signed certificate in the HTTPS certificate collection under the manager's `NetworkProtocol`. The [TLS Certificates Field Manual](/docs/tls_certificates/) covers running the authority and monitoring expiry.
+A BMC ships with a self-signed certificate, which teaches people to accept certificate warnings and lets an attacker on the management network pretend to be the BMC. Replace it with one from your internal certificate authority. Redfish standardizes this in `CertificateService`: `GenerateCSR` makes the BMC create a key and a signing request, and `ReplaceCertificate` installs the signed certificate in the HTTPS certificate collection under the manager's `NetworkProtocol`. The [TLS Certificates Field Manual](/docs/tls_certificates/) covers running the authority and monitoring expiry.
 
 Finally, forward the manager's `LogServices` (logins, configuration changes, firmware updates) through syslog or Redfish event subscriptions, so BMC changes are recorded somewhere the BMC cannot erase.
 
 ## Update Firmware Across a Fleet
 
-BMC, UEFI, controller, NIC, disk and power supply firmware each ship fixes on their own schedule. Updating hundreds of servers without an outage needs the discipline of a software rollout.
+Patching the BMC is one part of a larger job. BMC, UEFI, controller, NIC, disk and power supply firmware each ship fixes on their own schedule. Updating hundreds of servers without an outage needs the same care as a software rollout: know what runs where, test, roll out in stages, and plan the way back.
 
-### Inventory First
+### Inventory Firmware Versions First
 
 The Redfish `UpdateService` lists every firmware component the BMC knows, with its version, in `FirmwareInventory`:
 
@@ -785,13 +870,13 @@ $ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/
 
 Collect it from every BMC on a schedule. Inside Linux, `fwupdmgr get-devices` lists what fwupd can update from the LVFS (Linux Vendor Firmware Service), for vendors that publish there.
 
-### Stage, Canary, Then Waves
+### Roll Out in Stages: Lab, Canary, Then Waves
 
 Build each update as a tested baseline: one set of versions for one hardware model, from the vendor's bundle, applied in the order its release notes specify. Then roll it out like software:
 
 1. Apply the baseline to a lab server of that model and run real load on it for days.
-2. Apply it to a canary group in production: a few servers in different racks whose loss the platform tolerates.
-3. Apply it in waves no larger than the failure your platform survives, draining each host first: cordon and drain a Kubernetes node; set the storage system's maintenance flag on a storage node so it does not start rebuilding.
+2. Apply it to a canary group in production: a few servers in different racks whose loss the platform tolerates. The canary group shows a problem before it reaches the rest of the fleet.
+3. Apply it to the rest in waves (batches of servers, one batch at a time), each no larger than the failure your platform survives. Drain each host first: cordon and drain a Kubernetes node; set the storage system's maintenance flag on a storage node so it does not start rebuilding.
 
 Redfish can make the BMC fetch an image from your firmware server with `SimpleUpdate`, which returns a task to follow:
 
@@ -801,36 +886,86 @@ $ curl -s --cacert bmc-ca.pem -u operator -X POST -H 'Content-Type: application/
     https://bmc01.example.test/redfish/v1/UpdateService/Actions/UpdateService.SimpleUpdate
 ```
 
+The BMC answers `202 Accepted`, and the response body is the task resource. Its `@odata.id` is the task's URI, usually under `/redfish/v1/TaskService/Tasks/`. The `Location` response header names a task monitor instead: a URI that answers `202` until the operation ends, then returns the operation's result. Read the task until `TaskState` reads `Completed`. `Exception` means the update failed, `Cancelled` (or `Killed` on older BMCs) means it was stopped, and `Messages` says why:
+
+```console
+$ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test<task-uri> | jq '{TaskState, PercentComplete, Messages}'
+```
+
 BMCs that cannot fetch from a URL accept an upload at the `MultipartHttpPushUri` that `UpdateService` names. Most UEFI, controller and NIC updates apply at the next host reboot, so an update is done only when the host has rebooted and the inventory shows the new version. Drive both steps from automation; the [Ansible Field Manual](/docs/ansible/) shows the pattern.
 
 ### Plan the Rollback Before You Start
 
-Firmware rollback is less forgiving than software rollback:
+Firmware is harder to roll back than software, so know the way back for each component before the first wave:
 
 - **BMC firmware** often keeps the previous image in a second flash bank; confirm yours does before relying on it.
 - **UEFI firmware** may refuse a downgrade after a security fix raises its anti-rollback version, so the old version can be gone for good.
 - **A UEFI update changes the measured boot state.** Hosts that open encrypted disks with a TPM key sealed to that state can stop booting unattended; the [Linux Hardening Field Manual](/docs/linux_hardening/) covers keeping a recovery key for this case.
-- **An interrupted update can brick a component.** Never cut power mid-update, and do not update a server whose power supplies are not both healthy.
+- **An interrupted update can leave a component unable to start.** Never cut power during an update, and do not update a server whose power supplies are not both healthy.
 
 Record before and after versions for every server in each wave, so a fault a week later traces to a change.
 
 ## Run Disconnected
 
-Without internet access, serve everything locally: firmware bundles from an internal HTTPS server for `SimpleUpdate`, and iPXE binaries and installer images from the provisioning server. Mirror the exporter image and chart into your internal registry; the [Zarf Field Manual](/docs/zarf/) covers packaging both. Keep a laptop with ipmitool, curl and jq that can join the management network directly, for when the network's own services are down.
+Every task above fetched something: firmware, boot files, installer images, container images. Without internet access, serve everything locally: firmware bundles from an internal HTTPS server for `SimpleUpdate`, and iPXE binaries and installer images from the provisioning server. Mirror the exporter image and chart into your internal registry; the [Zarf Field Manual](/docs/zarf/) covers packaging both. Keep a laptop with ipmitool, curl and jq that can join the management network directly, for when the network's own services are down.
 
 ## When It Breaks
+
+Each entry starts from what you see, lists the likely causes with the most common first, gives the command that tells them apart, and then the fix.
+
+### The BMC Does Not Answer on the Network
+
+Symptom: the BMC's web page and Redfish time out, and ping to the BMC fails, while the host itself still runs.
+
+Causes, in order: the network path (the cable is in the wrong port, the switch port is down or in the wrong VLAN); the BMC's own network settings changed (DHCP gave it a new address, its NIC mode moved to shared LOM, or a VLAN tag was set); or the BMC firmware stopped responding. If you can log in to the host, read the BMC's settings in-band, as [Run `ipmitool` on the Host Itself](#run-ipmitool-on-the-host-itself) describes:
+
+```console
+$ sudo ipmitool lan print 1
+```
+
+Check `IP Address`, `IP Address Source`, `MAC Address` and `802.1q VLAN ID`. If any of them is wrong, set it through the BMC's setup screen or `ipmitool lan set`. If they are right, find the MAC address on the switch and check that port's link and VLAN ([Network Switches Field Manual](/docs/network_switches/)). If the settings and the switch port are both right, or the in-band command hangs, the BMC firmware is stuck. Restart it from the host. A cold reset restarts only the BMC; the host keeps running, but you lose the BMC console, virtual media and sensor readings for a few minutes while the BMC starts again:
+
+```console
+$ sudo ipmitool mc reset cold
+```
+
+If the BMC answers neither way, removing every power cord for a minute restarts it. That also stops the host, so drain the host first.
+
+### `ipmitool` Cannot Establish an RMCP+ Session
+
+Symptom: every ipmitool command to one BMC prints `Error: Unable to establish IPMI v2 / RMCP+ session`, often right after you upgrade ipmitool to 1.8.19.
+
+Causes, in order: a wrong user name or password (ipmitool prints the same error); the BMC does not offer cipher suite 17, the new default, which is common on older BMC firmware; the account is not allowed IPMI over LAN access, or IPMI over LAN is off; or a firewall blocks UDP 623. Retry with cipher suite 3:
+
+```console
+$ ipmitool -I lanplus -H 192.0.2.10 -U operator -E -C 3 chassis power status
+```
+
+If suite 3 works, the BMC lacks suite 17: update the BMC firmware or enable suite 17 in its IPMI settings, and use `-C 3` only on the isolated management network until then. If suite 3 fails too, check the account in the BMC web page or under the Redfish `AccountService`, and check that `IPMI.ProtocolEnabled` is `true` in the manager's `NetworkProtocol` resource.
+
+### The Server Will Not PXE Boot
+
+Symptom: the host tries network boot and moves on to the next boot device, stays at "Start PXE over IPv4", or gets an address but fails to fetch a file.
+
+Causes, in order: boot mode and boot file disagree (a UEFI host offered a BIOS file, or the reverse); network boot is off on the cabled port; the DHCP request never arrives (wrong VLAN, no DHCP relay on a routed segment, or a switch port still blocked while spanning tree converges); the port belongs to an LACP bond on the switch, which keeps it down because firmware cannot negotiate LACP; Secure Boot rejects an unsigned iPXE; or a firewall blocks TFTP (UDP 69) or HTTP. Watch the console through the BMC for the firmware's own error, and watch the exchange on the provisioning server:
+
+```console
+$ sudo tcpdump -ni eth1 port 67 or port 68 or port 69
+```
+
+No request points to the switch: fix the VLAN or relay, make the port an edge port (often called portfast), and for bonded ports enable the vendor's LACP fallback, which lets a port come up alone without an LACP partner ([Network Switches Field Manual](/docs/network_switches/)). A request with no offer points to the DHCP configuration, such as a missing `client-arch` match. A failed fetch after an offer points to the file path, firewall or boot mode. A file Secure Boot refuses needs the Secure Boot iPXE build.
 
 ### Virtual Media Disconnects After a Reboot
 
 Symptom: the installer boots from virtual media, reboots for its second stage, and then cannot find its source, or the host shows "no bootable device".
 
-Causes, in order: the BMC ejects the media on a host reset because its eject policy ties the mount to power events or to the session that inserted it (the Redfish schema defines `OnPowerOff` and `Session` policies for exactly this); the BMC lost its HTTP connection to the image server during the reboot (a short timeout, a redirect, or an untrusted certificate); or the BMC itself restarted. Many BMCs drop virtual media across a host reboot. Read the slot after the failure:
+Causes, in order: the BMC ejects the media on a host reset because its eject policy ties the mount to power events or to the session that inserted it (the Redfish schema defines `OnPowerOff` and `Session` policies for this case); the BMC lost its HTTP connection to the image server during the reboot (a short timeout, a redirect, or an untrusted certificate); or the BMC itself restarted. Many BMCs drop virtual media across a host reboot. Read the slot after the failure:
 
 ```console
 $ curl -s --cacert bmc-ca.pem -u operator https://bmc01.example.test/redfish/v1/Systems/<system-id>/VirtualMedia/<media-id> | jq '{Inserted, ConnectedVia, Image, EjectPolicy}'
 ```
 
-The fix that holds: provision over PXE and iPXE, where each boot stage fetches what it needs and reboots do not matter. If virtual media is the only option, use an installer that loads into memory in one stage, set `EjectPolicy` to `Persistent` where supported, and update the BMC firmware.
+The lasting fix: provision over PXE and iPXE, where each boot stage fetches what it needs and reboots do not matter. If virtual media is the only option, use an installer that loads into memory in one stage, set `EjectPolicy` to `Persistent` where supported, and update the BMC firmware.
 
 ### Large Transfers Stall but Small Ones Work
 
@@ -842,11 +977,17 @@ Causes, in order: an MTU mismatch, where one hop (a host NIC, switch port, VLAN 
 $ ping -M do -s 8972 -c 3 <peer-address>
 ```
 
-If that fails and `-s 1472` succeeds, a hop is at 1500; check each interface, bond member and VLAN subinterface with `ip -d link show`. The fix: keep 1500 unless every hop is set end to end and the ping proves it. If MTUs match and transfers still stall, turn TSO and GRO off on one host as a test; if that cures it, update NIC firmware and driver together. The [Networking Field Manual](/docs/networking/) covers MTU black holes behind tunnels.
+If that fails and `-s 1472` succeeds, a hop is at 1500; check each interface, bond member and VLAN subinterface with `ip -d link show`. The fix: keep 1500 unless every hop is set end to end and the ping proves it. If MTUs match and transfers still stall, turn TSO and GRO off on one host as a test. The change lasts until reboot:
+
+```console
+$ sudo ethtool -K <interface> tso off gro off
+```
+
+If that cures it, update NIC firmware and driver together, then turn the offloads back on. The [Networking Field Manual](/docs/networking/) covers MTU problems behind tunnels.
 
 ### A Disk Shows Healthy in the OS but the Controller Reports Errors
 
-Symptom: the controller CLI, the BMC's storage page or its event log reports media errors, predictive failure or a degraded virtual drive, but `smartctl /dev/sda` shows nothing alarming.
+Symptom: the controller CLI, the BMC's storage page or its event log reports media errors, predictive failure or a degraded virtual drive, but `smartctl /dev/sda` shows nothing wrong.
 
 Causes, in order: the operating system sees the controller's virtual drive, not the physical disks; the controller found errors during a patrol read or consistency check, scans the operating system never sees; or the errors are on the path (cable, backplane, expander), not the disk. Read the physical disk through the controller:
 
@@ -854,19 +995,7 @@ Causes, in order: the operating system sees the controller's virtual drive, not 
 $ sudo smartctl -x -d megaraid,0 /dev/sda
 ```
 
-Compare it with the controller's per-disk error and predictive failure counts. Media errors and reallocated or pending sectors mean a failing disk: replace it while the array has redundancy, and let the rebuild finish before touching another. Rising CRC errors on a clean surface point to the cable or slot. Then alert on controller and BMC storage health, not only on what the operating system reports.
-
-### The Server Will Not PXE Boot
-
-Symptom: the host tries network boot and falls through, sits at "Start PXE over IPv4", or gets an address but fails to fetch a file.
-
-Causes, in order: boot mode and boot file disagree (a UEFI host offered a BIOS file, or the reverse); network boot is off on the cabled port; the DHCP request never arrives (wrong VLAN, no DHCP relay on a routed segment, or a switch port still blocked while spanning tree converges); the port belongs to an LACP bond on the switch, which keeps it down because firmware cannot negotiate LACP; Secure Boot rejects an unsigned iPXE; or a firewall blocks TFTP (UDP 69) or HTTP. Watch the console through the BMC for the firmware's own error, and watch the exchange on the provisioning server:
-
-```console
-$ sudo tcpdump -ni eth1 port 67 or port 68 or port 69
-```
-
-No request points to the switch: fix the VLAN or relay, make the port an edge port (often called portfast), and for bonded ports enable the vendor's LACP fallback, which lets a port come up alone without an LACP partner ([Network Switches Field Manual](/docs/network_switches/)). A request with no offer points to the DHCP configuration, such as a missing `client-arch` match. A failed fetch after an offer points to the file path, firewall or boot mode. A file Secure Boot refuses needs the Secure Boot iPXE build.
+Compare it with the controller's per-disk error and predictive failure counts. Media errors and reallocated or pending sectors mean a failing disk: replace it while the array has redundancy, and let the rebuild finish before you touch another disk. Rising CRC errors on a clean surface point to the cable or slot. Then alert on controller and BMC storage health, not only on what the operating system reports.
 
 ### Every BMC Shows `ipmi_up` 0
 
@@ -878,7 +1007,7 @@ Causes, in order: no route or a blocking firewall or NetworkPolicy between the e
 $ kubectl exec -it --namespace hardware-monitoring deploy/ipmi-exporter -- bmc-info -h 192.0.2.10 -u monitor -P -D LAN_2_0 -l user
 ```
 
-A timeout means network or protocol; an authentication error means account, password or privilege. If policy keeps IPMI off, use a Redfish exporter ([If IPMI Over LAN Is Off](#if-ipmi-over-lan-is-off)).
+On the Compose host, run the same `bmc-info` command through `docker compose exec ipmi-exporter`. A timeout means network or protocol; an authentication error means account, password or privilege. If policy keeps IPMI off, use a Redfish exporter ([If IPMI Over LAN Is Off](#if-ipmi-over-lan-is-off)).
 
 ## Choosing IPMI or Redfish
 
@@ -888,16 +1017,20 @@ Build new tooling on Redfish: HTTPS with real certificates, role-based accounts,
 
 ### `ipmitool`
 
-All commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `IPMI_PASSWORD`.
+Remote commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `IPMI_PASSWORD`. On the host itself, run them with `sudo` and no options.
 
 | Task | Command |
 | --- | --- |
 | Power state | `chassis power status` |
-| Power on, off, hard reset, graceful off | `chassis power on`, `off`, `reset`, `soft` |
+| Power on, off, hard reset, power cycle, graceful off | `chassis power on`, `off`, `reset`, `cycle`, `soft` |
 | One-time UEFI PXE boot | `chassis bootdev pxe options=efiboot` |
 | Sensors | `sdr elist` |
 | System Event Log | `sel elist` |
-| Serial console (leave with `~.`) | `sol activate` |
+| Serial console (leave with `~.`, or `~~.` inside SSH) | `sol activate` |
+| Free a stuck serial console session | `sol deactivate` |
+| Use cipher suite 3 for an older BMC | add `-C 3` |
+| BMC network settings (on the host) | `sudo ipmitool lan print 1` |
+| Restart the BMC only (on the host) | `sudo ipmitool mc reset cold` |
 
 ### Redfish
 
@@ -908,7 +1041,7 @@ All commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `IPMI
 | One-time boot override | `PATCH /redfish/v1/Systems/<id>` with `Boot.BootSourceOverrideTarget` and `BootSourceOverrideEnabled: Once` |
 | BIOS attributes | `GET /redfish/v1/Systems/<id>/Bios`; `PATCH` the resource `@Redfish.Settings` names |
 | Virtual media | `POST .../VirtualMedia/<id>/Actions/VirtualMedia.InsertMedia` or `VirtualMedia.EjectMedia` |
-| Firmware inventory and update | `GET /redfish/v1/UpdateService/FirmwareInventory`; `POST .../UpdateService.SimpleUpdate` with `ImageURI` |
+| Firmware inventory and update | `GET /redfish/v1/UpdateService/FirmwareInventory`; `POST .../UpdateService.SimpleUpdate` with `ImageURI`; read the task at the response body's `@odata.id` until `TaskState` is `Completed` |
 | Turn off IPMI over LAN | `PATCH /redfish/v1/Managers/<id>/NetworkProtocol` with `IPMI.ProtocolEnabled: false` |
 
 ### Host Checks
@@ -916,8 +1049,12 @@ All commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `IPMI
 | Check | Command |
 | --- | --- |
 | Secure Boot state | `mokutil --sb-state` |
+| UEFI boot mode | `ls /sys/firmware/efi` (exists only after a UEFI boot) |
+| IOMMU active | `ls /sys/kernel/iommu_groups \| wc -l` (non-zero) |
 | NIC driver and firmware | `ethtool -i <interface>` |
-| Path MTU for 9000 | `ping -M do -s 8972 <peer>` |
+| NIC offloads | `ethtool -k <interface>` |
+| Bond and LACP state | `cat /proc/net/bonding/bond0` |
+| Path MTU for 9000 | `ping -M do -s 8972 -c 3 <peer-address>` |
 | Disk health, direct or behind MegaRAID | `sudo smartctl -x /dev/<disk>`, `sudo smartctl -x -d megaraid,<n> /dev/sda` |
 | NVMe health | `sudo nvme log smart /dev/nvme0` |
 
@@ -927,6 +1064,7 @@ All commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `IPMI
 | --- | --- |
 | Chart and image | `prometheus-community/prometheus-ipmi-exporter` 0.8.2; `prometheuscommunity/ipmi-exporter:v1.10.1` |
 | Test one BMC | `curl -s 'http://127.0.0.1:9290/ipmi?target=<bmc>'` |
+| First alerts | `ipmi_up == 0`; any `ipmi_*_state` above 0 (1 warning, 2 critical) |
 | Ports | UDP 623 IPMI; TCP 443 Redfish; UDP 67 and 68 DHCP; UDP 69 TFTP; TCP 9290 exporter |
 
 ## Sources
@@ -937,6 +1075,9 @@ All commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `IPMI
 - [NVD entry for CVE-2013-4786](https://nvd.nist.gov/vuln/detail/CVE-2013-4786): the IPMI 2.0 RAKP password hash disclosure.
 - [ipmitool on Codeberg](https://codeberg.org/IPMITool/ipmitool): upstream, release 1.8.19, options and cipher suite 17.
 - [Prometheus IPMI exporter](https://github.com/prometheus-community/ipmi_exporter): release 1.10.1, configuration and metrics.
+- [IPMI exporter metrics reference](https://github.com/prometheus-community/ipmi_exporter/blob/master/docs/metrics.md): `ipmi_up` and the meaning of the sensor `_state` values.
+- [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): the rule file format.
+- [FreeIPMI](https://www.gnu.org/software/freeipmi/): `bmc-info` and the tools inside the exporter image.
 - [`prometheus-community/prometheus-ipmi-exporter` on Artifact Hub](https://artifacthub.io/packages/helm/prometheus-community/prometheus-ipmi-exporter): chart 0.8.2 and `configSecret`.
 - [Prometheus multi-target exporter guide](https://prometheus.io/docs/guides/multi-target-exporter/): the scrape job relabeling.
 - [fishymetrics](https://github.com/Comcast/fishymetrics): Redfish exporter release 0.21.0.

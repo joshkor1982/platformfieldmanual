@@ -10,13 +10,13 @@ Download the [Shell and Coreutils PDF](/field-manuals/shell_coreutils.pdf) for o
 
 ## About This Manual
 
-This manual covers the shell you work in every day and the small tools you chain together in it: exit codes, pipes and redirection, quoting, `find`, `grep`, `sed`, `awk`, `xargs`, the sorting and cutting tools, job control, and the header that makes a script fail safely. It is for an engineer who can open a terminal and wants to stop guessing at the syntax. Regular expression syntax itself lives in [the Regex manual](/docs/regex/); this manual shows how each tool uses a pattern and links there for the pattern language. Keeping a long job alive across a dropped connection lives in [the tmux manual](/docs/tmux/).
+This manual covers the shell you work in every day and the small tools you chain together in it: exit codes, pipes and redirection, quoting, `find`, `grep`, `sed`, `awk`, `xargs`, the sorting and cutting tools, job control, and the header that makes a script fail safely. It is for an engineer who can open a terminal and wants to stop guessing at the syntax. Regular expression syntax lives in [the Regex manual](/docs/regex/); this manual shows how each tool uses a pattern and links there for the pattern language. Writing longer scripts (functions, arrays, loops, argument parsing) lives in [the Bash manual](/docs/bash/), and keeping a long job alive across a dropped connection lives in [the tmux manual](/docs/tmux/). To locate a file, go to [Find Files With `find`](#find-files-with-find); to search logs, go to [Search Inside Files With `grep`](#search-inside-files-with-grep); to fix a command or script that failed, go to [When It Breaks](#when-it-breaks).
 
-Commands were checked against the GNU manuals on 2026-12-09, and the behaviors described were run against GNU tools on Debian and against BSD tools on macOS. The reference releases are **bash 5.3** (released 2025-07-05), **GNU coreutils 9.12** (2026-09-14), **GNU grep 3.12** (2025-04-10), **GNU sed 4.10** (2026-04-21), **gawk 5.4.2** (2026-11-16), and **GNU findutils 4.11.0** (2026-07-11). Every flag shown also works on the older GNU releases in current long-term-support distributions, and on bash 4.0 and later unless a section says otherwise. Placeholders sit in angle brackets: `<file>` is a path, `<pattern>` is a regular expression, `<cmd>` is any command.
+Commands were checked against the GNU manuals on 2026-12-09, and the behaviors described were run against GNU tools on Debian and against BSD tools on macOS. The reference releases are **Bash 5.3** (released 2025-07-05), **GNU coreutils 9.12** (2026-09-14), **GNU grep 3.12** (2025-04-10), **GNU sed 4.10** (2026-04-21), **gawk 5.4.2** (2026-11-16), and **GNU findutils 4.11.0** (2026-07-11). Every flag shown also works on the older GNU releases in current long-term-support distributions, and on Bash 4.0 and later unless a section says otherwise. Placeholders sit in angle brackets: `<file>` is a path, `<pattern>` is a regular expression, `<cmd>` is any command.
 
 ## What It Is
 
-A **shell** is the program that reads the commands you type, expands them, and runs them. bash is the reference shell on Linux servers and in most scripts. It is not the only one: macOS uses zsh as its login shell and ships an old bash 3.2, and `/bin/sh` on Debian and Ubuntu is dash, a smaller shell that runs POSIX scripts but rejects bash features. The examples here assume bash.
+A **shell** is the program that reads the commands you type, expands them, and runs them. Bash is the reference shell on Linux servers and in most scripts. It is not the only one: macOS uses zsh as its login shell and ships an old Bash 3.2, and `/bin/sh` on Debian and Ubuntu is dash, a smaller shell that runs POSIX scripts but rejects Bash features. POSIX is the standard that defines the common core of Unix shells and tools; a script that uses only POSIX features runs in any of them. The examples here assume Bash.
 
 The tools you run from the shell follow one model. Each process gets three streams: **standard input** (stdin, what it reads), **standard output** (stdout, its results), and **standard error** (stderr, its diagnostics). Most text tools read lines from stdin, transform them, and write lines to stdout. A **pipe** (`|`) connects one tool's stdout to the next tool's stdin, so small tools combine into one job:
 
@@ -26,11 +26,17 @@ $ cut -d: -f7 /etc/passwd | sort | uniq -c | sort -rn
 
 That pipeline pulls the login-shell field from every account, sorts the shells, counts each one, and lists the most common first. Every section that follows teaches one piece of a line like that.
 
-The tools come in two families with the same names. **GNU coreutils**, grep, sed, gawk, and findutils are what every mainstream Linux distribution ships. macOS and the BSDs ship their own versions, whose flags differ in small, sharp ways. This manual describes GNU behavior and notes the BSD difference only where it bites. On macOS, Homebrew's `coreutils`, `gnu-sed`, `grep`, `gawk`, and `findutils` packages install the GNU versions with a `g` prefix (`gsed`, `gfind`).
+The tools come in two families with the same names. **GNU coreutils**, grep, sed, gawk, and findutils are what every mainstream Linux distribution ships. macOS and the BSDs ship their own versions, whose flags differ in small ways that break scripts. This manual describes GNU behavior and notes the BSD difference where it changes the result. On macOS, Homebrew's `coreutils`, `gnu-sed`, `grep`, `gawk`, and `findutils` packages install the GNU versions with a `g` prefix (`gsed`, `gfind`).
+
+To check which family your `sed` belongs to, ask it for its version. GNU `sed` prints a banner that starts with `sed (GNU sed)`; BSD `sed` rejects the option with `illegal option -- -`:
+
+```console
+$ sed --version
+```
 
 ## Exit Codes
 
-Every command returns an **exit status** when it finishes, and scripts make every decision from it. Zero means success; anything else means failure. The shell keeps the last status in `$?`.
+Every command returns an **exit status** (also called an exit code) when it finishes, and scripts make every decision from it. Zero means success; anything else means failure. The shell keeps the last status in `$?`.
 
 Print the exit status of the last command:
 
@@ -70,11 +76,11 @@ Invert a status, turning `0` into `1` and any failure into `0`:
 $ ! grep -q ERROR app.log
 ```
 
-## Pipes and Redirection
+## Redirect Output and Connect Commands With Pipes
 
-Exit codes tell you whether a command worked; redirection decides where its output goes. Every stage of a pipe runs at the same time, each reading from the stage before it.
+Exit statuses tell you whether a command worked; redirection decides where its output goes. The shell numbers the three streams: `0` is stdin, `1` is stdout, and `2` is stderr. `>` is short for `1>`, and `2>` redirects stderr. Every stage of a pipe runs at the same time, each reading from the stage before it.
 
-Filter the account list down to accounts whose shell is bash:
+Filter the account list down to accounts whose shell is Bash:
 
 ```console
 $ grep 'bash$' /etc/passwd | cut -d: -f1
@@ -106,13 +112,13 @@ $ ./build.sh > build.log 2>&1
 
 Order matters. Redirections apply left to right, and `2>&1` copies wherever stdout points at that moment. Written as `2>&1 > build.log`, stderr still goes to the terminal.
 
-Send both streams to one file with the bash shorthand (`&>>` appends):
+Send both streams to one file with the Bash shorthand (`&>>` appends):
 
 ```console
 $ ./build.sh &> build.log
 ```
 
-`&>` is a bash feature; in a `#!/bin/sh` script, use `> file 2>&1`.
+`&>` is a Bash feature; in a `#!/bin/sh` script, use `> file 2>&1`.
 
 Discard output entirely:
 
@@ -134,21 +140,27 @@ $ ./build.sh 2>&1 | tee build.log
 
 `tee` copies stdin to the named file and to stdout, so the pipe keeps working downstream. `tee -a` appends.
 
+The shell, not the command, opens the file named in a redirection. That matters with `sudo`: in `sudo echo x > /etc/<file>`, `sudo` runs `echo` as root, but your own shell opens the file and fails. Write a root-owned file through `sudo tee` instead, which opens the file as root:
+
+```console
+$ echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/90-forward.conf
+```
+
 Check the exit status of every stage, not only the last, by reading `PIPESTATUS` immediately after the pipeline:
 
 ```console
 $ cmd1 | cmd2 | cmd3; echo "${PIPESTATUS[@]}"
 ```
 
-Without `pipefail` (see [Safe Scripting Headers](#safe-scripting-headers)), `$?` after a pipeline is only the last command's status. A `grep` that found nothing, feeding a `wc -l` that succeeded, looks like success. In zsh the array is lowercase, `pipestatus`, and its indexes start at 1.
+Without `pipefail` (see [Make a Script Fail Safely](#make-a-script-fail-safely)), `$?` after a pipeline is only the last command's status. A `grep` that found nothing, feeding a `wc -l` that succeeded, looks like success. In zsh the array is lowercase, `pipestatus`, and its indexes start at 1.
 
 ## Quoting Rules
 
-Before it runs a command, the shell expands the line: variables, command substitutions, globs (filename patterns such as `*.log`), and word splitting on whitespace. Quoting controls how much of that happens, and most shell bugs are quoting bugs.
+Before it runs a command, the shell expands the line: variables, command substitutions, globs (filename patterns such as `*.log`), and word splitting on whitespace. Quoting controls how much of that happens. When a command receives the wrong arguments, check the quoting first.
 
 **No quotes.** The shell splits the result on whitespace and expands glob characters (`*`, `?`, `[...]`) against filenames. A variable holding `my file.txt` becomes two arguments, and an empty variable disappears entirely.
 
-**Double quotes.** Variables (`$var`) and command substitutions (`$(cmd)`) still expand, but the result stays one word, and glob characters stay literal. This is the default to reach for:
+**Double quotes.** Variables (`$var`) and command substitutions (`$(cmd)`, which runs `cmd` and puts its output in its place) still expand, but the result stays one word, and glob characters stay literal. Use double quotes by default:
 
 ```console
 $ echo "Deploying $app_name to $(hostname)"
@@ -177,7 +189,7 @@ echo "Home is $HOME on the machine that runs this"
 EOF
 ```
 
-When a variable might be empty or contain spaces, quote it: `"$var"`, not `$var`. Inside bash's `[[ ]]` test, variables are not word-split, but quoting there costs nothing and keeps the habit.
+When a variable might be empty or contain spaces, quote it: `"$var"`, not `$var`. Inside Bash's `[[ ]]` test command, variables are not word-split, but quote them there too so the habit holds everywhere. [The Bash manual](/docs/bash/#quote-every-expansion) covers quoting arrays and other expansions inside scripts.
 
 ## Look at Files With `head`, `tail`, and `wc`
 
@@ -203,15 +215,21 @@ $ tail -F app.log
 
 Plain `tail -f` follows the open file, so after rotation it watches the renamed old file and shows nothing new. `-F` reopens the name.
 
+Follow a log and show only the lines that match. `grep` normally holds its output in a buffer when it writes to a pipe, so add `--line-buffered` when another command reads its output:
+
+```console
+$ tail -F app.log | grep --line-buffered 'ERROR'
+```
+
 Count lines:
 
 ```console
 $ wc -l app.log
 ```
 
-## `find`
+## Find Files With `find`
 
-When you know roughly what a file is but not where it is, `find` walks a directory tree and tests every entry. Tests are evaluated left to right and joined with an implicit AND.
+When you know roughly what a file is but not where it is, `find` walks a directory tree and tests every entry. Tests are evaluated left to right, and a file must pass every test to be listed.
 
 Find files by name under the current directory. Quote the pattern so the shell does not expand it first:
 
@@ -253,13 +271,13 @@ $ find . -type f -size +100M
 
 Sizes round up to the unit, so `-size -1M` matches only empty files. Use `-size -1024k` when you mean "under one mebibyte".
 
-Find files by permission, here anything writable by other users:
+Find files by permission, here anything writable by other users. The leading `-` in `-o+w` means "this bit is set, whatever the other bits are":
 
 ```console
 $ find /srv -type f -perm -o+w
 ```
 
-Run a command once per match:
+Run a command once per match. `{}` stands for the current file name, and `\;` ends the command:
 
 ```console
 $ find . -name '*.sh' -exec chmod +x {} \;
@@ -287,13 +305,13 @@ $ find . -path ./node_modules -prune -o -name '*.js' -print
 `-delete` removes every match with no undo, and its position matters: `find` evaluates the expression left to right, so `find . -delete -name '*.tmp'` deletes everything under the current directory. Run the command with `-print` first, read the list, then replace `-print` with `-delete` at the end.
 :::
 
-Delete the files you listed:
+Delete the files you listed. This removes them permanently:
 
 ```console
 $ find /tmp/build -type f -name '*.tmp' -delete
 ```
 
-## `grep`
+## Search Inside Files With `grep`
 
 `find` locates files; `grep` searches inside them. It prints every input line that matches a pattern. By default the pattern is a POSIX basic regular expression; `-E` switches to extended syntax, and [the Regex manual](/docs/regex/) explains both.
 
@@ -345,7 +363,7 @@ Print only the matched text, here anything shaped like an IPv4 address:
 $ grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' access.log
 ```
 
-Use Perl-compatible syntax for lookarounds. `-P` is a GNU extension and needs a grep built with PCRE2; BSD grep has no `-P`:
+Use Perl-compatible syntax for lookarounds. A lookaround matches only when other text comes before or after the match, without including that text: here `(?<=user=)\w+` prints the word after `user=` but not `user=` itself. `-P` is a GNU extension and needs a grep built with PCRE2 (the Perl Compatible Regular Expressions library); BSD grep has no `-P`:
 
 ```console
 $ grep -oP '(?<=user=)\w+' access.log
@@ -383,9 +401,9 @@ $ grep -F '192.0.2.10' access.log
 
 `grep -q` prints nothing and only sets the exit status: `0` for a match, `1` for no match, `2` for an error such as a missing file. Scripts test it directly in `if`.
 
-## `sed`
+## Edit Text With `sed`
 
-`sed` is a stream editor: it reads input line by line, applies editing commands, and writes the result. Its everyday use is substitution in files and pipelines.
+`grep` shows the lines you want; `sed` changes them. `sed` is a stream editor: it reads input line by line, applies editing commands, and writes the result to stdout. Its everyday use is substitution in files and pipelines. Without `-i`, `sed` never changes the input file, so you can test an edit safely before you apply it.
 
 Substitute the first match on each line:
 
@@ -398,6 +416,8 @@ Substitute every match on each line:
 ```console
 $ sed 's/foo/bar/g' input.txt
 ```
+
+`-i` edits the file in place and overwrites it. Run the same command without `-i` first and read the output.
 
 Edit a file in place and keep a backup with a suffix. GNU and BSD `sed` both accept this form:
 
@@ -459,9 +479,9 @@ When the pattern or replacement contains slashes, pick another delimiter instead
 $ sed 's|/usr/local|/opt|g' paths.txt
 ```
 
-## `awk`
+## Work With Columns Using `awk`
 
-`sed` edits lines; `awk` understands columns. It splits each line into fields (`$1`, `$2`, through `$NF`, the last) and runs an action on every line, optionally guarded by a pattern. The examples work in gawk, mawk, and BSD awk.
+`sed` edits lines; `awk` understands columns. It splits each line into fields (`$1`, `$2`, through `$NF`, the last; `$0` is the whole line) and runs an action in braces on every line. A pattern before the braces limits the action to lines that match: in `/ERROR/ {print $1}`, `/ERROR/` is the pattern and `print $1` is the action. The examples work in gawk, mawk, and BSD awk.
 
 Print specific fields, split on runs of whitespace by default:
 
@@ -487,7 +507,7 @@ Print lines where a field passes a comparison:
 $ awk -F, '$3 > 100 {print $1}' data.csv
 ```
 
-Sum a column:
+Sum a column. The `END` block runs once, after the last line:
 
 ```console
 $ awk -F, '{sum += $2} END {print sum}' data.csv
@@ -507,7 +527,7 @@ Print the number of fields before each line, which exposes malformed rows:
 $ awk -F, '{print NF, $0}' data.csv
 ```
 
-Set the output separator when you reassemble fields:
+Set the output separator when you reassemble fields. The `BEGIN` block runs once, before the first line:
 
 ```console
 $ awk -F, 'BEGIN {OFS="\t"} {print $1, $2}' data.csv
@@ -519,13 +539,13 @@ Run a longer program from a file:
 $ awk -f report.awk data.csv
 ```
 
-`-F,` splits on every comma, including commas inside quoted CSV fields. For real CSV, use gawk 5.3 or later with `--csv`, or a CSV-aware tool.
+`-F,` splits on every comma, including commas inside quoted CSV fields. For CSV files with quoted fields, use gawk 5.3 or later with `--csv`, or a CSV-aware tool.
 
-## `xargs`
+## Turn Input Into Arguments With `xargs`
 
-Many commands take file names as arguments, not on stdin. `xargs` bridges the gap: it reads items from stdin and turns them into arguments, batching as many per invocation as fit.
+Many commands take file names as arguments, not on stdin. `xargs` connects the two: it reads items from stdin and turns them into arguments, batching as many per invocation as fit.
 
-Pass a list of files to a command, safely. `-print0` and `-0` separate names with a null byte, so names with spaces or newlines survive:
+Pass a list of files to a command, safely. `-print0` and `-0` separate names with a null byte, so names with spaces or newlines survive. This example deletes every matching file:
 
 ```console
 $ find . -name '*.log' -print0 | xargs -0 rm
@@ -545,13 +565,13 @@ Run one invocation per item instead of batching:
 $ find . -name '*.yaml' -print0 | xargs -0 -n 1 yamllint
 ```
 
-Place each item at a specific spot in the command. `-I{}` also means one invocation per input line:
+Place each item at a specific spot in the command. `-I{}` replaces `{}` with the item and also means one invocation per input line. Here `hosts.txt` holds one host name per line:
 
 ```console
 $ xargs -I{} ssh {} uptime < hosts.txt
 ```
 
-Run up to four invocations in parallel:
+Run up to four invocations in parallel. Output appears in the order the runs finish, not the order of `hosts.txt`, and lines from different runs can mix:
 
 ```console
 $ xargs -P 4 -I{} ssh {} 'systemctl is-active app' < hosts.txt
@@ -563,7 +583,7 @@ Skip running the command when the input is empty. GNU `xargs` otherwise runs it 
 $ find . -name '*.tmp' -print0 | xargs -0 -r rm
 ```
 
-Print each command to stderr before running it, to see exactly what happens:
+Print each command to stderr before running it, to see exactly what runs:
 
 ```console
 $ xargs -t -I{} ssh {} uptime < hosts.txt
@@ -621,10 +641,10 @@ $ LC_ALL=C sort names.txt
 $ sort names.txt | uniq -c
 ```
 
-Rank the most frequent lines, the one-liner behind most log questions:
+Rank the most frequent values, here the client addresses in the first field of a web server access log. This pipeline answers most "what happens most often" questions about a log:
 
 ```console
-$ sort access.txt | uniq -c | sort -rn | head
+$ cut -d' ' -f1 access.log | sort | uniq -c | sort -rn | head
 ```
 
 Show only lines that appear more than once:
@@ -681,7 +701,7 @@ $ echo 'abc123def456' | tr -cd '0-9'
 
 ## Process Substitution
 
-Some tools insist on file names, such as `diff` comparing two files. **Process substitution** lets a command's output stand in for a file name, so you can feed live output to those tools without temporary files.
+Some tools need file names, not stdin, such as `diff` comparing two files. **Process substitution** lets a command's output stand in for a file name, so you can feed live output to those tools without temporary files.
 
 Compare the sorted contents of two files:
 
@@ -701,11 +721,11 @@ Write to a process instead of a file, here saving a compressed copy of the outpu
 $ ./build.sh | tee >(gzip > build.log.gz) > /dev/null
 ```
 
-Process substitution works in bash, zsh, and ksh. It is not part of POSIX, and dash, the `/bin/sh` on Debian and Ubuntu, rejects it with `Syntax error: "(" unexpected`. A script that uses it needs `#!/usr/bin/env bash`.
+Process substitution works in Bash, zsh, and ksh. It is not part of POSIX, and dash, the `/bin/sh` on Debian and Ubuntu, rejects it with `Syntax error: "(" unexpected`. A script that uses it needs `#!/usr/bin/env bash`.
 
-## Job Control
+## Run Commands in the Background With Job Control
 
-Long commands tie up the terminal. Job control lets you push them to the background, bring them back, and stop them. A **job** is a command or pipeline the current shell is tracking.
+A long command blocks the terminal until it finishes. Job control lets you move them to the background, bring them back, and stop them. A **job** is a command or pipeline the current shell is tracking. Each job has a job number, written `%1`, `%2`, and so on, which `jobs` lists.
 
 Start a job in the background:
 
@@ -737,7 +757,7 @@ Bring a specific job to the foreground by its job number:
 $ fg %2
 ```
 
-Send a signal to a job by number instead of PID:
+Send a signal to a job by its job number instead of its process ID (PID). With no signal named, `kill` sends `SIGTERM`, which asks the process to exit:
 
 ```console
 $ kill %1
@@ -763,16 +783,16 @@ $ wait %1
 
 For anything you will want to watch again, a tmux session is the better tool; see [the tmux manual](/docs/tmux/).
 
-## Safe Scripting Headers
+## Make a Script Fail Safely
 
-Everything above applies to scripts, where mistakes run unattended. Every script that is not a one-off starts with the same lines:
+Everything above applies to scripts, where mistakes run with nobody watching. Every script that you keep and run again starts with the same lines:
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 ```
 
-`set -e` exits as soon as a command fails, instead of continuing with bad state. It does not fire for a command tested by `if` or `while`, for any command in a `&&` or `||` list except the last, or for a command inverted with `!`. It is not a substitute for checking the commands that matter.
+`set -e` exits as soon as a command fails, instead of continuing with bad state. It does not stop the script for a command tested by `if` or `while`, for any command in a `&&` or `||` list except the last, or for a command inverted with `!`. A function called in one of those places runs with `set -e` off for its whole body, so `deploy || echo failed` runs every line of `deploy` even after one fails. It is not a substitute for checking the commands that matter; [Start Every Script in Strict Mode](/docs/bash/#start-every-script-in-strict-mode) in the Bash manual covers every exception.
 
 `set -u` treats an unset variable as an error instead of expanding it to an empty string, which catches typos in variable names. It does not catch a variable that is set but empty.
 
@@ -780,7 +800,7 @@ set -euo pipefail
 
 Some teams add `IFS=$'\n\t'`, which stops word splitting on spaces. It hides unquoted-variable bugs rather than fixing them and changes how `read` and `"$*"` behave, so quoting is still the real fix.
 
-Clean up temporary files on every exit, success or failure, with a trap:
+Clean up temporary files on every exit, success or failure, with a trap. A trap runs a command when the shell receives a signal or, with `EXIT`, when the script ends for any reason:
 
 ```bash
 tmpfile=$(mktemp)
@@ -790,10 +810,16 @@ cleanup() {
 trap cleanup EXIT
 ```
 
-Refuse to run without a required argument:
+Refuse to run without a required argument. `${1:-}` expands to an empty string when no first argument was given, so `set -u` does not stop the script before it can print the usage message:
 
 ```bash
 [[ -n "${1:-}" ]] || { echo "usage: $0 <host>" >&2; exit 1; }
+```
+
+When a script does something you did not expect, trace it. `bash -x` prints each command, after expansion, with a `+` in front before it runs, so you see the exact arguments every command received:
+
+```console
+$ bash -x deploy.sh
 ```
 
 Lint every script before it ships. ShellCheck catches the quoting and word-splitting mistakes this manual warns about:
@@ -802,11 +828,17 @@ Lint every script before it ships. ShellCheck catches the quoting and word-split
 $ shellcheck deploy.sh
 ```
 
+[The Bash manual](/docs/bash/#start-every-script-in-strict-mode) explains each of these settings in depth, with error traps, argument parsing, and tests for scripts.
+
 ## When It Breaks
+
+Each entry starts from the error or behavior you see, then gives the cause, the command that confirms it, and the fix.
 
 ### An Empty Variable Made a Command Hit the Wrong Path
 
 Symptom: `rm -rf $dir/` deleted the wrong thing, because `$dir` was unset or empty and the command became `rm -rf /`.
+
+Run the script with `bash -x` to see the expanded command. A line such as `+ rm -rf /` confirms that the variable was empty.
 
 Make an unset variable a hard error:
 
@@ -842,7 +874,13 @@ $ cmd1 | cmd2 | cmd3; echo "${PIPESTATUS[@]}"
 
 Symptom: `cp *.log /backup/` fails with `cannot stat '*.log': No such file or directory`, because nothing in the directory matched and the command received the pattern itself.
 
-bash passes an unmatched glob through unchanged by default. Make an unmatched glob an error instead:
+Check whether the pattern matches anything. `compgen -G` prints the matches and exits `1` when there are none:
+
+```console
+$ compgen -G '*.log'
+```
+
+Bash passes an unmatched glob through unchanged by default. Make an unmatched glob an error instead:
 
 ```console
 $ shopt -s failglob
@@ -854,13 +892,95 @@ Or make an unmatched glob expand to nothing:
 $ shopt -s nullglob
 ```
 
-`nullglob` has its own trap: with no match, `ls *.log` becomes `ls` and lists the whole directory. Prefer `failglob` interactively and test for matches explicitly in scripts.
+`nullglob` has its own risk: with no match, `ls *.log` becomes `ls` and lists the whole directory. Prefer `failglob` interactively and test for matches explicitly in scripts; [the Bash manual](/docs/bash/#loop-over-files-and-lines-safely) shows a loop that handles no matches.
+
+### A Command Fails With `Argument list too long`
+
+Symptom: `rm *.log`, `cp *.jpg <dir>/` or a similar command fails with `Argument list too long` in a directory that holds many files.
+
+The shell expands the glob into one argument per file, and the kernel limits the total size of the arguments and environment passed to a new process. Print the limit in bytes:
+
+```console
+$ getconf ARG_MAX
+```
+
+Let `find` hand the files over in batches that fit, instead of expanding them all at once:
+
+```console
+$ find . -maxdepth 1 -name '*.log' -exec rm {} +
+```
+
+`xargs -0` with `find -print0` does the same, as shown in [Turn Input Into Arguments With `xargs`](#turn-input-into-arguments-with-xargs).
+
+### `sudo` With a Redirect Fails With `Permission denied`
+
+Symptom: `sudo echo 'x' > /etc/<file>` fails with `Permission denied`, although `sudo` works for other commands.
+
+Your own shell opens the file before `sudo` starts, so the file is opened without root rights. Only `echo` runs as root. Let a command that runs as root open the file:
+
+```console
+$ echo 'x' | sudo tee /etc/<file> > /dev/null
+```
+
+Use `sudo tee -a` to append instead of overwriting.
+
+### A Script Fails With `Permission denied` When You Run It
+
+Symptom: `./deploy.sh` fails with `Permission denied`, and `$?` is `126`.
+
+The likely causes, in order: the file has no execute permission, or the filesystem that holds it is mounted with `noexec`. Check the permission bits first; an `x` must appear in the user field, as in `-rwxr-xr-x`:
+
+```console
+$ ls -l deploy.sh
+```
+
+Add the execute bit:
+
+```console
+$ chmod +x deploy.sh
+```
+
+If the bit is set and the script still fails, check the mount options of the filesystem that holds it, and look for `noexec` in the output:
+
+```console
+$ findmnt -no OPTIONS -T deploy.sh
+```
+
+On a `noexec` filesystem, run the script through the interpreter instead, or move it to a filesystem that allows execution:
+
+```console
+$ bash deploy.sh
+```
+
+### A Command Is Not Found Although It Is Installed
+
+Symptom: the shell prints `<cmd>: command not found` and `$?` is `127`, but you know the tool is installed. Often it works without `sudo` and fails with it.
+
+The shell finds commands by searching the directories in `PATH`, in order. The likely causes: the tool's directory is not in your `PATH`, or `sudo` replaced your `PATH` with the fixed `secure_path` value from `/etc/sudoers`, which many distributions set. Ask the shell where it finds the command:
+
+```console
+$ command -v <cmd>
+```
+
+Print the directories the shell searches:
+
+```console
+$ echo "$PATH"
+```
+
+Print the `PATH` that `sudo` uses:
+
+```console
+$ sudo printenv PATH
+```
+
+Fix it by adding the tool's directory to `PATH` in your shell profile, or by calling the tool with its full path, for example `sudo /usr/local/bin/<cmd>`.
 
 ### `sed -i` Works on Linux but Fails on macOS
 
 Symptom: `sed -i 's/foo/bar/' file.txt` works on Linux, and on macOS fails with an error such as `invalid command code f` or `command c expects \ followed by text`. The reverse case, `sed -i '' ...` on Linux, fails with `can't read s/foo/bar/: No such file or directory`.
 
-BSD `sed` requires an argument after `-i`, so it takes your script as the backup suffix and your file name as the script; the error quotes the file name's first letter as a command. GNU `sed` reads `-i ''` as no suffix followed by an empty script. Supply a suffix, which both accept:
+BSD `sed` requires an argument after `-i`, so it takes your script as the backup suffix and your file name as the script; the error quotes the file name's first letter as a command. GNU `sed` reads `-i ''` as no suffix followed by an empty script. Run `sed --version` to see which one you have: GNU prints a version, and BSD rejects the option. Supply a suffix, which both accept:
 
 ```console
 $ sed -i.bak 's/foo/bar/' file.txt
@@ -878,7 +998,7 @@ $ gsed -i 's/foo/bar/' file.txt
 
 Symptom: `while read -r host; do ssh "$host" uptime; done < hosts.txt` runs on the first host and then exits without an error.
 
-`ssh` reads stdin to forward it to the remote command, and inside the loop stdin is `hosts.txt`. The first `ssh` swallows the rest of the list, so `read` finds nothing left. Any command that reads stdin (`ssh`, `ffmpeg`, a tool that prompts) does the same. Tell `ssh` not to read stdin:
+`ssh` reads stdin to forward it to the remote command, and inside the loop stdin is `hosts.txt`. The first `ssh` reads the rest of the list, so `read` finds nothing left. Any command that reads stdin (`ssh`, `ffmpeg`, a tool that prompts) does the same. Tell `ssh` not to read stdin:
 
 ```console
 $ while read -r host; do ssh -n "$host" uptime; done < hosts.txt
@@ -890,13 +1010,31 @@ For any other command, redirect its stdin from `/dev/null` inside the loop.
 
 Symptom: a script that looks correct fails with `$'\r': command not found`, or `bad interpreter: /bin/bash^M`.
 
-The file has Windows line endings (carriage return plus line feed), usually from an editor or a copy through a Windows machine. bash treats the carriage return as part of each command. Strip them:
+The file has Windows line endings (carriage return plus line feed), usually from an editor or a copy through a Windows machine. Bash treats the carriage return as part of each command. Confirm it; `file` reports `with CRLF line terminators`:
+
+```console
+$ file deploy.sh
+```
+
+Strip the carriage returns into a new file:
 
 ```console
 $ tr -d '\r' < deploy.sh > deploy-unix.sh
 ```
 
-Set your editor and Git (`core.autocrlf`, or a `.gitattributes` entry such as `*.sh text eol=lf`) to keep shell scripts in Unix line endings.
+Then move `deploy-unix.sh` over the original and run `chmod +x` on it, because the new file does not keep the execute bit. Set your editor and Git (`core.autocrlf`, or a `.gitattributes` entry such as `*.sh text eol=lf`) to keep shell scripts in Unix line endings; [the Git manual](/docs/git/) covers Git configuration.
+
+### `uniq` Leaves Duplicates in the Output
+
+Symptom: `uniq` or `uniq -c` lists the same value on two or more lines.
+
+The likely causes, in order: the input was not sorted, so the duplicates were not on adjacent lines; or the lines differ in characters you cannot see, such as a trailing space or a carriage return. Show the hidden characters: a carriage return appears as `^M` and the end of each line as `$`:
+
+```console
+$ cat -vet names.txt
+```
+
+Sort before `uniq`, and strip carriage returns with `tr -d '\r'` or trailing spaces with `sed 's/ *$//'` first.
 
 ### `find -exec` Is Slow on a Large Tree
 
@@ -928,7 +1066,9 @@ Or run it inside tmux, where it keeps running no matter which terminal is attach
 | Every stage's status | `echo "${PIPESTATUS[@]}"` |
 | Stdout and stderr to one file | `cmd > out.log 2>&1` or `cmd &> out.log` |
 | See output and save it | `cmd 2>&1 \| tee out.log` |
+| Write a root-owned file | `echo '<text>' \| sudo tee <file>` |
 | Follow a rotating log | `tail -F app.log` |
+| Follow a log, matching lines only | `tail -F app.log \| grep --line-buffered '<pattern>'` |
 | Compare two command outputs | `diff <(cmd1) <(cmd2)` |
 | Files older than 7 full days | `find . -type f -mtime +7` |
 | Find and run in batches | `find . -name '*.sh' -exec chmod +x {} +` |
@@ -936,25 +1076,32 @@ Or run it inside tmux, where it keeps running no matter which terminal is attach
 | Recursive search, file names only | `grep -rl '<pattern>' .` |
 | Fixed-string search | `grep -F '<text>' <file>` |
 | In-place edit, GNU and BSD | `sed -i.bak 's/a/b/g' <file>` |
+| GNU or BSD tool | `sed --version` |
 | Print columns | `awk '{print $1, $3}' <file>` |
 | Sum a column | `awk -F, '{s += $2} END {print s}' <file>` |
-| Top values | `sort <file> \| uniq -c \| sort -rn \| head` |
+| Most frequent values in field 1 | `cut -d' ' -f1 <file> \| sort \| uniq -c \| sort -rn \| head` |
 | Sort by one numeric field | `sort -t: -k3,3n <file>` |
 | Byte-order sort | `LC_ALL=C sort <file>` |
 | Parallel runs | `xargs -P 4 -I{} <cmd> {} < list.txt` |
 | Strip carriage returns | `tr -d '\r' < in > out` |
+| Show hidden characters | `cat -vet <file>` |
+| Where a command is found | `command -v <cmd>` |
+| Argument size limit | `getconf ARG_MAX` |
 | Script header | `set -euo pipefail` |
+| Trace a script | `bash -x <script>` |
 | Suspend, background, foreground | `Ctrl-Z`, `bg`, `fg` |
 | Survive a hangup | `nohup <cmd> > out.log 2>&1 &` or `disown` |
 
 ## Sources
 
-- [GNU Bash Reference Manual](https://www.gnu.org/software/bash/manual/bash.html): redirection, quoting, `pipefail`, `set -e` exceptions, `PIPESTATUS`, job control, and `SIGHUP` handling.
-- [Bash 5.3 release announcement](https://lists.gnu.org/archive/html/bug-bash/2025-07/msg00005.html): bash 5.3 release date.
-- [GNU Coreutils Manual](https://www.gnu.org/software/coreutils/manual/coreutils.html): `sort` keys and locale, `uniq`, `cut`, `tr`, `tail -F`, `head`, `wc`; [release tarballs](https://ftp.gnu.org/gnu/coreutils/) for version 9.12.
-- [GNU grep Manual](https://www.gnu.org/software/grep/manual/grep.html): options, exit status, `-P`; [release tarballs](https://ftp.gnu.org/gnu/grep/) for version 3.12.
+- [GNU Bash Reference Manual](https://www.gnu.org/software/bash/manual/bash.html): redirection, quoting, `pipefail`, `set -e` exceptions, `set -x`, `PIPESTATUS`, `compgen`, `failglob` and `nullglob`, job control, and `SIGHUP` handling.
+- [Bash 5.3 release announcement](https://lists.gnu.org/archive/html/bug-bash/2025-07/msg00005.html): Bash 5.3 release date.
+- [GNU Coreutils Manual](https://www.gnu.org/software/coreutils/manual/coreutils.html): `sort` keys and locale, `uniq`, `cut`, `tr`, `tail -F`, `head`, `wc`, `cat -v`, `tee`; [release tarballs](https://ftp.gnu.org/gnu/coreutils/) for version 9.12.
+- [GNU grep Manual](https://www.gnu.org/software/grep/manual/grep.html): options, exit status, `-P`, `--line-buffered`; [release tarballs](https://ftp.gnu.org/gnu/grep/) for version 3.12.
 - [GNU sed Manual](https://www.gnu.org/software/sed/manual/sed.html): `-i`, addresses, and the `s` command; [release tarballs](https://ftp.gnu.org/gnu/sed/) for version 4.10.
-- [GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/gawk.html): fields, patterns, arrays, and `--csv`; [release tarballs](https://ftp.gnu.org/gnu/gawk/) for version 5.4.2.
-- [GNU Findutils Manual](https://www.gnu.org/software/findutils/manual/html_mono/find.html): `find` tests, `-mtime` rounding, `-delete`, and `xargs`; [release tarballs](https://ftp.gnu.org/gnu/findutils/) for version 4.11.0.
+- [GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/gawk.html): fields, patterns, `BEGIN` and `END`, arrays, and `--csv`; [release tarballs](https://ftp.gnu.org/gnu/gawk/) for version 5.4.2.
+- [GNU Findutils Manual](https://www.gnu.org/software/findutils/manual/html_mono/find.html): `find` tests, `-mtime` rounding, `-delete`, `-exec ... +`, and `xargs`; [release tarballs](https://ftp.gnu.org/gnu/findutils/) for version 4.11.0.
+- [POSIX exec](https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html): the `ARG_MAX` limit on the size of arguments and environment, and the `E2BIG` error that the shell reports as `Argument list too long`; [POSIX getconf](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/getconf.html) for reading system limits.
+- [sudoers manual](https://www.sudo.ws/docs/man/sudoers.man/): the `secure_path` option.
 - [OpenSSH ssh(1)](https://man.openbsd.org/ssh.1): the `-n` option.
 - [ShellCheck](https://www.shellcheck.net/): static analysis for shell scripts.

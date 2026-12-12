@@ -10,13 +10,13 @@ Download the [Ansible PDF](/field-manuals/ansible.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers the Ansible you use at a shell: installing it, inventory, ad hoc commands, playbook runs, variables, vault, managing a Helm release from a playbook, collections on a disconnected network, linting, upgrades, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform. You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)).
+This manual covers the Ansible you use at a shell: installing it, project configuration, inventory, ad hoc commands, writing and running playbooks, variables, vault, collections on a disconnected network, managing a Helm release from a playbook, linting, upgrades, debugging, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform (the commercial web console that runs Ansible for a team). You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)). If you are new to Ansible, read [What It Is](#what-it-is), then [Install](#install) and [Inventory](#inventory). If a run failed, go to [When It Breaks](#when-it-breaks), where each entry is named by the error you see. For a command you used before, go to [Quick Reference](#quick-reference).
 
-It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the **Ansible 15** community package (15.1.0, released 2026-12-01), **ansible-lint 26.11.1** (2026-11-25) and **Molecule 26.12.0** (2026-12-02), and checked against their official documentation on 2026-12-09. The Manage a Helm Release From Ansible section pins the **kubernetes.core 7.0.0** collection, checked against the Galaxy collection index on 2026-12-12. Nearly every command here works unchanged on older ansible-core releases; the upgrade section lists the changes that break older playbooks. Placeholders sit in angle brackets: `<pattern>` is a host pattern such as `all`, a group name, or `web*`, and `<host>` is one inventory host. Examples pass an inventory file named `inventory.ini` with `-i`; drop the flag where `ansible.cfg` already names your inventory.
+It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the **Ansible 15** community package (15.1.0, released 2026-12-01), **ansible-lint 26.11.1** (2026-11-25) and **Molecule 26.12.0** (2026-12-02), and checked against their official documentation on 2026-12-09. The Manage a Helm Release From Ansible section pins the **kubernetes.core 7.0.0** collection, checked against the Galaxy collection index on 2026-12-12. Nearly every command here works unchanged on older ansible-core releases; [Upgrading ansible-core](#upgrading-ansible-core) lists the changes that break older playbooks. Placeholders sit in angle brackets: `<pattern>` is a host pattern such as `all`, a group name, or `web*`, and `<host>` is one inventory host. Examples pass an inventory file named `inventory.ini` with `-i`; drop the flag where `ansible.cfg` already names your inventory.
 
 ## What It Is
 
-Ansible is an agentless automation tool. From one machine, the **control node**, it connects to each **managed node** over SSH, copies a small program (a **module**) to it, runs the module, collects the JSON result and removes the program. Nothing is installed or left running on the managed nodes beyond Python and an SSH server.
+Ansible is an agentless automation tool: it needs no program of its own running on the machines it manages. From one machine, the **control node**, it connects to each **managed node** over SSH, copies a small program (a **module**) to it, runs the module, collects the JSON result and removes the program. Nothing is installed or left running on the managed nodes beyond Python and an SSH server.
 
 A small example. This playbook makes sure the chrony time service is installed and running on every host in the `web` group:
 
@@ -38,25 +38,26 @@ A small example. This playbook makes sure the chrony time service is installed a
         enabled: true
 ```
 
-The first run reports `changed` for each task on each host. The second run reports `ok`, because nothing needed changing. That property, **idempotence**, is the point: you describe the end state, and you can run the playbook again at any time to correct drift. (The service is named `chronyd` on Red Hat family systems and `chrony` on Debian and Ubuntu.)
+The first run reports `changed` for each task on each host. The second run reports `ok`, because nothing needed changing. This property is called **idempotence**: you describe the end state, and you can run the playbook again at any time to correct drift (changes someone made by hand since the last run). The service is named `chronyd` on Red Hat family systems and `chrony` on Debian and Ubuntu.
 
 The terms the rest of this manual uses:
 
 - **Inventory**: the list of managed nodes, sorted into groups, with variables attached.
 - **Module**: one unit of work, such as `ansible.builtin.copy` or `ansible.builtin.service`. Names are fully qualified: collection, then module.
 - **Task**: one call to a module with its arguments. A **play** runs a list of tasks against a set of hosts, and a **playbook** is a file of plays.
+- **Handler**: a task that runs only when another task changed something, for example a service restart after its configuration file changed.
 - **Role**: a reusable bundle of tasks, templates, files and default variables with a fixed directory layout.
-- **Collection**: the unit Ansible ships content in: modules, roles and plugins under a namespace, such as `community.general`. You install collections from Ansible Galaxy.
+- **Collection**: the unit Ansible ships content in: modules, roles and plugins under a namespace, such as `community.general`. You install collections from Ansible Galaxy (galaxy.ansible.com), the public collection server.
 - **Facts**: variables Ansible discovers about each host at the start of a play (addresses, OS, disks).
-- **Become**: privilege escalation, `sudo` by default.
+- **Become**: privilege escalation, which means running a task as another user, usually root. Ansible uses `sudo` for this by default.
 
 **ansible-core** is the engine plus the `ansible.builtin` collection. The **ansible** community package is ansible-core plus a curated set of collections; Ansible 15 requires ansible-core 2.22.
 
 ### Where It Sits: Terraform Provisions, Ansible Configures
 
-Ansible and Terraform split the work. **Terraform provisions**: it creates the machine, its disk, its network and its DNS name through the platform's API. **Ansible configures**: it logs into those machines and manages packages, files, users and services. The [Terraform manual](/docs/terraform/) covers the first half. Ansible has cloud modules that can create infrastructure too, but Terraform's state and plan make it the better tool for that job; keep Ansible inside the machine.
+Ansible and Terraform split the work. **Terraform provisions**: it creates the machine, its disk, its network and its DNS name through the platform's API. **Ansible configures**: it logs into those machines and manages packages, files, users and services. The [Terraform manual](/docs/terraform/) covers the first half. Ansible has cloud modules that can create infrastructure too, but Terraform's state and plan make it the better tool for that job. Use Ansible for what runs inside the machine.
 
-The hand-off is the inventory. Either write Terraform's outputs into a static inventory file, or let an inventory plugin ask the cloud API for the current hosts. This file, named so it ends in `aws_ec2.yml`, builds the inventory from every running instance tagged `Role=web` (it needs the `amazon.aws` collection and the `boto3` Python library on the control node):
+Terraform passes the machines to Ansible through the inventory. Either write Terraform's outputs into a static inventory file, or let an inventory plugin ask the cloud API for the current hosts. For Amazon Web Services (AWS), this file builds the inventory from every running instance tagged `Role=web`. The plugin reads the file only when its name ends in `aws_ec2.yml`, and it needs the `amazon.aws` collection and the `boto3` Python library on the control node:
 
 ```yaml
 # inventory.aws_ec2.yml
@@ -65,6 +66,12 @@ regions:
   - us-east-1
 filters:
   tag:Role: web
+```
+
+Pass the file with `-i` like any other inventory. Show the groups and hosts it finds:
+
+```console
+$ ansible-inventory -i inventory.aws_ec2.yml --graph
 ```
 
 ## Install
@@ -83,19 +90,49 @@ Or install only the engine, and add the collections you need from Galaxy:
 $ pipx install ansible-core
 ```
 
-Confirm the versions and the Python interpreter Ansible uses:
+Confirm the versions, the Python interpreter Ansible uses, and the configuration file it found:
 
 ```console
 $ ansible --version
 ```
 
-Upgrade later, including any packages you injected into the same environment:
+Upgrade later, including any packages you added to the same environment with `pipx inject`:
 
 ```console
 $ pipx upgrade --include-injected ansible
 ```
 
-Install `ansible-lint` the same way when you need it (`pipx install ansible-lint`). Read the upgrade section before moving to a new ansible-core minor release.
+Install `ansible-lint` the same way when you need it (`pipx install ansible-lint`). Read [Upgrading ansible-core](#upgrading-ansible-core) before moving to a new ansible-core minor release.
+
+## Configure a Project With `ansible.cfg`
+
+Settings such as which inventory to use, how many hosts to handle at once and how to connect live in a file named `ansible.cfg`. Ansible reads exactly one configuration file, the first it finds in this order:
+
+1. The file named in the `ANSIBLE_CONFIG` environment variable.
+2. `ansible.cfg` in the current directory.
+3. `.ansible.cfg` in your home directory.
+4. `/etc/ansible/ansible.cfg`.
+
+Settings in the other files are not merged in. Keep one `ansible.cfg` at the top of each project repository and run Ansible from that directory, so everyone who clones the repository gets the same behavior. A small project file:
+
+```ini
+# ansible.cfg
+[defaults]
+inventory = inventory.ini
+roles_path = ./roles
+collections_path = ./collections
+forks = 20
+```
+
+With this file in place, `ansible-playbook site.yml` uses `inventory.ini` without `-i`. Ansible ignores an `ansible.cfg` in the current directory when that directory is world writable; see [Settings in ansible.cfg Are Ignored](#settings-in-ansiblecfg-are-ignored).
+
+Write a file that lists every setting, commented out, with its default, to read through and copy from:
+
+```console
+$ ansible-config init --disabled > ansible.cfg.full
+```
+
+The `config file =` line of `ansible --version` names the file in effect; `config file = None` means Ansible found none. Most settings also have an environment variable whose name starts with `ANSIBLE_`. It overrides the file setting for one run, as in the `ANSIBLE_CALLBACK_RESULT_FORMAT=yaml` example in [Debug a Failed Run](#debug-a-failed-run).
 
 ## Inventory
 
@@ -115,6 +152,13 @@ web2
 
 [all:vars]
 ansible_user=deploy
+```
+
+Each line under a `[group]` header is one host. `ansible_host` gives the address to connect to, and the `[all:vars]` section sets a variable for every host: here, Ansible logs in to each host as the user `deploy`. A host can sit in several groups: `web2` is in both `web` and `staging`. Variables that apply to a group or a host can also live in files beside the inventory, which keeps the inventory short. Ansible loads `group_vars/<group>.yml` for every host in that group and `host_vars/<host>.yml` for that one host. Either name can also be a directory, and then Ansible loads every file inside it:
+
+```yaml
+# group_vars/web.yml
+app_port: 8080
 ```
 
 Print the whole inventory as JSON, with groups, hosts and variables merged:
@@ -178,13 +222,15 @@ Retry files are off by default since ansible-core 2.8; set `retry_files_enabled 
 
 ## Ad Hoc Commands
 
-An ad hoc command runs one module against a set of hosts from the command line, without a playbook. Use it to check connectivity, inspect hosts, or make one quick change.
+An ad hoc command runs one module against a set of hosts from the command line, without a playbook. Use it to check connectivity, inspect hosts, or make one quick change. `-m` names the module to run, and `-a` passes the module's arguments.
 
 Test connectivity and the remote Python in one step:
 
 ```console
 $ ansible all -i inventory.ini -m ansible.builtin.ping
 ```
+
+Each host that answers prints `SUCCESS` and `"ping": "pong"`. A host that fails prints `UNREACHABLE` or `FAILED`; see [When It Breaks](#when-it-breaks).
 
 Run a command with no shell involved, so no pipes, redirects or `~` expansion:
 
@@ -198,7 +244,7 @@ Run a command through a shell when you need pipes or redirects:
 $ ansible <pattern> -i inventory.ini -m ansible.builtin.shell -a 'ss -tln | grep 443'
 ```
 
-Prefer `command` over `shell`: `command` cannot be broken by shell injection through variables, and `shell` output depends on the remote user's shell environment.
+Prefer `command` over `shell`. A variable value cannot inject extra shell commands through `command`, and `shell` output depends on the remote user's shell environment.
 
 `-b` turns on become (sudo by default); add `-K` when sudo needs a password, and `-u <user>` to pick the remote user. Copy a file to the targets as root:
 
@@ -242,9 +288,92 @@ Gather one subset instead of everything, which is much faster:
 $ ansible <host> -i inventory.ini -m ansible.builtin.setup -a 'gather_subset=!all,network'
 ```
 
-## Playbook Runs
+## Write Playbooks With Templates, Handlers, Conditionals and Roles
 
-Playbooks are where real work lives. These flags let you preview a run, run part of it, and see what it is doing.
+Ad hoc commands make one change. A playbook records every change a host needs, so you can run it again tomorrow and get the same result. This section covers the four pieces most playbooks use beyond plain tasks: templates, handlers, conditionals and roles.
+
+A **template** is a configuration file with placeholders that Ansible fills in for each host. Ansible uses the Jinja2 template language: `{{ name }}` inserts the value of a variable. Save this template as `templates/app.conf.j2` next to the playbook:
+
+```text
+listen_port = {{ app_port }}
+server_name = {{ inventory_hostname }}
+log_level = {{ app_log_level | default('info') }}
+```
+
+On host `web1`, with `app_port: 8080` from `group_vars/web.yml`, the result is `listen_port = 8080`, `server_name = web1` and `log_level = info`. `inventory_hostname` is a built-in variable that holds the host's name in the inventory.
+
+This play writes the template to each host and restarts the service only when the file changed. `notify` names the handler to run, and the `handlers` list defines it:
+
+```yaml
+# app.yml
+- name: Configure the app
+  hosts: web
+  become: true
+  tasks:
+    - name: Write the app configuration
+      ansible.builtin.template:
+        src: app.conf.j2
+        dest: /etc/app.conf
+        owner: root
+        mode: "0644"
+      notify: Restart app
+
+  handlers:
+    - name: Restart app
+      ansible.builtin.service:
+        name: app
+        state: restarted
+```
+
+Three rules explain how handlers behave:
+
+- A handler runs only when a task that notifies it reports `changed`. If the file is already correct, the task reports `ok` and the service is not restarted.
+- Notified handlers run once, at the end of the play, even when several tasks notify the same handler.
+- If a later task fails on a host, the play stops for that host before its handlers run. Add `--force-handlers` to the run, or `force_handlers: true` to the play, to run them anyway. [A Handler Did Not Run After a Change](#a-handler-did-not-run-after-a-change) covers the recovery.
+
+To run notified handlers in the middle of a play, for example before a task that needs the restarted service, add this task at that point:
+
+```yaml
+- ansible.builtin.meta: flush_handlers
+```
+
+A **conditional** decides whether a task runs on a host. `register` saves a task's result in a variable, and `when` tests it. These two tasks reboot only the hosts where a package update left a reboot flag file. On Ubuntu, an update that needs a reboot creates `/var/run/reboot-required`:
+
+```yaml
+    - name: Check whether the host needs a reboot
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_flag
+
+    - name: Reboot when a package update asked for it
+      ansible.builtin.reboot:
+      when: reboot_flag.stat.exists
+```
+
+A `when` expression must produce a true boolean on ansible-core 2.19 and later; see [Conditional Must Have a Boolean Result](#conditional-must-have-a-boolean-result).
+
+A **role** packages tasks, handlers, templates and default variables so several playbooks can share them. Create the standard role directory layout under `roles/`:
+
+```console
+$ ansible-galaxy role init --init-path roles app
+```
+
+This creates `roles/app/` with the directories `tasks`, `handlers`, `templates`, `files`, `defaults`, `vars`, `meta` and `tests`. Move the tasks into `roles/app/tasks/main.yml`, the handler into `roles/app/handlers/main.yml`, the template into `roles/app/templates/`, and default values such as `app_port: 8080` into `roles/app/defaults/main.yml`. The playbook then shrinks to a list of roles:
+
+```yaml
+# site.yml
+- name: Configure web servers
+  hosts: web
+  become: true
+  roles:
+    - app
+```
+
+Ansible finds roles in a `roles/` directory next to the playbook and in every directory listed in `roles_path`. Before you write a hardening role of your own, see the ready-made roles in [the Node Hardening manual](/docs/node_hardening/#ansible-lockdown-roles).
+
+## Run, Preview and Limit a Playbook
+
+With a playbook written, these flags let you check it, preview a run, run part of it, and see what it is doing.
 
 Parse the playbook without contacting any host:
 
@@ -258,7 +387,7 @@ Do a dry run and show what would change, line by line:
 $ ansible-playbook -i inventory.ini site.yml --check --diff
 ```
 
-Check mode is only as honest as the modules involved. `command` and `shell` tasks are skipped in check mode unless they set `check_mode: false`, and tasks that depend on their output may then fail or mislead, so a clean check run does not prove a clean real run.
+A dry run (**check mode**) is only as honest as the modules involved. `command` and `shell` tasks are skipped in check mode unless they set `check_mode: false`, and tasks that depend on their output may then fail or mislead. A clean check run does not prove a clean real run.
 
 List the tasks a run would execute:
 
@@ -266,7 +395,7 @@ List the tasks a run would execute:
 $ ansible-playbook -i inventory.ini site.yml --list-tasks
 ```
 
-List the tags available in the playbook:
+List the tags available in the playbook. A tag is a label you add to a task with `tags:` so you can run or skip groups of tasks:
 
 ```console
 $ ansible-playbook -i inventory.ini site.yml --list-tags
@@ -315,6 +444,8 @@ Raise the number of hosts handled in parallel from the default of 5:
 $ ansible-playbook -i inventory.ini site.yml --forks 25
 ```
 
+At the end of every run, the `PLAY RECAP` lines give a count per host: `ok`, `changed`, `unreachable`, `failed`, `skipped`, `rescued` and `ignored`. Any host with `unreachable` or `failed` above zero needs attention, and the command exits with a non-zero status.
+
 ## Variables and Facts
 
 Variables let one playbook serve many hosts and environments. The hard part is knowing which definition wins when the same name is set in several places.
@@ -337,9 +468,9 @@ Pass structured values as JSON so they keep their types:
 $ ansible-playbook -i inventory.ini site.yml -e '{"replicas": 3, "canary": true}'
 ```
 
-A `-e key=value` pair is always a string; `-e canary=false` sets the string `"false"`, which then fails a conditional (see the upgrade section). Use the JSON form for numbers and booleans.
+A `-e key=value` pair is always a string. `-e canary=false` sets the string `"false"`, which then fails a conditional (see [Conditional Must Have a Boolean Result](#conditional-must-have-a-boolean-result)). Use the JSON form for numbers and booleans.
 
-Extra vars win over everything. The full precedence list has over twenty levels; these are the ones you meet, highest first:
+Extra vars (the values you pass with `-e`) win over everything. The full precedence list has over twenty levels; these are the ones you meet, highest first:
 
 | Level | Set By |
 | --- | --- |
@@ -352,9 +483,9 @@ Extra vars win over everything. The full precedence list has over twenty levels;
 | Group vars | `group_vars/<group>.yml`, then `group_vars/all` |
 | Role defaults | `roles/<role>/defaults/main.yml`, lowest |
 
-Put values you expect people to override in role defaults; role vars beat inventory, which surprises people who try to override them from `group_vars`.
+Put values you expect people to override in role defaults. Role vars beat inventory, so a value in `roles/<role>/vars/main.yml` cannot be overridden from `group_vars`.
 
-Skip fact gathering in a play where no task needs facts:
+Facts cost time: Ansible gathers them from every host at the start of every play. Skip fact gathering in a play where no task needs facts:
 
 ```yaml
 - hosts: all
@@ -384,9 +515,9 @@ Print what a variable resolves to on one host:
 $ ansible <host> -i inventory.ini -m ansible.builtin.debug -a 'var=ansible_host'
 ```
 
-## Vault
+## Encrypt Secrets With Vault
 
-Ansible Vault encrypts files or single values with a password, so secrets can sit in the same repository as the playbooks. [The Secrets manual](/docs/secrets/) compares it with SOPS and with a central secrets store; this section covers the commands.
+Ansible Vault encrypts files or single values with a password, so secrets can sit in the same repository as the playbooks. [The Secrets manual](/docs/secrets/) covers the other ways to store secrets, such as SOPS and a central secrets store; this section covers the Vault commands. The examples keep secrets for a group named `prod` in `group_vars/prod/secrets.yml`, a file Ansible loads for every host in that group.
 
 Create a new encrypted file and open your editor on it:
 
@@ -440,6 +571,8 @@ Encrypt a value read from standard input, so it never lands in shell history:
 $ ansible-vault encrypt_string --vault-id prod@prompt --stdin-name 'api_token'
 ```
 
+Type the value, then press Ctrl-D twice without pressing Enter. If you press Enter first, the newline becomes part of the secret. The command prints a block that starts with `api_token: !vault |`; paste it into the YAML file.
+
 Run a playbook and prompt for the vault password:
 
 ```console
@@ -458,76 +591,13 @@ Run with labeled vault IDs, one per environment:
 $ ansible-playbook -i inventory.ini site.yml --vault-id prod@~/.vault_pass_prod --vault-id dev@prompt
 ```
 
-The label travels in the file header (`$ANSIBLE_VAULT;1.2;AES256;prod`). By default Ansible still tries every secret you offer on every file, so labels mainly keep environments organized; set `vault_id_match = True` to make Ansible use only the matching label. A password file may be executable, in which case Ansible runs it and reads the password from its output, which is how you connect a secrets manager.
+A **vault ID** is a label plus where to get the password, written `label@source`, where the source is a file path or `prompt`. The label travels in the file header (`$ANSIBLE_VAULT;1.2;AES256;prod`). By default Ansible still tries every secret you offer on every file, so labels mainly keep environments organized; set `vault_id_match = True` to make Ansible use only the matching label. A password file may be executable, in which case Ansible runs it and reads the password from its output, which is how you connect a secrets manager.
 
 Since ansible-core 2.22, Ansible also replaces known secret values (vault passwords, decrypted vault values, become passwords and `no_log` arguments) with `$REDACTED$` in everything it prints, including verbose output.
 
-## Debugging
+## Install and Pin Collections
 
-When a run fails and the error is not enough, these commands show the connection, the configuration in effect and the data a task received.
-
-Show the full connection attempt, including the exact `ssh` command line:
-
-```console
-$ ansible <host> -i inventory.ini -m ansible.builtin.ping -vvvv
-```
-
-Dump every configuration setting that differs from the default, with where it was set:
-
-```console
-$ ansible-config dump --only-changed
-```
-
-Print the `ansible.cfg` in effect (it errors when no configuration file is found, which is itself the answer):
-
-```console
-$ ansible-config view
-```
-
-Render task results as readable YAML instead of one-line JSON:
-
-```console
-$ ANSIBLE_CALLBACK_RESULT_FORMAT=yaml ansible-playbook -i inventory.ini site.yml
-```
-
-That option belongs to the `ansible.builtin.default` output callback (ansible-core 2.13 and later; `callback_result_format = yaml` in `ansible.cfg`). It replaced the `community.general.yaml` callback, which community.general 12.0.0 removed, so old guides that set `ANSIBLE_STDOUT_CALLBACK=yaml` now fail. `ANSIBLE_STDOUT_CALLBACK` still swaps the whole callback, for example `ANSIBLE_STDOUT_CALLBACK=ansible.builtin.minimal` for terse output.
-
-Print a message mid-play, with variables filled in:
-
-```yaml
-- ansible.builtin.debug:
-    msg: "deploying {{ app_version }} to {{ inventory_hostname }}"
-```
-
-Dump a whole variable, only when verbosity is 2 or higher:
-
-```yaml
-- ansible.builtin.debug:
-    var: deploy_result
-    verbosity: 2
-```
-
-Look up any module's documentation offline:
-
-```console
-$ ansible-doc ansible.builtin.copy
-```
-
-Print a module's options as a playbook snippet:
-
-```console
-$ ansible-doc -s ansible.builtin.copy
-```
-
-List every module Ansible can see, including installed collections:
-
-```console
-$ ansible-doc -l
-```
-
-## Galaxy and Collections
-
-Most modules beyond `ansible.builtin` come from collections. Pin them per project, the way you pin any dependency.
+Most modules beyond `ansible.builtin` come from collections. Pin them per project, the way you pin any dependency, so a new collection release cannot change a run without your review.
 
 Install a collection from Galaxy:
 
@@ -553,7 +623,7 @@ roles:
   - name: geerlingguy.ntp
 ```
 
-Install everything the project declares:
+Install every collection the project declares:
 
 ```console
 $ ansible-galaxy collection install -r requirements.yml
@@ -589,7 +659,7 @@ Ansible searches a `collections/` directory next to the playbook automatically. 
 
 ### Collections on a Disconnected Network
 
-For a control node with no internet access, download collections and their dependencies as tarballs on a connected machine:
+A control node with no internet access cannot reach Galaxy. Download collections and their dependencies as tarballs on a connected machine:
 
 ```console
 $ ansible-galaxy collection download -r requirements.yml -p ./collection_bundle
@@ -615,7 +685,7 @@ $ ansible-galaxy collection install ./community-general-14.1.0.tar.gz --offline
 
 ## Manage a Helm Release From Ansible
 
-Ansible configures the machines Terraform provisions; it does not usually reach into a Kubernetes cluster. The exception is a bootstrap playbook that needs a chart installed as one step alongside the nodes it is configuring, so the whole site comes up from one run instead of a playbook plus a separate `helm install`. The `kubernetes.core.helm` module, from the `kubernetes.core` collection, drives Helm for that case; [the Helm manual](/docs/helm/) covers the `helm` command itself, and [the Terraform manual](/docs/terraform/#manage-a-helm-release-from-terraform) covers the same idea for infrastructure already managed in Terraform state.
+Ansible configures the machines Terraform provisions; it does not usually reach into a Kubernetes cluster. The exception is a bootstrap playbook that needs a chart installed as one step alongside the nodes it is configuring, so the whole site comes up from one run instead of a playbook plus a separate `helm install`. The `kubernetes.core.helm` module, from the `kubernetes.core` collection, drives Helm for that case. [The Helm manual](/docs/helm/) covers the `helm` command itself, and [the Terraform manual](/docs/terraform/#manage-a-helm-release-from-terraform) covers the same idea for infrastructure already managed in Terraform state.
 
 Install the collection if `ansible-galaxy collection list kubernetes.core` shows nothing:
 
@@ -623,7 +693,7 @@ Install the collection if `ansible-galaxy collection list kubernetes.core` shows
 $ ansible-galaxy collection install kubernetes.core
 ```
 
-The module needs the `helm` binary and the PyYAML Python library on the control node, the same two requirements as running `helm` by hand. A task looks like the `kubernetes.core.helm` module's other arguments: a release name, a chart reference and repository, a pinned version, and values:
+The module runs on the control node, not on a managed node. It needs the `helm` binary and the PyYAML Python library there, and it talks to the cluster your kubeconfig's current context points at. Set the `kubeconfig` and `context` arguments on the task to choose a different cluster. A task names the release, the chart and its repository, a pinned chart version, and the values to set:
 
 ```yaml
 # deploy_podinfo.yml
@@ -649,11 +719,11 @@ Run it:
 $ ansible-playbook -i inventory.ini deploy_podinfo.yml
 ```
 
-Check mode has a documented gap: with `chart_repo_url` set, a `--check` run can miss changes the module would actually make. Install `helm diff` (version 3.4.1 or later) on the control node for a reliable `--check --diff`, the same way [Playbook Runs](#playbook-runs) above warns that `command` and `shell` tasks are not trustworthy under check mode either.
+Check mode has a documented gap: with `chart_repo_url` set, a `--check` run can miss changes the module would actually make. Install the `helm diff` plugin (version 3.4.1 or later) on the control node for a reliable `--check --diff`. [Run, Preview and Limit a Playbook](#run-preview-and-limit-a-playbook) gives the same warning for `command` and `shell` tasks.
 
 ## Linting and Testing
 
-Linting catches mistakes before a run, and testing proves a role converges. Both run without touching production hosts.
+Linting catches mistakes before a run, and testing proves a role converges (reaches the desired state and stays there). Both run without touching production hosts.
 
 Lint the current project:
 
@@ -679,16 +749,84 @@ List every rule:
 $ ansible-lint -L
 ```
 
-Molecule tests roles and playbooks against disposable instances, including an idempotence check that fails if a second run reports changes. [The Testing manual](/docs/testing/) owns that topic and the full test sequence. The daily loop: `molecule converge` to apply your role, `molecule verify` to run the assertions, `molecule login` to inspect an instance, and `molecule test` for the full create-to-destroy run that CI executes.
+Molecule tests roles and playbooks against disposable instances (containers or virtual machines it creates for the test and deletes afterward), including an idempotence check that fails if a second run reports changes. [The Testing manual](/docs/testing/#ansible-molecule-in-brief) owns that topic and the full test sequence. The daily loop: `molecule converge` to apply your role, `molecule verify` to run the assertions, `molecule login` to inspect an instance, and `molecule test` for the full create-to-destroy run that your continuous integration (CI) pipeline executes.
 
-## Upgrading ansible-core
+## Upgrading `ansible-core`
 
 ansible-core ships a new minor release about twice a year, and some minor releases change behavior. Read the porting guide for each release you cross; these are the changes that break the most playbooks.
 
 - **2.19 rewrote templating.** Conditionals (`when`, `failed_when`, `until`) must produce a true boolean; a string such as `"yes"` now fails with `Conditionals must have a boolean result`. Templates from untrusted sources no longer render, undefined values that earlier releases ignored now raise errors, and privilege escalation timeouts are reported as unreachable. The `ALLOW_BROKEN_CONDITIONALS` setting turns the conditional error back into a deprecation warning while you fix playbooks; it stops having any effect in 2.23.
 - **2.22 changed the platform and secret handling.** The control node needs Python 3.13 or later. Secret values are masked as `$REDACTED$` in output, and `no_log` arguments no longer appear as `VALUE_SPECIFIED_IN_NO_LOG_PARAMETER` in results, so tests that look for that placeholder need updating. `ansible-config` now validates the plugin sections of `ansible.cfg`, such as `[ssh_connection]`, so a misspelled key there is now reported.
 
-Upgrade the control node in a branch, run `ansible-playbook --syntax-check`, `ansible-lint` and a `--check --diff` run against staging, then move production.
+Upgrade in this order:
+
+1. Upgrade ansible-core on a test control node, not on the control node that production runs use. Make any playbook fixes in a Git branch.
+2. Run `ansible-playbook --syntax-check` and `ansible-lint` on every playbook.
+3. Run `ansible-playbook --check --diff` against staging and read the diff.
+4. Run for real against staging, then move production.
+
+## Debug a Failed Run
+
+When a run fails and the error message is not enough, these commands show the connection, the configuration in effect and the data a task received. [When It Breaks](#when-it-breaks), next, lists the common failures by their error message.
+
+Show the full connection attempt, including the exact `ssh` command line:
+
+```console
+$ ansible <host> -i inventory.ini -m ansible.builtin.ping -vvvv
+```
+
+Dump every configuration setting that differs from the default, with where it was set:
+
+```console
+$ ansible-config dump --only-changed
+```
+
+Print the `ansible.cfg` in effect (it errors when no configuration file is found, which is itself the answer):
+
+```console
+$ ansible-config view
+```
+
+Render task results as readable YAML instead of one-line JSON:
+
+```console
+$ ANSIBLE_CALLBACK_RESULT_FORMAT=yaml ansible-playbook -i inventory.ini site.yml
+```
+
+That option belongs to the `ansible.builtin.default` output callback (the plugin that formats what a run prints; ansible-core 2.13 and later; `callback_result_format = yaml` in `ansible.cfg`). It replaced the `community.general.yaml` callback, which community.general 12.0.0 removed, so old guides that set `ANSIBLE_STDOUT_CALLBACK=yaml` now fail. `ANSIBLE_STDOUT_CALLBACK` still swaps the whole callback, for example `ANSIBLE_STDOUT_CALLBACK=ansible.builtin.minimal` for terse output.
+
+Print a message mid-play, with variables filled in:
+
+```yaml
+- ansible.builtin.debug:
+    msg: "deploying {{ app_version }} to {{ inventory_hostname }}"
+```
+
+Dump a whole variable, only when verbosity is 2 or higher:
+
+```yaml
+- ansible.builtin.debug:
+    var: deploy_result
+    verbosity: 2
+```
+
+Look up any module's documentation offline:
+
+```console
+$ ansible-doc ansible.builtin.copy
+```
+
+Print a module's options as a playbook snippet:
+
+```console
+$ ansible-doc -s ansible.builtin.copy
+```
+
+List every module Ansible can see, including installed collections:
+
+```console
+$ ansible-doc -l
+```
 
 ## When It Breaks
 
@@ -696,11 +834,20 @@ Upgrade the control node in a branch, run `ansible-playbook --syntax-check`, `an
 
 Symptom: `UNREACHABLE! => ... Failed to connect to the host via ssh`.
 
-The causes, most likely first: the wrong user or key, a wrong address in inventory, a host key that changed, or a firewall. See the exact `ssh` invocation and its error:
+Ansible connects with the system `ssh` client, so the cause is almost always one [the SSH manual](/docs/ssh/#debug-a-failing-connection) covers. See the exact `ssh` invocation and its error:
 
 ```console
 $ ansible <host> -i inventory.ini -m ansible.builtin.ping -vvvv
 ```
+
+Match the last error lines of that output, most likely causes first:
+
+| Message in the output | Cause | Fix |
+| --- | --- | --- |
+| `Permission denied (publickey)` | Wrong remote user or key | Set `ansible_user` and `ansible_ssh_private_key_file` for the host |
+| `Could not resolve hostname` | Wrong name in inventory | Set `ansible_host` to the right name or address |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` or `Host key verification failed` | The host was rebuilt or its address reused | Confirm the rebuild was expected, then remove the old key (below) |
+| `Connection refused` or `Connection timed out` | SSH not running, wrong port, or a firewall | Check `ansible_port`; see [the SSH manual](/docs/ssh/#connection-refused-or-timed-out) |
 
 Prove or disprove plain SSH with the same parameters:
 
@@ -709,6 +856,12 @@ $ ssh -i <keyfile> <user>@<address>
 ```
 
 If plain SSH works but Ansible does not, the difference is in inventory variables; check `ansible_host`, `ansible_user`, `ansible_port` and `ansible_ssh_private_key_file` with `ansible-inventory --host <host>`.
+
+For a host key that changed because the machine was rebuilt, remove the old key from your `known_hosts` file, then connect once by hand to accept the new one:
+
+```console
+$ ssh-keygen -R <address>
+```
 
 ### Host Reachable but Modules Fail to Start
 
@@ -728,17 +881,17 @@ $ ansible <host> -i inventory.ini -m ansible.builtin.ping -e ansible_python_inte
 
 Make the pin permanent in `host_vars` or `group_vars` once the right path is proven. A host with no Python at all can be bootstrapped with the `ansible.builtin.raw` module, which needs only SSH.
 
-### Become Fails
+### Sudo Password Missing or Permission Denied
 
-Symptom: `Missing sudo password`, or `FAILED` with `Permission denied` on privileged actions.
+Symptom: `Missing sudo password`, or `FAILED` with `Permission denied` on a task that writes system files or manages services.
 
-Confirm what sudo allows the remote user:
+The causes, most likely first: the play or task does not set `become`, so the task runs as the SSH user; sudo needs a password and you did not give one; or the remote user is not allowed to use sudo at all. Confirm what sudo allows the remote user:
 
 ```console
 $ ssh <user>@<address> sudo -l
 ```
 
-Rerun with become and a password prompt:
+If `sudo -l` lists no commands or says the user is not in the sudoers file, an administrator must grant sudo first. Otherwise rerun with become and a password prompt:
 
 ```console
 $ ansible-playbook -i inventory.ini site.yml -b -K
@@ -774,6 +927,28 @@ The usual causes: a `group_vars` file named for a group the host is not in, a fa
 msg: "{{ app_port | default(8080) }}"
 ```
 
+### A Handler Did Not Run After a Change
+
+Symptom: a configuration file changed on the host, but the service still runs with the old configuration.
+
+The causes, most likely first:
+
+1. A later task failed on that host, so the play stopped before handlers ran. On the next run the file is already correct, the task reports `ok`, and nothing notifies the handler again. The earlier run's output shows the template task as `changed` and a later task as `failed`.
+2. The file was already correct, so the task reported `ok` and did not notify the handler. This is correct behavior.
+3. The handler ran at the end of the play, but a task earlier in the play needed the restarted service. Add `ansible.builtin.meta: flush_handlers` before that task.
+
+For cause 1, restart the service by hand once:
+
+```console
+$ ansible <pattern> -i inventory.ini -m ansible.builtin.service -a 'name=app state=restarted' -b
+```
+
+Then prevent a repeat by running notified handlers even when a task fails, or set `force_handlers: true` in the play:
+
+```console
+$ ansible-playbook -i inventory.ini site.yml --force-handlers
+```
+
 ### Task Hangs
 
 Symptom: a run sits on one task indefinitely; `-vvvv` shows the connection opened and nothing after.
@@ -784,7 +959,14 @@ Find the stuck host and task by rerunning with verbosity:
 $ ansible-playbook -i inventory.ini site.yml -vvvv
 ```
 
-The common hangs: a command waiting for input (add the flags that make it non-interactive), sudo prompting on a host without passwordless sudo (run with `-K`), and a dead network mount touched by fact gathering (limit `gather_subset`). Bound the task so a hang becomes a visible failure:
+The common hangs:
+
+- A command waits for input. Add the flags that make it non-interactive, such as `-y` for a package manager.
+- sudo prompts for a password on a host without passwordless sudo. Run with `-K`.
+- SSH asks you to accept the key of a host it has never seen. Connect to the host once by hand with `ssh` and accept the key.
+- Fact gathering touches a network mount that no longer answers. Limit facts with `gather_subset`.
+
+Bound the task so a hang becomes a visible failure:
 
 ```yaml
 - ansible.builtin.command: /usr/local/bin/sync_data
@@ -809,11 +991,33 @@ $ ansible-playbook -i inventory.ini site.yml --vault-id prod@~/.vault_pass_prod
 
 A `1.1` header has no label; a `1.2` header names one. Unless `vault_id_match` is on, Ansible tries every offered secret against every file, so a rejection means none of the passwords you offered is correct.
 
-### The Helm Task Fails With "Unable to Locate Helm Binary"
+### Settings in `ansible.cfg` Are Ignored
 
-Symptom: a `kubernetes.core.helm` task fails immediately with a message about not finding the `helm` executable, even though `helm version` works in your own shell.
+Symptom: Ansible behaves as if your `ansible.cfg` did not exist, for example it asks for `-i` or ignores `forks`. Often a warning says `Ansible is being run in a world writable directory (<path>), ignoring it as an ansible.cfg source`.
 
-The module runs on the control node, not the managed host, and it uses the `PATH` of the account Ansible runs as, which can differ from your interactive shell (a `pipx`-installed `helm`, a different login shell, or a service account with a minimal `PATH`). Confirm what the module sees:
+The causes, most likely first: the current directory is world writable (common on shared or mounted folders), so Ansible refuses to load a file anyone could have written; `ANSIBLE_CONFIG` points at another file; or you are running from a different directory. See which file Ansible loaded:
+
+```console
+$ ansible --version
+```
+
+If the `config file =` line is wrong and the directory is world writable, remove write access for other users:
+
+```console
+$ chmod o-w .
+```
+
+On a mounted folder where you cannot change permissions, name the file explicitly instead:
+
+```console
+$ export ANSIBLE_CONFIG="$PWD/ansible.cfg"
+```
+
+### The Helm Task Cannot Find the `helm` Executable
+
+Symptom: a `kubernetes.core.helm` task fails immediately with `Failed to find required executable "helm" in paths: ...`, even though `helm version` works in your own shell.
+
+The module runs on the control node, not the managed host, and it searches the `PATH` of the process that runs Ansible. That can differ from your interactive shell: a `helm` added to `PATH` only in your shell profile, a CI job, or a service account with a minimal `PATH`. Confirm what the module sees:
 
 ```console
 $ ansible localhost -m ansible.builtin.command -a 'which helm'
@@ -849,7 +1053,7 @@ Profile where the time goes, per task:
 $ ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks ansible-playbook -i inventory.ini site.yml
 ```
 
-The profiler ships in the `ansible.posix` collection. The usual wins, in order: turn on SSH pipelining, raise forks, cache facts (see Variables and Facts), and stop gathering facts in plays that do not use them. Pipelining fails with become if a managed node's sudoers sets `requiretty`; remove that setting first:
+The profiler ships in the `ansible.posix` collection. The usual wins, in order: turn on SSH pipelining (one SSH operation per task instead of several), raise forks, cache facts (see [Variables and Facts](#variables-and-facts)), and stop gathering facts in plays that do not use them. Pipelining fails with become if a managed node's sudoers sets `requiretty`; remove that setting first. `ControlPersist` keeps one SSH connection open for reuse; [the SSH manual](/docs/ssh/#reuse-one-connection-for-many-sessions) explains it:
 
 ```ini
 # ansible.cfg
@@ -863,15 +1067,18 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 | Task | Command |
 | --- | --- |
 | Install | `pipx install --include-deps ansible` |
-| Show versions | `ansible --version` |
+| Show versions and config file in use | `ansible --version` |
+| Write a commented config with defaults | `ansible-config init --disabled > ansible.cfg.full` |
 | Show the inventory tree | `ansible-inventory -i inventory.ini --graph` |
 | Show one host's variables | `ansible-inventory -i inventory.ini --host <host>` |
 | Test connectivity | `ansible all -i inventory.ini -m ansible.builtin.ping` |
 | Which hosts match | `ansible <pattern> -i inventory.ini --list-hosts` |
+| Create a role skeleton | `ansible-galaxy role init --init-path roles <role>` |
 | Syntax check | `ansible-playbook site.yml --syntax-check` |
 | Dry run with diff | `ansible-playbook site.yml --check --diff` |
 | Limit to some hosts | `--limit '<pattern>'` |
 | Run some tasks | `--tags <tag>`, `--skip-tags <tag>`, `--start-at-task '<name>'` |
+| Run handlers even after a failure | `--force-handlers` |
 | Become root, prompt for sudo password | `-b -K` |
 | Pass typed variables | `-e '{"replicas": 3}'` |
 | Edit or view a secret file | `ansible-vault edit <file>`, `ansible-vault view <file>` |
@@ -882,12 +1089,14 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 | Install the Helm collection | `ansible-galaxy collection install kubernetes.core` |
 | Deploy a chart from a playbook | `ansible-playbook -i inventory.ini deploy_podinfo.yml` |
 | Bundle collections for offline use | `ansible-galaxy collection download -r requirements.yml -p <dir>` |
+| Remove a changed host key | `ssh-keygen -R <address>` |
 | Lint | `ansible-lint --profile production` |
 | Full role test | `molecule test` |
 | Profile slow tasks | `ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks` |
 
 | Setting in `ansible.cfg` | Effect |
 | --- | --- |
+| `inventory` | Inventory used when you omit `-i` |
 | `forks` | Hosts handled in parallel (default 5) |
 | `gathering = smart` with `fact_caching` | Reuse cached facts |
 | `pipelining = True` under `[ssh_connection]` | Fewer SSH operations per task |
@@ -900,9 +1109,10 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 - [ansible-core 2.22 changelog](https://github.com/ansible/ansible/blob/stable-2.22/changelogs/CHANGELOG-v2.22.rst) and [releases](https://github.com/ansible/ansible/releases): versions, dates, secret masking, the Python 3.12 removal and the `ansible-config` change.
 - [Release and maintenance](https://docs.ansible.com/projects/ansible/latest/reference_appendices/release_and_maintenance.html): the ansible-core support matrix, control node and target Python versions, and the community package to core mapping.
 - [Installation guide](https://docs.ansible.com/projects/ansible/latest/installation_guide/intro_installation.html): `pipx` and `pip` installs and upgrades.
+- [Ansible configuration settings](https://docs.ansible.com/projects/ansible-core/devel/reference_appendices/config.html): the `ansible.cfg` search order and the world-writable directory rule.
 - [ansible-core 2.19 porting guide](https://docs.ansible.com/projects/ansible-core/devel/porting_guides/porting_guide_core_2.19.html): the templating rewrite, boolean conditionals and `ALLOW_BROKEN_CONDITIONALS`.
-- [ansible-core CLI reference](https://docs.ansible.com/projects/ansible-core/devel/cli/): every command and flag in this manual.
-- [Inventory guide](https://docs.ansible.com/projects/ansible-core/devel/inventory_guide/) and [playbook guide](https://docs.ansible.com/projects/ansible-core/devel/playbook_guide/): patterns, check mode, variable precedence and facts.
+- [ansible-core command-line tools](https://docs.ansible.com/projects/ansible-core/devel/command_guide/command_line_tools.html): every command and flag in this manual.
+- [Inventory guide](https://docs.ansible.com/projects/ansible-core/devel/inventory_guide/) and [playbook guide](https://docs.ansible.com/projects/ansible-core/devel/playbook_guide/): patterns, `group_vars` and `host_vars`, templates, handlers, conditionals, roles, check mode, variable precedence and facts.
 - [Vault guide](https://docs.ansible.com/projects/ansible-core/devel/vault_guide/): vault IDs, headers and `vault_id_match`.
 - [Collections guide](https://docs.ansible.com/projects/ansible-core/devel/collections_guide/): installing, listing, verifying and downloading collections.
 - [community.general changelog](https://github.com/ansible-collections/community.general/blob/stable-12/CHANGELOG.md): removal of the `yaml` callback in 12.0.0.

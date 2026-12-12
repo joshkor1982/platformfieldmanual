@@ -10,29 +10,29 @@ Download the [Kyverno PDF](/field-manuals/kyverno.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers Kyverno for the engineer who has to make a Kubernetes cluster refuse bad resources, fix sloppy ones, stamp out per-namespace defaults, verify image signatures, and prove all of it with reports. It covers installing, writing each policy type, exceptions, testing with the CLI, reports, safe rollout, performance, and migrating classic policies; it does not cover the Envoy and JSON (non-Kubernetes) uses of the engine. You need a working cluster and `kubectl`; the [Kubernetes Security manual](/docs/kubernetes_security/) explains the API request path and Pod Security Admission this manual builds on.
+This manual is for the engineer who must make a Kubernetes cluster refuse bad resources, correct incomplete ones, create the same defaults in every namespace, verify image signatures, and prove all of it with reports. It covers installing Kyverno, writing each policy type, exceptions, testing with the command-line interface (CLI), reports, safe rollout, performance, and migrating classic policies. It does not cover the Envoy and JSON (non-Kubernetes) uses of the engine. You need a working cluster and `kubectl`; the [Kubernetes Security manual](/docs/kubernetes_security/) explains the API request path and Pod Security Admission that this manual builds on.
 
-It was checked against the official documentation and the v1.20.0 custom resource definitions on 2026-12-12 and written against **Kyverno v1.20.0** (released 2026-11-12) and its Helm chart 3.10.0.
+It was checked against the official documentation and the v1.20.0 custom resource definitions (CRDs) on 2026-12-12 and written against **Kyverno v1.20.0** (released 2026-11-12) and its Helm chart 3.10.0. Where to go first: to install, read [Deploy Kyverno](#deploy-kyverno); to write a first policy, read [Policy Anatomy](#policy-anatomy); to upgrade an older install, read [Migrate From ClusterPolicy](#migrate-from-clusterpolicy); when deploys are failing, go to [When It Breaks](#when-it-breaks).
 
 ## What It Is
 
 Kyverno is a policy engine for Kubernetes, a graduated project of the Cloud Native Computing Foundation (CNCF) since March 2026. You write policies as ordinary Kubernetes resources, and Kyverno applies them to every object that is created or changed in the cluster. A policy can reject an object ("every Deployment needs a `team` label"), change it ("add `team: unassigned` when the label is missing"), create other objects ("every new namespace gets a default-deny NetworkPolicy"), delete objects on a schedule, or check that a container image carries a valid signature.
 
-Kyverno answers one question in the platform's security chain: may this object be admitted? [Trivy](/docs/trivy/) scans images and manifests before deploy, Kyverno admits or denies at the API server, and [Falco](/docs/falco/) detects what running workloads do. Kyverno can refuse an image that Trivy never scanned or that nobody signed, but it cannot see what a container does once it starts.
+Kyverno answers one question in the platform's security chain: may this object be admitted? Admission is the step where the Kubernetes API server decides whether to store a new or changed object. [Trivy](/docs/trivy/) scans images and manifests before deploy, Kyverno admits or denies at the API server, and [Falco](/docs/falco/) detects what running workloads do. Kyverno can refuse an image that Trivy never scanned or that nobody signed, but it cannot see what a container does once it starts.
 
 Policies are written in CEL, the Common Expression Language that Kubernetes itself uses for validation rules. A CEL expression is a short, side-effect-free formula over the object, such as `object.spec.replicas <= 10`.
 
+Every task with Kyverno follows the same steps: write a policy as a Kubernetes resource, test it offline with the CLI, apply it in `Audit` mode, read the reports, then switch it to `Deny`.
+
 ### What Changed in 1.20
 
-Kyverno 1.20 is the release where the policy API changed under you. The classic `kyverno.io/v1` `ClusterPolicy` and `Policy` kinds, the `CleanupPolicy` kinds, and the `kyverno.io` `PolicyException` are deprecated since 1.19 and **no longer execute** in 1.20: the API server still stores and lists them, but Kyverno does not enforce them. The replacement is the `policies.kyverno.io/v1` family, written in CEL: `ValidatingPolicy`, `MutatingPolicy`, `GeneratingPolicy`, `DeletingPolicy`, and `ImageValidatingPolicy`. This manual writes every policy in that form and keeps one section, [Migrate From ClusterPolicy](#migrate-from-clusterpolicy), for reading the old form and converting it.
-
-Every Kyverno job has the same shape: write a policy as a Kubernetes resource, test it offline with the CLI, apply it in `Audit` mode, read the reports, then switch it to `Deny`.
+Kyverno 1.20 changes which policy API the engine runs. If you used Kyverno before, read this first. The classic `kyverno.io/v1` `ClusterPolicy` and `Policy` kinds, the `CleanupPolicy` kinds, and the `kyverno.io` `PolicyException` are deprecated since 1.19 and **no longer execute** in 1.20: the API server still stores and lists them, but Kyverno does not enforce them. The replacement is the `policies.kyverno.io/v1` family, written in CEL: `ValidatingPolicy`, `MutatingPolicy`, `GeneratingPolicy`, `DeletingPolicy`, and `ImageValidatingPolicy`. This manual writes every policy in that form and keeps one section, [Migrate From ClusterPolicy](#migrate-from-clusterpolicy), for reading the old form and converting it.
 
 ### Where Kyverno Sits in a Request
 
-Kyverno is a dynamic admission controller: a webhook the API server calls before it stores an object. The API server authenticates and authorizes a request, applies defaults, then calls the registered admission webhooks before it persists anything. Mutating webhooks run first, serially, in lexical order of their names. Validating webhooks run after that, in parallel, and every one of them must approve. Kyverno registers one `MutatingWebhookConfiguration` and one `ValidatingWebhookConfiguration` for resources, and rewrites their `rules` so the API server sends only the kinds and operations that installed policies match: if no policy matches Pods, no Pod request ever reaches Kyverno. The [Kubernetes Security manual](/docs/kubernetes_security/) walks the full request path.
+Kyverno is a dynamic admission controller: a webhook the API server calls before it stores an object. The API server authenticates and authorizes a request, applies defaults, then calls the registered admission webhooks before it persists anything. Mutating webhooks run first, serially, in lexical order of their names. Validating webhooks run after that, in parallel, and every one of them must approve. Kyverno registers one `MutatingWebhookConfiguration` and one `ValidatingWebhookConfiguration` for resources. It rewrites their `rules` so the API server sends only the kinds and operations that installed policies match. For example, if no policy matches Pods, no Pod request ever reaches Kyverno. The [Kubernetes Security manual](/docs/kubernetes_security/) walks the full request path.
 
-Four controllers do the work:
+Four controllers do the work. An `UpdateRequest` in the table is a queue object that Kyverno writes when work must happen after the admission request returns, such as creating a generated resource:
 
 | Controller | Responsibility |
 | --- | --- |
@@ -43,7 +43,7 @@ Four controllers do the work:
 
 A validating policy has two moments to act. At admission it can deny, warn, or record. In the background the reports controller re-evaluates existing resources every hour by default and writes the result into a report; background scans never block or delete anything, whatever the policy's action says.
 
-Two webhook settings decide what happens when Kyverno itself is slow or down. `failurePolicy: Fail` (the default) makes the API server reject the request when the webhook does not answer; `Ignore` lets it through. `timeoutSeconds` (default 10, range 1 to 30) is how long the API server waits. A fail-closed webhook with no healthy endpoints blocks every matching request in the cluster; [Webhook Timeout Breaks All Deploys](#webhook-timeout-breaks-all-deploys) covers the recovery.
+Two webhook settings decide what happens when Kyverno itself is slow or down. `failurePolicy: Fail` (the default) makes the API server reject the request when the webhook does not answer. This is called fail closed. `Ignore` lets the request through, which is called fail open. `timeoutSeconds` (default 10, range 1 to 30) is how long the API server waits. A fail-closed webhook with no healthy endpoints blocks every matching request in the cluster; [Webhook Timeout Breaks All Deploys](#webhook-timeout-breaks-all-deploys) covers the recovery.
 
 List the webhooks Kyverno currently has registered:
 
@@ -53,7 +53,7 @@ $ kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations
 
 ## Deploy Kyverno
 
-With the moving parts named, install them. Kyverno is a Kubernetes admission controller, so it runs only on Kubernetes; Docker Compose does not apply. Helm is the supported path, and the project also ships a static manifest bundle for clusters that cannot run Helm.
+With the controllers named, install them. Kyverno is a Kubernetes admission controller, so it runs only on Kubernetes; Docker Compose does not apply. Helm is the supported path, and the project also ships a static manifest bundle for clusters that cannot run Helm.
 
 ### On Kubernetes With Helm
 
@@ -77,13 +77,13 @@ Install a single-replica instance for a lab (not for production):
 $ helm install kyverno kyverno/kyverno --version 3.10.0 -n kyverno --create-namespace
 ```
 
-Install for high availability, three admission replicas and two of each other controller:
+Install for high availability (HA), meaning the webhook keeps answering when one pod or node fails. This command runs three admission replicas and two of each other controller:
 
 ```console
 $ helm install kyverno kyverno/kyverno --version 3.10.0 -n kyverno --create-namespace --set admissionController.replicas=3 --set backgroundController.replicas=2 --set cleanupController.replicas=2 --set reportsController.replicas=2
 ```
 
-Three is the minimum supported replica count for a highly available admission controller. Admission replicas share webhook traffic, so they add capacity as well as availability. The background, reports, and cleanup controllers use leader election, so their extra replicas are standby only. The chart turns on a `PodDisruptionBudget` for any controller with more than one replica.
+Three is the minimum supported replica count for an HA admission controller. Admission replicas share webhook traffic, so they add capacity as well as availability. The background, reports, and cleanup controllers use leader election (only one replica works at a time), so their extra replicas are standby only. The chart turns on a `PodDisruptionBudget` for any controller with more than one replica.
 
 Confirm every controller is up before you apply a policy:
 
@@ -106,6 +106,8 @@ Print the CLI version, which should match the cluster's Kyverno release:
 ```console
 $ kyverno version
 ```
+
+Start every new policy in `Audit` mode on a narrow namespace selector, as [Roll Out a Policy Safely](#roll-out-a-policy-safely) describes, before you enforce anything cluster-wide. Keep registry and webhook credentials that policies reference out of values files in git; the [Secrets manual](/docs/secrets/) covers how.
 
 Uninstall with Helm, which runs a pre-delete hook that removes the webhooks:
 
@@ -137,11 +139,9 @@ Moving to a newer release means deleting and reapplying the bundle, which drops 
 
 Skip Compose. Kyverno is a dynamic admission controller: the Kubernetes API server calls its webhooks over the cluster network as part of every matching request, so it has no meaning outside a Kubernetes cluster.
 
-Start in `Audit` mode on a narrow namespace selector, as [Roll Out a Policy Safely](#roll-out-a-policy-safely) describes, before you enforce anything cluster-wide. Scale the admission controller to three replicas for high availability as shown above, and see the [Secrets manual](/docs/secrets/) for keeping registry and webhook credentials that policies reference out of values files in git.
-
 ## Policy Anatomy
 
-Every policy type shares one skeleton, so learn it once on the most common type. A `ValidatingPolicy` is cluster scoped; a `NamespacedValidatingPolicy` has the same spec and lives in one namespace, so a namespace owner can manage it without cluster-admin. The same pattern repeats for the other kinds (`NamespacedMutatingPolicy`, `NamespacedGeneratingPolicy`, `NamespacedDeletingPolicy`, `NamespacedImageValidatingPolicy`). Each policy is one unit of evaluation: there is no `rules` list and no rule names.
+With Kyverno running, the next task is to write a policy. Every policy type shares one skeleton, so learn it once on the most common type. A `ValidatingPolicy` is cluster scoped; a `NamespacedValidatingPolicy` has the same spec and lives in one namespace, so a namespace owner can manage it without cluster-admin. The same pattern repeats for the other kinds (`NamespacedMutatingPolicy`, `NamespacedGeneratingPolicy`, `NamespacedDeletingPolicy`, `NamespacedImageValidatingPolicy`). Each policy is one unit of evaluation: there is no `rules` list and no rule names.
 
 ```yaml
 apiVersion: policies.kyverno.io/v1
@@ -186,14 +186,14 @@ spec:
 - `<2>` What the API server does when Kyverno cannot answer or the policy itself errors. `Fail` blocks, `Ignore` admits. Default `Fail`.
 - `<3>` Default 10 seconds, allowed 1 to 30.
 - `<4>` Both default to `true`. Set `background.enabled: false` for any policy that reads `request.userInfo`, because background scans have no admission request.
-- `<5>` Kubernetes `ValidatingAdmissionPolicy` matching: API groups, versions, operations, and plural resource names. The empty string is the core group. Exclude rules win over include rules.
+- `<5>` The same matching fields as `ValidatingAdmissionPolicy`, the policy kind built into Kubernetes: API groups, versions, operations, and plural resource names. The empty string is the core group. Exclude rules win over include rules.
 - `<6>` CEL filters applied after `matchConstraints`. Every expression must be true for the policy to apply.
 - `<7>` Named CEL expressions, available as `variables.<name>` in later variables, match conditions, and validations.
 - `<8>` Each expression must evaluate to `true` for the resource to pass. `messageExpression` can replace `message` with a computed string.
 
-Inside expressions you have `object`, `oldObject` (null on CREATE), `request` (operation, `userInfo`, and so on), `namespaceObject`, `variables`, and `exceptions` (the values an active `PolicyException` grants). The Kubernetes CEL extensions are present: `?.` reads an optional field and `.orValue()` supplies the fallback, so `object.metadata.?labels.orValue({})` never fails on a Pod without labels.
+Inside expressions you have `object`, `oldObject` (null on CREATE), `request` (operation, `userInfo`, and so on), `namespaceObject`, `variables`, and `exceptions` (the values an active `PolicyException` grants). The Kubernetes CEL extensions are present: `?.` reads an optional field and `.orValue()` supplies the fallback. For example, `object.metadata.?labels.orValue({})` returns an empty map for a Pod without labels instead of failing.
 
-Pod controllers are covered automatically. When a policy matches `pods`, Kyverno also generates variants for Deployments, DaemonSets, StatefulSets, ReplicaSets, ReplicationControllers, Jobs, and CronJobs, so the Deployment is rejected at `kubectl apply` instead of its Pods failing later. Narrow the list with `spec.autogen.podControllers.controllers` or turn it off with `spec.autogen.podControllers.enabled: false`.
+Pod controllers are covered automatically, a feature Kyverno calls autogen. When a policy matches `pods`, Kyverno also generates variants for Deployments, DaemonSets, StatefulSets, ReplicaSets, ReplicationControllers, Jobs, and CronJobs, so the Deployment is rejected at `kubectl apply` instead of its Pods failing later. Narrow the list with `spec.autogen.podControllers.controllers` or turn it off with `spec.autogen.podControllers.enabled: false`.
 
 Apply a policy:
 
@@ -201,19 +201,19 @@ Apply a policy:
 $ kubectl apply -f require-team-label.yaml
 ```
 
-Confirm it compiled and the webhook was updated (the `READY` column reads `True`):
+Each policy kind has a short name for `kubectl`: `vpol`, `mpol`, `gpol`, `dpol`, and `ivpol`. `PolicyException` and `PolicyReport` (`polr`) are the other two kinds you will type daily.
+
+Confirm the policy compiled and the webhook was updated (the `READY` column reads `True`):
 
 ```console
 $ kubectl get vpol require-team-label
 ```
 
-When `READY` stays `False`, the compile error is in `.status.conditionStatus` of the policy object.
-
-The short names are `vpol`, `mpol`, `gpol`, `dpol`, and `ivpol`. `PolicyException` and `PolicyReport` (`polr`) are the other two kinds you will type daily.
+When `READY` stays `False`, the compile error is in `.status.conditionStatus` of the policy object; [Policy Stays Not Ready](#policy-stays-not-ready) shows how to read it.
 
 ## Validate
 
-Validation is the type you write most: each entry in `validations` is a CEL expression that must come out `true`. Think of it as stating the invariant, not the violation: the classic `deny` block inverts, so "replicas may not exceed 10" is written `object.spec.replicas <= 10`.
+Validation is the type you write most: each entry in `validations` is a CEL expression that must come out `true`. Write the condition that a good object meets, not the condition that breaks the rule. For example, "replicas may not exceed 10" is written `object.spec.replicas <= 10`.
 
 Require a non-empty label on Deployments, with a computed message:
 
@@ -235,7 +235,7 @@ spec:
       messageExpression: "'Deployment ' + object.metadata.name + ' is missing the env label'"
 ```
 
-Walk every container, including init and ephemeral containers, with a shared variable. This is the pattern the policy library uses for every Pod Security control:
+Check every container, including init and ephemeral containers, with a shared variable. The Kyverno policy library (the project's set of ready-made policies, covered in [Pod Security Standards](#pod-security-standards)) uses this pattern for every Pod Security control:
 
 ```yaml
 spec:
@@ -252,7 +252,7 @@ spec:
       message: "Privileged containers are not allowed."
 ```
 
-Compare with cluster state through the resource library, here a ConfigMap of allowed registries:
+Compare the object with other objects in the cluster through the `resource` CEL library, which reads objects from the API server. Here the policy reads a ConfigMap of allowed registries:
 
 ```yaml
 spec:
@@ -268,15 +268,24 @@ spec:
       message: "Images must come from an allowed registry."
 ```
 
-Match on who is asking with `request.userInfo.username` or `request.userInfo.groups` in a match condition, and set `evaluation.background.enabled: false`, because a background scan has no requester. Beyond CREATE and UPDATE, `DELETE` protects a resource (`object` is null on DELETE, so read `oldObject`) and `CONNECT` covers `pods/exec` and `pods/portforward` when the subresource is listed under `resources`.
+Match on who is asking with `request.userInfo.username` or `request.userInfo.groups` in a match condition. Set `evaluation.background.enabled: false` on such a policy, because a background scan has no requester.
 
-`spec.auditAnnotations` attaches computed key-value pairs to the report entry without failing on them. `spec.autogen.validatingAdmissionPolicy.enabled: true` makes Kyverno emit a Kubernetes `ValidatingAdmissionPolicy` so the API server enforces the rule with no webhook in the path; you give up pod-controller autogen, exceptions, background reports, and the Kyverno CEL libraries.
+Match operations beyond CREATE and UPDATE when you need them. `DELETE` protects a resource from deletion; `object` is null on DELETE, so read `oldObject`. `CONNECT` covers `pods/exec` and `pods/portforward` when you list the subresource under `resources`.
+
+`spec.auditAnnotations` attaches computed key-value pairs to the report entry without failing on them.
+
+`spec.autogen.validatingAdmissionPolicy.enabled: true` makes Kyverno emit a Kubernetes `ValidatingAdmissionPolicy`, so the API server enforces the rule with no webhook in the path. In exchange you give up pod-controller autogen, exceptions, background reports, and the Kyverno CEL libraries.
 
 Test every expression against a manifest before it reaches a cluster; [Test Policies With the CLI](#test-policies-with-the-cli) shows how.
 
 ## Mutate
 
-Where validation refuses a bad object, mutation fixes it on the way in. A `MutatingPolicy` changes the object before validation. Two patch types exist. `ApplyConfiguration` is a CEL object literal merged into the resource with server-side-apply semantics; it is the readable default. `JSONPatch` is RFC 6902 for exact control over arrays and keys. Mutations in one policy run in order; `reinvocationPolicy: IfNeeded` reruns them when another mutation changed the object.
+Where validation refuses a bad object, mutation corrects it before the API server stores it. A `MutatingPolicy` changes the object before validation runs. Two patch types exist:
+
+- `ApplyConfiguration` is a CEL object literal that Kyverno merges into the resource the same way `kubectl apply --server-side` merges fields. It is the readable default.
+- `JSONPatch` is a list of RFC 6902 JSON Patch operations, such as `add`, `replace`, and `remove`, for exact control over arrays and keys.
+
+Mutations in one policy run in order. `reinvocationPolicy: IfNeeded` runs them again when another mutation changed the object.
 
 Add a default `team` label only when none exists; the match condition is the guard:
 
@@ -327,7 +336,7 @@ spec:
                          value: {"example.com/owner": "platform"}}]
 ```
 
-`ApplyConfiguration` refuses to touch atomic fields such as a container's `args`, because a merge there would silently drop values. Set `spec.evaluation.useServerSideApply: true` to allow it, or use `JSONPatch`.
+`ApplyConfiguration` refuses to change atomic fields, which Kubernetes replaces as a whole instead of merging, such as a container's `args`. A merge there would silently drop values. Set `spec.evaluation.useServerSideApply: true` to allow it, or use `JSONPatch`.
 
 Mutate existing resources, not only the one in the request. The trigger is the resource in `matchConstraints`; the targets are resolved from `targetMatchConstraints`, and the background controller applies the change asynchronously through an `UpdateRequest`. Here a change to a namespace's labels marks every Deployment in it:
 
@@ -371,17 +380,23 @@ spec:
           }
 ```
 
-The background controller ships with minimal permissions and is checked when the policy is created. Grant what the targets need through an aggregated ClusterRole ([Generate](#generate) shows the label), then watch the queue:
+The background controller ships with minimal permissions, and Kyverno checks them when you create the policy. Grant what the targets need through an aggregated ClusterRole: a ClusterRole with a label that makes Kubernetes add its rules to the controller's own role. [Generate](#generate) shows the label. Then watch the queue:
 
 ```console
 $ kubectl -n kyverno get updaterequests
 ```
 
-Many requests stuck in `Pending` almost always mean a permission the controller lacks. Preview any mutation offline with `kyverno apply <policy> --resource <manifest> --output-dir patched/`, which writes the patched resources to a directory.
+Many requests stuck in `Pending` almost always mean a permission the controller lacks.
+
+Preview any mutation offline. This command writes the patched resources to the `patched/` directory, so you can read the result before it reaches a cluster:
+
+```console
+$ kyverno apply <policy>.yaml --resource <manifest>.yaml --output-dir patched/
+```
 
 ## Generate
 
-Generation goes one step further and creates objects nobody asked for, which is how you give every namespace the same baseline. A `GeneratingPolicy` creates resources when a trigger appears. The trigger is matched like any other policy; the resources come from a CEL expression that calls `generator.Apply(namespace, [resources])`, or from a YAML `template`. The background controller performs the creation, so RBAC is the usual failure.
+Generation goes one step further and creates objects nobody asked for, which is how you give every namespace the same baseline. A `GeneratingPolicy` creates resources when a trigger appears. The trigger is matched like any other policy; the resources come from a CEL expression that calls `generator.Apply(namespace, [resources])`, or from a YAML `template`. The background controller performs the creation, so a missing permission in role-based access control (RBAC) is the usual failure. The [Kubernetes Security manual](/docs/kubernetes_security/) explains RBAC.
 
 Generate a default-deny `NetworkPolicy` and a `ResourceQuota` into every new namespace that is not a system namespace:
 
@@ -461,9 +476,15 @@ rules:
     verbs: ['get', 'list', 'watch', 'create', 'update', 'delete']
 ```
 
-Confirm the grant with `kubectl auth can-i create networkpolicies --as system:serviceaccount:kyverno:kyverno-background-controller`; [Generate Produces Nothing](#generate-produces-nothing) walks the failure.
+Confirm the grant. The command prints `yes` when the background controller may create NetworkPolicies:
 
-Clone instead of templating by reading the source into a variable, `resource.Get("v1", "secrets", "platform-system", "regcred")`, and passing it to `generator.Apply`. Reading a Secret needs `get` on that Secret for the background controller; the documentation grants it with a namespaced Role and RoleBinding rather than a ClusterRole.
+```console
+$ kubectl auth can-i create networkpolicies --as system:serviceaccount:kyverno:kyverno-background-controller
+```
+
+[Generated Resources Do Not Appear](#generated-resources-do-not-appear) walks the failure.
+
+To copy an existing object instead of writing a template, read the source into a variable, `resource.Get("v1", "secrets", "platform-system", "regcred")`, and pass it to `generator.Apply`. Reading a Secret needs `get` on that Secret for the background controller; the documentation grants it with a namespaced Role and RoleBinding rather than a ClusterRole.
 
 Watch generation happen:
 
@@ -475,7 +496,7 @@ Statuses are `Pending`, `Completed`, `Failed`, and `Skip`. A `Failed` request ca
 
 ## Verify Images
 
-A signature proves who built an image; checking it at admission means an unsigned or tampered image never runs. Signing itself belongs to the [Cosign manual](/docs/cosign/); this section covers the cluster side. An `ImageValidatingPolicy` checks container image signatures and attestations (signed statements about an image, such as its build provenance or SBOM) at admission. It extracts the images from the matched resource (`images.containers`, `images.initContainers`, `images.ephemeralContainers`), filters them with `matchImageReferences`, and evaluates CEL functions against named attestors. By default it also rewrites tags to digests in the admitted object.
+A signature proves who built an image; checking it at admission means an unsigned or tampered image never runs. Signing itself belongs to the [Cosign manual](/docs/cosign/); this section covers the cluster side. An `ImageValidatingPolicy` checks container image signatures and attestations at admission. An attestation is a signed statement about an image, such as its build provenance (where and how it was built) or its software bill of materials (SBOM, the list of packages inside it). The policy extracts the images from the matched resource (`images.containers`, `images.initContainers`, `images.ephemeralContainers`), filters them with `matchImageReferences`, and evaluates CEL functions against named attestors. By default it also rewrites tags to digests in the admitted object.
 
 Verify a Cosign signature made with a known public key:
 
@@ -525,7 +546,7 @@ spec:
 
 `verifyImageSignatures` returns the number of valid signatures, so `count > 0` is the pass condition. The expression checks containers, init containers and ephemeral containers together. Match the `pods/ephemeralcontainers` subresource as well as `pods`: `kubectl debug` adds a debug container to a running pod through that subresource, a separate admission request, so a policy that matches only `pods` never sees it and lets an unsigned image from any registry run.
 
-Verify a keyless signature from a CI identity instead of a key:
+Verify a keyless signature instead of a key. A keyless signature is tied to the identity of the workflow that signed it, such as a continuous integration (CI) job, and is recorded in Rekor, the public Sigstore transparency log. The [Cosign manual](/docs/cosign/#sign-keylessly-with-the-public-sigstore-instance) explains the mechanism:
 
 ```yaml
 spec:
@@ -540,7 +561,7 @@ spec:
           url: https://rekor.sigstore.dev
 ```
 
-Require a signed SLSA provenance attestation and then check its content; a valid signature alone is not enough:
+Require a signed SLSA provenance attestation and then check its content. SLSA (Supply-chain Levels for Software Artifacts) defines the provenance format. A valid signature alone is not enough, because it proves who signed the statement but not what the statement says:
 
 ```yaml
 spec:
@@ -567,12 +588,12 @@ spec:
 Reach a private registry with `spec.credentials.secrets`, a list of Secrets that must live in the `kyverno` namespace, or `spec.credentials.providers` (`default`, `google`, `amazon`, `azure`, `github`) for cloud registry helpers.
 
 :::note
-Kyverno trusts the public Sigstore roots and the system CA bundle, not the nodes' container runtime trust. An internal PKI on the registry or a private Rekor needs the `cosign.ctlog` and `cosign.tuf` settings, and the admission controller must be able to reach the registry from inside the cluster. An air-gapped cluster that cannot reach a registry should set `failurePolicy: Ignore` and `validationActions: [Audit]` until the mirror is in place, or every Pod admission fails on the timeout. The CLI verifies the same policy offline with `kyverno apply <policy> --resource <pod> --registry`, using your local registry credentials.
+Kyverno trusts the public Sigstore roots and the system certificate authority (CA) bundle, not the trust settings of the nodes' container runtime. An internal public key infrastructure (PKI) on the registry, or a private Rekor, needs the `cosign.ctlog` and `cosign.tuf` settings. The admission controller must also be able to reach the registry from inside the cluster. An air-gapped cluster (one with no network path to the internet) that cannot reach a registry should set `failurePolicy: Ignore` and `validationActions: [Audit]` until a registry mirror inside the cluster network is in place. Otherwise every Pod admission fails on the timeout. The CLI verifies the same policy offline with `kyverno apply <policy> --resource <pod> --registry`, using your local registry credentials.
 :::
 
 ## Pod Security Standards
 
-Most clusters start with the same validation set: the Pod Security Standards, which Kyverno ships ready made. The Kubernetes Pod Security Standards define three profiles: Privileged (no restrictions), Baseline (blocks known privilege escalations), and Restricted (current hardening best practice, inclusive of Baseline). Kyverno's policy library ships one `ValidatingPolicy` per control, in `Audit` mode, with pod-controller matching built in, and the `kyverno-policies` Helm chart packages the same set.
+Most clusters start with the same validation set: the Pod Security Standards, which Kyverno ships as ready-made policies. The Kubernetes Pod Security Standards define three profiles: Privileged (no restrictions), Baseline (blocks known privilege escalations), and Restricted (current hardening best practice, inclusive of Baseline). Kyverno's policy library ships one `ValidatingPolicy` per control, in `Audit` mode, with pod-controller matching built in, and the `kyverno-policies` Helm chart packages the same set.
 
 Baseline, twelve policies: `disallow-capabilities`, `disallow-host-namespaces`, `disallow-host-path`, `disallow-host-ports`, `disallow-host-probes`, `disallow-host-process`, `disallow-privileged-containers`, `disallow-proc-mount`, `disallow-selinux`, `restrict-apparmor-profiles`, `restrict-seccomp`, `restrict-sysctls`.
 
@@ -610,7 +631,7 @@ Also consider the built-in Pod Security Admission controller, which the [Kuberne
 
 ## Exceptions
 
-Some workloads cannot meet a policy yet, and the honest answer is a recorded exception rather than a weaker policy. A `PolicyException` carves one or more resources out of one or more policies, with an expiry, an owner, and optional compensating controls (a substitute check the exempted resource must pass instead). Exceptions are disabled by default and must be confined to a namespace you control, because anyone who can create one can switch a policy off for their workload.
+Some workloads cannot meet a policy yet. Record an exception for them instead of weakening the policy for everyone. A `PolicyException` exempts one or more resources from one or more policies, with an expiry, an owner, and optional compensating controls (a substitute check the exempted resource must pass instead). Exceptions are disabled by default and must be confined to a namespace you control, because anyone who can create one can switch a policy off for their workload.
 
 Turn the feature on and restrict it to one namespace:
 
@@ -708,7 +729,9 @@ Evaluate policies against everything in the current cluster context and write a 
 $ kyverno apply policies/ --cluster --policy-report
 ```
 
-Supply admission-only data with `--userinfo <file>` for `request.userInfo` and `--set key=value` or `--values-file` for variables. On a brownfield cluster, `--generate-exceptions` writes a `PolicyException` for every violation found, each with a TTL of 720 hours by default (`--generated-exception-ttl`), which is a starting inventory, not a policy.
+Supply admission-only data with `--userinfo <file>` for `request.userInfo` and `--set key=value` or `--values-file` for variables.
+
+On a cluster that already runs many workloads, `--generate-exceptions` writes a `PolicyException` for every violation found. Each one gets a time to live (TTL) of 720 hours by default (`--generated-exception-ttl`). Treat the output as a starting inventory of what to fix, not as a policy decision.
 
 A test lives in a directory with the policy, a `resource.yaml` holding good and bad fixtures, and the test file:
 
@@ -760,11 +783,11 @@ Scaffold a test file from a policy and a fixture:
 $ kyverno create test -p require-env-label.yaml -r resource.yaml --pass require-env-label,,good-deployment,,Deployment --fail require-env-label,,bad-deployment-no-labels,,Deployment
 ```
 
-The five comma-separated fields are policy name, rule name (empty for CEL policies), resource name, resource namespace, and resource kind. Add `--warnings-as-errors` to `kyverno test` and `kyverno apply` in CI so a legacy manifest cannot creep back into the repository.
+The five comma-separated fields are policy name, rule name (empty for CEL policies), resource name, resource namespace, and resource kind. Add `--warnings-as-errors` to `kyverno test` and `kyverno apply` in CI so the CI job fails when someone adds a legacy policy back to the repository.
 
 ## Reports
 
-Reports are how you prove a policy works and decide when it is safe to enforce. They describe the current state of the cluster against the policies: one `PolicyReport` (`polr`) per namespaced resource in its namespace, and one `ClusterPolicyReport` per cluster-scoped resource. They use the `wgpolicyk8s.io/v1alpha2` API, which is independent of the policy API. A report disappears when its resource does; reports are state, not history.
+Reports are how you prove a policy works and decide when it is safe to enforce. They describe the current state of the cluster against the policies: one `PolicyReport` per namespaced resource in its namespace, and one `ClusterPolicyReport` per cluster-scoped resource. They use the `wgpolicyk8s.io/v1alpha2` API, which is separate from the policy API. The short names are `polr` and `cpolr`. A report disappears when its resource does; reports are state, not history.
 
 Results have five values: `pass`, `fail`, `warn` (a failed check on a policy annotated `policies.kyverno.io/scored: "false"`), `error` (the policy could not be evaluated), and `skip` (a `PolicyException` applied). A resource that did not match a policy produces nothing.
 
@@ -776,7 +799,13 @@ List reports across the cluster with their counts:
 $ kubectl get policyreport -A
 ```
 
-The columns are `KIND`, `NAME`, `PASS`, `FAIL`, `WARN`, `ERROR`, `SKIP`, and `AGE`; the name column is the resource the report describes. `kubectl get clusterpolicyreport` lists the cluster-scoped results the same way.
+The columns are `KIND`, `NAME`, `PASS`, `FAIL`, `WARN`, `ERROR`, `SKIP`, and `AGE`; the name column is the resource the report describes.
+
+List the cluster-scoped results the same way:
+
+```console
+$ kubectl get clusterpolicyreport
+```
 
 Read the failures in one namespace, with the policy and message:
 
@@ -792,43 +821,43 @@ $ kubectl get polr -A -o json | jq -r '[.items[].results[]? | select(.result == 
 
 Switch one noisy policy's reports off with the label `reports.kyverno.io/disabled` on the policy (any value).
 
-Reduce what gets stored at all. `--allowedResults` on the controllers defaults to `pass,fail,error,warn,skip`; restricting it to `fail,error,warn` cuts etcd usage on a large cluster. `--enableReporting` selects which rule types report (`validate,mutate,mutateExisting,generate,imageVerify`). Kyverno aggregates intermediate `EphemeralReport` and `ClusterEphemeralReport` objects in `reports.kyverno.io/v1`; they need no manual care.
+Reduce what gets stored at all, because every report is an object in [etcd](/docs/etcd/), the cluster's backing store. `--allowedResults` on the controllers defaults to `pass,fail,error,warn,skip`; restricting it to `fail,error,warn` cuts etcd usage on a large cluster. `--enableReporting` selects which rule types report (`validate,mutate,mutateExisting,generate,imageVerify`). Kyverno aggregates intermediate `EphemeralReport` and `ClusterEphemeralReport` objects in `reports.kyverno.io/v1`; they need no manual care.
 
 :::note
 Background reporting does not use the webhook namespace selector. A namespace excluded from the webhooks still gets scanned unless the policy's own `matchConstraints` excludes it, so you see audit results for namespaces that are never enforced.
 :::
 
-Policy Reporter, a Kyverno subproject, renders these reports as a dashboard and forwards new failures to chat and ticket systems.
+Policy Reporter, a Kyverno subproject, renders these reports as a dashboard and forwards new failures to chat and ticket systems. The next section uses these report counts to decide when a policy may move from `Audit` to `Deny`.
 
 ## Roll Out a Policy Safely
 
 A policy that denies on day one blocks deploys you did not know about. Roll it out in stages and let the reports tell you when each stage is done.
 
-Before you begin: the policy passes `kyverno test` with both good and bad fixtures, and `kyverno apply --cluster` against the target cluster shows what it would catch today.
+Before you begin, check two things. The policy passes `kyverno test` with both good and bad fixtures ([Test Policies With the CLI](#test-policies-with-the-cli)). `kyverno apply --cluster` against the target cluster shows what the policy would catch today.
 
-Apply with `validationActions: [Audit]` and a narrow `matchConstraints.namespaceSelector`, then wait one background scan interval:
+Step 1, audit a few namespaces. Apply the policy with `validationActions: [Audit]` and a narrow `matchConstraints.namespaceSelector`, then wait one background scan interval (one hour by default):
 
 ```console
 $ kubectl apply -f policy.yaml
 ```
 
-Measure. Zero `fail` results for that policy is the exit criterion:
+Step 2, measure. Count the `fail` results for that policy. Zero is the goal for this stage:
 
 ```console
 $ kubectl get polr -A -o json | jq '[.items[].results[]? | select(.policy == "<policy>" and .result == "fail")] | length'
 ```
 
-Fix or exempt every failure. A fix is a change to the workload; an exemption is a `PolicyException` with an owner and an expiry. Do not leave a third category.
+Step 3, fix or exempt every failure. A fix is a change to the workload. An exemption is a `PolicyException` with an owner and an expiry ([Exceptions](#exceptions)). Every failure ends up in one of these two groups.
 
-Widen the selector until the policy covers the namespaces it should, repeating the measurement each time.
+Step 4, widen the selector until the policy covers the namespaces it should. Repeat the measurement each time.
 
-Optionally set `validationActions: [Audit, Warn]` for a week so the people running `kubectl apply` see the message in their terminal while their requests still succeed.
+Step 5 (optional), warn. Set `validationActions: [Audit, Warn]` for a week. The people running `kubectl apply` then see the message in their terminal while their requests still succeed.
 
-Switch to `validationActions: [Deny]` only when the count has been zero through a full scan interval and CI runs the same policy with `kyverno apply` on every merge request.
+Step 6, enforce. Switch to `validationActions: [Deny]` only when the count has been zero through a full scan interval and CI runs the same policy with `kyverno apply` on every merge request.
 
-Roll back by setting the action back to `Audit`; the policy keeps reporting, nothing is blocked, and the webhook rules shrink on the next reconcile. Deleting the policy also deletes its results from every report.
+Roll back by setting the action back to `Audit`. The policy keeps reporting and nothing is blocked. Do not delete the policy to roll back: deleting it also deletes its results from every report.
 
-Do the same for `failurePolicy`. Run a new `ImageValidatingPolicy` or anything that calls out of the cluster with `failurePolicy: Ignore` first, watch `kyverno_admission_review_duration_seconds` for the added latency, and flip to `Fail` once the dependency has proven itself. `Ignore` is honest about a dependency you have not proven yet; `Fail` is right once you have.
+Roll out `failurePolicy` in stages too. Run a new `ImageValidatingPolicy`, or any policy that calls out of the cluster, with `failurePolicy: Ignore` first. Watch `kyverno_admission_review_duration_seconds` for the added latency ([Performance and Webhook Timeouts](#performance-and-webhook-timeouts)). Change to `Fail` once the dependency has stayed reachable and fast.
 
 Exclude the namespaces that must never be blocked. The chart's default webhook `namespaceSelector` excludes `kube-system`, and the default `resourceFilters` in the `kyverno` ConfigMap skip `kube-system`, `kube-public`, `kube-node-lease`, Events, Nodes, API services, the review kinds, and Kyverno's own Deployments, Services, roles, and service accounts. Keep both intact.
 
@@ -836,13 +865,15 @@ Exclude the namespaces that must never be blocked. The chart's default webhook `
 
 Every matching admission request waits for Kyverno. Latency you add here is latency on every `kubectl apply`, every autoscaler decision, and every controller reconcile in the cluster.
 
+This section uses p99, the 99th percentile latency: 99 of every 100 requests finish faster than this value.
+
 Match narrowly. A policy on `'*'` resources, or on every operation, makes the API server send every write in the cluster through the webhook; the documentation warns that one such policy in a large cluster has significant impact. Including `UPDATE` can mean an order of magnitude more requests than `CREATE` alone, because status updates are updates. Match the kinds you govern, on the operations where the field can change.
 
-Keep the per-policy timeout honest. The webhook's registered timeout is the longest any matching policy asked for. A policy that calls a registry or `http.Get` deserves 15 to 30 seconds and `failurePolicy: Ignore` until the dependency is stable; a pure CEL policy should finish in milliseconds.
+Set each policy's timeout to match what it does. The webhook's registered timeout is the longest any matching policy asked for. A policy that calls a registry or `http.Get` needs 15 to 30 seconds and `failurePolicy: Ignore` until the dependency is stable; a pure CEL policy should finish in milliseconds.
 
 Scale the admission controller horizontally: three replicas is both the HA minimum and the point where the project's benchmark keeps p99 under 650 ms at 500 concurrent creates with the full Pod Security set. The background, reports, and cleanup controllers gain nothing from extra replicas beyond failover; tune their workers instead (`--genWorkers`, default 10; `--backgroundScanWorkers`, default 2).
 
-Give the admission controller memory. The chart's defaults are 128 MiB request and 384 MiB limit; the documentation recommends not setting a CPU limit. An `OOMKilled` admission pod is a fail-closed webhook with fewer endpoints.
+Give the admission controller memory. The chart's defaults are 128 MiB request and 384 MiB limit; the documentation recommends not setting a CPU limit. Each `OOMKilled` admission pod leaves the fail-closed webhook with one fewer endpoint to answer requests.
 
 Raise the controller's rate limits if logs show client-side throttling. Defaults are `--clientRateLimitQPS=300` and `--clientRateLimitBurst=300`; the troubleshooting guide uses 500 for a reports controller that cannot keep up. Higher values move load onto the API server, so raise them in steps.
 
@@ -854,18 +885,18 @@ Scrape the metrics with [Prometheus](/docs/prometheus/). The chart creates `kyve
 | `kyverno_admission_requests_total` | Request volume by kind, operation, and whether it was allowed |
 | `kyverno_validating_policy_execution_duration_seconds` | Per-policy latency, so you can find the one slow policy |
 | `kyverno_validating_policy_results_total` | Pass and fail counts by policy and execution cause |
-| `kyverno_client_queries_total` | API calls Kyverno makes; a spike points at `resource.List` in a hot policy |
+| `kyverno_client_queries_total` | API calls Kyverno makes; a spike points at `resource.List` in a policy that runs on many requests |
 | `kyverno_controller_drop_total` | Work items a controller gave up on after retries |
 
 The histograms expose `_bucket`, `_sum`, and `_count`, so `histogram_quantile` over `kyverno_admission_review_duration_seconds_bucket` gives the p99 directly.
 
-Mind [etcd](/docs/etcd/), the cluster's backing store. Reports scale with the number of resources times the number of policies; the project's measurements show etcd growing by hundreds of megabytes with ten thousand reports. Restrict `--allowedResults`, disable reports on policies nobody reads, and keep the `kube-apiserver` memory headroom the documentation asks for.
+Watch the size of etcd. Reports scale with the number of resources times the number of policies; the project's measurements show etcd growing by hundreds of megabytes with ten thousand reports. Restrict `--allowedResults`, disable reports on policies nobody reads, and keep the `kube-apiserver` memory headroom the documentation asks for.
 
 ## Migrate From ClusterPolicy
 
-You will meet classic policies in every repository older than 2026. Read them, convert them, and do it before the 1.20 upgrade, because afterward they are inert.
+Most repositories written before 2026 hold classic `kyverno.io/v1` policies. Read them, convert them, and do it before the 1.20 upgrade, because after the upgrade they no longer run.
 
-A classic policy has `spec.rules`, each with `match`/`exclude`, and exactly one of `validate`, `mutate`, `generate`, or `verifyImages`. Validation is a YAML `pattern` with anchors (`?*` any non-empty value, `=(...)` equality, `^(...)` existence, `X(...)` negation) or a `deny` block of JMESPath conditions. `validationFailureAction` is `Audit` or `Enforce`. Variables are JMESPath in double braces, such as `{{ request.object.metadata.name }}`. The 1.11 to 1.19 releases added a `validate.cel` subrule inside the same `ClusterPolicy`, which is how CEL first arrived.
+A classic policy has `spec.rules`, each with `match`/`exclude`, and exactly one of `validate`, `mutate`, `generate`, or `verifyImages`. Validation is a YAML `pattern` with anchors (`?*` any non-empty value, `=(...)` equality, `^(...)` existence, `X(...)` negation) or a `deny` block of JMESPath conditions. JMESPath is a query language for JSON. `validationFailureAction` is `Audit` or `Enforce`. Variables are JMESPath in double braces, such as `{{ request.object.metadata.name }}`. The 1.11 to 1.19 releases added a `validate.cel` subrule inside the same `ClusterPolicy`, which is how CEL first arrived.
 
 ```yaml
 apiVersion: kyverno.io/v1
@@ -944,6 +975,12 @@ On 1.20, each of those reports `NotReady`, Kyverno emits a `LegacyPolicyPresent`
 $ kubectl get clusterpolicies.kyverno.io -o yaml > legacy-clusterpolicies.yaml
 ```
 
+Export the namespaced legacy policies too:
+
+```console
+$ kubectl get policies.kyverno.io -A -o yaml > legacy-policies.yaml
+```
+
 :::caution
 `helm upgrade` to chart 3.10.0 refuses to proceed while legacy policies exist and names them. Passing `--set upgrade.acknowledgeLegacyPoliciesNotEnforced=true` lets the upgrade through, does not migrate or delete the legacy objects, and leaves them unenforced. Use it only after the converted policies are applied and green.
 :::
@@ -954,15 +991,21 @@ Upgrade once the legacy inventory is empty, or acknowledged:
 $ helm upgrade kyverno kyverno/kyverno -n kyverno --version 3.10.0 --reuse-values
 ```
 
-A YAML (non-Helm) install is not blocked; the legacy objects stay, marked `NotReady`, and you can downgrade to a release that still enforces them. There is no automatic converter: the Kyverno Playground and `kyverno apply` are the tools, and `kyverno migrate --resource validatingpolicies.policies.kyverno.io` only rewrites stored objects to the current CRD version after an API bump.
+A YAML (non-Helm) install is not blocked. The legacy objects stay, marked `NotReady`, and you can downgrade to a release that still enforces them.
+
+There is no automatic converter. Convert by hand, then check each result with the Kyverno Playground (the project's browser-based policy tester) and `kyverno apply`. The `kyverno migrate --resource validatingpolicies.policies.kyverno.io` command does not convert classic policies; it only rewrites stored objects to the current CRD version after an API version change.
 
 ## When It Breaks
 
-### Admission Blocked and Nobody Knows Why
+Each entry starts from what you see. It lists the likely causes, most likely first, then the commands that tell them apart, then the fix.
+
+### Apply Is Denied by a Kyverno Policy
 
 Symptom: `kubectl apply` fails with a message from a Kyverno webhook, or a Deployment is created but its Pods never appear.
 
-Read the message; Kyverno returns the policy name and the `message` from the failing validation. When the failure is in a Pod created by a controller, the controller saw it, not you: `kubectl describe` the ReplicaSet or Job and read its events.
+Causes: the resource breaks a policy in `Deny` mode, or a Pod that a controller creates breaks it. In the second case the controller sees the denial, not you.
+
+Read the message first. Kyverno returns the policy name and the `message` from the failing validation. When the failure is in a Pod created by a controller, run `kubectl describe` on the ReplicaSet or Job and read its events.
 
 List recent policy violation events across the cluster:
 
@@ -976,11 +1019,18 @@ Run the manifest through the CLI with the cluster's policies to reproduce the de
 $ kyverno apply <policy>.yaml --resource <manifest>.yaml --detailed-results
 ```
 
-If the resource must go through now, set the policy to `Audit` or grant a `PolicyException` with an expiry. Do not delete the policy; deleting it also erases its history in the reports.
+Fix: change the resource so it meets the policy. If the resource must go through now, set the policy to `Audit` or grant a `PolicyException` with an expiry ([Exceptions](#exceptions)). Do not delete the policy; deleting it also erases its results from the reports.
 
 ### Webhook Timeout Breaks All Deploys
 
-Symptom: every create or update of a matching kind fails with `context deadline exceeded` or a timeout calling the Kyverno webhook; in the worst case the Kyverno pods themselves cannot start because a fail-closed policy matches Pods in the `kyverno` namespace.
+Symptom: every create or update of a matching kind fails with `context deadline exceeded` or a timeout calling the Kyverno webhook. In the worst case the Kyverno pods themselves cannot start, because a fail-closed policy matches Pods in the `kyverno` namespace.
+
+Causes, most likely first:
+
+- The admission controller is down or restarting, often `OOMKilled` (killed for using more memory than its limit).
+- Someone removed the default exclusions, so a policy now matches the `kyverno` or `kube-system` namespace.
+- The control plane cannot reach the webhook port 9443 on the nodes. This happens on private GKE or EKS clusters with a custom CNI (Container Network Interface) plugin.
+- A policy calls a slow registry or `http.Get` and runs past its `timeoutSeconds`.
 
 Check whether the admission controller is running at all:
 
@@ -988,7 +1038,13 @@ Check whether the admission controller is running at all:
 $ kubectl -n kyverno get pods
 ```
 
-Break the deadlock when Kyverno is down and the API server is refusing everything. The admission controller re-creates the webhook configurations on start:
+Read why an admission pod is not running or keeps restarting; look for `OOMKilled` in the last state:
+
+```console
+$ kubectl -n kyverno describe pod <admission-pod>
+```
+
+Break the deadlock when Kyverno is down and the API server is refusing everything. Deleting the webhook configurations stops all Kyverno admission checks until the controller re-creates them on start. Delete the validating side:
 
 ```console
 $ kubectl delete validatingwebhookconfiguration kyverno-resource-validating-webhook-cfg
@@ -1006,19 +1062,47 @@ Restart the controller so it re-registers:
 $ kubectl -n kyverno rollout restart deployment kyverno-admission-controller
 ```
 
-Confirm the default exclusions are still in place: `kube-system` in the webhook `namespaceSelector`, and the system namespaces and Kyverno's own resources in the `kyverno` ConfigMap `resourceFilters`. If someone removed them, put them back. On private GKE or EKS with a custom CNI, the control plane must reach the webhook port 9443 on the nodes; add the firewall or security group rule, or set `hostNetwork` in the chart. Check for `OOMKilled` restarts and raise the memory limit. For a slow dependency rather than a dead controller, raise that policy's `timeoutSeconds` and set `failurePolicy: Ignore` until the dependency is fixed. As a last resort while you repair, the chart value `features.forceFailurePolicyIgnore.enabled=true` forces every Kyverno webhook to `Ignore`; revert it when the controller is healthy.
+Then fix the cause:
 
-### Policy Not Matching
+- Memory: raise the admission controller's memory limit.
+- Exclusions: confirm `kube-system` is in the webhook `namespaceSelector`, and that the system namespaces and Kyverno's own resources are in the `resourceFilters` of the `kyverno` ConfigMap. Put back anything that was removed.
+- Network: add the firewall or security group rule that lets the control plane reach port 9443, or set `hostNetwork` in the chart.
+- Slow dependency: raise that policy's `timeoutSeconds` and set `failurePolicy: Ignore` until the dependency is fixed.
+
+As a last resort while you repair, the chart value `features.forceFailurePolicyIgnore.enabled=true` forces every Kyverno webhook to `Ignore`. Revert it when the controller is healthy.
+
+### Policy Stays Not Ready
+
+Symptom: `kubectl get vpol` (or `mpol`, `gpol`, `ivpol`, `dpol`) shows `READY` as `False`, and the policy does nothing.
+
+Cause: Kyverno could not compile the policy. The usual reasons are a CEL syntax error, a type error such as comparing a string with a number, or a reference to a variable that is not defined.
+
+Read the policy's status, where Kyverno writes the compile error under `status.conditionStatus`:
+
+```console
+$ kubectl get vpol <policy> -o yaml
+```
+
+Fix the expression the message names, test it offline with `kyverno apply` ([Test Policies With the CLI](#test-policies-with-the-cli)), and apply the policy again.
+
+### Policy Is Ready but Nothing Happens
 
 Symptom: the policy is `READY`, the resource is created, nothing is denied and nothing appears in the report.
 
-Confirm the webhook asks for that kind and operation; if it is missing, the policy's `matchConstraints` do not say what you think:
+Causes, most likely first:
+
+- The resource name is singular (`pod`) instead of plural (`pods`).
+- The API group is wrong. For example, `deployments` live in `apps`, not the core group.
+- The namespace is excluded by `resourceFilters`, the webhook selector, or the policy's own `namespaceSelector`.
+- The requester is in `excludeGroups` (`system:nodes` by default) or `excludeUsernames`.
+- A `matchCondition` is false because the field is absent and the expression did not use `?.`.
+- The request is an `UPDATE` and the policy lists only `CREATE`.
+
+Confirm the webhook asks for that kind and operation. If it is missing, the policy's `matchConstraints` do not say what you think:
 
 ```console
 $ kubectl get validatingwebhookconfiguration kyverno-resource-validating-webhook-cfg -o yaml
 ```
-
-Common causes: the resource name is singular (`pod`) instead of plural (`pods`); the API group is wrong (`deployments` live in `apps`, not the core group); the namespace is excluded by `resourceFilters`, the webhook selector, or your own `namespaceSelector`; the requester is in `excludeGroups` (`system:nodes` by default) or `excludeUsernames`; a `matchCondition` is false because the field is absent and the expression did not use `?.`; or the request is an `UPDATE` and the rule lists only `CREATE`.
 
 Reproduce offline, which removes the webhook from the question:
 
@@ -1026,19 +1110,53 @@ Reproduce offline, which removes the webhook from the question:
 $ kyverno apply <policy>.yaml --resource <manifest>.yaml --detailed-results
 ```
 
-When the offline run passes but the cluster does not, set the admission controller flag `--dumpPayload=true`, reproduce, read the AdmissionReview in `kubectl -n kyverno logs deployment/kyverno-admission-controller` (Secrets are redacted), and remove the flag. `-v=4` adds variable resolution to the logs. Both are for troubleshooting only.
+When the offline run matches but the cluster does not, set the admission controller flag `--dumpPayload=true` and reproduce. Read the AdmissionReview (the request the API server sent) in the admission controller logs, where Secrets are redacted. Remove the flag afterward. `-v=4` adds variable resolution to the logs. Both settings are for troubleshooting only.
 
-### Mutate Not Applied
+Read the admission controller logs:
+
+```console
+$ kubectl -n kyverno logs deployment/kyverno-admission-controller
+```
+
+### Mutation Does Not Appear on the Resource
 
 Symptom: the resource is admitted but the label, default, or annotation is missing.
 
-Check `kubectl get mpol` for `READY`; a CEL type error leaves the policy not ready and nothing applies. Check the mutating webhook lists the kind. Then check order: another mutating webhook or a controller may overwrite your change after Kyverno runs, and a later Kyverno mutation may change the object after yours; set `reinvocationPolicy: IfNeeded`. A `matchCondition` guard such as "label missing" is false when the label exists with an empty value. `ApplyConfiguration` cannot write atomic fields (container `args`, projected volumes); turn on `evaluation.useServerSideApply` or use `JSONPatch`. For mutate-existing policies, look at `updaterequests` in the `kyverno` namespace and grant the background controller the verbs the targets need.
+Causes, most likely first:
 
-Preview the patch with `kyverno apply <policy>.yaml --resource <manifest>.yaml --output-dir patched/` before you look any further.
+- The `MutatingPolicy` is not ready: a CEL type error leaves it not ready and nothing applies. Check `READY` in `kubectl get mpol`.
+- The mutating webhook does not list the kind.
+- Another mutating webhook or a controller overwrites your change after Kyverno runs, or a later Kyverno mutation changes the object after yours.
+- A `matchCondition` guard such as "label missing" is false because the label exists with an empty value.
+- The patch targets an atomic field (container `args`, projected volumes), which `ApplyConfiguration` cannot write.
+- For mutate-existing policies, the background controller lacks a permission on the targets.
 
-### Reports Empty
+Preview the patch offline before you look any further; the patched resource lands in `patched/`:
+
+```console
+$ kyverno apply <policy>.yaml --resource <manifest>.yaml --output-dir patched/
+```
+
+For mutate-existing policies, read the update requests in the `kyverno` namespace:
+
+```console
+$ kubectl -n kyverno get updaterequests
+```
+
+Fix: for ordering problems, set `reinvocationPolicy: IfNeeded`. For atomic fields, turn on `evaluation.useServerSideApply` or use `JSONPatch`. For mutate-existing policies, grant the background controller the verbs the targets need through an aggregated ClusterRole ([Generate](#generate)).
+
+### Policy Reports Are Empty or Never Change
 
 Symptom: `kubectl get polr -A` shows nothing, or counts that never change.
+
+Causes, most likely first:
+
+- The reports controller is down or restarting.
+- The policy has `evaluation.background.enabled: false`, or carries the `reports.kyverno.io/disabled` label.
+- The policy is in `Deny` mode and denies everything it matches. Admission results are written only for admitted requests, so there is nothing to report at admission.
+- The controller flags exclude the result: `--backgroundScan` is off, `--allowedResults` omits the result you expect, or `--enableReporting` omits the rule type.
+- The scan has not run yet. Background scans run every `backgroundScanInterval` (default 1h).
+- The reports controller lacks `get`, `list`, and `watch` on a custom resource kind, which produces `error` results or nothing.
 
 Check the reports controller is running without restarts:
 
@@ -1046,27 +1164,53 @@ Check the reports controller is running without restarts:
 $ kubectl -n kyverno get deployment kyverno-reports-controller
 ```
 
-Then check the policy itself: `evaluation.background.enabled` must be `true`, the policy must have no `reports.kyverno.io/disabled` label, and `validationActions: [Deny]` produces admission results only for requests that were admitted, so a policy that denies everything it matches has nothing to report at admission. Check the controller flags: `--backgroundScan` on, `--allowedResults` including the result you expect, `--enableReporting` including the rule type. Background scans run every `backgroundScanInterval` (default 1h); wait one interval after a change, or restart the reports controller to trigger a scan. The reports controller also needs `get`, `list`, and `watch` on every kind it evaluates; a custom resource without that grant produces `error` results or nothing.
-
-Look for throttling and errors:
+Look for throttling and permission errors:
 
 ```console
 $ kubectl -n kyverno logs deployment/kyverno-reports-controller
 ```
 
-### Image Verification Fails
+Fix the policy or flag the checks point to. After a change, wait one scan interval, or restart the reports controller to trigger a scan.
+
+### Signed Images Are Denied or Verification Times Out
 
 Symptom: Pods with correctly signed images are denied, or verification takes so long the webhook times out.
 
-Separate signature from reachability. Verify from a workstation with the same key or identity using `cosign verify` (see the [Cosign manual](/docs/cosign/)); if that passes, the problem is the controller's path to the registry or to Rekor. From inside the cluster the admission controller must reach the registry over HTTPS with a CA it trusts; a private CA needs the chart's CA bundle settings, and a private Rekor needs `cosign.ctlog.url` and `rekorPubKey`. Credentials for private registries come from `spec.credentials.secrets` in the `kyverno` namespace or a `providers` helper, not from the Pod's `imagePullSecrets`. An image that matches no `matchImageReferences` entry is skipped silently, so a glob that misses the real reference (a bare `nginx` against a `docker.io/` pattern, say) means the image is never checked, while `required: true` fails a matched image that no check verified. Check the glob against the exact reference in the Pod spec. Raise `timeoutSeconds` toward 30 for slow registries. For an air-gapped cluster, mirror signatures with the images and point `cosign.source.repository` at the mirror, or run with `failurePolicy: Ignore` and `Audit` until you can.
+Causes, most likely first:
 
-Reproduce from the CLI with `kyverno apply <policy>.yaml --resource <pod>.yaml --registry --detailed-results`, which uses your local registry credentials.
+- The admission controller cannot reach the registry or Rekor from inside the cluster, or does not trust the registry's CA.
+- Credentials for a private registry are missing. Kyverno uses `spec.credentials.secrets` in the `kyverno` namespace or a `providers` helper, not the Pod's `imagePullSecrets`.
+- The `matchImageReferences` glob does not match the exact reference in the Pod spec. For example, a bare `nginx` does not match a `docker.io/` pattern. An unmatched image is skipped silently, while `required: true` fails a matched image that no check verified.
+- The registry is slow and the policy's `timeoutSeconds` is too short.
 
-### Generate Produces Nothing
+Separate the signature from reachability. Verify from a workstation with the same key or identity using `cosign verify` ([the Cosign manual](/docs/cosign/#verify-a-keyless-signature-by-identity)). If that passes, the problem is the controller's path to the registry or to Rekor.
 
-Symptom: the trigger resource is created, no downstream resource appears.
+Reproduce from the CLI, which uses your local registry credentials:
 
-List the update requests and read the `Failed` ones:
+```console
+$ kyverno apply <policy>.yaml --resource <pod>.yaml --registry --detailed-results
+```
+
+Fix the cause:
+
+- A private CA needs the chart's CA bundle settings. A private Rekor needs `cosign.ctlog.url` and `rekorPubKey`.
+- Add the registry Secret to `spec.credentials.secrets`, in the `kyverno` namespace.
+- Correct the glob to match the exact image reference.
+- Raise `timeoutSeconds` toward 30 for slow registries.
+- In an air-gapped cluster, mirror signatures with the images and point `cosign.source.repository` at the mirror, or run with `failurePolicy: Ignore` and `Audit` until you can.
+
+### Generated Resources Do Not Appear
+
+Symptom: the trigger resource is created, but no downstream resource appears.
+
+Causes, most likely first:
+
+- The background controller lacks permission to create the generated kind. Generation runs in the background controller, not the admission controller, so grants to the admission controller do not help.
+- The aggregated ClusterRole is missing the `rbac.kyverno.io/aggregate-to-background-controller: 'true'` label.
+- The ClusterRole names the resource in singular form instead of plural.
+- The trigger existed before the policy, and `generateExisting` is off.
+
+List the update requests and read the `Failed` ones, which carry the API error in their status:
 
 ```console
 $ kubectl get updaterequests -A
@@ -1078,15 +1222,30 @@ Check the controller's permission for the generated kind:
 $ kubectl auth can-i create <plural-resource> --as system:serviceaccount:kyverno:kyverno-background-controller
 ```
 
-Repeat until it prints `yes`. Watch for the wrong controller (generation is the background controller, not admission), a missing aggregation label, and singular versus plural resource names in the ClusterRole. For triggers that existed before the policy, set `evaluation.generateExisting.enabled: true`.
+Fix the ClusterRole and repeat the check until it prints `yes`. For triggers that existed before the policy, set `evaluation.generateExisting.enabled: true`.
+
+### Helm Upgrade Fails and Lists Legacy Policies
+
+Symptom: `helm upgrade` to chart 3.10.0 stops with an error that names `kyverno.io` policies.
+
+Cause: the chart refuses to upgrade while classic `ClusterPolicy` or `Policy` objects exist, because 1.20 no longer enforces them.
+
+List the legacy policies the chart found:
+
+```console
+$ kubectl get clusterpolicies.kyverno.io,policies.kyverno.io -A
+```
+
+Fix: convert each one to a `policies.kyverno.io/v1` policy and apply it, as [Migrate From ClusterPolicy](#migrate-from-clusterpolicy) describes. Pass `--set upgrade.acknowledgeLegacyPoliciesNotEnforced=true` only after the converted policies are applied and their reports are clean.
 
 ## Quick Reference
 
 | Task | Command or Field |
 | --- | --- |
-| Install HA | `helm install kyverno kyverno/kyverno --version 3.10.0 -n kyverno --create-namespace --set admissionController.replicas=3` |
+| Install HA | `helm install kyverno kyverno/kyverno --version 3.10.0 -n kyverno --create-namespace --set admissionController.replicas=3 --set backgroundController.replicas=2 --set cleanupController.replicas=2 --set reportsController.replicas=2` |
 | Install from the static bundle | `kubectl create -f https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml` |
 | Controllers and policies ready | `kubectl -n kyverno get pods`, then `kubectl get vpol,mpol,gpol,ivpol,dpol` |
+| Compile error | `kubectl get vpol <policy> -o yaml`, read `status.conditionStatus` |
 | Audit / Deny / Warn | `spec.validationActions: [Audit]`, `[Deny]`, `[Audit, Warn]` |
 | Fail open / closed, timeout | `spec.failurePolicy: Ignore` / `Fail` (default); `spec.webhookConfiguration.timeoutSeconds: 10` (1 to 30) |
 | Skip background scan | `spec.evaluation.background.enabled: false` |
@@ -1100,12 +1259,13 @@ Repeat until it prints `yes`. Watch for the wrong controller (generation is the 
 | Exceptions on | `--set features.policyExceptions.enabled=true --set features.policyExceptions.namespace=<ns>` |
 | Exception expiry | `spec.expiresAt: '2027-03-31T00:00:00Z'`; label `cleanup.kyverno.io/ttl: '2027-03-31'` |
 | Test offline | `kyverno apply <policy> --resource <manifest>`; `kyverno test . --require-tests` |
+| Preview a mutation | `kyverno apply <policy> --resource <manifest> --output-dir patched/` |
 | Reports | `kubectl get polr -A`; `kubectl get cpolr` |
 | Denial events | `kubectl get events -A --field-selector reason=PolicyViolation` |
 | Webhooks | `kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations` |
-| Unblock cluster | delete `kyverno-resource-validating-webhook-cfg`, restart `kyverno-admission-controller` |
+| Unblock cluster | delete `kyverno-resource-validating-webhook-cfg` and `kyverno-resource-mutating-webhook-cfg`, then `kubectl -n kyverno rollout restart deployment kyverno-admission-controller` |
 | Generate queue | `kubectl get updaterequests -A` |
-| Legacy inventory | `kubectl get clusterpolicies.kyverno.io -A` |
+| Legacy inventory | `kubectl get clusterpolicies.kyverno.io,policies.kyverno.io -A` |
 | p99 latency | `kyverno_admission_review_duration_seconds` (alert above 1 s) |
 
 ## Sources

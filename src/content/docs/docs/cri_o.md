@@ -10,34 +10,36 @@ Download the [CRI-O PDF](/field-manuals/cri_o.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers CRI-O as you meet it on a Kubernetes node: installing and configuring it for a kubeadm-built cluster, reading its state with `crictl`, managing images and registry mirrors, running sandboxed workloads under an alternate runtime, upgrading it in step with Kubernetes, and the failures you hit most. It leaves out building CRI-O from source and the internals of the OCI (Open Container Initiative) runtime specification itself. It assumes you know what a container image and a container runtime are; the [Docker Field Manual](/docs/docker/) and the [containerd Field Manual](/docs/containerd/) cover that ground and the client tools, `ctr` and `nerdctl`, that play a similar role there. You need a Linux host with `sudo`, and [the Kubernetes Field Manual](/docs/kubernetes/) for the cluster-side half of every failure in this manual.
+This manual covers CRI-O on a Kubernetes node: installing and configuring it for a kubeadm-built cluster, reading its state with `crictl`, managing images and registry mirrors, running sandboxed workloads under a second runtime, upgrading it with Kubernetes, and the failures you hit most. It leaves out building CRI-O from source and the details of the OCI (Open Container Initiative) runtime specification. It assumes you know what a container image and a container runtime are; [the Docker Field Manual](/docs/docker/) and [the containerd Field Manual](/docs/containerd/) cover that ground. You need a Linux host with `sudo`, and [the Kubernetes Field Manual](/docs/kubernetes/) covers the cluster side of every failure here. To set up a new node, start at [Deploy CRI-O](#deploy-cri-o). For a pod or node that is failing now, go to [When It Breaks](#when-it-breaks). For the commands you use every day, see [Quick Reference](#quick-reference).
 
-It was written against **CRI-O 1.37.5** (released 2026-12-01) and **cri-tools 1.37.0** (the `crictl` client, released 2026-09-01), both aligned with **Kubernetes v1.37**, the version [the Kubernetes Field Manual](/docs/kubernetes/) is written against. Every command, configuration key, and default was checked against the official CRI-O documentation, the `crio.conf` reference, and kubernetes.io on 2026-12-12. CRI-O is a Cloud Native Computing Foundation (CNCF) project at the **Graduated** maturity level, a status it reached on 2023-07-19 and this manual verified on cncf.io on the same 2026-12-12 check date.
+It was written against **CRI-O 1.37.5** (released 2026-12-01) and **cri-tools 1.37.0** (the package that provides `crictl`, released 2026-09-01), both aligned with **Kubernetes v1.37**, the version [the Kubernetes Field Manual](/docs/kubernetes/) uses. Commands, configuration keys and defaults were checked against the official CRI-O documentation, the `crio.conf` reference and kubernetes.io on 2026-12-12. CRI-O is a Cloud Native Computing Foundation (CNCF) project at the **Graduated** maturity level, which it reached on 2023-07-19.
 
 ## What It Is
 
-Kubernetes does not run containers itself. The **kubelet**, the agent on every node, delegates that work to a **container runtime** through the **CRI** (Container Runtime Interface), a gRPC API Kubernetes defines so any runtime that implements it can plug in; [the gRPC Field Manual](/docs/grpc/) covers that protocol in general. CRI-O is a container runtime built to implement exactly that interface and nothing more: it has no general-purpose client API, no built-in command to run a standalone container the way `docker run` does, and no features Kubernetes does not ask for through the CRI.
+Kubernetes does not run containers itself. The **kubelet**, the agent on every node, gives that work to a **container runtime** through the **CRI** (Container Runtime Interface). The CRI is a gRPC API (a remote procedure call protocol, covered in [the gRPC Field Manual](/docs/grpc/)) that Kubernetes defines, so any runtime that implements it can plug in. CRI-O is a container runtime built to implement that interface and nothing more. It has no general-purpose client API, no command to run a standalone container the way `docker run` does, and no features that Kubernetes does not ask for through the CRI.
 
-That narrow scope is the whole design. containerd, covered in [its own manual](/docs/containerd/), also implements the CRI, but it grew out of a general-purpose daemon with its own native API that Docker Engine and standalone tools such as `nerdctl` use directly. CRI-O has no equivalent native API; the kubelet's CRI calls are the only way anything drives it. In exchange, CRI-O's release cycle tracks Kubernetes directly: a CRI-O minor version exists for, and is tested against, the matching Kubernetes minor version, so a v1.37 cluster runs CRI-O 1.37.x, not some independently numbered CRI-O release.
+Here is a concrete example. You run `kubectl run web --image=docker.io/library/nginx`, and the scheduler places the pod on a node. The kubelet on that node calls CRI-O over the CRI: first `RunPodSandbox` to create the pod's shared environment, then `PullImage`, `CreateContainer` and `StartContainer` for the `nginx` container. CRI-O does each step and reports the result back. Nothing else on the node tells CRI-O what to do.
+
+This narrow scope is the main difference from containerd, which [its own manual](/docs/containerd/) covers. containerd also implements the CRI, but it is a general-purpose daemon with its own native API, which Docker Engine and tools such as `nerdctl` use directly. CRI-O has no native API of that kind; only CRI clients (the kubelet and `crictl`) drive it. CRI-O's release cycle also follows Kubernetes directly. Each CRI-O minor version exists for, and is tested against, the matching Kubernetes minor version, so a v1.37 cluster runs CRI-O 1.37.x.
 
 A CRI-O installation has a few parts you meet in every diagnosis:
 
 | Part | What It Does |
 | --- | --- |
 | `crio` | The daemon (`crio.service` under systemd) that receives CRI calls from the kubelet over a Unix socket, `/var/run/crio/crio.sock`. |
-| `conmon` | A small monitor process CRI-O starts per container, to hold its standard streams and report its exit status back to CRI-O without CRI-O staying attached. |
-| An OCI runtime | The low-level process that actually creates containers from an OCI bundle, most often `crun` or `runc`. CRI-O calls out to one of these for every container. |
-| `crictl` | A command-line client, from the separate `cri-tools` project, that speaks CRI directly, for reading and debugging state the kubelet itself manages. |
+| `conmon` | A small monitor process that CRI-O starts for each container. It holds the container's standard streams and reports its exit status to CRI-O, so CRI-O does not stay attached to every container. |
+| An OCI runtime | The low-level program that creates a container from an OCI bundle (a directory with the container's root filesystem and its `config.json`). CRI-O calls one for every container, most often `crun` or `runc`. |
+| `crictl` | A command-line client from the separate `cri-tools` project. It speaks the CRI directly, so you use it to read and debug the state that the kubelet manages. |
 
-Every pod the kubelet creates starts as a **pod sandbox**: an infrastructure container, running a minimal **pause image**, that holds the network namespace every container in the pod shares. CRI-O creates the sandbox first and the pod's real containers inside it, which is why a pulled pause image and a working CNI (Container Network Interface) plugin are prerequisites for any pod to leave `ContainerCreating`, not an optional extra.
+Every pod starts as a **pod sandbox**: an infrastructure container that runs a minimal **pause image** and holds the network namespace that all containers in the pod share. CRI-O creates the sandbox first, then the pod's real containers inside it. A pod sandbox also needs a network, which a **CNI** (Container Network Interface) plugin provides. So a pullable pause image and a working CNI plugin are both required before any pod can leave `ContainerCreating`.
 
 ## Deploy CRI-O
 
-Of the three deployment methods this series covers, none applies in the ordinary sense. Helm installs a Kubernetes API object into a running cluster; Docker Compose runs containers on a host that already has a container engine. CRI-O is neither: it is the container runtime a node needs before it can join a cluster at all, installed as an operating system package and run as a systemd service, the same layer [containerd](/docs/containerd/) and [Docker Engine](/docs/docker/) occupy on other nodes. "Deploying" CRI-O means installing and configuring it on a node, in step with the Kubernetes version that node will run.
+You deploy CRI-O as an operating system package and run it as a systemd service, before the node joins a cluster. Helm and Docker Compose do not apply here: Helm installs objects into a running cluster, and Compose needs a host that already has a container engine. CRI-O sits at the same layer as [containerd](/docs/containerd/) and [Docker Engine](/docs/docker/): the runtime a node needs before it can run any pod. The steps below install and configure it on one node, in step with the Kubernetes version that node will run.
 
 ### Prepare the Node
 
-CRI-O needs the same IPv4 forwarding kubeadm requires of any node. Write the sysctl setting kubernetes.io's own container runtime guide specifies:
+Every kubeadm node needs IPv4 forwarding, so the kernel can route pod traffic between network interfaces. Write the sysctl setting from the kubernetes.io container runtime guide:
 
 ```console
 $ cat <<EOF | sudo tee /etc/sysctl.d/k8s.conf
@@ -51,17 +53,29 @@ Apply it without a reboot:
 $ sudo sysctl --system
 ```
 
-Current kubeadm guidance no longer lists loading `br_netfilter` or setting `net.bridge.bridge-nf-call-iptables` as a general prerequisite; your CNI plugin's own documentation states if it needs either one. CRI-O's `overlay` storage driver (the default) needs the kernel's `overlay` module, which ships loaded on most distributions; confirm it with `lsmod | grep overlay` if image pulls fail oddly later.
+Confirm the value is now `1`:
+
+```console
+$ sysctl net.ipv4.ip_forward
+```
+
+Current kubeadm guidance does not list loading `br_netfilter` or setting `net.bridge.bridge-nf-call-iptables` as a general prerequisite; your CNI plugin's documentation says if it needs either one. CRI-O's default storage driver, `overlay`, needs the kernel's `overlay` module, which most distributions load by default. If image pulls fail later with storage errors, check that the module is loaded:
+
+```console
+$ lsmod | grep overlay
+```
+
+[The Kubernetes Field Manual](/docs/kubernetes/) covers the other kubeadm node prerequisites.
 
 ### Install CRI-O From the Project's Package Repository
 
-CRI-O's packages moved off the shared `pkgs.k8s.io` CDN to their own repository on the openSUSE Build Service, named after the Kubernetes minor version they match. Set that version first:
+CRI-O packages live in the project's own repository on the openSUSE Build Service, `download.opensuse.org`. The project moved them there from the shared `pkgs.k8s.io` service, so older guides that use `pkgs.k8s.io/addons:/cri-o` point at the wrong place. Each repository is named after the Kubernetes minor version it matches. Set that version first:
 
 ```console
 $ export CRIO_VERSION=v1.37
 ```
 
-On a Debian or Ubuntu host, fetch the repository's signing key and dearmor it into the keyring apt expects:
+On a Debian or Ubuntu host, fetch the repository's signing key and convert it into the keyring format that apt expects. If `/etc/apt/keyrings` does not exist yet, create it with `sudo mkdir -p -m 755 /etc/apt/keyrings` first.
 
 ```console
 $ curl -fsSL https://download.opensuse.org/repositories/isv:/cri-o:/stable:/$CRIO_VERSION/deb/Release.key | sudo gpg --batch --yes --dearmor -o /etc/apt/keyrings/cri-o-apt-keyring.gpg
@@ -73,19 +87,19 @@ Add the repository, referencing that keyring:
 $ echo "deb [signed-by=/etc/apt/keyrings/cri-o-apt-keyring.gpg] https://download.opensuse.org/repositories/isv:/cri-o:/stable:/$CRIO_VERSION/deb/ /" | sudo tee /etc/apt/sources.list.d/cri-o.list
 ```
 
-Refresh the package index now that the new repository is configured:
+Refresh the package index so apt sees the new repository:
 
 ```console
 $ sudo apt-get update
 ```
 
-Install CRI-O alongside the matching kubelet, kubeadm, and kubectl packages, from [the Kubernetes Field Manual's](/docs/kubernetes/) own `pkgs.k8s.io` repository setup:
+Install CRI-O together with the matching kubelet, kubeadm and kubectl packages. The Kubernetes packages come from the `pkgs.k8s.io` repository that [the Kubernetes Field Manual](/docs/kubernetes/) sets up, so add that repository first.
 
 ```console
 $ sudo apt-get install -y cri-o kubelet kubeadm kubectl
 ```
 
-On a Fedora or RHEL-family host, the same version variable selects an `.repo` file pointed at the RPM path instead:
+On a Fedora or RHEL-family host, the same version variable selects a `.repo` file that points at the RPM path instead:
 
 ```console
 $ cat <<EOF | sudo tee /etc/yum.repos.d/cri-o.repo
@@ -98,19 +112,31 @@ gpgkey=https://download.opensuse.org/repositories/isv:/cri-o:/stable:/$CRIO_VERS
 EOF
 ```
 
-Then install:
+Install the SELinux policy for containers from the distribution's own repositories. Without it, SELinux (Security-Enhanced Linux, the kernel access control system on RHEL-family hosts) can block CRI-O's access to its storage.
+
+```console
+$ sudo dnf install -y container-selinux
+```
+
+Then install CRI-O and the Kubernetes packages:
 
 ```console
 $ sudo dnf install -y cri-o kubelet kubeadm kubectl
 ```
 
-Enable and start the service:
+On either family, enable and start the service:
 
 ```console
 $ sudo systemctl enable --now crio
 ```
 
-Confirm it is active and read its version:
+Confirm the service is running. The output shows `active (running)`:
+
+```console
+$ sudo systemctl status crio
+```
+
+Read the installed version:
 
 ```console
 $ sudo crio --version
@@ -118,84 +144,108 @@ $ sudo crio --version
 
 ### Point kubeadm and kubelet at CRI-O
 
-A node can have more than one container runtime's packages installed at once, so both kubeadm and the kubelet need to be told explicitly which socket to use; neither guesses correctly when more than one is present. CRI-O's socket path is fixed:
+A node can have more than one container runtime installed. When kubeadm finds more than one CRI socket, it stops with an error until you name one, so tell kubeadm which socket to use. CRI-O's socket path is:
 
 ```text
 unix:///var/run/crio/crio.sock
 ```
 
-Pass it to `kubeadm init` on a new control plane node:
+Pass it to `kubeadm init` on a new control plane node. Replace `<cidr>` with the pod network range your CNI plugin expects:
 
 ```console
 $ sudo kubeadm init --pod-network-cidr=<cidr> --cri-socket=unix:///var/run/crio/crio.sock
 ```
 
-Pass the same flag to `kubeadm join` on every other node. In a kubeadm configuration file instead of flags, the equivalent key is `nodeRegistration.criSocket`, set to the same URI.
+Pass the same `--cri-socket` flag to `kubeadm join` on every other node. If you use a kubeadm configuration file instead of flags, set `nodeRegistration.criSocket` to the same URI. kubeadm records the socket for the kubelet, so you do not set it a second time.
+
+Install a CNI plugin next; pods cannot start without one. [The Cilium Field Manual](/docs/cilium/) covers one common choice. For a single-node test cluster only, the CRI-O package ships a disabled `bridge` plugin configuration, `/etc/cni/net.d/10-crio-bridge.conflist.disabled`, which you can enable by removing the `.disabled` suffix. The CRI-O project recommends a different CNI plugin for production.
 
 ### Verify Pods Run Under CRI-O
 
-Confirm the node reports CRI-O as its runtime:
+Check that the node reports CRI-O as its runtime:
 
 ```console
 $ kubectl get nodes -o wide
 ```
 
-The `CONTAINER-RUNTIME` column reads something like `cri-o://1.37.5`. Start a pod and read it back through `crictl`, pointed at the CRI-O socket:
+The `CONTAINER-RUNTIME` column reads something like `cri-o://1.37.5`. Next, start a test pod:
+
+```console
+$ kubectl run crio-test --image=docker.io/library/nginx
+```
+
+On a cluster that has only a control plane node, the pod stays `Pending` because kubeadm taints that node with `node-role.kubernetes.io/control-plane:NoSchedule`; [the Kubernetes Field Manual](/docs/kubernetes/) covers removing the taint on a test cluster. Find the node that runs the pod in the `NODE` column:
+
+```console
+$ kubectl get pod crio-test -o wide
+```
+
+On that node, list pod sandboxes through `crictl`, pointed at the CRI-O socket. The `crio-test` pod appears with the state `Ready`:
 
 ```console
 $ sudo crictl --runtime-endpoint unix:///var/run/crio/crio.sock pods
 ```
 
-Recent `crictl` releases do not fall back to a guessed socket when more than one runtime's socket exists on the host, so set the endpoint explicitly every time, or write it once to `/etc/crictl.yaml`:
+Always give `crictl` the endpoint. Without one, `crictl` tries a fixed list of sockets in order: containerd first, then CRI-O, then cri-dockerd. If a containerd socket also exists on the host, `crictl` talks to containerd, not CRI-O. Each failed attempt also waits for a timeout, and the cri-tools project marks this fallback as deprecated. Write the endpoint once to `/etc/crictl.yaml`:
 
 ```yaml
 runtime-endpoint: unix:///var/run/crio/crio.sock
 ```
 
-With that file in place, drop the `--runtime-endpoint` flag from every `crictl` command in the rest of this manual.
+With that file in place, you can leave out `--runtime-endpoint` in every `crictl` command in the rest of this manual. Delete the test pod when you are done:
+
+```console
+$ kubectl delete pod crio-test
+```
 
 ## Configure the Runtime
 
-CRI-O reads `/etc/crio/crio.conf`, plus any files under `/etc/crio/crio.conf.d/`, which override the main file and let you ship node-specific settings without editing a package-managed file. Settings a platform engineer actually changes live in a handful of sections.
+With CRI-O running, the next job is to set the few options that platform engineers change. CRI-O reads `/etc/crio/crio.conf`, then every file under `/etc/crio/crio.conf.d/`. Files in the drop-in directory override the main file and apply in name order, so `01-custom.conf` wins over `00-default.conf`. Put your changes in a drop-in file instead of editing the package-managed main file.
 
-The cgroup manager must match the kubelet's. Both default to `systemd` on current releases, and both must agree, or the kubelet and CRI-O account for a container's resource usage under two different cgroup hierarchies:
+**The cgroup manager.** A cgroup (control group) is the Linux kernel feature that limits a process's CPU and memory. The kubelet and the container runtime must manage cgroups the same way, or they keep two different views of a container's resource use. CRI-O uses `systemd` by default, and kubernetes.io recommends `systemd` on any host that boots with systemd:
 
 ```ini
 [crio.runtime]
 cgroup_manager = "systemd"
 ```
 
-The pause image is pulled once per node and held for every pod sandbox; pin it explicitly so a registry outage does not pick a different tag than the one you tested:
+The kubelet asks CRI-O which cgroup driver it uses through the `RuntimeConfig` CRI call and follows that answer, so on a current cluster you set the driver in one place, CRI-O's configuration. Choose it before the node joins the cluster. Changing the driver on a node that already runs pods can break the re-creation of those pods' sandboxes; kubernetes.io advises replacing or reinstalling the node instead.
+
+**The pause image.** CRI-O pulls the pause image once per node and uses it for every pod sandbox. The default is `registry.k8s.io/pause:3.10.2`. Pin the value explicitly so every node uses the tag you tested, and so you know which image to copy into a mirror for a disconnected site:
 
 ```ini
 [crio.image]
 pause_image = "registry.k8s.io/pause:3.10.2"
 ```
 
-The default OCI runtime on current CRI-O releases is `crun`, a smaller runtime than the historically more common `runc`; both are OCI-conformant and CRI-O can run either, including both at once under different [RuntimeClasses](#runtime-classes-and-sandboxed-workloads):
+**The default OCI runtime.** The default on current CRI-O releases is `crun`, a smaller runtime written in C. `runc` is the older and more widely known runtime. Both follow the OCI specification, and CRI-O can run both at once under different [RuntimeClasses](#runtime-classes-and-sandboxed-workloads):
 
 ```ini
 [crio.runtime]
 default_runtime = "crun"
 ```
 
-Validate a configuration file before restarting the service on it:
+Check the configuration before you restart the service. This command loads `crio.conf` and the drop-in files, validates them and prints the merged result; a bad key or value makes it exit with the error. The redirect hides the long output when the configuration is valid:
 
 ```console
-$ sudo crio config --default > /tmp/crio.conf.check
+$ sudo crio config > /dev/null
 ```
 
-Reload after any change:
+Restart CRI-O to apply the change:
 
 ```console
 $ sudo systemctl restart crio
 ```
 
-Restarting CRI-O does not stop already-running containers; the kubelet and CRI-O reattach to them. A change that affects already-created sandboxes, such as the cgroup manager, only takes effect for pods created after the restart, so a mismatch introduced this way survives until those pods are replaced.
+Restarting CRI-O does not stop running containers, because `conmon` holds each one; CRI-O reconnects to them when it starts again. Some settings, including `log_level`, `pause_image` and `default_runtime`, support a live reload, so you can apply them without a restart. A reload sends the daemon a SIGHUP signal, and CRI-O rereads those settings:
+
+```console
+$ sudo systemctl reload crio
+```
 
 ## Inspect Containers and Pods With crictl
 
-`crictl` reads exactly what the kubelet sees, which makes it the right tool when `kubectl` shows a pod as broken and you need to know what the node itself believes.
+When `kubectl` shows a pod as broken, the next question is what the node itself reports. `crictl` reads the same CRI state the kubelet sees, directly from CRI-O, without the API server in the path. [The containerd Field Manual](/docs/containerd/#which-client-to-use-ctr-crictl-or-nerdctl) explains how `crictl` compares with the other node-level clients.
 
 List pod sandboxes on the node:
 
@@ -209,13 +259,13 @@ List containers, including ones that exited:
 $ sudo crictl ps -a
 ```
 
-Read one container's logs directly from the node, bypassing the API server:
+Read one container's logs directly from the node, without the API server:
 
 ```console
 $ sudo crictl logs <container-id>
 ```
 
-Inspect a container's full CRI-reported state, including its exit code and the image it ran:
+Inspect a container's full state as CRI-O reports it, including its exit code and the image it ran:
 
 ```console
 $ sudo crictl inspect <container-id>
@@ -227,17 +277,17 @@ Inspect the pod sandbox itself, including its network namespace:
 $ sudo crictl inspectp <pod-id>
 ```
 
-Check the node's resource view the same way `kubectl describe node` does, from CRI-O's side:
+Read the runtime's own status and configuration. The output includes the `RuntimeReady` and `NetworkReady` conditions, which say whether CRI-O is ready to run containers and whether a CNI plugin is configured:
 
 ```console
 $ sudo crictl info
 ```
 
-A container that `crictl ps` shows as `Exited` with a nonzero code failed inside the sandbox, independent of anything the Kubernetes control plane decided; read its logs and exit code before assuming a scheduling or networking problem.
+A container that `crictl ps -a` shows as `Exited` with a nonzero exit code failed inside its sandbox. That failure does not depend on anything the Kubernetes control plane decided. Read the container's logs and exit code before you look for a scheduling or networking problem.
 
 ## Manage Images and Registry Mirrors
 
-CRI-O pulls images through the same `containers/image` library [Podman](/docs/podman/) uses, so registry configuration lives in the same place: `/etc/containers/registries.conf`, shared across every CRI-O and Podman tool on the host.
+Every pod needs its images on the node, so image handling is the next daily task. CRI-O pulls images through the `containers/image` library, the same library [Podman](/docs/podman/) uses. Registry configuration lives in the same file for both: `/etc/containers/registries.conf`.
 
 Pull an image manually, the same way CRI-O pulls one for a pod:
 
@@ -245,13 +295,23 @@ Pull an image manually, the same way CRI-O pulls one for a pod:
 $ sudo crictl pull <image>
 ```
 
-List images already cached on the node:
+List images already stored on the node:
 
 ```console
 $ sudo crictl images
 ```
 
-For a disconnected or air-gapped site, add a mirror registry so an image reference pointing at a public registry resolves to a local one instead:
+Remove every image that no container uses, to free disk space. This deletes images that stopped pods may need again; the node then pulls them again on the next start, which fails at a disconnected site if the mirror does not hold them:
+
+```console
+$ sudo crictl rmi --prune
+```
+
+The kubelet also removes unused images on its own when the disk passes its image garbage collection threshold; [the containerd Field Manual](/docs/containerd/#garbage-collection-and-disk-pressure) explains those thresholds, which work the same way with CRI-O.
+
+### Pull Through a Mirror Registry
+
+A mirror is a second registry that holds copies of images from a public registry. For a disconnected or air-gapped site (one with no route to the internet), you configure a mirror so an image reference that names a public registry is served from a local one. This example sends `docker.io` pulls to `registry.example.test` first:
 
 ```toml
 [[registry]]
@@ -260,13 +320,27 @@ location = "docker.io"
 location = "registry.example.test"
 ```
 
-A mirror configured this way is tried first and falls back to the original location unless you also set `insecure = true` or block the fallback explicitly; pin the pause image and every workload image to a digest or a tag you mirrored, then prove a cold pull of each one succeeds with the external network disconnected before trusting the mirror. A successful pull while the host still has a cached layer from an earlier, connected pull does not prove the same thing.
+With this configuration, CRI-O tries the mirror first. If the mirror is unreachable or does not hold the image, CRI-O then tries the original location, `docker.io`. On a connected host, that fallback can hide a mirror that is missing images. To stop the fallback, remap the registry instead: set `prefix` to the public name and `location` to your registry, so every matching reference is rewritten to the local registry. CRI-O then never contacts `docker.io` for those images:
+
+```toml
+[[registry]]
+prefix = "docker.io"
+location = "registry.example.test/docker.io"
+```
+
+With this rule, a pull of `docker.io/library/nginx` goes to `registry.example.test/docker.io/library/nginx`, so your registry must store each image under that path. Apply a `registries.conf` change with a reload; CRI-O rereads the file on SIGHUP:
+
+```console
+$ sudo systemctl reload crio
+```
+
+Then pin the pause image and every workload image to a digest or a tag that you mirrored. Prove that a cold pull of each one succeeds with the external network disconnected before you trust the mirror. A pull that succeeds while the node still holds layers from an earlier connected pull proves nothing about the mirror.
 
 ## Monitor and Log CRI-O
 
-CRI-O's own health and the kubelet's view of a pod are different signals, and an observability stack needs the first one explicitly turned on; it is off by default.
+Once workloads run, you want to see CRI-O's own health. The kubelet's view of a pod and CRI-O's daemon health are separate signals. CRI-O's metrics are off by default, so turn them on before you add the node to a monitoring stack.
 
-Enable a Prometheus-compatible metrics endpoint in `crio.conf`:
+Enable the Prometheus-compatible metrics endpoint in a drop-in file under `/etc/crio/crio.conf.d/`. These values bind the endpoint to the loopback address on port 9090, which are also the defaults:
 
 ```ini
 [crio.metrics]
@@ -275,29 +349,35 @@ metrics_port = 9090
 metrics_host = "127.0.0.1"
 ```
 
-Metrics default to binding loopback only; change `metrics_host` deliberately if [Prometheus](/docs/prometheus/) scrapes this node from elsewhere, and keep that change inside your cluster's own network rather than exposing it further than the control plane that scrapes it. Restart the service and confirm the endpoint answers:
+Because `metrics_host` defaults to the loopback address, only processes on the node itself can reach the endpoint. If [Prometheus](/docs/prometheus/) scrapes the node from another host, set `metrics_host` to an address on your cluster's internal network, not a public one. Restart the service, then confirm the endpoint answers:
 
 ```console
 $ curl -s http://127.0.0.1:9090/metrics | head
 ```
 
-`log_level` controls how much CRI-O itself logs, independent of the container logs the kubelet already collects from each pod; it accepts `fatal`, `panic`, `error`, `warn`, `info` (the default), `debug`, and `trace`, and CRI-O reloads it live from a SIGHUP without a full restart. Raise it only while chasing a specific problem; `debug` and `trace` are noisy enough to crowd out everything else in the log.
+`log_level` sets how much CRI-O writes to its own daemon log. It accepts `fatal`, `panic`, `error`, `warn`, `info` (the default), `debug` and `trace`, and it supports a live reload with `sudo systemctl reload crio`. Raise it only while you investigate a specific problem; `debug` and `trace` produce so many lines that other messages become hard to find.
 
-By default CRI-O writes its own daemon log through the standard systemd journal path and keeps per-container logs under `/var/log/crio/pods`; set `log_to_journald = true` explicitly in `crio.conf` if your node's logging pipeline expects every component's logs in the journal rather than split across a log directory and the journal. Container stdout and stderr, the logs `crictl logs` and `kubectl logs` both read, live separately from CRI-O's own daemon log and are rotated by the kubelet, not by CRI-O.
+Read CRI-O's daemon log from the systemd journal:
+
+```console
+$ sudo journalctl -u crio -n 100 --no-pager
+```
+
+Container output is a separate log. The kubelet tells CRI-O where to write each container's stdout and stderr (under `/var/log/pods/` on a kubeadm node), and `kubectl logs` and `crictl logs` both read those files. The kubelet, not CRI-O, rotates them. The `log_to_journald` setting, `false` by default, also copies container output to the journal; it does not change where CRI-O's daemon log goes.
 
 ## Runtime Classes and Sandboxed Workloads
 
-CRI-O can run more than one OCI runtime at once, selected per pod with a Kubernetes `RuntimeClass` object rather than a node-wide setting. This is how a cluster runs most workloads under the default runtime while isolating a specific workload, such as one that runs less trusted code, under a runtime with stronger isolation, for example Kata Containers, which runs each pod in its own lightweight virtual machine instead of sharing the host kernel.
+Some workloads need stronger isolation than a shared host kernel gives, for example a workload that runs less trusted code. CRI-O can run more than one runtime at once, and a pod selects one through a Kubernetes `RuntimeClass` object instead of a node-wide setting. Most pods keep the default runtime. A selected pod can run under Kata Containers, which runs each pod in its own lightweight virtual machine with its own kernel.
 
-Declare an additional runtime in `crio.conf`, naming it so a RuntimeClass can select it:
+A runtime handler is a named entry in CRI-O's configuration that says which runtime program to call. Declare the additional handler in a drop-in file under `/etc/crio/crio.conf.d/`. A handler with `runtime_type = "vm"` must point `runtime_path` at a containerd shim v2 binary; for Kata Containers that is `containerd-shim-kata-v2`. Use the path where your Kata installation put it:
 
 ```ini
 [crio.runtime.runtimes.kata]
-runtime_path = "/usr/bin/kata-runtime"
+runtime_path = "/usr/bin/containerd-shim-kata-v2"
 runtime_type = "vm"
 ```
 
-Create the matching `RuntimeClass`:
+Restart CRI-O, then create the matching `RuntimeClass`. Its `handler` must match the name in the `crio.conf` table header, here `kata`:
 
 ```yaml
 apiVersion: node.k8s.io/v1
@@ -311,180 +391,243 @@ Set `spec.runtimeClassName: kata` on any pod that needs that isolation. A pod wi
 
 ## Upgrade CRI-O With the Cluster
 
-Because CRI-O's minor version is tied to Kubernetes', upgrading the cluster by one minor version means upgrading CRI-O by one minor version on every node, not independently choosing a newer CRI-O release on its own schedule. Treat it as part of the same change, not a separate one.
+CRI-O's minor version follows Kubernetes, so a one-minor-version cluster upgrade includes a one-minor-version CRI-O upgrade on every node. Plan both as one change, and upgrade CRI-O in the same maintenance window as the node's kubelet; [the Kubernetes Field Manual](/docs/kubernetes/) covers the kubeadm side.
 
-Drain the node first, so running pods move elsewhere before you touch its runtime:
+Drain the node first, so its pods move to other nodes before you change the runtime:
 
 ```console
 $ kubectl drain <node> --ignore-daemonsets
 ```
 
-Point the node's package manager at the new `CRIO_VERSION` repository, as in [Install CRI-O From the Project's Package Repository](#install-cri-o-from-the-projects-package-repository), then refresh the package index:
+Point the node's package manager at the new `CRIO_VERSION` repository. On Debian or Ubuntu, rerun the key and repository steps in [Install CRI-O From the Project's Package Repository](#install-cri-o-from-the-projects-package-repository) with the new version, then refresh the package index:
 
 ```console
 $ sudo apt-get update
 ```
 
-Upgrade the package, which restarts the service automatically:
+Upgrade the package:
 
 ```console
 $ sudo apt-get install -y cri-o
 ```
 
-Confirm the version:
+On a Fedora or RHEL-family host, rewrite `/etc/yum.repos.d/cri-o.repo` with the new version, then upgrade the package:
+
+```console
+$ sudo dnf upgrade -y cri-o
+```
+
+Restart the service so the new binary runs:
+
+```console
+$ sudo systemctl restart crio
+```
+
+Confirm the new version:
 
 ```console
 $ sudo crio --version
 ```
 
-Confirm the service came back healthy before uncordoning:
+Confirm the service is `active (running)` before you return the node to service:
 
 ```console
 $ sudo systemctl status crio
 ```
 
-Uncordon the node and confirm pods schedule back onto it:
+Uncordon the node so the scheduler can place pods on it again:
 
 ```console
 $ kubectl uncordon <node>
 ```
 
-Upgrade one node at a time in a cluster with more than one, and confirm workloads tolerate losing that node's capacity before draining the next. A patch release within the same minor version (1.37.4 to 1.37.5, for example) does not need this drain and cordon dance on most clusters, but test that assumption against your own workloads before skipping it in production.
+List the pods that now run on the node, and confirm they reach `Running`:
+
+```console
+$ kubectl get pods -A -o wide --field-selector spec.nodeName=<node>
+```
+
+In a cluster with more than one node, upgrade one node at a time, and confirm your workloads can run without that node's capacity before you drain the next one. A patch release in the same minor version (1.37.4 to 1.37.5, for example) changes less. Because a restart does not stop running containers, you can choose to apply patch releases without a drain. Test that on your own workloads before you skip the drain in production.
 
 ## Install on a Disconnected Node
 
-A node with no internet access cannot reach `download.opensuse.org` any more than it can reach a public image registry, so an air-gapped build needs the CRI-O, `cri-tools`, kubelet, kubeadm, and kubectl packages staged locally before you run the install commands above. Download each `.deb` or `.rpm` for the pinned `CRIO_VERSION` on a connected machine, and mirror them into a local repository your node's package manager can reach instead of pointing at the public URL. [The Zarf Field Manual](/docs/zarf/) covers packaging a whole set of dependencies, including OS packages and container images, for a site with no outbound connection at all.
+A node with no internet access cannot reach `download.opensuse.org` or a public image registry. For an air-gapped build, stage the CRI-O, `cri-tools`, kubelet, kubeadm and kubectl packages locally before you run the install commands. Download each `.deb` or `.rpm` for the pinned `CRIO_VERSION` on a connected machine. Then put them in a local package repository that the node's package manager can reach. [The Zarf Field Manual](/docs/zarf/) covers packaging a whole set of dependencies, including OS packages and container images, for a site with no outbound connection.
 
-Once the packages are staged, the install and configuration steps earlier in this manual are unchanged; only the repository URL in the `apt` or `dnf` source file points at your local mirror instead of `download.opensuse.org`. Pull and mirror the pause image the same way [Manage Images and Registry Mirrors](#manage-images-and-registry-mirrors) describes, and prove a cold node join with the external network disconnected before trusting the mirror for a real site.
+After the packages are staged, the install and configuration steps in this manual stay the same. Only the repository URL in the `apt` or `dnf` source file changes, from `download.opensuse.org` to your local repository. Copy the pause image into your local registry as [Pull Through a Mirror Registry](#pull-through-a-mirror-registry) describes. Before you trust the setup at a real site, prove that a node can join the cluster with the external network disconnected.
 
 ## Choosing CRI-O
 
-CRI-O and [containerd](/docs/containerd/) both implement the CRI and both run on bare Linux nodes; the real difference is scope, not features Kubernetes itself needs. containerd exposes a native API beyond the CRI, which is why Docker Engine and tools such as `nerdctl` can sit on top of the same daemon a Kubernetes node uses; CRI-O has no equivalent, so nothing outside the kubelet and `crictl` talks to it directly. That narrower surface is CRI-O's whole argument: fewer code paths to audit, and a release cycle that is, by design, never ahead of or behind the Kubernetes minor version running on top of it.
+CRI-O and [containerd](/docs/containerd/) both implement the CRI, and both run on bare Linux nodes. The real difference is scope. containerd has a native API beyond the CRI, which is why Docker Engine and tools such as `nerdctl` can use the same daemon a Kubernetes node uses. CRI-O has no such API, so only the kubelet and `crictl` talk to it. That smaller surface is the main reason to choose CRI-O: fewer code paths to audit, and a release cycle that always matches the Kubernetes minor version on the node.
 
-[Docker Engine](/docs/docker/) is not a choice here at all for a current cluster: the kubelet has not driven Docker directly since Kubernetes 1.24 removed dockershim, so a node needs containerd or CRI-O (or another CRI implementation) regardless of whether anyone on the team also uses Docker Engine for local development.
+[Docker Engine](/docs/docker/) is not an option for a current cluster. The kubelet has not driven Docker directly since Kubernetes 1.24 removed dockershim, so every node needs containerd, CRI-O or another CRI implementation, whatever your team uses for local development.
 
-Pick containerd by default; it is what most managed Kubernetes services provision, and its broader surface is rarely a cost on a node nothing else touches. Pick CRI-O when a platform you are already standardizing on, such as OpenShift, defaults to it, when your organization's security review specifically values the smaller CRI-only surface, or when you need per-pod RuntimeClass isolation with multiple OCI runtimes and want that scoped tightly to the CRI contract. Neither choice is permanent in the way a storage or networking decision can be: a node's container runtime is a package and a socket path, not data, so rebuilding a node pool onto the other runtime is a scheduling exercise, not a migration, provided you drain each node first and let the workloads it held come back up elsewhere.
+Choose containerd by default; most managed Kubernetes services provision it, and its larger surface rarely costs anything on a node that nothing else uses. Choose CRI-O when:
+
+- A platform you already use, such as OpenShift, defaults to it.
+- Your security review values the smaller, CRI-only surface.
+- You want several OCI runtimes selected per pod through RuntimeClass, kept within the CRI contract.
+
+The choice is easy to change later. A node's container runtime is a package and a socket path, not data. To move a node pool to the other runtime, drain each node, rebuild it with the other runtime, and let its workloads start again elsewhere.
 
 ## When It Breaks
 
+Each entry below starts with what you see. Most node-level problems show up first in `kubectl`, so read the matching entry in [the Kubernetes Field Manual](/docs/kubernetes/#when-it-breaks) for the cluster side.
+
 ### `kubeadm init` Cannot Find a Container Runtime
 
-Symptom: `kubeadm init` fails early with an error about detecting the container runtime, or picks a runtime you did not intend. Cause: more than one CRI socket exists on the host (for example, a container runtime left from an earlier install attempt), and kubeadm will not guess between them. Pass the socket explicitly:
+Symptom: `kubeadm init` or `kubeadm join` fails early with an error about the container runtime, or says it found multiple CRI endpoints. Likely causes, in order: more than one CRI socket exists on the host (for example, a containerd left from an earlier install attempt), and kubeadm does not choose between them; or CRI-O is not running, so its socket is missing. Check the service first:
+
+```console
+$ sudo systemctl status crio
+```
+
+If CRI-O is `active (running)`, pass its socket explicitly:
 
 ```console
 $ sudo kubeadm init --cri-socket=unix:///var/run/crio/crio.sock --pod-network-cidr=<cidr>
 ```
 
-Remove or stop the unused runtime's service if it should not be on the node at all.
+If the other runtime should not be on the node, stop and remove its service. If CRI-O is not running, see [`crio.service` Fails to Start](#crioservice-fails-to-start).
+
+### Node Shows NotReady
+
+Symptom: `kubectl get nodes` shows the node as `NotReady`, often with a message that the container runtime network is not ready. Likely causes, in order: no CNI plugin is installed or configured yet, CRI-O is stopped, or CRI-O is running but not ready. Read CRI-O's own conditions:
+
+```console
+$ sudo crictl info
+```
+
+If `NetworkReady` is `false`, install or fix the CNI plugin; CRI-O reads its configuration from `/etc/cni/net.d/`. If `crictl` cannot connect at all, CRI-O is not running; start it and read its log as [`crio.service` Fails to Start](#crioservice-fails-to-start) describes. [Node NotReady](/docs/kubernetes/#node-notready) in the Kubernetes manual covers causes outside the runtime.
 
 ### Pods Stay in ContainerCreating
 
-Symptom: new pods sit in `ContainerCreating` and never progress. Likely causes, in order: the pause image failed to pull, no CNI plugin is configured yet, or the cgroup manager set in `crio.conf` does not match the kubelet's. Check CRI-O's own view of the sandbox:
+Symptom: new pods stay in `ContainerCreating` and never progress. Likely causes, in order: the pause image failed to pull, no CNI plugin is configured yet, or the cgroup manager changed on a node that already ran pods. Check whether CRI-O created a sandbox for the pod:
 
 ```console
 $ sudo crictl pods
 ```
 
-Read the kubelet's log for the specific error, which names the failing step:
+If the pod is missing from the list or is `NotReady`, the sandbox step failed, which points at the pause image or the CNI plugin. Read the kubelet's log for the specific error, which names the failing step:
 
 ```console
 $ sudo journalctl -u kubelet -n 100 --no-pager
 ```
 
-Fix the pause image's registry access, install the CNI plugin, or align `cgroup_manager` in `crio.conf` with the kubelet's `cgroupDriver`, then restart `crio` and retry.
+Fix the pause image's registry access, or install the CNI plugin, then delete the pod so its controller creates a new one. If the error appeared after a `cgroup_manager` change, return the setting to its earlier value or rebuild the node, as [Configure the Runtime](#configure-the-runtime) explains.
 
 ### `crio.service` Fails to Start
 
-Symptom: `systemctl status crio` reports `failed` right after install or a configuration change. Likely causes: a syntax error in `crio.conf` or a file under `crio.conf.d/`, or the configured storage driver is not supported on the node's filesystem. Read the service's own startup error:
+Symptom: `systemctl status crio` reports `failed` right after install or a configuration change. Likely causes: a bad key or value in `crio.conf` or a file under `crio.conf.d/`, or a storage driver that the node's filesystem does not support. Read the service's own startup error:
 
 ```console
 $ sudo journalctl -u crio -n 100 --no-pager
 ```
 
-Validate the configuration independent of the running service:
+Check the configuration without the service. The command prints the validation error and exits:
 
 ```console
-$ sudo crio config --default
+$ sudo crio config > /dev/null
 ```
 
-Fix the reported key or revert the most recent file under `crio.conf.d/`.
+Fix the reported key, or move the most recent file out of `crio.conf.d/`, then start the service again.
 
 ### Image Pulls Fail Only on This Node
 
-Symptom: `crictl pull` fails on one node while the same image pulls fine elsewhere. Likely causes: that node's `registries.conf` points at a different mirror, or SELinux (on a RHEL-family host) is denying CRI-O's storage access. Check SELinux denials first on an enforcing host:
+Symptom: `crictl pull` fails on one node while the same image pulls on other nodes. Likely causes: this node's `registries.conf` points at a different mirror, or SELinux on a RHEL-family host is denying CRI-O access to its storage. On a host where SELinux is enforcing, check for denials first:
 
 ```console
 $ sudo ausearch -m avc -ts recent
 ```
 
-Compare `/etc/containers/registries.conf` against a working node, and confirm the `container-selinux` package installed alongside CRI-O, not a generic container policy from another runtime.
+Compare `/etc/containers/registries.conf` with the same file on a working node. On a RHEL-family host, also confirm that the `container-selinux` package is installed.
 
 ### An Image Pull Fails With an Ambiguous Short Name
 
-Symptom: `crictl pull <image>` fails naming an ambiguous or unresolved short name, for an image reference with no registry hostname, such as `pull myapp:1.0` instead of `registry.example.test/myapp:1.0`. Cause: CRI-O's `short_name_mode` defaults to `enforcing`, which refuses to guess a registry for a short name rather than silently picking one, unlike some tools that pick the first match. Pull with the fully qualified reference instead:
+Symptom: `crictl pull` fails with an error about an ambiguous or unresolved short name. A short name is an image reference with no registry hostname, such as `myapp:1.0` instead of `registry.example.test/myapp:1.0`. Cause: CRI-O's `short_name_mode` defaults to `enforcing`, which refuses to guess a registry when more than one could match. Pull with the fully qualified reference:
 
 ```console
 $ sudo crictl pull registry.example.test/myapp:1.0
 ```
 
-Fix the underlying workload manifest to use fully qualified image references, since a pod spec with a short name hits the same ambiguity on every node. Changing `short_name_mode` to `disabled` is a workaround that reintroduces the ambiguity CRI-O's default avoids; prefer fixing the image references.
+Fix the workload manifest to use fully qualified image references; a pod spec with a short name fails the same way on every node. Setting `short_name_mode` to `disabled` makes CRI-O take the first match, which brings back the ambiguity the default prevents. Prefer fixing the references.
 
-### `crictl` Reports No Runtime Endpoint
+### `crictl` Connects to the Wrong Runtime or Hangs
 
-Symptom: `crictl` fails with an error about connecting to the runtime, or appears to hang. Cause: no `--runtime-endpoint` flag and no `/etc/crictl.yaml` on a host where `crictl` cannot infer which socket to use. Set it directly for one command:
+Symptom: `crictl` fails with an error about connecting to the runtime, waits for a long time, or lists containers that belong to a different runtime. Cause: no `--runtime-endpoint` flag and no `/etc/crictl.yaml`, so `crictl` tries its default socket list in order, starting with containerd. Set the endpoint for one command:
 
 ```console
 $ sudo crictl --runtime-endpoint unix:///var/run/crio/crio.sock info
 ```
 
-Write `/etc/crictl.yaml` with the same endpoint so every later command works without the flag.
+Write `/etc/crictl.yaml` with the same endpoint, as [Verify Pods Run Under CRI-O](#verify-pods-run-under-cri-o) shows, so later commands work without the flag.
 
 ### The Metrics Endpoint Refuses Connections
 
-Symptom: [Prometheus](/docs/prometheus/) or a manual `curl` against CRI-O's metrics port gets connection refused. Likely causes, in order: `enable_metrics` is still `false`, the scraper is reaching for the wrong `metrics_host` (loopback by default, not the node's routable address), or a firewall on the node blocks the port. Confirm the setting is active in the running configuration:
+Symptom: [Prometheus](/docs/prometheus/) or a manual `curl` against CRI-O's metrics port gets "connection refused". Likely causes, in order: `enable_metrics` is still `false`, the scraper connects to the node's network address while `metrics_host` is still the loopback default, or a firewall on the node blocks the port. Read the configuration that the running daemon uses:
 
 ```console
-$ sudo crio config | grep -A2 '\[crio.metrics\]'
+$ sudo crio status config | grep -E 'enable_metrics|metrics_host|metrics_port'
 ```
 
-Turn `enable_metrics` on, bind `metrics_host` to an address your scraper can actually reach, and open that port on the node's firewall if one runs there, then restart `crio` and retest with `curl` before pointing a scrape job at it.
+Set `enable_metrics = true`, set `metrics_host` to an address your scraper can reach, and open the port on the node's firewall if one runs there. Restart `crio`, then test with `curl` before you point a scrape job at the endpoint.
 
 ## Quick Reference
+
+These are the commands and settings from this manual that you come back to most. Each `crictl` command assumes `/etc/crictl.yaml` sets the CRI-O endpoint.
 
 | Task | Command |
 | --- | --- |
 | Service status | `sudo systemctl status crio` |
+| Daemon log | `sudo journalctl -u crio -n 100 --no-pager` |
 | Version | `sudo crio --version` |
-| Validate configuration | `sudo crio config --default` |
+| Check configuration files | `sudo crio config > /dev/null` |
+| Show the running configuration | `sudo crio status config` |
+| Apply a reloadable change | `sudo systemctl reload crio` |
+| Apply any other change | `sudo systemctl restart crio` |
 | List pod sandboxes | `sudo crictl pods` |
 | List containers, including exited | `sudo crictl ps -a` |
 | Container logs | `sudo crictl logs <container-id>` |
 | Inspect a container | `sudo crictl inspect <container-id>` |
 | Inspect a pod sandbox | `sudo crictl inspectp <pod-id>` |
-| Node info as CRI-O sees it | `sudo crictl info` |
+| Runtime and network readiness | `sudo crictl info` |
 | Pull an image | `sudo crictl pull <image>` |
-| List cached images | `sudo crictl images` |
+| List stored images | `sudo crictl images` |
+| Remove unused images | `sudo crictl rmi --prune` |
 | kubeadm with CRI-O's socket | `sudo kubeadm init --cri-socket=unix:///var/run/crio/crio.sock` |
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| CRI socket | `unix:///var/run/crio/crio.sock` | What kubeadm and the kubelet must be told explicitly |
-| `cgroup_manager` | `systemd` | Must match the kubelet's `cgroupDriver` |
-| `default_runtime` | `crun` | The OCI runtime CRI-O calls for a pod with no RuntimeClass |
-| `pause_image` | `registry.k8s.io/pause:3.10.2` | Pulled once per node, held for every sandbox |
+| CRI socket | `unix:///var/run/crio/crio.sock` | Give it to kubeadm and `crictl` explicitly |
+| `cgroup_manager` | `systemd` | The kubelet reads it from CRI-O; choose it before the node joins |
+| `default_runtime` | `crun` | The OCI runtime for a pod with no RuntimeClass |
+| `pause_image` | `registry.k8s.io/pause:3.10.2` | Pulled once per node, used for every sandbox |
 | `storage_driver` | `overlay` | Needs the kernel's `overlay` module |
 | `enable_metrics` | `false` | Turns on the Prometheus-compatible metrics endpoint |
-| `short_name_mode` | `enforcing` | Refuses an ambiguous unqualified image reference instead of guessing |
+| `metrics_host`, `metrics_port` | `127.0.0.1`, `9090` | Where the metrics endpoint listens |
+| `log_level` | `info` | Daemon log detail; reloads live |
+| `log_to_journald` | `false` | Also copies container output to the journal |
+| `short_name_mode` | `enforcing` | Refuses an ambiguous image reference instead of guessing |
+
+| File | What It Holds |
+| --- | --- |
+| `/etc/crio/crio.conf` | Main CRI-O configuration, managed by the package |
+| `/etc/crio/crio.conf.d/` | Your drop-in overrides, applied in name order |
+| `/etc/containers/registries.conf` | Registries, mirrors and short-name rules |
+| `/etc/crictl.yaml` | The endpoint `crictl` uses |
+| `/etc/cni/net.d/` | CNI plugin configuration CRI-O loads |
 
 ## Sources
 
-- [CRI-O](https://cri-o.io/): the project's own description of CRI-O's scope and position relative to the CRI.
-- [CRI-O releases](https://github.com/cri-o/cri-o/releases): version and release dates, including the 1.37 series.
-- [CRI-O packaging repository](https://github.com/cri-o/packaging): the current openSUSE Build Service repository URLs and the Kubernetes-aligned version variable.
-- [`crio.conf` reference](https://github.com/cri-o/cri-o/blob/main/docs/crio.conf.5.md): every configuration key and its default, including `cgroup_manager`, `default_runtime`, and `pause_image`.
+- [CRI-O](https://cri-o.io/): the project's description of CRI-O's scope and position relative to the CRI.
+- [CRI-O releases](https://github.com/cri-o/cri-o/releases): versions and release dates, including the 1.37 series.
+- [CRI-O packaging repository](https://github.com/cri-o/packaging): the openSUSE Build Service repository URLs, the move from `pkgs.k8s.io`, the `container-selinux` step and the disabled bridge CNI configuration.
+- [`crio.conf` reference](https://github.com/cri-o/cri-o/blob/main/docs/crio.conf.5.md): every configuration key and its default, including `cgroup_manager`, `default_runtime`, `pause_image`, the metrics and logging keys, `short_name_mode` and `runtime_type`.
+- [`crio` command reference](https://github.com/cri-o/cri-o/blob/main/docs/crio.8.md): the `config` and `status` subcommands, the drop-in directory order and the default socket path.
 - [CRI-O kubeadm tutorial](https://github.com/cri-o/cri-o/blob/main/tutorials/kubeadm.md): the `--cri-socket` flag and the CRI-O socket path.
+- [crictl user guide](https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md): endpoint configuration, the deprecated default socket order and `crictl.yaml`.
 - [cri-tools releases](https://github.com/kubernetes-sigs/cri-tools/releases): `crictl` versions aligned to Kubernetes minors.
-- [Container runtimes](https://kubernetes.io/docs/setup/production-environment/container-runtimes/): current node prerequisites, including the IPv4 forwarding sysctl.
+- [containers-registries.conf(5)](https://github.com/containers/image/blob/main/docs/containers-registries.conf.5.md): mirror order, fallback to the primary location, and remapping with `prefix` and `location`.
+- [Container runtimes](https://kubernetes.io/docs/setup/production-environment/container-runtimes/): node prerequisites, the IPv4 forwarding sysctl, cgroup driver detection and CRI-O's reload behavior.
 - [Kubernetes v1.37 release](https://kubernetes.io/blog/2026/08/26/Kubernetes-v1-37-release/): the Kubernetes release this manual's versions are aligned to.
-- [RuntimeClass](https://kubernetes.io/docs/concepts/containers/runtime-class/): selecting a non-default OCI runtime per pod.
-- [CNCF Project: CRI-O](https://www.cncf.io/projects/cri-o/): the graduation date verified for this manual.
+- [RuntimeClass](https://kubernetes.io/docs/concepts/containers/runtime-class/): selecting a non-default runtime per pod.
+- [CNCF Project: CRI-O](https://www.cncf.io/projects/cri-o/): the graduation date.

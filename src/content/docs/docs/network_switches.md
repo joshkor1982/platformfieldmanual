@@ -10,17 +10,17 @@ Download the [Network Switches PDF](/field-manuals/network_switches.pdf) for off
 
 ## About This Manual
 
-This manual covers the Ethernet switches a platform engineer owns when the stack runs on their own hardware: what a switch does at layer 2 and layer 3, VLANs and trunks, link aggregation and multi-chassis pairs, spanning tree, MTU, LLDP, access-port protection, management access, switch operating systems, configuration as code with NetBox and Ansible, and a top-of-rack design for a small Kubernetes cluster. It leaves out addressing, routing, BGP and DNS, which the [Networking Field Manual](/docs/networking/) owns; read it first. It also leaves out wireless, campus design and EVPN-VXLAN fabrics. The [Cilium Field Manual](/docs/cilium/) covers the cluster side of BGP and the [Ansible Field Manual](/docs/ansible/) covers Ansible. You need console or management access to a lab switch you are allowed to break.
+This manual covers the Ethernet switches a platform engineer owns when the stack runs on their own hardware: what a switch does at layer 2 and layer 3, VLANs and trunks, link aggregation and multi-chassis pairs, spanning tree, MTU, LLDP, access-port protection, management access, switch operating systems, configuration as code with NetBox and Ansible, and a top-of-rack design for a small Kubernetes cluster. It leaves out addressing, routing, BGP and DNS, which the [Networking Field Manual](/docs/networking/) owns; read it first. It also leaves out wireless, campus design and EVPN-VXLAN fabrics. The [Cilium Field Manual](/docs/cilium/) covers the cluster side of BGP and the [Ansible Field Manual](/docs/ansible/) covers Ansible. You need console or management access to a lab switch you are allowed to break. If something is failing now, go to [When It Breaks](#when-it-breaks). To bring up a new switch, start at [Reach the Switch](#reach-the-switch), then [VLANs, Access Ports and Trunks](#vlans-access-ports-and-trunks). To build a rack for a cluster, read [Design a Top-of-Rack Pair for a Small Kubernetes Cluster](#design-a-top-of-rack-pair-for-a-small-kubernetes-cluster).
 
-Everything here was checked against the IEEE standards pages, vendor documentation and project releases on 2026-12-12. The behavior described follows **IEEE 802.1Q-2022** (bridges and VLANs, which also carries RSTP and MSTP), **IEEE 802.1AX-2020** (link aggregation and LACP) and **IEEE 802.1AB-2026** (LLDP). Vendor examples use Arista EOS syntax, checked against Arista's own configuration generator (AVD 6.5.0), and community SONiC syntax from the **SONiC 202605** release and its command reference. The deploy section pins **NetBox 4.7.7** (released 2026-12-08), the **`netbox/netbox` Helm chart 8.4.7**, **netbox-docker 5.1.2** with the image `netboxcommunity/netbox:v4.7.7-5.1.2`, and the Ansible collections **netbox.netbox 3.24.0**, **ansible.netcommon 8.8.0**, **arista.eos 12.3.0** and **dellemc.enterprise_sonic 4.1.0**. NAPALM is **5.2.0**. None of these is a CNCF project: SONiC is hosted by the Linux Foundation, and NetBox is maintained by its community and NetBox Labs. The `$` is the shell prompt; do not type it.
+Everything here was checked against the IEEE standards pages, vendor documentation and project releases on 2026-12-12. The behavior described follows **IEEE 802.1Q-2022** (bridges and VLANs, which also carries RSTP and MSTP), **IEEE 802.1AX-2020** (link aggregation and LACP) and **IEEE 802.1AB-2026** (LLDP). Vendor examples use Arista EOS syntax, checked against Arista Validated Designs (AVD 6.5.0, Arista's own configuration generator) and Arista's ANTA test framework, and community SONiC syntax from the **SONiC 202605** release and its command reference. The deploy section pins **NetBox 4.7.7** (released 2026-12-08), the **`netbox/netbox` Helm chart 8.4.7**, **netbox-docker 5.1.2** with the image `netboxcommunity/netbox:v4.7.7-5.1.2`, and the Ansible collections **netbox.netbox 3.24.0**, **ansible.netcommon 8.8.0**, **arista.eos 12.3.0** and **dellemc.enterprise_sonic 4.1.0**. NAPALM is **5.2.0**. None of these is a CNCF project: SONiC is hosted by the Linux Foundation, and NetBox is maintained by its community and NetBox Labs. The `$` is the shell prompt; do not type it.
 
 ## What a Switch Does
 
 A switch connects the machines in a rack to each other and to the rest of the network. Every server, storage box and baseboard management controller (BMC, the small out-of-band computer that powers and consoles a server) plugs into one. When a switch is wrong, everything above it looks broken.
 
-At **layer 2** (the link layer), a switch forwards Ethernet frames by MAC address. It learns: a frame from MAC `aa:aa` on port 3 records "aa:aa lives on port 3" in the MAC address table (the forwarding database, FDB). A frame for an unknown MAC or the broadcast address is **flooded** out every other port in the VLAN; those ports form one **broadcast domain**, which ARP and DHCP rely on.
+At **layer 2** (the link layer), a switch forwards Ethernet frames by MAC address (the hardware address burned into each network interface). It learns: a frame from MAC `aa:aa` on port 3 records "aa:aa lives on port 3" in the MAC address table (the forwarding database, FDB). A frame for an unknown MAC or the broadcast address is **flooded** out every other port in the VLAN (a virtual LAN, explained in [VLANs, Access Ports and Trunks](#vlans-access-ports-and-trunks)). Those ports form one **broadcast domain**. Two protocols depend on it: ARP (Address Resolution Protocol), which finds the MAC address for an IP address, and DHCP (Dynamic Host Configuration Protocol), which hands out IP addresses.
 
-At **layer 3** (the network layer), a switch can also route between subnets. A **layer 3 switch** gives each VLAN a routed interface, the SVI (switched virtual interface), whose address hosts use as their default gateway. Routing runs in the same forwarding chip as switching, at line rate.
+At **layer 3** (the network layer), a switch can also route between subnets. A **layer 3 switch** gives each VLAN a routed interface, the SVI (switched virtual interface), whose address hosts use as their default gateway. Routing runs in the same forwarding chip as switching, at line rate (the full speed of the port).
 
 For example, node `k8s-01` at `198.51.100.11` sends to a storage server at `198.51.100.50` in the same subnet. The node ARPs for the server's MAC, the switch floods the request within the VLAN, the server answers, and the switch learns both MACs; later frames go port to port. To reach `192.0.2.20` in another subnet, the node sends the frame to its gateway's MAC, the SVI, and the switch routes it.
 
@@ -29,14 +29,14 @@ Inside, a switch has three planes:
 | Part | What It Does |
 | --- | --- |
 | Data plane | The switching chip (ASIC, application-specific integrated circuit) forwards in hardware from tables the control plane programs. |
-| Control plane | A CPU running the switch OS: protocols (LACP, spanning tree, LLDP, routing), CLI and APIs. |
+| Control plane | A CPU running the switch OS: protocols (LACP, spanning tree, LLDP and routing, each explained later in this manual), the CLI (command-line interface) and APIs. |
 | Management plane | How you reach the control plane: serial console, management port, SSH and APIs. |
 
-A hung control plane keeps forwarding until tables go stale, so watch CPU and protocol state, not only link lights.
+The planes fail separately. A hung control plane leaves the chip forwarding with its last tables, so traffic flows until a MAC moves or a link changes, and then it breaks. Watch CPU and protocol state, not only link lights.
 
 ### The Standards Behind the Behavior
 
-IEEE 802 standards define switch behavior; vendor features implement or extend them, which decides what interoperates.
+IEEE 802 standards define switch behavior. Vendor features implement or extend them, and that decides whether two vendors' switches work together.
 
 | Standard | What It Defines | Status on 2026-12-12 |
 | --- | --- | --- |
@@ -49,17 +49,17 @@ Multi-chassis link aggregation (MLAG) has no common vendor standard in practice.
 
 ## Switch Operating Systems
 
-Know which operating system you are typing into; this manual shows two side by side.
+Every command in this manual depends on the network operating system (NOS) on the switch, so know which one you are typing into. This manual shows two side by side.
 
-A **vendor network OS** ships with and is supported for the vendor's hardware, with a mode-based CLI. Arista EOS, Cisco NX-OS, Juniper Junos and Dell OS10 are examples; one contract covers hardware and software.
+A **vendor NOS** ships with and is supported for the vendor's hardware, with a mode-based CLI. Arista EOS, Cisco NX-OS, Juniper Junos and Dell OS10 are examples; one contract covers hardware and software.
 
-An **open network operating system** runs on bare-metal switches from several manufacturers. The main example is **SONiC** (Software for Open Networking in the Cloud), a Linux-based NOS that moved to the Linux Foundation in 2022 and is now governed by the SONiC Foundation. SONiC runs each function (routing with FRR, LACP with teamd, LLDP with lldpd) in its own container, stores configuration in a Redis database, and talks to the switching chip through SAI (Switch Abstraction Interface), a common API that chip vendors implement. Bare-metal switches usually ship with ONIE (Open Network Install Environment), a small boot environment that installs the NOS image you choose.
+An **open NOS** runs on bare-metal switches from several manufacturers. The main example is **SONiC** (Software for Open Networking in the Cloud), a Linux-based NOS that moved to the Linux Foundation in 2022 and is now governed by the SONiC Foundation. SONiC runs each function in its own container: routing with FRR (the FRRouting suite), LACP with teamd, and LLDP with lldpd. It stores configuration in a Redis database, and talks to the switching chip through SAI (Switch Abstraction Interface), a common API that chip vendors implement. Bare-metal switches usually ship with ONIE (Open Network Install Environment), a small boot environment that installs the NOS image you choose.
 
 What matters when you pick SONiC:
 
 - Releases are named by year and month. The most recent community release with published release notes is **202605**, built on Debian 13 with FRR 10.5.4; a 202611 branch exists.
 - Configuration lives in `/etc/sonic/config_db.json`. CLI commands change the running database; `sudo config save -y` writes the file, and unsaved changes are lost on reboot.
-- SONiC grew up in routed data centers, so its layer 3 features are mature. Spanning tree (PVST and MSTP) arrived as **Alpha** quality in 202505; test it on your exact build before depending on it.
+- SONiC was built for routed data centers, so its layer 3 features are mature. Spanning tree (PVST and MSTP, explained in [Stop Loops With Spanning Tree](#stop-loops-with-spanning-tree)) arrived as **Alpha** quality in 202505; test it on your exact build before depending on it.
 - Vendors sell supported "enterprise SONiC" distributions whose CLIs and Ansible collections can differ from the community build.
 
 Labeled blocks show **Arista EOS** syntax for a vendor OS and **community SONiC** syntax for an open NOS. Other OSes use different keywords for the same ideas.
@@ -68,7 +68,7 @@ Labeled blocks show **Arista EOS** syntax for a vendor OS and **community SONiC*
 
 A new switch has no network configuration, so your first connection is the serial console. Keep that path working: it is how you recover a switch whose network configuration is broken.
 
-**The console.** The console port is an RJ-45 jack (with a rollover cable to a USB-to-serial adapter), a USB port, or both. Most switches default to **9600 baud, 8 data bits, no parity, 1 stop bit, no flow control** (9600 8N1); some use 115200, as the model's hardware guide states. A wrong baud rate shows garbage or nothing.
+**The console.** The console port is an RJ-45 jack (with a rollover cable, which reverses the pin order from one end to the other, to a USB-to-serial adapter), a USB port, or both. Most switches default to **9600 baud, 8 data bits, no parity, 1 stop bit, no flow control** (9600 8N1); some use 115200, as the model's hardware guide states. A wrong baud rate shows garbage or nothing.
 
 On Linux, find the adapter's device name after you plug it in:
 
@@ -205,7 +205,7 @@ $ sudo config interface ip add Vlan20 198.51.100.1/24
 
 One cable is one failure. Link aggregation bundles several links into one logical link that spreads traffic and survives a single cable, optic or port failing.
 
-A **LAG** (link aggregation group: a port-channel on EOS, a PortChannel on SONiC, a bond on Linux) makes several links between two devices act as one. **LACP** (Link Aggregation Control Protocol, IEEE 802.1AX) lets both ends agree which links belong; a link joins only when both agree, so a miscabled link stays out. Always use LACP in `active` mode; a static bundle forwards on a miscabled link and causes loops or black holes.
+A **LAG** (link aggregation group: a port-channel on EOS, a PortChannel on SONiC, a bond on Linux) makes several links between two devices act as one. **LACP** (Link Aggregation Control Protocol, IEEE 802.1AX) lets both ends agree which links belong; a link joins only when both agree, so a miscabled link stays out. Always use LACP in `active` mode. A static bundle (no LACP) forwards on a miscabled link and causes loops or silently dropped traffic.
 
 A LAG does not make one flow faster: a hash of addresses and ports picks one member per flow, so many flows spread across members but one TCP connection uses one link.
 
@@ -239,9 +239,13 @@ Add the first member port:
 $ sudo config portchannel member add PortChannel0010 Ethernet4
 ```
 
-Repeat for the second member, then make the PortChannel, not its member ports, the VLAN member.
+Repeat for the second member. Then put the VLANs on the PortChannel, not on its member ports. This makes the PortChannel a tagged member of VLANs 20 and 30:
 
-For an EOS MLAG pair, both switches carry a peer VLAN over the peer-link port-channel, and an `mlag configuration` block names the domain, local interface, peer address and peer link. Each host-facing port-channel gets the same `mlag` ID on both switches:
+```console
+$ sudo config vlan member add -m 20,30 PortChannel0010
+```
+
+For an EOS MLAG pair, both switches carry a peer VLAN (4094 here, used only for the traffic between the two switches) over the peer-link port-channel, and an `mlag configuration` block names the domain, local interface, peer address and peer link. Each host-facing port-channel gets the same `mlag` ID on both switches:
 
 ```text
 ! Arista EOS, switch tor-a (tor-b mirrors it with the addresses swapped)
@@ -268,7 +272,13 @@ interface Port-Channel10
    mlag 10
 ```
 
-On community SONiC, an MCLAG domain takes an ID, the local and peer addresses and the peer link:
+Community SONiC runs MCLAG in the `iccpd` container, which is disabled by default. Enable it on both switches:
+
+```console
+$ sudo config feature state iccpd enabled
+```
+
+An MCLAG domain takes an ID, the local and peer addresses and the peer link:
 
 ```console
 $ sudo config mclag add 1 10.255.255.0 10.255.255.1 PortChannel1000
@@ -280,17 +290,50 @@ Add the host-facing PortChannel to the MCLAG domain:
 $ sudo config mclag member add 1 PortChannel0010
 ```
 
-Verify with `show mlag` and `show port-channel summary` on EOS, and `show interfaces portchannel` on SONiC. On the host, both bond links must report the same LACP partner system MAC, the pair's shared identity:
+Verify on EOS with `show mlag` (pair state), `show mlag config-sanity` (settings that differ between the two switches) and `show port-channel summary` (bundles and members). On SONiC, read the MCLAG state; `The MCLAG's keepalive is: OK` means the peers see each other:
+
+```console
+$ mclagdctl -i 1 dump state
+```
+
+List the PortChannels on SONiC. Each member shows `(S)` when LACP selected it and `(D)` when it did not:
+
+```console
+$ show interfaces portchannel
+```
+
+On the host, both bond links must report the same LACP partner system MAC, the pair's shared identity:
 
 ```console
 $ cat /proc/net/bonding/bond0
 ```
 
-Two rules keep a pair healthy. The peer link carries traffic when a host loses a link, so bundle at least two ports and size it like an uplink. And send the keepalive over a separate path, usually the management network, so losing the peer link cannot make both switches act as primary (split brain).
+Two rules keep a pair healthy. First, the peer link carries traffic when a host loses a link, so bundle at least two ports and size it like an uplink. Second, send the keepalive over a separate path, usually the management network. If the peer link fails while the keepalive still works, each switch knows the other is alive and they do not both act as primary (a failure called split brain).
+
+### Let a Bonded Node Boot From the Network
+
+A new node often installs its operating system with PXE (Preboot Execution Environment), the network boot built into server firmware. Firmware cannot run LACP, so a port that belongs to an LACP bundle stays down while the firmware waits for an address, and the PXE boot times out. **LACP fallback** fixes this: when no LACP partner answers before a timeout, the switch brings a member port up without LACP. When the installed operating system starts its bond and sends LACP, the port returns to the bundle.
+
+On Arista EOS, set fallback on the port-channel. In `individual` mode each member comes up as an ordinary port with its own interface configuration, so the member port must carry the provisioning network untagged. The timeout is in seconds:
+
+```text
+! Arista EOS
+interface Port-Channel10
+   port-channel lacp fallback individual
+   port-channel lacp fallback timeout 30
+```
+
+On community SONiC, fallback is an option of the command that creates the PortChannel, so use this command in place of the plain `config portchannel add` shown earlier. The command fails if the PortChannel already exists. In fallback mode SONiC makes one member port active:
+
+```console
+$ sudo config portchannel add PortChannel0010 --fallback true
+```
+
+The [Servers and Out-of-Band Management Field Manual](/docs/servers_oob/) covers the PXE side of the boot.
 
 ## Stop Loops With Spanning Tree
 
-Ethernet frames have no time-to-live field, so a layer 2 loop multiplies broadcasts until links and CPUs saturate, taking down a VLAN in seconds. Spanning tree prevents this.
+Redundant cables between switches are good for availability, but they create loops. Ethernet frames have no time-to-live field, so a frame in a layer 2 loop circles forever. Every broadcast copies itself again at each switch until links and CPUs saturate, and the VLAN stops working within seconds. Spanning tree prevents this by turning off the redundant paths until they are needed.
 
 In **Spanning Tree Protocol** (STP), switches exchange BPDUs (bridge protocol data units) and elect a **root bridge**, the lowest bridge ID: a priority (default 32768, in steps of 4096) followed by the MAC address. Every other switch keeps its best path to the root and blocks redundant ports, leaving a loop-free tree. When a link fails, a blocked port opens.
 
@@ -298,7 +341,7 @@ The versions you meet:
 
 | Protocol | Behavior |
 | --- | --- |
-| STP | The original; tens of seconds to converge after a change. |
+| STP | The original; tens of seconds to converge (agree on a new tree) after a change. |
 | RSTP (Rapid STP) | Converges in seconds or less on point-to-point links; compatible with STP. |
 | MSTP (Multiple STP) | RSTP with several trees, each serving a group of VLANs; instance 0 is the common tree. |
 | Rapid PVST+ | One RSTP tree per VLAN; a Cisco protocol that EOS and SONiC also implement. |
@@ -330,36 +373,36 @@ interface Ethernet48
 On community SONiC, enable MSTP globally:
 
 ```console
-$ sudo config spanning_tree enable mst
+$ sudo config spanning-tree enable mst
 ```
 
 Mark a host-facing port as an edge port:
 
 ```console
-$ sudo config spanning_tree interface edge_port enable Ethernet0
+$ sudo config spanning-tree interface edge_port enable Ethernet0
 ```
 
 Turn on BPDU guard for the same port; `--shutdown` disables the port when a BPDU arrives:
 
 ```console
-$ sudo config spanning_tree interface bpdu-guard enable --shutdown Ethernet0
+$ sudo config spanning-tree interface bpdu-guard enable --shutdown Ethernet0
 ```
 
 Enable root guard on a port facing a downstream switch:
 
 ```console
-$ sudo config spanning_tree interface root_guard enable Ethernet48
+$ sudo config spanning-tree interface root_guard enable Ethernet48
 ```
 
-`show spanning-tree` on either OS shows the root bridge ID and each port's role and state. On EOS, `errdisable recovery cause bpduguard` re-enables guarded ports after an interval; leave it off until you have found the loop, or the port will flap.
+`show spanning-tree` on either OS shows the root bridge ID and each port's role and state. On EOS, `errdisable recovery cause bpduguard` re-enables guarded ports after an interval; leave it off until you have found the loop, or the port goes up and down repeatedly. [A Port Shut Itself Down](#a-port-shut-itself-down) covers recovery.
 
 ## Set MTU End to End
 
 The MTU (maximum transmission unit) is the largest packet a link carries unfragmented. The [Networking Field Manual](/docs/networking/) explains it on the host; here, the switches in the middle must agree with the hosts on every hop.
 
-Standard Ethernet carries a 1500-byte payload. A **jumbo frame** carries more, usually 9000 bytes, which cuts per-packet overhead for storage and bulk transfers and leaves room for overlay headers. Jumbo frames are not in IEEE 802.3, so vendor maximums differ (9100, 9214 and 9216 are common).
+Standard Ethernet carries a 1500-byte payload. A **jumbo frame** carries more, usually 9000 bytes, which cuts per-packet overhead for storage and bulk transfers and leaves room for overlay headers. Jumbo frames are not in IEEE 802.3, so vendor maximums differ (9100, 9214 and 9216 are common). Vendors also differ in whether the number includes the Ethernet header, so equal numbers on a host and a switch do not prove that they match. The ping test at the end of this section does.
 
-The rule is absolute: **every device on the path must accept the largest frame any sender uses.** Switches drop oversized frames silently, with no ICMP "fragmentation needed", so small packets work and large ones vanish. Hosts at 9000 with one switch left at 1500 fail for every large packet.
+The rule is absolute: **every device on the path must accept the largest frame any sender uses.** Switches drop oversized frames silently. They send no ICMP (Internet Control Message Protocol) "fragmentation needed" message, so small packets work and large ones vanish. Hosts at 9000 with one switch left at 1500 fail for every large packet.
 
 Practical settings:
 
@@ -368,7 +411,7 @@ Practical settings:
 - **Routed interfaces and SVIs:** 9000, like the hosts, because routing compares packet size against this value.
 - **Anything you do not control** (a provider link, a firewall, a VPN): assume 1500.
 
-If you cannot prove every hop, stay at 1500 everywhere. A uniform 1500 network works; a partly jumbo one fails confusingly.
+If you cannot prove every hop, stay at 1500 everywhere. A network at 1500 everywhere works. A network where only some hops carry jumbo frames fails in ways that are hard to diagnose.
 
 Set the MTU on a port. Arista EOS configuration:
 
@@ -386,7 +429,7 @@ On community SONiC:
 $ sudo config interface mtu Ethernet4 9100
 ```
 
-Some platforms pass jumbo frames on switched ports by default and apply `mtu` only to routed interfaces, so read the MTU each port reports (`show interfaces` on EOS, `show interfaces status` on SONiC). Then prove the path with a don't-fragment ping; a 9000-byte IPv4 packet holds 8972 bytes of ICMP payload (minus 20 for IP and 8 for ICMP):
+Some platforms pass jumbo frames on switched ports by default and apply `mtu` only to routed interfaces, so read the MTU each port reports (`show interfaces` on EOS, `show interfaces status` on SONiC). Then prove the path with a don't-fragment ping (`-M do` forbids any router from splitting the packet); a 9000-byte IPv4 packet holds 8972 bytes of ICMP payload (minus 20 for IP and 8 for ICMP):
 
 ```console
 $ ping -c 3 -M do -s 8972 198.51.100.12
@@ -396,7 +439,7 @@ If it fails while `-s 1472` succeeds, some hop is still at 1500.
 
 ## Find What Is Plugged Where With LLDP
 
-**LLDP** (Link Layer Discovery Protocol, IEEE 802.1AB) has every device announce its system name, port, management address and capabilities out each port, every 30 seconds by default. LLDP frames never cross more than one link, so each neighbor entry describes exactly one cable.
+Most switch problems start with one question: which device is on the other end of this cable? LLDP answers it without a trip to the rack. **LLDP** (Link Layer Discovery Protocol, IEEE 802.1AB) has every device announce its system name, port, management address and capabilities out each port, every 30 seconds by default. LLDP frames never cross more than one link, so each neighbor entry describes exactly one cable.
 
 On EOS, `show lldp neighbors` lists them. On community SONiC, list neighbors one line per port:
 
@@ -410,7 +453,7 @@ Run LLDP on your Linux hosts too, with the `lldpd` package, so switches learn ho
 $ sudo lldpcli show neighbors
 ```
 
-The output names the switch port for each NIC, catching a bond whose links both land on one switch. LLDP announces names to anyone on the link, so turn it off on ports facing networks you do not trust.
+The output names the switch and port for each NIC (network interface card). It shows at once when both links of a bond land on the same switch. LLDP announces names to anyone on the link, so turn it off on ports facing networks you do not trust.
 
 ## Protect Access Ports
 
@@ -418,19 +461,21 @@ Access ports are where untrusted things plug in. These features limit what one p
 
 **Port security** caps the MAC addresses a port may learn and acts on the excess: drop new MACs, drop and log, or disable the port. A server port shows one MAC per NIC; fifty means a switch or bridge behind it. Hypervisor and Kubernetes node ports can carry a MAC per VM or pod, so size the limit to the host or leave it off.
 
-**Access control lists** (ACLs) are ordered permit and deny rules on addresses, protocols and ports, applied to an interface in one direction. Switch ACLs run in hardware at line rate but are stateless: permitting a connection out does not permit its replies back. Typical uses: permit only the management subnet into the BMC VLAN, only administrators into the management plane, and only the node subnet into the storage VLAN. Switch ACLs are a backstop; the [Kubernetes Security Field Manual](/docs/kubernetes_security/) covers policy in the cluster.
+**Access control lists** (ACLs) are ordered permit and deny rules on addresses, protocols and ports, applied to an interface in one direction. Switch ACLs run in hardware at line rate but are stateless: permitting a connection out does not permit its replies back. Typical uses: permit only the management subnet into the BMC VLAN, only administrators into the management plane, and only the node subnet into the storage VLAN. Switch ACLs are a second layer of defense, not the only one; the [Kubernetes Security Field Manual](/docs/kubernetes_security/) covers policy in the cluster.
 
-**DHCP snooping** stops rogue DHCP servers. Ports toward real DHCP servers (usually uplinks) are **trusted**; DHCP offers and acknowledgments arriving on any other port are dropped. The switch also records which IP it saw leased to which MAC, port and VLAN, and two features use that table: dynamic ARP inspection drops ARP replies that do not match, and IP source guard drops packets with unmatched source addresses. Confirm your OS implements the full feature, not only DHCP option 82 insertion, before relying on it.
+**DHCP snooping** stops rogue DHCP servers. Ports toward real DHCP servers (usually uplinks) are **trusted**; DHCP offers and acknowledgments arriving on any other port are dropped. The switch also records which IP it saw leased to which MAC, port and VLAN, and two features use that table: dynamic ARP inspection drops ARP replies that do not match, and IP source guard drops packets with unmatched source addresses. Some OSes implement only DHCP option 82 insertion, where the switch adds the port and VLAN to each DHCP request but drops nothing. Confirm your OS implements the full feature before relying on it.
 
 **Storm control** caps broadcast, multicast or unknown-unicast traffic per port, limiting a loop's damage while spanning tree reacts.
 
 Shut down and describe every unused port and park it in an unused VLAN, so a stray laptop reaches nothing.
 
-## Deploy Network Source of Truth
+## Deploy NetBox as the Network Source of Truth
 
-Switches are configured over SSH or an API, not installed with Helm or Compose, so this section deploys the system that holds their intended configuration: **NetBox**, an open source source of truth for networks. NetBox records racks, devices, interfaces, cables, VLANs and IP addresses, and serves them over REST and GraphQL APIs. A VLAN exists because someone added it to NetBox; a playbook makes the switches match.
+So far you have typed configuration into each switch by hand. With more than a few switches, the hand-typed copies drift apart, and nobody can say which one is correct. A **source of truth** fixes this: one system records what the network should look like, and automation makes the switches match it.
 
-NetBox is a Django application with a PostgreSQL database, a Redis-compatible store (Valkey here) for its cache and task queue, and a worker for background jobs. Pick Kubernetes if you run a cluster that does not depend on the switches NetBox documents, and Compose for a single management host.
+Switches are configured over SSH or an API, not installed with Helm or Compose, so this section deploys that source of truth: **NetBox**, an open source application for documenting and modeling networks. NetBox records racks, devices, interfaces, cables, VLANs and IP addresses, and serves them over REST and GraphQL APIs. For example, a VLAN exists because someone added it to NetBox; a playbook makes the switches match.
+
+NetBox is a Django (Python web framework) application with a PostgreSQL database, a Redis-compatible store (Valkey here) for its cache and task queue, and a worker for background jobs. Pick Kubernetes if you run a cluster that does not depend on the switches NetBox documents, and Compose for a single management host.
 
 ### On Kubernetes With Helm
 
@@ -824,9 +869,9 @@ NetBox and one playbook prove the idea; this section makes it a practice, so a c
 
 NetBox holds intent and is the one place people edit. Git holds playbooks, templates and configuration backups under review (the [Git Field Manual](/docs/git/) covers the workflow). Ansible collections push changes per platform, and NAPALM, a Python library and CLI, gives one API across vendors for reading state and previewing diffs.
 
-**Start with resource modules.** A resource module manages one slice (VLANs, LAG membership) and cannot wipe settings it does not know. Generating and replacing whole configurations from templates is more complete but needs every setting modeled; Arista AVD does this for EOS.
+**Start with resource modules.** A resource module manages one part of the configuration (VLANs, LAG membership) and cannot remove settings it does not know about. Generating and replacing whole configurations from templates is more complete but needs every setting modeled; Arista AVD does this for EOS.
 
-**Back up and diff.** `ansible.netcommon.cli_backup` saves a device's running configuration to a file. A nightly job that commits every switch's backup to Git detects drift: any diff that did not come through review was made by hand. Oxidized (0.38.1) does the same on a schedule for many vendors.
+**Back up and diff.** `ansible.netcommon.cli_backup` saves a device's running configuration to a file. A nightly job that commits every switch's backup to Git detects drift (differences between the switch and the reviewed configuration): any diff that did not come through review was made by hand. Oxidized (0.38.1), an open source configuration backup tool, does the same on a schedule for many vendors.
 
 **Preview with NAPALM.** NAPALM's core drivers are `eos`, `junos`, `iosxr_netconf`, `iosxr`, `nxos`, `nxos_ssh` and `ios`; SONiC relies on community drivers. Its `napalm` command shows the diff a configuration file would make without applying it:
 
@@ -840,9 +885,9 @@ Read LLDP neighbors in the same structured form on every vendor:
 $ napalm --user netops --vendor eos tor-a.example.test call get_lldp_neighbors
 ```
 
-Compared with NetBox's cable records, that is an automated cabling audit.
+Compare that output with NetBox's cable records, and you have an automated cabling audit.
 
-**Change safely.** Change one switch of a pair, verify, then the other, with a console or out-of-band session open. Where supported, use a confirmed commit (EOS configuration sessions with `commit timer`, Junos `commit confirmed`), which rolls back unless you confirm, so a change that cuts you off undoes itself.
+**Change safely.** Change one switch of a pair, verify, then the other, with a console or out-of-band session open. Where supported, use a confirmed commit (EOS configuration sessions with `commit timer`, Junos `commit confirmed`). The switch rolls the change back unless you confirm it in time, so a change that cuts off your access undoes itself.
 
 ## Design a Top-of-Rack Pair for a Small Kubernetes Cluster
 
@@ -856,7 +901,7 @@ The layout:
 | Nodes | Two data NICs, one to each ToR, in an LACP bond (Linux mode `802.3ad`) on an MLAG port-channel. |
 | BMCs | One access port per node in VLAN 10. |
 | VLANs | 20 (nodes and Kubernetes API) and 30 (storage) tagged on the bonds; native VLAN 999. |
-| Gateway | A VLAN 20 SVI on both switches sharing one virtual address (`ip virtual-router address` on EOS; VRRP is the standard alternative). |
+| Gateway | A VLAN 20 SVI on both switches sharing one virtual address (`ip virtual-router address` on EOS; VRRP, the Virtual Router Redundancy Protocol, is the standard alternative). |
 | Uplinks | A routed link from each ToR to the core, or an MLAG port-channel to an upstream pair. |
 | MTU and STP | As in the earlier sections: jumbo end to end or 1500 everywhere; the pair as root with BPDU guard on edge ports. |
 
@@ -896,17 +941,17 @@ network:
 
 `transmit-hash-policy: layer3+4` spreads flows across both links. After applying it, `/proc/net/bonding/bond0` must show both links up with the same partner MAC.
 
-**Where BGP fits.** A LoadBalancer Service needs an address the network routes to a healthy node. BGP (Border Gateway Protocol) is the routing protocol that carries such advertisements. With Cilium's BGP control plane (chart value `bgpControlPlane.enabled`, resources `CiliumBGPClusterConfig`, `CiliumBGPPeerConfig` and `CiliumBGPAdvertisement`), each node peers with both ToR switches over VLAN 20 and advertises the Service addresses it serves. On the switches, enable BGP, accept the node subnet as neighbors, and accept only the LoadBalancer address pool. The [Networking Field Manual](/docs/networking/) explains routing and the [Cilium Field Manual](/docs/cilium/) owns the cluster side.
+**Where BGP fits.** A LoadBalancer Service needs an address the network routes to a healthy node. BGP (Border Gateway Protocol) is the routing protocol that carries such advertisements. With Cilium's BGP control plane (chart value `bgpControlPlane.enabled`, resources `CiliumBGPClusterConfig`, `CiliumBGPPeerConfig` and `CiliumBGPAdvertisement`), each node peers with both ToR switches over VLAN 20 and advertises the Service addresses it serves. On the switches, enable BGP, accept the node subnet as neighbors, and accept only the LoadBalancer address pool. The [Networking Field Manual](/docs/networking/) explains routing, and [Advertise Service Addresses With BGP](/docs/cilium/#advertise-service-addresses-with-bgp) in the Cilium Field Manual covers the cluster side.
 
 **When to drop layer 2.** A VLAN stretched across a pair suits a rack or two. Larger clusters route to the host: each node runs BGP on two routed links, one per switch, with no MLAG and no spanning tree, at the cost of routing on every node.
 
 ## Lock Down the Management Plane
 
-A switch's management plane is a privileged path into the network; harden it like a server (the [Linux Hardening Field Manual](/docs/linux_hardening/) covers hosts).
+Anyone who logs in to a switch can move any VLAN, shut any port or copy traffic. Its management plane is a privileged path into the network, so harden it like a server (the [Linux Hardening Field Manual](/docs/linux_hardening/) covers hosts).
 
-- **Turn off cleartext services.** Disable Telnet, HTTP management and SNMP v1 and v2c; use SSH, HTTPS APIs and SNMPv3. On EOS, `management api http-commands` takes `protocol https` and `no protocol http`. Recheck after upgrades, because defaults change.
+- **Turn off cleartext services.** Disable Telnet, HTTP management and SNMP (Simple Network Management Protocol, used for monitoring) versions 1 and 2c, which send passwords unencrypted. Use SSH, HTTPS APIs and SNMPv3. On EOS, `management api http-commands` takes `protocol https` and `no protocol http`. Recheck after upgrades, because defaults change.
 - **Restrict who can connect.** Permit SSH and API access only from the administrators' subnet and the automation host: on EOS, `ip access-group <acl> in` under `management ssh`; on SONiC, a control-plane ACL (type `CTRLPLANE`, service `SSH`).
-- **Use central AAA.** AAA (authentication, authorization and accounting) decides who logs in, what they may run, and records it. Point switches at TACACS+ or RADIUS and keep one local break-glass account. On EOS, `aaa authentication login default group <group> local` falls back to local accounts; SONiC uses `config aaa` and `config tacacs`.
+- **Use central AAA.** AAA (authentication, authorization and accounting) decides who logs in, what they may run, and records it. Point switches at a TACACS+ or RADIUS server (the two common AAA protocols) and keep one local emergency account for when that server is unreachable. On EOS, `aaa authentication login default group <group> local` falls back to local accounts; SONiC uses `config aaa` and `config tacacs`.
 - **Send logs and time somewhere.** Configure NTP and central syslog; a rebooted switch loses its local log buffer.
 - **Separate management from data.** Keep management in a management VRF on the out-of-band network.
 
@@ -917,10 +962,10 @@ Switch firmware gets security fixes, and an upgrade reboots the switch. With an 
 The sequence for a pair:
 
 1. Back up both configurations to Git, copy the new image to both switches, and verify its checksum.
-2. Confirm the pair is healthy (`show mlag` on EOS, `show mclag` on SONiC) and every node bond has both links up.
-3. Upgrade and reboot the secondary; nodes forward through the primary.
-4. Wait for the secondary to rejoin and every bond to show both links. MLAG holds ports down for a reload delay after boot.
-5. Repeat on the primary.
+2. Confirm the pair is healthy (`show mlag` on EOS, `mclagdctl -i 1 dump state` on SONiC) and every node bond has both links up.
+3. Upgrade and reboot the secondary (the standby on SONiC); nodes forward through the primary.
+4. Wait for the secondary to rejoin and every bond to show both links. After boot, MLAG holds host ports down for a reload delay (`reload-delay mlag` in the EOS `mlag configuration` block), so the switch learns its tables before it carries traffic.
+5. Repeat on the primary (the active on SONiC).
 
 Read the release notes for changed defaults and supported upgrade paths, and upgrade a lab pair first.
 
@@ -928,7 +973,7 @@ For a disconnected site, keep everything offline: OS images with checksums, the 
 
 ## When It Breaks
 
-Switch problems show up as host problems; use switch counters and state to tell causes apart.
+Switch problems usually show up as host problems: a pod cannot pull an image, a node drops out of the cluster. Each entry below is named by what you see, lists the likely causes in order, and gives the switch counter or state that tells them apart.
 
 ### Large Transfers Stall but Small Ones Work
 
@@ -942,11 +987,57 @@ $ ping -c 3 -M do -s 8972 198.51.100.12
 
 Read the MTU on every port, port-channel and SVI on the path. Set jumbo frames on every hop, or return the hosts to 1500 if any hop cannot carry them. The [Networking Field Manual](/docs/networking/#large-transfers-hang-small-ones-work) covers the host side.
 
+### Hosts in One VLAN Cannot Reach the Gateway
+
+Symptom: hosts in one VLAN cannot ping their gateway while other VLANs work, and `ip neigh` shows the gateway `FAILED` or `INCOMPLETE`. Likely causes, in order: a trunk on the path does not allow the VLAN, the VLAN is missing on one switch, the native VLAN differs between a trunk's two ends, the host's tagging does not match the port mode, or the SVI is down because no port in the VLAN is up.
+
+Check the VLAN and its ports on each switch on the path (`show vlan` and `show interfaces trunk` on EOS). On SONiC:
+
+```console
+$ show vlan brief
+```
+
+Compare allowed and native VLANs on both ends of every trunk, using LLDP to confirm you are reading the right port. Add the VLAN where it is missing, set the same unused native VLAN on both ends, and match host tagging to the port mode. If NetBox is the source of truth, fix it there and rerun the playbook.
+
+### A Bond Runs on One Link or Not at All
+
+Symptom: a node's bond shows one link down or idle, throughput is half of what you expect, or the bond has no connectivity at all. Likely causes, in order: one end is not running LACP (the switch port is not in the port-channel, or the host bond is in another mode), a cable lands on the wrong switch port, the two switches of an MLAG pair are not acting as one, or the links run at different speeds.
+
+Read the bond from the host:
+
+```console
+$ cat /proc/net/bonding/bond0
+```
+
+Read the partner details for each link. A partner MAC of `00:00:00:00:00:00` means no LACP partner answered on that link. Two different partner MACs mean the links landed in two separate bundles, usually because the MLAG pair is not formed or the host-facing port-channels have different `mlag` IDs. On the switch, `show port-channel summary` on EOS and `show interfaces portchannel` on SONiC show which members LACP selected; a member marked `(D)` on SONiC was not selected. Check cabling with LLDP, put the port in the right port-channel, set the host bond to `802.3ad`, and match speed on both links.
+
+### A Port Shut Itself Down
+
+Symptom: a host port that worked is now down, and the switch reports it as error-disabled. Likely causes, in order: BPDU guard saw a BPDU (someone connected a switch, or a host is bridging two ports), port security saw too many MAC addresses, or a link-flap detection limit tripped.
+
+List error-disabled ports and the reason on EOS with `show interfaces status errdisabled`. On SONiC, list the ports BPDU guard has shut:
+
+```console
+$ show spanning-tree bpdu_guard
+```
+
+Find and remove the cause first, or the port shuts down again. Then bring the port back. On EOS, run `shutdown` and then `no shutdown` on the interface. On SONiC, shut the port:
+
+```console
+$ sudo config interface shutdown Ethernet0
+```
+
+Bring it back up:
+
+```console
+$ sudo config interface startup Ethernet0
+```
+
 ### Link Comes Up at 10 Mbps or Flaps
 
 Symptom: a port links at 10 or 100 Mbps instead of gigabit or faster, or goes up and down while the host logs carrier changes. Likely causes, in order: a damaged cable (a broken pair often falls back to 10 or 100 Mbps), a dirty or incompatible optic, a speed or autonegotiation mismatch (one end fixed, the other auto), or mismatched forward error correction (FEC) on high-speed links.
 
-Read the port's error counters; rising CRC or input errors point to the physical layer. The command is the same on EOS and SONiC:
+Read the port's error counters; rising CRC (cyclic redundancy check) or input errors point to the physical layer. The command is the same on EOS and SONiC:
 
 ```console
 $ show interfaces counters errors
@@ -962,27 +1053,59 @@ Read optic receive power (`show interfaces transceiver` on EOS, `show interfaces
 
 ### A New Switch Takes Down the Network
 
-Symptom: someone plugs in a switch, a bridged host, or a cable between two wall ports, and a VLAN or the site stops. CPUs spike and logs show MAC addresses flapping between ports. Likely causes: a layer 2 loop through a port without spanning tree protection, or the new switch winning the root election and redrawing the tree through a slow link.
+Symptom: someone plugs in a switch, a bridged host, or a cable between two wall ports, and a VLAN or the site stops. CPUs spike and logs show MAC addresses flapping (moving back and forth) between ports. Likely causes: a layer 2 loop through a port without spanning tree protection, or the new switch winning the root election and moving the tree's root to a slow link.
 
 `show spanning-tree` on your ToR switches shows the root bridge ID; if it is not yours, the new device took over. MAC flapping messages name the ports involved. Disconnect the device first, then set your root priority to 4096, make host ports edge ports with BPDU guard, add root guard toward switches you do not control, and enable storm control on access ports.
 
-### Hosts in One VLAN Cannot Reach the Gateway
+### The MLAG Pair Is Inactive or Both Switches Act as Primary
 
-Symptom: hosts in one VLAN cannot ping their gateway while other VLANs work, and `ip neigh` shows the gateway `FAILED` or `INCOMPLETE`. Likely causes, in order: a trunk on the path does not allow the VLAN, the VLAN is missing on one switch, the native VLAN differs between a trunk's two ends, the host's tagging does not match the port mode, or the SVI is down because no port in the VLAN is up.
+Symptom: `show mlag` on EOS reports the pair inactive or the peer down, hosts lose connectivity when one switch fails, or both switches claim the primary role. Likely causes, in order: the peer link is down, the keepalive path is down or uses the wrong addresses, or the two switches disagree on a setting (VLANs, port-channel modes, MTU).
 
-Check the VLAN and its ports on each switch on the path (`show vlan` and `show interfaces trunk` on EOS). On SONiC:
+On EOS, list the settings that differ between the two switches:
 
 ```console
-$ show vlan brief
+$ show mlag config-sanity
 ```
 
-Compare allowed and native VLANs on both ends of every trunk, using LLDP to confirm you are reading the right port. Add the VLAN where it is missing, set the same unused native VLAN on both ends, and match host tagging to the port mode. If NetBox is the source of truth, fix it there and rerun the playbook.
+On SONiC, read the domain state; the keepalive line must read `OK`:
+
+```console
+$ mclagdctl -i 1 dump state
+```
+
+Bring the peer-link members up first, then check that each switch reaches the other's keepalive address. Make the settings that `config-sanity` lists identical on both switches.
+
+### You Lost SSH to the Switch After a Change
+
+Symptom: a change applied, and then the SSH session froze or new logins time out. Likely causes, in order: the change touched the management interface, its VRF, its route or the management ACL, or AAA now rejects your account.
+
+If you committed the change in an EOS configuration session with `commit timer`, wait for the timer: the switch rolls the change back on its own. Otherwise connect to the console (see [Reach the Switch](#reach-the-switch)) and fix the setting there. On SONiC, if the change is not yet saved, reloading the saved configuration undoes it.
+
+This command discards every unsaved change and restarts the switch services, which interrupts traffic through the switch. Run it from the console:
+
+```console
+$ sudo config reload -y
+```
+
+### The Console Shows Nothing or Unreadable Characters
+
+Symptom: the serial session opens but stays blank or prints random characters. Likely causes, in order: the wrong baud rate, the wrong cable (a straight cable where the switch needs a rollover cable), or the wrong device name on your workstation.
+
+Try 9600, then 115200, as the hardware guide states. Unplug and replug the adapter and list the devices again to find the one that appears:
+
+```console
+$ ls /dev/ttyUSB* /dev/ttyACM*
+```
+
+Press Enter a few times after connecting; many switches print nothing until they receive a character.
 
 ## Choosing a Switch Operating System
 
-The same switching chips run both, so the choice is about support and features. Choose a **vendor OS** for one supplier of hardware and software, mature layer 2 features (MLAG, spanning tree, port security, DHCP snooping), or sites you cannot reach quickly. Choose **SONiC** for a mostly routed design on several manufacturers' hardware, with a team that tests each release; an enterprise distribution adds vendor support. Keep both switches of a pair on the same OS and version, and model the network in NetBox so the choice can change later.
+If you are buying switches, the operating system decides your support contract and which features you can rely on. The same switching chips run both kinds, so the choice is about support and features, not speed. Choose a **vendor OS** for one supplier of hardware and software, mature layer 2 features (MLAG, spanning tree, port security, DHCP snooping), or sites you cannot reach quickly. Choose **SONiC** for a mostly routed design on several manufacturers' hardware, with a team that tests each release; an enterprise distribution adds vendor support. Keep both switches of a pair on the same OS and version, and model the network in NetBox so the choice can change later.
 
 ## Quick Reference
+
+The commands and values below are the ones explained in the body, gathered for quick lookup. Port names follow the examples in this manual.
 
 | Task | Arista EOS | Community SONiC |
 | --- | --- | --- |
@@ -991,21 +1114,40 @@ The same switching chips run both, so the choice is about support and features. 
 | Trunk port | `switchport mode trunk` and `switchport trunk allowed vlan 20,30` | `sudo config vlan member add -m 20,30 Ethernet4` |
 | Native VLAN | `switchport trunk native vlan 999` | Untagged member: `sudo config vlan member add -u 999 Ethernet4` |
 | LACP bundle | `channel-group 10 mode active` | `sudo config portchannel member add PortChannel0010 Ethernet4` |
+| LACP fallback for PXE | `port-channel lacp fallback individual` | `sudo config portchannel add PortChannel0010 --fallback true` |
 | MLAG member | `mlag 10` on the port-channel | `sudo config mclag member add 1 PortChannel0010` |
-| STP mode | `spanning-tree mode mstp` | `sudo config spanning_tree enable mst` |
-| Edge port | `spanning-tree portfast` | `sudo config spanning_tree interface edge_port enable Ethernet0` |
-| BPDU guard | `spanning-tree edge-port bpduguard default` | `sudo config spanning_tree interface bpdu-guard enable --shutdown Ethernet0` |
-| Root guard | `spanning-tree guard root` | `sudo config spanning_tree interface root_guard enable Ethernet48` |
+| STP mode | `spanning-tree mode mstp` | `sudo config spanning-tree enable mst` |
+| Edge port | `spanning-tree portfast` | `sudo config spanning-tree interface edge_port enable Ethernet0` |
+| BPDU guard | `spanning-tree edge-port bpduguard default` | `sudo config spanning-tree interface bpdu-guard enable --shutdown Ethernet0` |
+| Root guard | `spanning-tree guard root` | `sudo config spanning-tree interface root_guard enable Ethernet48` |
 | MTU | `mtu 9214` | `sudo config interface mtu Ethernet4 9100` |
+| Bring back an error-disabled port | `shutdown`, then `no shutdown` | `sudo config interface shutdown Ethernet0`, then `sudo config interface startup Ethernet0` |
 | Save | `write memory` | `sudo config save -y` |
 
-| Question | EOS | SONiC |
+| Question | Arista EOS | Community SONiC |
 | --- | --- | --- |
 | What is cabled where? | `show lldp neighbors` | `show lldp table` |
 | Which VLANs on which ports? | `show interfaces trunk` | `show vlan brief` |
-| Is the bundle up? | `show mlag` | `show interfaces portchannel` |
-| Physical errors? | `show interfaces counters errors` | Same |
-| Bond and cabling from a host | `cat /proc/net/bonding/bond0` | `sudo lldpcli show neighbors` |
+| Is the bundle up? | `show port-channel summary` | `show interfaces portchannel` |
+| Is the MLAG pair healthy? | `show mlag` and `show mlag config-sanity` | `mclagdctl -i 1 dump state` |
+| Who is the spanning tree root? | `show spanning-tree` | `show spanning-tree` |
+| Which ports are error-disabled? | `show interfaces status errdisabled` | BPDU guard only: `show spanning-tree bpdu_guard` |
+| Physical errors? | `show interfaces counters errors` | `show interfaces counters errors` |
+
+| Host Check | Command |
+| --- | --- |
+| Bond members and LACP partner | `cat /proc/net/bonding/bond0` |
+| Which switch port each NIC reaches | `sudo lldpcli show neighbors` |
+| Path carries 9000-byte packets | `ping -c 3 -M do -s 8972 <address>` |
+| Negotiated speed and NIC errors | `sudo ethtool <interface>` |
+
+| Value | Setting |
+| --- | --- |
+| Console default | 9600 baud, 8N1, no flow control (some models 115200) |
+| Usable VLAN IDs | 1 to 4094 |
+| STP root priority for the ToR pair | 4096 (default 32768) |
+| Host jumbo MTU and ping payload | 9000 and 8972 |
+| LLDP announcement interval | 30 seconds |
 
 | NetBox and Automation | Purpose |
 | --- | --- |
@@ -1014,7 +1156,7 @@ The same switching chips run both, so the choice is about support and features. 
 | `docker compose up -d --wait` | Start the Compose stack and wait for health checks |
 | `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/login/` | Prove the Compose NetBox answers (expect `200`) |
 | `ansible-playbook -i inventory.yml push_vlans.yml --check --diff` | Preview VLAN changes from NetBox |
-| `napalm --vendor eos --user <user> <switch> configure --strategy merge --dry-run <file>` | Show a configuration diff without applying it |
+| `napalm --user <user> --vendor eos <switch> configure --strategy merge --dry-run <file>` | Show a configuration diff without applying it |
 
 ## Sources
 
@@ -1024,6 +1166,9 @@ The same switching chips run both, so the choice is about support and features. 
 - [IEEE 802.1AB](https://standards.ieee.org/ieee/802.1AB/6047/): LLDP; the page records the 2016 edition and its 2026 successor.
 - [SONiC command reference](https://github.com/sonic-net/sonic-utilities/blob/master/doc/Command-Reference.md): VLAN, PortChannel, MTU, LLDP, interface and save commands.
 - [SONiC spanning tree CLI](https://github.com/sonic-net/sonic-utilities/blob/202605/config/stp.py) and [MCLAG CLI](https://github.com/sonic-net/sonic-utilities/blob/202605/config/mclag.py) in the 202605 branch: command syntax.
+- [SONiC MCLAG design](https://github.com/sonic-net/SONiC/blob/master/doc/mclag/Sonic-mclag-hld.md): the `mclagdctl` state commands; [the 202605 default feature list](https://github.com/sonic-net/sonic-buildimage/blob/202605/files/build_templates/init_cfg.json.j2): the `iccpd` feature is disabled by default.
+- [SONiC show spanning tree CLI](https://github.com/sonic-net/sonic-utilities/blob/202605/show/stp.py) and [its tests](https://github.com/sonic-net/sonic-utilities/blob/202605/tests/stp_test.py): the `spanning-tree` command name and `bpdu_guard` view.
+- [ANTA interface and MLAG tests](https://github.com/aristanetworks/anta/tree/main/anta/tests): the EOS show commands for error-disabled ports, port-channels and MLAG config sanity.
 - [SONiC release notes](https://github.com/sonic-net/SONiC/tree/master/doc/release-notes): the 202605 release and its dependencies, and the Alpha status of PVST and MSTP in 202505.
 - [SONiC moves to the Linux Foundation](https://www.linuxfoundation.org/press/press-release/software-for-open-networking-in-the-cloud-sonic-moves-to-the-linux-foundation): project governance.
 - [Arista AVD](https://github.com/aristanetworks/avd): Arista's configuration generator and its EOS templates, the reference for the EOS syntax shown.

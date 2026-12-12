@@ -10,13 +10,13 @@ Download the [Keycloak PDF](/field-manuals/keycloak.pdf) for offline use, the [E
 
 ## About This Manual
 
-This manual teaches OAuth 2.0 and OpenID Connect once, from zero, and then shows you how to deploy, run and administer Keycloak: the server, the `kcadm.sh` command line, realms, clients, users, roles, tokens, sessions, events and the failures you meet in production. The [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/) build on the OAuth and OIDC section here. It leaves out SAML, user federation with LDAP, and custom extensions; [Deploy Keycloak](#deploy-keycloak) covers only as much of the Keycloak Operator as it takes to get a server running, not its full reconciliation options. You need a Linux host, `curl`, `jq`, a reverse proxy such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) for production, and a PostgreSQL database (see the [Databases Field Manual](/docs/databases/)).
+This manual teaches OAuth 2.0 and OpenID Connect once, from zero, and then shows you how to deploy, run and administer Keycloak: the server, the `kcadm.sh` command line, realms, clients, users, roles, tokens, sessions, events and the failures you meet in production. The [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/) build on the OAuth and OIDC section here. It leaves out SAML, user federation with LDAP, and custom extensions; [Deploy Keycloak](#deploy-keycloak) covers only as much of the Keycloak Operator as it takes to get a server running, not every option it offers. You need a Linux host, `curl`, `jq`, a reverse proxy such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) for production, and a PostgreSQL database (see the [Databases Field Manual](/docs/databases/)). If login standards are new to you, read [How OAuth 2.0 and OpenID Connect Work](#how-oauth-20-and-openid-connect-work) first. To stand up a server, go to [Install and Run the Server](#install-and-run-the-server) or [Deploy Keycloak](#deploy-keycloak). To fix a failing login, go straight to [When It Breaks](#when-it-breaks).
 
-Every command, option and endpoint was checked against the official Keycloak documentation and the OAuth and OIDC specifications on 2026-12-12, for **Keycloak 26.8.2** (released 2026-11-05), the Quarkus-based distribution driven by `kc.sh`. The Keycloak Operator and its official Helm chart ship on the same release train and version number as the server. Where a Helm chart for the application itself is used instead of the Operator, this manual names **codecentric/keycloakx 7.4.0** (app version 26.8.2), the actively maintained community chart. The community project publishes no long-term support line: patch releases go to the current minor version, so plan to follow minor releases. Examples use a server at `https://auth.example.org`, a realm named `demo` and an application at `https://app.example.org`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders; `<client-uuid>` and `<user-id>` are internal ids, not human names.
+Every command, option and endpoint was checked against the official Keycloak documentation and the OAuth and OIDC specifications on 2026-12-12, for **Keycloak 26.8.2** (released 2026-11-05), the Quarkus-based distribution driven by `kc.sh`. The Keycloak Operator and its official Helm chart ship on the same release schedule and version number as the server. Where a Helm chart for the application itself is used instead of the Operator, this manual names **codecentric/keycloakx 7.4.0** (app version 26.8.2), the actively maintained community chart. The community project publishes no long-term support line: patch releases go to the current minor version, so plan to follow minor releases. Examples use a server at `https://auth.example.org`, a realm named `demo` and an application at `https://app.example.org`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders; `<client-uuid>` and `<user-id>` are internal ids, not human names.
 
 ## What It Is
 
-Keycloak is an open source identity provider (IdP): a server that signs people and machines in and hands applications signed proof of who they are. Instead of every application storing passwords and building its own login page, each one sends the user to Keycloak, and Keycloak sends the user back with tokens the application can check. Keycloak is a Cloud Native Computing Foundation incubating project.
+Keycloak is an open source identity provider (IdP): a server that signs people and machines in and hands applications signed proof of who they are. Instead of every application storing passwords and building its own login page, each one sends the user to Keycloak, and Keycloak sends the user back with tokens the application can check. Keycloak is an incubating project of the Cloud Native Computing Foundation (CNCF).
 
 For example, an internal dashboard at `https://app.example.org` sends an unauthenticated visitor to Keycloak. Keycloak shows the login page, checks the password and a one-time code, and redirects the browser back to the dashboard with a short code. The dashboard trades that code for tokens and now knows the visitor is `alice`, a member of the `operators` group.
 
@@ -32,9 +32,11 @@ Keycloak organizes everything into a few objects:
 | Client scope | A named bundle of claims and settings that a client can request, such as `email` or `profile`. |
 | Protocol mapper | A rule that copies data, such as group membership, into a token claim. |
 
+The next section explains the login standards these objects implement. The rest of the manual then creates each object in the order you need them: a realm, then clients, then users, groups and roles.
+
 ## How OAuth 2.0 and OpenID Connect Work
 
-Keycloak speaks two related standards, and every manual in this series that deals with login uses the terms defined here. OAuth 2.0 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) lets an application get limited access to an API on a user's behalf without seeing the user's password. OpenID Connect (OIDC) adds a standard way to learn who the user is on top of OAuth 2.0.
+Keycloak implements two related standards, and every manual in this series that deals with login uses the terms defined here. OAuth 2.0 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) lets an application get limited access to an API on a user's behalf without seeing the user's password. OpenID Connect (OIDC) adds a standard way to learn who the user is on top of OAuth 2.0.
 
 ### The Parties
 
@@ -77,9 +79,9 @@ In the authorization code flow, the client redirects the browser to the issuer w
 
 ## Install and Run the Server
 
-You need either a container runtime or a Java runtime. The distribution supports OpenJDK 21 and, since 26.6.0, OpenJDK 25; the official container image runs on OpenJDK 21. Download `keycloak-26.8.2.zip` from the project's GitHub releases, unpack it, and work from its directory, or use the image `quay.io/keycloak/keycloak:26.8.2`.
+Start with a single server on one host to learn the tool, then move to [Deploy Keycloak](#deploy-keycloak) for a cluster or a lab with a real database. You need either a container runtime or a Java runtime. The distribution supports OpenJDK 21 and, since 26.6.0, OpenJDK 25; the official container image runs on OpenJDK 21. Download `keycloak-26.8.2.zip` from the project's GitHub releases, unpack it, and work from its directory, or use the image `quay.io/keycloak/keycloak:26.8.2`.
 
-Start a throwaway server on the container image (HTTP on port 8080, an embedded development database, and a first admin account):
+Start a temporary test server on the container image (HTTP on port 8080, an embedded development database, and a first admin account):
 
 ```console
 $ docker run --rm -p 127.0.0.1:8080:8080 -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD='<password>' quay.io/keycloak/keycloak:26.8.2 start-dev
@@ -94,12 +96,12 @@ $ bin/kc.sh start-dev
 Keycloak has no default admin. Set `KC_BOOTSTRAP_ADMIN_USERNAME` and `KC_BOOTSTRAP_ADMIN_PASSWORD` before the first start, or open `http://localhost:8080/` from the same host and fill in the form. The variables act only when the `master` realm is created; later starts ignore them. The account they create is marked temporary: sign in, create a permanent admin, and delete the temporary one.
 
 :::caution
-`start-dev` disables production safeguards, uses a throwaway database and serves plain HTTP. Never expose it beyond localhost.
+`start-dev` disables production safeguards, uses a database that is not meant to keep data and serves plain HTTP. Never expose it beyond localhost.
 :::
 
 ### Run in Production
 
-Production mode separates build-time options, baked into the server once, from runtime options. Bake the database vendor, health checks and metrics:
+Production mode splits options into two kinds. Build options, such as the database vendor, are written into the server once by `kc.sh build`. Runtime options, such as the hostname and database password, are read at every start. Write the database vendor, health checks and metrics into the server:
 
 ```console
 $ bin/kc.sh build --db=postgres --health-enabled=true --metrics-enabled=true
@@ -114,19 +116,19 @@ $ bin/kc.sh start --optimized --hostname https://auth.example.org \
     --db-username=keycloak --db-password='<password>'
 ```
 
-`--optimized` skips the build step and trusts the baked server; a changed build option then fails until you rebuild. `--hostname` pins the public URL, which becomes the issuer prefix. `--proxy-headers xforwarded` trusts `X-Forwarded-*` headers from your proxy (use `forwarded` for the standard `Forwarded` header); accept them only from the proxy, never directly from clients. `--http-enabled=true` allows plain HTTP between the proxy and Keycloak. `--hostname-strict` defaults to `true`, so Keycloak never derives its URL from request headers.
+`--optimized` skips the build step and uses the options stored by the last `kc.sh build`; if you change a build option, the server fails to start until you rebuild. `--hostname` pins the public URL, which becomes the issuer prefix. `--proxy-headers xforwarded` trusts `X-Forwarded-*` headers from your proxy (use `forwarded` for the standard `Forwarded` header); accept them only from the proxy, never directly from clients. `--http-enabled=true` allows plain HTTP between the proxy and Keycloak. `--hostname-strict` defaults to `true`, so Keycloak never derives its URL from request headers.
 
-Every option also exists as an environment variable: `--db-url` is `KC_DB_URL`. Keycloak evaluates expressions in `KC_` values, so a `$` in a password can be silently altered. Since 26.6.0, a `KCRAW_` prefix (for example, `KCRAW_DB_PASSWORD`) passes the value through exactly as written.
+Every option also exists as an environment variable: `--db-url` is `KC_DB_URL`. Keycloak evaluates expressions in `KC_` values, so a `$` in a password can change without any warning. Since 26.6.0, a `KCRAW_` prefix (for example, `KCRAW_DB_PASSWORD`) passes the value through exactly as written.
 
 ### Check Health and Configuration
 
-Health checks and metrics live on the management interface, port 9000 by default, not on the public port. Check readiness:
+Before you put traffic on a server, confirm it is healthy and running with the options you expect. Health checks and metrics live on the management interface, port 9000 by default, not on the public port. Check readiness (the server can take requests):
 
 ```console
 $ curl -s http://127.0.0.1:9000/health/ready
 ```
 
-Check liveness:
+Check liveness (the process is running and responsive):
 
 ```console
 $ curl -s http://127.0.0.1:9000/health/live
@@ -152,13 +154,13 @@ $ bin/kc.sh start-dev --log-level="info,org.keycloak.events:debug"
 
 ## Deploy Keycloak
 
-The commands above run Keycloak directly on a host or in a single container, which suits a quick test but not a cluster. On Kubernetes, the Keycloak project recommends the **Keycloak Operator**, a controller that watches a `Keycloak` custom resource (CR) and reconciles a cluster of Keycloak pods from it; install the Operator with Helm or with its official manifests, then apply the CR either way. Where you want to deploy Keycloak the application directly through Helm values instead of the Operator, only community charts exist. Docker Compose suits a lab that needs a real PostgreSQL database behind Keycloak without a Kubernetes cluster.
+The commands above run Keycloak directly on a host or in a single container. That suits a quick test but not a cluster. On Kubernetes, the Keycloak project recommends the **Keycloak Operator**. An operator is a controller that runs in the cluster. The Keycloak Operator watches a `Keycloak` custom resource (CR), a YAML object that describes the server you want, and creates and repairs the Keycloak pods to match it. Install the Operator with Helm or with its official manifests, then apply the CR either way. If you want to deploy Keycloak the application directly through Helm values instead of the Operator, only community charts exist. Docker Compose suits a lab that needs a real PostgreSQL database behind Keycloak without a Kubernetes cluster. The [Kubernetes Field Manual](/docs/kubernetes/) and the [Helm Field Manual](/docs/helm/) cover the tools these paths use.
 
 ### On Kubernetes With Helm
 
-Choose Helm when you already manage cluster add-ons with Helm and want its install and upgrade lifecycle for the Operator itself. The Keycloak project publishes an official chart, but it installs the Operator, not Keycloak directly: [`keycloak-operator-helm` at quay.io](https://quay.io/repository/keycloak/keycloak-operator-helm), described in the [Operator installation guide](https://www.keycloak.org/operator/installation). The chart has no values a reader usually changes beyond which namespaces the Operator watches.
+Choose Helm when you already manage cluster add-ons with Helm and want its install and upgrade lifecycle for the Operator itself. The Keycloak project publishes an official chart, but it installs the Operator, not Keycloak directly: [`keycloak-operator-helm` at quay.io](https://quay.io/repository/keycloak/keycloak-operator-helm), described in the [Operator installation guide](https://www.keycloak.org/operator/installation). The Keycloak project marks this chart as experimental. It installs the Operator cluster-wide, a mode the project calls a preview, so the Operator watches every namespace. Its values set the Operator image, its CPU and memory, and whether the chart also installs the custom resource definitions (CRDs, the cluster objects that teach Kubernetes the `Keycloak` kind; `crds.enabled`, default `true`).
 
-Install the Operator from the OCI chart, pinned to the release that matches the Keycloak version in this manual:
+The chart is published as an OCI artifact, which means it is stored in a container registry instead of a classic Helm repository, so there is no `helm repo add` step. Install the Operator from the OCI chart, pinned to the release that matches the Keycloak version in this manual:
 
 ```console
 $ helm install keycloak-operator oci://quay.io/keycloak/keycloak-operator-helm --version 26.8.2 --namespace keycloak-operator --create-namespace
@@ -170,7 +172,7 @@ Confirm the Operator pod is running:
 $ kubectl get pods -n keycloak-operator
 ```
 
-If you want to deploy Keycloak itself through a Helm chart with application values instead of a CR, the Keycloak project does not publish one. [`codecentric/keycloakx`](https://artifacthub.io/packages/helm/codecentric/keycloakx), maintained by the consultancy codecentric and not by the Keycloak project, is the actively maintained community chart for the Quarkus distribution; its older Wildfly-based sibling chart is end of life. Avoid `bitnami/keycloak`: since late 2025 most Bitnami chart and image content sits behind a paid Broadcom subscription, and the free fallback (`bitnamilegacy/keycloak`) is a frozen, unpatched image that already trails the current Keycloak release.
+If you want to deploy Keycloak itself through a Helm chart with application values instead of a CR, the Keycloak project does not publish one. [`codecentric/keycloakx`](https://artifacthub.io/packages/helm/codecentric/keycloakx), maintained by the consultancy codecentric and not by the Keycloak project, is the actively maintained community chart for the Quarkus distribution; its older Wildfly-based chart is end of life. Avoid `bitnami/keycloak`: since late 2025 most Bitnami chart and image content requires a paid Broadcom subscription, and the free fallback (`bitnamilegacy/keycloak`) is a frozen, unpatched image that is already older than the current Keycloak release.
 
 With the Operator running, create a namespace and a Secret holding the database credentials:
 
@@ -225,17 +227,23 @@ $ kubectl get keycloak keycloak -n keycloak -w
 
 ### On Kubernetes With Manifests
 
-Choose the Operator's own manifests over Helm when you manage cluster add-ons with `kubectl apply` or kustomize and want to avoid adding Helm as a dependency for this one component. Apply the Operator and its CRDs for the namespace you choose, pinned to the same release:
+Choose the Operator's own manifests over Helm when you manage cluster add-ons with `kubectl apply` or kustomize and want to avoid adding Helm as a dependency for this one component. These manifests install the Operator into the `keycloak` namespace, so create it first:
+
+```console
+$ kubectl create namespace keycloak
+```
+
+Apply the Operator and its CRDs, pinned to the same release:
 
 ```console
 $ kubectl apply -k 'github.com/keycloak/keycloak-k8s-resources/kubernetes?ref=26.8.2'
 ```
 
-This installs the Operator scoped to watch every namespace; the kustomize overlay under `kubernetes/cluster-wide` at the same ref restricts it to one namespace instead, for a shared cluster. Apply the same `keycloak.yaml` CR and Secret shown above; the Operator reconciles the server the same way regardless of how you installed it.
+This Operator watches only the namespace it is installed in. To watch every namespace instead, apply the overlay under `kubernetes/cluster-wide` at the same ref. Then create the database Secret and apply the same `keycloak.yaml` CR shown above, skipping the namespace step. The Operator manages the server the same way however you installed it.
 
 ### With Docker Compose
 
-Keycloak ships no official Compose file; the getting-started guide shows only a single `docker run` for the embedded development database. This `compose.yaml` adds the PostgreSQL database the production guidance above expects, for a lab that needs persistence without a cluster:
+Keycloak ships no official Compose file; the getting-started guide shows only a single `docker run` for the embedded development database. Save this file as `compose.yaml`. It adds the PostgreSQL database the production guidance above expects, for a lab that needs persistence without a cluster:
 
 ```yaml
 services:
@@ -302,9 +310,9 @@ $ curl -sf -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/realms/master/
 
 These three paths are a starting point for a lab. Before production, size `instances` for the load you expect, put the database password and client secrets in a secret store rather than a CR or environment file (see the [Secrets Field Manual](/docs/secrets/)), and terminate real TLS at the hostname Keycloak serves (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)).
 
-## Administer From the Command Line With kcadm.sh
+## Administer From the Command Line With `kcadm.sh`
 
-The admin console covers everything, but scripts and recovery work go through `kcadm.sh`, which wraps the Admin REST API. `create` sends POST, `get` sends GET, `update` sends PUT and `delete` sends DELETE, against paths relative to `/admin/realms/<realm>`. Any endpoint without a dedicated subcommand works through this pattern, so the REST API reference doubles as the `kcadm.sh` reference. The examples below assume the distribution's `bin/` directory is on your `PATH`.
+With a server running, you configure it. The admin console, the web interface at `/admin/`, covers everything, but scripts and recovery work go through `kcadm.sh`, which wraps the Admin REST API. `create` sends POST, `get` sends GET, `update` sends PUT and `delete` sends DELETE, against paths relative to `/admin/realms/<realm>`. Any endpoint without a dedicated subcommand works through this pattern, so the REST API reference is also the `kcadm.sh` reference. The examples below assume the distribution's `bin/` directory is on your `PATH`. In the container image, the tool is at `/opt/keycloak/bin/kcadm.sh`; run it there with `docker exec` or `kubectl exec`.
 
 Start an authenticated session as an admin of the `master` realm (it prompts for the password and caches tokens in `~/.keycloak/kcadm.config`):
 
@@ -331,13 +339,13 @@ The flags you use constantly:
 | `--offset`, `--limit` | Page through long lists. |
 | `-n` | Send the body as given, without first fetching and merging the current object. |
 
-Fetch an object to learn its field names before you update it:
+Most commands below need an internal id, such as `<user-id>` or `<client-uuid>`. Each section shows how to look it up. Fetch an object to learn its field names before you update it:
 
 ```console
 $ kcadm.sh get realms/demo
 ```
 
-## Realms
+## Create and Configure Realms
 
 A realm is the first thing you create for an application, because clients and users live inside it. List the realms this server holds:
 
@@ -357,9 +365,9 @@ Change a realm setting:
 $ kcadm.sh update realms/demo -s registrationAllowed=false
 ```
 
-### Export and Import
+### Export and Import Realms
 
-Full export and import run offline: stop every Keycloak node first, because the commands open the database directly. Export one realm with users in separate files (the default `--users different_files`, 50 users per file):
+Export and import move a realm's configuration and users between servers, or seed a new one. Full export and import run offline: stop every Keycloak node first, because the commands open the database directly. Export one realm with users in separate files (the default `--users different_files`, 50 users per file):
 
 ```console
 $ bin/kc.sh export --dir /tmp/export --realm demo
@@ -387,11 +395,11 @@ Import without replacing existing realms:
 $ bin/kc.sh import --file /tmp/demo.json --override false
 ```
 
-To seed a new server, place realm files in `data/import` and start with `--import-realm`; realms that already exist are skipped. The admin console's partial export (Realm settings, Action, Partial export) runs online but never includes users and masks secrets, so it is not a backup. Back up the database itself, as the [Backup and Recovery Field Manual](/docs/backup_recovery/) describes.
+To seed a new server, place realm files in `data/import` and start with `--import-realm`; realms that already exist are skipped. The admin console's partial export (Realm settings, Action, Partial export) runs online but never includes users and hides secrets, so it is not a backup. Back up the database itself, as the [Backup and Recovery Field Manual](/docs/backup_recovery/) describes.
 
-## Clients
+## Register Clients
 
-A client is how an application identifies itself to the issuer, so each application gets its own. Create a confidential OIDC client and capture its internal id:
+A client is how an application identifies itself to the issuer, so each application gets its own. Create a confidential OIDC client and keep its internal id in `CID` (later commands in this manual use it):
 
 ```console
 $ CID=$(kcadm.sh create clients -r demo -s clientId=webapp -s publicClient=false \
@@ -407,7 +415,7 @@ $ kcadm.sh create clients -r demo -s clientId=spa -s publicClient=true \
     -s 'attributes={"pkce.code.challenge.method":"S256"}' -i
 ```
 
-Keycloak matches redirect URIs exactly, or by a single trailing `*` wildcard. Register exact URIs in production; a wildcard lets an attacker choose where the code lands.
+Keycloak matches redirect URIs exactly, or by a single trailing `*` wildcard. Register exact URIs in production; a wildcard lets an attacker choose where the authorization code goes. `webOrigins` lists the browser origins (scheme, host and port) allowed to call Keycloak from JavaScript, which matters for single-page apps.
 
 Find an existing client's internal id from its client ID:
 
@@ -434,19 +442,25 @@ $ kcadm.sh create clients -r demo -s clientId=ci-bot -s publicClient=false \
     -s serviceAccountsEnabled=true -s standardFlowEnabled=false -i
 ```
 
-Show the service account user behind it; you grant the machine's roles to this user:
+A service account is a dedicated user, named `service-account-<client-id>`, that Keycloak creates for the client, so the machine can hold roles like a person. Show the service account user behind it; you grant the machine's roles to this user:
 
 ```console
 $ kcadm.sh get clients/<client-uuid>/service-account-user -r demo
 ```
 
-## Users
+## Create and Manage Users
 
-Users sign in to a realm. Create one:
+Users are the people who sign in to a realm. Create one:
 
 ```console
 $ kcadm.sh create users -r demo -s username=alice -s enabled=true \
     -s email=alice@example.org -s firstName=Alice -s lastName=Example
+```
+
+Find a user by username. The `id` field in the output is the `<user-id>` that later commands take:
+
+```console
+$ kcadm.sh get users -r demo -q username=alice
 ```
 
 Set a password the user must change at next login:
@@ -455,19 +469,13 @@ Set a password the user must change at next login:
 $ kcadm.sh set-password -r demo --username alice --new-password '<password>' --temporary
 ```
 
-Queue required actions for the next login (`UPDATE_PASSWORD`, `VERIFY_EMAIL`, `CONFIGURE_TOTP` and `UPDATE_PROFILE` are the common ones):
+Queue required actions, tasks the user must finish at the next login (`UPDATE_PASSWORD`, `VERIFY_EMAIL`, `CONFIGURE_TOTP` and `UPDATE_PROFILE` are the common ones; TOTP is a time-based one-time code from an authenticator app):
 
 ```console
 $ kcadm.sh update users/<user-id> -r demo -s 'requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
 ```
 
-Find a user by username:
-
-```console
-$ kcadm.sh get users -r demo -q username=alice
-```
-
-Filter users by email (the match is not exact):
+Search users by email (this is a substring match, so `example.org` matches every address in that domain):
 
 ```console
 $ kcadm.sh get users -r demo -q q=email:example.org
@@ -485,15 +493,15 @@ Disable an account without deleting it:
 $ kcadm.sh update users/<user-id> -r demo -s enabled=false
 ```
 
-Delete a user by id:
+Delete a user by id. This removes the account and its credentials permanently:
 
 ```console
 $ kcadm.sh delete users/<user-id> -r demo
 ```
 
-## Groups and Roles
+## Grant Access With Groups and Roles
 
-Roles carry permissions and groups carry people, so you usually grant roles to groups and put users in groups. Create a group:
+Roles carry permissions and groups carry people, so you usually grant roles to groups and put users in groups. For example, grant the `operator` role to the `operators` group once, and every user you add to the group gets it. Create a group:
 
 ```console
 $ kcadm.sh create groups -r demo -s name=operators
@@ -545,7 +553,7 @@ $ kcadm.sh get users/<user-id>/role-mappings -r demo
 
 ### Put Groups in the Token
 
-Keycloak does not put group membership in tokens by default, and applications that gate on groups, such as [oauth2-proxy](/docs/oauth2_proxy/), need it. Create a client scope named `groups`, then give it a Group Membership mapper. Keycloak rejects a login request that asks for a scope the client does not have (`Invalid scopes`), so the name matters to clients that request `groups`.
+Keycloak does not put group membership in tokens by default, and applications that allow or deny access by group, such as [oauth2-proxy](/docs/oauth2_proxy/), need it. Create a client scope named `groups`, then give it a Group Membership mapper. Keycloak rejects a login request that asks for a scope the client does not have (`Invalid scopes`), so the name matters to clients that request `groups`.
 
 Create the client scope and capture its id:
 
@@ -561,7 +569,7 @@ $ kcadm.sh create client-scopes/$SID/protocol-mappers/models -r demo \
     -s 'config={"claim.name":"groups","full.path":"false","id.token.claim":"true","access.token.claim":"true","userinfo.token.claim":"true"}'
 ```
 
-Attach the scope to the client as a default scope, so every token for that client carries the claim:
+Attach the scope to the client as a default scope, so every token for that client carries the claim. `$CID` is the client's internal id that you captured in [Register Clients](#register-clients):
 
 ```console
 $ kcadm.sh update clients/$CID/default-client-scopes/$SID -r demo
@@ -601,13 +609,13 @@ $ ACCESS_TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=ci-bot -d
     https://auth.example.org/realms/demo/protocol/openid-connect/token | jq -r .access_token)
 ```
 
-Decode the token's claims to see what an API will see (this reads the payload; it does not verify the signature):
+Decode the token's claims to see what an API will see. This reads the middle part of the JWT, the payload; it does not verify the signature, so use it to inspect, never to trust:
 
 ```console
 $ echo "$ACCESS_TOKEN" | jq -R 'split(".") | .[1] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson'
 ```
 
-For a quick user token on a test client, the password grant works when direct access grants are enabled on that client. RFC 9700 forbids it for real applications, so turn it off afterwards:
+For a quick user token on a test client, the password grant works when direct access grants are enabled on that client. RFC 9700 forbids it for real applications, so turn it off afterward:
 
 ```console
 $ curl -s -d grant_type=password -d client_id=webapp -d client_secret='<secret>' \
@@ -637,9 +645,9 @@ $ curl -s -u webapp:'<secret>' -d token='<access-token>' \
     https://auth.example.org/realms/demo/protocol/openid-connect/token/introspect
 ```
 
-## Sessions and Tokens
+## Control Sessions, Token Lifetimes and Logout
 
-Every login creates an SSO session on the server, and token lifetimes bound how long a stolen token stays useful. Lifespans live on the realm (Realm settings, Sessions and Tokens tabs in the console), in seconds:
+Every login creates a single sign-on (SSO) session on the server. While it lasts, the user reaches other clients in the realm without signing in again. Token lifetimes limit how long a stolen token stays useful. An offline session is the long-lived session behind a refresh token issued for the `offline_access` scope; it survives the end of the SSO session. Lifespans live on the realm (Realm settings, Sessions and Tokens tabs in the console), in seconds:
 
 | Field | Controls |
 | --- | --- |
@@ -661,7 +669,7 @@ Shorten access tokens to five minutes:
 $ kcadm.sh update realms/demo -s accessTokenLifespan=300
 ```
 
-Count live sessions per client (the fastest load overview):
+Count live sessions per client, a quick view of who is using the realm:
 
 ```console
 $ kcadm.sh get client-session-stats -r demo
@@ -673,7 +681,7 @@ List a user's live sessions:
 $ kcadm.sh get users/<user-id>/sessions -r demo
 ```
 
-Log out one user everywhere (this ends their sessions and invalidates their refresh tokens):
+Log out one user everywhere (this ends their sessions and makes their refresh tokens invalid):
 
 ```console
 $ kcadm.sh create users/<user-id>/logout -r demo
@@ -698,9 +706,9 @@ $ curl -s -d client_id=webapp -d client_secret='<secret>' -d token='<refresh-tok
 
 Access tokens that are already issued stay valid until they expire, because APIs validate them locally against the JWKS. Short access token lifetimes are what make logout and revocation take effect quickly.
 
-## Events
+## Record and Read Audit Events
 
-Events are Keycloak's audit trail: login events answer "who failed to sign in, from where, against which client," and admin events answer "who changed this client and when." Store login events for two days and keep the log listener on:
+Events are Keycloak's audit trail. Login events answer "who failed to sign in, from where, against which client." Admin events answer "who changed this client and when." Keycloak stores neither kind by default. Store login events for two days (`eventsExpiration` is in seconds) and keep the log listener on, which writes each event to the server log:
 
 ```console
 $ kcadm.sh update events/config -r demo -s eventsEnabled=true -s eventsExpiration=172800 \
@@ -743,9 +751,9 @@ Clear the event store:
 $ kcadm.sh delete events -r demo
 ```
 
-## Themes and Email
+## Set the Login Theme and Email
 
-Users see Keycloak's pages during login, and recovery and verification depend on email, so set both before launch. Set a realm's login theme (custom themes go under `themes/` in the distribution or in a JAR in `providers/`):
+Users see Keycloak's pages during login, and password recovery and email verification depend on email, so set both before launch. Set a realm's login theme (custom themes go under `themes/` in the distribution or in a JAR in `providers/`):
 
 ```console
 $ kcadm.sh update realms/demo -s loginTheme=mytheme
@@ -757,7 +765,7 @@ Point the realm at an SMTP relay, then use Realm settings, Email, Test connectio
 $ kcadm.sh update realms/demo -s 'smtpServer={"host":"mail.example.org","port":"587","from":"sso@example.org","starttls":"true"}'
 ```
 
-## Upgrade and Recover
+## Upgrade Keycloak and Recover Admin Access
 
 Keycloak migrates its database schema automatically the first time a new version starts, and it cannot roll those changes back: the way back is the old installation plus a database backup. Before a minor upgrade, back up the database, read the upgrading guide for every version you cross, and upgrade a staging copy first. Since 26.6.0, patch releases within the same minor version (for example, 26.8.1 to 26.8.2) support rolling updates without downtime.
 
@@ -767,9 +775,11 @@ If nobody can reach the admin console, because the only admin was deleted, disab
 $ bin/kc.sh bootstrap-admin user --db-url=jdbc:postgresql://db.example.org/keycloak --db-username=keycloak --db-password='<password>'
 ```
 
-The command prompts for a password; `--username <name>` and `--password:env <VARIABLE>` make it scriptable, and the username defaults to `temp-admin`. `bootstrap-admin service` creates a temporary service account instead, for API-only recovery. Start the server, sign in, repair the real admin, and delete the temporary account; it is a standing credential until you do.
+The command prompts for a password; `--username <name>` and `--password:env <VARIABLE>` make it scriptable, and the username defaults to `temp-admin`. `bootstrap-admin service` creates a temporary service account instead, for API-only recovery. Start the server, sign in, repair the real admin, and delete the temporary account. Until you delete it, anyone who learns its password has full admin access.
 
 ## When It Breaks
+
+Each entry starts from what you see, names the likely causes, gives the command that tells them apart, and gives the fix. For a failed login, read the event log first: `kcadm.sh get events -r demo -q type=LOGIN_ERROR` shows the error reason Keycloak recorded. The log holds only events stored after you turned storage on, as [Record and Read Audit Events](#record-and-read-audit-events) shows.
 
 ### Login Page Says Invalid Redirect URI
 
@@ -787,9 +797,37 @@ $ kcadm.sh update clients/<client-uuid> -r demo -s 'redirectUris=["https://app.e
 
 Scheme, host, port and path must all agree; `http` versus `https` behind a proxy is the most common difference.
 
+### Browser Shows HTTPS Required
+
+The login page or admin console shows "HTTPS required" instead of a form. The realm's `sslRequired` setting is `external` by default, which allows plain HTTP only from localhost and private addresses. You reached Keycloak over HTTP from a public address, or a proxy terminated TLS but did not pass the original scheme in the `X-Forwarded-Proto` (or `Forwarded`) header, so Keycloak sees plain HTTP. Read the realm's setting:
+
+```console
+$ kcadm.sh get realms/demo --fields sslRequired
+```
+
+The real fix is HTTPS: serve the public URL over TLS and start Keycloak with `--hostname https://...` and `--proxy-headers`, as [Run in Production](#run-in-production) shows. Only in a lab, turn the check off for the realm that shows the error. This example uses `master`, the realm that serves the admin console. Run `kcadm.sh config credentials` with `--server http://localhost:8080` on the Keycloak host itself first, because localhost is always allowed, then:
+
+```console
+$ kcadm.sh update realms/master -s sslRequired=NONE
+```
+
+### Browser App Fails With a CORS Error
+
+A single-page app reaches the login page, but its call to the token endpoint fails, and the browser console reports a CORS (Cross-Origin Resource Sharing) error. The browser blocks JavaScript calls to another origin unless that server allows it, and Keycloak allows only the origins listed in the client's `webOrigins`. Read what the client allows:
+
+```console
+$ kcadm.sh get clients/<client-uuid> -r demo --fields clientId,webOrigins
+```
+
+Add the app's exact origin (scheme, host and port, with no path):
+
+```console
+$ kcadm.sh update clients/<client-uuid> -r demo -s 'webOrigins=["https://app.example.org"]'
+```
+
 ### Apps Reject Tokens With an Issuer Mismatch
 
-Apps reject tokens with issuer errors, or links in emails point at an internal address. Keycloak does not know its public URL, usually because `--hostname` or `--proxy-headers` is missing. See what Keycloak resolves:
+Apps reject tokens with issuer errors, or links in emails point at an internal address. The `iss` claim must match the issuer the app expects exactly. Keycloak does not know its public URL, usually because `--hostname` or `--proxy-headers` is missing. See what Keycloak resolves:
 
 ```console
 $ curl -s https://auth.example.org/realms/demo/.well-known/openid-configuration | jq -r .issuer
@@ -831,11 +869,11 @@ The login fails before the login page appears, and the event log records a `LOGI
 $ kcadm.sh get clients/<client-uuid>/default-client-scopes -r demo
 ```
 
-Create and assign the missing scope, as Put Groups in the Token shows, or stop the application from requesting it.
+Create and assign the missing scope, as [Put Groups in the Token](#put-groups-in-the-token) shows, or stop the application from requesting it.
 
 ### User Locked Out by Brute Force Protection
 
-The user sees "Invalid username or password" with the right password, while the admin console shows the account temporarily locked. Read the lock state:
+The user sees "Invalid username or password" with the right password, while the admin console shows the account temporarily locked. Brute force protection, when the realm enables it, locks an account after repeated failed logins and keeps reporting a wrong password while the lock lasts. Read the lock state:
 
 ```console
 $ kcadm.sh get attack-detection/brute-force/users/<user-id> -r demo
@@ -867,7 +905,7 @@ Apps report "Token is not active" or reject tokens that were issued seconds ago.
 $ date -u
 ```
 
-Fix time sync (chrony or ntpd) on whichever host drifts. Tokens carry `iat` and `exp` in seconds, and one minute of drift breaks short-lived tokens.
+Fix time sync (chrony or ntpd) on whichever host has the wrong time. Tokens carry `iat` and `exp` in seconds, and one minute of drift breaks short-lived tokens.
 
 ### Logins Hang Under Load
 
@@ -887,7 +925,7 @@ If the pool refills and drains again, the database itself is slow; look at the d
 
 ### Keycloak Pod Never Becomes Ready After the Operator Deploys It
 
-The Operator created the StatefulSet, but `kubectl get keycloak` keeps reporting the instance is not ready. Likely causes, in order: the database Secret's keys do not match what the CR names, the database host is unreachable from the cluster, or the TLS Secret named in `spec.http.tlsSecret` does not exist. Read the CR's own status conditions first; the Operator writes the reason there instead of only in pod logs:
+The Operator created the StatefulSet (the Kubernetes object that runs the Keycloak pods), but `kubectl get keycloak` keeps reporting the instance is not ready. Likely causes, in order: the database Secret's keys do not match what the CR names, the database host is unreachable from the cluster, or the TLS Secret named in `spec.http.tlsSecret` does not exist. Read the CR's own status conditions first; the Operator writes the reason there instead of only in pod logs:
 
 ```console
 $ kubectl get keycloak keycloak -n keycloak -o jsonpath='{.status.conditions}'
@@ -899,19 +937,19 @@ Then read the pod's log for the database or certificate error it names:
 $ kubectl logs -n keycloak -l app.kubernetes.io/managed-by=keycloak-operator --tail=100
 ```
 
-Fix the Secret, the database network path, or the TLS Secret, and the Operator reconciles again on its own.
+Fix the Secret, the database network path, or the TLS Secret. The Operator then tries again without further action from you.
 
 ## Quick Reference
 
 | Task | Command |
 | --- | --- |
 | Install the Operator (Helm) | `helm install keycloak-operator oci://quay.io/keycloak/keycloak-operator-helm --version 26.8.2 -n keycloak-operator --create-namespace` |
-| Install the Operator (manifests) | `kubectl apply -k 'github.com/keycloak/keycloak-k8s-resources/kubernetes?ref=26.8.2'` |
+| Install the Operator (manifests; create namespace `keycloak` first) | `kubectl apply -k 'github.com/keycloak/keycloak-k8s-resources/kubernetes?ref=26.8.2'` |
 | Apply the server CR | `kubectl apply -f keycloak.yaml` |
-| Watch the Operator reconcile | `kubectl get keycloak keycloak -n keycloak -w` |
+| Watch the Operator bring the instance up | `kubectl get keycloak keycloak -n keycloak -w` |
 | Start the Compose lab | `docker compose up -d` |
 | Development server | `bin/kc.sh start-dev` |
-| Bake build options | `bin/kc.sh build --db=postgres --health-enabled=true --metrics-enabled=true` |
+| Write build options into the server | `bin/kc.sh build --db=postgres --health-enabled=true --metrics-enabled=true` |
 | Production start | `bin/kc.sh start --optimized --hostname https://auth.example.org --proxy-headers xforwarded` |
 | Effective configuration | `bin/kc.sh show-config` |
 | Readiness | `curl -s http://127.0.0.1:9000/health/ready` |
@@ -922,15 +960,14 @@ Fix the Secret, the database network path, or the TLS Secret, and the Operator r
 | Read a client secret | `kcadm.sh get clients/<client-uuid>/client-secret -r demo` |
 | Temporary password | `kcadm.sh set-password -r demo --username <user> --new-password '<password>' --temporary` |
 | Grant a realm role | `kcadm.sh add-roles -r demo --uusername <user> --rolename <role>` |
+| Find a user's id | `kcadm.sh get users -r demo -q username=<user>` |
 | Log a user out everywhere | `kcadm.sh create users/<user-id>/logout -r demo` |
 | Release a brute force lock | `kcadm.sh delete attack-detection/brute-force/users/<user-id> -r demo` |
 | Failed logins | `kcadm.sh get events -r demo -q type=LOGIN_ERROR` |
 | Issuer string | `curl -s <issuer>/.well-known/openid-configuration \| jq -r .issuer` |
+| Allow a browser origin | `kcadm.sh update clients/<client-uuid> -r demo -s 'webOrigins=["<origin>"]'` |
 | Recovery admin (nodes stopped) | `bin/kc.sh bootstrap-admin user` plus the server's `--db` options |
-| Install the Operator (Helm) | `helm install keycloak-operator oci://quay.io/keycloak/keycloak-operator-helm --version 26.8.2 -n keycloak-operator --create-namespace` |
-| Install the Operator (manifests) | `kubectl apply -k 'github.com/keycloak/keycloak-k8s-resources/kubernetes?ref=26.8.2'` |
 | CR status | `kubectl get keycloak <name> -n <namespace> -o jsonpath='{.status.conditions}'` |
-| Compose lab up | `docker compose up -d` |
 
 | Term | One-Line Meaning |
 | --- | --- |
@@ -940,10 +977,11 @@ Fix the Secret, the database network path, or the TLS Secret, and the Operator r
 | Access token | Sent to APIs; short-lived. |
 | ID token | Read by the client only; says who signed in. |
 | Refresh token | Sent back to the issuer only; renews access. |
+| SSO session | The server-side login that lets one sign-in reach every client in the realm. |
 
 ## Sources
 
-- [Keycloak Operator installation](https://www.keycloak.org/operator/installation): the kustomize manifests, the cluster-wide overlay, and the OCI Helm chart for the Operator.
+- [Keycloak Operator installation](https://www.keycloak.org/operator/installation): the kustomize manifests, the cluster-wide overlay, and the official OCI Helm chart for the Operator.
 - [`keycloak-operator-helm` on Quay](https://quay.io/repository/keycloak/keycloak-operator-helm): the official Operator chart's tags and digests.
 - [Basic Keycloak deployment](https://www.keycloak.org/operator/basic-deployment): the `Keycloak` custom resource fields this manual's `keycloak.yaml` uses.
 - [`codecentric/keycloakx` on Artifact Hub](https://artifacthub.io/packages/helm/codecentric/keycloakx): the community chart for deploying the Keycloak application directly, without the Operator.
@@ -953,11 +991,9 @@ Fix the Secret, the database network path, or the TLS Secret, and the Operator r
 - [Health checks](https://www.keycloak.org/observability/health): `/health/ready`, `/health/live`, port 9000 and the database check's dependency on metrics.
 - [Importing and exporting realms](https://www.keycloak.org/server/importExport): offline export and import, `--users`, `--override`, file naming and `--import-realm`.
 - [Admin bootstrap and recovery](https://www.keycloak.org/server/bootstrap-admin-recovery): bootstrap variables, `bootstrap-admin user` and `service`, and the stopped-nodes requirement.
-- [Server administration guide](https://www.keycloak.org/docs/latest/server_admin/): the Admin CLI chapter, events, sessions and brute force detection.
+- [Server administration guide](https://www.keycloak.org/docs/latest/server_admin/): the Admin CLI chapter, events, sessions, brute force detection, the realm SSL modes and client Web Origins.
 - [Admin REST API](https://www.keycloak.org/docs-api/latest/rest-api/): every endpoint `kcadm.sh` calls.
 - [Keycloak release notes](https://www.keycloak.org/docs/latest/release_notes/index.html) and [GitHub releases](https://github.com/keycloak/keycloak/releases): 26.8.2, OpenJDK 25 support, `KCRAW_` and zero-downtime patch updates in 26.6.0.
-- [Operator installation](https://www.keycloak.org/operator/installation) and [basic deployment](https://www.keycloak.org/operator/basic-deployment): the official Helm chart and kustomize paths, and the `Keycloak` and `KeycloakRealmImport` custom resources.
-- [`codecentric/keycloakx` on Artifact Hub](https://artifacthub.io/packages/helm/codecentric/keycloakx): the actively maintained community Helm chart for deploying Keycloak directly, without the Operator.
 - [Running Keycloak in a container](https://www.keycloak.org/getting-started/getting-started-docker): the official `docker run` quick start this manual's Compose file builds on.
 - [Keycloak OIDC endpoints](https://www.keycloak.org/securing-apps/oidc-layers): endpoint paths under `/realms/<realm>/protocol/openid-connect`.
 - [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) and [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700): OAuth 2.0 roles and grants, PKCE, and the current security rules for flows and redirect matching.

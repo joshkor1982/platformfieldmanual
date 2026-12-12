@@ -10,60 +10,60 @@ Download the [Platform Triage PDF](/field-manuals/platform_triage.pdf) for offli
 
 ## About This Manual
 
-This manual is a method for the first hour of a platform failure: decide what is actually failing, find the layer where it fails, keep the evidence, change one thing, and prove the fix. It follows one request through hosts, the cluster, name resolution, identity, registries, databases, the front door, storage, and time, and gives the single observation at each layer that separates one cause from another. It does not teach each tool in depth. Every layer links to the manual that owns it, and [the Observability manual](/docs/observability/) owns collecting signals and writing queries. It is for the on-call engineer who has authorized read access to the affected environment and a working knowledge of [Linux and systemd](/docs/linux_systemd/) and [Kubernetes](/docs/kubernetes/).
+This manual is a method for the first hour of a platform failure: decide what is failing, find the layer where it fails, keep the evidence, change one thing, and prove the fix. It follows one request through hosts, the cluster, name resolution, identity, registries, databases, the entry proxy, storage, and time, and gives the one check at each layer that separates one cause from another. It does not teach each tool in depth; each layer links to the manual that owns it. It is for the on-call engineer who has authorized read access to the affected environment and a working knowledge of [Linux and systemd](/docs/linux_systemd/) and [Kubernetes](/docs/kubernetes/). If something is failing now, start with [Spend the First Five Minutes in This Order](#spend-the-first-five-minutes-in-this-order), then use the layer table in [What Triage Is](#what-triage-is) to jump to the layer that fails. The [Quick Reference](#quick-reference) holds the checklist and the first command for each question.
 
-Commands were checked on 2026-12-09 against the Kubernetes 1.37 documentation, the systemd 262 manual pages, the chrony 4.9 documentation, and the PostgreSQL 19 documentation (the views used here are unchanged since PostgreSQL 10). HTTP status meanings follow RFC 9110. Replace `<namespace>`, `<pod>`, `<container>`, `<service>`, `<claim>`, and `<node>` with your own objects. Example names and addresses are placeholders.
+Commands were checked on 2026-12-09 against the Kubernetes 1.37 documentation, the systemd 262 manual pages, the chrony 4.9 documentation, and the PostgreSQL 19 documentation (the views used here are unchanged since PostgreSQL 10). HTTP status meanings follow RFC 9110. Replace `<namespace>`, `<pod>`, `<container>`, `<deployment>`, `<service>`, `<claim>`, and `<node>` with your own objects. Example names and addresses are placeholders.
 
 ## What Triage Is
 
-**Triage** is deciding where to look, and in what order, before you change anything. During an outage the pressure is to act: restart the pod, roll back the release, scale up. Each of those changes the system you are trying to understand, and some destroy the evidence that would have told you the cause.
+**Triage** is deciding where to look, and in what order, before you change anything. During an outage you feel pressure to act: restart the pod, roll back the release, scale up. Each of those actions changes the system you are trying to understand, and some destroy the evidence that would show the cause.
 
-The method rests on one fact: a request crosses many layers, and a failure in one layer shows up as a symptom in another. A user sees `503 Service Unavailable` from the load balancer. The load balancer is fine; it has no healthy backend. The backend pods are crash-looping because they cannot reach the database. The database refuses connections because its disk is full. The visible symptom is three layers away from the cause.
+The method rests on one fact: a request crosses many layers, and a failure in one layer shows up as a symptom in another. For example, a user sees `503 Service Unavailable` from the load balancer. The load balancer works; it has no healthy backend. The backend pods restart again and again (Kubernetes reports this as `CrashLoopBackOff`) because they cannot reach the database. The database refuses connections because its disk is full. The symptom the user sees is three layers away from the cause.
 
-Five ideas carry the rest of the manual:
+The rest of the manual uses five ideas:
 
 - **The failing operation.** One specific thing a specific caller tried that did not work, stated precisely enough to repeat.
 - **A control.** A comparable operation that still works. The difference between the two points at the cause.
 - **A disprovable hypothesis.** A guess about the cause that predicts an observation you can check, and that the check can prove wrong.
-- **Evidence.** Exact errors, bounded logs, and timestamps, kept before anything restarts.
-- **A change boundary.** What you may change, what you must not, and how you undo each change.
+- **Evidence.** Exact errors, bounded logs (a fixed time window or line count, not everything), and timestamps, kept before anything restarts.
+- **A change boundary.** What you may change, what you must not change, and how you undo each change.
 
-Each layer of a typical platform has one first check and one manual that owns the details:
+Each layer of a typical platform has one first check, a section in this manual, and a manual that owns the details:
 
-| Layer | First Decisive Check | Owning Manual |
+| Layer | First Check | Owning Manual |
 | --- | --- | --- |
-| Host | Load, memory, disk, inodes, failed units | [Linux and systemd](/docs/linux_systemd/) |
-| Cluster | Node conditions, API readiness | [Kubernetes](/docs/kubernetes/) |
-| Workload | Pod status, events, previous logs | [Kubernetes](/docs/kubernetes/) |
-| Service routing | EndpointSlices behind the Service | [Kubernetes](/docs/kubernetes/) |
-| Names | Application resolver against a direct query | [Networking](/docs/networking/), [CoreDNS](/docs/coredns/) |
-| Identity | Issuer discovery, token time, 401 against 403 | [Keycloak](/docs/keycloak/), [TLS Certificates](/docs/tls_certificates/) |
-| Images | Registry `/v2/` response, exact pull error | [Harbor](/docs/harbor/), [containerd](/docs/containerd/) |
-| Database | Connections, blocked sessions, replication | [Databases](/docs/databases/) |
-| Front door | Which proxy emitted the error | [NGINX](/docs/nginx/), [HAProxy](/docs/haproxy/), [Traefik](/docs/traefik/) |
-| Storage | Claim state and events | [Kubernetes](/docs/kubernetes/), [Longhorn](/docs/longhorn/) |
-| Time | Clock offset and selected source | [Linux Hardening](/docs/linux_hardening/) |
-| Alerting | Delivery and acknowledgment, not only firing | [Observability](/docs/observability/) |
+| [Host](#check-the-host) | Load, memory, disk, inodes, failed units | [Linux and systemd](/docs/linux_systemd/) |
+| [Cluster](#check-cluster-readiness) | Node conditions, API readiness | [Kubernetes](/docs/kubernetes/) |
+| [Workload](#tell-pending-pods-from-crashing-pods) | Pod status, events, previous logs | [Kubernetes](/docs/kubernetes/) |
+| [Service routing](#follow-a-service-to-its-endpoints) | EndpointSlices behind the Service | [Kubernetes](/docs/kubernetes/) |
+| [Names](#split-name-resolution-into-two-tests) | Application resolver against a direct query | [Networking](/docs/networking/), [CoreDNS](/docs/coredns/) |
+| [Identity](#separate-connection-tls-authentication-and-authorization) | Issuer discovery, token time, 401 against 403 | [Keycloak](/docs/keycloak/), [TLS Certificates](/docs/tls_certificates/) |
+| [Images](#diagnose-registry-and-image-failures) | Registry `/v2/` response, exact pull error | [Harbor](/docs/harbor/), [containerd](/docs/containerd/) |
+| [Database](#inspect-the-database-without-changing-state) | Connections, blocked sessions, replication | [Databases](/docs/databases/) |
+| [Entry proxy](#find-which-proxy-returned-the-error) | Which proxy returned the error | [NGINX](/docs/nginx/), [HAProxy](/docs/haproxy/), [Traefik](/docs/traefik/) |
+| [Storage](#check-volume-claims-and-mounts) | Claim state and events | [Kubernetes](/docs/kubernetes/), [Longhorn](/docs/longhorn/) |
+| [Time](#check-time-when-unrelated-services-fail-together) | Clock offset and selected source | [Linux Hardening](/docs/linux_hardening/) |
+| [Alerting](#prove-alert-delivery-separately-from-detection) | Delivery and acknowledgment, not only firing | [Observability](/docs/observability/), [Prometheus](/docs/prometheus/) |
 
 ## Start With the User's Failing Operation
 
-Everything starts from a precise statement of what is broken. Write one sentence that names what should work and what happens instead: the caller, the destination, the time, and the observable failure. "The platform is down" is too broad to choose a next test.
+Every investigation starts from a precise statement of what is broken. Write one sentence that names what should work and what happens instead: the caller, the destination, the time, and the observable failure. "The platform is down" is too broad to choose a next test.
 
-For example: an authenticated browser loads the home page but receives `503` when it requests a report. That points somewhere different from every client failing to resolve a name, or one node failing to pull an image.
+For example: an authenticated browser loads the home page but receives `503` when it requests a report. That points somewhere different from "every client fails to resolve a name" or "one node fails to pull an image".
 
-Separate scope from cause. Find one affected client and one comparable working client, and compare the same operation on both, not unrelated health endpoints. A successful `ping` does not contradict a failed authenticated application call.
+Find out how wide the failure is before you look for its cause. Find one affected client and one comparable working client (your control), and run the same operation on both. Do not compare unrelated health endpoints. A successful `ping` does not contradict a failed authenticated application call, because the two test different layers.
 
 ### Spend the First Five Minutes in This Order
 
 Use this order unless the first observation points straight at a layer:
 
 1. Confirm the environment and the current time.
-2. Reproduce one bounded failing request.
+2. Reproduce one failing request that you can repeat, and save its exact error.
 3. Determine whether the failure affects one client, one service, or many.
 4. Check host pressure and cluster readiness on the affected path.
 5. Follow the first failing dependency, keeping evidence before any change.
 
-Confirm the Kubernetes context before you inspect or act:
+Confirm the Kubernetes context (the cluster and user that `kubectl` talks to) before you inspect or act:
 
 ```console
 $ kubectl config current-context
@@ -75,25 +75,30 @@ Record a UTC timestamp for correlating logs across systems:
 $ date -u
 ```
 
-A terminal tab left from yesterday may point at another cluster; check it every time. If the API server is unavailable, continue with host and network observations instead of repeating a list command that cannot complete.
+A terminal tab left open from yesterday may point at another cluster, so check the context every time. If the API server does not answer, continue with host and network checks instead of repeating a command that cannot complete; [kubectl Hangs or Is Refused During the Outage](#kubectl-hangs-or-is-refused-during-the-outage) tells the causes apart.
 
 ## Make a Hypothesis You Can Disprove
 
-With the failing operation stated, guess at its cause in a form you can test. A useful hypothesis predicts an observation. "DNS is broken" is weak. "The application's resolver times out while a direct query to the same upstream server succeeds" tells you exactly what to compare.
+With the failing operation stated, write a guess at its cause in a form you can test. A useful hypothesis predicts an observation. "DNS is broken" is weak. "The application's resolver times out while a direct query to the same upstream server succeeds" tells you exactly what to compare.
 
-For each hypothesis, record the observation that supports it, the observation that would disprove it, and the least disruptive test between them. Change one variable at a time. If a restart improves the symptom, record that as a recovery, not as a proven cause.
+For each hypothesis, record three things: the observation that supports it, the observation that would disprove it, and the least disruptive test that tells them apart. Change one variable at a time. If a restart improves the symptom, record that as a recovery, not as a proven cause.
 
-Keep an incident note while you work: command, time, target, result, and your interpretation. Redact credentials and personal data before you share it. An exact error message with a timestamp is worth more than a screenshot of several terminals.
+Keep a running incident note while you work: command, time, target, result, and your interpretation. Redact credentials and personal data before you share it. An exact error message with a timestamp is worth more than a screenshot of several terminals. At the end, this running note becomes the summary described in [Write the Incident Note Before Context Disappears](#write-the-incident-note-before-context-disappears).
 
-### Set a Change Boundary
+### Set a Change Boundary Before Any Repair
 
-Before any repair, name the affected users, the persistent state involved, the rollback, and a second way to reach the system if the change cuts off the first. A routine restart is not low risk when the component is the only identity provider or the only database.
+A change boundary protects the parts of the platform that still work. Before any repair, name the affected users, the persistent state involved, the rollback, and a second way to reach the system if the change cuts off the first. A routine restart is not low risk when the component is the only identity provider or the only database.
 
-Escalate before destructive storage actions, identity deletion, quorum changes, or promoting a database replica. Protect the part of the platform that still works while you investigate the part that does not.
+Escalate to the system's owner before any of these actions:
+
+- Destructive storage actions, such as deleting a volume or a claim.
+- Deleting identities, clients, or signing keys.
+- Quorum changes: adding or removing members of a consensus cluster such as [etcd](/docs/etcd/).
+- Promoting a database replica to primary.
 
 ## Check the Host
 
-Host pressure produces errors in unrelated services at nearly the same time, so check it before you assume an application changed. [The Linux and systemd manual](/docs/linux_systemd/) explains each of these commands and what to do about each result.
+Host pressure (a shortage of CPU, memory, disk space, or disk throughput) produces errors in unrelated services at nearly the same time. Check it before you assume an application changed. [The Linux and systemd manual](/docs/linux_systemd/#system-state-at-a-glance) explains each of these commands and what to do about each result.
 
 Read load and uptime:
 
@@ -101,7 +106,7 @@ Read load and uptime:
 $ uptime
 ```
 
-Load counts processes running or waiting, including those waiting on disk. Compare it with the CPU count from `nproc`. High load with idle CPUs points at storage, not computation.
+Load counts processes that are running or waiting, including those waiting on disk. Compare it with the CPU count from `nproc`. High load with idle CPUs points at storage, not computation.
 
 Read memory availability:
 
@@ -109,7 +114,7 @@ Read memory availability:
 $ free -h
 ```
 
-Read the `available` column. Used memory alone is not proof of a leak; look for kernel out-of-memory kills before you blame the application.
+Read the `available` column. High used memory alone does not prove a leak. Look for kernel out-of-memory kills in the kernel messages below before you blame the application.
 
 Read filesystem capacity:
 
@@ -117,13 +122,13 @@ Read filesystem capacity:
 $ df -h
 ```
 
-Check inodes separately; a filesystem can have free bytes and no free inodes:
+Check inodes (the per-file records a filesystem keeps) separately, because a filesystem can have free bytes and no free inodes:
 
 ```console
 $ df -i
 ```
 
-Check the mount the failing service actually uses. A container's overlay filesystem and its data volume can fill independently.
+Check the mount that the failing service uses. A container's overlay filesystem and its data volume can fill independently.
 
 Read kernel messages from the last 15 minutes of the current boot:
 
@@ -137,11 +142,11 @@ List failed systemd units:
 $ systemctl --failed --no-pager
 ```
 
-Do not delete logs to recover space before you identify what is consuming it and keep the evidence you need. Database write-ahead logs, container layers, and application data each need their own retention procedure.
+Do not delete logs to recover space until you know what is consuming it and have kept the evidence you need. Database write-ahead logs, container layers, and application data each need their own retention procedure.
 
 ## Check Cluster Readiness
 
-If the host is healthy, move up to the cluster. Start with the nodes that serve the affected workload. A cluster-wide list maps the scope; it is not a list of things to restart.
+If the host is healthy, move up to the cluster. Start with the nodes that run the affected workload. A cluster-wide list shows you the scope of the failure; it is not a list of things to restart.
 
 Read node status:
 
@@ -155,19 +160,19 @@ Read the affected node's conditions and recent events:
 $ kubectl describe node <node>
 ```
 
-Disk pressure, memory pressure, network unavailability, and a missing heartbeat each lead to different next steps. The API shows what the node last reported, which can be stale during a control-plane failure; compare it with what you saw on the host.
+Disk pressure, memory pressure, network unavailability, and a missing heartbeat each lead to different next steps. The API shows what the node last reported, which can be out of date during a control-plane failure. Compare it with what you saw on the host.
 
-Read the API server's readiness checks when your role permits it:
+Read the API server's readiness checks, if your role permits it:
 
 ```console
 $ kubectl get --raw='/readyz?verbose'
 ```
 
-A `Forbidden` answer from a diagnostic endpoint means your role lacks access, not that the API is unhealthy. Keep authorization failures, readiness failures, and connection failures apart.
+A `Forbidden` answer from a diagnostic endpoint means your role lacks access, not that the API is unhealthy. Keep three kinds of failure apart: authorization failures, readiness failures, and connection failures.
 
 ## Tell Pending Pods From Crashing Pods
 
-With the nodes understood, look at the workload. A **Pending** pod was never started on a node; a **crashing** container started and then exited. They have different causes, so name which one you have before you go further. [The Kubernetes manual](/docs/kubernetes/) routes each pod status to its fix.
+With the nodes understood, look at the workload. A **Pending** pod was never started on a node. A **crashing** container started and then exited. They have different causes, so name which one you have before you go further. [The Kubernetes manual](/docs/kubernetes/#debug-a-pod) routes each pod status to its fix.
 
 List the namespace's pods with their nodes and restart counts:
 
@@ -193,11 +198,11 @@ Read the current instance separately:
 $ kubectl -n <namespace> logs <pod> -c <container> --tail=100
 ```
 
-For a Pending pod, tell apart resource shortage, scheduling constraints, unbound storage, and image problems. For a crash, compare the exit reason, the application's last error, and probe behavior. A failing liveness probe restarts the container while the real problem sits in a dependency.
+For a Pending pod, tell apart four causes: resource shortage, scheduling constraints, unbound storage, and image problems. The `Events` section of `describe pod` names which one applies. For a crash, compare the exit reason, the application's last error, and probe behavior. A **liveness probe** is the periodic health check the kubelet runs against a container; when it fails, the kubelet restarts the container. A liveness probe that checks a dependency restarts a healthy container again and again while the real problem sits in that dependency.
 
 ### Keep Events in Their Time Window
 
-Events record what the cluster did to an object. Read the namespace's recent events:
+Events record what the cluster did to an object: scheduling, pulling images, killing containers. Read the namespace's recent events:
 
 ```console
 $ kubectl events -n <namespace>
@@ -209,11 +214,11 @@ Narrow them to one object:
 $ kubectl events -n <namespace> --for pod/<pod>
 ```
 
-Events expire (after one hour by default) and repeated ones are merged. A missing event does not prove an action never happened, and an old warning may not explain current behavior. Match events to the failing request's time.
+Events expire after one hour by default, and repeated events are merged into one entry with a count. A missing event does not prove an action never happened, and an old warning may not explain current behavior. Match events to the time of the failing request.
 
 ## Follow a Service to Its Endpoints
 
-A pod can be healthy while traffic still fails to reach it. A Service object can exist and select no ready pods, which breaks routing with no ingress or DNS fault at all.
+A pod can be healthy while traffic still fails to reach it. A **Service** gives a stable name and address to a set of pods chosen by a label selector. **EndpointSlices** are the objects that list the ready pod addresses behind a Service. A Service can exist and select no ready pods, which breaks routing with no ingress or DNS fault at all. [The Kubernetes manual](/docs/kubernetes/#check-services-and-network-paths) covers Services in depth.
 
 Read the Service definition:
 
@@ -221,19 +226,19 @@ Read the Service definition:
 $ kubectl -n <namespace> get service <service> -o yaml
 ```
 
-List the EndpointSlices behind it; an empty list means no ready backends:
+List the EndpointSlices behind it. An empty list means no ready backends:
 
 ```console
 $ kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service> -o wide
 ```
 
-Compare the Service's selector with the pods' labels and readiness. Check that the Service's `targetPort` matches the port the application actually listens on. Test from the same network position as the failing caller. A ready endpoint does not prove a network policy allows that caller; use a source you know is allowed to tell selection, transport, and policy apart.
+Compare the Service's selector with the pods' labels and readiness. Check that the Service's `targetPort` matches the port the application listens on. Test from the same network position as the failing caller. A ready endpoint does not prove a network policy allows that caller. Test from a source you know is allowed, so you can tell selection, transport, and policy apart.
 
 ## Split Name Resolution Into Two Tests
 
-When the caller cannot find the service at all, test names next. Ask the resolver the application normally uses, then ask the intended DNS server directly. The difference separates the host's resolver configuration from the server's answer. [The Networking manual](/docs/networking/) owns the full DNS walk.
+When the caller cannot find the service at all, test names next. Ask the resolver the application normally uses, then ask the intended DNS server directly. The difference separates the host's resolver configuration from the server's answer. [The Networking manual](/docs/networking/#name-resolution) owns the full DNS walk.
 
-On a host with systemd-resolved, show which servers each interface uses:
+On a host with systemd-resolved (the local resolver service on many systemd distributions), show which DNS servers each interface uses:
 
 ```console
 $ resolvectl status
@@ -255,7 +260,7 @@ A timeout, an `NXDOMAIN` (the server says the name does not exist), and a wrong 
 
 ### Test From Inside the Cluster
 
-Use an existing diagnostic pod that already has the tools. Creating a new pod during a registry outage can fail at the image pull before it tests DNS at all.
+Pods use the cluster's DNS server, not the host's resolver, so test from a pod too. Use an existing diagnostic pod that already has the tools. A new pod created during a registry outage can fail at the image pull before it tests DNS at all.
 
 Read the pod's resolver configuration:
 
@@ -269,27 +274,29 @@ If `nslookup` is in the image, resolve the cluster's own API Service name:
 $ kubectl -n <namespace> exec <pod> -- nslookup kubernetes.default.svc
 ```
 
-Then query the external name that actually fails. Cluster names can resolve while forwarding to the upstream resolver fails. [The CoreDNS manual](/docs/coredns/) covers the cluster DNS server's logs and configuration once you know which side fails.
+Then query the external name that fails. Cluster names can resolve while forwarding to the upstream resolver fails. [The CoreDNS manual](/docs/coredns/) covers the cluster DNS server's logs and configuration once you know which side fails.
 
 ## Separate Connection, TLS, Authentication, and Authorization
 
-Names resolve and the service answers, but users are refused. Identity failures need four checks kept apart: can you connect, does TLS verify, are you authenticated, and are you authorized. In HTTP, `401 Unauthorized` means the request lacks valid credentials, and `403 Forbidden` means the server understood the request and refuses it, usually because the identity lacks permission.
+Names resolve and the service answers, but users are refused. Identity failures need four checks kept apart: can you connect, does TLS verify, are you authenticated (does the server know who you are), and are you authorized (may you do this). In HTTP, `401 Unauthorized` means the request lacks valid credentials. `403 Forbidden` means the server understood the request and refuses it, usually because the identity lacks permission.
 
-Read the identity provider's OpenID Connect discovery document from the expected issuer:
+Most platforms use OpenID Connect (OIDC), a login protocol built on OAuth 2.0. An OIDC identity provider publishes a **discovery document**: a JSON file at a fixed path that lists its issuer name, its endpoints, and where to find its signing keys. Read it from the expected issuer:
 
 ```console
 $ curl --fail --silent --show-error https://login.example.internal/.well-known/openid-configuration
 ```
 
-Compare its `issuer` with the issuer, redirect URI, and audience the application expects. Never paste a user's access token into an online decoder; decode it locally and protect the personal claims inside.
+Compare its `issuer` field with what the application expects. Check three values: the issuer (the URL that identifies the provider, which appears in each token's `iss` claim), the redirect URI (where the provider sends the browser after login), and the audience (the application a token is for, in the `aud` claim). Never paste a user's access token into an online decoder. Decode it locally and protect the personal claims inside.
 
-When many tokens become invalid at once, check time before you replace credentials. A signing-key rotation, a stale key cache, or a changed issuer URL also breaks many applications at once. For browser login loops, check whether the browser accepted the session cookie and sent it back to the right origin; a `curl` success does not prove the browser's cookie policy allows the flow. [The Keycloak manual](/docs/keycloak/) and [the OAuth2 Proxy manual](/docs/oauth2_proxy/) cover the provider and proxy sides, and [the TLS Certificates manual](/docs/tls_certificates/) covers chain and name failures.
+When many tokens become invalid at once, check [time](#check-time-when-unrelated-services-fail-together) before you replace credentials. A signing-key rotation, a stale key cache, or a changed issuer URL also breaks many applications at once.
+
+For browser login loops, check whether the browser accepted the session cookie and sent it back to the right origin. A `curl` success does not prove the browser's cookie policy allows the flow. [The Keycloak manual](/docs/keycloak/) and [the OAuth2 Proxy manual](/docs/oauth2_proxy/) cover the provider and proxy sides, and [the TLS Certificates manual](/docs/tls_certificates/) covers chain and name failures.
 
 ## Diagnose Registry and Image Failures
 
-When pods cannot start because their images will not pull, the pull itself has several steps: DNS, TCP, TLS, authentication, the manifest, the right CPU architecture, and the layer downloads. Keep the exact error from `kubectl describe pod` before you change the image reference.
+When pods cannot start because their images do not pull, remember that a pull has several steps: DNS, TCP, TLS, authentication, the manifest, the right CPU architecture, and the layer downloads. Any step can fail. Keep the exact error from `kubectl describe pod` before you change the image reference.
 
-Compare the image reference with the intended immutable digest. A tag existing in the registry does not prove that a requested digest or platform variant exists.
+Compare the image reference with the intended digest. A **digest** is the `sha256:` content hash that names exactly one image and never changes. A tag that exists in the registry does not prove that a requested digest or platform variant exists.
 
 Probe the registry's API root without credentials:
 
@@ -297,13 +304,25 @@ Probe the registry's API root without credentials:
 $ curl --silent --show-error --dump-header - --output /dev/null https://registry.example.internal/v2/
 ```
 
-The OCI distribution specification defines `GET /v2/`. A `200` or a `401` with an authentication challenge proves the registry is reachable and speaking the protocol. A connection refusal or a TLS error is a different failure. Follow the registry's authentication flow rather than turning off certificate verification.
+The OCI (Open Container Initiative) distribution specification defines `GET /v2/` as the registry's API root. A `200`, or a `401` with an authentication challenge, proves the registry is reachable and speaks the protocol. A refused connection or a TLS error is a different failure. Follow the registry's authentication flow rather than turning off certificate verification.
 
-Check the registry's storage and the node's image filesystem separately. A full node disk fails pulls even while the registry serves other clients normally. [The Harbor manual](/docs/harbor/) and [the containerd manual](/docs/containerd/) cover each side.
+Check the registry's storage and the node's image filesystem separately. A full node disk fails pulls even while the registry serves other clients normally. [The Harbor manual](/docs/harbor/) covers the registry side, and [the containerd manual](/docs/containerd/) covers the node side.
 
 ## Inspect the Database Without Changing State
 
-When the application reports database errors, look before you touch anything. Use a read-only diagnostic role and a preconfigured `psql` service entry, so passwords stay out of command lines and shell history. [The Databases manual](/docs/databases/) owns the diagnosis of connections, locks, and replication; this section names the three questions to answer first.
+When the application reports database errors, look before you touch anything. Answer three questions first: are connections exhausted, is a session blocked, and which node is the primary. [The Databases manual](/docs/databases/) owns the full diagnosis of each; this section gives the first check for each.
+
+Use a read-only diagnostic role and a `psql` service entry, so passwords stay out of command lines and shell history. A service entry is a named section in `~/.pg_service.conf` that holds the connection settings:
+
+```ini
+[<service-name>]
+host=db.example.internal
+port=5432
+dbname=<database>
+user=<diagnostic-role>
+```
+
+Put the password in `~/.pgpass` (one line per connection, in the form `host:port:database:user:password`) and set the file's mode to `0600`, or `psql` ignores it. Grant the diagnostic role the built-in `pg_monitor` role. Without it, the role still sees every session, but in rows for other users' sessions many columns are null, including the state and the query. The count by state below then puts those sessions in one group with an empty state.
 
 Open a diagnostic session through the service entry:
 
@@ -320,7 +339,7 @@ GROUP BY state
 ORDER BY count(*) DESC;
 ```
 
-Idle connections can exhaust the connection limit while the database does little work. Compare application pool sizes and replica counts with the database's limit before you raise it.
+Idle connections can exhaust the connection limit while the database does little work. Compare application pool sizes and replica counts with the database's limit before you raise it. [The Databases manual](/docs/databases/#find-and-free-connections) shows how to find which application holds them.
 
 Find sessions blocked by another session, without terminating either:
 
@@ -330,29 +349,52 @@ FROM pg_stat_activity
 WHERE cardinality(pg_blocking_pids(pid)) > 0;
 ```
 
-An empty result can reflect what your diagnostic role is allowed to see. Know its visibility before you conclude nothing is waiting.
+Each row is a waiting session and the process IDs of the sessions that block it. An empty result means no session waits on a lock at this moment, so run the query again while the failure is happening. To see what the blocking sessions are running, the role needs `pg_monitor`. [Find What Is Blocking a Query](/docs/databases/#find-what-is-blocking-a-query) shows the next step.
 
-Do not promote a standby because one client cannot reach the primary. Establish which node owns the primary role and fence the old one first. Two writable primaries turn an availability incident into divergent data, which is far harder to recover.
+Find out whether the node you are connected to is a primary or a standby. The function returns `t` (true) on a standby and `f` (false) on the primary:
 
-## Diagnose the Front Door
+```sql
+SELECT pg_is_in_recovery();
+```
 
-When internal checks pass but external users fail, follow the same request through public DNS, TLS, the proxy's route selection, the Service, and the backend. Keep the hostname and path constant and change only the boundary you are testing.
+On the primary, list the connected standbys and how far behind each one is:
 
-Send a request for the real hostname to one specific address, bypassing DNS for this test only:
+```sql
+SELECT client_addr, state, replay_lag
+FROM pg_stat_replication;
+```
+
+[Check Replication Lag and Slots](/docs/databases/#check-replication-lag-and-slots) explains the lag columns.
+
+Do not promote a standby because one client cannot reach the primary. First establish which node owns the primary role, then fence the old primary (stop it from accepting writes, for example by shutting it down or cutting its network access). Two writable primaries turn an availability incident into divergent data, which is much harder to recover.
+
+## Find Which Proxy Returned the Error
+
+The **entry proxy** is the load balancer, ingress controller, or reverse proxy that external requests reach first. Look here when internal checks pass but external users fail. Follow the same request through public DNS, TLS, the proxy's route selection, the Service, and the backend. Keep the hostname and path the same, and change only the boundary you are testing.
+
+Send a request for the real hostname to one specific address, bypassing DNS for this test only. `--cacert` names the CA certificate file that `curl` uses to verify the server's certificate, so the test checks TLS instead of skipping verification:
 
 ```console
 $ curl --show-error --resolve app.example.internal:443:192.0.2.20 --cacert lab-root.pem https://app.example.internal/healthz
 ```
 
-Compare the result with a normal request. `--resolve` is a test, not a DNS repair.
+Compare the result with a normal request to the same URL. `--resolve` is a test, not a DNS repair.
 
-Read gateway errors carefully and find out which proxy produced them. RFC 9110 defines `502 Bad Gateway` as an invalid response from the upstream server, `503 Service Unavailable` as the server being temporarily unable to handle the request (often no healthy backends), and `504 Gateway Timeout` as no timely response from upstream. Read that proxy's own error log before you choose a fix. [The NGINX](/docs/nginx/), [HAProxy](/docs/haproxy/), and [Traefik](/docs/traefik/) manuals each show where.
+A request often passes through more than one proxy (a cloud load balancer, then an ingress controller), and any of them can return a gateway error. Find out which proxy produced the status before you choose a fix. RFC 9110 defines these codes:
 
-After a certificate change, test with a fresh connection. Pooled connections can keep working and hide a broken chain or name until they reconnect.
+| Status | Meaning | Usual Cause |
+| --- | --- | --- |
+| `502 Bad Gateway` | The proxy received an invalid response from upstream | Backend crashed, closed the connection, or speaks the wrong protocol |
+| `503 Service Unavailable` | The server is temporarily unable to handle the request | No healthy backends behind the proxy |
+| `504 Gateway Timeout` | The proxy received no timely response from upstream | Backend too slow, or a network path that drops packets |
 
-## Inspect Persistent Storage
+Read that proxy's own error log next. [The NGINX](/docs/nginx/), [HAProxy](/docs/haproxy/), and [Traefik](/docs/traefik/) manuals each show where it is.
 
-Stateful workloads fail when their volumes do. A Pending claim may be waiting on topology, a provisioner, a missing storage class, or capacity. A Bound claim does not prove the pod can mount and use it.
+After a certificate change, test with a new connection. Pooled connections (connections a client keeps open for reuse) can keep working and hide a broken chain or name until they reconnect.
+
+## Check Volume Claims and Mounts
+
+Stateful workloads fail when their volumes fail. A **PersistentVolumeClaim** (PVC, or claim) is a pod's request for storage; it becomes Bound when a volume is assigned to it. A Pending claim may wait on topology (the zone or node the volume must live in), a provisioner (the driver that creates volumes), a missing storage class, or capacity. A Bound claim does not prove the pod can mount and use it.
 
 List the claims in the namespace:
 
@@ -372,17 +414,17 @@ List storage classes and their binding modes:
 $ kubectl get storageclass
 ```
 
-A class with `volumeBindingMode: WaitForFirstConsumer` leaves claims Pending until a pod that uses them is scheduled. Check that pod's scheduling constraints before you treat the provisioner as broken. For attach or mount failures, read the node's events and the storage driver's controller logs.
+A class with `volumeBindingMode: WaitForFirstConsumer` leaves claims Pending until a pod that uses them is scheduled. Check that pod's scheduling constraints before you treat the provisioner as broken. For attach or mount failures, read the node's events and the storage driver's controller logs. [The Kubernetes manual](/docs/kubernetes/#check-storage-claims) covers claims in depth.
 
 :::caution
-Deleting a claim, a volume, or a finalizer can destroy data or skip the storage system's cleanup safeguards. Identify the backing storage, its reclaim policy, and a tested recovery path before any destructive action.
+Deleting a claim, a volume, or a finalizer can destroy data or skip the storage system's cleanup safeguards. A finalizer is a marker that blocks deletion until a controller finishes its cleanup. Identify the backing storage, its reclaim policy, and a tested recovery path before any destructive action.
 :::
 
 If a filesystem is full, decide whether the supported remedy is retention, expansion, or repair. A snapshot is not automatically an independent backup, and the application may need its own consistency procedure. [The Backup and Recovery manual](/docs/backup_recovery/) covers that distinction, and [the Longhorn manual](/docs/longhorn/) covers one storage system in depth.
 
 ## Check Time When Unrelated Services Fail Together
 
-Certificates, tokens, leases, logs, and replication all depend on clocks. When several unrelated services fail at once, a shared clock problem is a cheap thing to rule out.
+Certificates, tokens, leases, logs, and replication all depend on clocks. When several unrelated services fail at once, a shared clock problem is quick to check. The commands below use chrony, a Network Time Protocol (NTP) client and server that many Linux distributions install by default.
 
 Read chrony's estimate of the clock's offset and its synchronization state:
 
@@ -396,17 +438,23 @@ List time sources and which one is selected:
 $ chronyc sources -v
 ```
 
-A reachable source is not necessarily the selected one, and a selected source is not necessarily accurate. Record the offset, the source, and the time of the last update together.
+A reachable source is not always the selected one, and a selected source is not always accurate. Record the offset, the source, and the time of the last update together.
+
+If the host uses systemd-timesyncd instead of chrony, show its server, offset, and last update:
+
+```console
+$ timedatectl timesync-status
+```
 
 :::caution
-Stepping the clock can disrupt databases, leases, authentication, and running jobs. Do not step time as a reflex. Follow your platform's time-recovery procedure and check dependent services afterward.
+Stepping the clock (jumping it to the correct time at once, instead of adjusting it gradually) can disrupt databases, leases, authentication, and running jobs. Do not step time as a reflex. Follow your platform's time-recovery procedure and check dependent services afterward.
 :::
 
-At an isolated site, define the reference clock and how long the site may run without it. Reaching a public NTP name is not a time design for a disconnected network. [The Linux Hardening manual](/docs/linux_hardening/) covers time synchronization configuration.
+At an isolated site, define the reference clock and how long the site may run without it. Reaching a public NTP name is not a time design for a disconnected network. [The Linux Hardening manual](/docs/linux_hardening/#time-sync-as-a-security-control) covers time synchronization configuration, and [the Linux and systemd manual](/docs/linux_systemd/#clock-skew-breaks-tls) covers clock skew that breaks TLS.
 
 ## Read Logs With a Question
 
-Logs answer questions; they do not volunteer causes. Pick a service, a time window, and the event you expect to find before you read.
+Logs do not show the cause on their own. Before you read, decide what you are looking for: a service, a time window, and the event you expect to find.
 
 Read one service's log for the last 15 minutes:
 
@@ -414,33 +462,33 @@ Read one service's log for the last 15 minutes:
 $ journalctl -u <service> --since -15min --no-pager
 ```
 
-When clocks differ between systems, correlate by request identifiers and ordering as well as timestamps. Keep the original timestamps; never edit evidence to fit a preferred timeline.
+When clocks differ between systems, correlate by request identifiers and order of events as well as timestamps. Keep the original timestamps; never edit evidence to fit a preferred timeline.
 
-A missing log line has several explanations: the request never arrived, the log level filtered it, the process died before flushing, or log collection failed. Check the application's local log before you blame the central log store. [The Observability manual](/docs/observability/) covers querying central logs with LogQL.
+A missing log line has several explanations: the request never arrived, the log level filtered it, the process died before it wrote the line, or log collection failed. Check the application's local log before you blame the central log store. [The Observability manual](/docs/observability/#query-logs-with-loki) covers querying central logs with LogQL, the query language of the Loki log store.
 
 ## Prove Alert Delivery Separately From Detection
 
-If the outage was found by a user rather than by an alert, the alerting path failed too, and it needs its own triage. An alert rule firing does not prove a person was notified. Trace rule evaluation, routing, grouping, delivery, and receipt, and look for rejected requests and retries at the notification service.
+If a user found the outage before an alert did, the alerting path failed too, and it needs its own triage. An alert rule that fires does not prove that a person was notified. Trace each step: rule evaluation, routing, grouping, delivery, and receipt. Look for rejected requests and retries at the notification service.
 
-Send a synthetic alert with an obvious test label to an agreed recipient. Confirm delivery and acknowledgment, then resolve it. Never cause a real incident to test the pager.
+Send a test alert with an obvious test label to an agreed recipient. Confirm delivery and acknowledgment, then resolve it. Never cause a real incident to test the pager.
 
-A **dead man's switch** is an alert that always fires, watched by an outside system that pages when the alert stops arriving. It only works when the watcher shares no failure with what it watches; if both run at the same site, losing the site silences both. Test loss of the heartbeat and loss of the notification path as separate cases.
+A **heartbeat alert** (often called a dead man's switch) is an alert that always fires, watched by an outside system that pages when the alert stops arriving. It works only when the watcher shares no failure with what it watches. If both run at the same site, losing the site silences both. Test loss of the heartbeat and loss of the notification path as separate cases. [The Observability manual](/docs/observability/#monitor-the-monitoring) shows how to set one up.
 
-Give every critical channel a named on-call owner and a response expectation. A delivered message that nobody is responsible for reading is still a failure. [The Observability manual](/docs/observability/) shows how to check Alertmanager routing with `amtool`.
+Give every critical channel a named on-call owner and a response expectation. A delivered message that nobody is responsible for reading is still a failure. [The Prometheus manual](/docs/prometheus/#test-routes-and-manage-silences) shows how to test Alertmanager (the Prometheus component that routes alerts to people) with `amtool`, and [Alerts Fire but No Notification Arrives](/docs/prometheus/#alerts-fire-but-no-notification-arrives) covers delivery failures.
 
 ## Make One Repair and Verify Recovery
 
-Once evidence points at a cause, change one thing. Write down the effect you expect before you apply the change, and the result that would show it made things worse. Keep the prior configuration and whatever you need to undo it.
+Once the evidence points at a cause, change one thing, inside your [change boundary](#set-a-change-boundary-before-any-repair). Before you apply the change, write down the effect you expect and the result that would show it made things worse. Keep the prior configuration and whatever you need to undo the change.
 
-After the change, repeat the original failing operation from an affected client. Also test a neighboring operation, and test that something which should be refused still is if the change touched authorization. A green service status is not proof of recovery.
+After the change, repeat the original failing operation from an affected client. Also test a neighboring operation. If the change touched authorization, test that a request that should be refused is still refused. A green service status does not prove recovery.
 
 Watch long enough to cover the relevant retry, cache refresh, or token expiry. A stale cache can make the first request succeed while the fault returns at the next refresh.
 
-If the repair was a mitigation, label it that way. Record the open root-cause question and the condition under which the mitigation must be removed or replaced.
+If the repair was a mitigation (it removed the symptom but not the cause), label it that way. Record the open root-cause question and the condition under which the mitigation must be removed or replaced.
 
 ## Write the Incident Note Before Context Disappears
 
-The note is what the next on-call engineer reads, so keep it factual and separate what you saw from what you concluded. Use this structure:
+The incident note is what the next on-call engineer reads, so keep it factual and separate what you saw from what you concluded. Build it from the running note you kept during the response, using this structure:
 
 | Field | Record |
 | --- | --- |
@@ -456,7 +504,27 @@ Do not describe a dependency outage as an application fix, a restart as a root c
 
 ## When It Breaks
 
-Triage fails in recognizable ways. Each entry below is a pattern in how a response goes wrong, the reason behind it, and the habit that prevents it.
+The first entry covers losing your main diagnostic tool during an outage. The rest describe common ways an incident response goes wrong: each gives the symptom, the cause, a check that confirms it, and the habit that fixes it.
+
+### kubectl Hangs or Is Refused During the Outage
+
+Symptom: `kubectl` commands hang, time out, or fail with `Unable to connect to the server`, `Unauthorized`, `Forbidden`, or an `x509` certificate error.
+
+Causes, most likely first: the control plane or your network path to it is down; your credentials expired; your role lacks permission; the context points at the wrong cluster or CA; the client or server clock is wrong.
+
+Check: show which server address and user the current context uses:
+
+```console
+$ kubectl config view --minify
+```
+
+Probe the API server's liveness with a short timeout, so the command fails fast instead of hanging:
+
+```console
+$ kubectl get --raw='/livez' --request-timeout=5s
+```
+
+Fix: a timeout or refused connection means the control plane or the path to it is down, so continue on the hosts and follow [API Server Unreachable](/docs/kubernetes/#api-server-unreachable). `Unauthorized` means renew your credentials, and `Forbidden` means ask for the role you need; neither means the cluster is down. An `x509` error means the wrong context or CA, or a [clock problem](#check-time-when-unrelated-services-fail-together). [Context or Auth Errors](/docs/kubernetes/#context-or-auth-errors) covers each message.
 
 ### Several People Changed Things and Nobody Knows What Fixed It
 
@@ -464,23 +532,39 @@ Symptom: the service recovered, but three engineers restarted, scaled, and edite
 
 Cause: no single person owned changes, so effects overlapped and the cause cannot be reconstructed. The fault may return with no record of what cured it.
 
-Fix: name one person who approves every change during the incident, announce each change before making it, and log it with a timestamp. Others observe and report.
+Check: list the rollout history of each affected workload:
+
+```console
+$ kubectl -n <namespace> rollout history deployment/<deployment>
+```
+
+Compare those revisions and the events for the same time window with the changes in the incident note. A change that appears in the cluster but not in the note is one that nobody announced.
+
+Fix: name one person who approves every change during the incident (often called the incident commander). Announce each change before you make it, and log it with a timestamp. Everyone else observes and reports.
 
 ### The Restart Fixed It, Then It Came Back
 
 Symptom: a restart cleared the errors, and the same failure returned hours later.
 
-Cause: the restart reset a symptom (a full connection pool, a leaked file handle, a stale cache) without touching the cause, and the evidence that would have shown the cause died with the old process.
+Cause: the restart reset a symptom (a full connection pool, a leaked file handle, a stale cache) without touching the cause, and the evidence that would have shown the cause was lost with the old process.
+
+Check: compare the time the failure returned with the restart time and with any interval in the system, such as a cache refresh, a token lifetime, or the time a pool takes to fill. A failure that returns after the same interval each time points at that interval.
 
 Fix: before the next restart, keep the previous container's log (`kubectl logs --previous`), the relevant metrics window, and a thread dump or connection count if the runtime offers one. Record the restart as a mitigation and keep the root-cause question open.
 
 ### The Evidence Was Gone Before Anyone Read It
 
-Symptom: by the time someone looks, the crashed pod is replaced, the events have expired, and the journal only covers the current boot.
+Symptom: by the time someone looks, the crashed pod is replaced, the events have expired, and the journal covers only the current boot.
 
-Cause: the first actions destroyed state: a deleted pod, a rolled deployment, a reboot on a host without persistent journal storage.
+Cause: the first actions destroyed state: a deleted pod, a rolled-out deployment, or a reboot on a host that keeps its journal only in memory.
 
-Fix: make "save the first error" step 3 of every response. Copy `describe` output, previous logs, and events into the incident note first. Configure persistent journals and central log shipping before the next incident; see [the Linux and systemd manual](/docs/linux_systemd/).
+Check: list the boots the host's journal still holds. If only the current boot appears on a host that has rebooted before, the journal is kept only in memory:
+
+```console
+$ journalctl --list-boots
+```
+
+Fix: save the first error before any restart, as step 2 of [the first five minutes](#spend-the-first-five-minutes-in-this-order) says. Copy `describe` output, previous logs, and events into the incident note first. Before the next incident, configure persistent journals and central log shipping; see [Read the Journal](/docs/linux_systemd/#read-the-journal) in the Linux and systemd manual.
 
 ### The Team Debugged the Wrong Cluster
 
@@ -488,13 +572,17 @@ Symptom: commands show a healthy system while users report failures, or a change
 
 Cause: the terminal's Kubernetes context or SSH session pointed at another environment.
 
-Fix: run `kubectl config current-context` at the start of every session and before every change, and put the context in the shell prompt. [The Kubernetes manual](/docs/kubernetes/) covers contexts.
+Check: `kubectl config view --minify` shows the server address the context uses, which you can compare with the affected environment.
+
+Fix: run `kubectl config current-context` at the start of every session and before every change, and show the context in the shell prompt. [The Kubernetes manual](/docs/kubernetes/#choose-the-cluster-and-namespace) covers contexts.
 
 ### Every Health Check Is Green but Users Still Fail
 
 Symptom: dashboards and health endpoints report healthy while users get errors.
 
-Cause: the checks test something other than the failing operation, such as a `/healthz` that never touches the database, or a probe from inside the cluster when users come through the front door.
+Cause: the checks test something other than the failing operation. Examples are a `/healthz` endpoint that never touches the database, or a probe from inside the cluster when users come through the entry proxy.
+
+Check: from one affected client, run the health check and the user's operation one after the other. If the health check passes and the operation fails, the check does not cover the failing path.
 
 Fix: reproduce the user's exact operation from the user's side of the network, and compare it with a control. Afterward, add a check that exercises that operation end to end.
 
@@ -504,15 +592,19 @@ Symptom: the struggling component degrades further while you investigate.
 
 Cause: an unbounded `kubectl get` across all namespaces against an overloaded API server, a new debug pod that cannot pull its image during a registry outage, or a heavy query against a saturated database.
 
-Fix: bound every query by namespace, label, time window, or `--tail`. Use diagnostic pods and tools that already exist. Read state from the cheapest source first, such as the host before the API, and the database's statistics views before ad hoc queries.
+Check: compare the time the component got worse with the command times in your incident note.
 
-### The Team Chased One Theory for an Hour
+Fix: limit every query by namespace, label, time window, or `--tail`. Use diagnostic pods and tools that already exist. Read state from the cheapest source first, such as the host before the API, and the database's statistics views before ad hoc queries.
 
-Symptom: everyone works on "it is DNS" while evidence that does not fit piles up unread.
+### The Team Followed One Theory for an Hour
+
+Symptom: everyone works on "it is DNS" while evidence that does not fit is left unread.
 
 Cause: the first plausible hypothesis became the only one, and observations were read as support instead of tested against a disproof.
 
-Fix: write down at least two hypotheses with the observation that would disprove each. When a test does not match a prediction, drop or revise the theory instead of explaining the result away.
+Check: read the incident note. If every test in it targets the same hypothesis and none could have proved it wrong, the team is following one theory.
+
+Fix: write down at least two hypotheses, each with the observation that would disprove it. When a test does not match a prediction, drop or revise the theory instead of explaining the result away.
 
 ## Quick Reference
 
@@ -534,21 +626,27 @@ The first command for each question:
 | Question | Command |
 | --- | --- |
 | Which cluster is this terminal on | `kubectl config current-context` |
+| Which server and user does it use | `kubectl config view --minify` |
+| Is the API server alive at all | `kubectl get --raw='/livez' --request-timeout=5s` |
 | Is the host under pressure | `uptime`, `free -h`, `df -h`, `df -i` |
 | What failed on the host | `systemctl --failed --no-pager` |
-| Kernel errors | `sudo journalctl -k --since -15min --no-pager` |
+| Did the kernel log errors | `sudo journalctl -k --since -15min --no-pager` |
+| Does the journal survive reboots | `journalctl --list-boots` |
 | Are nodes ready | `kubectl get nodes -o wide` |
 | Is the API server ready | `kubectl get --raw='/readyz?verbose'` |
-| Why is this pod unhappy | `kubectl -n <namespace> describe pod <pod>` |
+| What is wrong with this pod | `kubectl -n <namespace> describe pod <pod>` |
 | Why did it crash | `kubectl -n <namespace> logs <pod> -c <container> --previous` |
 | What happened recently | `kubectl events -n <namespace>` |
 | Does the Service have backends | `kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service>` |
 | Is it the resolver or the server | `resolvectl query <name>` against `dig @<server> <name>` |
+| Is the identity provider's issuer right | `curl --fail --silent --show-error https://<issuer>/.well-known/openid-configuration` |
 | Is the registry reachable | `curl -sS -D - -o /dev/null https://<registry>/v2/` |
 | Is a session blocked | `SELECT pid, pg_blocking_pids(pid) FROM pg_stat_activity ...` |
+| Is this database node a standby | `SELECT pg_is_in_recovery();` |
 | Bypass DNS for one request | `curl --resolve <name>:443:<address> https://<name>/` |
 | Is a claim stuck | `kubectl -n <namespace> describe pvc <claim>` |
-| Is the clock right | `chronyc tracking` |
+| Is the clock right | `chronyc tracking`, or `timedatectl timesync-status` with systemd-timesyncd |
+| What changed in this workload | `kubectl -n <namespace> rollout history deployment/<deployment>` |
 
 ## Sources
 
@@ -557,13 +655,20 @@ The first command for each question:
 - [EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/): the `kubernetes.io/service-name` label and the Endpoints deprecation.
 - [Debugging DNS Resolution](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/): in-cluster resolver tests.
 - [kubectl events](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_events/): `--for`, `--types`, and `--watch`.
-- [Kubernetes API health endpoints](https://kubernetes.io/docs/reference/using-api/health-checks/): `/readyz?verbose` and the deprecated `/healthz`.
+- [kubectl reference](https://kubernetes.io/docs/reference/kubectl/kubectl/): the global `--request-timeout` flag.
+- [kubectl rollout history](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_history/): revisions of a workload.
+- [Liveness, Readiness, and Startup Probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/): what a failing liveness probe does.
+- [Kubernetes API health endpoints](https://kubernetes.io/docs/reference/using-api/health-checks/): `/livez`, `/readyz?verbose`, and the deprecated `/healthz`.
 - [kube-apiserver reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/): `--event-ttl` default of one hour.
 - [Persistent Volumes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/): claims, binding, and reclaim policy.
-- [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): kernel and unit queries with relative times.
+- [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): kernel and unit queries with relative times, and `--list-boots`.
 - [chronyc 4.9](https://chrony-project.org/doc/4.9/chronyc.html): `tracking` and `sources` output.
-- [PostgreSQL 19 cumulative statistics views](https://www.postgresql.org/docs/19/monitoring-stats.html): `pg_stat_activity` and `pg_stat_replication`.
+- [timedatectl(1)](https://www.freedesktop.org/software/systemd/man/latest/timedatectl.html): `timesync-status` for hosts that use systemd-timesyncd.
+- [PostgreSQL 19 cumulative statistics views](https://www.postgresql.org/docs/19/monitoring-stats.html): `pg_stat_activity`, `pg_stat_replication`, and who can see other sessions.
 - [PostgreSQL 19 session information functions](https://www.postgresql.org/docs/19/functions-info.html): `pg_blocking_pids`.
+- [PostgreSQL 19 system administration functions](https://www.postgresql.org/docs/19/functions-admin.html): `pg_is_in_recovery`.
+- [PostgreSQL 19 connection service file](https://www.postgresql.org/docs/19/libpq-pgservice.html) and [password file](https://www.postgresql.org/docs/19/libpq-pgpass.html): `~/.pg_service.conf`, `~/.pgpass`, and the `0600` permission rule.
+- [PostgreSQL 19 predefined roles](https://www.postgresql.org/docs/19/predefined-roles.html): `pg_monitor` and `pg_read_all_stats`.
 - [RFC 9110, HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html): meanings of 401, 403, 502, 503, and 504.
 - [OCI Distribution Specification](https://github.com/opencontainers/distribution-spec/blob/main/spec.md): the `GET /v2/` endpoint.
 - [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html): the `/.well-known/openid-configuration` document.

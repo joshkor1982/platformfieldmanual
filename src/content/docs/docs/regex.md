@@ -10,35 +10,66 @@ Download the [Regex PDF](/field-manuals/regex.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers regular expressions as you meet them in platform work: the syntax, character classes, anchors, groups, lookarounds, the differences between engines that make a pattern behave differently when it moves between tools, worked one-liners for `grep`, `sed`, `awk`, ripgrep and jq, and the performance failure that turns a one-line pattern into an outage. How each command-line tool reads files, edits in place and chains in a pipeline belongs to [the Shell and Coreutils manual](/docs/shell_coreutils/); this manual owns the pattern language.
+This manual covers regular expressions as you meet them in platform work: the syntax, character classes, flags, anchors, groups, lookarounds, the differences between engines that make a pattern behave differently when it moves between tools, worked one-liners for `grep`, `sed`, `awk`, ripgrep and jq, and the performance failure that turns a one-line pattern into an outage. How each command-line tool reads files, edits in place and chains in a pipeline belongs to [the Shell and Coreutils manual](/docs/shell_coreutils/); this manual owns the pattern language. You need a terminal and basic shell use. Where to start: if a pattern matches nothing or the wrong text, go to [When It Breaks](#when-it-breaks). If a pattern makes a service hang, go to [Catastrophic Backtracking](#catastrophic-backtracking-and-how-to-avoid-it). If you are moving a pattern to another tool or language, check the table in [How the Flavors Differ](#how-the-flavors-differ).
 
-It was checked on 2026-12-09 against each engine's own documentation: GNU grep 3.12 and GNU sed 4.10, the BSD `grep` and `sed` in macOS 26, PCRE2 10.49, Perl 5.44.0, Python 3.14 and 3.15, Node.js 24 and 26 (the Maintenance and Active LTS lines), Go 1.27, the Rust `regex` crate 1.13.2, ripgrep 16.0.0 and jq 1.8.2. Where a behavior belongs to one engine, the engine is named inline. Placeholders sit in angle brackets, and every shell example uses the fixture built in [One-Liners by Tool](#one-liners-by-tool) unless it builds its own.
+It was checked on 2026-12-09 against each engine's own documentation: GNU grep 3.12 and GNU sed 4.10, the BSD `grep` and `sed` in macOS 26, PCRE2 10.49, Perl 5.44.0, Python 3.14 and 3.15, Node.js 24 and 26 (the Maintenance and Active LTS lines), Go 1.27, the Rust `regex` crate 1.13.2, ripgrep 16.0.0 and jq 1.8.2. Where a behavior belongs to one engine, the engine is named inline. Every shell example uses the fixture built in [One-Liners by Tool](#one-liners-by-tool) unless it builds its own.
 
 ## What Regular Expressions Are
 
-A regular expression, or **regex**, is a small pattern language for describing text. The pattern `status=5[0-9][0-9]` means "the letters `status=`, then a `5`, then any two digits", so it matches `status=500` and `status=503` in a log line and skips `status=200`. Most characters in a pattern match themselves. A few **metacharacters**, such as `.`, `*`, `[` and `(`, have special meanings that let one pattern describe many strings.
+A regular expression, or **regex**, is a small pattern language for describing text. The pattern `status=5[0-9][0-9]` means "the letters `status=`, then a `5`, then any two digits", so it matches `status=500` and `status=503` in a log line and skips `status=200`. Most characters in a pattern match themselves. A few **metacharacters**, such as `.`, `*`, `[` and `(`, have special meanings that let one pattern describe many strings. The text the pattern runs against is the **subject**: a log line, a file, or a string in your program.
 
-You meet regexes all over a platform: searching logs with `grep`, rewriting config with `sed`, matching labels in [Prometheus](/docs/prometheus/) queries and alert routes, matching request paths in [nginx](/docs/nginx/) `location` blocks, and validating input in application code. The program that runs a pattern is a regex **engine**, and the dialect it accepts is its **flavor**. The flavors share a common core and differ at the edges, so a pattern that works in Python can fail to compile in Go or match different text in `grep`. Most regex bugs live in those edges, which is why this manual names the engine for every behavior that is not universal.
+You meet regexes all over a platform: searching logs with `grep`, rewriting config with `sed`, matching labels in [Prometheus](/docs/prometheus/) queries and alert routes, matching request paths in [nginx](/docs/nginx/) `location` blocks, and validating input in application code. The program that runs a pattern is a regex **engine**, and the dialect it accepts is its **flavor**. The flavors share a common core and differ at the edges, so a pattern that works in Python can fail to compile in Go or match different text in `grep`. Many regex bugs come from those differences, which is why this manual names the engine for every behavior that is not universal.
+
+Four flavors appear throughout this manual:
+
+* **POSIX BRE and ERE.** POSIX is the Unix portability standard that `grep`, `sed` and `awk` follow. It defines Basic Regular Expressions (BRE), the default in `grep` and `sed`, and Extended Regular Expressions (ERE), which you select with `grep -E` and `sed -E` and which `awk` always uses.
+* **PCRE2.** Perl Compatible Regular Expressions, version 2, is a C library that copies Perl's syntax. `grep -P`, `rg -P`, `pcre2grep` and many servers use it.
+* **The language engines.** Python's `re`, JavaScript's `RegExp`, Java and .NET each have their own engine with Perl-style syntax.
+* **RE2 and its relatives.** RE2 is Google's linear-time regex library. Go's `regexp` package and Rust's `regex` crate follow the same design. This manual calls the three of them **RE2-class** engines.
 
 ## The Two Engine Families
 
-Nearly every surprising regex behavior traces back to one split.
+Most surprising regex behavior comes from one split in how engines work. Knowing which family an engine belongs to tells you which features it has and how fast it runs on bad input.
 
-A **backtracking engine** walks the pattern like a depth-first search: at each choice point (alternation, a quantifier that could match more or fewer times) it picks a branch, remembers the alternative, and backtracks into it on failure. Perl, PCRE2, Python, JavaScript, Java, Ruby, and .NET all work this way. The power (backreferences, lookarounds, conditionals) and the cost (unbounded search time on some inputs) come from the same mechanism.
+A **backtracking engine** tries one path through the pattern at a time. At each choice point (alternation, or a quantifier that could match more or fewer times) it picks a branch, remembers the other options, and goes back to try them when the branch fails. Perl, PCRE2, Python, JavaScript, Java, Ruby, and .NET all work this way. The same mechanism gives them their extra features (backreferences, lookarounds, conditionals) and their risk: on some inputs the search time has no upper bound.
 
-An **automata engine** compiles the pattern into a finite state machine that reads the input once, tracking every possible match state at once. Nothing is ever retried, so matching is linear in the input length for every pattern the engine accepts. RE2, Go's `regexp`, and Rust's `regex` crate (the engine inside ripgrep) all work this way. The price is features: no backreferences, no lookarounds, ever, by design, not by oversight.
+An **automata engine** compiles the pattern into a finite state machine that reads the input once and tracks every possible match state at the same time. It never retries, so matching time grows in proportion to the input length for every pattern the engine accepts. The RE2-class engines (RE2, Go's `regexp`, and Rust's `regex` crate, which is the engine inside ripgrep) work this way. The cost is features: they have no backreferences and no lookarounds. This is a design decision, and no flag turns those features on.
+
+The families also differ in which match they report when several alternatives can match at the same position. A **leftmost-first** engine (every engine in this manual except the POSIX tools) reports the first alternative, in pattern order, that leads to a match. A **leftmost-longest** engine (POSIX `grep`, `sed` and `awk`) reports the longest match.
+
+POSIX `grep -E` reports the longest alternative:
+
+```console
+$ echo foobar | grep -oE 'foo|foobar'
+```
+
+```text
+foobar
+```
+
+Python reports the first alternative that matches:
+
+```console
+$ python3 -c "import re; print(re.search('foo|foobar', 'foobar').group())"
+```
+
+```text
+foo
+```
+
+Put longer alternatives first in every engine except the POSIX tools. In the POSIX tools the order does not change the result.
+
+This table maps the three most common symptoms to their family:
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | "This pattern hangs the service" | Backtracking family, unbounded search | See [Catastrophic Backtracking](#catastrophic-backtracking-and-how-to-avoid-it) |
-| "Go/Rust rejects `(?=...)` or `\1`" | Automata family, structural feature boundary | Restructure the pattern; there is no flag to enable it |
-| "Same alternation matches different text in different tools" | Match-selection rule differs | POSIX tools are leftmost-longest; everything else is leftmost-first |
+| "Go/Rust rejects `(?=...)` or `\1`" | Automata family, the feature does not exist | Restructure the pattern; there is no flag to enable it |
+| "Same alternation matches different text in different tools" | Match rule differs | POSIX tools are leftmost-longest; everything else is leftmost-first |
 
-Run `foo|foobar` against `foobar`: POSIX `grep -E` prints `foobar`, every other engine in this manual prints `foo`. Order alternatives longest-first everywhere except the POSIX tools, where it cannot matter.
+## Metacharacters and Escaping
 
-## Metacharacters
-
-Twelve characters are special outside a character class in every modern (non-POSIX-BRE) flavor:
+Metacharacters are the characters that do not match themselves. You need to know them for two reasons: to read a pattern, and to escape them when you mean the literal character. Twelve characters are special outside a character class in every flavor except POSIX BRE:
 
 ```text
 . ^ $ * + ? ( ) [ { | \
@@ -52,11 +83,15 @@ Twelve characters are special outside a character class in every modern (non-POS
 | `*` `+` `?` `{` | Quantifiers |
 | `(` `)` `|` | Groups and alternation |
 | `[` | Start of a character class |
-| `\` | Escape: flips the next character between literal and special |
+| `\` | Escape: switches the next character between literal and special |
 
-POSIX BRE (the `grep` and `sed` default) inverts part of this list: `(`, `)`, `{`, `+`, `?`, and `|` are literals there unless escaped. Escape a metacharacter whenever you mean it literally, even where an engine would forgive you (`1\.2\.3`, `\$HOME`); the pattern then means the same thing in every flavor.
+Multiline mode is a flag, described in [Flags That Change Matching](#flags-that-change-matching).
 
-Escaping untrusted text by hand is a bug waiting to happen. Use the library call instead of writing your own escaper.
+POSIX BRE (the `grep` and `sed` default) reverses part of this list: `(`, `)`, `{`, `+`, `?`, and `|` are literals there unless escaped. Escape a metacharacter whenever you mean it literally, even where an engine would accept it unescaped (`1\.2\.3`, `\$HOME`). The pattern then means the same thing in every flavor.
+
+When the text you want to match comes from a user, a file or another program, do not escape it by hand, because it is easy to miss a character. Call the library's escape function instead: `re.escape()` in Python, `RegExp.escape()` in JavaScript (Node.js 24 and later), `regexp.QuoteMeta()` in Go, and `regex::escape()` in Rust. At the shell, use `grep -F`, which treats the whole search text as literal.
+
+This Python call escapes a version string, and the line after it shows the result:
 
 ```python
 import re
@@ -69,7 +104,7 @@ re.escape('1.2.3 (beta)')
 
 ## Character Classes
 
-A character class matches exactly one character from a listed set.
+Metacharacters describe structure; a character class describes which characters are allowed at one position. A character class matches exactly one character from a listed set.
 
 | Syntax | Matches |
 | --- | --- |
@@ -78,7 +113,7 @@ A character class matches exactly one character from a listed set.
 | `[^0-9]` | One character that is not a digit; still matches exactly one character |
 | `[]a]`, `[a-]`, `[^^]` | Literal `]`, `-`, `^` by placement (first, last, not-first) |
 
-`[A-z]` is a classic bug: it also matches `[`, `\`, `]`, `^`, `_`, and a backtick, because the range runs by code point, not by alphabet. A negated class matches a newline unless you exclude it explicitly, which bites multiline tool users.
+`[A-z]` is a common bug: it also matches `[`, `\`, `]`, `^`, `_`, and a backtick, because the range runs by code point (the character's number in the character set), not by alphabet. A negated class such as `[^"]` matches a newline unless you exclude it explicitly. That matters when a pattern searches across lines, for example with `rg -U`.
 
 ### Shorthand Classes
 
@@ -90,20 +125,20 @@ A character class matches exactly one character from a listed set.
 
 None of the three are POSIX. GNU `grep` documents `\w` and `\s` as extensions but not `\d`: since grep 3.8 it prints `warning: stray \ before d` and matches a literal letter `d`, which is never what you meant. The BSD `grep` in macOS accepts all three. Write `[0-9]` or a POSIX named class instead when the script must run on both.
 
-Their meaning also moves with Unicode, and this is not trivia:
+Their meaning also changes with Unicode support, and that changes what a validator accepts:
 
 | Engine | `\w` on `café` | `\d` on the Arabic-Indic digit `٣` |
 | --- | --- | --- |
 | Python `re`, Rust `regex`, Perl, `pcre2grep -u` | Unicode: matches in full | Matches |
 | JavaScript, Go `regexp`, PCRE2 library default, GNU `grep -P` | ASCII only: stops at `caf` | No match |
 
-PCRE2 switches to the Unicode reading only when the program enables its UCP option; `pcre2grep -u` does, and GNU `grep -P` deliberately does not.
+PCRE2 switches to the Unicode reading only when the program enables its UCP (Unicode character properties) option; `pcre2grep -u` does, and GNU `grep -P` deliberately does not.
 
-Validation patterns almost always want the ASCII reading (`[0-9]`, or `re.ASCII` in Python) so a downstream parser cannot be surprised by a non-ASCII digit; text-processing patterns usually want the Unicode reading.
+Validation patterns almost always want the ASCII reading (`[0-9]`, or `re.ASCII` in Python) so a downstream parser never receives a non-ASCII digit. Text-processing patterns usually want the Unicode reading.
 
 ### POSIX Named Classes
 
-Inside brackets, `[:digit:]`, `[:alpha:]`, `[:alnum:]`, `[:space:]`, `[:upper:]`, `[:lower:]`, `[:punct:]`, `[:xdigit:]`, `[:blank:]` (space and tab only), `[:cntrl:]`, `[:print:]`, and `[:graph:]` work in `grep`, `sed`, `awk`, PCRE2, Go, and Rust. The double bracket is not a typo: the named class is one element inside an ordinary class, so `[^[:space:]]` and `[[:alpha:]_-]` both work.
+Inside brackets, `[:digit:]`, `[:alpha:]`, `[:alnum:]`, `[:space:]`, `[:upper:]`, `[:lower:]`, `[:punct:]`, `[:xdigit:]`, `[:blank:]` (space and tab only), `[:cntrl:]`, `[:print:]`, and `[:graph:]` work in `grep`, `sed`, `awk`, PCRE2, Go, and Rust. The double bracket is correct: the named class is one element inside an ordinary class, so `[^[:space:]]` and `[[:alpha:]_-]` both work.
 
 ```console
 $ echo 'abc123' | grep -oE '[[:digit:]]+'
@@ -117,7 +152,7 @@ Python and JavaScript misparse `[[:digit:]]` as an ordinary class containing `[`
 
 ### Unicode Property Escapes
 
-`\p{...}` matches by Unicode property and is the correct way to say "a letter in any script."
+`\p{...}` matches by Unicode property and is the correct way to say "a letter in any script." For example, `\p{L}` means any letter.
 
 ```console
 $ rg -o '\p{L}+' <<< 'café'
@@ -127,27 +162,64 @@ $ rg -o '\p{L}+' <<< 'café'
 café
 ```
 
-PCRE2 (in UTF mode), Perl, Java, Go, and Rust accept `\p{L}` and friends. JavaScript needs the `u` or `v` flag or it silently matches the four literal characters `p{L}`. Python's `re` rejects `\p` outright with `bad escape \p`; the third-party `regex` package adds it.
+PCRE2 (in UTF mode), Perl, Java, Go, and Rust accept `\p{L}` and the other property escapes. JavaScript needs the `u` or `v` flag; without it, the pattern silently matches the four literal characters `p{L}`. Python's `re` rejects `\p` outright with `bad escape \p`; the third-party `regex` package adds it.
 
 ### The Dot
 
-`.` matches any character except newline, in every flavor. In the line-based tools this is invisible; in a language engine it means `a.c` fails against `"a\nc"` until you add a flag: Python `re.S`, JavaScript `/s`, Go and Rust `(?s)`. The portable way to say "anything including newlines" with no flag is `[\s\S]`, which also self-documents in review.
+`.` matches any character except newline, in every flavor. In the line-based tools you never notice, because each line is searched on its own. In a language engine it means `a.c` fails against `"a\nc"` until you add the dotall flag described in the next section. The portable way to say "anything including newlines" with no flag is `[\s\S]`, and a reviewer can read its intent without checking which flags are set.
+
+## Flags That Change Matching
+
+A flag (also called a modifier) changes how the whole pattern, or one part of it, matches. You set a flag outside the pattern, as a tool option or a language argument, or inside the pattern with an inline form such as `(?i)`. Four flags cover nearly all daily use:
+
+| Flag | Effect | Inline | Python | JavaScript | Command line |
+| --- | --- | --- | --- | --- | --- |
+| Case-insensitive | `a` also matches `A` | `(?i)` | `re.I` | `/i` | `grep -i`, `rg -i`, `sed 's/.../.../I'`, jq `"i"` |
+| Multiline | `^` and `$` match at every line, not only at the ends of the subject | `(?m)` | `re.M` | `/m` | Line tools already search one line at a time |
+| Dotall | `.` also matches newline | `(?s)` | `re.S` | `/s` | `rg -U --multiline-dotall` |
+| Verbose | Spaces and `#` comments inside the pattern are ignored | `(?x)` | `re.X` | none | none |
+
+The inline forms work in PCRE2, Perl, Java, Python and Rust. Go accepts `(?i)`, `(?m)` and `(?s)` but not `(?x)`. JavaScript has no inline form that applies to the whole pattern; Node.js 24 and later accept the scoped form `(?i:...)`, which applies the flag only inside the group.
+
+An inline flag at the start of a Python pattern turns on case-insensitive matching:
+
+```console
+$ python3 -c "import re; print(re.search(r'(?i)error', 'ERROR: disk full').group())"
+```
+
+```text
+ERROR
+```
+
+Python 3.11 and later reject an inline flag anywhere except the start, with `global flags not at the start of the expression`. Use the scoped form `(?i:error)` to apply a flag to part of a pattern.
+
+POSIX `awk` has no case-insensitive flag. Lowercase the input before the match instead:
+
+```console
+$ echo 'ERROR: disk full' | awk 'tolower($0) ~ /error/'
+```
+
+```text
+ERROR: disk full
+```
+
+One more letter looks like a flag but means something else. `g` in `sed` (`s/a/b/g`) and in JavaScript (`/a/g`) means "every match, not only the first". It does not change what the pattern matches.
 
 ## Anchors and Boundaries
 
-Anchors match a position, not a character, and cost nothing to add.
+Flags change what the pattern matches; anchors control where it may match. Anchors match a position, not a character, and adding one costs nothing.
 
 | Syntax | Matches At | Notes |
 | --- | --- | --- |
-| `^` | Start of subject; after each newline with `m`/multiline | In line tools (`grep`, `sed`, `awk`), always start of line |
-| `$` | End of subject; before each newline with `m` | Python, PCRE2, Perl and Java also match immediately before a final newline |
+| `^` | Start of subject; after each newline with multiline | In line tools (`grep`, `sed`, `awk`), always start of line |
+| `$` | End of subject; before each newline with multiline | Python, PCRE2, Perl and Java also match immediately before a final newline |
 | `\A` | Start of subject, under every flag | Not in JavaScript or POSIX |
 | `\z` | Absolute end of subject | Python 3.14 and later; not in JavaScript or POSIX |
 | `\Z` | Python: absolute end. PCRE2, Perl, Java: end or before a final newline | Rejected by Go and Rust |
 | `\b` | Between a word and a non-word character | Defined by the engine's own `\w`; `[\b]` inside a class is backspace, not a boundary |
 | `\B` | Everywhere `\b` does not match | |
 
-The `$` newline grace is a real validation hole:
+In Python, PCRE2, Perl and Java, `$` also matches just before a final newline. That lets a validator accept input with a newline on the end:
 
 ```console
 $ python3 -c "import re; print(bool(re.match(r'^\d+$', '42\n')))"
@@ -157,6 +229,8 @@ $ python3 -c "import re; print(bool(re.match(r'^\d+$', '42\n')))"
 True
 ```
 
+JavaScript's `$` matches only at the true end, so the same test fails there:
+
 ```console
 $ node -e "console.log(/^\d+$/.test('42\n'))"
 ```
@@ -165,9 +239,9 @@ $ node -e "console.log(/^\d+$/.test('42\n'))"
 false
 ```
 
-For validation, prefer `re.fullmatch()` in Python, `matches()` in Java, or `\A...\z` over `^...$` when the engine's `$` has newline grace. And watch `(?m)^[a-z]+$` style per-line validation: it approves `"safe\nrm -rf /"` because each line passes independently.
+For validation, prefer `re.fullmatch()` in Python, `matches()` in Java, or `\A...\z` over `^...$` when the engine's `$` also matches before a final newline. Do not combine `^...$` validation with multiline mode: `(?m)^[a-z]+$` approves `"safe\nrm -rf /"` because each line passes on its own.
 
-Anchoring is also the cheapest performance fix in the language. The same failing search, with and without an anchor:
+Anchoring is also the cheapest performance fix in the language. This script runs the same failing search with and without an anchor:
 
 ```console
 $ python3 -c "
@@ -185,20 +259,36 @@ a+$ 0.8113 s
 ^a+$ 0.0001 s
 ```
 
-Your timings will differ; the gap will not. Same engine, same input, same answer. The only difference is that `^` pins the attempt to position zero instead of retrying at every position, and without it the work grows with the square of the input length: ten times the input costs about a hundred times the time.
+Your timings will differ, but the gap stays. The only difference is that `^` limits the attempt to position zero. Without it, the engine retries at every position, and the work grows with the square of the input length: ten times the input costs about a hundred times the time.
 
 ## Quantifiers and Greed
+
+A quantifier says how many times the item before it may repeat.
 
 | Quantifier | Means |
 | --- | --- |
 | `?` | Zero or one |
-| `*` | Zero or more; matches the empty string, which is a trap in substitutions |
+| `*` | Zero or more; also matches the empty string, which causes surprises in substitutions |
 | `+` | One or more; the safest default when "nothing there" should fail |
-| `{n}`, `{n,}`, `{n,m}` | Exactly n, at least n, n through m |
+| `{n}`, `{n,}`, `{n,m}` | Exactly n, at least n, n to m |
 
-A quantifier binds to the smallest thing on its left: one character, one class, or one group. `(ab)+` repeats the pair; `ab+` is `a` then one or more `b`.
+A quantifier applies to the smallest item on its left: one character, one class, or one group. `(ab)+` repeats the pair; `ab+` is `a` then one or more `b`.
 
-Every quantifier above is **greedy**: it takes as much as possible first, then gives back only as later parts of the pattern demand. Appending `?` makes it **lazy**: take as little as possible, then grow on demand. Appending `+` makes it **possessive** where the flavor allows it (PCRE2, Perl, Java, Python 3.11 and later): take the maximum and never give anything back.
+Because `*` matches the empty string, a substitution with `x*` matches at every position, even where there is no `x`:
+
+```console
+$ echo abc | sed 's/x*/-/g'
+```
+
+```text
+-a-b-c-
+```
+
+Use `x+` when at least one character must be present.
+
+Every quantifier above is **greedy**: it takes as much as possible first, then gives back characters only when later parts of the pattern need them. Appending `?` makes it **lazy**: it takes as little as possible, then grows when needed. Appending `+` makes it **possessive** where the flavor allows it (PCRE2, Perl, Java, Python 3.11 and later): it takes the maximum and never gives anything back.
+
+This script shows the three ways to match a quoted field:
 
 ```console
 $ python3 -c "
@@ -215,19 +305,21 @@ print(re.findall(r'\"[^\"]*\"', s))"
 ['"hi"', '"her"']
 ```
 
-The greedy `.*"` spans from the first quote to the last. The lazy `.*?"` stops at the first close. The third form, a greedy quantifier over a negated class, gets the right answer for a better reason: `[^"]*` cannot cross a quote at all, so the engine never explores a wrong span. Prefer the negated class to the lazy quantifier whenever the field has a character it cannot contain; it is a constraint, not an ordering, and it is also faster on failing input.
+The greedy `".*"` runs from the first quote to the last quote on the line, so `"(.*)"` against two quoted fields captures across both. This is one of the most common regex bugs. The lazy `".*?"` stops at the first closing quote. The third form, a greedy quantifier over a negated class, gives the right answer for a better reason: `[^"]*` cannot cross a quote at all, so the engine never tries a wrong span. Prefer the negated class to the lazy quantifier whenever the field has a character it cannot contain. It states a rule about the data, and it is also faster on input that does not match.
 
-The dot-star trap is the single most common production regex bug: `"(.*)"` against two quoted fields on one line captures across both, because greedy repetition spans to the *last* delimiter, not the next one. `"([^"]*)"` fixes it by stating what the field cannot contain.
-
-Read quantifier choice as a statement of intent: `+` over `*` says "this field is mandatory." `{1,64}` over `+` says "and there is a size limit," which is both documentation and a defense against the failure mode in the next major section.
+Choose quantifiers to state what the data allows: `+` over `*` says "this field is mandatory." `{1,64}` over `+` says "and it has a size limit," which documents the field and also protects against the failure in [Catastrophic Backtracking](#catastrophic-backtracking-and-how-to-avoid-it).
 
 ## Groups and References
 
-`(...)` captures; groups number themselves by the position of their opening parenthesis, left to right, starting at 1. Adding a group anywhere renumbers everything after it.
+Parentheses group part of a pattern so a quantifier or alternation applies to the whole group. They also capture the matched text so you can reuse it in a replacement or in code.
 
-`(?:...)` groups without capturing or numbering. Use it every time you only need the bounding job (`(?:ERROR|WARN):`); it keeps the meaningful groups' numbers stable and tells the reader nothing downstream consumes it.
+`(...)` captures. Groups are numbered by the position of their opening parenthesis, left to right, starting at 1. Adding a group anywhere renumbers every group after it.
+
+`(?:...)` groups without capturing or numbering. Use it whenever you only need the grouping (`(?:ERROR|WARN):`). It keeps the numbers of the groups you do use stable, and it tells the reader that nothing reads this group later.
 
 ### Named Groups
+
+A named group lets you refer to a capture by name instead of by number, so adding a group does not break the code that reads it.
 
 | Flavor | Define | Reference |
 | --- | --- | --- |
@@ -237,11 +329,11 @@ Read quantifier choice as a statement of intent: `+` over `*` says "this field i
 | Go `regexp` (1.22+) | Both spellings | No backreferences |
 | Rust `regex` | Both spellings | No backreferences |
 
-Python, through 3.15, rejects the bare `(?<name>...)` spelling with `unknown extension ?<n` (the last character is the first letter of the name). Write `(?P<name>...)` when a pattern might travel to Python; write `(?<name>...)` when it might travel to JavaScript or Java. No single spelling covers both camps.
+Python, through 3.15, rejects the `(?<name>...)` spelling with `unknown extension ?<n` (the last character is the first letter of the name). Write `(?P<name>...)` when a pattern might move to Python; write `(?<name>...)` when it might move to JavaScript or Java. No single spelling works in both Python and JavaScript.
 
 ### Backreferences
 
-`\1` matches, at match time, another copy of whatever group 1 already captured. Backtracking engines have them (Perl, PCRE2, Python, JavaScript, Java, Ruby, .NET, and even BSD/GNU `grep` and `sed` in their POSIX dialects). RE2-class engines refuse them at compile time, permanently; it is not a missing feature, it is the design.
+`\1` matches, at match time, another copy of whatever group 1 already captured. For example, `(a)\1` matches `aa`. Backtracking engines support them (Perl, PCRE2, Python, JavaScript, Java, Ruby, .NET, and BSD and GNU `grep` and `sed` in their POSIX dialects). RE2-class engines refuse them at compile time, by design.
 
 ```console
 $ node -e "console.log(/(a)\1/.test('aa'))"
@@ -251,11 +343,13 @@ $ node -e "console.log(/(a)\1/.test('aa'))"
 true
 ```
 
-A Go program calling `regexp.Compile("(a)\\1")` instead fails to compile at all, with `invalid escape sequence: \1`. A backreference is also a performance document: it locks the pattern to a backtracking engine forever, so check whether a second pass or a capture-then-compare in the host language does the job before you reach for it.
+A Go program calling `regexp.Compile("(a)\\1")` fails to compile with `invalid escape sequence: \1`. A backreference also ties the pattern to a backtracking engine permanently. Before you use one, check whether a second pass, or capturing the text and comparing it in the host language, does the job.
 
 ### Alternation Precedence
 
-`|` has the lowest precedence of any operator; each branch extends to the nearest enclosing group or the pattern's ends. `^a|b$` parses as `(^a)|(b$)`, "starts with a, or ends with b," and also approves `ab`. The fix is always a group:
+`|` has the lowest precedence of any operator: each branch extends to the nearest enclosing group or to the ends of the pattern. `^a|b$` parses as `(^a)|(b$)`, "starts with a, or ends with b," so it also approves `ab`. Add a group to fix it.
+
+This script keeps only the inputs that are exactly `a` or `b`:
 
 ```console
 $ python3 -c "
@@ -268,9 +362,11 @@ print([s for s in tests if re.search(r'^(a|b)$', s)])"
 ['a', 'b']
 ```
 
-The moment a pattern contains `|`, group it before anchoring or quantifying anything around it.
+When a pattern contains `|`, group the alternatives before you anchor or quantify anything around them.
 
 ### Replacement Syntax
+
+A replacement string refers back to the groups the pattern captured. Each tool spells those references differently:
 
 | Tool or Language | Group | Named | Whole Match |
 | --- | --- | --- | --- |
@@ -284,11 +380,17 @@ The moment a pattern contains `|`, group it before anchoring or quantifying anyt
 | ripgrep `-r` | `$1` or `${1}` | `$name` or `${name}` | `$0` |
 | jq `sub`/`gsub` | none | `\(.name)` | none |
 
-Three traps. In Perl, `$0` is the name of the running script, not the match, and `${name}` is an ordinary Perl variable, not a named group. In Go, `$1x` is parsed as a group named `1x`, not group 1 plus the letter `x`; always brace Go references: `${1}x`. In Python, `\10` means group 10, not group 1 followed by a zero; write `\g<1>0` to disambiguate. When the replacement text is data rather than a template, escape it for the template language or use the function form of replacement, never hand-interpolate.
+Three traps follow from this table:
+
+* In Perl, `$0` is the name of the running script, not the match, and `${name}` is an ordinary Perl variable, not a named group.
+* In Go, `$1x` is read as a group named `1x`, not group 1 plus the letter `x`. Always use braces in Go: `${1}x`.
+* In Python, `\10` means group 10, not group 1 followed by a zero. Write `\g<1>0` instead.
+
+When the replacement text is data rather than a template, escape it for the template language or use the function form of replacement. Never paste data into the template string.
 
 ## Lookarounds
 
-A lookaround asserts that a sub-pattern matches (or does not) at the current position, consumes nothing, and puts the engine back where it was.
+Sometimes a match depends on the text around it, but you do not want that text in the result. A lookaround checks whether a sub-pattern matches (or does not) at the current position, consumes nothing, and leaves the engine where it was.
 
 | Construct | Name | Succeeds When |
 | --- | --- | --- |
@@ -296,6 +398,8 @@ A lookaround asserts that a sub-pattern matches (or does not) at the current pos
 | `(?!X)` | Negative lookahead | `X` does not match starting here |
 | `(?<=X)` | Positive lookbehind | `X` matches ending here |
 | `(?<!X)` | Negative lookbehind | `X` does not match ending here |
+
+This search prints only the numbers that follow a `$` sign:
 
 ```console
 $ echo 'cost $15 or $20, not 30' | pcre2grep -o '(?<=\$)\d+'
@@ -306,11 +410,23 @@ $ echo 'cost $15 or $20, not 30' | pcre2grep -o '(?<=\$)\d+'
 20
 ```
 
-### The Negative-Assertion Trap
+### Negative Lookahead Next to a Quantifier
 
-Negative lookarounds interact with backtracking in a way that surprises people. `\d+(?! USD)` against `10 USD 20 EUR 30 USD` returns `['1', '20', '3']`, not `['20']`: at `10 USD` the greedy `\d+` takes `10`, the lookahead fails, the engine gives back the `0`, and now `1` followed by `0 USD` satisfies "no ` USD` follows." The fix is to deny the engine the shorter match: `\d+\b(?! USD)` or `\d+(?![\d ]*USD)`. Whenever you write a negative assertion next to a quantifier, ask what the engine does with one character fewer.
+Negative lookarounds combine with backtracking in a way that surprises people. This search tries to find numbers not followed by ` USD`:
+
+```console
+$ python3 -c "import re; print(re.findall(r'\d+(?! USD)', '10 USD 20 EUR 30 USD'))"
+```
+
+```text
+['1', '20', '3']
+```
+
+You expected `['20']`. At `10 USD` the greedy `\d+` takes `10` and the lookahead fails. The engine then gives back the `0`, and now `1` followed by `0 USD` passes, because ` USD` does not follow it directly. Deny the engine the shorter match: `\d+\b(?! USD)` or `\d+(?![\d ]*USD)`. Whenever you write a negative assertion next to a quantifier, ask what the engine does with one character fewer.
 
 ### Lookbehind Width by Flavor
+
+A lookbehind must look a known distance back in most engines. The limits differ:
 
 | Flavor | Rule |
 | --- | --- |
@@ -321,7 +437,7 @@ Negative lookarounds interact with backtracking in a way that surprises people. 
 | JavaScript | Unrestricted, any length |
 | Go, Rust | No lookarounds of any kind |
 
-PCRE2 and Perl offer `\K` ("keep nothing matched so far"), which behaves like an unlimited-width lookbehind because the prefix is matched forward as ordinary pattern text, then discarded from the reported match:
+PCRE2 and Perl offer `\K` ("keep nothing matched so far"). It behaves like a lookbehind with no width limit, because the prefix is matched forward as ordinary pattern text and then dropped from the reported match:
 
 ```console
 $ echo 'user=alice password=hunter2' | rg -oP 'password=\K\S+'
@@ -331,17 +447,37 @@ $ echo 'user=alice password=hunter2' | rg -oP 'password=\K\S+'
 hunter2
 ```
 
-`\K` exists only in the PCRE family; ripgrep's default engine rejects it as an unrecognized escape.
+`\K` exists only in the PCRE family; ripgrep's default engine rejects it with `unrecognized escape sequence`.
 
-### Two Passes Beat a Lookaround, Often
+### Use Two Simple Patterns Instead of a Lookaround
 
-Every lookaround is one pattern expressing two conditions. Ask whether two plain patterns in sequence would be clearer, faster, and more portable; they usually are when the target engine is RE2-class (Go, Rust, ripgrep without `-P`), when the conditions are independent, or when performance on hostile input matters.
+Every lookaround is one pattern expressing two conditions. Two plain patterns in sequence are often clearer, faster, and more portable. They are the better choice when the target engine is RE2-class (Go, Rust, ripgrep without `-P`), when the two conditions are independent, or when the pattern runs against untrusted input.
+
+For example, take the job "list request lines that are not health checks" on the fixture from [One-Liners by Tool](#one-liners-by-tool). With one pattern, you need a negative lookahead and the PCRE2 engine:
 
 ```console
-$ grep ' 500$' access.log | grep -v '/health'
+$ rg -N -P '^(?!.*path=/health).*status=' app.log
 ```
 
-## Flavor Differences That Bite
+Two plain patterns do the same job in any `grep`. The first keeps the request lines, and the second drops the health checks:
+
+```console
+$ grep 'status=' app.log | grep -v 'path=/health'
+```
+
+Both commands print the same three lines:
+
+```text
+2026-10-28T09:14:05Z WARN  api request id=7f3b path=/orders status=429 ms=41
+2026-10-28T09:14:09Z INFO  api request id=7f3c path=/orders status=200 ms=12
+2026-10-28T09:14:11Z ERROR api request id=7f3d path=/pay status=500 ms=230
+```
+
+In program code, the same idea is two matches joined with `and`, or one capture followed by an ordinary string comparison.
+
+## How the Flavors Differ
+
+The sections above named the engine for each feature. This table collects those differences in one place, so you can check whether a pattern will work before you move it to another tool or language.
 
 | Construct | BRE | ERE | PCRE2 | Python | JavaScript | Go | Rust |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -357,9 +493,11 @@ $ grep ' 500$' access.log | grep -v '/health'
 | Match rule | Leftmost-longest | Leftmost-longest | Leftmost-first | Leftmost-first | Leftmost-first | Leftmost-first | Leftmost-first |
 | Linear-time guarantee | No | No | No | No | No | Yes | Yes |
 
-Two false friends deserve their own line because they compile and mean something else. Python and JavaScript read `[[:digit:]]` as an ordinary class plus a literal `]`, not a POSIX named class. Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier, so a hardened PCRE2 pattern silently loses its armor when ported.
+Two constructs compile in the wrong engine and mean something else, so no error warns you. Python and JavaScript read `[[:digit:]]` as an ordinary class plus a literal `]`, not a POSIX named class. Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier, so a PCRE2 pattern that used `*+` to prevent backtracking loses that protection when you port it.
 
 ### POSIX BRE Versus ERE
+
+The two POSIX flavors differ mainly in which characters need a backslash. In BRE, a repetition count needs escaped braces:
 
 ```console
 $ echo caaat | grep -o 'a\{2\}'
@@ -369,6 +507,8 @@ $ echo caaat | grep -o 'a\{2\}'
 aa
 ```
 
+In ERE, the braces work without escapes:
+
 ```console
 $ echo caaat | grep -oE 'a{2}'
 ```
@@ -377,20 +517,20 @@ $ echo caaat | grep -oE 'a{2}'
 aa
 ```
 
-In BRE the bare `{2}` is three literal characters, so `grep -o 'a{2}'` finds nothing at all. Use `-E` by default: it matches what `awk` and `sed -E` already expect, so one mental model covers all three, and it is identical between GNU and BSD.
+In BRE the bare `{2}` is three literal characters, so `grep -o 'a{2}'` finds nothing at all. Use `-E` by default: it matches what `awk` and `sed -E` already expect, so one set of rules covers all three tools, and it is the same in GNU and BSD.
 
-### Portability Rules of Thumb
+### Rules for Patterns That Must Run in Several Tools
 
-1. Name the pattern's source and target flavor before you copy it anywhere; a pattern that compiles in the target is not thereby correct there.
-2. The safe common core across every non-POSIX flavor is: escaped literals, explicit classes (`[0-9]`, `[A-Za-z]`), `.`, the four quantifier spellings, lazy quantifiers, `(?:...)`, alternation, `^`, `$`, and `\b` on ASCII text.
+1. Name the pattern's source and target flavor before you copy it anywhere. A pattern that compiles in the target can still match different text there.
+2. The common core that every non-POSIX flavor shares is: escaped literals, explicit classes (`[0-9]`, `[A-Za-z]`), `.`, the four quantifier spellings, lazy quantifiers, `(?:...)`, alternation, `^`, `$`, and `\b` on ASCII text.
 3. Prefer explicit classes to shorthand in validation; `[0-9]` is ASCII everywhere, `\d` is not.
-4. Treat backreferences and lookarounds as engine commitments. They lock the pattern out of Go, Rust, and ripgrep without `-P`.
-5. Do not ship possessive or atomic syntax in a pattern meant to run everywhere; JavaScript and Go reject it, and Rust misreads it.
-6. In shell scripts, pick ERE and stay inside the POSIX core: `grep -E`, `sed -E`, `awk` agree across GNU and BSD.
+4. Treat backreferences and lookarounds as a commitment to one engine family. They do not work in Go, Rust, or ripgrep without `-P`.
+5. Do not use possessive or atomic syntax in a pattern meant to run everywhere; JavaScript and Go reject it, and Rust misreads it.
+6. In shell scripts, pick ERE and stay inside the POSIX core: `grep -E`, `sed -E` and `awk` agree across GNU and BSD.
 
 ## One-Liners by Tool
 
-Build the fixture once:
+This section puts the syntax to work in the five tools you use most at the shell. Every example searches a small application log. Create it once in an empty directory:
 
 ```console
 $ cat > app.log <<'EOF'
@@ -402,9 +542,11 @@ $ cat > app.log <<'EOF'
 EOF
 ```
 
-### grep
+Always put the pattern in single quotes. Inside double quotes the shell expands `$`, backticks and some backslashes before the tool sees the pattern, so in bash `"cost $15"` reaches `grep` as `cost 5`. [The Shell and Coreutils manual](/docs/shell_coreutils/#quoting-rules) covers the quoting rules.
 
-Filter lines by severity, with alternation and a bounded digit class:
+### Search Lines With grep
+
+`grep` prints every line that contains a match. This search finds rate-limited and server-error responses, with alternation and a bounded digit class:
 
 ```console
 $ grep -E 'status=(429|5[0-9]{2})' app.log
@@ -415,7 +557,7 @@ $ grep -E 'status=(429|5[0-9]{2})' app.log
 2026-10-28T09:14:11Z ERROR api request id=7f3d path=/pay status=500 ms=230
 ```
 
-Extract and histogram a field in one pipeline:
+This pipeline extracts a field with `-o` (print only the matched text) and counts each value:
 
 ```console
 $ grep -oE 'status=[0-9]+' app.log | sort | uniq -c
@@ -427,11 +569,11 @@ $ grep -oE 'status=[0-9]+' app.log | sort | uniq -c
    1 status=500
 ```
 
-Reach for `-F` when the search text is data, not a pattern (an IP, a path, a message pasted from a ticket); it removes every metacharacter, so a dot means a dot. `-w` matches only where the hit is a whole word; `-x` requires the whole line.
+Use `-F` when the search text is data, not a pattern (an IP address, a path, a message copied from a ticket). It turns off every metacharacter, so a dot means a dot. `-w` matches only where the hit is a whole word, and `-x` requires the whole line to match. `-i` ignores case, `-v` prints the lines that do not match, `-c` prints a count instead of the lines, and `-n` adds line numbers.
 
-### sed
+### Rewrite and Extract With sed
 
-Reorder a date with capture groups:
+`sed` applies `s/pattern/replacement/` to each line. Without the `g` flag it replaces only the first match on each line. This command reorders a date with capture groups:
 
 ```console
 $ echo '2026-10-28' | sed -E 's/([0-9]+)-([0-9]+)-([0-9]+)/\3.\2.\1/'
@@ -441,7 +583,7 @@ $ echo '2026-10-28' | sed -E 's/([0-9]+)-([0-9]+)-([0-9]+)/\3.\2.\1/'
 28.10.2026
 ```
 
-Extract a capture group with `-n` and the `p` flag, since `sed` has no `-o`:
+`sed` has no `-o`, so to extract a capture group you combine `-n` (print nothing by default) with the `p` flag (print the lines where the substitution succeeded):
 
 ```console
 $ sed -n -E 's/.*status=([0-9]+).*/\1/p' app.log
@@ -456,9 +598,9 @@ $ sed -n -E 's/.*status=([0-9]+).*/\1/p' app.log
 
 In-place editing differs between GNU and BSD `sed`; the attached-suffix form `sed -i.bak` works in both. [The Shell and Coreutils manual](/docs/shell_coreutils/#sed--i-works-on-linux-but-fails-on-macos) owns that trap and its error messages.
 
-### awk
+### Test Fields With awk
 
-Count severities with a field test:
+`awk` splits each line into fields (`$1`, `$2`, and so on) and lets you test one field against a regex with `~`. This command counts the warning and error lines:
 
 ```console
 $ awk '$2 ~ /^(WARN|ERROR)$/ { n++ } END { print n }' app.log
@@ -468,7 +610,7 @@ $ awk '$2 ~ /^(WARN|ERROR)$/ { n++ } END { print n }' app.log
 3
 ```
 
-Extract a numeric field with `match()` and `substr()`, since POSIX `awk` has no group references at all:
+POSIX `awk` has no group references at all, so you extract text with `match()`, which sets `RSTART` (where the match starts) and `RLENGTH` (its length), and `substr()`:
 
 ```console
 $ awk '{ if (match($0, /ms=[0-9]+/)) print substr($0, RSTART + 3, RLENGTH - 3) }' app.log
@@ -481,11 +623,21 @@ $ awk '{ if (match($0, /ms=[0-9]+/)) print substr($0, RSTART + 3, RLENGTH - 3) }
 230
 ```
 
-`awk` has no `\d`, `\w`, or `\s`; write POSIX classes for anything meant to be portable, and double every backslash in a regex built from a string rather than written between slashes.
+`-F` sets the field separator, and it takes a regex. This command splits on either `=` or `,`:
 
-### ripgrep
+```console
+$ echo 'a=1,b=2' | awk -F '[=,]' '{ print $2, $4 }'
+```
 
-Default ripgrep speaks the Rust RE2-class engine: Unicode-aware, linear-time, no lookarounds or backreferences.
+```text
+1 2
+```
+
+`awk` has no `\d`, `\w`, or `\s`. Write POSIX classes for anything meant to be portable, and double every backslash in a regex built from a string rather than written between slashes.
+
+### Search Code and Logs With ripgrep
+
+ripgrep (`rg`) uses the Rust RE2-class engine by default: Unicode-aware, linear-time, with no lookarounds or backreferences. Unlike GNU `grep`, it accepts `\d`:
 
 ```console
 $ rg -N 'status=5\d\d' app.log
@@ -495,7 +647,7 @@ $ rg -N 'status=5\d\d' app.log
 2026-10-28T09:14:11Z ERROR api request id=7f3d path=/pay status=500 ms=230
 ```
 
-Preview a replacement safely; `-r` never touches the file:
+`-r` shows the output with a replacement applied and never changes the file, so it is a safe preview:
 
 ```console
 $ rg -N -o 'id=(\w+)' -r '$1' app.log
@@ -508,7 +660,7 @@ $ rg -N -o 'id=(\w+)' -r '$1' app.log
 7f3d
 ```
 
-When the task genuinely needs a lookaround or backreference, swap in PCRE2 for that one search with `-P`, and accept that you have given up the linear-time guarantee for it:
+When a search needs a lookaround or backreference, switch to PCRE2 for that one search with `-P`. That search loses the linear-time guarantee:
 
 ```console
 $ rg -N -o -P '(?<=status=)5\d\d' app.log
@@ -518,9 +670,13 @@ $ rg -N -o -P '(?<=status=)5\d\d' app.log
 500
 ```
 
+Like `grep`, ripgrep matches one line at a time. `-U` (`--multiline`) lets a pattern match across lines, for example `'status=429.*\n.*ERROR'`, and `--multiline-dotall` also makes `.` match newlines. `-F`, `-w`, `-i` and `-o` mean the same as in `grep`, and `-N` hides line numbers.
+
 ### jq Regex Functions
 
 jq's regex functions (`test`, `match`, `capture`, `scan`, `splits`, `sub` and `gsub`) run Oniguruma, a backtracking engine with Perl-style syntax including lookarounds, backreferences and named groups. Patterns live inside jq string literals, so every backslash is doubled. The rest of jq belongs to [the jq and yq manual](/docs/jq_yq/).
+
+`test` returns true or false. The second argument holds flags; `"i"` ignores case:
 
 ```console
 $ echo '{"name":"web-01.example.test"}' | jq '.name | test("^web-"; "i")'
@@ -529,6 +685,8 @@ $ echo '{"name":"web-01.example.test"}' | jq '.name | test("^web-"; "i")'
 ```text
 true
 ```
+
+`capture` returns an object with one key per named group:
 
 ```console
 $ echo '{"name":"web-01.example.test"}' | jq '.name | capture("^(?<role>[a-z]+)-(?<n>\\d+)")'
@@ -541,17 +699,17 @@ $ echo '{"name":"web-01.example.test"}' | jq '.name | capture("^(?<role>[a-z]+)-
 }
 ```
 
-There is no `\1` or `$1` in a jq replacement; name every group you plan to reuse and reference it with `\(.name)` string interpolation inside `sub` or `gsub`.
+There is no `\1` or `$1` in a jq replacement. Name every group you plan to reuse and reference it with `\(.name)` string interpolation inside `sub` or `gsub`.
 
 ## Catastrophic Backtracking and How to Avoid It
 
-A regex on a backtracking engine is a program whose running time depends on the input. Most patterns run in time proportional to input length. A few run in time proportional to the square of the input. A few more double in time with every added character, and that last class is the one that takes services down.
+Everything so far was about what a pattern matches. This section is about how long it takes. A regex on a backtracking engine is a program whose running time depends on the input. Most patterns run in time proportional to input length. Some run in time proportional to the square of the input. A few double their time with every added character. That last kind can stop a service, and an attacker who controls the input can trigger it on purpose. This attack is called ReDoS (regular expression denial of service).
 
-### The Mechanism
+### Why Some Patterns Take Exponential Time
 
-`(a+)+$` against a run of `a` characters followed by `!` can never match, because the `!` sits before the end. A human sees that instantly. A backtracking engine proves it by trying every way to split the run of `a`s between the inner and outer quantifier, and a run of n characters splits `2^(n-1)` ways. Every added character doubles the work.
+`(a+)+$` against a run of `a` characters followed by `!` can never match, because the `!` sits before the end. A person sees that at once. A backtracking engine proves it by trying every way to split the run of `a`s between the inner and the outer quantifier. A run of n characters splits `2^(n-1)` ways, so every added character doubles the work.
 
-Measured on one laptop; absolute times vary by machine, but each two added characters multiply the time by about four on every machine:
+These times were measured on one laptop. Absolute times vary by machine, but on every machine each two added characters multiply the time by about four:
 
 | n | Python 3.14 | Node.js 24 |
 | --- | --- | --- |
@@ -560,24 +718,22 @@ Measured on one laptop; absolute times vary by machine, but each two added chara
 | 26 | 3.7 s | 0.59 s |
 | 28 | 14.7 s | 2.4 s |
 
-The same pattern on the same shape of input takes Go's RE2-class engine about a tenth of a millisecond at n=2,600. RE2-class engines never enumerate splits; the growth rate is the whole story, and it does not change with better hardware.
+The same pattern on the same shape of input takes Go's RE2-class engine about a tenth of a millisecond at n=2,600. RE2-class engines never try the splits one by one. The growth rate is what matters, and faster hardware does not change it.
 
 ### The Dangerous Shapes
 
-Learn to see these in review. Each one means "there is more than one way to match the same substring, and something later can fail":
+Learn to recognize these in code review. Each one means "there is more than one way to match the same text, and something later can fail":
 
-* **Nested quantifiers.** `(a+)+`, `(a*)*`, `(\w+\s?)*`. Bounding the inner quantifier does not help: `(a{1,10})+` grows exactly the same way.
+* **Nested quantifiers.** `(a+)+`, `(a*)*`, `(\w+\s?)*`. Bounding the inner quantifier does not help: `(a{1,10})+` grows the same way.
 * **Overlapping alternation under a quantifier.** `(a|a)*`, `(\w|\d)+`, `(.|\s)*`. Whenever two branches can match the same text, a quantifier around them multiplies the choices.
-* **Adjacent quantifiers that can trade characters.** `.*(?:.*=.*)` is the shape behind Cloudflare's global outage of 2 July 2019, per [their postmortem](https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/): several `.*` could split the same text among themselves.
+* **Adjacent quantifiers that can trade characters.** `.*(?:.*=.*)` is the shape behind Cloudflare's global outage of 2 July 2019, per [their postmortem](https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/): several `.*` could divide the same text among themselves.
 * **Unanchored patterns with a long failing scan.** A whitespace-trimming pattern ending in `[\s\u200c]+$`, run against roughly 20,000 consecutive whitespace characters that were not at the end of the string, took Stack Overflow down for 34 minutes on 20 July 2016, per [their postmortem](https://stackstatus.tumblr.com/post/147710624694/outage-postmortem-july-20-2016).
 
-The cure is to give every character exactly one way to be matched: replace `(.|\s)*` with `[\s\S]*`, replace `.*=.*` with `[^=]*=.*`, replace `(\w+\s?)*` with `\w+(?:\s\w+)*`.
+The fix is to give every character exactly one way to be matched: replace `(.|\s)*` with `[\s\S]*`, replace `.*=.*` with `[^=]*=.*`, and replace `(\w+\s?)*` with `\w+(?:\s\w+)*`.
 
 ### Defenses
 
-Fix the pattern first. Where the flavor supports it, an atomic group or possessive quantifier collapses the search back toward linear:
-
-Measured with Python 3.14:
+Fix the pattern first. Where the flavor supports it, an atomic group `(?>...)` or a possessive quantifier stops the engine from backtracking into the group, which brings the search back toward linear time. Measured with Python 3.14:
 
 | Pattern | n=26 | n=2,600 |
 | --- | --- | --- |
@@ -585,25 +741,56 @@ Measured with Python 3.14:
 | `(?>a+)+$` | under 0.1 ms | 1.0 ms |
 | `(a++)+$` | under 0.1 ms | 1.0 ms |
 
-Remember the portability cost from the flavor table: atomic and possessive syntax is rejected by JavaScript and Go and misread by Rust.
+Remember the portability cost from the flavor table: JavaScript and Go reject atomic and possessive syntax, and Rust misreads it.
 
-Bound what can repeat: `[a-z0-9-]{1,63}` instead of `[a-z0-9-]+` caps how much text one attempt can consume, but only when the bound limits the whole pattern; a bounded inner quantifier under an unbounded outer one does not help.
+Bound what can repeat: `[a-z0-9-]{1,63}` instead of `[a-z0-9-]+` limits how much text one attempt can consume. This works only when the bound limits the whole pattern; a bounded inner quantifier under an unbounded outer one does not help.
 
-Then bound the damage for everything you have not reviewed. Reject input over a sane length before the regex ever runs; an exponential pattern on 25 characters is milliseconds, the same pattern on 50 is days. Set a timeout where the engine offers one: .NET's `Regex` constructor takes one natively, PCRE2 has a configurable match-step limit, Python's standard `re` has none (the third-party `regex` package does), and plain JavaScript has none at all. A timeout is a circuit breaker, not a fix; the request still fails, and an attacker can still spend the full timeout on every request.
+Then limit the damage for every pattern you have not reviewed. Reject input over a reasonable maximum length before the regex runs: an exponential pattern that takes one second on 25 characters takes about a year on 50. Set a timeout where the engine offers one. .NET's `Regex` constructor takes one directly, PCRE2 has a configurable match-step limit, Python's standard `re` has none (the third-party `regex` package does), and plain JavaScript has none at all. A timeout limits the damage but does not fix the pattern: the request still fails, and an attacker can still use up the full timeout on every request.
 
-The structural fix is an RE2-class engine. No input can trigger catastrophic behavior there, by construction, which is a documented guarantee, not a best effort. Use Go or Rust's standard engines directly, ripgrep without `-P`, the `google-re2` bindings for Python, or the `re2` package for Node.js, whenever the pattern runs against untrusted input. The price is the same feature set you already gave up for portability: no backreferences, no lookarounds.
+The lasting fix is an RE2-class engine. No input can trigger catastrophic behavior there, and the engine documents that as a guarantee. Use Go or Rust's standard engines directly, ripgrep without `-P`, the `google-re2` bindings for Python, or the `re2` package for Node.js whenever the pattern runs against untrusted input. You give up the same features you give up for portability: backreferences and lookarounds.
 
-### When Regex Is the Wrong Tool
+## When to Use a Parser Instead of a Regex
 
-Nested structures (HTML, XML, JSON) cannot be matched by true regular expressions, because recognizing arbitrary nesting needs a stack, and a finite automaton has none. Backtracking engines can fake it with recursion, but they make poor parsers anyway: the formats have rules (escaped quotes, CDATA, attribute quoting) a pattern does not encode, and a malformed document can make a recursive pattern explore exponentially many partial parses. Use the parser: `jq` or `json.loads()` for JSON, an HTML or XML library for markup. Never make a security decision (an SSRF filter, a redirect allowlist) with a URL regex; parsers and regexes disagree on inputs like `https://example.test@attacker.test/`, and attackers use the disagreement.
+Some jobs look like pattern matching but need a parser. Nested structures (HTML, XML, JSON) cannot be matched by true regular expressions, because recognizing arbitrary nesting needs a stack, and a finite state machine has none. Backtracking engines can imitate it with recursion, but they still make poor parsers: the formats have rules (escaped quotes, CDATA sections, attribute quoting) that a pattern does not encode, and a malformed document can make a recursive pattern try exponentially many partial parses. Use the parser: `jq` or `json.loads()` for JSON, and an HTML or XML library for markup.
+
+Never make a security decision with a URL regex, such as an allowlist of redirect targets or a filter against server-side request forgery (SSRF, tricking a server into fetching a URL the attacker chose). Parsers and regexes disagree on inputs like `https://example.test@attacker.test/`, where the real host is `attacker.test`, and attackers use that disagreement. Parse the URL with your language's URL library and check the parsed host.
 
 ## When It Breaks
 
+Each entry below is named for what you see. Most use the `app.log` fixture from [One-Liners by Tool](#one-liners-by-tool).
+
+### grep Finds Nothing on Text You Can See
+
+Symptom: `grep` prints nothing, but the text is clearly in the file.
+
+Causes, most likely first:
+
+1. The pattern uses `+`, `?`, `|`, `{}` or `()` without `-E`. In BRE those are literal characters, so `status=[0-9]+` looks for a literal `+`.
+2. The file has Windows line endings (a carriage return, `\r`, before each newline), so `$` never matches after the last visible character.
+3. The case differs: `error` does not match `ERROR`.
+4. The pattern was in double quotes and the shell changed `$` or `\` before `grep` ran.
+
+Run the same pattern with `-E` first. If it now matches, the cause was BRE. Otherwise, show hidden characters at the ends of lines. In these two commands, `windows.log` stands for the file you are searching:
+
+```console
+$ cat -v windows.log | head -3
+```
+
+A `^M` at the end of each line means carriage returns. Write a copy without them and search the copy:
+
+```console
+$ tr -d '\r' < windows.log > unix.log
+```
+
+For the case problem, add `-i`. For the quoting problem, put the pattern in single quotes.
+
 ### Pattern Matches Too Much
 
-Symptom: a quoted-field or tag-stripping pattern silently spans two delimiters instead of stopping at the first one.
+Symptom: a quoted-field or tag-stripping pattern spans two delimiters instead of stopping at the first one.
 
-Replace the greedy dot-star with a negated class that states what the field cannot contain:
+Cause: a greedy `.*` runs to the last delimiter on the line, as described in [Quantifiers and Greed](#quantifiers-and-greed). To see exactly what a pattern matched, print only the match with `grep -o`.
+
+Fix: replace the greedy dot-star with a negated class that states what the field cannot contain:
 
 ```console
 $ python3 -c "import re; print(re.search(r'\"([^\"]*)\"', 'key=\"v1\" other=\"v2\"').group(1))"
@@ -613,35 +800,51 @@ $ python3 -c "import re; print(re.search(r'\"([^\"]*)\"', 'key=\"v1\" other=\"v2
 v1
 ```
 
-### Pattern Hangs or Burns CPU
+### A Pattern Hangs or Uses a Full CPU Core
 
-Symptom: a request with a short, specific input pins a core for seconds or longer; see [Catastrophic Backtracking](#catastrophic-backtracking-and-how-to-avoid-it).
+Symptom: a request with a short input keeps a core at 100% for seconds or longer, or a `grep -P` or script never finishes.
 
-Check the pattern for nested or overlapping quantifiers first, then add a length limit on the input ahead of the regex regardless of what you find.
+Causes, most likely first: nested or overlapping quantifiers (exponential time), or an unanchored pattern scanning a long input that fails (time grows with the square of the length). See [Catastrophic Backtracking](#catastrophic-backtracking-and-how-to-avoid-it).
+
+To tell them apart, time the pattern on inputs of growing length. Replace the pattern and the input string with your own:
+
+```console
+$ python3 -c "import re, timeit; [print(n, round(timeit.timeit(lambda: re.search(r'(a+)+\$', 'a' * n + '!'), number=1), 4)) for n in (16, 18, 20, 22)]"
+```
+
+If the time roughly quadruples for every two added characters, the pattern is exponential: rewrite it as described in [The Dangerous Shapes](#the-dangerous-shapes). If the time grows slowly at these sizes but badly at thousands of characters, add an anchor. In both cases, add a length limit on the input before the regex runs.
 
 ### Lookaround or Backreference Rejected at Compile Time
 
-Symptom: Go says `invalid or unsupported Perl syntax: (?=` or `invalid escape sequence: \1`; Rust's `regex` crate says `look-around ... is not supported`; ripgrep suggests `--pcre2`.
+Symptom: Go says `invalid or unsupported Perl syntax: (?=` or `invalid escape sequence: \1`. ripgrep or Rust's `regex` crate says `look-around, including look-ahead and look-behind, is not supported` or `backreferences are not supported`, and ripgrep suggests `--pcre2`.
 
-This is the automata family's structural boundary, not a bug or a missing flag. Swap in `-P`/`--pcre2` for that one search at the shell, or restructure into two passes or a capture-then-compare in code.
+Cause: the RE2-class engines do not have these features by design. It is not a bug, and no flag enables them.
+
+Fix: at the shell, use `-P` or `--pcre2` for that one search. In code, split the work into two passes, or capture the text and compare it in the host language.
 
 ### Same Pattern, Different Match Text
 
-Symptom: the same alternation returns different substrings in `grep -E` versus everything else.
+Symptom: the same alternation returns different text in `grep -E` than in every other tool.
 
-POSIX tools are leftmost-longest; every other engine in this manual is leftmost-first. Order alternatives longest-first for the non-POSIX engines, or accept the POSIX answer when the target is `grep` or `sed`.
+Cause: POSIX tools are leftmost-longest; every other engine in this manual is leftmost-first.
+
+Fix: put longer alternatives first for the non-POSIX engines, or accept the POSIX answer when the target is `grep` or `sed`.
 
 ### Validation Accepts a Trailing Newline or a Multiline Attack String
 
 Symptom: `^\d+$` accepts `"42\n"` in Python, or `(?m)^[a-z]+$` approves `"safe\nrm -rf /"`.
 
-Use `re.fullmatch()` or `\A...\z` instead of `^...$` for validation, and never pair `^...$` validation with multiline mode.
+Cause: `$` also matches before a final newline in Python, PCRE2, Perl and Java, and multiline mode checks each line on its own.
+
+Fix: use `re.fullmatch()` or `\A...\z` instead of `^...$` for validation, and never combine `^...$` validation with multiline mode.
 
 ### grep Warns About a Stray Backslash
 
 Symptom: GNU `grep` prints `grep: warning: stray \ before d` (or before another letter), and the pattern matches the wrong lines.
 
-GNU `grep` has no `\d`; since 3.8 it warns and treats `\d` as a literal `d`. The same happens for any backslash before a character that is not special. Write the class out, or switch to the PCRE2 engine with `-P` when you need Perl syntax:
+Cause: GNU `grep` has no `\d`. Since 3.8 it warns and treats `\d` as a literal `d`. The same happens for a backslash before any character that is not special.
+
+Fix: write the class out, or switch to the PCRE2 engine with `-P` when you need Perl syntax:
 
 ```console
 $ grep -E 'status=[0-9]{3}' app.log
@@ -649,51 +852,72 @@ $ grep -E 'status=[0-9]{3}' app.log
 
 ### \d or \w Matches Non-ASCII Text Unexpectedly
 
-Symptom: a validator that was supposed to reject anything but ASCII digits accepts a non-ASCII digit, or a tokenizer in JavaScript splits an accented word in two.
+Symptom: a validator that should accept only ASCII digits accepts a non-ASCII digit, or a tokenizer in JavaScript splits an accented word in two.
 
-Python and Rust are Unicode-aware by default for `\d`, `\w`, and `\b`; JavaScript, Go, and default PCRE2 are ASCII-only. Write `[0-9]` or add `re.ASCII` / `(?a)` in Python when you want the ASCII reading regardless of flavor default.
+Cause: Python and Rust are Unicode-aware by default for `\d`, `\w`, and `\b`; JavaScript, Go, and default PCRE2 are ASCII-only.
+
+Fix: write `[0-9]`, or add `re.ASCII` or `(?a)` in Python, when you want the ASCII reading in every flavor.
+
+### Python Says global flags not at the start of the expression
+
+Symptom: a pattern with `(?i)` in the middle, often copied from PCRE2 or Perl, fails in Python 3.11 or later.
+
+Cause: Python accepts an inline flag that applies to the whole pattern only at the very start.
+
+Fix: move `(?i)` to the start of the pattern, or use the scoped form `(?i:...)` around only the part that needs it. See [Flags That Change Matching](#flags-that-change-matching).
 
 ### Named Group Syntax Error Crossing a Language Boundary
 
 Symptom: `(?<name>...)` fails in Python with `unknown extension ?<`, or `(?P<name>...)` fails in JavaScript.
 
-There is no universal spelling. Use `(?P<name>...)` for Python, `(?<name>...)` for JavaScript and Java, or keep two copies of the pattern when it must run in both camps.
+Cause: Python and JavaScript accept different spellings, and no spelling works in both.
+
+Fix: use `(?P<name>...)` for Python and `(?<name>...)` for JavaScript and Java, or keep two copies of the pattern when it must run in both.
 
 ### Possessive or Atomic Syntax Compiles but Does the Wrong Thing
 
-Symptom: a hardened PCRE2 pattern with `a*+` behaves correctly under `pcre2grep` but matches differently under `rg` without `-P`.
+Symptom: a PCRE2 pattern with `a*+` behaves correctly under `pcre2grep` but matches differently under `rg` without `-P`.
 
-Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier; it is a false friend, not an error. Confine possessive and atomic syntax to code that names its engine explicitly.
+Cause: Rust's `regex` crate parses `a*+` as the nested repetition `(a*)+`, not a possessive quantifier. It compiles without an error and means something else.
+
+Fix: use possessive and atomic syntax only in code that names its engine explicitly.
 
 ## Quick Reference
 
 | Metacharacter | Meaning |
 | --- | --- |
-| `.` `^` `$` | Any char except newline; start; end |
+| `.` `^` `$` | Any character except newline; start; end |
 | `* + ? {n,m}` | Quantifiers (greedy); append `?` for lazy, `+` for possessive (PCRE2/Perl/Java/Python 3.11+) |
 | `(` `)` `|` `[` `\` | Group; alternation; class; escape |
 
+| Flag | Inline | Python | JavaScript |
+| --- | --- | --- | --- |
+| Case-insensitive | `(?i)` | `re.I` | `/i` |
+| Multiline `^` `$` | `(?m)` | `re.M` | `/m` |
+| Dot matches newline | `(?s)` | `re.S` | `/s` |
+| Verbose (not Go) | `(?x)` | `re.X` | none |
+
 | Anchor | Meaning |
 | --- | --- |
-| `\A` `\z` | Absolute start, absolute end (not JS/POSIX; `\z` is Python 3.14+) |
+| `\A` `\z` | Absolute start, absolute end (not JavaScript or POSIX; `\z` is Python 3.14+) |
 | `\b` `\B` | Word boundary; its complement |
 
 | Group | Meaning |
 | --- | --- |
 | `(?:...)` | Non-capturing |
-| `(?P<n>...)` / `(?<n>...)` | Named (Python / everyone else) |
+| `(?P<n>...)` / `(?<n>...)` | Named (Python / JavaScript and Java; PCRE2, Perl, Go and Rust accept both) |
 | `\1`, `(?P=n)`, `\k<n>` | Backreference, named (not Go/Rust) |
 
 | Lookaround | Meaning |
 | --- | --- |
 | `(?=X)` `(?!X)` | Lookahead, positive/negative (not Go/Rust/POSIX) |
-| `(?<=X)` `(?<!X)` | Lookbehind, positive/negative (width varies by flavor, see table above) |
+| `(?<=X)` `(?<!X)` | Lookbehind, positive/negative (width varies by flavor, see [Lookbehind Width by Flavor](#lookbehind-width-by-flavor)) |
 
 | Tool | Flavor | Daily flags |
 | --- | --- | --- |
 | `grep` | BRE default, `-E` for ERE | `-E -F -P -o -w -x -i -v -c -n` |
-| `sed` | BRE default, `-E` for ERE | `-E -n`, `p` flag, `-i.bak` |
-| `awk` | ERE | `-F 're'`, `~`, `match()`, `sub()`, `gsub()` |
+| `sed` | BRE default, `-E` for ERE | `-E -n`, `p` flag, `g` flag, `-i.bak` |
+| `awk` | ERE | `-F 're'`, `~`, `match()`, `sub()`, `gsub()`, `tolower()` |
 | `rg` | Rust RE2-class by default | `-P -U --multiline-dotall -r -F -w -o -N` |
 | `jq` | Oniguruma (Perl-style, backtracking) | `test() match() capture() scan() splits() sub() gsub()` |
 
@@ -712,11 +936,13 @@ Each engine's own reference is authoritative over any summary, including this on
 - [GNU grep manual](https://www.gnu.org/software/grep/manual/grep.html): `\w` and `\s` as extensions, backreferences, and `\d` under `-P` versus Perl and `pcre2grep`.
 - [PCRE2 pattern syntax](https://www.pcre.org/current/doc/html/pcre2pattern.html): PCRE2 10.49 lookbehind limits, possessive and atomic syntax, UCP and `\p`.
 - [Perl regular expressions (perlre)](https://perldoc.perl.org/perlre): Perl 5.44 syntax, variable-length lookbehind and `\K`.
-- [Python `re` module](https://docs.python.org/3/library/re.html): `\z` (added in 3.14), possessive quantifiers and atomic groups (3.11), named-group syntax and `fullmatch`.
-- [MDN regular expressions guide](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions): JavaScript syntax, including the `u` and `v` flags.
-- [Go `regexp/syntax`](https://pkg.go.dev/regexp/syntax): Go's RE2 syntax, named groups and what it rejects.
+- [Python `re` module](https://docs.python.org/3/library/re.html): `\z` (added in 3.14), possessive quantifiers and atomic groups (3.11), inline flags, named-group syntax and `fullmatch`.
+- [MDN regular expressions guide](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions): JavaScript syntax, flags, and the `u` and `v` flags.
+- [Go `regexp/syntax`](https://pkg.go.dev/regexp/syntax): Go's RE2 syntax, inline flags, named groups and what it rejects.
 - [RE2 syntax](https://github.com/google/re2/wiki/Syntax): the linear-time engine family and its unsupported constructs.
-- [Rust `regex` crate](https://docs.rs/regex/latest/regex/): syntax, Unicode defaults and the linear-time guarantee behind ripgrep.
+- [Rust `regex` crate](https://docs.rs/regex/latest/regex/): syntax, inline flags, Unicode defaults and the linear-time guarantee behind ripgrep.
+- [ripgrep user guide](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md): replacements with `-r`.
+- [ripgrep FAQ](https://github.com/BurntSushi/ripgrep/blob/master/FAQ.md): multiline search with `-U`, and lookarounds and backreferences through `-P`.
 - [jq manual](https://jqlang.org/manual/): jq 1.8 regex functions and Oniguruma.
 - [CWE-1333](https://cwe.mitre.org/data/definitions/1333.html): inefficient regular expression complexity (ReDoS).
 - [Cloudflare outage postmortem, 2 July 2019](https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/): the `.*(?:.*=.*)` backtracking outage.

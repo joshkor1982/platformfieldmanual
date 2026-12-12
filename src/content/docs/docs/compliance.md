@@ -10,7 +10,7 @@ Download the [Compliance PDF](/field-manuals/compliance.pdf) for offline use, th
 
 ## About This Manual
 
-This manual covers getting and keeping a US Government Authority to Operate from the builder's side rather than the auditor's. It treats four things as one subject: the Risk Management Framework (RMF) that federal and Department of Defense (DoD) systems run to earn permission to operate, the Authority to Operate (ATO) decision it produces, STIG and FIPS 140 hardening evidence, and OSCAL, the machine-readable format for that evidence. It also covers the two regimes beside RMF that pull platform teams in: FedRAMP certification of commercial cloud services with the DoD Impact Levels, and NIST SP 800-171 with CMMC for contractor systems that hold Controlled Unclassified Information. It shows the tools a platform engineer runs (OpenSCAP and the OSCAL command-line tool) and leaves out eMASS procedures, classified overlays, privacy controls in depth, and contract interpretation; for what a specific contract requires, confirm with your contracting officer or assessor. Host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), cluster controls to [the Kubernetes Security manual](/docs/kubernetes_security/), algorithms and keys to [the Cryptography manual](/docs/cryptography/) and [the TLS Certificates manual](/docs/tls_certificates/), and the compliance-as-code tool to [the Lula manual](/docs/lula/). It is for a platform or DevSecOps engineer who has been handed a control list for the first time; read the Linux Hardening and Kubernetes Security manuals first.
+This manual shows how to get and keep a US Government Authority to Operate (ATO), the written approval a federal or Department of Defense (DoD) system needs before it goes live. It is written from the builder's side, not the auditor's. It covers the Risk Management Framework (RMF) that produces the ATO, the product configuration rules (STIGs) and validated cryptography (FIPS 140) that supply most of the evidence, and OSCAL, the machine-readable format for that evidence. It also covers two related programs that platform teams often meet: FedRAMP for commercial cloud services, with the DoD Impact Levels, and NIST SP 800-171 with CMMC (Cybersecurity Maturity Model Certification) for contractor systems. [The Vocabulary You Must Speak](#the-vocabulary-you-must-speak) defines the core acronyms. It leaves out eMASS procedures, classified overlays, privacy controls in depth and contract interpretation; for what a specific contract requires, ask your contracting officer or assessor. It is for a platform or DevSecOps engineer who has a control list for the first time. Read [the Linux Hardening manual](/docs/linux_hardening/) and [the Kubernetes Security manual](/docs/kubernetes_security/) first. [The STIGs in Practice manual](/docs/stigs/) covers hands-on STIG scanning and checklists, [the Cryptography manual](/docs/cryptography/) and [the TLS Certificates manual](/docs/tls_certificates/) cover algorithms and keys, and [the Lula manual](/docs/lula/) covers compliance-as-code checks. If an assessment is coming, start at [ATO Readiness Checklist](#ato-readiness-checklist). If a scan failed, start at [Run the Compliance Tooling](#run-the-compliance-tooling) and [When It Breaks](#when-it-breaks). If you work for a contractor, start at [Contractor Systems](#contractor-systems-nist-sp-800-171-and-cmmc).
 
 Every version, date and command here was checked against NIST, DISA, DoD CIO, FedRAMP, Federal Register and project sources on 2026-12-12; re-check them before you quote them in a deliverable. It was written against **NIST SP 800-37 Revision 2** (December 2018), **NIST SP 800-53 Revision 5, release 5.2.0** (finalized 2025-08-27; SP 800-53B baselines unchanged by that release), **FIPS 140-3** (every FIPS 140-2 certificate moved to the Historical list on 2026-09-21), **OSCAL 1.2.3** (2026-08-07) with NIST **oscal-content 1.6.0** (2026-10-22), the DISA **Kubernetes STIG V2R6** (benchmark date 01 Apr 2026), **RKE2 STIG V2R7** (01 Jul 2026), **RHEL 9 STIG V2R10**, and the DISA CCI list dated 2025-01-23. The contractor and cloud sections follow the **CMMC Program rule, 32 CFR Part 170** (effective 2024-12-16), the **DFARS CMMC acquisition rule** (effective 2025-11-10), **NIST SP 800-171 Revision 2** (the revision CMMC assesses) and **Revision 3** (May 2024), **NIST SP 800-172** (February 2021), and the **FedRAMP Consolidated Rules for 2026**. The tooling examples use **OpenSCAP 1.3.16** as shipped in RHEL 9.9 (upstream is 1.4.6, released 2026-10-22), **ComplianceAsCode content 0.1.83** (2026-11-27), **oscal-cli 3.2.0** (2026-05-15) and **Go 1.27.5**. The `$` is the shell prompt; do not type it.
 
@@ -32,7 +32,7 @@ The same controls apply when the government does not run the system: commercial 
 
 ## The Vocabulary You Must Speak
 
-Accreditation runs on acronyms, and using them wrong marks you as an outsider on the first call. Learn this set before anything else; the rest of the manual leans on it.
+Accreditation work uses many acronyms, and the people who review your package expect you to use them correctly. Learn this set first; the rest of the manual uses it. Most standards come from NIST (the National Institute of Standards and Technology), which publishes them as Special Publications (SP, such as SP 800-53) and Federal Information Processing Standards (FIPS, such as FIPS 199). DoD adds its own rules through DISA (the Defense Information Systems Agency).
 
 The roles decide who does what. The **Authorizing Official** (AO) is the one person who accepts the risk and signs the ATO. The **Security Control Assessor** (SCA) independently tests the controls. The **Information System Security Manager** (ISSM) owns the security program for the system, and the **Information System Security Officer** (ISSO) runs day-to-day security operations.
 
@@ -46,7 +46,7 @@ The documents carry the evidence. These three, plus a risk assessment and the de
 
 The decisions name the outcome. **ATO** is Authority to Operate. **IATT** is Interim Authorization to Test, used when testing needs the live environment. **DATO** is Denial of Authorization to Operate: stop and disconnect.
 
-The DoD-specific terms show up in every platform job posting. **eMASS** (Enterprise Mission Assurance Support Service) is the DISA-hosted system of record where packages, control status, POA&Ms and decisions live; it needs a DoD smart card and an account in the right instance. A **STIG** (Security Technical Implementation Guide) is DISA's product-specific configuration ruleset, and an **SRG** (Security Requirements Guide) is the technology-class requirement a STIG implements. A **CCI** (Control Correlation Identifier) is a DISA identifier that breaks one 800-53 control into a single testable statement; it is the link that turns a STIG finding into a control finding. **cATO** is continuous ATO, and **ConMon** is continuous monitoring.
+The DoD-specific terms appear in every DoD package. **eMASS** (Enterprise Mission Assurance Support Service) is the DISA-hosted system of record where packages, control status, POA&Ms and decisions live; it needs a DoD smart card and an account in the right instance. A **STIG** (Security Technical Implementation Guide) is DISA's product-specific configuration ruleset, and an **SRG** (Security Requirements Guide) is the technology-class requirement a STIG implements. A **CCI** (Control Correlation Identifier) is a DISA identifier that breaks one 800-53 control into a single testable statement; it is the link that turns a STIG finding into a control finding. **ConMon** is continuous monitoring: rerunning scans and reviewing open findings on a schedule after the ATO is signed. **cATO** is continuous ATO, an authorization that relies on that monitoring instead of an expiry date.
 
 Contractor and cloud work adds five more terms. **CUI** (Controlled Unclassified Information) is unclassified government information that a law, regulation or government-wide policy says must be safeguarded, such as export-controlled engineering drawings. **FCI** (Federal Contract Information) is non-public information provided by or generated for the government under a contract, such as a non-public statement of work, but not simple transactional data such as payment details. **SPRS** (Supplier Performance Risk System) is the DoD system where contractors post assessment results and the DoD checks them before award. A **C3PAO** (CMMC Third-Party Assessment Organization) is a company accredited to perform CMMC certification assessments. An **IL** (Impact Level) is the DoD's rating, IL2, IL4, IL5 or IL6, for how sensitive the data a cloud service may hold is.
 
@@ -72,7 +72,7 @@ Keep the boundary small, and put a new application inside your platform's existi
 
 ## Categorize the System
 
-Categorization is the first decision that drives cost, because it sets how many controls you inherit. It assigns a LOW, MODERATE or HIGH impact level to each of confidentiality (C), integrity (I) and availability (A), using FIPS 199. Two rules decide how those three values combine, and DoD uses the second.
+Categorization is the first decision that drives cost, because it sets how many controls you must implement. It assigns a LOW, MODERATE or HIGH impact level to each of confidentiality (C), integrity (I) and availability (A), using FIPS 199. Two rules decide how those three values combine, and DoD uses the second.
 
 FIPS 200 sets the **high-water mark**: the system's overall category is the highest of C, I and A. CNSSI 1253 (Committee on National Security Systems Instruction 1253, current edition July 2022), used for national security systems and by DoD, keeps the three values separate, so a system can be recorded as Moderate-High-Moderate and tailored from there instead of forced up to High across the board.
 
@@ -98,12 +98,12 @@ SC-8   Control statement: "Protect the [Selection (one or more): confidentiality
 ```
 
 - The bracketed Selection is an **organization-defined parameter** (ODP), a blank your SSP must fill in. An ODP left blank is a finding, because the assessor tests against the value you chose.
-- The MODERATE and HIGH baselines select both `sc-8` and `sc-8.1`; LOW selects neither. On a platform, implementing SC-8(1) means TLS on ingress, mutual TLS between services, and a documented story for validated cryptography (see [FIPS 140 Validated Cryptography](#fips-140-validated-cryptography)).
+- The MODERATE and HIGH baselines select both `sc-8` and `sc-8.1`; LOW selects neither. On a platform, implementing SC-8(1) means TLS on ingress, mutual TLS between services, and documented evidence of validated cryptography (see [FIPS 140 Validated Cryptography](#fips-140-validated-cryptography)).
 - The assessment methods come from SP 800-53A, which the NIST OSCAL catalog merges into each control.
 
-Two kinds of shared control keep you from writing the same text many times. A **common control** is implemented once by a provider and inherited by many systems, such as a data center's physical security or a platform's central logging. A **hybrid control** is partly inherited and partly system-specific. This is the lever a platform team pulls to shorten every tenant's path to ATO: document and evidence your controls once, and every tenant inherits them.
+Two kinds of shared control keep you from writing the same text many times. A **common control** is implemented once by a provider and inherited by many systems, such as a data center's physical security or a platform's central logging. A **hybrid control** is partly inherited and partly system-specific. Shared controls are how a platform team shortens every tenant's path to ATO: document and evidence your controls once, and every tenant inherits them.
 
-The baseline sizes are worth memorizing, because the first question on a new system is which baseline and how big it is. These counts include control enhancements, as the 800-53B baseline profiles list them:
+Learn the baseline sizes, because the first question on a new system is which baseline and how big it is. These counts include control enhancements, as the 800-53B baseline profiles list them:
 
 | Baseline | Controls Selected (Release 5.2.0) |
 | --- | --- |
@@ -112,7 +112,7 @@ The baseline sizes are worth memorizing, because the first question on a new sys
 | HIGH | 370 |
 | PRIVACY | 96 |
 
-You do not have to trust a table. Download the catalog from NIST's OSCAL content, pinned to a release tag:
+To check the catalog yourself, download it from NIST's OSCAL content, pinned to a release tag:
 
 ```console
 $ curl -sfLO https://raw.githubusercontent.com/usnistgov/oscal-content/v1.6.0/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json
@@ -128,7 +128,7 @@ Expect 20 lines, from `ac Access Control` to `sr Supply Chain Risk Management`. 
 
 ## STIGs: From a Rule to a Control Finding
 
-Controls say what must be true; STIGs say how to make it true on one product. A STIG is a product's configuration rulebook: exact settings with a check procedure and a fix procedure for each rule. When a product has no STIG, you assess it against the parent SRG. STIGs matter so much because the evidence behind a DoD ATO is largely STIG checklists.
+Controls say what must be true; STIGs say how to make it true on one product. A STIG is a product's configuration rulebook: exact settings with a check procedure and a fix procedure for each rule. When a product has no STIG, you assess it against the parent SRG. Most of the evidence behind a DoD ATO is STIG checklists, so this is where a platform team spends most of its compliance time. [The STIGs in Practice manual](/docs/stigs/) covers the scanning and checklist work in depth; this section explains how a STIG result becomes a control finding.
 
 Each rule carries several identifiers, and assessors use all of them. These are the real values for one rule in the Kubernetes STIG V2R6:
 
@@ -140,7 +140,7 @@ Each rule carries several identifiers, and assessors use all of them. These are 
 | CCI | `CCI-000068` | Links the rule to an 800-53 control |
 | SRG ID | `SRG-APP-000014-CTR-000035` | The parent SRG requirement |
 
-Severity is the **CAT** (category) level. CAT I (XCCDF `severity="high"`) directly and immediately enables loss of confidentiality, integrity or availability, and open CAT I findings generally block an ATO. CAT II (`medium`) has the potential to lead to loss. CAT III (`low`) degrades protective measures. Always record the version and release (`VxRy`) you assessed against, because a new release can change, add or retire rules.
+Severity is the **CAT** (category) level. STIG files store it in **XCCDF** (Extensible Configuration Checklist Description Format), the XML format for checklists, as a `severity` attribute. CAT I (XCCDF `severity="high"`) directly and immediately enables loss of confidentiality, integrity or availability, and open CAT I findings generally block an ATO. CAT II (`medium`) has the potential to lead to loss. CAT III (`low`) degrades protective measures. Always record the version and release (`VxRy`) you assessed against, because a new release can change, add or retire rules.
 
 The chain from a STIG rule to a status in eMASS runs through the CCI:
 
@@ -156,13 +156,13 @@ CCI-000068  -->  NIST SP 800-53 Rev 5: AC-17(2)
 eMASS: finding recorded against AC-17(2); fixed, or carried as a POA&M with a date
 ```
 
-Each rule in a checklist ends as one of four statuses: **Not a Finding**, **Open**, **Not Applicable** or **Not Reviewed**. Status discipline is where packages go wrong.
+Each rule in a checklist ends as one of four statuses: **Not a Finding**, **Open**, **Not Applicable** or **Not Reviewed**. A wrong status is a common reason an assessor rejects results, so choose each one with care.
 
 :::caution
 Not Applicable means the rule's condition does not exist on your system, for example a kubeadm file path on a distribution that does not use kubeadm. It does not mean "we met this a different way." Marking a rule you satisfied differently as Not Applicable gets whole batches of results rejected. Use Not a Finding with evidence of the equivalent implementation, or Open with a mitigation.
 :::
 
-The scale is manageable once you see it. The Kubernetes STIG V2R6 has 92 rules, 18 CAT I and 74 CAT II. Following each rule's CCI to the 800-53 control, the most common targets are CM-6 (Configuration Settings), AC-3 (Access Enforcement) and SC-23 (Session Authenticity). The RKE2 STIG V2R7 has only 21 rules (4 CAT I, 17 CAT II), because RKE2 sets most of those defaults by design. [Map STIG Rules to Controls](#map-stig-rules-to-controls) shows how to compute these numbers yourself.
+To size the work, count the rules. The Kubernetes STIG V2R6 has 92 rules, 18 CAT I and 74 CAT II. Following each rule's CCI to the 800-53 control, the most common targets are CM-6 (Configuration Settings), AC-3 (Access Enforcement) and SC-23 (Session Authenticity). The RKE2 STIG V2R7 has only 21 rules (4 CAT I, 17 CAT II), because RKE2 sets most of those defaults by design. [Map STIG Rules to Controls](#map-stig-rules-to-controls) shows how to compute these numbers yourself.
 
 RKE2, the Kubernetes distribution from Rancher Government Solutions, has a vendor STIG for this reason, and the settings that satisfy most rules sit in one configuration file:
 
@@ -176,19 +176,19 @@ kube-apiserver-arg:
   - "audit-log-maxbackup=10"
 ```
 
-- `profile: "cis"` runs etcd as a dedicated `etcd` user, tightens manifest permissions to 600, applies default NetworkPolicies, and enforces Pod Security `restricted` outside a few system namespaces. Copy the CIS sysctl file into place yourself, as the hardening guide describes.
+- `profile: "cis"` applies the CIS (Center for Internet Security) Kubernetes benchmark settings. It runs etcd as a dedicated `etcd` user, tightens manifest permissions to 600, applies default NetworkPolicies, and enforces Pod Security `restricted` outside a few system namespaces. Copy the CIS sysctl file into place yourself, as the hardening guide describes.
 - `aescbc` is the default secrets encryption provider, and RKE2 documents FIPS compliance only with `aescbc`, not `secretbox`.
 - Take audit retention values from the STIG release you assess against; these numbers are examples.
 
 :::note
-RKE2 hardens the cluster, not the host operating system. You still apply the OS STIG (RHEL or Ubuntu) and enable OS FIPS mode separately. Of the CNIs bundled with RKE2, only Canal (the default) is rebuilt for FIPS. RKE2's FIPS documentation describes FIPS 140-2 enablement with the BoringCrypto module; because every FIPS 140-2 certificate is now Historical, confirm the current certificate status with the vendor before you write it into a package.
+RKE2 hardens the cluster, not the host operating system. You still apply the OS STIG (RHEL or Ubuntu) and enable OS FIPS mode separately. Of the network plugins (CNIs, Container Network Interface plugins) bundled with RKE2, only Canal (the default) is rebuilt for FIPS. RKE2's FIPS documentation describes FIPS 140-2 enablement with the BoringCrypto module, a validated build of Google's BoringSSL cryptography; because every FIPS 140-2 certificate is now Historical, confirm the current certificate status with the vendor before you write it into a package.
 :::
 
 Checklists live in DISA STIG Viewer files: `.ckl` (XML, STIG Viewer 2) or `.cklb` (JSON, STIG Viewer 3). Open-source scanners produce the evidence that fills them: OpenSCAP runs SCAP benchmarks against hosts and images, and [Run the Compliance Tooling](#run-the-compliance-tooling) shows it end to end.
 
 ## FIPS 140 Validated Cryptography
 
-STIGs say how to configure a product; FIPS 140 says which cryptographic code may protect the data at all. The distinction an assessor will not let you blur is **validated** versus **compliant**. FIPS validated means this exact module version, in a tested operating environment, holds an active certificate from the Cryptographic Module Validation Program (CMVP) and runs in its approved mode. "FIPS compliant" or "FIPS capable" usually means "uses approved algorithms," which is weaker; NIST treats cryptography from a non-validated module as providing no protection.
+STIGs say how to configure a product; FIPS 140 says which cryptographic code may protect the data at all. An assessor checks whether your cryptography is **validated** or only **compliant**, and treats the two very differently. FIPS validated means this exact module version, in a tested operating environment, holds an active certificate from the Cryptographic Module Validation Program (CMVP) and runs in its approved mode. "FIPS compliant" or "FIPS capable" usually means "uses approved algorithms," which is weaker; NIST treats cryptography from a non-validated module as providing no protection.
 
 :::caution
 Never write "FIPS compliant" in a package. Name the module, its CMVP certificate number, the standard (140-2 or 140-3) and how approved mode is enabled. An assessor who reads "FIPS compliant" reads "not validated" and opens a finding.
@@ -203,7 +203,7 @@ The standard finished a transition this year, and the dates matter:
 | Use | Existing systems only; not for new acquisitions | New and existing systems |
 | Requirements | Self-contained in FIPS 140-2 | References ISO/IEC 19790 and 24759 |
 
-The reflex answer: new systems use FIPS 140-3 validated modules. A FIPS 140-2 module is acceptable only on a system that already uses it, and you should have a plan to replace it.
+The rule: new systems use FIPS 140-3 validated modules. A FIPS 140-2 module is acceptable only on a system that already uses it, and you should have a plan to replace it.
 
 FIPS mode means two different things depending on what runs the cryptography. On the operating system (RHEL 9 is the usual base), FIPS mode is a system state, best set at install with `fips=1` on the kernel command line so every key is generated in approved mode. Red Hat warns that switching it on after install with `fips-mode-setup --enable` does not guarantee compliance, because keys generated before the switch were generated outside FIPS mode. Check the state:
 
@@ -263,18 +263,24 @@ Hardening and cryptography produce the evidence; the AO turns it into a decision
 
 The terms and conditions are where an "ATO with conditions" lives: the AO accepts the risk on the condition that, for example, a set of open findings is fixed by a date. Your POA&M is how you prove you met them.
 
-A fixed reauthorization date is the old model. A system with a working continuous monitoring program can move to **ongoing authorization**, where the AO relies on ConMon data instead of a periodic snapshot.
+The signature starts the Monitor step; it does not end the work. NIST SP 800-137 describes the continuous monitoring (ConMon) program behind it. On a platform, ConMon is three recurring jobs:
 
-**cATO** (continuous ATO) goes further. The DoD CIO memo of February 2, 2022 requires an AO to show three competencies, and a software factory alone is not enough:
+- Rerun scans and STIG checks on a fixed schedule, and again whenever DISA publishes a new STIG release for a product you run.
+- Review the POA&M on a schedule (monthly is common), close what is fixed, and update the dates of what is not.
+- Analyze each planned change for its security impact before you make it. A change that is likely to affect the system's security posture, such as a new interconnection, a new operating system or a larger boundary, is a **significant change**, and the AO can require a new assessment or a new authorization for it.
+
+A fixed reauthorization date is the old model. A system with a working ConMon program can move to **ongoing authorization**, where the AO relies on ConMon data instead of a periodic snapshot.
+
+**cATO** (continuous ATO) goes further. The DoD CIO (Chief Information Officer) memo of February 2, 2022 requires an AO to show three competencies, and a software factory alone is not enough:
 
 1. **Continuous monitoring** of RMF controls with ongoing visibility inside the boundary.
-2. **Active cyber defense**: the ability to respond to threats in real time, usually with a Cybersecurity Service Provider watching the boundary.
-3. **A secure software supply chain**: an approved DevSecOps reference design with automated scanning, signing and software bills of materials.
+2. **Active cyber defense**: the ability to respond to threats in real time, usually with a Cybersecurity Service Provider (CSSP), an accredited security operations team, watching the boundary.
+3. **A secure software supply chain**: an approved DevSecOps reference design with automated scanning, signing and software bills of materials (SBOMs, lists of every component in a build). [The Trivy manual](/docs/trivy/) covers scanning and SBOMs, and [the Cosign manual](/docs/cosign/) covers signing.
 
 A cATO does not expire while that posture holds, and it is revoked for poor posture or an incident. The DoD CIO's cATO evaluation criteria describe how an AO judges each competency.
 
 :::note
-On 2025-09-24 the DoD CIO announced the **Cybersecurity Risk Management Construct** (CSRMC), a five-phase lifecycle (design, build, test, onboard, operations) with ten strategic tenets, meant to replace RMF's point-in-time checkpoints with continuous, automated risk management. As of 2026-12-12, DoDI 8510.01 (July 2022) remains the published DoD RMF instruction, so programs still produce RMF artifacts while CSRMC guidance matures. The skills here carry over; CSRMC raises the bar on automation.
+On 2025-09-24 the DoD CIO announced the **Cybersecurity Risk Management Construct** (CSRMC), a five-phase lifecycle (design, build, test, onboard, operations) with ten strategic tenets, meant to replace RMF's point-in-time checkpoints with continuous, automated risk management. As of 2026-12-12, DoDI 8510.01 (July 2022) remains the published DoD RMF instruction, so programs still produce RMF artifacts while CSRMC guidance matures. The skills here carry over; CSRMC expects more of the evidence to come from automation.
 :::
 
 ## Cloud Services: FedRAMP and DoD Impact Levels
@@ -297,7 +303,7 @@ Classes replaced the Low, Moderate and High labels, and FedRAMP states that they
 
 ### FedRAMP Today: Rules and Deadlines in Effect
 
-FedRAMP 20x, announced in March 2025, replaces narrative control write-ups with **Key Security Indicators** (KSIs): outcome claims that the provider proves with measurements, where the assessor checks both the capability and the automation that produces the result. It suits cloud-native services built on FedRAMP-certified infrastructure; a provider that runs its own infrastructure, or needs Class D today, still uses Rev5. The state of play on 2026-12-12:
+FedRAMP 20x, announced in March 2025, replaces narrative control write-ups with **Key Security Indicators** (KSIs): outcome claims that the provider proves with measurements, where the assessor checks both the capability and the automation that produces the result. It suits cloud-native services built on FedRAMP-certified infrastructure; a provider that runs its own infrastructure, or needs Class D today, still uses Rev5. The status on 2026-12-12:
 
 - 20x Program Certification is open for Classes A, B and C. The pipelines opened on August 3, 2026 (Class A) and August 31, 2026 (Classes B and C), and the first full CR26 Class C certification came in October 2026. A 20x Class D is planned for 2027.
 - CR26 has applied to new 20x applications since July 4, 2026. From January 1, 2027 it applies to new Rev5 applications and to every active 20x service.
@@ -315,7 +321,7 @@ The DoD treats FedRAMP as its minimum and adds requirements through DISA's Cloud
 | IL5 | Higher-sensitivity CUI, mission-critical data and unclassified national security systems | FedRAMP High plus FedRAMP+ |
 | IL6 | Classified information up to SECRET | FedRAMP High plus FedRAMP+ and the CNSSI 1253 classified overlay |
 
-DISA folded the old levels 1 and 3 into IL2 and IL4. The higher levels carry design constraints: provider staff with access to IL4 and IL5 data must be US citizens, US nationals or US persons; IL5 needs physical separation from tenants outside the federal government; and IL4 and IL5 workloads reach DoD networks through a Cloud Access Point. Agree on the IL with the AO before you choose a region or a service.
+DISA folded the old levels 1 and 3 into IL2 and IL4. The higher levels carry design constraints: provider staff with access to IL4 and IL5 data must be US citizens, US nationals or US persons; IL5 needs physical separation from tenants outside the federal government; and IL4 and IL5 workloads reach DoD networks through a Cloud Access Point (CAP), a DoD-controlled connection between commercial clouds and DoD networks. Agree on the IL with the AO before you choose a region or a service.
 
 ### Inheriting Controls From a Certified Cloud
 
@@ -326,7 +332,7 @@ Inheritance works like [common and hybrid controls](#controls-baselines-and-inhe
 3. Sort controls into inherited (PE, physical security), shared (AU: the provider logs its control plane, you log your workloads) and yours (CM-6 on the nodes you run).
 4. Implement each customer responsibility and the provider's **Secure Configuration Guide**, and record the provider under `leveraged-authorizations` in the OSCAL SSP.
 
-The cloud covers its own layer only. The operating systems and clusters you run on it still need STIG checklists for a DoD ATO; [the STIGs in Practice manual](/docs/stigs/) works through them.
+The cloud covers its own layer only. The operating systems and clusters you run on it still need STIG checklists for a DoD ATO.
 
 ## Contractor Systems: NIST SP 800-171 and CMMC
 
@@ -334,7 +340,7 @@ A company that builds things for the DoD runs its own email, file shares, pipeli
 
 ### Where the Requirements Come From
 
-Two contract clauses carry the obligation. **FAR 52.204-21** sets 15 basic safeguarding requirements for systems that hold FCI. **DFARS 252.204-7012** covers CUI: implement NIST SP 800-171, report cyber incidents to the DoD within 72 hours of discovery, and use only cloud services that meet security requirements equivalent to the FedRAMP Moderate baseline.
+Two contract clauses carry the obligation. They come from the FAR (Federal Acquisition Regulation), which applies to all federal contracts, and the DFARS (Defense Federal Acquisition Regulation Supplement), which adds DoD rules. **FAR 52.204-21** sets 15 basic safeguarding requirements for systems that hold FCI. **DFARS 252.204-7012** covers CUI: implement NIST SP 800-171, report cyber incidents to the DoD within 72 hours of discovery, and use only cloud services that meet security requirements equivalent to the FedRAMP Moderate baseline.
 
 **NIST SP 800-171** is derived from SP 800-53. NIST starts from the 800-53B MODERATE baseline, because CUI is categorized at no less than moderate confidentiality, and removes what is primarily the government's job, what does not protect the confidentiality of CUI, and what other requirements already cover. Two revisions matter:
 
@@ -353,7 +359,7 @@ CMMC (Cybersecurity Maturity Model Certification) adds no controls. It decides w
 | --- | --- | --- | --- | --- |
 | 1 | FCI | The 15 in FAR 52.204-21 | The contractor; no POA&M allowed | Every year |
 | 2 | CUI | The 110 in NIST SP 800-171 Rev 2 | The contractor or a C3PAO, as the contract specifies | Every three years |
-| 3 | CUI facing advanced threats | 24 selected from NIST SP 800-172, on top of a Final Level 2 (C3PAO) | DCMA DIBCAC, the government assessors of the Defense Industrial Base Cybersecurity Assessment Center | Every three years |
+| 3 | CUI facing advanced threats | 24 selected from NIST SP 800-172, on top of a Final Level 2 (C3PAO) | DCMA DIBCAC, the government assessors of the Defense Contract Management Agency's Defense Industrial Base Cybersecurity Assessment Center | Every three years |
 
 Level 3 uses the February 2021 edition of SP 800-172, even though NIST published Rev 3 in May 2026, because that is the edition the rule incorporates. After every assessment, and every year after that, a senior company official affirms continued compliance in SPRS. The result is a **CMMC Status**, such as "Final Level 2 (Self)", and the contract names the status it requires.
 
@@ -370,7 +376,7 @@ A Level 2 score starts at 110 and loses each unmet requirement's weight: 5 point
 
 The **CMMC Program rule, 32 CFR Part 170**, was published on 2024-10-15 and took effect on 2024-12-16. The **DFARS acquisition rule**, which adds clause 252.204-7021 and provision 252.204-7025, was published on 2025-09-10 and took effect on 2025-11-10. That started Phase 1, in which contracts may require Level 1 (Self) or Level 2 (Self). The rule schedules Phase 2 (C3PAO assessments as a condition of award) for 2026-11-10, Phase 3 for 2027-11-10 and full implementation for 2028-11-10.
 
-Phase 2 did not start. On 2026-07-13 the DoD CIO, writing under the department's secondary name, Department of War, suspended the advance to Phase 2, held later milestones in abeyance, and set up a CMMC Reform Task Force for a 60-day review. Class Deviation 2026-O0025, Revision 3 (2026-09-03) tells contracting officers to remove or revise CMMC requirements in solicitations and contracts, still permits Level 1 (Self) and Level 2 (Self), and keeps NIST SP 800-171 Rev 2 compliance under DFARS 252.204-7012. On 2026-12-12 the DoD had published no date for resuming Phase 2.
+Phase 2 did not start. On 2026-07-13 the DoD CIO, writing under the department's secondary name, Department of War, suspended the advance to Phase 2, paused the later milestones, and set up a CMMC Reform Task Force for a 60-day review. Class Deviation 2026-O0025, Revision 3 (2026-09-03) tells contracting officers to remove or revise CMMC requirements in solicitations and contracts, still permits Level 1 (Self) and Level 2 (Self), and keeps NIST SP 800-171 Rev 2 compliance under DFARS 252.204-7012. On 2026-12-12 the DoD had published no date for resuming Phase 2.
 
 The pause did not change the rule text or the duty to protect CUI: self-assessments, SPRS scores, annual affirmations and the 7012 clause still apply. Stay ready for a C3PAO, and confirm the current phase with your contracting officer before you plan around a date.
 
@@ -403,7 +409,7 @@ The three regimes share a control catalog and differ in who owns the system and 
 
 ## OSCAL: Compliance as Data
 
-Everything so far produces documents that go stale the week after they are signed. **OSCAL** (Open Security Controls Assessment Language) is NIST's machine-readable format for the same content, in JSON, XML or YAML, so a tool can answer "which controls in this SSP have no implementation" without a human reading anything. FedRAMP's Consolidated Rules for 2026 move cloud certification packages off Word and Excel templates to machine-readable data, and OMB M-24-15 directs agencies' compliance tools to read and write OSCAL, which is the job OSCAL was built for.
+Everything so far produces documents that are out of date soon after they are signed. **OSCAL** (Open Security Controls Assessment Language) is NIST's machine-readable format for the same content, in JSON, XML or YAML, so a tool can answer "which controls in this SSP have no implementation" without a human reading anything. FedRAMP's Consolidated Rules for 2026 move cloud certification packages off Word and Excel templates to machine-readable data, and OMB M-24-15 directs agencies' compliance tools to read and write OSCAL.
 
 OSCAL organizes its models into three layers. Each model points at the one before it, which is what lets tooling trace a finding back to a control statement:
 
@@ -427,7 +433,7 @@ Catalog  <-- Profile  <-- SSP  <-- Assessment Plan
     Component Definitions --+       Assessment Results --> POA&M
 ```
 
-A **component definition** says how one product satisfies controls, independent of any system. Its `source` field names the catalog the control IDs come from. This one is valid against OSCAL 1.2.3:
+A **component definition** says how one product satisfies controls, independent of any system. Its `source` field names the catalog the control IDs come from. This one is valid against OSCAL 1.2.3. Save it as `component.yaml`; [Validate an OSCAL Document With `oscal-cli`](#validate-an-oscal-document-with-oscal-cli) checks it:
 
 ```yaml
 component-definition:
@@ -462,7 +468,7 @@ An SSP adds what a component definition cannot know: the boundary, users, networ
 
 ## Run the Compliance Tooling
 
-Compliance is a process, not a service, so there is nothing to deploy. What a platform engineer does run is the tooling that produces and checks evidence: a SCAP scanner against hosts and images, a script that follows CCIs to controls, and a validator for OSCAL files. This section runs each one.
+Compliance is a process, not a service, so there is nothing to deploy. What a platform engineer does run is the tooling that produces and checks evidence: a SCAP scanner against hosts and images, a script that follows CCIs to controls, and a validator for OSCAL files. This section runs each one. For a scanner image you can run in a cluster or a pipeline, and for turning results into STIG Viewer checklists, see [the STIGs in Practice manual](/docs/stigs/).
 
 ### Get the Benchmark Content
 
@@ -493,7 +499,7 @@ The output includes `xccdf_org.ssgproject.content_profile_stig:DISA STIG for Red
 $ sudo oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_stig --results stig-results.xml --report stig-report.html --stig-viewer stig-viewer.xml /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml
 ```
 
-`oscap xccdf eval` exits `0` when every rule passes, `2` when at least one rule fails, and `1` on an error, so a pipeline can tell "the scan ran and found problems" from "the scan broke." Each result line names the rule, its CCI and the result (`pass`, `fail`, `notapplicable`, `notchecked`, `error`).
+`oscap xccdf eval` exits `0` when every rule passes, `2` when at least one rule fails, and `1` on an error, so a pipeline can tell "the scan ran and found problems" from "the scan broke." The scan prints one block per rule, and its `Result` line holds the result (`pass`, `fail`, `notapplicable`, `notchecked`, `error`). `notchecked` means the content has no automated check, so a person must decide that rule.
 
 To run DISA's own benchmark instead, unzip it and pick a profile. DISA profiles are named for the **Mission Assurance Category** (MAC I mission critical, II mission support, III administrative) and the confidentiality level (Classified, Sensitive, Public):
 
@@ -523,7 +529,31 @@ Scan the image with the same profile and content you use for hosts:
 $ sudo oscap-podman <image-id> xccdf eval --profile xccdf_org.ssgproject.content_profile_stig --report image-report.html /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml
 ```
 
-On a laptop without RHEL, you can learn the scanner inside a throwaway UBI 9 container that installs `openscap-scanner` from the UBI repositories and scans itself. Download the `scap-security-guide-0.1.83.zip` release from ComplianceAsCode, check it against its published `.sha512` file with `shasum -a 512 -c`, and unpack it. Then run the scan in a container that is removed when it exits:
+On a laptop without RHEL, you can learn the scanner inside a temporary UBI 9 container that installs `openscap-scanner` from the UBI repositories and scans itself. First get the content. Download the SCAP Security Guide release from ComplianceAsCode:
+
+```console
+$ curl -sfLO https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/scap-security-guide-0.1.83.zip
+```
+
+Download its published checksum file:
+
+```console
+$ curl -sfLO https://github.com/ComplianceAsCode/content/releases/download/v0.1.83/scap-security-guide-0.1.83.zip.sha512
+```
+
+Check the zip against the checksum. The command prints `scap-security-guide-0.1.83.zip: OK` when they match:
+
+```console
+$ shasum -a 512 -c scap-security-guide-0.1.83.zip.sha512
+```
+
+Unpack it:
+
+```console
+$ unzip -q scap-security-guide-0.1.83.zip
+```
+
+Then run the scan in a container that is removed when it exits. The command prints the number of rules it evaluated:
 
 ```console
 $ docker run --rm -v "$PWD/scap-security-guide-0.1.83:/content:ro" registry.access.redhat.com/ubi9/ubi:latest bash -c 'dnf -q -y install openscap-scanner && oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_stig /content/ssg-rhel9-ds.xml | grep -c "^Result"'
@@ -533,7 +563,7 @@ It scans a container rather than your host, so most host rules report `notapplic
 
 ### Map STIG Rules to Controls
 
-Scanners speak in rules; the package speaks in controls. This short script follows every rule in a STIG's XCCDF file through its CCI to the 800-53 Revision 5 control, using DISA's CCI list. Download the Kubernetes STIG:
+Scanners report results by rule; the package reports status by control. This short script follows every rule in a STIG's XCCDF file through its CCI to the 800-53 Revision 5 control, using DISA's CCI list. Download the Kubernetes STIG:
 
 ```console
 $ curl -sfLO https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_Kubernetes_V2R6_STIG.zip
@@ -602,13 +632,34 @@ rules by severity: {'medium': 74, 'high': 18}
   5  AC-16 a
 ```
 
-That is the unit of work you do hundreds of times in a real package. Pick one CAT I rule for a cluster you run, decide its status with the command output that proves it, and write either a POA&M line or a one-paragraph Not Applicable justification.
+The output shows that most Kubernetes STIG rules map to CM-6, AC-3 and SC-23, so the SSP statements for those controls need the most evidence.
+
+### Record a Result as Evidence or a POA&M Line
+
+A mapped rule still needs a status, and each status needs a record. You decide one rule at a time, and a real package has hundreds of them. Run the rule's check, keep the command and its output with the date and host, and then do one of three things:
+
+- **The check passes:** mark it Not a Finding and attach the output.
+- **The check passes at a different path:** mark it Not a Finding and record the mapping. For example, a rule that checks static pod manifests under `/etc/kubernetes/manifests` (where kubeadm puts them) is checked on RKE2 under `/var/lib/rancher/rke2/agent/pod-manifests`. The files exist, so the rule applies; it is not Not Applicable.
+- **The check fails:** mark it Open and write a POA&M line.
+
+A POA&M line answers what is wrong, which control it affects, how bad it is, and when it will be fixed. A line for the controller manager rule from [STIGs: From a Rule to a Control Finding](#stigs-from-a-rule-to-a-control-finding) looks like this:
+
+| Field | Example |
+| --- | --- |
+| Weakness | V-242376: the controller manager does not set `--tls-min-version` |
+| Source | Kubernetes STIG V2R6, scan of `<date>` on `<host>` |
+| Control | AC-17(2), through CCI-000068 |
+| Severity | CAT II |
+| Planned fix | Set `--tls-min-version=VersionTLS12` in the cluster configuration and restart the controller manager |
+| Milestone | Fix deployed and rescanned by `<date>` |
+
+Write Not Applicable only when the condition the rule checks does not exist on the system at all, and give the reason in one paragraph.
 
 ### Validate an OSCAL Document With `oscal-cli`
 
 An OSCAL file that does not match the schema fails silently in the next tool, so validate every one you write. The OSCAL Java command-line tool (`oscal-cli`), which NIST's OSCAL tools page lists, started at `usnistgov/oscal-cli` (last release 1.0.3, February 2024); its maintained line is published by the Metaschema Framework project, which releases it as a zip on Maven Central and as a container image. Version 3.2.0 validates OSCAL 1.2.x content and needs Java 11 or later when you run the zip.
 
-Validate the component definition from the previous section with the container image, mounting the current directory read-only:
+Validate the `component.yaml` file from [OSCAL: Compliance as Data](#oscal-compliance-as-data) with the container image, mounting the current directory read-only:
 
 ```console
 $ docker run --rm -v "$PWD:/data:ro" ghcr.io/metaschema-framework/oscal-cli:3.2.0 validate /data/component.yaml
@@ -620,7 +671,7 @@ The zip from Maven Central (`oscal-cli-enhanced-3.2.0-oscal-cli.zip`) runs the s
 
 ## Lula: Validating OSCAL Against a Live System
 
-A valid OSCAL file can still describe a system that drifted last week. Lula, the open-source compliance-as-code tool from Defense Unicorns, closes that gap, and [the Lula manual](/docs/lula/) covers it in full. There are two Lulas. **Lula 1** (`defenseunicorns-labs/lula1`, last release v0.16.0 in January 2025, in maintenance mode) checks an OSCAL component definition against a running system and writes OSCAL assessment results; it reads OSCAL 1.1.x, so pin `oscal-content` tag `v1.4.0` for it. The current **Lula** (npm package `lula2`, early-stage) manages controls as YAML in Git and does not read or write OSCAL.
+A valid OSCAL file can still describe a system whose configuration changed last week. Lula, the open-source compliance-as-code tool from Defense Unicorns, checks the live system against the file, and [the Lula manual](/docs/lula/) covers it in full. There are two Lulas. **Lula 1** (`defenseunicorns-labs/lula1`, last release v0.16.0 in January 2025, in maintenance mode) checks an OSCAL component definition against a running system and writes OSCAL assessment results; it reads OSCAL 1.1.x, so pin `oscal-content` tag `v1.4.0` for it. The current **Lula** (npm package `lula2`, early-stage) manages controls as YAML in Git and does not read or write OSCAL.
 
 Lula 1 separates collecting evidence from judging it. `lula validate` exits `0` whenever it ran, even when a control is `not-satisfied`; `lula evaluate` compares the newest result with a stored threshold and exits `1` on a regression.
 
@@ -632,7 +683,7 @@ Automation proves technical configuration only. Policy, procedure and people con
 
 ## Control Mapping: One Finding, Traced Both Ways
 
-With scanners, mappings and validators in hand, you can do what an assessor values most: trace a single technical fact through every layer, in both directions. Downward from a control: what must be true on the system. Upward from a scan result: which control it evidences. This mapping, built from the Kubernetes STIG and the 800-53 catalog, covers the controls a platform team touches most:
+With scanners, mappings and validators in place, you can do what assessors ask for most often: trace a single technical fact through every layer, in both directions. Downward from a control: what must be true on the system. Upward from a scan result: which control it evidences. This mapping, built from the Kubernetes STIG and the 800-53 catalog, covers the controls a platform team touches most:
 
 | 800-53 Control | STIG Theme That Evidences It | How You Prove It |
 | --- | --- | --- |
@@ -646,10 +697,10 @@ With scanners, mappings and validators in hand, you can do what an assessor valu
 | SC-28 Data at Rest | Secrets encryption at rest | `rke2 secrets-encrypt status` with the `aescbc` provider |
 | SR and CM Supply Chain | Images from trusted signed sources, SBOMs | Signatures, SBOMs and scan results from the pipeline |
 
-Read the table downward to write an SSP implementation statement, and upward to turn a scanner result into a control status. The CCI on each STIG rule is the hinge: it carries a finding from the rule you ran to the control the AO accepts risk on.
+Read the table downward to write an SSP implementation statement, and upward to turn a scanner result into a control status. The CCI on each STIG rule is the link between the two: it carries a finding from the rule you ran to the control the AO accepts risk on.
 
 :::tip
-Most CM-6 and CM-7 findings are configuration drift. Configuration-management code ([Ansible](/docs/ansible/) playbooks, or the remediation content SCAP Security Guide generates) is the implementation evidence for those controls. Point the assessor at the code and its run reports, so drift shows up in a report instead of at the assessment.
+Most CM-6 and CM-7 findings are configuration drift: a setting that was hardened once and changed later. Configuration-management code ([Ansible](/docs/ansible/) playbooks, or the remediation content SCAP Security Guide generates) is the implementation evidence for those controls. Point the assessor at the code and its run reports, so drift shows up in a report instead of at the assessment.
 :::
 
 ## ATO Readiness Checklist
@@ -670,55 +721,99 @@ Run this before you ask for an assessment. It follows the order a package is bui
 
 ## When It Breaks
 
-Compliance failures look like stalled paperwork, but each has a technical cause and a fix. These are the ones that recur.
-
-### The Package Sits With the AO for Months
-
-The usual cause is a boundary that is too large or unclear; less often, interconnections without agreements. Ask whether you can draw the boundary on one page and list every connection that crosses it. If you cannot, the AO cannot either. Draw it early, keep it small, put new applications inside an existing boundary where possible, and attach an agreement to every interconnection.
-
-### Batches of Not Applicable Results Are Rejected
-
-Not Applicable was used for "we did it differently." Re-read each rejected rule's check text: if the condition it checks exists on your system, the rule applies. Change those to Not a Finding with evidence of the equivalent implementation, or to Open with a mitigation, and keep Not Applicable for conditions that do not exist.
-
-### STIG Check Paths Do Not Exist on the Cluster
-
-The Kubernetes STIG's check text assumes kubeadm file locations, and RKE2 and k3s put files elsewhere. Find where your distribution keeps the component's configuration (for RKE2, `/etc/rancher/rke2/` and the static pod manifests it writes), run the equivalent check there, and record the mapping from the STIG's path to yours as part of the evidence.
-
-### The Assessor Rejects the Cryptography Claim
-
-The package described algorithms ("AES-256, FIPS compliant") instead of modules, or it names a FIPS 140-2 module that is now Historical. Name the module, its CMVP certificate number, the standard, and how approved mode is enabled; attach `go version -m` output for Go services and `fips-mode-setup --check` output for hosts. For a 140-2 module on an existing system, add a POA&M line to replace it.
-
-### TLS Handshakes Fail After Enabling FIPS Mode
-
-Clients offer only non-approved cipher suites or key exchanges, or a peer uses a non-approved curve. Compare what each side offers with `openssl s_client -connect <host>:443` from a FIPS-mode host; [the TLS Certificates manual](/docs/tls_certificates/) covers reading that output. Update the clients, and use the FIPS system-wide crypto policy on both ends.
+Compliance failures often look like stalled paperwork, but most have a technical cause and a fix. The entries start with scan and tooling failures, then evidence the assessor rejects, then problems with the authorization itself.
 
 ### `oscap` Exits 2 and the Pipeline Fails
 
-Exit code `2` means the scan ran and at least one rule failed; it is a result, not a crash. Exit code `1` is the real error, usually a wrong profile ID. Run `oscap info --profiles` against the data stream to confirm it, then decide whether failures block the build or only produce a report. If most rules instead report `notapplicable`, the data stream does not match the target OS, or you ran host rules against a container.
+Exit code `2` means the scan ran and at least one rule failed; it is a result, not a crash. Exit code `1` is the real error, usually a wrong profile ID. Confirm the profile ID against the data stream:
+
+```console
+$ oscap info --profiles /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml
+```
+
+If the profile is right, count the results by value to see what the scan found:
+
+```console
+$ sudo oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_stig /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml | grep '^Result' | sort | uniq -c
+```
+
+Many `fail` results are real findings: decide whether failures block the build or only produce a report. If most rules report `notapplicable` instead, the data stream does not match the target OS, or you ran host rules against a container.
+
+### Most Checklist Rules Stay Not Reviewed After a Scan
+
+Two causes are common. The first is manual rules: the scanner checks only the rules that have an automated check. DISA SCAP benchmarks leave the manual rules out, and the Kubernetes STIG has no SCAP benchmark at all, so those rules stay Not Reviewed until a person checks them. The second cause is a release mismatch: the scan content targets a different STIG release (`VxRy`) than the checklist, so the import cannot match the rules. Compare the release in the benchmark or profile description with the release in the checklist header. Rebuild the checklist from the release the content targets, then work the remaining manual rules by hand. [The STIGs in Practice manual](/docs/stigs/) covers checklist imports step by step.
+
+### STIG Check Paths Do Not Exist on the Cluster
+
+The Kubernetes STIG's check text assumes kubeadm file locations, and RKE2 and k3s put files elsewhere. Find where your distribution keeps the component's configuration, run the equivalent check there, and record the mapping from the STIG's path to yours as part of the evidence. On RKE2, the configuration is in `/etc/rancher/rke2/` and the static pod manifests are in `/var/lib/rancher/rke2/agent/pod-manifests`. List the manifests:
+
+```console
+$ sudo ls -l /var/lib/rancher/rke2/agent/pod-manifests
+```
 
 ### `oscal-cli` Reports a Required Key Not Found
 
-The document is missing a field the schema requires, or it was written for a different OSCAL version. Read the path in the message (for example `#/component-definition/metadata`), add the field, and check `metadata.oscal-version` against the version your tools support.
+The document is missing a field the schema requires, or it was written for a different OSCAL version. Read the path in the message (for example `#/component-definition/metadata`) and add the field. Then check which OSCAL version the document declares:
+
+```console
+$ grep -n 'oscal-version' component.yaml
+```
+
+Compare that value with the OSCAL version your tools support: `oscal-cli` 3.2.0 reads 1.2.x, and Lula 1 reads 1.1.x.
 
 ### Lula Finds a Failure but CI Passes
 
 Only `lula validate` is in the pipeline, and it exits `0` whenever it ran. Add `lula evaluate` after it and gate on its exit code. [The Lula manual](/docs/lula/) shows the full pipeline.
 
-### ATO Granted, Then Findings Pile Up
+### TLS Handshakes Fail After Enabling FIPS Mode
 
-Monitoring stopped after authorization: scans lapsed, STIG releases moved, POA&M dates slipped. Schedule scans and STIG re-checks, and review the POA&M monthly.
+Clients offer only non-approved cipher suites or key exchanges, or a peer uses a non-approved curve. First confirm that the host runs the FIPS system-wide crypto policy; the command prints `FIPS`:
 
-### The cATO Request Is Rejected
+```console
+$ update-crypto-policies --show
+```
 
-The program showed a software factory but not active cyber defense or continuous monitoring. Show all three competencies with evidence, including who watches the boundary and how fast they can respond.
+Then see what the other side offers, from the FIPS-mode host:
+
+```console
+$ openssl s_client -connect <host>:443
+```
+
+[The TLS Certificates manual](/docs/tls_certificates/) covers reading that output. Update the clients, and use the FIPS crypto policy on both ends.
+
+### Batches of Not Applicable Results Are Rejected
+
+Not Applicable was used for "we did it differently." Re-read each rejected rule's check text: if the condition it checks exists on your system, the rule applies. Change those to Not a Finding with evidence of the equivalent implementation, or to Open with a mitigation, and keep Not Applicable for conditions that do not exist. [Record a Result as Evidence or a POA&M Line](#record-a-result-as-evidence-or-a-poam-line) shows each case.
+
+### The Assessor Rejects the Cryptography Claim
+
+The package described algorithms ("AES-256, FIPS compliant") instead of modules, or it names a FIPS 140-2 module that is now Historical. Name the module, its CMVP certificate number, the standard, and how approved mode is enabled. Attach `go version -m` output for Go services and `fips-mode-setup --check` output for hosts. For a 140-2 module on an existing system, add a POA&M line to replace it.
 
 ### The Assessor Rejects an Inherited Cloud Control
 
-The service is outside the provider's certified boundary (or the DoD PA at your IL), or a customer responsibility from the Secure Configuration Guide was never implemented. Compare every service you use against the package's service list, walk the customer responsibilities line by line, and either move to covered services or implement the control yourself.
+The service is outside the provider's certified boundary (or the DoD PA at your IL), or a customer responsibility from the Secure Configuration Guide was never implemented. Compare every service you use against the package's service list, then go through the customer responsibilities one line at a time. Either move to covered services or implement the control yourself.
 
 ### The CMMC Assessment Scope Covers the Whole Company
 
 CUI was never mapped, so it landed in shared email, storage or a shared cluster, and everything touching those became a CUI Asset. Trace where CUI enters, rests and leaves. Build an enclave for CUI work, treat shared identity and logging as Security Protection Assets, document Contractor Risk Managed Assets with the policy that keeps CUI off them, and separate the rest.
+
+### The Package Sits With the AO for Months
+
+The usual cause is a boundary that is too large or unclear; less often, interconnections without agreements. Test it: can you draw the boundary on one page and list every connection that crosses it? If you cannot, the AO cannot either. Draw it early, keep it small, put new applications inside an existing boundary where possible, and attach an agreement to every interconnection.
+
+### Open Findings Grow After the ATO Is Signed
+
+Monitoring stopped after authorization: scans lapsed, a new STIG release came out, or POA&M dates passed without updates. Check when your last scan ran and which content release it used. The `end-time` and `version` attributes on the `TestResult` element of the results file show both:
+
+```console
+$ grep -o 'TestResult [^>]*' stig-results.xml
+```
+
+Schedule scans and STIG re-checks, rescan against each new STIG release, and review the POA&M monthly, as described in [The ATO Decision and Continuous ATO](#the-ato-decision-and-continuous-ato).
+
+### The cATO Request Is Rejected
+
+The program showed a software factory but not active cyber defense or continuous monitoring. List the evidence you hold for each of the three competencies; the competency with no evidence is the cause. Show all three with evidence, including who watches the boundary and how fast they can respond.
 
 ## Quick Reference
 
@@ -729,6 +824,8 @@ CUI was never mapped, so it landed in shared email, storage or a shared cluster,
 | Baseline sizes | LOW 149, MODERATE 287, HIGH 370, PRIVACY 96 |
 | STIG severities | CAT I high, CAT II medium, CAT III low |
 | STIG to control chain | Rule cites a CCI, the CCI maps to an 800-53 control, the finding rolls up in eMASS |
+| Checklist statuses | Not a Finding, Open, Not Applicable (condition does not exist), Not Reviewed |
+| POA&M line | Weakness, source scan, control through its CCI, severity, planned fix, milestone date |
 | Checklist formats | `.ckl` (XML, STIG Viewer 2), `.cklb` (JSON, STIG Viewer 3) |
 | Kubernetes STIG | V2R6, 01 Apr 2026, 92 rules (18 CAT I, 74 CAT II) |
 | RKE2 STIG | V2R7, 01 Jul 2026, 21 rules (4 CAT I, 17 CAT II) |
@@ -737,11 +834,14 @@ CUI was never mapped, so it landed in shared email, storage or a shared cluster,
 | Go Cryptographic Module | v1.26.0 (CMVP #5581), v1.0.0 (CMVP #5247) |
 | Go FIPS build and proof | `GOFIPS140=v1.26.0 go build`, then `go version -m <binary>` |
 | Go FIPS test mode | `GODEBUG=fips140=only` errors or panics on non-approved algorithms |
-| RHEL FIPS check | `fips-mode-setup --check`, `cat /proc/sys/crypto/fips_enabled` |
+| RHEL FIPS check | `fips-mode-setup --check`, `cat /proc/sys/crypto/fips_enabled`, `update-crypto-policies --show` |
+| RKE2 paths | Configuration in `/etc/rancher/rke2/config.yaml`; static pod manifests in `/var/lib/rancher/rke2/agent/pod-manifests` |
 | List SCAP profiles | `oscap info --profiles <data-stream>` |
 | Scan a host | `sudo oscap xccdf eval --profile <id> --results r.xml --report r.html <data-stream>` |
 | Scan an image | `sudo oscap-podman <image-id> xccdf eval --profile <id> <data-stream>` |
 | oscap exit codes | `0` all pass, `2` some rule failed, `1` error |
+| Count scan results | `oscap xccdf eval ... \| grep '^Result' \| sort \| uniq -c` |
+| ConMon jobs | Scheduled scans and STIG re-checks, monthly POA&M review, impact analysis before each change |
 | Validate OSCAL | `oscal-cli validate <file>` |
 | cATO competencies | Continuous monitoring, active cyber defense, secure software supply chain |
 | OSCAL current release | 1.2.3 (2026-08-07); Control Mapping added in 1.2.0 |
@@ -764,6 +864,7 @@ CUI was never mapped, so it landed in shared email, storage or a shared cluster,
 - [NIST SP 800-137](https://csrc.nist.gov/pubs/sp/800/137/final): information security continuous monitoring.
 - [CMVP](https://csrc.nist.gov/projects/cryptographic-module-validation-program) and the [FIPS 140-3 transition](https://csrc.nist.gov/projects/fips-140-3-transition-effort): validated modules and the 2026-09-21 move of FIPS 140-2 certificates to the Historical list.
 - [FIPS 140-3 compliance in Go](https://go.dev/doc/security/fips140): Go Cryptographic Module versions, CMVP certificates #5581 and #5247, `GOFIPS140` and `GODEBUG=fips140`.
+- Red Hat Enterprise Linux 9 [FIPS mode](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/switching-rhel-to-fips-mode_security-hardening) and [system-wide cryptographic policies](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/using-the-system-wide-cryptographic-policies_security-hardening): `fips-mode-setup`, enabling FIPS at install, and `update-crypto-policies --show`.
 - [DoD CIO cATO memo](https://dodcio.defense.gov/Portals/0/Documents/Library/20220204-cATO-memo-Signed-Cleared.pdf): the three cATO competencies.
 - [DoD CIO CSRMC announcement](https://dodcio.defense.gov/In-the-News/Article/4367432/department-of-war-announces-new-cybersecurity-risk-management-construct/): the five-phase construct announced on 2025-09-24.
 - [DISA STIG library](https://www.cyber.mil/stigs/downloads/): public STIGs, SRGs, SCAP benchmarks and the CCI list used in this manual.

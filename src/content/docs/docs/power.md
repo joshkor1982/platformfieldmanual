@@ -1,6 +1,6 @@
 ---
 title: "Power Field Manual"
-description: "Read a power label, budget a kit's power and cooling for any country, size a UPS and its runtime, ride through generators and dirty power, shut hosts down cleanly with NUT, watch UPS health in Prometheus, and ship batteries within the rules."
+description: "Read a power label, budget a kit's power and cooling for any country, size a UPS and its runtime, keep running on generators and dirty power, shut hosts down cleanly with NUT, watch UPS health in Prometheus, and ship batteries within the rules."
 sidebar:
   label: "Power"
   order: 31
@@ -10,9 +10,9 @@ Download the [Power PDF](/field-manuals/power.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers electrical power for computers outside a well-run data center: edge sites, field deployments, small server rooms and kits shipped between countries, from power units and plugs to UPS sizing, generators, coordinated shutdown with Network UPS Tools (NUT), UPS monitoring and shipping batteries. It leaves out building wiring and three-phase design (an electrician's work), small-board power and watchdogs ([the Edge Hardware manual](/docs/edge_hardware/)), BMC power control ([the Servers and Out-of-Band Management manual](/docs/servers_oob/)) and Prometheus itself ([the Prometheus manual](/docs/prometheus/)). It is for platform engineers who run hardware where power is unreliable or unfamiliar; [the Linux and systemd manual](/docs/linux_systemd/) covers the service management the shutdown sections assume.
+This manual covers electrical power for computers outside a well-run data center: edge sites, field deployments, small server rooms and kits shipped between countries, from power units and plugs to UPS sizing, generators, coordinated shutdown with Network UPS Tools (NUT), UPS monitoring and shipping batteries. It leaves out building wiring and three-phase design (an electrician's work), small-board power and watchdogs ([the Edge Hardware manual](/docs/edge_hardware/)), power control through a server's baseboard management controller (BMC) ([the Servers and Out-of-Band Management manual](/docs/servers_oob/)) and Prometheus itself ([the Prometheus manual](/docs/prometheus/)). It is for platform engineers who run hardware where power is unreliable or unfamiliar; [the Linux and systemd manual](/docs/linux_systemd/) covers the service management the shutdown sections assume. If power is failing now, start at [First Moves in a Power Event](#first-moves-in-a-power-event). To plan a kit, read [Budget a Kit](#budget-a-kit) and [Choose and Size a UPS](#choose-and-size-a-ups). To make hosts shut down on their own before the battery runs out, read [Shut Down and Recover in Order](#shut-down-and-recover-in-order), then [Deploy NUT and Power Monitoring](#deploy-nut-and-power-monitoring).
 
-Every command, configuration key, default and shipping limit was checked against official sources on 2026-12-12. It was written against **Network UPS Tools 2.8.5** (released 2026-04-03), the Prometheus exporter **nut_exporter 3.3.0** (released 2026-05-15, image `ghcr.io/druggeri/nut_exporter:3.3.0`) with its Helm chart **nut-exporter 1.0.1**, and the **67th edition (2026) of the IATA Dangerous Goods Regulations**. Neither NUT nor the exporter is a CNCF project. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+Every command, configuration key, default and shipping limit was checked against official sources on 2026-12-12. It was written against **Network UPS Tools 2.8.5** (released 2026-04-03), the Prometheus exporter **nut_exporter 3.3.0** (released 2026-05-15, image `ghcr.io/druggeri/nut_exporter:3.3.0`) with its Helm chart **nut-exporter 1.0.1**, and the **67th edition (2026) of the IATA Dangerous Goods Regulations**. Neither NUT nor the exporter is a CNCF (Cloud Native Computing Foundation) project. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
 :::caution
 You are not an electrician, and this manual does not make you one. Anything behind a wall plate, inside a breaker panel, UPS or generator, or wired to a battery bank larger than a portable unit is work for a qualified electrician under local code. This manual teaches you to plan, measure, plug in and monitor safely, and to know when to call one.
@@ -20,17 +20,17 @@ You are not an electrician, and this manual does not make you one. Anything behi
 
 ## What It Is
 
-Every computer turns electrical energy into computation and heat. Between the wall and the processor sits a chain: the utility or a generator, a breaker, a socket, a cord, often a UPS (uninterruptible power supply, a battery that carries the load through an outage) and a PDU (power distribution unit, a rack power strip), and the power supply unit (PSU) in each device, which turns alternating current into the low-voltage direct current the electronics use. A failure anywhere in the chain stops the machine, and an abrupt stop can corrupt a filesystem, a database or a cluster's quorum.
+Every computer turns electrical energy into computation and heat. Between the wall and the processor sits a chain: the utility or a generator, a breaker, a socket, a cord, often a UPS (uninterruptible power supply, a battery that carries the load through an outage) and a PDU (power distribution unit, a rack power strip), and the power supply unit (PSU) in each device, which turns alternating current (AC) into the low-voltage direct current (DC) the electronics use. A failure anywhere in the chain stops the machine, and an abrupt stop can corrupt a filesystem, a database or a cluster's quorum (the majority of members a cluster needs to keep working).
 
-In the field, the grid browns out (sags below normal voltage), a generator drifts off frequency, a breaker trips when ten servers start at once, a UPS battery quietly ages out, or a kit built for one country is plugged into another. Each has a cheap fix if you plan for it and an expensive one if you discover it on site.
+In the field, the grid browns out (sags below normal voltage), a generator drifts off frequency, a breaker trips when ten servers start at once, a UPS battery loses capacity with age until it cannot carry the load, or a kit built for one country is plugged into another. Each has a cheap fix if you plan for it and an expensive one if you discover it on site.
 
-Four ideas carry the rest of this manual:
+The rest of this manual builds on four ideas:
 
 | Idea | Plain Meaning | Example |
 | --- | --- | --- |
 | Power is a budget | Devices draw watts; circuits, UPSes and generators each supply a limited number. | A 15 A circuit at 120 V cannot run a 2,000 W rack. |
 | Heat equals power | Every watt drawn becomes heat the room must remove. | A rack drawing 1,500 W is a 1,500 W heater. |
-| Batteries buy time, not uptime | A UPS gives minutes: enough to ride through dips and shut down cleanly. | A 15-minute UPS does not survive a 2-hour outage. |
+| Batteries buy time, not uptime | A UPS gives minutes: enough to carry the load through dips and shut down cleanly. | A 15-minute UPS does not survive a 2-hour outage. |
 | Shutdown and recovery are designed | Hosts stop in order before the battery dies and start in order when power returns. | Storage stops after the workloads that write to it, and starts before them. |
 
 ## First Moves in a Power Event
@@ -55,8 +55,9 @@ Every later section uses a handful of units, defined here once.
 - **Amps (A)** measure current, how much electricity flows. Breakers, cords and sockets are rated in amps, and exceeding the rating heats the copper.
 - **Watts (W)** measure real power: the rate a device uses energy and turns it into work and heat.
 - **Volt-amperes (VA)** measure apparent power, volts multiplied by amps. In alternating current, voltage and current do not always rise and fall together, so VA can exceed W.
-- **Power factor (PF)** is W divided by VA, between 0 and 1. A supply with active power factor correction (active PFC) keeps it near 1; the 80 PLUS efficiency program requires 0.9 or higher.
+- **Power factor (PF)** is W divided by VA, between 0 and 1. A supply with active power factor correction (active PFC), a circuit that keeps the current in step with the voltage, keeps it near 1; the 80 PLUS efficiency program requires 0.9 or higher.
 - **Watt-hours (Wh) and kilowatt-hours (kWh)** measure energy, power multiplied by time. Batteries are rated in Wh, utility bills in kWh.
+- **Amp-hours (Ah)** measure the charge a battery holds, current multiplied by time. Multiply Ah by the battery's voltage to get Wh.
 - **Hertz (Hz)** measures how many times per second alternating current reverses: 50 or 60.
 
 For single-phase power:
@@ -78,7 +79,7 @@ A kit that works in one country can fail, or burn, in another. This section cove
 
 ### Voltage, Frequency and Plugs
 
-The world splits into two voltage families: 100 V to 127 V (North America, Japan and a few others) and 220 V to 240 V (most of the rest). IEC 60038, the standard for nominal voltages, sets 230 V for most low-voltage systems. Frequency is 60 Hz in the Americas and parts of Asia and 50 Hz in most other places; Japan uses 50 Hz in the east and 60 Hz in the west. North American server rooms also offer 208 V or 240 V circuits, where server supplies draw less current and run slightly more efficiently.
+The world splits into two voltage families: 100 V to 127 V (North America, Japan and a few others) and 220 V to 240 V (most of the rest). IEC 60038, the International Electrotechnical Commission (IEC) standard for nominal voltages, sets 230 V for most low-voltage systems. Frequency is 60 Hz in the Americas and parts of Asia and 50 Hz in most other places; Japan uses 50 Hz in the east and 60 Hz in the west. North American server rooms also offer 208 V or 240 V circuits, where server supplies draw less current and run slightly more efficiently.
 
 Wall sockets differ by country. IEC TR 60083 documents the plug systems standardized in IEC member countries, and engineers name them by letter, Type A through Type N. The device end is universal: IEC 60320 standardizes the couplers between a cord and a device, up to 250 V and 16 A.
 
@@ -109,7 +110,7 @@ Treat this table as a planning start. Voltage and sockets vary within some count
 
 Read the input line on every power supply before you pack. `100-240V~ 50/60Hz` marks an **auto-ranging** supply that accepts either family and frequency and needs only the right cord. Almost all server, switch and laptop supplies are auto-ranging. A single voltage, such as `120V~ 60Hz`, marks **fixed-voltage** gear: some small UPSes, monitors, chargers, fans and older appliances.
 
-A **plug adapter** changes only the plug's shape, never the voltage: a 120 V-only device on a 230 V socket gets nearly double its rated voltage and usually dies within seconds. A **step-up or step-down transformer** changes voltage but not frequency; rate it well above the load in VA. Better, replace fixed-voltage gear with a local or auto-ranging equivalent, and buy a UPS for the destination's voltage.
+A **plug adapter** changes only the plug's shape, never the voltage: a 120 V-only device on a 230 V socket gets nearly double its rated voltage and usually dies within seconds. A **step-up or step-down transformer** changes voltage but not frequency; rate it well above the load in VA. The safer fix is to replace fixed-voltage gear with a local or auto-ranging equivalent, and buy a UPS for the destination's voltage.
 
 ## Budget a Kit
 
@@ -123,13 +124,13 @@ The **nameplate** on the label is a ceiling, not a forecast: a server with two 8
 - A **metered PDU** shows the total current on a feed.
 - The **BMC** (baseboard management controller, the out-of-band computer on a server's motherboard) reports the server's own draw. [The Servers and Out-of-Band Management manual](/docs/servers_oob/) covers connecting to it.
 
-Read a server's power over IPMI with the DCMI (Data Center Manageability Interface) extension:
+Read a server's power over IPMI (Intelligent Platform Management Interface, the older BMC protocol) with its DCMI (Data Center Manageability Interface) extension. The `-E` option reads the BMC password from the `IPMI_PASSWORD` environment variable, so the password stays out of your shell history:
 
 ```console
 $ ipmitool -I lanplus -H <bmc-address> -U <bmc-user> -E dcmi power reading
 ```
 
-Over Redfish, current BMCs report it as `PowerWatts` in the chassis's `EnvironmentMetrics` resource:
+The `Instantaneous power reading` line in the output is the current draw in watts. Redfish is the newer REST API for BMCs, published by the DMTF (Distributed Management Task Force). Over Redfish, current BMCs report the draw as `PowerWatts` in the chassis's `EnvironmentMetrics` resource:
 
 ```console
 $ curl -s --cacert bmc-ca.pem -u <bmc-user> https://<bmc-address>/redfish/v1/Chassis/<chassis-id>/EnvironmentMetrics | jq '.PowerWatts.Reading'
@@ -139,7 +140,7 @@ Older BMCs offer only the deprecated `Power` resource, where the number is `Powe
 
 ### Inrush and the 80 Percent Rule
 
-When a power supply connects, it charges its input capacitors and for a few milliseconds draws far more than its running current. Twenty servers starting together when power returns can trip a breaker. Under IEC 60898-1, the standard for household circuit breakers, a Type B breaker trips instantly at 3 to 5 times its rating, Type C at 5 to 10 times and Type D at 10 to 20 times. Sites with many supplies on one circuit need staggered startup, covered in [Shut Down and Recover in Order](#shut-down-and-recover-in-order).
+When a power supply connects, it charges its input capacitors and for a few milliseconds draws far more than its running current. This short surge is called **inrush**. Twenty servers starting together when power returns can trip a breaker. Under IEC 60898-1, the standard for household circuit breakers, a Type B breaker trips instantly at 3 to 5 times its rating, Type C at 5 to 10 times and Type D at 10 to 20 times. Sites with many supplies on one circuit need staggered startup, covered in [Shut Down and Recover in Order](#shut-down-and-recover-in-order).
 
 A breaker is not meant to carry its full rating all day. In North America the National Electrical Code (NFPA 70) sizes circuits at 125 percent of any continuous load (one lasting three hours or more), so a continuous load may use only 80 percent of the breaker rating. Servers are continuous loads. Use 80 percent as your planning limit everywhere unless a local electrician gives you another number.
 
@@ -153,7 +154,7 @@ A breaker is not meant to carry its full rating all day. In North America the Na
 
 ### The Power Budget Is the Cooling Budget
 
-All the power a device draws becomes heat. One watt is 3.412 BTU per hour (the unit air conditioners are rated in), and one "ton" of cooling is 12,000 BTU per hour, about 3.5 kW. A sealed cabinet, small room or vehicle has a cooling limit the same way a circuit has a current limit. [The Edge Hardware manual](/docs/edge_hardware/) covers thermal throttling in small devices.
+All the power a device draws becomes heat. Air conditioners are rated in BTU (British thermal units) per hour. One watt is 3.412 BTU per hour, and one "ton" of cooling is 12,000 BTU per hour, about 3.5 kW. A sealed cabinet, small room or vehicle has a cooling limit the same way a circuit has a current limit. [The Edge Hardware manual](/docs/edge_hardware/) covers thermal throttling in small devices.
 
 **Worked example.** A kit has three servers, a switch and a router, measured under heavy load at 400 W per server, 60 W and 20 W:
 
@@ -174,7 +175,7 @@ A UPS keeps devices running through short dips and gives them time to shut down 
 
 ### The Three UPS Designs
 
-IEC 62040-3, the UPS performance standard, classifies UPSes by how much of the input's behavior reaches the load:
+Every design has an **inverter**, the part that turns battery DC back into AC. IEC 62040-3, the UPS performance standard, classifies UPSes by how much of the input's behavior reaches the load:
 
 | Design | IEC 62040-3 Class | How It Works | Choose It For |
 | --- | --- | --- | --- |
@@ -182,7 +183,7 @@ IEC 62040-3, the UPS performance standard, classifies UPSes by how much of the i
 | Line-interactive | VI: voltage regulated, frequency follows input | Adds an autotransformer that boosts low and trims high voltage without the battery. | Small racks on a reasonably clean grid |
 | Online double-conversion | VFI: output independent of input voltage and frequency | Converts all input to DC and back to AC continuously, so there is no switchover. | Generators, dirty power, anything critical |
 
-Standby and line-interactive units switch over in a few milliseconds, which most supplies ride through. An online unit isolates the load from drift and noise, at higher cost and heat; turn off its "eco" bypass mode on generator power. Buy "pure sine wave" output, for the reason in [Survive Generators and Dirty Power](#survive-generators-and-dirty-power).
+Standby and line-interactive units switch over in a few milliseconds, which most power supplies tolerate. An online unit isolates the load from drift and noise, at higher cost and heat. Many online units also offer an "eco" mode that bypasses the conversion to save energy, which passes generator drift straight to the load; turn it off on generator power. Buy "pure sine wave" output, for the reason in [Survive Generators and Dirty Power](#survive-generators-and-dirty-power).
 
 ### Size It in Both W and VA
 
@@ -209,7 +210,7 @@ For lead-acid, halving the load usually more than doubles the runtime. Measure t
 
 ### Battery Chemistry and Aging
 
-Most UPSes use **VRLA** (valve-regulated lead-acid) batteries: sealed, cheap and tolerant of constant charging. Schneider Electric gives its VRLA batteries a 3 to 5 year forecast life at 25 C, and its rule of thumb is that life halves for every 8.3 C above that: a battery good for 4 years at 25 C lasts about 2 years at 33 C. The inside of a UPS is warmer than the room.
+Most UPSes use **VRLA** (valve-regulated lead-acid) batteries: sealed, cheap and tolerant of constant charging. Schneider Electric gives its VRLA batteries a 3 to 5 year forecast life at 25 degrees Celsius (25 C), and its guideline is that life halves for every 8.3 C above that: a battery good for 4 years at 25 C lasts about 2 years at 33 C. The inside of a UPS is warmer than the room.
 
 **Lithium iron phosphate (LiFePO4)** batteries are lighter, tolerate more cycles and usually carry a longer rated life, but cost more, often refuse to charge below freezing, and are dangerous goods to ship.
 
@@ -276,7 +277,7 @@ A battery bank delivers enough current into a short circuit to weld tools and st
 
 ### Solar and a Daily Energy Budget
 
-A panel's watt rating is its output under standard test conditions. Real output depends on the site's **peak sun hours**, the hours per day of sunlight equivalent to that condition, which vary by place and season. NREL's PVWatts calculator gives estimates for any location and uses a default of 14 percent for system losses such as soiling, shading and wiring (temperature losses come on top).
+A panel's watt rating is its output under standard test conditions. Real output depends on the site's **peak sun hours**, the hours per day of sunlight equivalent to that condition, which vary by place and season. The free PVWatts calculator, from a US Department of Energy laboratory, gives estimates for any location and uses a default of 14 percent for system losses such as soiling, shading and wiring (temperature losses come on top).
 
 **Worked example.** A kit averages 150 W all day:
 
@@ -287,7 +288,7 @@ After battery and inverter losses (assume 0.85 combined)        = about 1,240 W
 Bank for 2 days = 3,600 Wh x 2 / 0.8 usable (LiFePO4 assumption) = 9,000 Wh
 ```
 
-The 4 sun hours, 0.85 and 0.8 are assumptions. Use your site's worst month, not the yearly average; winter decides whether the kit survives.
+The 4 sun hours, 0.85 and 0.8 are assumptions. Use your site's worst month, not the yearly average. The month with the fewest sun hours decides whether the kit keeps running.
 
 ### Vehicle Power
 
@@ -306,7 +307,7 @@ Inside the rack, power reaches each device through PDUs and cords. This section 
 | Monitored per outlet | Current per outlet | Measuring each device |
 | Switched | Remote on, off and cycle per outlet, often with startup sequencing | Rebooting a device with no BMC, staggered startup |
 
-A switched PDU is a second out-of-band path; secure its management port as you would a BMC's.
+A switched PDU is a second out-of-band path, a way to control hardware that does not depend on the server's own operating system; secure its management port as you would a BMC's.
 
 ### A and B Feeds
 
@@ -322,7 +323,7 @@ The ground (earth) conductor gives fault current a path back to the breaker, so 
 
 A missing ground, from a two-pin adapter, a broken socket or a site with no earth, shows up as a tingle from a chassis, surge protection that does nothing, and errors or damaged ports on copper cables between devices on different grounds. Check every unfamiliar socket with a plug-in socket tester for that socket type, and never use an adapter that drops the ground pin. Between buildings, which may sit at different ground potentials, use fiber rather than copper.
 
-A residual current device (RCD, called a GFCI in North America) trips when current leaks to ground. Each supply's small leakage adds up, so a full rack on one RCD-protected circuit can trip it at power-on with nothing faulty. Spread the load across circuits and ask an electrician.
+A residual current device (RCD), called a ground-fault circuit interrupter (GFCI) in North America, trips when current leaks to ground. Each supply's small leakage adds up, so a full rack on one RCD-protected circuit can trip it at power-on with nothing faulty. Spread the load across circuits and ask an electrician.
 
 :::caution
 Call an electrician when a socket tests wrong, a breaker or RCD trips repeatedly, a cord or plug is hot, you need a new circuit or socket, a generator must connect to building wiring, or anything smells of burning. Do not open a PDU, UPS or power supply.
@@ -334,7 +335,7 @@ A UPS buys minutes, and what you do with them decides whether the site comes bac
 
 ### How NUT Coordinates a Shutdown
 
-Network UPS Tools (NUT) is the standard open-source software for this job, in three layers:
+Network UPS Tools (NUT) is open-source software that watches a UPS and shuts hosts down in order. It has three layers:
 
 | Part | Runs On | What It Does |
 | --- | --- | --- |
@@ -387,7 +388,7 @@ A clean shutdown protects data only if every layer finishes inside the budget:
   ```
 
 - **Disks and controllers** can hold acknowledged writes in volatile cache. Prefer SSDs with power-loss protection for state, and never force a RAID controller's write-back cache on when its battery has failed ([the Servers and Out-of-Band Management manual](/docs/servers_oob/) explains why).
-- **Backups** are the last line; [the Backup and Recovery manual](/docs/backup_recovery/) covers testing the restore.
+- **Backups** are the last protection; [the Backup and Recovery manual](/docs/backup_recovery/) covers testing the restore.
 
 ### Power On After the Outage
 
@@ -405,7 +406,7 @@ Bring power back in the reverse order of shutdown, spreading the inrush: network
 
 ## Deploy NUT and Power Monitoring
 
-This section installs what the previous section designed. NUT runs from the operating system's packages on each host, because its driver needs the UPS's cable and `upsmon` must be able to shut the host down, which a container cannot do reliably. The Prometheus exporter for NUT is a stateless network service, so Kubernetes with Helm, Kubernetes with manifests and Docker Compose all apply to it.
+This section installs what the previous section designed. NUT runs from the operating system's packages on each host, because its driver needs the UPS's cable and `upsmon` must be able to shut the host down, which a container cannot do reliably. The Prometheus exporter for NUT (an exporter is a small service that reads a system and serves its values in the Prometheus metrics format) is a stateless network service, so Kubernetes with Helm, Kubernetes with manifests and Docker Compose all apply to it.
 
 The examples use one UPS named `rack-ups`, a NUT primary at `192.0.2.10`, and secondaries on the same management network. Debian and Ubuntu keep the configuration in `/etc/nut`; Fedora and RHEL packages use `/etc/ups`.
 
@@ -449,7 +450,7 @@ maxretry = 3
     ondelay = 240
 ```
 
-The driver's defaults are 20 seconds for `offdelay` and 30 for `ondelay`. Many CyberPower models divide these delays by 60 and round down, so read the `usbhid-ups` manual page for your model.
+The driver's defaults are 20 seconds for `offdelay` and 30 for `ondelay`. For CyberPower units the defaults are 60 and 120, because many CyberPower models divide these delays by 60 and round down. Read the `usbhid-ups` manual page for your model before you change them.
 
 Write `/etc/nut/upsd.conf` so `upsd` answers on loopback and on the management address. Name specific addresses: `0.0.0.0` beside `127.0.0.1` makes `upsd` fail to start, because the wildcard already covers loopback.
 
@@ -863,7 +864,7 @@ $ curl -s 'http://localhost:9199/ups_metrics?ups=rack-ups'
 
 ### Scrape and Alert From Prometheus
 
-The exporter reads the UPS only when scraped, one UPS per scrape, named in the `ups` parameter. Add one job per UPS to `prometheus.yml`; use `127.0.0.1:9199` as the target for Compose:
+The exporter reads the UPS only when scraped, one UPS per scrape, named in the `ups` parameter. Add one job per UPS to `prometheus.yml`. For Compose with Prometheus on the same host, use `127.0.0.1:9199` as the target:
 
 ```yaml
 scrape_configs:
@@ -945,9 +946,9 @@ Batteries are the part of a kit regulators care about: lithium cells can enter t
 
 ### UN Numbers and Air Cargo
 
-Dangerous goods carry a UN number that tells every handler what is in the box. **UN3480** is lithium-ion batteries shipped alone, such as spare UPS packs. **UN3481** is lithium-ion batteries packed with or contained in equipment, such as a UPS with spare packs in the same box, or a laptop. **UN3090** and **UN3091** are the lithium metal equivalents. Every lithium battery offered for air transport must be of a type that passed the UN Manual of Tests and Criteria, Part III, subsection 38.3; ask the vendor for the test summary before you buy.
+Dangerous goods carry a UN number, a four-digit United Nations identification number that tells every handler what is in the box. **UN3480** is lithium-ion batteries shipped alone, such as spare UPS packs. **UN3481** is lithium-ion batteries packed with or contained in equipment, such as a UPS with spare packs in the same box, or a laptop. **UN3090** and **UN3091** are the lithium metal equivalents. Every lithium battery offered for air transport must be of a type that passed the UN Manual of Tests and Criteria, Part III, subsection 38.3; ask the vendor for the test summary before you buy.
 
-Under the 67th edition of the IATA Dangerous Goods Regulations, in force from 1 January 2026:
+Airlines apply the Dangerous Goods Regulations of IATA (the International Air Transport Association), which build on the rules of ICAO (the International Civil Aviation Organization, the United Nations agency for air transport). Under the 67th edition of the IATA regulations, in force from 1 January 2026:
 
 - **UN3480** is forbidden as cargo on passenger aircraft, must carry a Cargo Aircraft Only label, and ships at a state of charge (SoC) of at most 30 percent.
 - **UN3481 packed with equipment** must ship at most at 30 percent SoC for batteries above 2.7 Wh, mandatory since 1 January 2026.
@@ -957,7 +958,7 @@ Fully regulated shipments need a trained shipper, approved packaging, labels and
 
 ### Batteries in Passenger Baggage
 
-IATA's passenger guidance (revised 31 March 2026) and the US FAA's PackSafe guidance (updated 11 August 2026) agree on the core limits:
+IATA's passenger guidance (revised 31 March 2026) and the PackSafe guidance of the US Federal Aviation Administration (FAA) (updated 11 August 2026) agree on the core limits:
 
 | Lithium-Ion Battery | Carry-On | Checked | Airline Approval |
 | --- | --- | --- | --- |
@@ -1015,7 +1016,7 @@ $ upsc rack-ups@localhost | grep -E '^battery\.'
 
 Run a quick test and read `ups.test.result`. Replace batteries that are past their rated life or fail, then run a deep test in a maintenance window and recompute the low-battery threshold from the measured runtime.
 
-### Hosts Power Off Hard When Mains Fails
+### Hosts Lose Power the Instant Mains Fails
 
 Symptom: the instant mains drops, some hosts lose power with no NUT shutdown.
 
@@ -1027,7 +1028,7 @@ $ upsc rack-ups@localhost ups.status
 
 `RB` means replace the battery. Trace each cord to a battery-backed outlet. If hosts drop while the UPS stays up, check the datasheet for pure sine wave output, and replace the UPS if it is not.
 
-### Gear Dies When Moved to a New Country
+### A Device Fails After a Move to Another Country
 
 Symptom: a device that worked at home will not power on, trips the breaker, or smells burnt.
 
@@ -1050,6 +1051,18 @@ $ upsc rack-ups@localhost input.frequency
 ```
 
 A frequency swinging away from 50 or 60 Hz confirms it. Use an online UPS on generator power, move heavy loads off the generator, use a larger or better-regulated generator, or, as a stopgap, set the UPS to low sensitivity.
+
+### Hosts Shut Down as Soon as the UPS Goes to Battery
+
+Symptom: seconds after mains fails, the hosts shut down, though the battery was fully charged. NUT often reports `LB` (low battery) at once.
+
+Causes, most likely first: the low-battery threshold `override.battery.runtime.low` is higher than the runtime the UPS estimates at this load, so `ignorelb` declares low battery at once; the UPS's runtime estimate is wrong because it was never calibrated; a secondary lost contact with `upsd` while on battery and treated the UPS as critical after `DEADTIME`. Read the charge, the runtime and their thresholds:
+
+```console
+$ upsc rack-ups@localhost | grep -E '^battery\.(charge|runtime)'
+```
+
+If `battery.runtime` on line power is already close to `battery.runtime.low`, the UPS cannot carry this load for the time your shutdown needs. Move load off the UPS or add battery capacity. Lower the threshold only if the slowest shutdown still fits, as [Order the Shutdown: Workloads, Storage, Network](#order-the-shutdown-workloads-storage-network) shows. If the estimate looks wrong, run a deep test in a maintenance window to recalibrate it. If only some secondaries shut down early, check that the switch between them and the primary is on a battery-backed outlet.
 
 ### Hosts Stay Off After Power Returns
 
@@ -1085,7 +1098,7 @@ Causes, most likely first: the driver service stopped or crashed; a loose or unp
 $ systemctl status nut-driver@rack-ups.service
 ```
 
-Reseat the cable, run `sudo upsdrvsvcctl resync` and restart the driver. Remove any other UPS agent; only one program can own the UPS. `apcupsd` serves only APC units and its last release, 3.14.14, dates from 2016; NUT's `usbhid-ups` supports APC USB models.
+Reseat the cable, run `sudo upsdrvsvcctl resync` and restart the driver. If the log shows a permission error after a fresh install, unplug and reconnect the USB cable so the udev rules (the device permission rules) that the NUT package installed apply to it. Remove any other UPS agent; only one program can own the UPS. `apcupsd` serves only APC units and its last release, 3.14.14, dates from 2016; NUT's `usbhid-ups` supports APC USB models.
 
 ### Secondaries Do Not Shut Down With the Primary
 
@@ -1124,6 +1137,7 @@ Fix `NUT_EXPORTER_SERVER`, allow the exporter's network in `upsd`'s `LISTEN` add
 | A/B feeds | The total load fits on one feed's planning limit |
 | UPS runtime estimate | hours = battery Wh x usable fraction x inverter efficiency / load W |
 | Low-battery threshold | runtime >= slowest shutdown + offdelay + margin |
+| UPS sizing | Load under both the W and the VA rating; steady load at most about 80 percent of W |
 | Solar panel watts | daily Wh / (sun hours x (1 - losses)) / battery and inverter efficiency |
 | IEC 60320 ratings | C13/C14 10 A; C19/C20 16 A |
 
@@ -1152,17 +1166,19 @@ Fix `NUT_EXPORTER_SERVER`, allow the exporter's network in `upsd`'s `LISTEN` add
 | `OVER` | Overloaded |
 | `FSD` | Forced shutdown in progress |
 
-| NUT Setting | Default |
+| NUT Setting | Value |
 | --- | --- |
 | `upsd` port | TCP 3493 |
-| `DEADTIME`, `HOSTSYNC`, `FINALDELAY` | 15, 15 and 5 seconds |
-| `usbhid-ups` `offdelay`, `ondelay` | 20 and 30 seconds (60 and 120 for CyberPower) |
-| `POWERDOWNFLAG` on Debian | `/etc/killpower` |
+| `DEADTIME`, `HOSTSYNC`, `FINALDELAY` | Defaults 15, 15 and 5 seconds |
+| `usbhid-ups` `offdelay`, `ondelay` | Defaults 20 and 30 seconds (60 and 120 for CyberPower) |
+| `POWERDOWNFLAG` on Debian | Default `/etc/killpower` |
+| `MODE` in `nut.conf` | `netserver` on the primary, `netclient` on secondaries |
+| Low battery from your thresholds | `ignorelb` with `override.battery.charge.low` and `override.battery.runtime.low` in `ups.conf` |
 
 ## Sources
 
 - [NUT v2.8.5 release](https://github.com/networkupstools/nut/releases/tag/v2.8.5) and [release notes](https://github.com/networkupstools/nut/blob/v2.8.5/NEWS.adoc): the release, and the primary and secondary names introduced in 2.8.0.
-- NUT manual pages for [upsmon.conf](https://networkupstools.org/docs/man/upsmon.conf.html), [nut.conf](https://networkupstools.org/docs/man/nut.conf.html), [usbhid-ups](https://networkupstools.org/docs/man/usbhid-ups.html), [upsd.users](https://networkupstools.org/docs/man/upsd.users.html), [upssched](https://networkupstools.org/docs/man/upssched.html) and [dummy-ups](https://networkupstools.org/docs/man/dummy-ups.html): every directive, default and mode used here, including `POWEROFF_WAIT` and the CyberPower delay behavior.
+- NUT manual pages for [ups.conf](https://networkupstools.org/docs/man/ups.conf.html), [upsmon](https://networkupstools.org/docs/man/upsmon.html), [upsmon.conf](https://networkupstools.org/docs/man/upsmon.conf.html), [nut.conf](https://networkupstools.org/docs/man/nut.conf.html), [usbhid-ups](https://networkupstools.org/docs/man/usbhid-ups.html), [upsd.users](https://networkupstools.org/docs/man/upsd.users.html), [upssched](https://networkupstools.org/docs/man/upssched.html) and [dummy-ups](https://networkupstools.org/docs/man/dummy-ups.html): every directive, default and mode used here, including `ignorelb`, `upsmon -c fsd`, `POWEROFF_WAIT` and the CyberPower delay defaults.
 - [NUT FAQ](https://networkupstools.org/docs/FAQ.html): power races and shutdown behavior.
 - [nut_exporter repository](https://github.com/DRuggeri/nut_exporter) and [v3.3.0 release](https://github.com/DRuggeri/nut_exporter/releases/tag/v3.3.0): flags, environment variables, `/ups_metrics`, status flag metrics, license and images.
 - [nut_exporter chart source](https://github.com/DRuggeri/nut_exporter/tree/master/charts) and [chart repository index](https://druggeri.github.io/nut_exporter/index.yaml): chart 1.0.1, its default values and `appVersion`.

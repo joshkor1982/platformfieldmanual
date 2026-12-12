@@ -10,13 +10,13 @@ Download the [Harbor PDF](/field-manuals/harbor.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers running Harbor as a private registry: installing it with Helm or the offline installer, carving it into projects, feeding it from CI, replicating between sites, scanning and signing what it holds, reclaiming disk, backing it up, and repairing it when a pull fails at two in the morning. It leaves out P2P preheat, webhooks, and building Harbor from source. You should know how to push and pull images with [Docker](/docs/docker/) or [Podman](/docs/podman/), and, for the Kubernetes install, how to run [Helm](/docs/helm/).
+This manual covers running Harbor as a private registry: installing it with Helm or the offline installer, securing it with TLS and single sign-on, dividing it into projects, pushing to it from CI (continuous integration) pipelines, replicating between sites, scanning and signing what it holds, reclaiming disk, backing it up, and repairing it when pulls or pushes fail. It leaves out P2P preheat (loading images ahead of time into peer-to-peer distribution tools), webhooks, and building Harbor from source. You should know how to push and pull images with [Docker](/docs/docker/) or [Podman](/docs/podman/), and, for the Kubernetes install, how to run [Helm](/docs/helm/). For a new install, start at [Deploy Harbor](#deploy-harbor). For a failing pull or push, go to [When It Breaks](#when-it-breaks). For a disconnected site, read [Replication and Proxy Cache](#replication-and-proxy-cache) and [Feed the Scanner on a Disconnected Host](#feed-the-scanner-on-a-disconnected-host).
 
-It was written against **Harbor v2.16.0** (released 2026-11-10), with notes where the maintenance line **v2.15.5** (released 2026-11-12) differs, and against the Helm chart **v1.20.0** (released 2026-12-09), the first chart that installs Harbor v2.16.0. Every command, flag, and configuration key was checked against the official documentation at [goharbor.io/docs/2.16.0](https://goharbor.io/docs/2.16.0/), the v2.16.0 API specification and source templates, and the chart's `values.yaml` on 2026-12-12. Sample output appears only where it is deterministic.
+It was written against **Harbor v2.16.0** (released 2026-11-10), with notes where the maintenance line **v2.15.5** (released 2026-11-12) differs, and against the Helm chart **v1.20.0** (released 2026-12-09), the first chart that installs Harbor v2.16.0. Every command, flag, and configuration key was checked against the official documentation at [goharbor.io/docs/2.16.0](https://goharbor.io/docs/2.16.0/), the v2.16.0 API specification and source templates, and the chart's `values.yaml` on 2026-12-12.
 
 ## What It Is
 
-Harbor is an open source container registry and a graduated Cloud Native Computing Foundation project. A plain registry stores images and answers pulls. Harbor wraps one (the CNCF Distribution registry) with what a shared, long-lived registry needs: access control, quotas, vulnerability scanning, signature enforcement, retention, garbage collection, replication, and an audit log. It stores any OCI artifact, so Helm charts, SBOMs, and signatures live beside images.
+Harbor is an open source container registry and a graduated Cloud Native Computing Foundation (CNCF) project. A plain registry stores images and answers pulls. Harbor wraps one (the CNCF Distribution registry) with what a shared, long-lived registry needs: access control, quotas, vulnerability scanning, signature enforcement, retention, garbage collection, replication, and an audit log. It stores any OCI artifact (content packaged in the Open Container Initiative format that registries speak), so Helm charts, signatures, and SBOMs (software bills of materials, lists of the packages inside an image) live beside images.
 
 Harbor is a set of cooperating containers, not one binary:
 
@@ -24,30 +24,32 @@ Harbor is a set of cooperating containers, not one binary:
 | --- | --- |
 | core | The API, the token service that issues pull and push tokens, and policy checks |
 | portal | The web interface |
-| registry | The Distribution registry that stores blobs and manifests |
+| registry | The Distribution registry that stores blobs (image layers) and manifests (the documents that list an artifact's layers) |
 | jobservice | Background jobs: replication, scans, garbage collection, retention |
 | database | PostgreSQL: projects, users, policies, scan results, and the map of tags to digests |
-| cache | Valkey (Redis before v2.15.2): sessions and job queues |
+| cache | Valkey, a Redis-compatible key-value store (Redis itself before v2.15.2): sessions and job queues |
 | trivy-adapter | The default vulnerability scanner, optional |
 | nginx | The front proxy on a single-host install |
 
 Everything you store follows one model. A **project** holds **repositories**; a repository holds **artifacts**; an artifact is identified by its **digest** (the SHA-256 of its manifest), and **tags** are movable names that point at digests. So `registry.example.test/team/app:1.4.2` is project `team`, repository `app`, tag `1.4.2`. Every policy (membership, quota, retention, immutability, scanning, signing, replication) attaches to the project.
 
-Harbor owns the registry side of getting software into a disconnected network: it can sit at the far side of an air gap, take images in through replication or a [Zarf](/docs/zarf/) package (Zarf owns packaging and deploying across the gap, and can use Harbor as its external registry), and serve every cluster there. For the tools Harbor integrates with, see [the Cosign manual](/docs/cosign/) for signing and [the Trivy manual](/docs/trivy/) for scanning.
+Harbor owns the registry side of getting software into a disconnected network: it can sit at the far side of an air gap (the break between a connected network and one with no internet access), take images in through replication or a [Zarf](/docs/zarf/) package (Zarf owns packaging and deploying across the gap, and can use Harbor as its external registry), and serve every cluster there. For the tools Harbor integrates with, see [the Cosign manual](/docs/cosign/) for signing and [the Trivy manual](/docs/trivy/) for scanning.
 
-Harbor has no `harbor version` command; read the running version from the API:
+Harbor has no `harbor version` command. Read the running version from the API with any valid login; the `harbor_version` field holds it. An anonymous call omits the version, the external URL, and the read-only flag:
 
 ```console
-$ curl -s https://registry.example.test/api/v2.0/systeminfo
+$ curl -s -u admin:<password> https://registry.example.test/api/v2.0/systeminfo
 ```
 
 ## Deploy Harbor
 
-Harbor publishes both an official Helm chart and an official Docker Compose based offline installer, so both deployment methods in this series apply. It has no supported plain-manifest install: the chart is the only path Harbor documents for Kubernetes, and hand-written manifests would drift from it as soon as a component changes. Choose Helm for a cluster that already runs other software this way; choose the offline installer for a single host that must carry Harbor's own images in rather than reach Docker Hub.
+Harbor publishes two official ways to install it: a Helm chart for Kubernetes and an offline installer that runs Harbor under Docker Compose on one host. It has no supported plain-manifest install: the chart is the only path Harbor documents for Kubernetes, and hand-written manifests drift from it as soon as a component changes. Choose Helm for a cluster that already runs other software this way. Choose the offline installer for a single host that must carry Harbor's own images in rather than reach Docker Hub.
+
+Either install, as shown here, is a lab or single-site starting point. For production, move the chart to an external PostgreSQL, an external cache, and shared registry storage as the end of [On Kubernetes With Helm](#on-kubernetes-with-helm) describes. Put a certificate from a real CA (certificate authority) in front of Harbor instead of a self-signed one (see [TLS and a Private CA](#tls-and-a-private-ca)). Keep credentials, the database password, and `harbor_admin_password` out of files committed to Git (see [the Secrets manual](/docs/secrets/)).
 
 ### On Kubernetes With Helm
 
-The official chart at `https://helm.goharbor.io` deploys every component into one namespace. It needs Kubernetes 1.20 or later and Helm 3.2.0 or later. The bundled PostgreSQL, cache, and volumes suit a single-replica install; production high availability needs an external PostgreSQL, an external cache, and shared storage, covered at the end of this section.
+The official chart at `https://helm.goharbor.io` deploys every component into one namespace. It needs Kubernetes 1.20 or later and Helm 3.2.0 or later. The bundled PostgreSQL, cache, and volumes suit a single-replica install; production high availability needs an external PostgreSQL, an external cache, and shared storage, covered at the end of this subsection.
 
 Add the chart repository:
 
@@ -265,11 +267,126 @@ $ sudo docker run -it --rm -v /:/hostfs goharbor/prepare:v2.16.0 migrate -i /bac
 
 Copy the migrated `harbor.yml` into the new `harbor/` directory and run `./install.sh` as before. A failed schema migration shows in `core.log`. Harbor does not support downgrades, so the rollback is: `docker compose down`, remove the new directory, restore the backed-up directory and `/data/database`, and run the old `./install.sh`.
 
-Either install is a lab or single-site starting point. For production, move the chart to an external PostgreSQL and cache and shared registry storage as [On Kubernetes With Helm](#on-kubernetes-with-helm) describes, put a certificate from a real CA in front of Harbor instead of a self-signed one (see [TLS and a Private CA](#tls-and-a-private-ca)), and keep credentials, the database password, and `harbor_admin_password` out of files committed to Git (see the [Secrets manual](/docs/secrets/)).
+## TLS and a Private CA
+
+With Harbor installed, give it a certificate that every client trusts before anyone pushes to it. Harbor must run on HTTPS: Docker refuses plain HTTP unless each daemon is told otherwise, and the token service embeds the hostname. A private CA works as long as every client trusts it. Create the CA and a server certificate as [the TLS Certificates manual](/docs/tls_certificates/) shows under A Minimal Private CA. Harbor's requirements on the result:
+
+- The subject alternative name (SAN) list holds every name clients use, such as `registry.example.test`. Clients check the SAN list, not the common name.
+- If an intermediate CA signed the server certificate, the server file holds the leaf followed by the intermediate, so Harbor serves the chain.
+
+Append the intermediate to the server certificate:
+
+```console
+$ cat intermediate.crt >> registry.example.test.crt
+```
+
+On a compose host, point `harbor.yml` at the pair (`https.certificate` and `https.private_key`) and apply it with the steps in [Reconfigure a Single-Host Install](#reconfigure-a-single-host-install). On the chart, create the Secret the values file names:
+
+```console
+$ kubectl -n harbor create secret tls harbor-tls --cert=registry.example.test.crt --key=registry.example.test.key
+```
+
+Each client trusts the CA per registry host, in its own place. Docker reads `/etc/docker/certs.d/<host>[:<port>]/ca.crt`; the directory name carries the port only when the registry is not on 443. Create the directory:
+
+```console
+$ sudo mkdir -p /etc/docker/certs.d/registry.example.test
+```
+
+Copy the CA into it:
+
+```console
+$ sudo cp ca.crt /etc/docker/certs.d/registry.example.test/ca.crt
+```
+
+Podman, Skopeo, Buildah, and CRI-O read `/etc/containers/certs.d/<host>[:<port>]/ca.crt` (rootless: `$HOME/.config/containers/certs.d/`):
+
+```console
+$ sudo install -D -m 0644 ca.crt /etc/containers/certs.d/registry.example.test/ca.crt
+```
+
+containerd reads the `ca` field of `/etc/containerd/certs.d/<host>/hosts.toml`:
+
+```toml
+server = "https://registry.example.test"
+
+[host."https://registry.example.test"]
+  capabilities = ["pull", "resolve", "push"]
+  ca = "/etc/containerd/certs.d/registry.example.test/ca.crt"
+```
+
+Helm has no per-host trust directory; pass the CA when you log in, or trust it at the OS level:
+
+```console
+$ helm registry login registry.example.test --ca-file ca.crt
+```
+
+Some systems need the CA in the OS trust store before the Docker daemon trusts it. On Debian and Ubuntu, copy it in:
+
+```console
+$ sudo cp ca.crt /usr/local/share/ca-certificates/example-root-ca.crt
+```
+
+Rebuild the Debian or Ubuntu trust store:
+
+```console
+$ sudo update-ca-certificates
+```
+
+On the Red Hat family, copy it in:
+
+```console
+$ sudo cp ca.crt /etc/pki/ca-trust/source/anchors/example-root-ca.crt
+```
+
+Rebuild the Red Hat trust store:
+
+```console
+$ sudo update-ca-trust
+```
+
+Harbor itself needs the CA when it talks to other systems that use it: an OIDC provider (clear Verify Certificate only as a last resort), a replication endpoint (`ca_certificate` on the endpoint, or `insecure: true` in a lab), and Trivy (the `trust-certificates` directory from [Feed the Scanner on a Disconnected Host](#feed-the-scanner-on-a-disconnected-host)).
+
+## Authentication With OIDC
+
+Decide how people sign in before you create users, because Harbor stops you from changing it later. Harbor authenticates people against its own database, an LDAP (Lightweight Directory Access Protocol) directory, UAA (the Cloud Foundry User Account and Authentication server), or an OIDC (OpenID Connect) single sign-on (SSO) provider such as Keycloak ([the Keycloak manual](/docs/keycloak/)), Okta, or Dex. You can switch from database to OIDC only while `admin` is the only local user; once other users exist, the mode is locked.
+
+Register Harbor as a client at the provider with the redirect URI `https://registry.example.test/c/oidc/callback` (also shown at the bottom of Harbor's Authentication page). Then set the mode and provider:
+
+```console
+$ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT https://registry.example.test/api/v2.0/configurations -d '{"auth_mode":"oidc_auth","oidc_name":"sso","oidc_endpoint":"https://sso.example.test/realms/platform","oidc_client_id":"harbor","oidc_client_secret":"<client-secret>","oidc_scope":"openid,profile,email,offline_access","oidc_verify_cert":"true","oidc_auto_onboard":"true","oidc_user_claim":"preferred_username","oidc_groups_claim":"groups","oidc_admin_group":"harbor-admins"}'
+```
+
+The fields, in the order the portal shows them:
+
+| Field | Meaning |
+| --- | --- |
+| `oidc_name` | Label on the login button |
+| `oidc_endpoint` | Issuer URL; Harbor appends the well-known discovery path |
+| `oidc_scope` | Must include `openid`; usually `profile` and `email`; `offline_access` for refresh tokens |
+| `oidc_groups_claim` | ID-token claim that carries group names |
+| `oidc_admin_group` | The one group whose members become Harbor administrators |
+| `oidc_auto_onboard` | Create the Harbor user on first login, named from `oidc_user_claim` |
+| `oidc_group_filter` | Regular expression that narrows which groups Harbor imports |
+| `oidc_logout` | End the provider session on Harbor logout |
+| `primary_auth_mode` | Make OIDC the default button; `/account/sign-in` still reaches the local `admin` |
+
+Read the configuration back to confirm:
+
+```console
+$ curl -s -u admin:<password> https://registry.example.test/api/v2.0/configurations
+```
+
+OIDC users cannot `docker login` with their SSO password, because Docker and Helm cannot follow the browser redirect. Each user opens User Profile in the portal, copies the CLI secret, and uses it as the password. One secret exists per user, and generating a new one invalidates the old. The secret is tied to the user's ID token (the identity token the provider issues at login) and survives token refresh, so without `offline_access` it stops working when the token expires and the user must log in through the browser again:
+
+```console
+$ docker login registry.example.test -u <username> --password-stdin < cli-secret.txt
+```
+
+Groups map to project members with a role, so a provider group can be Developer in one project and Guest in another. When people join or leave, you change the group at the provider, not Harbor. Robot accounts, the credentials for pipelines described in the next section, are unaffected by the authentication mode; CI keeps using them.
 
 ## Projects and Robot Accounts
 
-With Harbor running, the next job is to give each team a project and each pipeline a credential. A project is the unit of access control and policy. Harbor creates one public project, `library`, at install. Any user can create projects until you set `project_creation_restriction` to `adminonly`.
+With Harbor running and sign-in decided, the next job is to give each team a project and each pipeline a credential. A project is the unit of access control and policy. This manual shows each task as a call to Harbor's REST API with `curl`, so you can script it; every call matches an action in the web portal, and [Script Harbor Through the API](#script-harbor-through-the-api) explains the conventions. Harbor creates one public project, `library`, at install. Any user can create projects until you set `project_creation_restriction` to `adminonly`.
 
 Create a private project with a 100 GiB quota (`storage_limit` is in bytes, and `-1` means unlimited):
 
@@ -305,7 +422,7 @@ List robots:
 $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/robots
 ```
 
-Delete one by ID:
+Delete one by ID. The credential stops working at once, so update any pipeline that uses it first:
 
 ```console
 $ curl -u admin:<password> -X DELETE https://registry.example.test/api/v2.0/robots/<robot-id>
@@ -315,7 +432,7 @@ Set `duration` to `-1` for a robot that never expires. Never grant CI the Update
 
 ## Push and Pull
 
-Every reference has the shape `<host>/<project>/<repository>:<tag>`. The project must exist before the push; Harbor does not create projects on the fly, and you cannot push into a proxy cache project.
+With a project and a credential in place, push the first image. Every reference has the shape `<host>/<project>/<repository>:<tag>`. The project must exist before the push; Harbor does not create projects on push, and you cannot push into a proxy cache project (a read-only mirror of another registry, see [Replication and Proxy Cache](#replication-and-proxy-cache)).
 
 Log in with a user or robot account:
 
@@ -391,7 +508,7 @@ insecure = true
 
 ## Tags, Digests, and Immutability
 
-Tags are convenient and dangerous: anyone with push rights can move one. By default, pushing an existing tag moves it to the new artifact and leaves the old one untagged but still pullable by digest. Removing a tag never removes the artifact; deleting an artifact removes its manifest and every tag on it.
+Once images flow in, decide which references can change. Tags are convenient but risky: anyone with push rights can move one. By default, pushing an existing tag moves it to the new artifact and leaves the old one untagged but still pullable by digest. Removing a tag never removes the artifact; deleting an artifact removes its manifest and every tag on it.
 
 Read the digest behind a tag without pulling the layers (crane is a small registry CLI from the go-containerregistry project):
 
@@ -443,7 +560,7 @@ A **retention rule** is the opposite policy: it deletes artifacts the project no
 Retention cannot be undone. Run Dry Run from the project's Tag Retention tab and read the log before Run Now, and before saving a schedule.
 :::
 
-To copy an artifact to another project without re-pushing the layers, use the portal's Actions, Copy. Guest in the source and Developer in the destination are enough; signatures and SBOM accessories travel with it, and the destination project's quota grows by the artifact's size.
+To copy an artifact to another project without re-pushing the layers, use the portal's Actions, Copy. Guest in the source and Developer in the destination are enough; signatures and SBOMs attached to it travel with it, and the destination project's quota grows by the artifact's size.
 
 ## Replication and Proxy Cache
 
@@ -483,7 +600,7 @@ List the tasks of one execution:
 $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/replication/executions/<execution-id>/tasks
 ```
 
-Options worth knowing: `speed` caps each task in KB/s (`-1` is unlimited), `override` replaces same-named artifacts at the destination, `copy_by_chunk` moves blobs in chunks (Harbor to Harbor), and `single_active_replication` skips a run while the previous one is still going. Cosign signatures that match the filter replicate with their subject, and Harbor to Harbor keeps the link between them; other destinations receive them as separate artifacts. Only manual and scheduled triggers carry signatures.
+Four rule options matter most: `speed` caps each task in KB/s (`-1` is unlimited), `override` replaces same-named artifacts at the destination, `copy_by_chunk` moves blobs in chunks (Harbor to Harbor), and `single_active_replication` skips a run while the previous one is still going. Cosign signatures that match the filter replicate with their subject, and Harbor to Harbor keeps the link between them; other destinations receive them as separate artifacts. Only manual and scheduled triggers carry signatures.
 
 A **proxy cache project** is a project bound to a registry endpoint. A pull for an image the project does not hold fetches it from upstream, serves it, and caches it; later pulls check the upstream manifest with a HEAD request and serve the cache when nothing changed or the upstream is unreachable. Harbor creates a seven-day retention policy on each new proxy cache project, and you cannot push into one. Any user who can pull from the project can pull anything the endpoint's credential can see.
 
@@ -542,9 +659,9 @@ $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/projects/te
 
 Scan status moves through `Not Scanned`, `Queued`, `Scanning`, and `Complete`; a failure shows as `View log` and an unsupported media type as `Unsupported`.
 
-Scan All (Administration, Interrogation Services, Vulnerability) scans every artifact in every project and is heavy; schedule it `Hourly`, `Daily`, `Weekly`, or `Custom` with a cron expression. Per project, Automatically Scan Images on Push scans each new artifact as it arrives.
+Scan All (Administration, Interrogation Services, Vulnerability) scans every artifact in every project and puts a heavy load on the scanner and the registry; schedule it `Hourly`, `Daily`, `Weekly`, or `Custom` with a cron expression. Per project, Automatically Scan Images on Push scans each new artifact as it arrives.
 
-Prevent Vulnerable Images From Running is the project policy that turns a report into a block: a pull of an artifact whose worst finding is at or above the chosen severity (`low`, `medium`, `high`, or `critical`) fails. Image indexes are judged per platform, so an arm64 pull is not blocked by amd64 findings. The CVE allowlist exempts named CVE IDs; the system allowlist (Configuration, Security) applies to every project unless a project switches to its own, optionally with an expiry.
+Prevent Vulnerable Images From Running is the project policy that turns a report into a block: a pull of an artifact whose worst finding is at or above the chosen severity (`low`, `medium`, `high`, or `critical`) fails. Image indexes (one tag that holds an image for each CPU architecture) are judged per platform, so an arm64 pull is not blocked by amd64 findings. The CVE allowlist exempts named CVE IDs (Common Vulnerabilities and Exposures identifiers, in the form `CVE-<year>-<number>`); the system allowlist (Configuration, Security) applies to every project unless a project switches to its own, optionally with an expiry.
 
 Turn on scan on push and a `high` block for one project:
 
@@ -552,7 +669,7 @@ Turn on scan on push and a `high` block for one project:
 $ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT https://registry.example.test/api/v2.0/projects/team -d '{"metadata":{"auto_scan":"true","prevent_vul":"true","severity":"high"}}'
 ```
 
-SBOM generation (v2.11 and later) uses the same scanner: `auto_sbom_generation` in the project metadata produces an SPDX document for each new artifact, stored as an accessory beside it.
+SBOM generation (v2.11 and later) uses the same scanner: `auto_sbom_generation` in the project metadata produces an SPDX document (a standard SBOM format) for each new artifact, stored as an accessory beside it.
 
 ### Feed the Scanner on a Disconnected Host
 
@@ -565,7 +682,7 @@ trivy:
   offline_scan: true
 ```
 
-The chart spells the same keys `trivy.skipUpdate`, `trivy.skipJavaDBUpdate`, and `trivy.offlineScan`. Apply with `prepare --with-trivy` and `docker compose up -d` (or `helm upgrade`), and repeat the copy every time you refresh the database. A stale database scans clean and tells you nothing.
+The chart spells the same keys `trivy.skipUpdate`, `trivy.skipJavaDBUpdate`, and `trivy.offlineScan`. Apply with `prepare --with-trivy` and `docker compose up -d` (or `helm upgrade`), and repeat the copy every time you refresh the database. A stale database does not know recent vulnerabilities, so a clean report from it proves nothing.
 
 The adapter must also trust the certificate of the registry it scans. If Harbor's certificate comes from a private CA, put the CA file in `common/config/shared/trust-certificates/` on the compose host (mounted at `/harbor_cust_cert`) and restart the adapter:
 
@@ -591,7 +708,7 @@ List the accessories Harbor recorded for that artifact:
 $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/projects/team/repositories/app/artifacts/sha256:<digest>/accessories
 ```
 
-Cosign v3 attaches signatures as Sigstore bundles through the OCI 1.1 referrers API instead of the older `.sig` tag. Harbor recognizes those bundles from v2.15.0. As of v2.16.0 it classifies every Sigstore bundle as a Cosign signature, including attestations made with `cosign attest` (tracked in goharbor/harbor issue 24527), so an artifact that carries only an attestation shows as signed and passes the Cosign enforcement below. Keep verifying identities with `cosign verify` or an admission policy ([the Kyverno manual](/docs/kyverno/)) rather than trusting the green check alone.
+Cosign v3 attaches signatures as Sigstore bundles through the OCI 1.1 referrers API (the registry call that lists every artifact attached to another artifact) instead of the older `.sig` tag. Harbor recognizes those bundles from v2.15.0. As of v2.16.0 it classifies every Sigstore bundle as a Cosign signature, including attestations made with `cosign attest` (tracked in goharbor/harbor issue 24527), so an artifact that carries only an attestation shows as signed and passes the Cosign enforcement below. Keep verifying identities with `cosign verify` or an admission policy ([the Kyverno manual](/docs/kyverno/)) rather than trusting the signed status in the portal alone.
 
 Notation, the Notary Project's signing CLI, signs with an X.509 certificate and verifies against a trust policy. Harbor stores Notation signatures as accessories in the same way. Sign by digest, authenticating with `NOTATION_USERNAME` and `NOTATION_PASSWORD` or a prior `notation login`:
 
@@ -623,7 +740,7 @@ Preview what a run would remove and how much space it would free:
 $ curl -u admin:<password> -H 'Content-Type: application/json' -X POST https://registry.example.test/api/v2.0/system/gc/schedule -d '{"schedule":{"type":"Manual"},"parameters":{"delete_untagged":true,"dry_run":true,"workers":1}}'
 ```
 
-Run it for real:
+Run it for real. This permanently deletes what the dry run listed, so read that run's log first:
 
 ```console
 $ curl -u admin:<password> -H 'Content-Type: application/json' -X POST https://registry.example.test/api/v2.0/system/gc/schedule -d '{"schedule":{"type":"Manual"},"parameters":{"delete_untagged":true,"dry_run":false,"workers":1}}'
@@ -671,7 +788,7 @@ Audit logs grow without bound too. Administration, Clean Up, Log Rotation purges
 
 Harbor's state is three things: the PostgreSQL database (projects, users, robots, policies, scan results, and the map of tags to digests), the registry storage (blobs and manifests under `/data/registry` or your object store), and the configuration (`harbor.yml` or the chart values). The cache can be lost; sessions and in-flight jobs go with it. A backup that misses the database leaves blobs nobody can name; one that misses the registry leaves names for blobs nobody has. [The Backup and Recovery manual](/docs/backup_recovery/) covers testing restores in general.
 
-Put Harbor in read-only mode first so the database and the blobs agree. Pulls continue; pushes and deletes fail with `The system is in read only mode`:
+Put Harbor in read-only mode first so the database and the blobs agree. Pulls continue; pushes and deletes fail with `The system is in read-only mode. Any modification is prohibited.`:
 
 ```console
 $ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT https://registry.example.test/api/v2.0/configurations -d '{"read_only":"true"}'
@@ -739,128 +856,11 @@ Restore it:
 $ velero restore create harbor-restore --from-backup harbor-backup --wait
 ```
 
-The restored instance comes back in read-only mode; turn it off as above. The Velero path covers only the chart's internal database and volumes, not an external PostgreSQL or object store, and the result is crash-consistent: replication, GC, or scan jobs that were running may sit `In Progress` and must be stopped from the Job Service Dashboard. The registry purges stale uploads every 168 hours by default, and a backup taken during a purge can fail to restore cleanly.
+The restored instance comes back in read-only mode; turn it off as above. The Velero path covers only the chart's internal database and volumes, not an external PostgreSQL or object store, and the result is crash-consistent (equal to a copy taken at a sudden power loss): replication, GC, or scan jobs that were running may sit `In Progress` and must be stopped from the Job Service Dashboard. The registry purges stale uploads every 168 hours by default, and a backup taken during a purge can fail to restore cleanly.
 
-## TLS and a Private CA
+## Script Harbor Through the API
 
-Harbor must run on HTTPS: Docker refuses plain HTTP unless each daemon is told otherwise, and the token service embeds the hostname. A private CA works as long as every client trusts it. Create the CA and a server certificate as [the TLS Certificates manual](/docs/tls_certificates/) shows under A Minimal Private CA. Harbor's requirements on the result:
-
-- The subject alternative name (SAN) list holds every name clients use, such as `registry.example.test`. Clients check the SAN list, not the common name.
-- If an intermediate CA signed the server certificate, the server file holds the leaf followed by the intermediate, so Harbor serves the chain.
-
-Append the intermediate to the server certificate:
-
-```console
-$ cat intermediate.crt >> registry.example.test.crt
-```
-
-On a compose host, point `harbor.yml` at the pair (`https.certificate` and `https.private_key`), run `prepare`, and restart. On the chart, create the Secret the values file names:
-
-```console
-$ kubectl -n harbor create secret tls harbor-tls --cert=registry.example.test.crt --key=registry.example.test.key
-```
-
-Each client trusts the CA per registry host, in its own place. Docker reads `/etc/docker/certs.d/<host>[:<port>]/ca.crt`; the directory name carries the port only when the registry is not on 443. Create the directory:
-
-```console
-$ sudo mkdir -p /etc/docker/certs.d/registry.example.test
-```
-
-Copy the CA into it:
-
-```console
-$ sudo cp ca.crt /etc/docker/certs.d/registry.example.test/ca.crt
-```
-
-Podman, Skopeo, Buildah, and CRI-O read `/etc/containers/certs.d/<host>[:<port>]/ca.crt` (rootless: `$HOME/.config/containers/certs.d/`):
-
-```console
-$ sudo install -D -m 0644 ca.crt /etc/containers/certs.d/registry.example.test/ca.crt
-```
-
-containerd reads the `ca` field of `/etc/containerd/certs.d/<host>/hosts.toml`:
-
-```toml
-server = "https://registry.example.test"
-
-[host."https://registry.example.test"]
-  capabilities = ["pull", "resolve", "push"]
-  ca = "/etc/containerd/certs.d/registry.example.test/ca.crt"
-```
-
-Helm has no per-host trust directory; pass the CA when you log in, or trust it at the OS level:
-
-```console
-$ helm registry login registry.example.test --ca-file ca.crt
-```
-
-Some systems need the CA in the OS trust store before the Docker daemon trusts it. On Debian and Ubuntu, copy it in:
-
-```console
-$ sudo cp ca.crt /usr/local/share/ca-certificates/example-root-ca.crt
-```
-
-Rebuild the Debian or Ubuntu trust store:
-
-```console
-$ sudo update-ca-certificates
-```
-
-On the Red Hat family, copy it in:
-
-```console
-$ sudo cp ca.crt /etc/pki/ca-trust/source/anchors/example-root-ca.crt
-```
-
-Rebuild the Red Hat trust store:
-
-```console
-$ sudo update-ca-trust
-```
-
-Harbor itself needs the CA when it talks to other systems that use it: an OIDC provider (clear Verify Certificate only as a last resort), a replication endpoint (`ca_certificate` on the endpoint, or `insecure: true` in a lab), and Trivy (the `trust-certificates` directory from [Feed the Scanner on a Disconnected Host](#feed-the-scanner-on-a-disconnected-host)).
-
-## Authentication With OIDC
-
-Harbor authenticates people against its own database, LDAP, UAA, or an OIDC (OpenID Connect) single sign-on provider such as Keycloak ([the Keycloak manual](/docs/keycloak/)), Okta, or Dex. You can switch from database to OIDC only while `admin` is the only local user; once other users exist, the mode is locked.
-
-Register Harbor as a client at the provider with the redirect URI `https://registry.example.test/c/oidc/callback` (also shown at the bottom of Harbor's Authentication page). Then set the mode and provider:
-
-```console
-$ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT https://registry.example.test/api/v2.0/configurations -d '{"auth_mode":"oidc_auth","oidc_name":"sso","oidc_endpoint":"https://sso.example.test/realms/platform","oidc_client_id":"harbor","oidc_client_secret":"<client-secret>","oidc_scope":"openid,profile,email,offline_access","oidc_verify_cert":"true","oidc_auto_onboard":"true","oidc_user_claim":"preferred_username","oidc_groups_claim":"groups","oidc_admin_group":"harbor-admins"}'
-```
-
-The fields, in the order the portal shows them:
-
-| Field | Meaning |
-| --- | --- |
-| `oidc_name` | Label on the login button |
-| `oidc_endpoint` | Issuer URL; Harbor appends the well-known discovery path |
-| `oidc_scope` | Must include `openid`; usually `profile` and `email`; `offline_access` for refresh tokens |
-| `oidc_groups_claim` | ID-token claim that carries group names |
-| `oidc_admin_group` | The one group whose members become Harbor administrators |
-| `oidc_auto_onboard` | Create the Harbor user on first login, named from `oidc_user_claim` |
-| `oidc_group_filter` | Regular expression that narrows which groups Harbor imports |
-| `oidc_logout` | End the provider session on Harbor logout |
-| `primary_auth_mode` | Make OIDC the default button; `/account/sign-in` still reaches the local `admin` |
-
-Read the configuration back to confirm:
-
-```console
-$ curl -s -u admin:<password> https://registry.example.test/api/v2.0/configurations
-```
-
-OIDC users cannot `docker login` with their SSO password, because Docker and Helm cannot follow the browser redirect. Each user opens User Profile in the portal, copies the CLI secret, and uses it as the password. One secret exists per user, and generating a new one invalidates the old. The secret is tied to the user's ID token and survives token refresh, so without `offline_access` it dies when the token expires and the user must log in through the browser again:
-
-```console
-$ docker login registry.example.test -u <username> --password-stdin < cli-secret.txt
-```
-
-Groups map to project members with a role, so a provider group can be Developer in one project and Guest in another, and nobody touches Harbor when people join or leave. Robots are unaffected by the authentication mode; CI keeps using robot accounts.
-
-## The API by curl
-
-Everything in the portal is a call to `/api/v2.0/`, with basic authentication for users and robots, so every task in this manual can be scripted. The interactive explorer at `https://registry.example.test/devcenter-api-2.0` runs calls as the signed-in user, and the full specification is `api/v2.0/swagger.yaml` in the source tree. Earlier sections show the calls for each task; these few are for looking around.
+Everything in the portal is a call to `/api/v2.0/`, with basic authentication for users and robots, so every task in this manual can be scripted. Passing `-u admin:<password>` on the command line leaves the password in your shell history; in scripts, use a robot account with only the permissions the script needs. The interactive explorer at `https://registry.example.test/devcenter-api-2.0` runs calls as the signed-in user, and the full specification is `api/v2.0/swagger.yaml` in the source tree. Earlier sections show the calls for each task; the calls below show the state of the whole instance.
 
 Liveness, with no credentials; it answers `Pong`:
 
@@ -892,21 +892,59 @@ Audit log, filtered to deletions:
 $ curl -s -u admin:<password> 'https://registry.example.test/api/v2.0/audit-logs?q=operation%3Ddelete&page_size=50'
 ```
 
-Three habits save hours. A repository name that contains a slash must be URL-encoded twice when it appears in the path, so `tools/app` becomes `tools%252Fapp`. List calls return 10 items by default; pass `page_size` and follow the `Link` header or `X-Total-Count`. Booleans and numbers in `configurations` and project `metadata` are often quoted strings; the API accepts both.
+Three API details cause most scripting errors. A repository name that contains a slash must be URL-encoded twice when it appears in the path, so `tools/app` becomes `tools%252Fapp`. List calls return 10 items by default; pass `page_size` and follow the `Link` header or `X-Total-Count`. Booleans and numbers in `configurations` and project `metadata` are often quoted strings; the API accepts both.
 
 ## When It Breaks
+
+Each entry is named for the symptom you see. It gives the likely causes in order, the command that tells them apart, and the fix. If you do not know which component failed, start with [Harbor Reports Unhealthy or the Portal Does Not Load](#harbor-reports-unhealthy-or-the-portal-does-not-load).
 
 ### Pods Stay Pending After the Helm Install
 
 Symptom: `kubectl get pods -n harbor` shows one or more pods stuck `Pending` after `helm install` or `helm upgrade`.
 
-The chart's PersistentVolumeClaims are the usual cause: no default StorageClass, a `storageClass` you named that does not exist, or a size the backing storage cannot grant. Read the reason:
+The chart's PersistentVolumeClaims (PVCs, the requests for storage) are the usual cause: no default StorageClass, a `storageClass` you named that does not exist, or a size the backing storage cannot grant. Read the reason:
 
 ```console
 $ kubectl -n harbor describe pvc
 ```
 
 Fix the storage class or size in your values file and run `helm upgrade` again; a typo on first install needs this fix rather than a reinstall, since the chart does not recreate existing PVCs.
+
+### Harbor Reports Unhealthy or the Portal Does Not Load
+
+Symptom: the health check reports `unhealthy`, the portal shows an error page, or every client call fails at once.
+
+The health check reports `healthy` only when every component is healthy. A failed core, database, or registry stops every client call; a failed scanner stops only scans. Ask Harbor which component failed; the response lists each component with its status and, for a failed one, an `error` field:
+
+```console
+$ curl -s https://registry.example.test/api/v2.0/health
+```
+
+On a compose host, find containers that are restarting or exited:
+
+```console
+$ sudo docker compose ps
+```
+
+Read the log of the failed component, named after it under `/var/log/harbor/` (here, core):
+
+```console
+$ sudo tail -n 200 /var/log/harbor/core.log
+```
+
+On Kubernetes, find the pod that is not `Running`:
+
+```console
+$ kubectl -n harbor get pods
+```
+
+Read the core log. For a release called `harbor`, the chart names the core deployment `harbor-core`; for another failed pod, use the name from the list:
+
+```console
+$ kubectl -n harbor logs deploy/harbor-core
+```
+
+The usual causes, in order: the database or cache is down or unreachable, so core cannot start; the disk is full ([Disk Full](#disk-full)); or a hand edit under `common/config/` broke a component (run `prepare` to regenerate those files from `harbor.yml`). Fix the failed component first; the others recover when it does.
 
 ### Pull Fails With 401 Unauthorized
 
@@ -930,11 +968,47 @@ Test the credential itself; a wrong secret or a username without the `robot$` pr
 $ curl -s -u 'robot$team+ci-push:<secret>' https://registry.example.test/api/v2.0/users/current
 ```
 
-Then check the name: the token service signs for the configured `hostname` or `externalURL`, and a client that reaches Harbor by another name or port gets a token the registry rejects. Kubernetes `imagePullSecrets` hold the registry name too, and it must match exactly. If an OIDC user is pulling, their CLI secret may have expired with the ID token; a browser login revives it.
+Then check the name: the token service signs for the configured `hostname` or `externalURL`, and a client that reaches Harbor by another name or port gets a token the registry rejects. Read the configured URL from the `external_url` field and compare it with the name the client uses:
+
+```console
+$ curl -s -u admin:<password> https://registry.example.test/api/v2.0/systeminfo
+```
+
+Kubernetes `imagePullSecrets` hold the registry name too, and it must match exactly. If an OIDC user is pulling, their CLI secret may have expired with the ID token; a new browser login makes it valid again.
+
+### Certificate Errors on Pull
+
+Symptom: `x509: certificate signed by unknown authority`, `certificate is valid for <other-name>`, or `tls: failed to verify certificate`.
+
+Read what Harbor serves, including the issuer and the SAN list:
+
+```console
+$ openssl s_client -connect registry.example.test:443 -servername registry.example.test -showcerts </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -ext subjectAltName
+```
+
+An unknown authority means the client lacks the CA in the right place for that tool ([TLS and a Private CA](#tls-and-a-private-ca)). A wrong-name error means the SAN list omits the name the client used; reissue the certificate with every name, then run `prepare` again on a compose host or replace the `harbor-tls` Secret on the chart. An error on some clients but not others usually means Harbor serves only the leaf; append the intermediate to the certificate file. After placing a new CA on a Docker host, restart the daemon if it does not pick up the `certs.d` entry:
+
+```console
+$ sudo systemctl restart docker
+```
+
+Harbor hits the same error outward when an endpoint it calls presents a private certificate; see the end of [TLS and a Private CA](#tls-and-a-private-ca).
+
+### Login Fails With Server Gave HTTP Response to HTTPS Client
+
+Symptom: `docker login` or `docker pull` fails with `http: server gave HTTP response to HTTPS client`.
+
+The client speaks HTTPS, but Harbor answers on plain HTTP. Either Harbor runs without TLS, or the client reached a port that serves HTTP. Check whether the port answers HTTPS; a working port prints `Pong`:
+
+```console
+$ curl -s https://registry.example.test/api/v2.0/ping
+```
+
+If this fails with a TLS error and the same URL with `http://` prints `Pong`, Harbor has no certificate on that port. The fix is a certificate ([TLS and a Private CA](#tls-and-a-private-ca)). In a lab only, list the registry as insecure on each client instead, as [Push and Pull](#push-and-pull) shows for Docker and Podman.
 
 ### Push Fails With 413 or Blob Unknown
 
-Symptom: a push dies on a large layer with `413 Request Entity Too Large`, or uploads every layer and then fails with `blob unknown` or `blob upload unknown`.
+Symptom: a push fails on a large layer with `413 Request Entity Too Large`, or uploads every layer and then fails with `blob unknown` or `blob upload unknown`.
 
 Harbor's own nginx sets `client_max_body_size 0`, so a 413 comes from something in front of it: an ingress controller, a load balancer, or a corporate proxy. On the chart, confirm the body-size annotation survived your values:
 
@@ -962,11 +1036,27 @@ Check recent GC runs:
 $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/system/gc
 ```
 
+### Push or Delete Fails With Read-Only Mode
+
+Symptom: pulls work, but every push or delete fails with `The system is in read-only mode. Any modification is prohibited.`
+
+Harbor is still in read-only mode. The two usual causes are a backup that set it and never cleared it, and a Velero restore, which brings Harbor back in read-only mode on purpose. Confirm it; `read_only` is `true`:
+
+```console
+$ curl -s -u admin:<password> https://registry.example.test/api/v2.0/systeminfo
+```
+
+If no backup is running, turn it off:
+
+```console
+$ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT https://registry.example.test/api/v2.0/configurations -d '{"read_only":"false"}'
+```
+
 ### Scans Stuck in Queued or Failing
 
 Symptom: artifacts sit in `Queued` or `Scanning` for hours, or every scan ends in `View log`.
 
-Look at the job queues. A long `IMAGE_SCAN` queue with no free workers means the jobservice is saturated or dead:
+Look at the job queues. A long `IMAGE_SCAN` queue with no free workers means the jobservice is overloaded or stopped:
 
 ```console
 $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/jobservice/queues
@@ -1002,13 +1092,13 @@ A rule cannot be edited while an execution is running; stop the execution first.
 
 Symptom: pushes fail, the database refuses writes, or the `registry` or `database` pod is evicted.
 
-Find the consumer through the API:
+Confirm free and total space on the data volume through the API:
 
 ```console
 $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/systeminfo/volumes
 ```
 
-On a compose host, measure the directories:
+On a compose host, find which directory uses the space:
 
 ```console
 $ sudo du -sh /data/registry /data/database /var/log/harbor /data/trivy-adapter
@@ -1020,35 +1110,20 @@ If it is the registry, run GC with `delete_untagged` after a dry run, then add r
 Never free space by deleting under `/data/registry` or `/data/database` by hand. The database still names the blobs you removed, and every pull of them fails with `blob unknown` from then on. Delete through Harbor and let GC remove the bytes.
 :::
 
-### Certificate Errors on Pull
-
-Symptom: `x509: certificate signed by unknown authority`, `certificate is valid for <other-name>`, or `tls: failed to verify certificate`.
-
-Read what Harbor serves, including the issuer and the SAN list:
-
-```console
-$ openssl s_client -connect registry.example.test:443 -servername registry.example.test -showcerts </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -ext subjectAltName
-```
-
-An unknown authority means the client lacks the CA in the right place for that tool ([TLS and a Private CA](#tls-and-a-private-ca)). A wrong-name error means the SAN list omits the name the client used; reissue the certificate with every name and run `prepare` again. An error on some clients but not others usually means Harbor serves only the leaf; append the intermediate to the certificate file. After placing a new CA on a Docker host, restart the daemon if it does not pick up the `certs.d` entry:
-
-```console
-$ sudo systemctl restart docker
-```
-
-Harbor hits the same error outward when an endpoint it calls presents a private certificate; see the end of [TLS and a Private CA](#tls-and-a-private-ca).
-
 ## Quick Reference
 
 | Task | Command |
 | --- | --- |
 | Component health, no auth | `curl -s https://<host>/api/v2.0/health` |
-| Version | `curl -s https://<host>/api/v2.0/systeminfo` |
+| Liveness, no auth (answers `Pong`) | `curl -s https://<host>/api/v2.0/ping` |
+| Version, external URL, read-only flag | `curl -s -u <user>:<pw> https://<host>/api/v2.0/systeminfo` |
 | Test a credential | `curl -s -u <user>:<pw> https://<host>/api/v2.0/users/current` |
 | Artifacts with tags | `curl -s -u <user>:<pw> 'https://<host>/api/v2.0/projects/<p>/repositories/<r>/artifacts?with_tag=true'` |
 | Quota usage | `curl -s -u <user>:<pw> 'https://<host>/api/v2.0/quotas?reference=project'` |
 | GC history | `curl -s -u <user>:<pw> https://<host>/api/v2.0/system/gc` |
 | Job queues | `curl -s -u <user>:<pw> https://<host>/api/v2.0/jobservice/queues` |
+| Scan one artifact | `curl -u <user>:<pw> -X POST https://<host>/api/v2.0/projects/<p>/repositories/<r>/artifacts/<tag>/scan` |
+| Leave read-only mode | `curl -u <user>:<pw> -H 'Content-Type: application/json' -X PUT https://<host>/api/v2.0/configurations -d '{"read_only":"false"}'` |
 | Pull by digest | `docker pull <host>/<p>/<repo>@sha256:<digest>` |
 | Digest of a tag | `crane digest <host>/<p>/<repo>:<tag>` |
 | Push a chart | `helm push <chart>.tgz oci://<host>/<p>` |
@@ -1080,6 +1155,7 @@ Harbor hits the same error outward when an endpoint it calls presents a private 
 - [Harbor administration](https://goharbor.io/docs/2.16.0/administration/) (robot accounts, replication, proxy cache, scanning, GC, quotas, log rotation, OIDC, Velero backup, upgrade, custom roles)
 - [Working with projects](https://goharbor.io/docs/2.16.0/working-with-projects/) (projects, tags, immutability, retention, signing, Helm OCI charts)
 - [Harbor v2.16.0 API specification](https://github.com/goharbor/harbor/blob/v2.16.0/api/v2.0/swagger.yaml) (REST paths, request bodies, proxy cache and replication fields)
+- [Harbor v2.16.0 system information handler](https://github.com/goharbor/harbor/blob/v2.16.0/src/server/v2.0/handler/systeminfo.go) (`harbor_version`, `external_url`, and `read_only` returned only to authenticated callers)
 - [Harbor v2.16.0 configuration template](https://github.com/goharbor/harbor/blob/v2.16.0/make/harbor.yml.tmpl) (Trivy offline keys, log rotation defaults)
 - [Harbor database image for v2.16.0](https://github.com/goharbor/harbor/tree/v2.16.0/make/photon/db) (PostgreSQL 15 to 18 `pg_upgrade` on first start)
 - [Harbor release workflow](https://github.com/goharbor/harbor/blob/v2.16.0/.github/workflows/publish_release.yml) (keyless `cosign sign-blob` of installer tarballs)

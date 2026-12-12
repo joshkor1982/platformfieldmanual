@@ -10,15 +10,21 @@ Download the [Perl PDF](/field-manuals/perl.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Perl as the text tool that is already on the box: the mental model behind sigils and context, the regular-expression engine that the other major languages' regex flavors all trace back to, the one-liner flags that turn `perl` into a better `sed` and `awk`, and file and text processing. It moves into hands-on labs you run on one laptop, modules and CPAN, a deployment walkthrough, a troubleshooting table, a bridge from bash, Python, and Go, and a one-page cheat sheet. This manual is for an engineer who already scripts and wants Perl for real work, not a beginner tutorial; it assumes you know what a shell pipe, a regular expression, and a hash table are. [The Regex manual](/docs/regex/) covers pattern syntax shared across tools in more depth, and [the Shell and Coreutils manual](/docs/shell_coreutils/) covers the pipelines this manual's one-liners stand in for.
+This manual covers Perl 5 as a text tool for platform work: the variable model (sigils and context), regular expressions, one-liners that replace `grep`, `sed` and `awk`, file processing, modules from CPAN, hands-on labs, and a small containerized service. It is for an engineer who already writes shell or Python scripts and needs to read, fix or write Perl. It assumes you know what a shell pipe, a regular expression and a hash table are. [The Regex manual](/docs/regex/) covers pattern syntax across tools in more depth, and [the Shell and Coreutils manual](/docs/shell_coreutils/) covers the pipelines that the one-liners here replace.
 
-Every fact here was checked against the official Perl documentation on 2026-12-12. The current stable release is **Perl 5.44.0**, released 2026-07-15; the 5.45.x series is in development toward the next stable branch. Perl 5 is the living language in daily use; Raku, covered briefly later, is a separate sister language, not a newer Perl. The labs were run with Perl 5.44.0 on macOS arm64.
+Where to go first: to fix a log or config file from the command line, read [Replace grep, sed and awk With One-Liners](#replace-grep-sed-and-awk-with-one-liners). To read a script someone else wrote, read [What It Is](#what-it-is). To fix an error message, go to [When It Breaks](#when-it-breaks). The manual was checked against the official Perl documentation on 2026-12-12. The current stable release is Perl 5.44.0, released 2026-07-15, and the lab output shown comes from Perl 5.44.0 on macOS arm64.
 
 ## What It Is
 
-Three sigils, two contexts, and one safety pragma carry most of the language. Learn these five ideas and the rest of Perl reads cleanly.
+Perl is a general-purpose interpreted language, first released in 1987, built for processing text. You meet it on servers because many Linux distributions install it for their own tools, and because older automation (build scripts, log parsers, monitoring checks) is often written in it. Its main use in platform work today is short programs that read text, match patterns and write reshaped text.
 
-First, a sigil is the punctuation mark in front of a variable that names its kind. A `$` marks a scalar, a single value: a number, a string, or a reference. A `@` marks an array, an ordered list indexed from zero. A `%` marks a hash, an unordered set of key-value pairs, what Python calls a dict and Go calls a map. The three namespaces are separate, so `$count`, `@count`, and `%count` are three unrelated variables.
+Perl 5 is the language this manual covers. Raku, called Perl 6 during its development, is a separate language with a different syntax and runtime; it was renamed in 2019 to end the confusion. When someone says "Perl" in an operations context, they mean Perl 5.
+
+Five ideas explain most of the language. The rest of the manual depends on them.
+
+### Sigils Mark Scalars, Arrays and Hashes
+
+A sigil is the punctuation mark in front of a variable name that says what kind of variable it is. A `$` marks a scalar, which holds one value: a number, a string or a reference. A `@` marks an array, an ordered list indexed from zero. A `%` marks a hash, a set of key-value pairs with no fixed order, the same as a Python dict or a Go map. The three kinds have separate namespaces, so `$count`, `@count` and `%count` are three unrelated variables.
 
 ```perl
 my $node   = "alpha";             # scalar
@@ -26,7 +32,9 @@ my @levels = ("INFO", "WARN");    # array
 my %seen   = (alpha => 1, bravo => 3);  # hash
 ```
 
-Second, you reach into an array or hash with the sigil of the value you are pulling out, not the sigil of the container. One element of `@levels` is a scalar, so it is `$levels[0]`. One value in `%seen` is a scalar, so it is `$seen{alpha}`. This trips up every newcomer once. The sigil describes the result, not the box.
+### Element Access Uses the Sigil of the Result
+
+To read one element from an array or a hash, you use the sigil of the value you get back, not the sigil of the container. One element of `@levels` is a scalar, so you write `$levels[0]`. One value in `%seen` is a scalar, so you write `$seen{alpha}`. The sigil describes the result.
 
 ```perl
 my $first = $levels[0];     # "INFO", a scalar out of an array
@@ -34,7 +42,9 @@ my $hits  = $seen{bravo};   # 3, a scalar out of a hash
 my @keys  = keys %seen;     # a list out of a hash
 ```
 
-Third, every expression runs in either scalar context or list context, and many operators do something different in each. This is Perl's most distinctive idea and its most common source of surprise. An array in list context yields its elements; the same array in scalar context yields its length. The context comes from the left side of the expression, so what you assign into decides what the right side produces.
+### Scalar Context and List Context
+
+Every expression runs in either scalar context or list context, and many operators return something different in each. This is the most common source of surprise in Perl. An array in list context gives its elements. The same array in scalar context gives its length. The left side of an assignment sets the context, so the variable you assign to decides what the right side returns.
 
 ```perl
 my @items = ("a", "b", "c");
@@ -43,9 +53,11 @@ my ($x)   = @items;            # list context
 print "n=$n x=$x\n";           # n=3 x=a
 ```
 
-A scalar on the left forces scalar context, so `@items` yields its length, 3. A list on the left (the parentheses around `$x`) forces list context, so `$x` takes the first element.
+A scalar on the left forces scalar context, so `@items` returns its length, 3. A list on the left (the parentheses around `$x`) forces list context, so `$x` takes the first element.
 
-Fourth, a reference is a scalar that points at another value, and it is how you build nested data. Arrays and hashes flatten when you nest them directly, so real data structures are built from references. You take a reference with a backslash, make an anonymous one with `[ ]` or `{ }`, and follow it with the arrow `->`.
+### References Build Nested Data
+
+A reference is a scalar that points at another value. You need references to build nested data, because an array or hash placed directly inside another array or hash flattens into it. You take a reference with a backslash (`\@items`), create an anonymous array or hash with `[ ]` or `{ }`, and follow a reference with the arrow `->`.
 
 ```perl
 my %track = (
@@ -57,7 +69,13 @@ print $track{pos}[0], "\n";     # 1.02
 print $track{meta}{src}, "\n";  # radar
 ```
 
-Fifth, three lines at the top of every file you keep turn Perl from a loose scripting language into a checked one. The pragma `use strict` forces you to declare variables with `my` and refuses stray globals and bareword typos. The pragma `use warnings` reports use of undefined values, numbers that are not numbers, and other foot-guns at run time. Declaring a variable with `my` gives it lexical scope, meaning it is visible only inside the enclosing block, the same as `let` in other languages.
+Between two subscripts the arrow is optional, so `$track{pos}[0]` means the same as `$track{pos}->[0]`.
+
+### Catch Mistakes With `strict` and `warnings`
+
+A pragma is a directive that changes how Perl compiles your code. Two pragmas turn Perl from a loose scripting language into a checked one. `use strict` makes you declare every variable with `my` and rejects undeclared globals, so a typo in a variable name stops the script at compile time. `use warnings` reports undefined values, strings used as numbers and other likely mistakes at run time. A variable declared with `my` has lexical scope: it exists only inside the enclosing block, the same as `let` in other languages.
+
+Put these three lines at the top of every script you keep: the shebang line (the `#!` line that tells the system which interpreter runs the file) and the two pragmas.
 
 ```perl
 #!/usr/bin/perl
@@ -68,281 +86,54 @@ my $count = 0;
 ```
 
 :::note
-One-liners skip `strict` and `warnings` because they are short and disposable. Any script you save and run twice should have all three lines. The modern shortcut `use v5.36;` (or any later version) switches on `strict` and `warnings` for you, along with newer features covered later.
+One-liners usually skip `strict` and `warnings` because they are short and run once. A version declaration such as `use v5.36;` turns on `strict` and `warnings` for you, along with newer features. [Write Modern Perl With a Version Declaration](#write-modern-perl-with-a-version-declaration) covers it.
 :::
 
-## Regular Expressions: Perl's Crown Jewel
+## Check Your Perl and Run a Script
 
-Regexes are not a bolted-on library in Perl; they are syntax. The match operator is a first-class part of the grammar, bound to a variable with the `=~` operator, and the default subject of a match is the topic variable `$_`. This is why Perl stays the reference dialect: the features the other languages added one at a time were here first and read most naturally here.
+Before you write anything, confirm which Perl the machine has and how to run a file with it. The interpreter is the `perl` command; the language is Perl.
 
-### Matching and Capturing
-
-A match in list context returns its capture groups. A match in scalar or boolean context returns whether it matched. Parentheses capture into the numbered variables `$1`, `$2`, and so on.
-
-```perl
-my $line = "node=bravo svc=gateway latency_ms=510";
-
-if ($line =~ /latency_ms=(\d+)/) {
-    print "latency is $1 ms\n";          # latency is 510 ms
-}
-
-my ($node, $svc) = $line =~ /node=(\w+)\s+svc=(\w+)/;
-print "$node / $svc\n";                  # bravo / gateway
-```
-
-The `if` above runs in boolean context: it tests whether the pattern matched, and `$1` holds the first group. The second match runs in list context: it returns the list of captures, assigned to two scalars at once.
-
-### Named Groups Read Better Than Numbers
-
-Numbered captures drift when you edit a pattern. Name them with `(?<name>...)` and read them from the `%+` hash. A named pattern documents itself and survives reordering.
-
-```perl
-my $line = "2026-09-01T10:15:04Z ERROR node=bravo";
-
-if ($line =~ /(?<lvl>\w+)\s+node=(?<node>\w+)/) {
-    print "$+{lvl} on $+{node}\n";   # ERROR on bravo
-}
-```
-
-### The Modifiers You Use Daily
-
-A modifier is a letter after the closing delimiter that changes how the pattern runs. Five carry most of the work.
-
-| Modifier | What it changes |
-| --- | --- |
-| `i` | Case-insensitive match |
-| `g` | Global: find or replace every occurrence, not just the first |
-| `m` | Multiline: `^` and `$` match at every internal line break |
-| `s` | Single line: `.` also matches a newline |
-| `x` | Extended: ignore whitespace and allow `#` comments inside the pattern, so you can lay a long regex out readably |
-
-The `x` modifier is the one that turns an unreadable pattern into a maintainable one:
-
-```perl
-my $re = qr/
-    (?<ts>   \S+ ) \s+     # timestamp
-    (?<lvl>  \w+ ) \s+     # log level
-    node= (?<node> \w+ )   # node name
-/x;
-```
-
-The `qr//` operator precompiles a pattern into a scalar you can reuse and interpolate into larger patterns. That is how you build one shared regex and apply it in several places.
-
-### Substitution and Transliteration
-
-The substitution operator `s///` replaces matched text. With the `g` modifier it replaces every occurrence; with `e` it treats the replacement as Perl code to evaluate; with `r` it returns the modified copy and leaves the original alone, which is the safe form.
-
-```perl
-my $path = "/var/log/relay/alpha.log";
-
-(my $safe = $path) =~ s{/}{_}g;          # replace every slash with underscore
-my $up = $path =~ s/alpha/bravo/r;       # r returns a changed copy, leaves $path alone
-
-my $text = "cost is 40 and 60";
-$text =~ s/(\d+)/$1 * 2/ge;              # e evaluates the replacement as code
-print "$text\n";                         # cost is 80 and 120
-```
-
-The `{}` delimiters in the first substitution avoid leaning-toothpick escaping of the slashes.
-
-The transliteration operator `tr///` (also spelled `y///`) maps one set of characters to another, character by character. It does not use regex syntax. It is the fastest way to uppercase, strip, or count characters, because in counting mode it returns how many it matched.
-
-```perl
-my $s = "Relay Node ALPHA";
-(my $upper = $s) =~ tr/a-z/A-Z/;    # RELAY NODE ALPHA
-my $vowels = ($s =~ tr/aeiouAEIOU//);  # count vowels without changing $s
-print "$upper ($vowels vowels)\n";
-```
-
-:::caution
-In a global substitution driven by user input, an unanchored greedy pattern such as `.*` can match far more than you expect and quietly rewrite whole lines. Anchor the pattern, prefer a specific character class over `.`, and test against a line that contains the delimiter before you run it in place.
-:::
-
-## The One-Liner Toolkit
-
-The reason to keep Perl in your hands is the one-liner: a complete text-processing program passed on the command line. A handful of flags turn `perl` into a better `sed` and `awk` that share one regex dialect. Learn these seven and you can replace most of the throwaway pipelines you write today.
-
-| Flag | What it does |
-| --- | --- |
-| `-e` | Supply the program as the next argument instead of from a file |
-| `-n` | Wrap the program in a read loop over every input line; do not print automatically |
-| `-p` | Like `-n`, but print `$_` at the end of each pass, so edits flow through |
-| `-i` | Edit files in place; `-i.bak` keeps a backup copy first |
-| `-a` | Autosplit each line on whitespace into the array `@F` |
-| `-F` | Set the autosplit pattern, for example a comma or a tab |
-| `-l` | Strip the input line ending on read and add one back on print |
-
-The flags combine into one bundle. The classic shapes map one to one onto the Unix tools you already use.
-
-Filter lines that match, the `grep` shape:
+Print the interpreter version:
 
 ```console
-$ perl -ne 'print if /ERROR/' app.log
+$ perl -v
 ```
 
-Edit a stream, the `sed` shape:
+Near the top, the output names the version, for example `This is perl 5, version 44, subversion 0 (v5.44.0)`.
+
+Run a script by passing it to the interpreter:
 
 ```console
-$ perl -pe 's/\bWARN\b/WARNING/g' app.log
+$ perl report.pl sample.log
 ```
 
-Pull one field out, the `awk '{print $3}'` shape, where `@F` is zero-indexed so field three is `$F[2]`:
+To run a script as a command (`./report.pl`), it needs the shebang line and the execute bit. Set the execute bit:
 
 ```console
-$ perl -lane 'print $F[2]' app.log
+$ chmod +x report.pl
 ```
 
-Split on a comma instead of whitespace, the `awk -F,` shape:
+The shebang `#!/usr/bin/perl` always uses the system Perl. Use `#!/usr/bin/env perl` instead when you want the first `perl` on the `PATH`, for example one you installed yourself.
+
+Check a script for syntax errors without running it. The `-c` flag compiles the file and stops:
 
 ```console
-$ perl -F, -lane 'print "$F[0] -> $F[4]"' tracks.csv
+$ perl -c report.pl
 ```
 
-Sum a column, the `awk '{s+=$N} END{print s}'` shape, using the match operator to pull the number out of each line:
+A clean file prints `report.pl syntax OK`. The `-c` flag still runs `BEGIN` blocks and `use` statements, so it loads every module the script names. That makes it a quick test for missing modules too.
+
+Read the documentation for a built-in function, here `split`:
 
 ```console
-$ perl -ne '$sum += $1 if /latency_ms=(\d+)/; END { print "$sum\n" }' app.log
+$ perldoc -f split
 ```
 
-Count occurrences grouped by a key, which awk does with an associative array and Perl does with a hash:
+The `perldoc` command reads the documentation that ships with Perl. Some Linux distributions package it separately; on Debian and Ubuntu, install the `perl-doc` package if `perldoc` reports that the documentation is missing.
 
-```console
-$ perl -lane '$c{$F[1]}++; END { print "$_ $c{$_}" for sort keys %c }' app.log
-```
+## Write Modern Perl With a Version Declaration
 
-Edit every file in a tree in place, keeping a backup, the job that justifies learning `-i`:
-
-```console
-$ perl -i.bak -pe 's/127\.0\.0\.1/host.example.test/g' *.conf
-```
-
-The `END { }` block runs once after the last line, which is where totals and summaries print. There is a matching `BEGIN { }` block that runs before the first line, useful for a header or to set a variable.
-
-:::tip
-Reach for `-p` when every line should flow through with edits, and `-n` when you decide what to print. The difference is one letter and the automatic trailing `print`.
-:::
-
-## Text and File Processing
-
-Beyond one-liners, the same machinery writes short scripts that open files, reshape records, and format reports. This is where Perl spends most of its working life.
-
-### Read a File Line by Line, or Slurp It Whole
-
-The line-at-a-time idiom reads one record at a time, so it handles a file far larger than memory. The diamond operator `<$fh>` returns the next line in scalar context, or every remaining line in list context.
-
-```perl
-open(my $fh, "<", "app.log") or die "open app.log: $!";
-while (my $line = <$fh>) {
-    chomp $line;
-    next unless $line =~ /ERROR/;
-    print "$line\n";
-}
-close($fh);
-```
-
-The three-argument `open` above separates the mode from the name, which is the safe form; `$!` holds the system error string when it fails. `chomp` removes the trailing newline from the line you just read.
-
-When a file is small and you need the whole thing at once, for example to run a multiline regex across it, slurp it by clearing the input record separator in a local block:
-
-```perl
-my $text = do {
-    local $/;                       # undef makes <$fh> return the whole file
-    open(my $fh, "<", "config.ini") or die "open: $!";
-    <$fh>;
-};
-```
-
-Setting the record separator `$/` to undef makes the diamond return the entire file as one string. The `local` keyword limits that change to this block.
-
-Write with the `>` mode to truncate or `>>` to append:
-
-```perl
-open(my $out, ">", "summary.txt") or die "write: $!";
-print {$out} "lines: 42\n";
-close($out);
-```
-
-### Here-Docs for Multiline Text
-
-A here-doc is a block of literal text that runs to a marker you choose, the clean way to emit a template or a usage message. A quoted marker (`'END'`) stops variable interpolation; an unquoted one allows it.
-
-```perl
-my $node = "alpha";
-print <<"REPORT";
-Node:   $node
-Status: healthy
-REPORT
-```
-
-### Split, Join, and Format
-
-`split` turns a string into a list on a pattern; `join` turns a list back into a string with a separator. Together they reshape delimited records. `sprintf` and its printing twin `printf` format numbers and columns with C-style templates.
-
-```perl
-my $csv = "T1,1.02,2.92,radar";
-my @f   = split /,/, $csv;
-my $tsv = join "\t", @f;                   # tab-separated
-
-printf "%-8s %8.3f %8.3f\n", $f[0], $f[1], $f[2];
-```
-
-`split /,/` breaks the line into fields; a limit argument such as `split /,/, $csv, 3` caps the number of pieces. `%-8s` is a left-justified 8-wide string, `%8.3f` is an 8-wide float with three decimals, so columns line up.
-
-:::note
-`split` with the single-space pattern `' '` (a string, not a regex) is a special case that also strips leading whitespace and splits on runs of it, which matches how the shell and awk tokenize a line. The `-a` autosplit flag uses this same rule by default.
-:::
-
-## Modules and CPAN
-
-A module is a reusable library; `use Module;` loads one at compile time and imports its functions. Perl ships with a large standard library, so many jobs need nothing extra. CPAN, the Comprehensive Perl Archive Network, is the public repository of community modules, one of the oldest and largest package ecosystems in any language.
-
-### Installing Modules Without Fighting the System Perl
-
-The modern installer is `cpanm` (the `App::cpanminus` distribution). The rule that saves you grief is never to install into the system Perl. Use `local::lib`, a mechanism that installs modules into a directory you own and sets the environment so Perl finds them there. That keeps your work out of the OS package manager's way and needs no root.
-
-```console
-$ cpanm --local-lib=~/perl5 local::lib && eval $(perl -I ~/perl5/lib/perl5 -Mlocal::lib)
-$ cpanm JSON::PP Path::Tiny
-```
-
-For a project with a pinned set of dependencies, `cpanm --installdeps .` reads a `cpanfile` and installs exactly what it lists, the counterpart of a lockfile-driven install.
-
-:::caution
-`cpanm` as root writes into the system Perl and can overwrite modules the OS package manager owns, which breaks later OS updates. Install into a `local::lib` directory you own instead, and reserve the system Perl for what the system ships.
-:::
-
-### The Handful Worth Knowing
-
-You can go a long way with the core modules alone. These are the ones to reach for first, core and CPAN both.
-
-| Module | Core or CPAN | What you reach for it |
-| --- | --- | --- |
-| `JSON::PP` | core | Encode and decode JSON with no compiled dependency |
-| `Data::Dumper` | core | Print a nested data structure to see its shape while debugging |
-| `Getopt::Long` | core | Parse command-line options into variables |
-| `File::Find` | core | Walk a directory tree |
-| `Time::Piece` | core | Parse and format timestamps without a CPAN install |
-| `Path::Tiny` | CPAN | Read, write, and walk files with one clean object interface |
-| `JSON::XS` | CPAN | The fast compiled JSON codec for high volume |
-| `Mojolicious` | CPAN | A full web framework when you are allowed to add one; see [Deploy a Perl Service](#deploy-a-perl-service) |
-
-Decoding a line of JSON with the core codec, which needs no install on a stock system:
-
-```perl
-use JSON::PP;
-my $data = decode_json('{"node":"alpha","latency_ms":12}');
-print $data->{node}, "\n";     # alpha
-```
-
-:::tip
-`perl -MData::Dumper -e 'print Dumper($ref)'` prints any structure's shape. When a reference does not hold what you expect, dump it before you guess.
-:::
-
-## A Short Note on Modern Perl
-
-Perl of 2026 is more pleasant than its reputation. Three changes matter most for new code.
-
-The `say` function prints with a trailing newline, so you stop typing `\n` on every line. Subroutine signatures let you name parameters in the declaration instead of unpacking the argument array `@_` by hand. Both, along with `strict` and `warnings`, switch on with a single version pragma.
+Most Perl you find on servers was written in an older style. Code you write today can use newer features that remove boilerplate. You turn them on with a version declaration at the top of the file.
 
 ```perl
 use v5.36;
@@ -355,17 +146,383 @@ sub latency_class($ms) {
 say latency_class(510);         # slow
 ```
 
-`use v5.36;` enables `strict`, `warnings`, `say`, signatures, and the other features stabilized by that release. Any later version works too. The signature `($ms)` names the one parameter; no `my ($ms) = @_;` line is needed.
+`use v5.36;` does three things. It refuses to run on a Perl older than 5.36. It turns on `strict` and `warnings`. It enables the features in that version's feature bundle, including `say` and subroutine signatures. Any later version number works the same way.
 
-The other thing to settle in your head: Perl 5 and Raku are two languages. Raku, named Perl 6 during its long development, became its own language with a different syntax and runtime, and was renamed in 2019 to end the confusion. When someone says Perl in an operations context, they mean Perl 5, the one on your servers. This manual is Perl 5 throughout.
+The `say` function prints its arguments with a trailing newline, so you stop typing `\n`. A subroutine signature names the parameters in the declaration. Without one, a subroutine reads its arguments from the array `@_`, and older code starts with a line such as `my ($ms) = @_;`. With the signature `($ms)`, that line is not needed, and Perl reports an error if the caller passes the wrong number of arguments.
+
+## Match and Rewrite Text With Regular Expressions
+
+Regular expressions are part of Perl's syntax, not a separate library. You bind a pattern to a string with the `=~` operator. When you leave out the string, a match runs against the default variable `$_`, which holds the current line in a read loop. Many other languages copied Perl's pattern syntax, so the patterns here also work, with small differences, in Python, in Go and in tools built on PCRE (Perl Compatible Regular Expressions, a C library). [The Regex manual](/docs/regex/) covers the differences between those flavors.
+
+### Match a Pattern and Capture Parts of It
+
+A match in list context returns its capture groups. A match in scalar or boolean context returns whether it matched. Each pair of parentheses captures into a numbered variable, `$1`, `$2` and so on.
+
+```perl
+my $line = "node=bravo svc=gateway latency_ms=510";
+
+if ($line =~ /latency_ms=(\d+)/) {
+    print "latency is $1 ms\n";          # latency is 510 ms
+}
+
+my ($node, $svc) = $line =~ /node=(\w+)\s+svc=(\w+)/;
+print "$node / $svc\n";                  # bravo / gateway
+```
+
+The `if` runs the match in boolean context: it tests whether the pattern matched, and `$1` then holds the first group. The second match runs in list context: it returns the captures, and the assignment puts them into two scalars at once.
+
+Read `$1` only after a match that you know succeeded. When a match fails, `$1` keeps its value from the last successful match, so a line that does not match can report data from an earlier line.
+
+### Name Capture Groups Instead of Numbering Them
+
+Numbered captures shift when you add a group to a pattern. Name them with `(?<name>...)` and read them from the `%+` hash. A named group says what it holds and does not change when you reorder the pattern.
+
+```perl
+my $line = "2026-09-01T10:15:04Z ERROR node=bravo";
+
+if ($line =~ /(?<lvl>\w+)\s+node=(?<node>\w+)/) {
+    print "$+{lvl} on $+{node}\n";   # ERROR on bravo
+}
+```
+
+### Change How a Pattern Matches With Modifiers
+
+A modifier is a letter after the closing delimiter that changes how the pattern runs. These five cover most daily work.
+
+| Modifier | What it changes |
+| --- | --- |
+| `i` | Case-insensitive match |
+| `g` | Global: find or replace every occurrence, not only the first |
+| `m` | Multiline: `^` and `$` match at every line break inside the string |
+| `s` | Single line: `.` also matches a newline |
+| `x` | Extended: ignore whitespace and allow `#` comments inside the pattern |
+
+The `x` modifier lets you lay a long pattern out over several lines with a comment on each part:
+
+```perl
+my $re = qr/
+    (?<ts>   \S+ ) \s+     # timestamp
+    (?<lvl>  \w+ ) \s+     # log level
+    node= (?<node> \w+ )   # node name
+/x;
+```
+
+The `qr//` operator compiles a pattern into a scalar. You can reuse that scalar in several matches or insert it into a larger pattern, so one pattern definition serves the whole script.
+
+### Replace Text With `s///` and Map Characters With `tr///`
+
+The substitution operator `s///` replaces matched text. Three modifiers change what it does. `g` replaces every occurrence. `e` evaluates the replacement as Perl code. `r` returns a changed copy and leaves the original string unchanged.
+
+```perl
+my $path = "/var/log/relay/alpha.log";
+
+(my $safe = $path) =~ s{/}{_}g;          # replace every slash with underscore
+my $up = $path =~ s/alpha/bravo/r;       # r returns a changed copy, leaves $path alone
+
+my $text = "cost is 40 and 60";
+$text =~ s/(\d+)/$1 * 2/ge;              # e evaluates the replacement as code
+print "$text\n";                         # cost is 80 and 120
+```
+
+The first substitution uses `{}` as delimiters instead of `/`. Any pair of delimiters works, and choosing one that does not appear in the pattern saves you from escaping every slash as `\/`.
+
+The transliteration operator `tr///` (also written `y///`) maps one set of characters to another, one character at a time. It does not use regular-expression syntax. It returns the number of characters it matched, so with an empty replacement list it counts characters without changing the string.
+
+```perl
+my $s = "Relay Node ALPHA";
+(my $upper = $s) =~ tr/a-z/A-Z/;    # RELAY NODE ALPHA
+my $vowels = ($s =~ tr/aeiouAEIOU//);  # count vowels without changing $s
+print "$upper ($vowels vowels)\n";
+```
+
+:::caution
+A greedy pattern such as `.*` matches as much text as it can. In a global substitution it can replace far more of each line than you intended. Anchor the pattern, use a specific character class instead of `.`, and test the substitution on sample lines before you run it in place on real files.
+:::
+
+## Replace `grep`, `sed` and `awk` With One-Liners
+
+A one-liner is a complete Perl program passed on the command line with `-e`. A few flags wrap that program in a loop over input lines, which makes `perl` a replacement for `grep`, `sed` and `awk` with one regex syntax for all three jobs. These flags cover most one-liners:
+
+| Flag | What it does |
+| --- | --- |
+| `-e` | Take the program from the next argument instead of from a file |
+| `-E` | Like `-e`, but also enable all optional features, such as `say` |
+| `-n` | Run the program once for every input line, with the line in `$_`; print nothing automatically |
+| `-p` | Like `-n`, but print `$_` after each line, so edits pass through |
+| `-i` | Edit files in place; `-i.bak` keeps a backup copy first |
+| `-a` | Split each line on whitespace into the array `@F` (autosplit) |
+| `-F` | Set the autosplit pattern, for example a comma or a tab; implies `-a` and `-n` |
+| `-l` | Remove the line ending from each input line and add one to each `print` |
+| `-0777` | Read each file as one string instead of line by line |
+
+Single-letter flags combine into one bundle, such as `-lane`. Put the `e` last, because the program text follows it. Always wrap the program in single quotes so the shell does not expand `$_`, `$1` or other Perl variables before Perl sees them.
+
+Print the lines that match a pattern, the `grep` job:
+
+```console
+$ perl -ne 'print if /ERROR/' app.log
+```
+
+Replace text on every line, the `sed` job:
+
+```console
+$ perl -pe 's/\bWARN\b/WARNING/g' app.log
+```
+
+Print one field, the `awk '{print $3}'` job. `@F` counts from zero, so field three is `$F[2]`:
+
+```console
+$ perl -lane 'print $F[2]' app.log
+```
+
+Split on a comma instead of whitespace, the `awk -F,` job:
+
+```console
+$ perl -F, -lane 'print "$F[0] -> $F[4]"' tracks.csv
+```
+
+Sum a number found anywhere on the line, the `awk '{s+=$N} END{print s}'` job. The match captures the number into `$1`:
+
+```console
+$ perl -ne '$sum += $1 if /latency_ms=(\d+)/; END { print "$sum\n" }' app.log
+```
+
+Count lines by the value of field two (the log level in the lab fixture), which awk does with an associative array and Perl does with a hash:
+
+```console
+$ perl -lane '$c{$F[1]}++; END { print "$_ $c{$_}" for sort keys %c }' app.log
+```
+
+Join lines that continue on an indented next line. With `-0777` the whole file is one string, so the pattern can match across line breaks:
+
+```console
+$ perl -0777 -pe 's/\n\s+/ /g' app.log
+```
+
+Edit every `.conf` file in the current directory in place, keeping a backup of each:
+
+```console
+$ perl -i.bak -pe 's/127\.0\.0\.1/host.example.test/g' *.conf
+```
+
+An `END { }` block runs once after the last input line, which is where totals and summaries print. A `BEGIN { }` block runs once before the first line, for a header or a starting value.
+
+Unlike `sed -i`, Perl's `-i` flag behaves the same on Linux and macOS, so a script that edits files in place does not need a separate form for each system.
+
+:::tip
+Use `-p` when every line passes through, edited or not. Use `-n` when you decide which lines to print. The only difference is the automatic `print` after each line.
+:::
+
+## Read, Reshape and Write Files
+
+One-liners cover single questions. When a job needs several steps, you write a short script that opens files, reshapes records and writes a report. This section covers the file and string operations those scripts use.
+
+### Read a File Line by Line or All at Once
+
+A filehandle is the variable that refers to an open file. The angle-bracket operator `<$fh>` reads from it: in scalar context it returns the next line, and in list context it returns every remaining line. Reading one line at a time keeps memory use small, so the loop below works on a file larger than memory.
+
+```perl
+open(my $fh, "<", "app.log") or die "open app.log: $!";
+while (my $line = <$fh>) {
+    chomp $line;
+    next unless $line =~ /ERROR/;
+    print "$line\n";
+}
+close($fh);
+```
+
+The three-argument `open` keeps the mode (`<` for read) separate from the file name, so a file name that starts with `>` or `|` cannot change what `open` does. When `open` fails, `$!` holds the system error, such as `No such file or directory`. `chomp` removes the trailing newline from the line.
+
+When a file is small and you need all of it at once, for example to match a pattern across lines, read it whole. This is called slurping:
+
+```perl
+my $text = do {
+    local $/;                       # undef makes <$fh> return the whole file
+    open(my $fh, "<", "config.ini") or die "open: $!";
+    <$fh>;
+};
+```
+
+The variable `$/` is the input record separator, a newline by default. When it is undefined, `<$fh>` returns the entire file as one string. The `local` keyword restores the old value of `$/` when the block ends, so the rest of the program still reads line by line.
+
+To write, open the file with `>` to replace its contents or `>>` to append to it:
+
+```perl
+open(my $out, ">", "summary.txt") or die "write: $!";
+print {$out} "lines: 42\n";
+close($out);
+```
+
+The braces around `$out` tell `print` that the variable is a filehandle, not the first value to print.
+
+### Read and Write UTF-8 Text
+
+Perl reads and writes bytes unless you tell it which character encoding a file uses. Text that is only ASCII works either way. Text with other characters, such as accented letters, needs an encoding layer, or Perl warns `Wide character in print` and string functions such as `length` count bytes instead of characters.
+
+Name the encoding when you open a file:
+
+```perl
+open(my $fh, "<:encoding(UTF-8)", "names.txt") or die "open: $!";
+```
+
+To set UTF-8 for every file you open and for standard input, output and error at once, add the `open` pragma at the top of the script:
+
+```perl
+use open qw(:std :encoding(UTF-8));
+```
+
+In a one-liner, the `-CS` flag sets UTF-8 on standard input, output and error.
+
+### Run a Command and Check Its Exit Status
+
+Platform scripts often call other programs. Perl has two common ways to do it. `system` runs a command and returns when it finishes. Backticks (`` `...` ``) run a command and return its output as a string.
+
+Pass `system` a list of arguments, not one string. With a list, Perl runs the program directly, with no shell. A file name that contains spaces or `;` is passed as one argument and cannot run a second command.
+
+```perl
+my $rc = system("tar", "-czf", "backup.tar.gz", $dir);
+if ($rc != 0) {
+    die "tar failed with exit code ", $? >> 8, "\n";
+}
+```
+
+After `system` or backticks, the variable `$?` holds the raw wait status. Shift it right by eight bits (`$? >> 8`) to get the command's exit code. `system` returns the same value, so `0` means success.
+
+```perl
+my $out = `uname -r`;
+chomp $out;
+die "uname failed\n" if $? != 0;
+```
+
+Backticks hand the whole command string to the shell, so shell characters such as `;`, `|` and `$(...)` inside it take effect. Do not put untrusted input inside them.
+
+### Write Multiline Text With Here-Documents
+
+A here-document (here-doc) is a block of literal text that ends at a marker line you choose. Use it for templates and usage messages. With a double-quoted marker (`"REPORT"`), Perl expands variables inside the text. With a single-quoted marker (`'REPORT'`), it does not.
+
+```perl
+my $node = "alpha";
+print <<"REPORT";
+Node:   $node
+Status: healthy
+REPORT
+```
+
+### Split, Join and Format Records
+
+`split` turns a string into a list at each match of a pattern. `join` turns a list back into a string with a separator between items. Together they reshape delimited records. `sprintf` formats values into a string with C-style templates, and `printf` prints the formatted result.
+
+```perl
+my $csv = "T1,1.02,2.92,radar";
+my @f   = split /,/, $csv;
+my $tsv = join "\t", @f;                   # tab-separated
+
+printf "%-8s %8.3f %8.3f\n", $f[0], $f[1], $f[2];
+```
+
+A third argument limits the number of pieces: `split /,/, $csv, 3` returns at most three fields. In the template, `%-8s` is a string padded to 8 characters and aligned left, and `%8.3f` is a number 8 characters wide with three decimals, so the columns line up.
+
+:::note
+`split ' '` with a single space in quotes (a string, not a pattern) is a special case. It removes leading whitespace and splits on runs of whitespace, the same way `awk` splits a line. The `-a` flag uses this rule by default.
+:::
+
+## Install Modules From CPAN
+
+A module is a reusable library. `use Module;` loads one when the script compiles and imports its functions. Perl ships with a large standard library, called the core modules, so many jobs need nothing extra. CPAN (the public Perl module archive at cpan.org) holds community modules for everything else.
+
+### Find Out Whether a Module Is Already Installed
+
+Before you install anything, check whether the module loads. This command prints nothing and exits with status 0 when `JSON::PP` is installed:
+
+```console
+$ perl -MJSON::PP -e 1
+```
+
+When the module is missing, the command fails with `Can't locate JSON/PP.pm in @INC`. The `@INC` array is the list of directories Perl searches for modules.
+
+To learn whether a module ships with Perl itself, and since which version, ask `corelist`, which comes with Perl:
+
+```console
+$ corelist JSON::PP
+```
+
+For this example, the output ends with the line `JSON::PP was first released with perl v5.13.9`. For a module that does not ship with Perl, such as `Path::Tiny`, the line reads `Path::Tiny was not in CORE (or so I think)`.
+
+### Install Modules Without Touching the System Perl
+
+The common installer is `cpanm`, from the `App::cpanminus` distribution. Install it from your operating system's package manager; the package is named `cpanminus` on Debian, Ubuntu and Homebrew.
+
+Do not install modules into the system Perl. Use `local::lib`, a module that installs modules into a directory you own and sets environment variables so Perl finds them there. This keeps your modules out of the operating system package manager's files and needs no root access.
+
+Install `local::lib` itself into `~/perl5`:
+
+```console
+$ cpanm --local-lib=~/perl5 local::lib
+```
+
+Load its settings into the current shell. This sets `PERL5LIB` and `PATH`, plus the variables that tell module installers to write into `~/perl5`:
+
+```console
+$ eval "$(perl -I ~/perl5/lib/perl5 -Mlocal::lib)"
+```
+
+Add the same `eval` line to your shell startup file (`~/.zshrc` or `~/.bashrc`) so new shells find the modules. Then install modules as your own user:
+
+```console
+$ cpanm JSON::PP Path::Tiny
+```
+
+For a project with a fixed set of dependencies, list them in a file named `cpanfile` in the project directory, one `requires` line per module:
+
+```perl
+requires 'Path::Tiny';
+requires 'JSON::XS';
+```
+
+Install everything the `cpanfile` lists:
+
+```console
+$ cpanm --installdeps .
+```
+
+:::caution
+Running `cpanm` as root writes into the system Perl and can overwrite modules that the operating system package manager owns. Later operating system updates can then fail or replace your versions. Install into a `local::lib` directory you own instead, and leave the system Perl to the system.
+:::
+
+### Modules to Know First
+
+The core modules cover much of daily work. Start with these, core and CPAN both.
+
+| Module | Core or CPAN | Use it to |
+| --- | --- | --- |
+| `JSON::PP` | core | Encode and decode JSON with no compiled dependency |
+| `Data::Dumper` | core | Print a nested data structure to see its shape while debugging |
+| `Getopt::Long` | core | Parse command-line options into variables |
+| `File::Find` | core | Walk a directory tree |
+| `Time::Piece` | core | Parse and format timestamps |
+| `Path::Tiny` | CPAN | Read, write and walk files through one object interface |
+| `JSON::XS` | CPAN | Encode and decode JSON faster, with a compiled C part |
+| `Mojolicious` | CPAN | Build a web application with routing, JSON and a built-in server; see [Deploy a Perl Service](#deploy-a-perl-service) |
+
+Decode a string of JSON with the core module, which needs no install:
+
+```perl
+use JSON::PP;
+my $data = decode_json('{"node":"alpha","latency_ms":12}');
+print $data->{node}, "\n";     # alpha
+```
+
+:::tip
+When a reference does not hold what you expect, print it before you guess. Add `use Data::Dumper;` and `print Dumper($data);`. Set `$Data::Dumper::Sortkeys = 1;` first to print hash keys in a fixed order.
+:::
 
 ## Hands-On Labs
 
-You work a real task from both ends: first as a progression of one-liners that answer questions about a log, then as a small script that parses the same log into a summary report. Every command here was run with Perl 5.44.0 on macOS arm64 against the fixture below.
+The labs work one task two ways. First you answer questions about a log with a series of one-liners. Then you write a short script that produces a summary report from the same log. You need only Perl and a shell.
 
 ### Lab 1: Build the Fixture
 
-Create a sample log with a known shape. These are documentation values, not real hosts.
+Create a sample log with a known shape. The node and service names are examples, not real hosts.
 
 ```console
 $ cat > sample.log <<'EOF'
@@ -377,9 +534,9 @@ $ cat > sample.log <<'EOF'
 EOF
 ```
 
-### Lab 2: A One-Liner Progression
+### Lab 2: Answer Questions With One-Liners
 
-Start with the simplest question and add one idea at a time. Each command builds on the last.
+Start with the simplest question and add one idea at a time.
 
 Show only the error lines:
 
@@ -392,7 +549,7 @@ $ perl -ne 'print if /ERROR/' sample.log
 2026-09-01T10:15:06Z ERROR node=alpha svc=relay msg="drop" latency_ms=0
 ```
 
-Pull the node name out of each error line with a capture:
+Print the node name from each error line with a capture:
 
 ```console
 $ perl -ne 'print "$1\n" if /ERROR.*node=(\w+)/' sample.log
@@ -425,11 +582,11 @@ INFO 2
 WARN 1
 ```
 
-Each step is the same read loop with one more idea: a capture, then an accumulator, then a hash keyed by a field. That is the whole method.
+Each step is the same read loop with one more idea: a capture, then a running total, then a hash keyed by a captured field. Most one-liners you write follow this pattern.
 
-### Lab 3: A Report Script
+### Lab 3: Write a Report Script
 
-A one-liner answers one question. When you want several numbers from one pass, save a script. Create `report.pl`:
+A one-liner answers one question. When you want several numbers from one pass over the file, write a script. Create `report.pl`:
 
 ```perl
 #!/usr/bin/perl
@@ -449,13 +606,13 @@ say "lines parsed: $total";
 say "";
 say "by level:";
 printf "  %-6s %3d  (%4.1f%%)\n", $_, $count{$_}, 100 * $count{$_} / $total
-    for sort { $count{$b} <=> $count{$a} } keys %count;
+    for sort { $count{$b} <=> $count{$a} or $a cmp $b } keys %count;
 say "";
 say "latency sum by node:";
 printf "  %-8s %6d ms\n", $_, $latency{$_} for sort keys %latency;
 ```
 
-The empty diamond `<>` above reads from the files named on the command line, or from standard input when there are none, the same as `sed` and `awk`. One named-capture regex pulls three fields at once, and `next unless` skips any line that does not match. The sort block orders levels by descending count; `$a` and `$b` are the two items being compared.
+The empty diamond operator `<>` reads from the files named on the command line, or from standard input when there are none, the same as `sed` and `awk`. One regex with named captures pulls three fields from each line, and `next unless` skips any line that does not match. In the sort block, `$a` and `$b` are the two items being compared. The block orders levels by count, highest first. When two counts are equal, `or $a cmp $b` orders them by name, so the output is the same on every run.
 
 Run it against the fixture:
 
@@ -467,8 +624,8 @@ $ perl report.pl sample.log
 lines parsed: 5
 
 by level:
-  INFO     2  (40.0%)
   ERROR    2  (40.0%)
+  INFO     2  (40.0%)
   WARN     1  (20.0%)
 
 latency sum by node:
@@ -476,19 +633,31 @@ latency sum by node:
   bravo       532 ms
 ```
 
-Because it reads the diamond, the same script works in a pipeline with no change:
+Because the script reads with `<>`, it also works at the end of a pipeline with no change:
 
 ```console
 $ grep -v INFO sample.log | perl report.pl
 ```
 
-### Lab 4: Edit Files in Place, Safely
+### Lab 4: Edit a File in Place With a Backup
 
-The in-place flag rewrites files as it reads them. Always keep a backup until you have checked the result. Redact a sample address across a config, keeping the original as a `.bak`:
+The `-i` flag rewrites a file as Perl reads it. Keep a backup until you have checked the result.
+
+Create a small config file:
 
 ```console
 $ printf 'bind 127.0.0.1\npeer 127.0.0.1\n' > node.conf
+```
+
+Replace the address in place, keeping the original as `node.conf.bak`:
+
+```console
 $ perl -i.bak -pe 's/127\.0\.0\.1/host.example.test/g' node.conf
+```
+
+Show the result:
+
+```console
 $ cat node.conf
 ```
 
@@ -497,20 +666,28 @@ bind host.example.test
 peer host.example.test
 ```
 
-The original survives as `node.conf.bak`. Diff the two before you delete the backup. Dropping the suffix (`-i` with no backup) is the step that loses data when the pattern is wrong, so add the suffix every time until the edit is proven.
+Compare the backup with the edited file before you delete the backup:
+
+```console
+$ diff node.conf.bak node.conf
+```
+
+Running `-i` without a suffix keeps no backup. If the pattern is wrong, the original content is gone, so add the suffix every time until you have checked the edit.
 
 ## Deploy a Perl Service
 
-A Perl script needs the interpreter present at run time, so you deploy the image, not a standalone binary. Both [Docker](/docs/docker/) Compose and plain [Kubernetes](/docs/kubernetes/) manifests apply directly. Helm does not apply here, because Helm packages a Kubernetes application for repeated, parameterized installs, and a programming language is not an application; once you have a real service with its own chart-worthy configuration, [the Helm Field Manual](/docs/helm/) covers packaging it.
+The labs ran Perl by hand. This section packages a small Perl service and runs it under [Docker](/docs/docker/) Compose and under plain [Kubernetes](/docs/kubernetes/) manifests. A Perl script needs the interpreter at run time, so you ship a container image that contains both. Helm is not needed here: Helm packages a Kubernetes application for repeated, parameterized installs, and this service has nothing to parameterize. When your service grows its own configuration, [the Helm Field Manual](/docs/helm/) covers packaging it.
 
 ### A Minimal Perl Service
 
-For a real HTTP application, [Mojolicious](https://metacpan.org/dist/Mojolicious) is the common minimal framework: a single CPAN distribution with a built-in server, routing, and JSON handling, and it is already in [the handful worth knowing](#the-handful-worth-knowing). This manual's own argument for Perl, though, is that it needs no install step, so the service below answers a liveness check and a readiness check using only `IO::Socket::INET`, a core module that ships with every Perl:
+For a real HTTP application, [Mojolicious](https://metacpan.org/dist/Mojolicious) is the common choice: one CPAN distribution with a built-in server, routing and JSON handling. The service below avoids any install. It answers a liveness check and a readiness check using only `IO::Socket::INET`, a core module that ships with every Perl. Save it as `trackhealth.pl`:
 
 ```perl
 #!/usr/bin/perl
 use v5.36;
 use IO::Socket::INET;
+
+$| = 1;    # flush every print at once, so container logs show it
 
 my $server = IO::Socket::INET->new(
     LocalAddr => '0.0.0.0',
@@ -539,11 +716,13 @@ while (my $client = $server->accept) {
 }
 ```
 
-This handles one connection at a time, which is enough for a health endpoint under a probe's light, periodic traffic. A real application under load needs `Mojolicious` or a forking or event-driven server; do not scale this pattern up as written.
+The `$| = 1` line matters in a container. When standard output is not a terminal, Perl holds output in a buffer, and `docker logs` shows nothing until the buffer fills.
+
+This server handles one connection at a time. That is enough for a health endpoint that receives light, periodic probe traffic. An application under real load needs Mojolicious or another server that handles many connections; do not scale this pattern up as written.
 
 ### Containerize It
 
-A multi-stage Dockerfile keeps the build context separate from what ships, even for an interpreted language with no compile step. Pin both base images; never use `latest`.
+A multi-stage Dockerfile checks the script in a builder stage and copies only what runs into the final image. Pin the base image to an exact tag; never use `latest`. Save this as `Dockerfile` in the same directory as `trackhealth.pl`:
 
 ```dockerfile
 FROM perl:5.44.0-slim-trixie AS builder
@@ -562,9 +741,30 @@ EXPOSE 8080
 ENTRYPOINT ["perl", "trackhealth.pl"]
 ```
 
-`perl -c` in the builder stage syntax-checks the script before it ever reaches the runtime image, the same check [Lab 1's fixture work](#lab-1-build-the-fixture) and every lab in this manual relies on implicitly. If your service needs CPAN modules, add a `cpanm --local-lib=/usr/local` install in the builder stage and copy that directory into the runtime stage alongside the script, the same `local::lib` pattern [Installing Modules Without Fighting the System Perl](#installing-modules-without-fighting-the-system-perl) covers.
+`perl -c` in the builder stage stops the build if the script has a syntax error, so a broken script never reaches the runtime image. The runtime stage installs `curl` only for the Compose health check below.
 
-### With Docker Compose
+If your service needs CPAN modules, list them in a `cpanfile` and install them in the builder stage into a directory of their own. The official `perl` image already contains `cpanm`. Add these lines to the builder stage, after `WORKDIR /build` and before `RUN perl -c`:
+
+```dockerfile
+COPY cpanfile .
+RUN cpanm -L /build/local --installdeps .
+ENV PERL5LIB=/build/local/lib/perl5
+```
+
+The `ENV` line matters. Without it, `perl -c` cannot find the modules it loads and the build fails with `Can't locate ... in @INC`.
+
+Then copy that directory into the runtime stage and tell Perl where to find it there:
+
+```dockerfile
+COPY --from=builder /build/local /app/local
+ENV PERL5LIB=/app/local/lib/perl5
+```
+
+The `-L` flag installs every non-core dependency into `/build/local` in the `local::lib` layout, the same pattern as [Install Modules Without Touching the System Perl](#install-modules-without-touching-the-system-perl). The slim image includes `make` but no C compiler, so modules with compiled C parts fail to build. For those, install `build-essential` in the builder stage.
+
+### Run It With Docker Compose
+
+The Compose file builds the image, publishes the port and runs the health check. Save it as `compose.yaml` next to the `Dockerfile`:
 
 ```yaml
 services:
@@ -581,7 +781,7 @@ services:
     restart: unless-stopped
 ```
 
-The service holds no state, so no named volume is needed. Build and start it:
+The service holds no state, so it needs no named volume. Build and start it:
 
 ```console
 $ docker compose up -d
@@ -593,15 +793,17 @@ Confirm the container is healthy:
 $ docker compose ps
 ```
 
-Prove it answers:
+Confirm it answers:
 
 ```console
 $ curl -f http://127.0.0.1:8080/healthz
 ```
 
-### On Kubernetes With Manifests
+The response body is `ok`.
 
-A Perl service needs nothing beyond a Deployment and a Service: a Namespace to isolate it, resource requests so the scheduler can place it, a readiness probe that gates traffic, a liveness probe that restarts a stuck process, and a non-root security context.
+### Run It on Kubernetes With Manifests
+
+On Kubernetes the service needs a Namespace to isolate it, a Deployment, and a Service. The Deployment sets resource requests so the scheduler can place the pods, a readiness probe that holds back traffic until the pod answers, a liveness probe that restarts a stuck process, and a non-root security context. Push the image to your registry first; the manifest uses `registry.example.test` as a placeholder. Save the manifest as `manifests.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -680,45 +882,11 @@ Confirm the Deployment reports every replica available:
 $ kubectl get deployment -n trackhealth
 ```
 
-These steps are a lab starting point. Production needs real TLS instead of a bare HTTP port, secrets kept out of the image and the manifest, and a server that handles more than one connection at a time, which is where Mojolicious earns its place. [The TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the first two.
+These steps are a lab starting point. Production needs TLS instead of a bare HTTP port, secrets kept out of the image and the manifest, and a server that handles more than one connection at a time, such as Mojolicious. [The TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the first two.
 
-## When It Breaks
+## Translate Idioms From Shell, Python and Go
 
-### `Global symbol "$x" requires explicit package name`
-
-Symptom: the script dies at compile time with `Global symbol "$x" requires explicit package name`. Cause: `use strict` is on and `$x` was never declared. Fix: declare it with `my $x`, or fix the typo in the variable name that made Perl think it was a different, undeclared one.
-
-### `Use of uninitialized value` Warning
-
-Symptom: `Use of uninitialized value` appears under `use warnings`. Cause: a variable or a regex capture is undef where you expected a value, usually because a match did not succeed or a hash key does not exist. Fix: guard with `next unless defined $x`, or check that the match itself succeeded before reading `$1` or `%+`.
-
-### `Can't locate Foo/Bar.pm in @INC`
-
-Symptom: the script dies with `Can't locate Foo/Bar.pm in @INC`. Cause: the module is not installed, or it is installed somewhere Perl is not looking. Fix: install it with `cpanm Foo::Bar` into a `local::lib`, or add its path explicitly with `-I`.
-
-### In-Place Edit Emptied the File
-
-Symptom: after `perl -i -pe '...'`, the file is empty or missing the content you needed. Cause: the pattern rewrote the whole line instead of the part you intended, or `-i` ran with no backup suffix. Fix: restore from the `.bak` file; anchor the pattern more precisely and always use `-i.bak` until an edit is proven safe.
-
-### One-Liner Prints Nothing
-
-Symptom: a one-liner built with `-n` produces no output at all. Cause: `-n` suppresses the automatic trailing print, and the script never called `print` explicitly. Fix: add an explicit `print`, or switch to `-p`, which prints `$_` automatically at the end of each pass.
-
-### Fields Are Off by One
-
-Symptom: a value that should be in `$F[3]` is actually in `$F[2]`, or the reverse. Cause: `@F` is zero-indexed, so awk's `$3` is Perl's `$F[2]`. Fix: subtract one from every awk field number when porting a one-liner.
-
-### Regex Matches Too Much
-
-Symptom: a substitution or match consumes far more of the line than intended. Cause: a greedy `.*` ran past the stop point you had in mind, because `.*` always tries to match as much as possible first. Fix: make it lazy with `.*?`, or replace `.` with a specific character class that cannot cross the boundary you care about.
-
-### Numbers Compared as Strings or Sorted Wrong
-
-Symptom: a numeric comparison or sort gives an answer that is correct for strings but wrong for numbers, for example `"10" lt "9"` being true. Cause: `eq`, `lt`, and a plain `sort` compare their operands as strings. Fix: use `==` and `<` for numeric comparisons, and `sort { $a <=> $b } @list` for a numeric sort.
-
-## Bridge From Your Experience
-
-You already know this material in another tool. The table maps each idiom to its Perl form so you can read and write it today.
+If you already work in shell, Python or Go, most Perl idioms have a direct equivalent. Use this table to read Perl you find and to write the Perl form of a command you already know.
 
 | You know | In Perl |
 | --- | --- |
@@ -736,49 +904,166 @@ You already know this material in another tool. The table maps each idiom to its
 | f-string `f"{x}"` | Double-quoted string interpolation `"$x"` |
 | Python `re`, Go `regexp` | The native match `$s =~ /.../` and `s///` |
 | `json.loads` | `decode_json(...)` from `JSON::PP` |
+| `subprocess.run([...])` | `system("cmd", @args)`, exit code in `$? >> 8` |
 | `print(x)` | `say $x` under `use v5.36` |
 
-The one difference that bites a Python or Go reader: context. An array used where a scalar is expected gives its length, not its first element or an error. When a result surprises you, ask which context the expression ran in.
+The difference that most often surprises a Python or Go programmer is context. An array used where Perl expects a scalar gives its length, not its first element and not an error. When a result surprises you, check which context the expression ran in.
+
+## When It Breaks
+
+Each entry starts from the message or behavior you see. Run `perl -c script.pl` first for any script that will not start: it reports compile errors with file and line numbers without running the script.
+
+### `Global symbol "$x" requires explicit package name`
+
+The script stops before it runs, and Perl adds `(did you forget to declare "my $x"?)`. `use strict` is on and `$x` was never declared, or a typo in the name made Perl see a different, undeclared variable. Run `perl -c script.pl` to list every such line. Declare the variable with `my $x` in the right block, or correct the spelling.
+
+### `Use of uninitialized value $x`
+
+Under `use warnings`, Perl reports `Use of uninitialized value $x in concatenation (.) or string at script.pl line 12`. The variable holds `undef` where you expected a value. The usual causes, in order: a regex did not match, so the capture is empty; a hash key does not exist; a function returned nothing. Print `defined $x ? $x : "undef"` before the line to confirm. Check that the match succeeded before you read `$1` or `%+`, or skip the record with `next unless defined $x`.
+
+### `Can't locate Foo/Bar.pm in @INC`
+
+The script stops with `Can't locate Foo/Bar.pm in @INC (you may need to install the Foo::Bar module)`. Either the module is not installed, or it is installed in a directory that is not in `@INC`, the list of directories Perl searches. A common case is a module installed with `local::lib` in a shell that has not loaded the `local::lib` settings, or a container that does not set `PERL5LIB`.
+
+Test whether the module loads:
+
+```console
+$ perl -MFoo::Bar -e 1
+```
+
+Print the directories Perl searches; they appear at the end of the output, under `@INC`:
+
+```console
+$ perl -V
+```
+
+If the module is missing, install it with `cpanm Foo::Bar` into a `local::lib` directory. If it is installed elsewhere, load the `local::lib` settings, set `PERL5LIB` to the module directory, or add the directory with `-I`.
+
+### `./script.pl` Fails With `Permission denied` or `bad interpreter`
+
+Running the script as a command fails, but `perl script.pl` works. The causes, in order: the file lacks the execute bit; the shebang names a path that does not exist on this machine; the file has Windows line endings, so the shell looks for an interpreter named `/usr/bin/perl` followed by a carriage return, and the error shows `/usr/bin/perl^M: bad interpreter`.
+
+Show the first line with invisible characters made visible:
+
+```console
+$ head -1 script.pl | od -c
+```
+
+A `\r` before the final `\n` means Windows line endings. Remove them in place:
+
+```console
+$ perl -pi -e 's/\r$//' script.pl
+```
+
+`ls -l script.pl` shows whether the execute bit (`x`) is set; if not, run `chmod +x script.pl`. For a wrong path, use `#!/usr/bin/env perl`. [The Shell and Coreutils manual](/docs/shell_coreutils/) covers the same line-ending failure in shell scripts.
+
+### A One-Liner Fails With `syntax error` or Prints Empty Values
+
+A one-liner fails with `syntax error at -e line 1`, or runs but prints blanks where values belong. The program is in double quotes, so the shell replaced `$sum`, `$1` and `$_` with its own (usually empty) variables before Perl saw the program. To see what the shell passes, run the same text through `echo`:
+
+```console
+$ echo "$sum += $1"
+```
+
+The output is ` += `, with the variables gone. Put the program in single quotes. If you need a single quote inside the program, write it as `\x27` in a Perl string, or use the `q()` quoting operator.
+
+### One-Liner Prints Nothing
+
+A one-liner built with `-n` produces no output. `-n` does not print automatically, and the program never calls `print`. Add an explicit `print`, or switch to `-p`, which prints `$_` after each line.
+
+### A Capture Holds a Value From an Earlier Line
+
+A report shows the same captured value for several lines, including lines that should not match. When a match fails, `$1` and the other capture variables keep their values from the last successful match. This loop prints `alpha` twice:
+
+```console
+$ printf 'node=alpha\nnothing here\n' | perl -ne '/node=(\w+)/; print "got: $1\n"'
+```
+
+Read captures only inside a test of the match: `print "got: $1\n" if /node=(\w+)/;`.
+
+### Fields Are Off by One
+
+A value you expect in `$F[3]` is in `$F[2]`, or the reverse. `@F` counts from zero, so awk's `$3` is Perl's `$F[2]`. Subtract one from every awk field number when you port a one-liner.
+
+### Regex Matches Too Much
+
+A match or substitution takes far more of the line than you intended. A greedy `.*` matches as much as it can, so it runs past the stop point you had in mind. Make it lazy with `.*?`, or replace `.` with a character class that cannot cross the boundary, such as `[^"]*` inside quotes. [The Regex manual](/docs/regex/) covers greed and backtracking in detail.
+
+### Numbers Compare or Sort Wrong
+
+A comparison or sort gives an answer that is right for text and wrong for numbers. For example, `"10" lt "9"` is true. The operators `eq`, `ne`, `lt` and `gt` and a plain `sort` compare text. Use `==`, `!=`, `<` and `>` for numbers, and `sort { $a <=> $b } @list` for a numeric sort. Under `use warnings`, a value that is not a number at all produces `Argument "abc" isn't numeric`.
+
+### Output Order Changes Between Runs
+
+The same script on the same input prints lines in a different order each time. Perl randomizes the order of hash keys for each process, so `keys %h` returns them in no fixed order. Sort the keys before you print them (`for sort keys %h`). When you sort by value, add a second comparison for ties, such as `$h{$b} <=> $h{$a} or $a cmp $b`.
+
+### `Wide character in print`
+
+Perl warns `Wide character in print at script.pl line 8`, and the output may show garbled characters. The script prints a character outside the 0 to 255 range to a filehandle with no encoding layer. Add `use open qw(:std :encoding(UTF-8));` at the top of the script, or open the file with `">:encoding(UTF-8)"`. In a one-liner, add the `-CS` flag. [Read and Write UTF-8 Text](#read-and-write-utf-8-text) explains the layers.
+
+### Container Logs Show Nothing From the Script
+
+`docker logs` or `kubectl logs` shows no output, but the service answers requests. When standard output is not a terminal, Perl buffers output and writes it in blocks. Add `$| = 1;` near the top of the script so every `print` is written at once.
+
+### In-Place Edit Removed the Wrong Content
+
+After `perl -i -pe '...'`, the file is empty or is missing content you needed. The pattern matched the whole line instead of the part you intended, and with no backup suffix the original is gone. If you used `-i.bak`, restore it with `mv file.bak file`. Then make the pattern more specific, test it without `-i` first, and use `-i.bak` until the edit is proven.
 
 ## Quick Reference
 
 | Idiom | What it does |
 | --- | --- |
+| `perl -v`, `perl -V` | Show the version; show build details and `@INC` |
+| `perl -c script.pl` | Syntax-check without running |
+| `perldoc -f split` | Read the documentation for a built-in function |
 | `$x`, `@a`, `%h` | Scalar, array, hash; element is `$a[0]`, `$h{k}` |
 | `my $x`, `use strict; use warnings;` | Lexical declaration and the two safety pragmas |
-| `use v5.36;` | Turn on strict, warnings, say, and signatures |
+| `use v5.36;` | Turn on strict, warnings, `say` and signatures |
 | `$s =~ /re/`, `$s =~ s/a/b/g` | Match, global substitute |
+| `s/a/b/r`, `s/(\d+)/$1*2/e` | Return a changed copy, evaluate the replacement as code |
 | `(?<name>...)` then `$+{name}` | Named capture and its value |
 | `tr/a-z/A-Z/` | Transliterate or count characters |
-| `qr/.../`, `/.../x` | Precompiled pattern, extended readable form |
-| `perl -ne '...'`, `perl -pe '...'` | Read loop without and with auto-print |
+| `qr/.../`, `/.../x` | Compiled pattern, extended readable form |
+| `perl -ne '...'`, `perl -pe '...'` | Read loop without and with automatic print |
 | `perl -i.bak -pe '...'` | Edit files in place, keeping a backup |
 | `perl -lane '...'`, `perl -F, -lane '...'` | Autosplit on whitespace, on a comma |
+| `perl -0777 -pe '...'` | Read each file as one string |
+| `perl -CS -e '...'` | UTF-8 on standard input, output and error |
 | `BEGIN { }`, `END { }` | Run once before the first line, after the last |
 | `open(my $fh, "<", $f) or die "$!"` | Three-argument open with the error string |
-| `while (my $l = <$fh>)`, `chomp` | Line loop, strip the newline |
+| `"<:encoding(UTF-8)"` | Open a file as UTF-8 text |
+| `while (my $l = <$fh>)`, `chomp` | Line loop, remove the newline |
 | `local $/; my $all = <$fh>` | Slurp a whole file into one string |
+| `system("cmd", @args)`, `$? >> 8` | Run a command without a shell, read its exit code |
+| `$\| = 1;` | Write every `print` at once, so container logs show output |
 | `split /,/, $s`, `join "\t", @f` | String to list, list to string |
 | `printf "%-8s %6.2f\n", ...` | Formatted columns |
 | `<<"END" ... END` | Here-doc for multiline text |
 | `decode_json`, `Dumper($ref)` | Parse JSON, inspect a structure |
+| `perl -MFoo::Bar -e 1`, `corelist Foo::Bar` | Check a module loads; check whether it is core |
 | `cpanm --local-lib=~/perl5 Mod` | Install a module into a directory you own |
-| `perl -c script.pl` | Syntax-check without running |
-| `docker build -t <image> .`, `docker compose up -d` | Build the image, start the service |
-| `kubectl apply -f manifests.yaml` | Apply the Deployment and Service |
+| `cpanm --installdeps .` | Install everything a `cpanfile` lists |
+| `docker compose up -d` | Build the image and start the service |
+| `kubectl apply -f manifests.yaml` | Apply the Namespace, Deployment and Service |
 
 ## Sources
 
 - [perlintro](https://perldoc.perl.org/perlintro): the official short introduction to the language.
-- [perlrun](https://perldoc.perl.org/perlrun): the command-line switches, `-e`, `-n`, `-p`, `-i`, `-a`, `-F`, `-l`.
+- [perlhist](https://perldoc.perl.org/perlhist): the release history, including the 5.44.0 release date.
+- [perl5440delta](https://perldoc.perl.org/perl5440delta): what changed in Perl 5.44.0.
+- [perlrun](https://perldoc.perl.org/perlrun): the command-line switches, `-e`, `-E`, `-n`, `-p`, `-i`, `-a`, `-F`, `-l`, `-0`, `-C` and `-c`.
+- [perldata](https://perldoc.perl.org/perldata): scalars, arrays, hashes and context.
+- [perlreftut](https://perldoc.perl.org/perlreftut): references and nested data structures.
 - [perlre](https://perldoc.perl.org/perlre): the regular-expression reference.
 - [perlretut](https://perldoc.perl.org/perlretut): the regular-expression tutorial.
-- [perldata](https://perldoc.perl.org/perldata): scalars, arrays, hashes, and context.
-- [perlreftut](https://perldoc.perl.org/perlreftut): references and nested data structures.
-- [open](https://perldoc.perl.org/functions/open): the three-argument open and file modes.
-- [perlootut](https://perldoc.perl.org/perlootut) and [feature](https://perldoc.perl.org/feature): signatures, `say`, and version pragmas.
-- [App::cpanminus](https://metacpan.org/pod/App::cpanminus) and [local::lib](https://metacpan.org/pod/local::lib): installing modules without touching the system Perl.
-- [The Comprehensive Perl Archive Network](https://www.cpan.org/): the module repository this manual's CPAN examples pull from.
-- [Mojolicious](https://metacpan.org/dist/Mojolicious): the common minimal web framework referenced in the deploy section, and its current release.
-- [Official Perl Docker image](https://hub.docker.com/_/perl): base image variants and tags, including the Debian codename used in the deploy section.
+- [perlop](https://perldoc.perl.org/perlop): `=~`, `s///`, `tr///`, `qr//`, here-documents and the I/O operators.
+- [perlvar](https://perldoc.perl.org/perlvar): `$_`, `$1`, `$/`, `$|`, `$!` and `$?`.
+- [open](https://perldoc.perl.org/functions/open) and [the open pragma](https://perldoc.perl.org/open): the three-argument open, file modes and encoding layers.
+- [system](https://perldoc.perl.org/functions/system): running commands with and without a shell, and reading `$?`.
+- [perlsub](https://perldoc.perl.org/perlsub) and [feature](https://perldoc.perl.org/feature): subroutine signatures, `say` and version declarations.
+- [perlsec](https://perldoc.perl.org/perlsec): hash order randomization.
+- [App::cpanminus](https://metacpan.org/pod/App::cpanminus) and [local::lib](https://metacpan.org/pod/local::lib): installing modules without touching the system Perl, and the `-L` option.
+- [CPAN](https://www.cpan.org/): the module archive the CPAN examples install from.
+- [Mojolicious](https://metacpan.org/dist/Mojolicious): the web framework referenced in the deploy section.
+- [Official Perl Docker image](https://hub.docker.com/_/perl): base image variants and tags, including the Debian release used in the deploy section.
 - [Kubernetes liveness, readiness, and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/): probe semantics and configuration fields.
