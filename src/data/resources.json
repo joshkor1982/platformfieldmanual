@@ -2134,8 +2134,8 @@
   "docs": "https://docs.docker.com/ai/mcp-catalog-and-toolkit/get-started/",
   "install": [
    {
-    "label": "Docker Desktop 4.62+ (enable the feature)",
-    "cmd": "Settings > Beta features > Enable Docker MCP Toolkit > Apply"
+    "label": "Docker Desktop 4.62+ (enable the feature): in Docker Desktop, open Settings > Beta features > Enable Docker MCP Toolkit > Apply",
+    "cmd": ""
    }
   ],
   "quickstart": [
@@ -2643,12 +2643,12 @@
   "docs": "https://help.obsidian.md/",
   "install": [
    {
-    "label": "macOS",
-    "cmd": "Download the macOS build from https://obsidian.md/download and drag Obsidian into Applications"
+    "label": "macOS: download the macOS build from https://obsidian.md/download and drag Obsidian into Applications",
+    "cmd": ""
    },
    {
-    "label": "Windows",
-    "cmd": "Download the Windows installer from https://obsidian.md/download and run it"
+    "label": "Windows: download the Windows installer from https://obsidian.md/download and run it",
+    "cmd": ""
    },
    {
     "label": "Linux (AppImage)",
@@ -2693,8 +2693,8 @@
     "cmd": "curl -fsSL https://raw.githubusercontent.com/logseq/logseq/master/scripts/install-linux.sh | bash"
    },
    {
-    "label": "All platforms (GitHub Releases)",
-    "cmd": "Download the installer for your OS from https://github.com/logseq/logseq/releases/latest"
+    "label": "All platforms (GitHub Releases): download the installer for your OS from https://github.com/logseq/logseq/releases/latest",
+    "cmd": ""
    }
   ],
   "quickstart": [
@@ -4029,8 +4029,8 @@
     "cmd": "docker run ghcr.io/runatlantis/atlantis:latest server --gh-user=<username> --gh-token=<token> --repo-allowlist=<github.com/your-org/*>"
    },
    {
-    "label": "Binary (GitHub releases)",
-    "cmd": "Download the atlantis archive for your OS from https://github.com/runatlantis/atlantis/releases/latest and extract it"
+    "label": "Binary (GitHub releases): download the atlantis archive for your OS from https://github.com/runatlantis/atlantis/releases/latest and extract it",
+    "cmd": ""
    }
   ],
   "quickstart": [
@@ -4172,8 +4172,8 @@
     "cmd": "npx renovate"
    },
    {
-    "label": "GitHub App (hosted, no install)",
-    "cmd": "Install the Renovate GitHub App from https://github.com/apps/renovate and select repos"
+    "label": "GitHub App (hosted, no install): install the Renovate GitHub App from https://github.com/apps/renovate and select repos",
+    "cmd": ""
    }
   ],
   "quickstart": [
@@ -6648,11 +6648,13 @@
    },
    {
     "label": "Open the options menu",
-    "cmd": "Press 'm' inside btop"
+    "cmd": "",
+    "keys": "'m' inside btop"
    },
    {
     "label": "Quit",
-    "cmd": "Press 'q' inside btop"
+    "cmd": "",
+    "keys": "'q' inside btop"
    }
   ]
  },
@@ -6686,7 +6688,8 @@
    },
    {
     "label": "Search history interactively",
-    "cmd": "Press Ctrl+R"
+    "cmd": "",
+    "keys": "Ctrl+R"
    },
    {
     "label": "Search from the command line",
@@ -7466,11 +7469,13 @@
    },
    {
     "label": "Stage a file",
-    "cmd": "Press space on a file in the Files panel"
+    "cmd": "",
+    "keys": "space on a file in the Files panel"
    },
    {
     "label": "Commit staged changes",
-    "cmd": "Press c, then type the commit message"
+    "cmd": "",
+    "keys": "c, then type the commit message"
    }
   ]
  },
@@ -7584,7 +7589,8 @@
    },
    {
     "label": "Detach from the session",
-    "cmd": "Press prefix (Ctrl+b), then d"
+    "cmd": "",
+    "keys": "prefix (Ctrl+b), then d"
    },
    {
     "label": "Reattach to it later",
@@ -7592,7 +7598,8 @@
    },
    {
     "label": "Split the window into panes",
-    "cmd": "Press prefix, then % or \""
+    "cmd": "",
+    "keys": "prefix, then % or \""
    }
   ]
  },
@@ -7622,15 +7629,18 @@
    },
    {
     "label": "Install the plugin from inside tmux",
-    "cmd": "Press prefix, then I"
+    "cmd": "",
+    "keys": "prefix, then I"
    },
    {
     "label": "Save the current session manually",
-    "cmd": "Press prefix, then Ctrl+s"
+    "cmd": "",
+    "keys": "prefix, then Ctrl+s"
    },
    {
     "label": "Restore the last saved session",
-    "cmd": "Press prefix, then Ctrl+r"
+    "cmd": "",
+    "keys": "prefix, then Ctrl+r"
    }
   ]
  },
@@ -7672,7 +7682,8 @@
    },
    {
     "label": "Open a new pane",
-    "cmd": "Press Ctrl+p, then n"
+    "cmd": "",
+    "keys": "Ctrl+p, then n"
    }
   ]
  },
