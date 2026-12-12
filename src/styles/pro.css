@@ -442,14 +442,6 @@ body.pfm {
 .pfm .tile:hover .tile-icon { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .pfm .tile h3 { margin: 0; font-size: 17px; color: var(--fg-strong); font-family: var(--font-display); }
 .pfm .tile p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; flex: 1; }
-.pfm .tile-foot {
-  display: flex; justify-content: space-between; align-items: baseline;
-  margin-top: var(--space-3); padding-top: var(--space-3);
-  border-top: 1px solid var(--line-soft);
-  color: var(--fg-muted); font-size: 13px;
-}
-.pfm .tile-foot b { color: var(--fg-body); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.pfm .tile-go { color: var(--accent); font-weight: 600; }
 
 /* ---------- Breadcrumb ---------- */
 .pfm .crumb { padding: var(--space-5) 0 0; color: var(--fg-muted); font-size: 14px; }
