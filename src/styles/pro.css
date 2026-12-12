@@ -519,3 +519,32 @@ body.pfm {
 }
 /* Book cards in a row share one height, so their action buttons line up. */
 .pfm .shelf-grid { align-items: stretch; }
+
+/* ---------- Docs pages: every button uses the red style ---------- */
+:root site-search button[data-open-modal],
+:root starlight-menu-button button,
+:root .pagination-links a,
+:root .expressive-code .copy button {
+  background: var(--btn-primary-bg); color: var(--btn-primary-ink);
+  border-color: transparent; box-shadow: 0 1px 2px rgb(10 16 23 / .12);
+}
+:root site-search button[data-open-modal]:hover,
+:root starlight-menu-button button:hover,
+:root .pagination-links a:hover,
+:root .expressive-code .copy button:hover {
+  background: var(--btn-primary-bg-hi); color: var(--btn-primary-ink);
+}
+:root site-search button[data-open-modal] *,
+:root .pagination-links a * { color: var(--btn-primary-ink); }
+:root site-search button[data-open-modal] kbd {
+  background: rgb(255 255 255 / .18); border-color: transparent; color: var(--btn-primary-ink);
+}
+:root starlight-theme-select label {
+  background: var(--btn-primary-bg); color: var(--btn-primary-ink);
+  border-radius: var(--radius-s); padding-inline: 2px;
+}
+:root starlight-theme-select label:hover { background: var(--btn-primary-bg-hi); }
+:root starlight-theme-select select,
+:root starlight-theme-select svg { color: var(--btn-primary-ink); }
+:root starlight-theme-select option { color: #18242c; background: #ffffff; }
+
