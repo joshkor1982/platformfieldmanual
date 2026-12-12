@@ -1,0 +1,68 @@
+---
+// One Cool Resources area: its picks as rectangles, grouped like a shelf.
+import '../../styles/fonts.css';
+import '../../styles/pro.css';
+import SiteNav from '../../components/SiteNav.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import PageHead from '../../components/PageHead.astro';
+import CategoryIcon from '../../components/CategoryIcon.astro';
+import { AREAS, groupsIn } from '../../lib/resources.mjs';
+
+export function getStaticPaths() {
+  return AREAS.map((a) => ({ params: { area: a.key }, props: { area: a } }));
+}
+const { area } = Astro.props;
+const groups = groupsIn(area.key);
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <PageHead title={`${area.title} | Cool Resources | Platform Field Manual`} description={area.blurb} />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <nav class="crumb" aria-label="Breadcrumb"><a href="/#categories">Library</a> <span>/</span> <a href="/resources/">Cool Resources</a> <span>/</span> {area.title}</nav>
+        <section class="band" aria-labelledby="areaHeading" style="padding-top: 8px">
+          <div class="band-head">
+            <CategoryIcon name={area.icon} />
+            <h2 id="areaHeading">{area.title}</h2>
+            <span class="rule" aria-hidden="true"></span>
+          </div>
+          {groups.map((g) => (
+            <div class="pick-group">
+              <h3>{g.name}</h3>
+              <div class="pick-grid">
+                {g.picks.map((p) => (
+                  <a class="pick" href={`/resources/${area.key}/${p.slug}/`}>
+                    <span class="pick-name">{p.name}{p.gem && <span class="pick-gem">Gem</span>}</span>
+                    <span class="pick-what">{p.what}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+  </body>
+</html>
+
+<style>
+  .band-head :global(.tile-icon) { margin-bottom: 0; }
+  .pick-group { margin-bottom: 28px; }
+  .pick-group h3 { font-family: var(--font-display); font-size: 17px; margin: 0 0 12px; color: var(--fg-strong); }
+  .pick-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .pick {
+    display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; text-decoration: none;
+    background: var(--bg-surface); border: 1.5px solid var(--line-color); border-radius: var(--radius-s);
+    box-shadow: var(--card-shadow); transition: border-color var(--speed), transform var(--speed);
+  }
+  .pick:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pick-name { font-family: var(--font-display); font-size: 16px; color: var(--fg-strong); display: flex; align-items: center; gap: 8px; }
+  .pick-gem { font-family: var(--font-sans); font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); }
+  .pick-what { font-size: 13.5px; color: var(--fg-muted); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+</style>
