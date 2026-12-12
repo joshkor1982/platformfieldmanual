@@ -1,47 +1,17 @@
 ---
-// Cool Resources: tools, tricks, dashboards, training and communities that make a
-// platform engineer's or SRE's day faster. Data lives in src/data/resources.json.
-import '../styles/fonts.css';
-import '../styles/pro.css';
-import SiteNav from '../components/SiteNav.astro';
-import SiteFooter from '../components/SiteFooter.astro';
-import ThemeBoot from '../components/ThemeBoot.astro';
-import resources from '../data/resources.json';
-
-const AREAS = [
-  ['Kubernetes Command Line', 'Faster kubectl, safer context switching, and tools that read the cluster for you.'],
-  ['Terminal and Workstation', 'A sharper shell: search, history, prompts, YAML and JSON helpers, and dotfiles.'],
-  ['Observability and SRE', 'Ready-made dashboards, alert rules, SLOs, load and chaos testing, and incident practice.'],
-  ['Platform Building', 'Local clusters, inner-loop tools, image inspection, secrets, IaC helpers and catalogs.'],
-  ['Training and Learning', 'Hands-on labs, certification prep, free books, roadmaps and communities.'],
-  ['AI Helpers and MCP Servers', 'Local MCP servers that give an assistant scoped access to your tools. Run them read-only.'],
-  ['Engineer Life', 'Habits and references for career, on-call health, decisions, notes and writing.'],
-];
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-const sections = AREAS.map(([area, blurb]) => {
-  const items = resources.filter((r) => r.area === area);
-  const groups = [];
-  for (const r of items) {
-    let g = groups.find((x) => x.name === r.group);
-    if (!g) groups.push((g = { name: r.group, items: [] }));
-    g.items.push(r);
-  }
-  return { area, blurb, id: slug(area), count: items.length, groups };
-}).filter((s) => s.count > 0);
-const total = resources.length;
-const costLabel = (c) => ({ 'open source': 'Open Source', free: 'Free', freemium: 'Freemium', paid: 'Paid' }[c] || c);
+// Cool Resources: pick an area, the same way you pick a category of manuals.
+import '../../styles/fonts.css';
+import '../../styles/pro.css';
+import SiteNav from '../../components/SiteNav.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import PageHead from '../../components/PageHead.astro';
+import CategoryIcon from '../../components/CategoryIcon.astro';
+import { AREAS } from '../../lib/resources.mjs';
 ---
 <!doctype html>
 <html lang="en" class="pfm" data-theme="light">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <ThemeBoot />
-    <title>Cool Resources | Platform Field Manual</title>
-    <meta name="description" content="Tools, tricks, dashboards, training and communities that make platform engineering and SRE work faster." />
-    <meta name="theme-color" content="#f6f8fb" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <PageHead title="Cool Resources | Platform Field Manual" description="Tools, tricks, dashboards, training and communities that make platform engineering and SRE work faster." />
   </head>
   <body class="pfm">
     <SiteNav />
@@ -52,128 +22,24 @@ const costLabel = (c) => ({ 'open source': 'Open Source', free: 'Free', freemium
           <div class="band-head">
             <h2 id="resHeading">Cool Resources</h2>
             <span class="rule" aria-hidden="true"></span>
-            <span class="band-link">{total} Picks, Checked December 2026</span>
           </div>
-          <p class="res-intro">Tools and references that make platform and SRE work faster, picked the way you would recommend them to a colleague. Every link was checked live and every project was checked for recent activity. Cards marked Gem are less known and worth a look.</p>
-          <div class="res-tools">
-            <input id="resFilter" class="res-filter" type="search" placeholder="Filter, for example yaml, grafana, cka" aria-label="Filter resources" />
-            <button id="resGems" class="res-toggle" type="button" aria-pressed="false">Gems Only</button>
+          <p class="res-intro">Tools and references that make platform and SRE work faster, picked the way you would recommend them to a colleague. Choose an area, then open any pick for its install steps and first commands.</p>
+          <div class="tiles">
+            {AREAS.map((a) => (
+              <a class="tile" href={`/resources/${a.key}/`}>
+                <CategoryIcon name={a.icon} />
+                <h3>{a.title}</h3>
+                <p>{a.blurb}</p>
+              </a>
+            ))}
           </div>
-          <nav class="res-jump" aria-label="Jump to an area">
-            {sections.map((s) => <a href={`#${s.id}`}>{s.area}</a>)}
-          </nav>
-          {sections.map((s) => (
-            <div class="res-area" id={s.id}>
-              <div class="az-head">
-                <h3>{s.area}</h3>
-                <span class="rule" aria-hidden="true"></span>
-                <span class="az-count">{s.count} Picks</span>
-              </div>
-              <p class="res-blurb">{s.blurb}</p>
-              {s.groups.map((g) => (
-                <div class="res-group">
-                  <h4>{g.name}</h4>
-                  <div class="res-grid">
-                    {g.items.map((r) => (
-                      <article class="res-card" data-gem={r.gem ? '1' : '0'} data-text={`${r.name} ${r.group} ${r.what} ${r.why} ${r.area}`.toLowerCase()}>
-                        <div class="res-top">
-                          <h5>{r.name}</h5>
-                          {r.gem && <span class="res-badge res-gem">Gem</span>}
-                        </div>
-                        <p class="res-what">{r.what}</p>
-                        <p class="res-why">{r.why}</p>
-                        {r.try && <pre class="res-try"><code>{r.try}</code></pre>}
-                        <div class="res-foot">
-                          <span class="res-badge">{costLabel(r.cost)}</span>
-                          {r.license && <span class="res-badge">{r.license}</span>}
-                          <a class="res-open" href={r.url} rel="noopener" aria-label={`Open ${r.name}`}>Open</a>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ))}
-          <p id="resEmpty" class="res-empty" hidden>Nothing matches that filter.</p>
         </section>
       </div>
     </main>
     <SiteFooter />
-    <script is:inline>
-      (function () {
-        var input = document.getElementById('resFilter');
-        var gems = document.getElementById('resGems');
-        var cards = Array.prototype.slice.call(document.querySelectorAll('.res-card'));
-        var empty = document.getElementById('resEmpty');
-        function apply() {
-          var q = input.value.trim().toLowerCase();
-          var onlyGems = gems.getAttribute('aria-pressed') === 'true';
-          var shown = 0;
-          cards.forEach(function (c) {
-            var ok = (!q || c.dataset.text.indexOf(q) !== -1) && (!onlyGems || c.dataset.gem === '1');
-            c.hidden = !ok; if (ok) shown++;
-          });
-          document.querySelectorAll('.res-group').forEach(function (g) {
-            g.hidden = !g.querySelector('.res-card:not([hidden])');
-          });
-          document.querySelectorAll('.res-area').forEach(function (a) {
-            a.hidden = !a.querySelector('.res-card:not([hidden])');
-          });
-          empty.hidden = shown !== 0;
-        }
-        input.addEventListener('input', apply);
-        gems.addEventListener('click', function () {
-          gems.setAttribute('aria-pressed', gems.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
-          apply();
-        });
-      })();
-    </script>
   </body>
 </html>
 
 <style>
-  .res-intro { color: var(--fg-muted); max-width: 70ch; margin: 0 0 18px; }
-  .res-tools { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-  .res-filter {
-    flex: 1; min-width: 240px; height: 42px; padding: 0 14px; font: inherit;
-    border: 1.5px solid var(--line-color); border-radius: var(--radius-s);
-    background: var(--bg-surface); color: var(--fg-body);
-  }
-  .res-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .res-toggle, .res-jump a, .res-open {
-    display: inline-flex; align-items: center; justify-content: center; height: 42px; padding: 0 18px;
-    border-radius: var(--radius-s); border: 0; cursor: pointer; text-decoration: none;
-    background: var(--btn-primary-bg); color: var(--btn-primary-ink); font-family: var(--font-sans); font-weight: 600; font-size: 14.5px;
-  }
-  .res-toggle[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--btn-primary-ink); }
-  .res-toggle:hover, .res-jump a:hover, .res-open:hover { background: var(--btn-primary-bg-hi); }
-  .res-jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 30px; }
-  .res-jump a { height: 34px; padding: 0 12px; font-size: 13.5px; }
-  .res-area { scroll-margin-top: 80px; margin-bottom: 40px; }
-  .res-area .az-head { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
-  .res-area .az-head h3 { margin: 0; font-family: var(--font-display); font-size: 24px; color: var(--accent); }
-  .res-area .az-head .rule { flex: 1; height: 2px; background: var(--line-color); }
-  .az-count { color: var(--fg-muted); font-size: 14px; white-space: nowrap; }
-  .res-blurb { color: var(--fg-muted); margin: 0 0 18px; }
-  .res-group { margin-bottom: 22px; }
-  .res-group h4 { font-family: var(--font-display); font-size: 16px; margin: 0 0 10px; color: var(--fg-strong); }
-  .res-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: stretch; }
-  .res-card {
-    display: flex; flex-direction: column; gap: 8px; padding: 18px;
-    background: var(--bg-surface); border: 1.5px solid var(--line-color); border-radius: var(--radius-l);
-    box-shadow: var(--card-shadow);
-  }
-  .res-top { display: flex; align-items: center; gap: 8px; }
-  .res-top h5 { margin: 0; font-family: var(--font-display); font-size: 17px; color: var(--fg-strong); }
-  .res-what { margin: 0; font-size: 14.5px; color: var(--fg-body); }
-  .res-why { margin: 0; font-size: 14px; color: var(--fg-muted); }
-  .res-try { margin: 2px 0 0; padding: 8px 10px; border-radius: var(--radius-s); background: var(--bg-raised);
-    border: 1px solid var(--line-color); font-family: var(--font-mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
-  .res-foot { margin-top: auto; padding-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .res-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-color); color: var(--fg-muted); }
-  .res-gem { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  .res-open { margin-left: auto; height: 32px; padding: 0 14px; font-size: 13.5px; }
-  .res-empty { color: var(--fg-muted); }
-  .res-card[hidden], .res-group[hidden], .res-area[hidden], .res-empty[hidden] { display: none; }
+  .res-intro { color: var(--fg-muted); max-width: 72ch; margin: 0 0 22px; }
 </style>
