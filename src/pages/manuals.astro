@@ -4,6 +4,7 @@ import '../styles/fonts.css';
 import '../styles/pro.css';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
+import ThemeBoot from '../components/ThemeBoot.astro';
 import { loadCatalog } from '../lib/catalog';
 
 const { modules, pdfs, epubs } = await loadCatalog();
@@ -15,19 +16,21 @@ const shelf = modules
       short: m.title.replace(/\s*Field Manual$/, ''),
       pdf: pdfs.includes(`${slug}.pdf`) ? `/field-manuals/${slug}.pdf` : null,
       epub: epubs.includes(`${slug}.epub`) ? `/field-manuals/epub/${slug}.epub` : null,
-      cover: `/field-manuals/covers-dark/${slug}.png`,
+      cover: `/field-manuals/covers-light/${slug}.png`,
     };
   })
   .sort((a, b) => a.short.toLowerCase().localeCompare(b.short.toLowerCase()));
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="dark">
+<html lang="en" class="pfm" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <ThemeBoot />
     <title>All Manuals | Platform Field Manual</title>
     <meta name="description" content="Every field manual in the library, A to Z." />
-    <meta name="theme-color" content="#0e1116" />
+    <meta name="theme-color" content="#f6f8fb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body class="pfm">
