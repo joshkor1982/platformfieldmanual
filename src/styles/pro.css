@@ -551,3 +551,8 @@ body.pfm {
 .docs-nav .nav-github { display: inline-flex; align-items: center; gap: 6px; }
 .docs-nav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
 .header .site-title img { height: 26px; width: auto; }
+
+/* ---------- Start Here: one centered tile above the category grid ---------- */
+.pfm .start-row { display: flex; justify-content: center; margin-bottom: var(--space-4); }
+.pfm .start-row .tile-start { width: min(100%, 560px); text-align: center; align-items: center; border-color: var(--accent); border-width: 2px; }
+.pfm .start-row .tile-start .tile-icon { margin-inline: auto; }

@@ -56,7 +56,7 @@ export default defineConfig({
         },
         ...CATEGORIES.map((c) => ({
           label: c.title,
-          collapsed: true,
+          collapsed: !c.featured,
           items: c.slugs.map((slug) => ({ slug: `docs/${slug}` })),
         })),
         { slug: 'about' },
