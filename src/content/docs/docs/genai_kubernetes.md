@@ -3,7 +3,7 @@ title: "Generative AI on Kubernetes Field Manual"
 description: "Run generative AI as a platform service on Kubernetes: schedule and share GPUs, serve models with vLLM, KServe and llm-d, autoscale on queue depth, cache and sign model weights, and operate the stack on a disconnected network."
 sidebar:
   label: "Generative AI on Kubernetes"
-  order: 118
+  order: 119
 ---
 
 Download the [Generative AI on Kubernetes PDF](/field-manuals/genai_kubernetes.pdf) for offline use, the [EPUB](/field-manuals/epub/genai_kubernetes.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#generative-ai-on-kubernetes-field-manual).

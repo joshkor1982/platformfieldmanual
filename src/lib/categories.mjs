@@ -80,7 +80,7 @@ export const CATEGORIES = [
     key: 'observability',
     title: 'Observability and Analysis',
     blurb: 'Seeing what the platform is doing, and triaging it when it breaks.',
-    slugs: ['observability', 'opentelemetry', 'prometheus', 'grafana', 'platform_triage', 'jaeger', 'fluent_bit'],
+    slugs: ['observability', 'opentelemetry', 'prometheus', 'grafana', 'platform_triage', 'incidents_postmortems', 'jaeger', 'fluent_bit'],
   },
   {
     key: 'languages',
