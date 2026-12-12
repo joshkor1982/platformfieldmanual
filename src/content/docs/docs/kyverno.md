@@ -3,7 +3,7 @@ title: "Kyverno Field Manual"
 description: "Validate, mutate, generate, and verify images at admission, then prove it with reports."
 sidebar:
   label: "Kyverno"
-  order: 44
+  order: 47
 ---
 
 Download the [Kyverno PDF](/field-manuals/kyverno.pdf) for offline use, the [EPUB](/field-manuals/epub/kyverno.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kyverno-field-manual).
@@ -497,7 +497,7 @@ spec:
       - apiGroups: ['']
         apiVersions: ['v1']
         operations: ['CREATE', 'UPDATE']
-        resources: ['pods']
+        resources: ['pods', 'pods/ephemeralcontainers']
   matchImageReferences:
     - glob: 'registry.example.test/apps/*'  # <2>
   validationConfigurations:
@@ -514,7 +514,7 @@ spec:
             -----END PUBLIC KEY-----
   validations:
     - expression: >-
-        images.containers.map(image,
+        (images.containers + images.initContainers + images.ephemeralContainers).map(image,
           verifyImageSignatures(image, [attestors.release-key])).all(count, count > 0)
       message: "Images must be signed with the release key."
 ```
@@ -523,7 +523,7 @@ spec:
 - `<2>` Only images matching a glob or CEL `expression` are checked; everything else is skipped even when the Pod matches.
 - `<3>` `mutateDigest` pins the admitted Pod to a digest (default `true`), `verifyDigest` requires a digest (default `true`), `required` fails images that no check verified (default `true`).
 
-`verifyImageSignatures` returns the number of valid signatures, so `count > 0` is the pass condition. Use `images.initContainers` and `images.ephemeralContainers` too, or build one variable that concatenates all three as the policy library does.
+`verifyImageSignatures` returns the number of valid signatures, so `count > 0` is the pass condition. The expression checks containers, init containers and ephemeral containers together. Match the `pods/ephemeralcontainers` subresource as well as `pods`: `kubectl debug` adds a debug container to a running pod through that subresource, a separate admission request, so a policy that matches only `pods` never sees it and lets an unsigned image from any registry run.
 
 Verify a keyless signature from a CI identity instead of a key:
 
