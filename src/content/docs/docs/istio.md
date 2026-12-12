@@ -12,7 +12,7 @@ Download the [Istio PDF](/field-manuals/istio.pdf) for offline use, the [EPUB](/
 
 This manual covers running an Istio service mesh from a shell: installing it, adding workloads in sidecar or ambient mode, proving mutual TLS, routing and authorizing traffic, upgrading the control plane, and reading proxy state when requests fail. It leaves out multicluster topologies, VM workloads and Envoy filter authoring. Read the [Kubernetes Field Manual](/docs/kubernetes/) first, and the [mTLS and X.509 Field Manual](/docs/mtls_x509/) for the certificate ideas underneath the mesh. You need a Kubernetes cluster you administer and the `istioctl` client.
 
-It was written against **Istio 1.32** (1.32.1, released 2026-12-02), with `istioctl` 1.32. On that date Istio supports the 1.30, 1.31 and 1.32 lines; 1.32 is supported on Kubernetes 1.33 through 1.37, and 1.30 is expected to reach end of life on 2026-12-16. Every command, field and label was checked against the official Istio documentation on 2026-12-09. Sample output appears only where it is deterministic. Commands that apply to one mode only are marked; the rest work in both. Placeholders: `<pod>` is a pod name, `<ns>` a namespace, and `<revision>` a control plane revision label such as `1-32-1`.
+It was written against **Istio 1.32** (1.32.1, released 2026-12-02), with `istioctl` 1.32. On that date Istio supports the 1.30, 1.31 and 1.32 lines; 1.32 is supported on Kubernetes 1.33 through 1.37, and 1.30 is expected to reach end of life on 2026-12-16. Every command, field and label was checked against the official Istio documentation, most recently on 2026-12-12. Sample output appears only where it is deterministic. Commands that apply to one mode only are marked; the rest work in both. Placeholders: `<pod>` is a pod name, `<ns>` a namespace, and `<revision>` a control plane revision label such as `1-32-1`.
 
 ## What It Is
 
@@ -34,9 +34,11 @@ Istio does not replace your CNI plugin or Kubernetes NetworkPolicy. NetworkPolic
 
 Choose a mode per namespace. Sidecar mode is the longest-established and gives every pod a full L7 proxy, at the cost of a proxy per pod and a restart to add or upgrade it. Ambient mode adds workloads without restarts and costs less per pod, and you add waypoints only where you need L7 features.
 
-## Install
+## Deploy Istio
 
-Installation puts istiod, and in ambient mode the node agents, into the cluster. Download `istioctl` from the release archive; this script fetches and unpacks a pinned release into the current directory:
+Istio's control plane runs only inside a Kubernetes cluster: istiod needs the Kubernetes API to read mesh configuration and issue certificates, and has no standalone mode, so Docker Compose does not apply. Istio also ships no plain YAML manifests for you to hand-apply; the control plane installs either through its own `istioctl` installer or through its official Helm charts, both covered below, so there is no separate "On Kubernetes With Manifests" path.
+
+Whichever method you choose, download `istioctl` first. The rest of this manual uses it to inspect and manage the mesh, independent of how istiod itself got installed. This script fetches and unpacks a pinned release into the current directory:
 
 ```console
 $ curl -L https://istio.io/downloadIstio | ISTIO_VERSION=1.32.1 sh -
@@ -55,6 +57,82 @@ $ istioctl x precheck
 ```
 
 `x` is the short form of `experimental`; precheck and describe still live under it.
+
+### On Kubernetes With Helm
+
+Choose Helm when the cluster already manages every other application through Helm releases and istiod's upgrades and rollbacks should go through the same pipeline. The project publishes the official charts (`base`, `istiod`, `cni`, `ztunnel`, `gateway`) at its [chart source on GitHub](https://github.com/istio/istio/tree/1.32.1/manifests/charts), installed the way the [Istio Helm installation guide](https://istio.io/latest/docs/setup/install/helm/) describes; each chart's version tracks the Istio release version exactly, so chart version 1.32.1 installs Istio 1.32.1.
+
+Add the chart repository:
+
+```console
+$ helm repo add istio https://blob.istio.io/istio-release/charts
+```
+
+Refresh the index:
+
+```console
+$ helm repo update
+```
+
+Install the base chart first. It creates the `istio-system` namespace and the cluster-wide CRDs and roles every other chart depends on:
+
+```console
+$ helm install istio-base istio/base -n istio-system --create-namespace --version 1.32.1
+```
+
+Save this as `istiod-values.yaml`. These are two settings readers change first: where access logs go, and how much CPU and memory istiod's control plane pod may request:
+
+```yaml
+meshConfig:
+  # Send every proxy's access log to stdout; empty (no logging) by default.
+  accessLogFile: /dev/stdout
+global:
+  proxy:
+    resources:
+      requests:
+        cpu: 500m
+        memory: 2048Mi
+```
+
+Install istiod, pinned to the same version as the base chart:
+
+```console
+$ helm install istiod istio/istiod -n istio-system --version 1.32.1 -f istiod-values.yaml --wait
+```
+
+Replicating the `default` profile also means an ingress gateway. Create its namespace first; a gateway namespace must not carry a sidecar-injection label:
+
+```console
+$ kubectl create namespace istio-ingress
+```
+
+Install the gateway chart into it:
+
+```console
+$ helm install istio-ingress istio/gateway -n istio-ingress --version 1.32.1 --wait
+```
+
+Confirm the control plane pods run:
+
+```console
+$ kubectl get pods -n istio-system
+```
+
+Confirm the gateway pod runs in its own namespace:
+
+```console
+$ kubectl get pods -n istio-ingress
+```
+
+List the releases Helm now manages:
+
+```console
+$ helm list -n istio-system
+```
+
+### With istioctl's Installer
+
+Choose `istioctl install` for a lab, or when one command installing a known-good combination of components matters more than routing every change through Helm. [Upgrade With a Canary Revision](#upgrade-with-a-canary-revision) covers moving between versions with this method.
 
 Install the default profile for sidecar mode:
 
@@ -78,13 +156,15 @@ $ istioctl install --set profile=ambient -y
 | `empty` | Nothing. A base for a custom component list. |
 | `preview` | The default profile plus experimental features. |
 
-Istio also ships Helm charts (`base`, `istiod`, `cni`, `ztunnel`, `gateway`). With Helm you install each component yourself; with `istioctl` the profile chooses them.
-
 Check that the control plane pods run:
 
 ```console
 $ kubectl get pods -n istio-system
 ```
+
+### Verify Either Way
+
+These checks apply whichever method installed istiod.
 
 Print client, control plane and data plane versions:
 
@@ -103,6 +183,8 @@ Lint the live configuration across every namespace:
 ```console
 $ istioctl analyze -A
 ```
+
+Both methods install the `default` profile's self-signed root CA, which suits a lab. A mesh bound for production usually plugs in an external certificate authority instead of istiod's own; [the mTLS and X.509 Field Manual](/docs/mtls_x509/) covers that migration, and [the Secrets manual](/docs/secrets/) covers keeping the values files above out of git when they carry real resource limits or registry credentials.
 
 ## Add Workloads to the Mesh
 
@@ -837,6 +919,8 @@ Relabel them to the new revision or tag, restart their deployments, and only the
 | --- | --- |
 | `istioctl x precheck` | Check a cluster before install or upgrade |
 | `istioctl install --set profile=<profile> -y` | Install a profile |
+| `helm install istio-base istio/base -n istio-system --create-namespace --version <v>` | Install the Helm base chart |
+| `helm install istiod istio/istiod -n istio-system --version <v> -f <values> --wait` | Install istiod with Helm |
 | `istioctl version` | Client, control plane and data plane versions |
 | `istioctl analyze -A` | Lint every namespace |
 | `istioctl proxy-status` | Sync state and version of every Envoy proxy |
@@ -873,6 +957,7 @@ Relabel them to the new revision or tag, restart their deployments, and only the
 - [Istio 1.24 announcement](https://istio.io/latest/news/releases/1.24.x/announcing-1.24/): ambient mode general availability.
 - [istioctl reference](https://istio.io/latest/docs/reference/commands/istioctl/): every `istioctl` command and flag.
 - [Installation profiles](https://istio.io/latest/docs/setup/additional-setup/config-profiles/) and [download](https://istio.io/latest/docs/setup/additional-setup/download-istio-release/): profiles and the components each installs.
+- [Install with Helm](https://istio.io/latest/docs/setup/install/helm/) and [chart source at tag 1.32.1](https://github.com/istio/istio/tree/1.32.1/manifests/charts): the official `base`, `istiod` and `gateway` charts, their values and the Helm install order.
 - [Sidecar injection](https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/): injection labels and their precedence.
 - [Add workloads to ambient](https://istio.io/latest/docs/ambient/usage/add-workloads/), [verify mTLS in ambient](https://istio.io/latest/docs/ambient/usage/verify-mtls-enabled/), [waypoints](https://istio.io/latest/docs/ambient/usage/waypoint/) and [ztunnel L4 policy](https://istio.io/latest/docs/ambient/usage/l4-policy/): ambient labels, HBONE checks, waypoint flags and L7 fail-closed and fail-open behavior.
 - [Canary upgrades](https://istio.io/latest/docs/setup/upgrade/canary/) and [ambient upgrade with Helm](https://istio.io/latest/docs/ambient/upgrade/helm/): revisions, tags and ztunnel upgrade disruption.

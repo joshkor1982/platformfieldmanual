@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 71 field manuals, one page per tool."
+description: "The online edition of all 99 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 71 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 99 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 71 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 99 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Orchestration and Management
 
@@ -19,6 +19,9 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Helm | Install, upgrade, render, roll back, and debug Helm charts and releases with the Helm 4 CLI | [Read](/docs/helm/) | [Download](/field-manuals/helm.pdf) | [Download](/field-manuals/epub/helm.epub) |
 | Istio | Install Istio in sidecar or ambient mode, onboard workloads, prove mTLS, route and authorize traffic, upgrade by revision, and debug the proxies | [Read](/docs/istio/) | [Download](/field-manuals/istio.pdf) | [Download](/field-manuals/epub/istio.epub) |
 | etcd | Run, inspect, compact, back up and restore etcd with etcdctl and etcdutl, standalone or under kubeadm and k3s, and keep quorum through failures | [Read](/docs/etcd/) | [Download](/field-manuals/etcd.pdf) | [Download](/field-manuals/epub/etcd.epub) |
+| Linkerd | Install Linkerd, inject the proxy, prove mutual TLS by default, route and retry traffic, read the golden metrics, and choose it against Istio | [Read](/docs/linkerd/) |  |  |
+| KEDA | Install KEDA, scale a Deployment on Kafka or NATS lag and a Prometheus query, run a ScaledJob per message, and read why a ScaledObject did or did not scale | [Read](/docs/keda/) |  |  |
+| KubeVirt | Run virtual machines on Kubernetes with KubeVirt: install the operator, import disk images with CDI, create and access VMs with virtctl, live migrate them, and find where a VM fails to start | [Read](/docs/kubevirt/) |  |  |
 
 ## Runtime
 
@@ -29,6 +32,8 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Longhorn | Run Longhorn block storage on Kubernetes: prepare nodes, provision replicated volumes, back up to an external target, and prove the restore | [Read](/docs/longhorn/) | [Download](/field-manuals/longhorn.pdf) | [Download](/field-manuals/epub/longhorn.epub) |
 | Velero | Back up, restore, migrate, and drill Kubernetes workloads against any S3-compatible store | [Read](/docs/velero/) | [Download](/field-manuals/velero.pdf) | [Download](/field-manuals/epub/velero.epub) |
 | containerd | containerd on a Kubernetes or Docker node: ctr, crictl and nerdctl, namespaces, config.toml version 3, registry hosts.toml, image garbage collection, and ImagePullBackOff from the inside | [Read](/docs/containerd/) | [Download](/field-manuals/containerd.pdf) | [Download](/field-manuals/epub/containerd.epub) |
+| CRI-O | Install and configure CRI-O as a kubeadm node's container runtime, read it with crictl, manage images and registry mirrors, and align upgrades with the Kubernetes minor version | [Read](/docs/cri_o/) |  |  |
+| Rook | Run Ceph storage on Kubernetes with the Rook operator: install with Helm, provision block, shared filesystem and object storage, use the toolbox, size OSDs, and recover from failures | [Read](/docs/rook/) |  |  |
 
 ## Networking
 
@@ -43,6 +48,8 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | HAProxy | Run HAProxy as a TCP and HTTP load balancer: backend pools, health checks, TLS, client addresses, rate limits, draining servers through the runtime API, and the failures you meet most | [Read](/docs/haproxy/) | [Download](/field-manuals/haproxy.pdf) | [Download](/field-manuals/epub/haproxy.epub) |
 | Traefik | Run Traefik Proxy v3: install and routing configuration, the file, Docker and Kubernetes providers, certificates and ACME, mutual TLS, backend TLS, upgrades and the failures you meet most | [Read](/docs/traefik/) | [Download](/field-manuals/traefik.pdf) | [Download](/field-manuals/epub/traefik.epub) |
 | Cilium | Install Cilium in a lab cluster, prove pod connectivity, enforce and observe network policy with Hubble, and find where packets stop | [Read](/docs/cilium/) | [Download](/field-manuals/cilium.pdf) | [Download](/field-manuals/epub/cilium.epub) |
+| Envoy | Configure Envoy's listeners, routes and clusters, terminate TLS, read its admin stats, deploy it standalone, and know when Envoy Gateway is the better fit | [Read](/docs/envoy/) |  |  |
+| gRPC | Define gRPC services with Protocol Buffers, use all four call types, set deadlines and read status codes, secure connections with TLS and mTLS, and deploy a sample service with health checks behind a proxy | [Read](/docs/grpc/) |  |  |
 
 ## Provisioning
 
@@ -52,25 +59,38 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Ansible | Configure the machines you run with Ansible: inventory, ad hoc commands, playbook runs, variables, vault, collections offline, upgrades, and the debugging flags that matter | [Read](/docs/ansible/) | [Download](/field-manuals/ansible.pdf) | [Download](/field-manuals/epub/ansible.epub) |
 | Harbor | Install, secure, replicate, scan, sign, back up, and repair a private Harbor registry, on Kubernetes or a single disconnected host | [Read](/docs/harbor/) | [Download](/field-manuals/harbor.pdf) | [Download](/field-manuals/epub/harbor.epub) |
 | Zarf | Package Kubernetes software on a connected network, carry one file across an air gap, and deploy, sign, verify, and upgrade it on the far side | [Read](/docs/zarf/) | [Download](/field-manuals/zarf.pdf) | [Download](/field-manuals/epub/zarf.epub) |
+| Pulumi | Provision infrastructure from real code with Pulumi: projects and stacks, state backends for disconnected work, config and secrets, previews and updates, import, policy as code, and testing | [Read](/docs/pulumi/) |  |  |
+| Crossplane | Turn a Kubernetes cluster into a control plane with Crossplane: install providers, manage cloud resources, build custom APIs with composite resources and composition functions, and offer them as claims | [Read](/docs/crossplane/) |  |  |
+| UDS | Install the uds CLI, bring up UDS Core in a lab, compose and deploy bundles of Zarf packages, plug applications into the platform with the Package resource, and fix the failures you meet | [Read](/docs/uds/) |  |  |
 
-## Security and Compliance
+## Identity and Access
 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
-| Falco | Install, tune, route, and troubleshoot runtime detection on hosts and clusters | [Read](/docs/falco/) | [Download](/field-manuals/falco.pdf) | [Download](/field-manuals/epub/falco.epub) |
-| Kyverno | Validate, mutate, generate, and verify images at admission, then prove it with reports | [Read](/docs/kyverno/) | [Download](/field-manuals/kyverno.pdf) | [Download](/field-manuals/epub/kyverno.epub) |
-| Trivy | Scan images, code, configuration, and clusters, then gate the pipeline on what you find | [Read](/docs/trivy/) | [Download](/field-manuals/trivy.pdf) | [Download](/field-manuals/epub/trivy.epub) |
-| Cosign | Sign container images, attestations and files with a key or a CI identity, verify them anywhere, and enforce signatures at cluster admission | [Read](/docs/cosign/) | [Download](/field-manuals/cosign.pdf) | [Download](/field-manuals/epub/cosign.epub) |
-| cert-manager | Install cert-manager, issue certificates from ACME and private CAs, distribute trust, renew without outages, and trace a stuck certificate to the resource that failed | [Read](/docs/cert_manager/) | [Download](/field-manuals/cert_manager.pdf) | [Download](/field-manuals/epub/cert_manager.epub) |
-| SPIRE | Give every workload a short-lived, attested identity: run SPIRE servers and agents, register workloads, rotate SVIDs, and federate trust domains | [Read](/docs/spire/) | [Download](/field-manuals/spire.pdf) | [Download](/field-manuals/epub/spire.epub) |
-| Secrets | Keep credentials out of git, images and logs: encrypt them in git, pull them from a store, or inject them at runtime, then rotate without an outage | [Read](/docs/secrets/) | [Download](/field-manuals/secrets.pdf) | [Download](/field-manuals/epub/secrets.epub) |
-| TLS and Certificates | How TLS certificates work, and the openssl commands to read, issue, convert, probe and monitor them, with the trust store and lifetime rules that decide whether a connection succeeds | [Read](/docs/tls_certificates/) | [Download](/field-manuals/tls_certificates.pdf) | [Download](/field-manuals/epub/tls_certificates.epub) |
-| mTLS and X.509 | Mutual TLS from design to rotation: a private CA hierarchy, separate client and server identities, enforcement at the proxy and in code, and trust rotation without an outage | [Read](/docs/mtls_x509/) | [Download](/field-manuals/mtls_x509.pdf) | [Download](/field-manuals/epub/mtls_x509.epub) |
 | Keycloak | OAuth 2.0 and OpenID Connect from zero, then running Keycloak: realms, clients, users, tokens, kcadm.sh administration and the failures you meet in production | [Read](/docs/keycloak/) | [Download](/field-manuals/keycloak.pdf) | [Download](/field-manuals/epub/keycloak.epub) |
 | Ory | Run the open source Ory stack (Kratos, Hydra, Keto and Oathkeeper) as separate services: identities, OAuth 2.0 and OIDC, permissions, migrations, backup and recovery | [Read](/docs/ory/) | [Download](/field-manuals/ory.pdf) | [Download](/field-manuals/epub/ory.epub) |
 | oauth2-proxy | Put an OIDC login in front of any web app: provider setup, cookies, who gets in, header trust, nginx and Traefik integration, and redirect-loop debugging | [Read](/docs/oauth2_proxy/) | [Download](/field-manuals/oauth2_proxy.pdf) | [Download](/field-manuals/epub/oauth2_proxy.epub) |
-| Linux Hardening | Lock down a Linux host that runs containers: accounts, SSH, firewall, mandatory access control, audit, updates, integrity, encryption, logging and a CIS self-check, on Ubuntu and RHEL | [Read](/docs/linux_hardening/) | [Download](/field-manuals/linux_hardening.pdf) | [Download](/field-manuals/epub/linux_hardening.epub) |
+| SPIRE | Give every workload a short-lived, attested identity: run SPIRE servers and agents, register workloads, rotate SVIDs, and federate trust domains | [Read](/docs/spire/) | [Download](/field-manuals/spire.pdf) | [Download](/field-manuals/epub/spire.epub) |
+| cert-manager | Install cert-manager, issue certificates from ACME and private CAs, distribute trust, renew without outages, and trace a stuck certificate to the resource that failed | [Read](/docs/cert_manager/) | [Download](/field-manuals/cert_manager.pdf) | [Download](/field-manuals/epub/cert_manager.epub) |
+| TLS and Certificates | How TLS certificates work, and the openssl commands to read, issue, convert, probe and monitor them, with the trust store and lifetime rules that decide whether a connection succeeds | [Read](/docs/tls_certificates/) | [Download](/field-manuals/tls_certificates.pdf) | [Download](/field-manuals/epub/tls_certificates.epub) |
+| mTLS and X.509 | Mutual TLS from design to rotation: a private CA hierarchy, separate client and server identities, enforcement at the proxy and in code, and trust rotation without an outage | [Read](/docs/mtls_x509/) | [Download](/field-manuals/mtls_x509.pdf) | [Download](/field-manuals/epub/mtls_x509.epub) |
+| Secrets | Keep credentials out of git, images and logs: encrypt them in git, pull them from a store, or inject them at runtime, then rotate without an outage | [Read](/docs/secrets/) | [Download](/field-manuals/secrets.pdf) | [Download](/field-manuals/epub/secrets.epub) |
 | Cryptography | What hashing, encryption and signing each prove, which algorithms to pick, how to store passwords, where randomness comes from, what post-quantum means today, and the openssl command for each | [Read](/docs/cryptography/) | [Download](/field-manuals/cryptography.pdf) | [Download](/field-manuals/epub/cryptography.epub) |
+
+## Policy and Scanning
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
+| Kyverno | Validate, mutate, generate, and verify images at admission, then prove it with reports | [Read](/docs/kyverno/) | [Download](/field-manuals/kyverno.pdf) | [Download](/field-manuals/epub/kyverno.epub) |
+| Falco | Install, tune, route, and troubleshoot runtime detection on hosts and clusters | [Read](/docs/falco/) | [Download](/field-manuals/falco.pdf) | [Download](/field-manuals/epub/falco.epub) |
+| Trivy | Scan images, code, configuration, and clusters, then gate the pipeline on what you find | [Read](/docs/trivy/) | [Download](/field-manuals/trivy.pdf) | [Download](/field-manuals/epub/trivy.epub) |
+| Cosign | Sign container images, attestations and files with a key or a CI identity, verify them anywhere, and enforce signatures at cluster admission | [Read](/docs/cosign/) | [Download](/field-manuals/cosign.pdf) | [Download](/field-manuals/epub/cosign.epub) |
+| Linux Hardening | Lock down a Linux host that runs containers: accounts, SSH, firewall, mandatory access control, audit, updates, integrity, encryption, logging and a CIS self-check, on Ubuntu and RHEL | [Read](/docs/linux_hardening/) | [Download](/field-manuals/linux_hardening.pdf) | [Download](/field-manuals/epub/linux_hardening.epub) |
+| OPA | Write and test Rego policy with Open Policy Agent, run OPA as a standalone decision service, and enforce ConstraintTemplates and Constraints on Kubernetes with Gatekeeper | [Read](/docs/opa/) |  |  |
+| Kubescape | Scan clusters, manifests, and images for misconfiguration and vulnerabilities, score them against named compliance frameworks, and run the scanner continuously with the Kubescape Operator | [Read](/docs/kubescape/) |  |  |
+| Pepr | Scaffold, build, and deploy Pepr modules that mutate, validate, and reconcile Kubernetes resources in TypeScript, choose their failure policy deliberately, and debug the webhook when admission misbehaves | [Read](/docs/pepr/) |  |  |
+| Compliance | Take a system through the Risk Management Framework to an Authority to Operate: categorize it, tailor NIST SP 800-53 controls, harden and scan against STIGs, prove FIPS-validated cryptography, and keep the evidence current as OSCAL data | [Read](/docs/compliance/) |  |  |
+| Lula | Keep compliance controls as YAML in Git and flag pull requests that touch compliance-relevant code with the current Lula, and check OSCAL component definitions against real systems with Lula 1, gating CI on the evaluate step that catches drift | [Read](/docs/lula/) |  |  |
 
 ## App Definition and Delivery
 
@@ -81,6 +101,9 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | CI/CD Pipelines | How CI/CD pipelines work in any system, then GitHub Actions and Tekton in depth: triggers, jobs, runners, caching, secrets and OIDC, and debugging failed runs | [Read](/docs/pipelines/) | [Download](/field-manuals/pipelines.pdf) | [Download](/field-manuals/epub/pipelines.epub) |
 | Argo CD | Install Argo CD, then create, sync, diff, roll back, and debug GitOps Applications with the argocd CLI | [Read](/docs/argocd/) | [Download](/field-manuals/argocd.pdf) | [Download](/field-manuals/epub/argocd.epub) |
 | Flux | Bootstrap Flux, then reconcile, suspend, trace, upgrade, and debug GitOps delivery from the flux CLI | [Read](/docs/flux/) | [Download](/field-manuals/flux.pdf) | [Download](/field-manuals/epub/flux.epub) |
+| Backstage | Stand up Backstage's software catalog, scaffold a service with a template, render its docs, sign users in, and deploy, upgrade and back it up in production | [Read](/docs/backstage/) |  |  |
+| Knative | Install Knative Serving and Eventing in a lab cluster, deploy a scale-to-zero Service, split traffic across Revisions, wire a Source through a Broker and Trigger, and find why a cold start or an event never arrives | [Read](/docs/knative/) |  |  |
+| Dapr | Deploy the Dapr control plane, run an application with an injected sidecar, and use Dapr's building blocks for service invocation, state, pub/sub, bindings, secrets and resiliency | [Read](/docs/dapr/) |  |  |
 
 ## Cloud Providers
 
@@ -98,6 +121,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Object Storage | The S3 object model, the aws and mc command sets against any S3-compatible store, access policies, versioning, lifecycle, presigned URLs, replication, and the state of self-hosted S3 | [Read](/docs/object_storage/) | [Download](/field-manuals/object_storage.pdf) | [Download](/field-manuals/epub/object_storage.epub) |
 | Backup and Recovery | The rules that make backups real (3-2-1, RPO and RTO, restore drills), with restic, PostgreSQL dumps and WAL archiving, and LVM and ZFS snapshots worked end to end | [Read](/docs/backup_recovery/) | [Download](/field-manuals/backup_recovery.pdf) | [Download](/field-manuals/epub/backup_recovery.epub) |
 | Moving Data | Move bytes reliably and prove they arrived intact: rsync as the worked example, scp and sftp, bad links, checksum manifests, object stores with rclone and s5cmd, air gaps, and big files | [Read](/docs/moving_data/) | [Download](/field-manuals/moving_data.pdf) | [Download](/field-manuals/epub/moving_data.epub) |
+| Vitess | Scale MySQL horizontally with Vitess: keyspaces, shards and VSchema, vtgate and vttablet, the topology service, resharding with MoveTables and Reshard, and backup and restore | [Read](/docs/vitess/) |  |  |
 
 ## Streaming and Messaging
 
@@ -108,6 +132,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | MQTT | Run an authenticated Mosquitto 2.1 broker: TLS, passwords and ACLs, QoS and retained messages, bridging a site to a hub, and the failures that cost the most hours | [Read](/docs/mqtt/) | [Download](/field-manuals/mqtt.pdf) | [Download](/field-manuals/epub/mqtt.epub) |
 | Zenoh | Install a Zenoh router, design key expressions, lock it down with mTLS and access control, add storage where replay matters, and diagnose the failures that report success | [Read](/docs/zenoh/) | [Download](/field-manuals/zenoh.pdf) | [Download](/field-manuals/epub/zenoh.epub) |
 | Event-Driven Architecture | Queues, pub/sub, logs and key-value watches; delivery guarantees and idempotent consumers; event contracts; the outbox, CDC, event sourcing and saga patterns; choosing a transport; and running brokers on Kubernetes or a single node | [Read](/docs/event_driven/) | [Download](/field-manuals/event_driven.pdf) | [Download](/field-manuals/epub/event_driven.epub) |
+| CloudEvents | Write portable event envelopes with the CloudEvents specification: required and optional attributes, the HTTP binary and structured modes, the Kafka, NATS and MQTT protocol bindings, official SDKs, and schema and versioning advice | [Read](/docs/cloudevents/) |  |  |
 
 ## Observability and Analysis
 
@@ -118,20 +143,43 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Prometheus | Run Prometheus 3.x: scrape configuration, PromQL for operators, recording and alerting rules, Alertmanager routing, federation, remote write and cardinality control | [Read](/docs/prometheus/) | [Download](/field-manuals/prometheus.pdf) | [Download](/field-manuals/epub/prometheus.epub) |
 | Grafana | Run Grafana 13: data sources and dashboards provisioned as code, the dashboard JSON model, variables, Grafana alerting, reverse proxy setup and database backup | [Read](/docs/grafana/) | [Download](/field-manuals/grafana.pdf) | [Download](/field-manuals/epub/grafana.epub) |
 | Platform Triage | A method for the first hour of a platform failure: find the failing layer, keep the evidence, change one thing, and prove recovery | [Read](/docs/platform_triage/) | [Download](/field-manuals/platform_triage.pdf) | [Download](/field-manuals/epub/platform_triage.epub) |
+| Jaeger | Run Jaeger 2.x, the OpenTelemetry Collector based tracing backend, to store, search and read distributed traces, from a one container lab to a Helm deployment backed by Elasticsearch | [Read](/docs/jaeger/) |  |  |
+| Fluent Bit | Deploy Fluent Bit as a Kubernetes DaemonSet or a standalone host agent, build an input-parser-filter-output pipeline that enriches logs with Kubernetes metadata, and keep it delivering when a backend goes down | [Read](/docs/fluent_bit/) |  |  |
 
-## General Platform Engineering
+## Languages and Scripting
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
+| Bash | Write Bash scripts that fail safely: strict mode and its traps, quoting, parameter expansion, arrays, functions, trap, getopts, ShellCheck, bats-core tests, and running a script as a Kubernetes Job, a CronJob or a Compose service | [Read](/docs/bash/) |  |  |
+| Python | The data model, idioms, type hints, async done honestly, and testing with pytest, through two hands-on tools, to writing Python a reviewer approves and deploying it | [Read](/docs/python/) |  |  |
+| Go | Interfaces, error values, goroutines and channels, the runtime and profiler, through a hands-on HTTP service, to writing Go a reviewer approves and deploying it | [Read](/docs/go/) |  |  |
+| Rust | Ownership, borrowing, traits, and async with Tokio, through hands-on labs and a Zenoh codebase tour, to writing Rust a reviewer approves and deploying it | [Read](/docs/rust/) |  |  |
+| Perl | Sigils and context, the regex engine, one-liners, and file processing, through hands-on log-munging labs, to writing Perl you can trust and deploying it | [Read](/docs/perl/) |  |  |
+| YAML | Read and write YAML the way Kubernetes, Helm and Compose parse it: scalars and quoting, multi-line strings, anchors and merge keys, YAML 1.1 versus 1.2, indentation errors, yamllint, and schema validation | [Read](/docs/yaml/) |  |  |
+| Regex | Syntax, flavor traps, catastrophic backtracking, and worked one-liners for grep, sed, awk, ripgrep, and jq | [Read](/docs/regex/) | [Download](/field-manuals/regex.pdf) | [Download](/field-manuals/epub/regex.epub) |
+| jq and yq | Query and reshape JSON with jq and edit YAML in place with yq: the filter language, output modes, twenty expressions for kubectl output, and safe multi-document manifest edits | [Read](/docs/jq_yq/) | [Download](/field-manuals/jq_yq.pdf) | [Download](/field-manuals/epub/jq_yq.epub) |
+
+## Linux and the Shell
 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
 | Linux and systemd | Read host state, run services and timers with systemd, query the journal, and triage disks, memory, and processes on Debian, Ubuntu, RHEL, and Fedora | [Read](/docs/linux_systemd/) | [Download](/field-manuals/linux_systemd.pdf) | [Download](/field-manuals/epub/linux_systemd.epub) |
 | Shell and Coreutils | Bash and the GNU text tools: exit codes, pipes, quoting, find, grep, sed, awk, xargs, and the one-liners you type every day | [Read](/docs/shell_coreutils/) | [Download](/field-manuals/shell_coreutils.pdf) | [Download](/field-manuals/epub/shell_coreutils.epub) |
 | tmux | Keep a remote shell alive through a dropped link: tmux sessions, windows, panes, copy mode, configuration and scripting, with the failures you hit most | [Read](/docs/tmux/) | [Download](/field-manuals/tmux.pdf) | [Download](/field-manuals/epub/tmux.epub) |
-| jq and yq | Query and reshape JSON with jq and edit YAML in place with yq: the filter language, output modes, twenty expressions for kubectl output, and safe multi-document manifest edits | [Read](/docs/jq_yq/) | [Download](/field-manuals/jq_yq.pdf) | [Download](/field-manuals/epub/jq_yq.epub) |
-| Regex | Syntax, flavor traps, catastrophic backtracking, and worked one-liners for grep, sed, awk, ripgrep, and jq | [Read](/docs/regex/) | [Download](/field-manuals/regex.pdf) | [Download](/field-manuals/epub/regex.epub) |
+
+## Engineering Practice
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
 | Platform Engineering | What an internal platform is, how to run it as a product, golden paths, layering, declarative convergence, day-2 operations, build versus buy, and how to tell whether the platform is working | [Read](/docs/platform_engineering/) | [Download](/field-manuals/platform_engineering.pdf) | [Download](/field-manuals/epub/platform_engineering.epub) |
-| Open Source Repos | Run a public repository strangers can build, trust and contribute to: licenses, DCO, signed releases, SECURITY.md, repository rules, CI hardening and governance | [Read](/docs/open_source_repos/) | [Download](/field-manuals/open_source_repos.pdf) | [Download](/field-manuals/epub/open_source_repos.epub) |
 | PR Review | Review a pull request by checking its claims yourself: triage a backlog, find work that already landed, test main plus the change, and size the blast radius before you approve | [Read](/docs/pr_review/) | [Download](/field-manuals/pr_review.pdf) | [Download](/field-manuals/epub/pr_review.epub) |
 | Testing | How to test platform code so a green build means something: the test pyramid, test doubles, table-driven and property tests, coverage and mutation testing, infrastructure tests, CI gating, and flaky test triage | [Read](/docs/testing/) | [Download](/field-manuals/testing.pdf) | [Download](/field-manuals/epub/testing.epub) |
 | Software Teams | Agile and XP without the ceremony: what each practice buys, Scrum versus Kanban, trunk-based development, review as teaching, the five DORA metrics, team topologies, and how team practice fails | [Read](/docs/software_teams/) | [Download](/field-manuals/software_teams.pdf) | [Download](/field-manuals/epub/software_teams.epub) |
-| LLMs and Agents | How a language model works, choosing and pinning one by evaluation, prompting, tool use and the Model Context Protocol, and running agents safely against prompt injection | [Read](/docs/llms_agents/) | [Download](/field-manuals/llms_agents.pdf) | [Download](/field-manuals/epub/llms_agents.epub) |
+| Open Source Repos | Run a public repository strangers can build, trust and contribute to: licenses, DCO, signed releases, SECURITY.md, repository rules, CI hardening and governance | [Read](/docs/open_source_repos/) | [Download](/field-manuals/open_source_repos.pdf) | [Download](/field-manuals/epub/open_source_repos.epub) |
 | CNCF Landscape | Every graduated and must-know incubating CNCF project, grouped by area, with what it replaces and the one gotcha that bites | [Read](/docs/cncf_landscape/) | [Download](/field-manuals/cncf_landscape.pdf) | [Download](/field-manuals/epub/cncf_landscape.epub) |
+
+## AI and Agents
+
+| Manual | Covers | Online | PDF | EPUB |
+| --- | --- | --- | --- | --- |
+| LLMs and Agents | How a language model works, choosing and pinning one by evaluation, prompting, tool use and the Model Context Protocol, and running agents safely against prompt injection | [Read](/docs/llms_agents/) | [Download](/field-manuals/llms_agents.pdf) | [Download](/field-manuals/epub/llms_agents.epub) |

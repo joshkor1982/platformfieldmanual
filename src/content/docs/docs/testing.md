@@ -3,7 +3,7 @@ title: "Testing Field Manual"
 description: "How to test platform code so a green build means something: the test pyramid, test doubles, table-driven and property tests, coverage and mutation testing, infrastructure tests, CI gating, and flaky test triage."
 sidebar:
   label: "Testing"
-  order: 69
+  order: 96
 ---
 
 Download the [Testing PDF](/field-manuals/testing.pdf) for offline use, the [EPUB](/field-manuals/epub/testing.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#testing-field-manual).

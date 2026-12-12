@@ -3,7 +3,7 @@ title: "CoreDNS Field Manual"
 description: "Corefile anatomy, the plugins that matter, Kubernetes service discovery, forwarding, and debugging a resolver with dig and the log plugin."
 sidebar:
   label: "CoreDNS"
-  order: 16
+  order: 21
 ---
 
 Download the [CoreDNS PDF](/field-manuals/coredns.pdf) for offline use, the [EPUB](/field-manuals/epub/coredns.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#coredns-field-manual).
@@ -12,7 +12,7 @@ Download the [CoreDNS PDF](/field-manuals/coredns.pdf) for offline use, the [EPU
 
 This manual covers CoreDNS the way you meet it at a shell: writing and reading a Corefile, the dozen plugins you use most, how it serves cluster DNS inside Kubernetes, and how to debug a resolver that will not answer correctly. It leaves out writing your own plugins, DNSSEC signing and the cloud DNS backends. Read the DNS sections of the [Networking Field Manual](/docs/networking/) first for resolver basics; you need Docker (or another container runtime) and `dig`, and a Kubernetes cluster for the cluster DNS sections.
 
-Every command and Corefile example was checked against the official plugin documentation and release notes on 2026-12-09, and the standalone examples were run against the `coredns/coredns:1.15.0` image. It was written against **CoreDNS 1.15.0** (released 2026-10-21). Kubernetes clusters often run an older release: kubeadm for Kubernetes 1.37 deploys CoreDNS 1.14.6, and everything here applies to 1.14 unless marked. Sample output appears only where it is deterministic; log timing and query IDs vary from run to run. Placeholders sit in angle brackets. Example names use `example.test` and `example.org`, and example addresses use the documentation ranges `192.0.2.0/24` and `198.51.100.0/24`. The `$` is the shell prompt; do not type it.
+Every command and Corefile example was checked against the official plugin documentation and release notes on 2026-12-12, and the standalone examples were run against the `coredns/coredns:1.15.0` image. It was written against **CoreDNS 1.15.0** (released 2026-10-21). Kubernetes clusters often run an older release: kubeadm for Kubernetes 1.37 deploys CoreDNS 1.14.6, and everything here applies to 1.14 unless marked. [Deploy CoreDNS](#deploy-coredns) pins the same 1.15.0 image in its Helm, manifest and Compose examples, using the official Helm chart at version 1.50.8. Sample output appears only where it is deterministic; log timing and query IDs vary from run to run. Placeholders sit in angle brackets. Example names use `example.test` and `example.org`, and example addresses use the documentation ranges `192.0.2.0/24` and `198.51.100.0/24`. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
@@ -136,6 +136,241 @@ List the plugins compiled into the image:
 ```console
 $ docker run --rm coredns/coredns:1.15.0 -plugins
 ```
+
+## Deploy CoreDNS
+
+CoreDNS is a single static binary, so all three methods apply, and you often use more than
+one: Kubernetes already runs a CoreDNS Deployment as its default cluster DNS, and you can add
+a second, separately managed CoreDNS for a purpose that add-on does not cover, such as a
+dedicated resolver for one internal zone. Docker Compose and plain manifests fit a CoreDNS you
+run outside that built-in role.
+
+### On Kubernetes With Helm
+
+Choose Helm when you want a CoreDNS release of your own, tracked and upgraded independently of
+the cluster's built-in DNS add-on, for example a resolver that serves `internal.example.test`
+to a specific set of namespaces. The project publishes the official chart,
+[`coredns/coredns` on Artifact Hub](https://artifacthub.io/packages/helm/coredns/coredns).
+
+Add the chart repository:
+
+```console
+$ helm repo add coredns https://coredns.github.io/helm
+```
+
+Update it:
+
+```console
+$ helm repo update coredns
+```
+
+Save a `values.yaml` with the settings you actually change. The chart's own appVersion is
+1.14.7; pin `image.tag` to match the release this manual covers:
+
+```yaml
+# values.yaml
+replicaCount: 2              # kube-system's CoreDNS already serves the cluster default; this is a second instance
+image:
+  tag: "1.15.0"               # chart 1.50.8 defaults to appVersion 1.14.7
+service:
+  name: coredns-internal
+servers:
+  - zones:
+      - zone: internal.example.test.
+    port: 53
+    plugins:
+      - name: errors
+      - name: health
+      - name: ready
+      - name: forward
+        parameters: . 192.0.2.1   # your real upstream resolver
+      - name: cache
+        parameters: 30
+      - name: loop
+      - name: reload
+      - name: loadbalance
+```
+
+Install it, pinned to the chart version you rendered, into its own namespace:
+
+```console
+$ helm install coredns-internal coredns/coredns --version 1.50.8 --namespace coredns-internal --create-namespace -f values.yaml
+```
+
+Confirm the pods are running:
+
+```console
+$ kubectl -n coredns-internal get pods -l app.kubernetes.io/instance=coredns-internal
+```
+
+Resolve a name in the zone from inside the cluster, the same way [Test Resolution From Inside
+the Cluster](#test-resolution-from-inside-the-cluster) does:
+
+```console
+$ kubectl run dig --rm -it --restart=Never --image=registry.k8s.io/e2e-test-images/jessie-dnsutils:1.3 -- dig @coredns-internal-coredns.coredns-internal.svc.cluster.local app.internal.example.test
+```
+
+### On Kubernetes With Manifests
+
+Plain manifests suit a small, dedicated CoreDNS that you want to read top to bottom in one
+file, under your own GitOps pipeline instead of a Helm release. Save this as
+`coredns-manifests.yaml`, with the same zone as the Helm example:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: coredns-internal
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-internal
+  namespace: coredns-internal
+data:
+  Corefile: |
+    internal.example.test:53 {
+        errors
+        health :8080
+        ready :8181
+        forward . 192.0.2.1
+        cache 30
+        loop
+        reload
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coredns-internal
+  namespace: coredns-internal
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: coredns-internal
+  template:
+    metadata:
+      labels:
+        app: coredns-internal
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: coredns
+          image: coredns/coredns:1.15.0
+          args: ["-conf", "/etc/coredns/Corefile"]
+          ports:
+            - containerPort: 53
+              protocol: UDP
+            - containerPort: 53
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8181
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /etc/coredns
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: coredns-internal
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coredns-internal
+  namespace: coredns-internal
+spec:
+  selector:
+    app: coredns-internal
+  ports:
+    - name: dns-udp
+      port: 53
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      protocol: TCP
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f coredns-manifests.yaml
+```
+
+Confirm the pods are running:
+
+```console
+$ kubectl -n coredns-internal get pods
+```
+
+### With Docker Compose
+
+Use Compose for a host that is not part of a Kubernetes cluster, such as a split-horizon
+resolver on a gateway or a mesh node:
+
+```yaml
+services:
+  coredns:
+    image: coredns/coredns:1.15.0
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./coredns:/etc/coredns:ro
+    command: ["-conf", "/etc/coredns/Corefile"]
+    healthcheck:
+      test: ["CMD", "/coredns", "-version"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"
+```
+
+The official image has no shell, so the healthcheck runs the binary's own `-version` flag as a
+process check: it confirms CoreDNS starts, not that it answers queries. The volume mounts the
+directory that holds `Corefile`, not the file itself; see [The Single-File Bind-Mount
+Trap](#the-single-file-bind-mount-trap). Bring it up:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is healthy:
+
+```console
+$ docker compose ps
+```
+
+Prove it answers:
+
+```console
+$ dig +noall +additional @127.0.0.1 -p 53 whoami.example.test
+```
+
+Change `network_mode: host` to published ports only if you do not need `bind` to see a real
+host interface, such as a VPN or mesh address.
+
+Running CoreDNS as a lab starting point is not the same as running it for production traffic:
+add persistent storage for anything beyond a Corefile and a hosts file, run more than one
+replica behind health checks, and keep secrets such as TSIG keys out of the image, as
+[the Secrets manual](/docs/secrets/) describes.
 
 ## Write a Corefile
 
@@ -648,35 +883,21 @@ $ resolvectl query app.<zone>
 
 `tls_servername` must match the certificate the upstream presents. A wrong name makes every forward fail with a TLS error and every query `SERVFAIL`.
 
-### Run It Under a Container, Pinned by Digest
+### Pin the Container Image by Digest
 
-```yaml
-services:
-  coredns:
-    image: coredns/coredns:1.15.0@sha256:<digest>
-    restart: unless-stopped
-    network_mode: host
-    volumes:
-      - ./coredns:/etc/coredns:ro
-    command: ["-conf", "/etc/coredns/Corefile"]
-    logging:
-      driver: json-file
-      options:
-        max-size: "1m"
-        max-file: "3"
-```
-
-`network_mode: host` is deliberate when `bind` needs to see the host's real interfaces, including a VPN or mesh interface, rather than a container-network address. The volume mounts the directory that holds `Corefile` and `hosts`, not the files themselves.
-
-:::caution
-Keep `max-size` and `max-file` whenever the block has `log`. Without them, the query log on a busy resolver grows until the disk is full, and everything else on that host fails with it.
-:::
-
-A tag can be re-pushed; a digest cannot. Print the digest of the image you tested and put it in the `image` line:
+[Deploy CoreDNS](#deploy-coredns) shows the Compose file for running CoreDNS in a container. A
+tag can be re-pushed; a digest cannot. Print the digest of the image you tested and put it in
+the `image` line in place of the tag:
 
 ```console
 $ docker image inspect coredns/coredns:1.15.0 --format '{{index .RepoDigests 0}}'
 ```
+
+:::caution
+Keep `max-size` and `max-file` on the Compose file's `logging` block whenever the Corefile has
+`log`. Without them, the query log on a busy resolver grows until the disk is full, and
+everything else on that host fails with it.
+:::
 
 ## Make a Change Take Effect
 
@@ -1027,6 +1248,10 @@ Commands that only read state:
 | `kubectl -n kube-system logs -l k8s-app=kube-dns --tail=50` | Cluster DNS logs |
 | `resolvectl query <name>` | Resolve through systemd-resolved |
 | `scutil --dns` | macOS resolver configuration |
+| `helm install coredns-internal coredns/coredns --version 1.50.8 -n coredns-internal --create-namespace -f values.yaml` | Deploy with the official Helm chart |
+| `kubectl apply -f coredns-manifests.yaml` | Deploy with plain manifests |
+| `docker compose up -d` | Deploy with Compose |
+| `docker compose ps` | Compose container and health status |
 
 Commands that change a resolver:
 
@@ -1045,6 +1270,7 @@ Commands that change a resolver:
 - [CoreDNS manual](https://coredns.io/manual/toc/): Corefile syntax, server blocks, snippets and environment substitution.
 - [`plugin.cfg` at v1.15.0](https://github.com/coredns/coredns/blob/v1.15.0/plugin.cfg): the compiled plugin order.
 - [CoreDNS Dockerfile at v1.15.0](https://github.com/coredns/coredns/blob/v1.15.0/Dockerfile): distroless base, UID 65532 and the bind capability.
+- [`coredns/coredns` Helm chart](https://artifacthub.io/packages/helm/coredns/coredns): the official chart, its values and the default appVersion it installs.
 - [kubeadm CoreDNS manifests for Kubernetes 1.37](https://github.com/kubernetes/kubernetes/blob/release-1.37/cmd/kubeadm/app/phases/addons/dns/manifests.go) and [kubeadm constants](https://github.com/kubernetes/kubernetes/blob/release-1.37/cmd/kubeadm/app/constants/constants.go): the default Corefile and the deployed CoreDNS version.
 - [DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/): record names and pod resolver configuration.
 - [Debugging DNS resolution](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/): in-cluster test pod and loop troubleshooting.

@@ -3,7 +3,7 @@ title: "Falco Field Manual"
 description: "Install, tune, route, and troubleshoot runtime detection on hosts and clusters."
 sidebar:
   label: "Falco"
-  order: 25
+  order: 45
 ---
 
 Download the [Falco PDF](/field-manuals/falco.pdf) for offline use, the [EPUB](/field-manuals/epub/falco.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#falco-field-manual).
@@ -12,7 +12,7 @@ Download the [Falco PDF](/field-manuals/falco.pdf) for offline use, the [EPUB](/
 
 This manual covers running Falco for runtime threat detection on Linux hosts and Kubernetes nodes: choosing a driver, installing, reading and writing rules, tuning noise, routing alerts, running without internet access, and fixing the failures you meet most. It is for platform and security engineers who run the detector, not for rule authors working on the upstream ruleset. You need a working Linux host or cluster; the [Kubernetes manual](/docs/kubernetes/) and the [Helm manual](/docs/helm/) cover the platform pieces this manual assumes.
 
-It was checked against the official documentation and project repositories on 2026-12-09 and written against **Falco 0.45.2** (released 2026-10-29), the `falco-rules` 5.2.0 ruleset (2026-09-07), the `falco` Helm chart 9.2.2 (2026-10-30), and Falcosidekick 2.35.1 (2026-10-26). Falco is pre-1.0 and changes options between minor releases, so recheck flags with `falco --help` after any upgrade.
+It was checked against the official documentation and project repositories on 2026-12-12 and written against **Falco 0.45.2** (released 2026-10-29), the `falco-rules` 5.2.0 ruleset (2026-09-07), the `falco` Helm chart 9.2.2 (2026-10-30), and Falcosidekick 2.35.1 (2026-10-26). Falco is pre-1.0 and changes options between minor releases, so recheck flags with `falco --help` after any upgrade.
 
 ## What It Is
 
@@ -172,47 +172,115 @@ Check liveness through the embedded web server (port 8765 by default):
 $ curl -s http://127.0.0.1:8765/healthz
 ```
 
-## Install on Kubernetes
+## Deploy Falco
 
-On Kubernetes, Falco runs on every node, because each node has its own kernel to watch. The Helm chart runs Falco as a DaemonSet, one pod per node, with an init container that picks the driver, an init container that installs rules, and a sidecar that follows rule updates. The chart's `driver.kind` defaults to `auto`, which picks the modern eBPF probe where the kernel supports it. The Falco documentation now names the Falco Operator as the recommended way to deploy on Kubernetes; the Helm chart remains fully supported, and this manual uses it.
+Falco watches the kernel, so it must run on every node you want to see: as a DaemonSet through its Helm chart on Kubernetes, or as a container on a single Linux host alongside the package install in [Install on a Host](#install-on-a-host). Plain Kubernetes manifests do not apply: the chart's init containers pick the right driver for each node's kernel and install the rules bundle, and a hand-written DaemonSet would have to duplicate both.
 
-Add the chart repository, then run `helm repo update`:
+### On Kubernetes With Helm
+
+Choose Helm when you manage the cluster's add-ons with Helm already, or when you want `driver.kind: auto` to pick the modern eBPF probe for you. The project publishes the official chart, [`falcosecurity/falco` on Artifact Hub](https://artifacthub.io/packages/helm/falcosecurity/falco). The chart runs Falco as a DaemonSet, one pod per node, with an init container that picks the driver, an init container that installs rules, and a sidecar that follows rule updates. The Falco documentation now names the Falco Operator as the recommended way to deploy on Kubernetes; the Helm chart remains fully supported, and this manual uses it.
+
+Add the chart repository:
 
 ```console
 $ helm repo add falcosecurity https://falcosecurity.github.io/charts
 ```
 
-Install with defaults (`tty=true` flushes log lines immediately):
+Refresh the index:
 
 ```console
-$ helm install --replace falco --namespace falco --create-namespace --set tty=true falcosecurity/falco
+$ helm repo update
+```
+
+Save the settings you are likely to change as `values.yaml`:
+
+```yaml
+driver:
+  kind: modern_ebpf            # kmod on kernels without BTF or with bpf() blocked
+  modernEbpf:
+    leastPrivileged: true      # run with capabilities instead of --privileged
+collectors:
+  kubernetes:
+    enabled: true              # add deployment, service, and namespace fields to alerts
+tty: true                      # flush log lines immediately; useful while you watch logs
+falcosidekick:
+  enabled: false                # see Falcosidekick and Routing Alerts
+```
+
+Install the chart pinned to the version this manual checked, into its own namespace:
+
+```console
+$ helm install falco falcosecurity/falco --version 9.2.2 --namespace falco --create-namespace -f values.yaml
 ```
 
 Wait for every pod to be ready:
 
 ```console
-$ kubectl wait pods --for=condition=Ready --all -n falco
+$ kubectl wait pods --for=condition=Ready --all -n falco --timeout=120s
 ```
 
-Pin the driver and run the probe with capabilities rather than a privileged container:
-
-```console
-$ helm upgrade --install falco falcosecurity/falco -n falco --set driver.kind=modern_ebpf --set driver.modernEbpf.leastPrivileged=true
-```
-
-Add deployment, service, and namespace fields through the metadata collector:
-
-```console
-$ helm upgrade --install falco falcosecurity/falco -n falco --set collectors.kubernetes.enabled=true
-```
-
-Read the alerts from every node:
+Confirm the agents are up and read a few alerts:
 
 ```console
 $ kubectl logs -n falco -l app.kubernetes.io/name=falco -c falco --tail=50
 ```
 
-Upgrade with `helm upgrade falco falcosecurity/falco -n falco --version <chart>` after reading the chart's release notes, and remove with `helm uninstall falco -n falco`. The chart's values mirror `falco.yaml` under the `falco.` prefix (`falco.json_output`, `falco.log_level`, `falco.rules_files`), except for the features the chart manages itself: `driver.*`, `collectors.*`, `metrics.*`, and `falcoctl.*`. Anything the chart manages overrides the matching `falco.` value.
+Upgrade with `helm upgrade falco falcosecurity/falco -n falco --version <chart> -f values.yaml` after reading the chart's release notes, and remove with `helm uninstall falco -n falco`. The chart's values mirror `falco.yaml` under the `falco.` prefix (`falco.json_output`, `falco.log_level`, `falco.rules_files`), except for the features the chart manages itself: `driver.*`, `collectors.*`, `metrics.*`, and `falcoctl.*`. Anything the chart manages overrides the matching `falco.` value.
+
+### On Kubernetes With Manifests
+
+Falco ships no plain Kubernetes manifests. The Helm chart (or the Falco Operator) is the supported path, because each one picks the driver and wires the rules loader per node; a hand-written DaemonSet would have to reimplement both and would drift from every future rules release.
+
+### With Docker Compose
+
+Choose Compose for a single host that is not part of a Kubernetes cluster, such as a jump box or a standalone lab server. The container needs access to the kernel, so it runs with elevated capabilities and host mounts rather than as an ordinary service. Save this as `compose.yaml`:
+
+```yaml
+services:
+  falco:
+    image: falcosecurity/falco:0.45.2
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_ADMIN
+      - SYS_RESOURCE
+      - SYS_PTRACE
+    volumes:
+      - /sys/kernel/tracing:/sys/kernel/tracing:ro
+      - /var/run/docker.sock:/host/var/run/docker.sock
+      - /proc:/host/proc:ro
+      - /etc:/host/etc:ro
+      - falco_rules_d:/etc/falco/rules.d   # your custom rules, kept across recreates
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8765/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  falco_rules_d:
+```
+
+This is the least-privileged container form from the Falco documentation: `CAP_SYS_ADMIN` stands in for `CAP_SYS_BPF` and `CAP_SYS_PERFMON`, which Docker does not grant individually. On a system where tracefs lives at `/sys/kernel/debug/tracing` instead, mount that path and expect less TOCTOU (time-of-check-to-time-of-use) mitigation. Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is running and healthy:
+
+```console
+$ docker compose ps
+```
+
+Prove Falco answers:
+
+```console
+$ curl -sf http://127.0.0.1:8765/healthz
+```
+
+Both forms are a lab starting point. A lab started this way has no rules update feed and no alert routing configured: mirror the rules into the `falco_rules_d` volume as [Air-Gapped Clusters](#air-gapped-clusters) describes, and set `http_output` to a [Falcosidekick](#falcosidekick-and-routing-alerts) instance before you rely on the alerts for anything. Keep the Falcosidekick webhook URL and any routing credentials in a Secret, never in a values file or `compose.yaml` in git, as the [Secrets manual](/docs/secrets/) describes.
 
 ## Default Rules and Reading an Alert
 
@@ -828,6 +896,18 @@ Then apply the [Performance and Dropped Events](#performance-and-dropped-events)
 $ sudo falco -o syscall_event_drops.simulate_drops=true -M 30
 ```
 
+### Container Exits Immediately Under Compose
+
+Symptom: `docker compose up` starts the container and it exits within seconds, with a tracefs or `bpf()` error in `docker compose logs falco`.
+
+The usual cause is tracefs at a different path than the mount expects. Check which path the host actually uses:
+
+```console
+$ mount | grep tracefs
+```
+
+If it is `/sys/kernel/debug/tracing` rather than `/sys/kernel/tracing`, change the volume mount in `compose.yaml` to match and restart. A second cause is a kernel without BTF; confirm with `ls /sys/kernel/btf/vmlinux` as in [Driver Fails to Load](#driver-fails-to-load), and fall back to the kernel module on the host instead of the container, since the container image has no `kmod` path.
+
 ### Pod CrashLoopBackOff on the DaemonSet
 
 Symptom: Falco pods restart in a loop on some or all nodes.
@@ -863,7 +943,8 @@ The usual causes map to one line in the log each. `OOMKilled`: raise `resources.
 | Rules index and artifacts | `falcoctl index add <name> <url>`, `falcoctl artifact install <ref>`, `falcoctl artifact follow <ref>` |
 | Mirror a rules artifact | `falcoctl registry pull <ref>`, `falcoctl registry push --type rulesfile --version <v> <ref> <file>` |
 | Host units | `falco-modern-bpf.service`, `falco-kmod.service`, `falcoctl-artifact-follow.service` |
-| Helm install | `helm install falco falcosecurity/falco -n falco --create-namespace --set tty=true` |
+| Helm install | `helm install falco falcosecurity/falco --version 9.2.2 -n falco --create-namespace -f values.yaml` |
+| Compose lab | `docker compose up -d`; health at `curl http://127.0.0.1:8765/healthz` |
 | Helm driver pin | `--set driver.kind=modern_ebpf` or `kmod` |
 | Helm Falcosidekick | `--set falcosidekick.enabled=true --set falcosidekick.config.<output>.<key>=<value>` |
 | Helm custom rules; offline | `-f values.yaml` with `customRules:`; `--set falcoctl.artifact.install.enabled=false --set falcoctl.artifact.follow.enabled=false` |
@@ -880,6 +961,7 @@ The usual causes map to one line in the log each. `OOMKilled`: raise `resources.
 - [https://falco.org/docs/](https://falco.org/docs/) (Falco documentation: setup, rules, outputs, metrics, and CLI reference pages)
 - [https://falco.org/docs/concepts/event-sources/kernel/](https://falco.org/docs/concepts/event-sources/kernel/) (drivers, kernel requirements, capabilities for the modern probe)
 - [https://falco.org/docs/setup/kubernetes/](https://falco.org/docs/setup/kubernetes/) (Helm install, Falco Operator recommendation)
+- [https://falco.org/docs/setup/container/](https://falco.org/docs/setup/container/) (running Falco in a container: privileged and least-privileged `docker run` forms, this manual's Compose source)
 - [https://falco.org/docs/troubleshooting/dropping/](https://falco.org/docs/troubleshooting/dropping/) (dropped events, event-rate rules of thumb, buffer tuning)
 - [https://github.com/falcosecurity/falco/blob/0.45.2/falco.yaml](https://github.com/falcosecurity/falco/blob/0.45.2/falco.yaml) (configuration keys and defaults)
 - [https://github.com/falcosecurity/falco/blob/0.45.2/CHANGELOG.md](https://github.com/falcosecurity/falco/blob/0.45.2/CHANGELOG.md) (legacy eBPF probe removal in 0.44.0, engine version 0.63.0 in 0.45.0)

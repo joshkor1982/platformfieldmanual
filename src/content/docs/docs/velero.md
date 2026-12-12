@@ -3,7 +3,7 @@ title: "Velero Field Manual"
 description: "Back up, restore, migrate, and drill Kubernetes workloads against any S3-compatible store."
 sidebar:
   label: "Velero"
-  order: 10
+  order: 13
 ---
 
 Download the [Velero PDF](/field-manuals/velero.pdf) for offline use, the [EPUB](/field-manuals/epub/velero.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#velero-field-manual).
@@ -12,7 +12,7 @@ Download the [Velero PDF](/field-manuals/velero.pdf) for offline use, the [EPUB]
 
 This manual covers Velero for backing up Kubernetes workloads to an S3-compatible object store, restoring them into the same or a different cluster, migrating workloads between clusters, and proving the whole loop with a drill. It also covers volume data, hooks, monitoring, air-gapped installs and upgrades. It is for engineers who operate clusters and own their recovery. You need [the Kubernetes manual](/docs/kubernetes/) and a reachable bucket ([the Object Storage manual](/docs/object_storage/)). Backup principles such as the 3-2-1 rule, recovery objectives and drill cadence belong to [the Backup and Recovery manual](/docs/backup_recovery/); control-plane datastore snapshots belong to [the etcd manual](/docs/etcd/).
 
-It was written against **Velero v1.19.0**, released 2026-11-23, with `velero-plugin-for-aws` v1.15.0. Clusters staying on the v1.18 line should run v1.18.5 (2026-11-30) with plugin v1.14.x. Velero v1.19 was tested on Kubernetes 1.36 and 1.37. Commands, flags and defaults were checked against the v1.19 documentation and the source at tag `v1.19.0` on 2026-12-09. Version-dependent behavior is flagged inline.
+It was written against **Velero v1.19.0**, released 2026-11-23, with `velero-plugin-for-aws` v1.15.0. Clusters staying on the v1.18 line should run v1.18.5 (2026-11-30) with plugin v1.14.x. Velero v1.19 was tested on Kubernetes 1.36 and 1.37. Commands, flags and defaults were checked against the v1.19 documentation and the source at tag `v1.19.0`, most recently on 2026-12-12. Version-dependent behavior is flagged inline.
 
 ## What It Is
 
@@ -49,11 +49,11 @@ Confirm what a finished backup actually contains before trusting it:
 $ velero backup describe <backup-name> --details
 ```
 
-## Install Against MinIO
+## Deploy Velero
 
-Velero needs one object storage bucket, one object store plugin, and a credentials file for that plugin. MinIO on the same network is the fully offline case and uses the AWS plugin, because MinIO speaks the S3 API. Any other S3-compatible store works the same way with its own endpoint.
+Velero's server, its CRDs, and the node agent that reads volume data all run inside a Kubernetes cluster and talk to its API, so Docker Compose does not apply. Two methods apply: the project's official Helm chart, and the `velero install` CLI command, which is itself Velero's own manifest generator rather than a hand-written YAML file, so it stands in for a plain-manifest install. Both need one object storage bucket, one object store plugin, and a credentials file for that plugin; MinIO on the same network is the fully offline case and uses the AWS plugin, because MinIO speaks the S3 API. Any other S3-compatible store works the same way with its own endpoint.
 
-Install the CLI on macOS:
+Install the CLI on macOS. You need it either way: every backup, restore, and schedule command in the rest of this manual goes through it, regardless of how the server got installed.
 
 ```console
 $ brew install velero
@@ -85,18 +85,58 @@ aws_access_key_id = <minio-access-key>
 aws_secret_access_key = <minio-secret-key>
 ```
 
-Install the server, the AWS plugin, and the node agent, against a MinIO service reachable inside the cluster:
+### On Kubernetes With Helm
+
+Choose Helm when the cluster already manages its other applications that way. The project publishes its own chart, [`vmware-tanzu/velero` on Artifact Hub](https://artifacthub.io/packages/helm/vmware-tanzu/velero), maintained by the Velero team at the `vmware-tanzu/helm-charts` repository; its maintainers in `Chart.yaml` are core Velero maintainers, so this is the project's chart, not a third-party fork. The chart's own release line lags the CLI: the newest chart, 12.2.5, defaults to Velero v1.18.2. Pin `image.tag` explicitly to install v1.19.0, the version the rest of this manual assumes.
+
+Add the chart repository:
 
 ```console
-$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.velero.svc:9000 --wait
+$ helm repo add vmware-tanzu https://vmware-tanzu.github.io/helm-charts
 ```
 
-Three of those flags matter more than they look. `s3ForcePathStyle="true"` is required for MinIO, which only serves path-style bucket addresses; without it Velero can upload but cannot download. `--use-volume-snapshots=false` stops the install from creating a VolumeSnapshotLocation that MinIO cannot serve. `--use-node-agent` deploys the DaemonSet that performs file system backups and data movement; leave it out and you have object backups only.
-
-Review the manifests without applying them:
+Refresh the index:
 
 ```console
-$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --dry-run -o yaml
+$ helm repo update
+```
+
+Save this as `values.yaml`. It reproduces the same MinIO and AWS-plugin setup as the CLI install below: the server image pinned to v1.19.0, the AWS plugin added as an init container, volume snapshots turned off because MinIO cannot serve them, and the node agent turned on for file system backups:
+
+```yaml
+image:
+  repository: velero/velero
+  tag: v1.19.0
+initContainers:
+  - name: velero-plugin-for-aws
+    image: velero/velero-plugin-for-aws:v1.15.0
+    volumeMounts:
+      - mountPath: /target
+        name: plugins
+configuration:
+  backupStorageLocation:
+    - name: default
+      provider: aws
+      bucket: velero
+      config:
+        region: minio
+        s3ForcePathStyle: "true"
+        s3Url: http://minio.velero.svc:9000
+snapshotsEnabled: false
+deployNodeAgent: true
+credentials:
+  useSecret: true
+  secretContents:
+    cloud: |
+      [default]
+      aws_access_key_id = <minio-access-key>
+      aws_secret_access_key = <minio-secret-key>
+```
+
+Install it, pinned to the chart version you confirmed, into its own namespace:
+
+```console
+$ helm upgrade --install velero vmware-tanzu/velero --version 12.2.5 -n velero --create-namespace -f values.yaml
 ```
 
 Confirm the server and node agent are running:
@@ -113,6 +153,26 @@ $ velero backup-location get
 
 The `PHASE` column must read `Available`. `Unavailable` within the first minute is normal; `Unavailable` after that is a credentials, URL, or TLS problem (see [When It Breaks](#when-it-breaks)).
 
+### On Kubernetes With Manifests
+
+The `velero install` command renders the same kind of manifests a chart would and applies them directly, so it is the manifest path for readers who do not want a Helm release for this one component. Install the server, the AWS plugin, and the node agent, against a MinIO service reachable inside the cluster:
+
+```console
+$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.velero.svc:9000 --wait
+```
+
+Three of those flags matter more than they look. `s3ForcePathStyle="true"` is required for MinIO, which only serves path-style bucket addresses; without it Velero can upload but cannot download. `--use-volume-snapshots=false` stops the install from creating a VolumeSnapshotLocation that MinIO cannot serve. `--use-node-agent` deploys the DaemonSet that performs file system backups and data movement; leave it out and you have object backups only.
+
+Review the manifests this command would apply, without applying them:
+
+```console
+$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --dry-run -o yaml
+```
+
+Confirm the server and node agent are running, and the backup storage location validated, the same way as the Helm install above.
+
+### Verify Either Way
+
 If the MinIO endpoint you gave the server is not reachable from your workstation, set `publicUrl` so `velero backup describe --details`, `velero backup logs`, and `velero backup download` can fetch files through a signed URL you can reach:
 
 ```console
@@ -126,14 +186,22 @@ $ velero version
 ```
 
 :::caution
-`velero uninstall` deletes the `velero` namespace, the CRDs, and the cluster role binding. Backup resources in the cluster disappear with the CRDs. Files in the bucket survive and sync back after a reinstall against the same bucket.
+`velero uninstall` deletes the `velero` namespace, the CRDs, and the cluster role binding; use it only for a release the CLI installed. Backup resources in the cluster disappear with the CRDs. Files in the bucket survive and sync back after a reinstall against the same bucket.
 :::
 
-Remove Velero from the cluster:
+Remove a CLI-installed release:
 
 ```console
 $ velero uninstall --force
 ```
+
+Remove a Helm-installed release instead with Helm, which carries the same caution about files surviving in the bucket:
+
+```console
+$ helm uninstall velero -n velero
+```
+
+Both paths above install against a MinIO service already reachable inside the cluster, with no TLS between Velero and the bucket. [The Object Storage manual](/docs/object_storage/) covers running that bucket with TLS and its own access credentials, and [the Secrets manual](/docs/secrets/) covers keeping the credentials file and the Helm values above out of git.
 
 ## Backup Storage Locations and Volume Snapshot Locations
 
@@ -1340,7 +1408,8 @@ Before upgrading, make sure recent backups use Kopia and that you no longer need
 | Task | Command |
 | --- | --- |
 | Client version | `velero version --client-only` |
-| Install against MinIO | `velero install --provider aws --plugins <plugin-image> --bucket <bucket> --secret-file <file> --use-node-agent --use-volume-snapshots=false --backup-location-config <keys>` |
+| Install against MinIO (manifests) | `velero install --provider aws --plugins <plugin-image> --bucket <bucket> --secret-file <file> --use-node-agent --use-volume-snapshots=false --backup-location-config <keys>` |
+| Install against MinIO (Helm) | `helm upgrade --install velero vmware-tanzu/velero --version <x.y.z> -n velero --create-namespace -f values.yaml` |
 | Install with CSI | add `--features=EnableCSI` |
 | Location status | `velero backup-location get` |
 | Make location read-only | `kubectl patch backupstoragelocation <bsl> -n velero --type merge --patch '{"spec":{"accessMode":"ReadOnly"}}'` |
@@ -1388,3 +1457,4 @@ Before upgrading, make sure recent backups use Kopia and that you no longer need
 - [On-premises environments](https://velero.io/docs/v1.19/on-premises/) and [troubleshooting](https://velero.io/docs/v1.19/troubleshooting/): air-gapped images, debug bundle, metrics port.
 - [Velero source at v1.19.0](https://github.com/velero-io/velero/tree/v1.19.0/pkg/cmd): CLI flags, server defaults and metric names.
 - [velero-plugin-for-aws](https://github.com/velero-io/velero-plugin-for-aws): plugin compatibility matrix and S3-compatible provider issues.
+- [vmware-tanzu/velero on Artifact Hub](https://artifacthub.io/packages/helm/vmware-tanzu/velero) and [chart source](https://github.com/vmware-tanzu/helm-charts/tree/main/charts/velero): the official Helm chart used in Deploy Velero, its values and maintainers.

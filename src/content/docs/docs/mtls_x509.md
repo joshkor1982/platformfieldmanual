@@ -3,7 +3,7 @@ title: "mTLS and X.509 Field Manual"
 description: "Mutual TLS from design to rotation: a private CA hierarchy, separate client and server identities, enforcement at the proxy and in code, and trust rotation without an outage."
 sidebar:
   label: "mTLS and X.509"
-  order: 33
+  order: 41
 ---
 
 Download the [mTLS and X.509 PDF](/field-manuals/mtls_x509.pdf) for offline use, the [EPUB](/field-manuals/epub/mtls_x509.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#mtls-and-x509-field-manual).

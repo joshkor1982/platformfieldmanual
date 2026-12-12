@@ -3,7 +3,7 @@ title: "Object Storage Field Manual"
 description: "The S3 object model, the aws and mc command sets against any S3-compatible store, access policies, versioning, lifecycle, presigned URLs, replication, and the state of self-hosted S3."
 sidebar:
   label: "Object Storage"
-  order: 48
+  order: 66
 ---
 
 Download the [Object Storage PDF](/field-manuals/object_storage.pdf) for offline use, the [EPUB](/field-manuals/epub/object_storage.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#object-storage-field-manual).
@@ -12,7 +12,7 @@ Download the [Object Storage PDF](/field-manuals/object_storage.pdf) for offline
 
 This manual covers the S3 object storage model and the command-line tools that operate it: `aws s3` and `aws s3api` from the AWS CLI, and the MinIO client `mc`. It then covers access policies, versioning, lifecycle rules, presigned URLs, replication and the self-hosted S3-compatible servers. Bulk transfer tools (`rclone`, `s5cmd`) and end-to-end checksum verification belong to [the Moving Data manual](/docs/moving_data/), and backup strategy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a shell, the AWS CLI v2, and credentials for a bucket on AWS or on a self-hosted store; [the AWS manual](/docs/aws/) covers CLI setup and IAM.
 
-It was written against the **AWS CLI v2** (2.43 line) and the Amazon S3 User Guide, checked on 2026-12-09, together with the project pages of each self-hosted server named in [Self-Hosted Options](#self-hosted-options). Every command works against AWS S3 or any S3-compatible store: add `--endpoint-url` and nothing else changes. Examples use the endpoint `https://s3.example.test` and a bucket named `example-bucket`; replace both with your real values.
+It was written against the **AWS CLI v2** (2.43 line) and the Amazon S3 User Guide, together with the project pages of each self-hosted server named in [Self-Hosted Options](#self-hosted-options) and the [Deploy RustFS](#deploy-rustfs) examples, which pin **RustFS 1.0.7** and its Helm chart, version **1.0.7**, checked on 2026-12-12. Every command works against AWS S3 or any S3-compatible store: add `--endpoint-url` and nothing else changes. Examples use the endpoint `https://s3.example.test` and a bucket named `example-bucket`; replace both with your real values.
 
 ## What It Is
 
@@ -244,12 +244,173 @@ When the data must stay on your own hardware, or on a network with no cloud at a
 | System | Status (checked 2026-12-09) | License | Durability Mechanism | Notes |
 | --- | --- | --- | --- | --- |
 | MinIO | Community repository archived and marked "no longer maintained"; community edition was source-only before that. Development continues in the commercial AIStor product | AGPLv3 (archived code); AIStor editions are commercially licensed | Erasure coding | AIStor Free is single-node only and prohibits redistribution. Existing community deployments keep running but get no security fixes; plan a migration |
-| RustFS | Active; 1.0.0 released 2026-09-16, 1.0.x line current | Apache 2.0 | Erasure coding | Versioning, object lock, lifecycle and replication listed as available; reading MinIO's on-disk format is in preview, so test a migration path before you rely on it |
+| RustFS | Active; 1.0.7 released 2026-11-26, 1.0.x line current (checked 2026-12-12) | Apache 2.0 | Erasure coding | Versioning, object lock, lifecycle and replication listed as available; reading MinIO's on-disk format is in preview, so test a migration path before you rely on it |
 | Ceph RGW | Active; part of Ceph (current release line Umbrella, v21.2) | LGPL (mostly), open source | Replication or erasure coding, shared with the whole Ceph cluster | Strong fidelity (versioning, object lock, multisite replication); real operational weight, a platform rather than a binary |
 | Garage | Active, v2.x line (2.6.0 released 2026-11-24) | AGPLv3 | Replication with a configurable factor; three copies across zones is the usual production choice | Small clusters and geo-distribution over unreliable links; core S3 coverage, not full fidelity |
 | SeaweedFS | Active, v4.x line | Apache 2.0 | Replication (a blob store with an S3 gateway) | Built for very many small objects; verify advanced S3 features against your workload before committing a backup design to it |
 
 For a new self-hosted build at the end of 2026, evaluate Ceph RGW first if you can carry the weight of a full storage platform or already run one. For a smaller, focused deployment, compare RustFS (closest to the MinIO operating model, permissive license, young project), Garage (multi-site over weak links) and SeaweedFS (many small files). Do not start a new estate on community MinIO: the codebase is archived and receives no security fixes.
+
+## Deploy RustFS
+
+[Self-Hosted Options](#self-hosted-options) names RustFS as the closest replacement for a new self-hosted build, so this section deploys it. RustFS ships an official container image and an official Helm chart, so both apply. It does not ship plain Kubernetes manifests outside that chart; [On Kubernetes With Manifests](#on-kubernetes-with-manifests) explains why that subsection is skipped.
+
+:::caution
+These steps deploy one RustFS node with one disk, which has no redundancy and is a lab starting point only. A production cluster needs the multiple nodes and drives that RustFS's own documentation sizes for erasure coding.
+:::
+
+### On Kubernetes With Helm
+
+Choose Helm when you already run a Kubernetes cluster and want the chart to create the Secret, ConfigMap, PersistentVolumeClaims and workload for you. The project publishes the official chart, [`rustfs/rustfs` on Artifact Hub](https://artifacthub.io/packages/helm/rustfs/rustfs), from the HTTPS repository at `https://charts.rustfs.com` and an identical copy in the OCI registry at `oci://ghcr.io/rustfs/charts/rustfs`. The chart's default mode is distributed (a StatefulSet of at least two pods); setting `mode.standalone.enabled: true` switches it to the single pod this lab uses.
+
+Add the chart repository:
+
+```console
+$ helm repo add rustfs https://charts.rustfs.com
+```
+
+Pull the latest index:
+
+```console
+$ helm repo update
+```
+
+Save the settings a reader actually changes for a single-node lab as `values.yaml`. The chart already sets a non-root security context (UID 10001) and HTTP liveness and readiness probes; this file only overrides the mode, the image tag, the storage class, resource requests and limits, and the lab credential check:
+
+```yaml
+mode:
+  standalone:
+    enabled: true
+  distributed:
+    enabled: false
+
+image:
+  rustfs:
+    tag: "1.0.7"
+
+secret:
+  # Lab only. Set real access_key and secret_key values, or point
+  # secret.existingSecret at a Secret you control, before this leaves a lab.
+  allowInsecureDefaults: true
+
+storageclass:
+  name: <storage-class>
+  dataStorageSize: 10Gi
+  logStorageSize: 1Gi
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+ingress:
+  enabled: false
+```
+
+Install the pinned chart into its own namespace:
+
+```console
+$ helm install rustfs rustfs/rustfs --version 1.0.7 -n rustfs --create-namespace -f values.yaml
+```
+
+Wait for the pod to report ready:
+
+```console
+$ kubectl get pods -n rustfs -w
+```
+
+Forward the S3 API port to your workstation. The command stays in the foreground:
+
+```console
+$ kubectl port-forward -n rustfs svc/rustfs-svc 9000:9000
+```
+
+In a separate terminal, prove the server answers the S3 API:
+
+```console
+$ aws s3 ls --endpoint-url http://localhost:9000
+```
+
+An empty list is the expected result on a fresh instance. It proves RustFS answered the request, not that a bucket exists yet.
+
+### On Kubernetes With Manifests
+
+RustFS does not publish a plain manifest set outside the Helm chart. The chart itself renders the Secret, ConfigMap, Service, PersistentVolumeClaims and workload, so hand-writing the same resources would duplicate it and drift the next time the chart changes. The project's other Kubernetes path is a separate operator (`rustfs/operator`, built around a `Tenant` custom resource) that was at v0.0.9 and under active development as of this check; it is not stable enough to document here as an install path.
+
+### With Docker Compose
+
+Choose Compose when you want RustFS on one host without a Kubernetes cluster, for a lab or a small internal tool. Save this as `compose.yaml`:
+
+```yaml
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    depends_on:
+      volume-permission-helper:
+        condition: service_completed_successfully
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      # Lab only. RustFS warns against the well-known rustfsadmin value for
+      # anything beyond local evaluation; set your own before this leaves a lab.
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
+    volumes:
+      - rustfs_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  volume-permission-helper:
+    image: alpine:3.24
+    network_mode: none
+    volumes:
+      - rustfs_data:/data
+    command: >
+      sh -ec '
+        if [ "$$(stat -c %u:%g /data)" != "10001:10001" ]; then
+          chown -R 10001:10001 /data
+        fi
+      '
+    restart: "no"
+
+volumes:
+  rustfs_data:
+```
+
+The helper container runs once to make the volume writable by RustFS's non-root user (UID 10001), then exits. The `depends_on` condition holds the RustFS container until the helper finishes.
+
+Start the stack:
+
+```console
+$ docker compose up -d
+```
+
+Confirm both containers are up and the healthcheck passes:
+
+```console
+$ docker compose ps
+```
+
+Prove the server answers the S3 API:
+
+```console
+$ aws s3 ls --endpoint-url http://localhost:9000
+```
+
+These steps are a lab starting point. For production, keep real credentials out of the values file and the Compose environment with a secret manager instead ([the Secrets manual](/docs/secrets/)), put RustFS behind TLS, either terminated in front of it or through the chart's own `tls.existingSecret` ([the TLS Certificates manual](/docs/tls_certificates/)), run RustFS's distributed mode across the nodes and drives its documentation sizes for your durability target, and keep an independent backup of anything you cannot afford to lose ([the Backup and Recovery manual](/docs/backup_recovery/)).
 
 ## When It Breaks
 
@@ -289,6 +450,22 @@ $ date -u
 ```
 
 Fix time synchronization on the client; [the Linux and systemd manual](/docs/linux_systemd/) covers `chrony` and `timedatectl`.
+
+### InvalidLocationConstraint on a Self-Hosted Store
+
+Symptom: `aws s3 mb` or `aws s3api create-bucket` fails with `InvalidLocationConstraint`, while `aws s3 ls` against the same endpoint works.
+
+The AWS CLI sends a `LocationConstraint` built from its own configured region, and the server rejects it when that region does not match the one it answers to. RustFS defaults to `us-east-1`. Check the region the CLI is about to send:
+
+```console
+$ aws configure get region
+```
+
+Set the region the server expects for that call, either with `--region` or `AWS_DEFAULT_REGION`:
+
+```console
+$ aws s3 mb s3://example-bucket --region us-east-1 --endpoint-url https://s3.example.test
+```
 
 ### Uploads Fail Against a Self-Hosted Store After a Client Upgrade
 
@@ -341,6 +518,13 @@ Other clients have their own switch; Velero, for example, uses `s3ForcePathStyle
 | Register an endpoint (mc) | `mc alias set lab https://s3.example.test <access-key> <secret-key>` |
 | Live mirror (mc) | `mc mirror --watch <dir> lab/example-bucket/<prefix>` |
 
+| RustFS Deploy Task | Command |
+| --- | --- |
+| Add the official chart repository | `helm repo add rustfs https://charts.rustfs.com` |
+| Install the pinned chart | `helm install rustfs rustfs/rustfs --version 1.0.7 -n rustfs --create-namespace -f values.yaml` |
+| Start the lab Compose deployment | `docker compose up -d` |
+| Verify the S3 API answers | `aws s3 ls --endpoint-url http://localhost:9000` |
+
 | Limit or Default (AWS S3) | Value |
 | --- | --- |
 | Single `PUT` | 5 GB |
@@ -366,6 +550,8 @@ Other clients have their own switch; Velero, for example, uses `s3ForcePathStyle
 - [Troubleshooting SigV4 signing](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-troubleshooting.html): causes of `SignatureDoesNotMatch`.
 - [MinIO repository](https://github.com/minio/minio) and [MinIO AIStor editions](https://www.min.io/pricing): archived community code and AIStor license terms.
 - [RustFS repository](https://github.com/rustfs/rustfs): license, release line and feature status.
+- [RustFS Helm chart on Artifact Hub](https://artifacthub.io/packages/helm/rustfs/rustfs): the official chart, its repository and its OCI registry location.
+- [RustFS Docker deployment guide](https://docs.rustfs.com/en/installation/container/docker): the container image, ports, health endpoint and environment variables.
 - [Ceph releases](https://docs.ceph.com/en/latest/releases/) and [Ceph Object Gateway](https://docs.ceph.com/en/latest/radosgw/): active release lines and RGW features.
 - [Garage configuration reference](https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/): replication factor behavior.
 - [SeaweedFS](https://github.com/seaweedfs/seaweedfs): license and releases.

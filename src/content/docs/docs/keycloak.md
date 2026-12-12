@@ -3,16 +3,16 @@ title: "Keycloak Field Manual"
 description: "OAuth 2.0 and OpenID Connect from zero, then running Keycloak: realms, clients, users, tokens, kcadm.sh administration and the failures you meet in production."
 sidebar:
   label: "Keycloak"
-  order: 34
+  order: 35
 ---
 
 Download the [Keycloak PDF](/field-manuals/keycloak.pdf) for offline use, the [EPUB](/field-manuals/epub/keycloak.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#keycloak-field-manual).
 
 ## About This Manual
 
-This manual teaches OAuth 2.0 and OpenID Connect once, from zero, and then shows you how to run and administer Keycloak: the server, the `kcadm.sh` command line, realms, clients, users, roles, tokens, sessions, events and the failures you meet in production. The [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/) build on the OAuth and OIDC section here. It leaves out SAML, user federation with LDAP, custom extensions and the Kubernetes operator. You need a Linux host, `curl`, `jq`, a reverse proxy such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) for production, and a PostgreSQL database (see the [Databases Field Manual](/docs/databases/)).
+This manual teaches OAuth 2.0 and OpenID Connect once, from zero, and then shows you how to deploy, run and administer Keycloak: the server, the `kcadm.sh` command line, realms, clients, users, roles, tokens, sessions, events and the failures you meet in production. The [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/) build on the OAuth and OIDC section here. It leaves out SAML, user federation with LDAP, and custom extensions; [Deploy Keycloak](#deploy-keycloak) covers only as much of the Keycloak Operator as it takes to get a server running, not its full reconciliation options. You need a Linux host, `curl`, `jq`, a reverse proxy such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) for production, and a PostgreSQL database (see the [Databases Field Manual](/docs/databases/)).
 
-Every command, option and endpoint was checked against the official Keycloak documentation and the OAuth and OIDC specifications on 2026-12-09, for **Keycloak 26.8.2** (released 2026-11-05), the Quarkus-based distribution driven by `kc.sh`. The community project publishes no long-term support line: patch releases go to the current minor version, so plan to follow minor releases. Examples use a server at `https://auth.example.org`, a realm named `demo` and an application at `https://app.example.org`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders; `<client-uuid>` and `<user-id>` are internal ids, not human names.
+Every command, option and endpoint was checked against the official Keycloak documentation and the OAuth and OIDC specifications on 2026-12-12, for **Keycloak 26.8.2** (released 2026-11-05), the Quarkus-based distribution driven by `kc.sh`. The Keycloak Operator and its official Helm chart ship on the same release train and version number as the server. Where a Helm chart for the application itself is used instead of the Operator, this manual names **codecentric/keycloakx 7.4.0** (app version 26.8.2), the actively maintained community chart. The community project publishes no long-term support line: patch releases go to the current minor version, so plan to follow minor releases. Examples use a server at `https://auth.example.org`, a realm named `demo` and an application at `https://app.example.org`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders; `<client-uuid>` and `<user-id>` are internal ids, not human names.
 
 ## What It Is
 
@@ -149,6 +149,158 @@ Raise the log level for one category while you debug. The first entry is the roo
 ```console
 $ bin/kc.sh start-dev --log-level="info,org.keycloak.events:debug"
 ```
+
+## Deploy Keycloak
+
+The commands above run Keycloak directly on a host or in a single container, which suits a quick test but not a cluster. On Kubernetes, the Keycloak project recommends the **Keycloak Operator**, a controller that watches a `Keycloak` custom resource (CR) and reconciles a cluster of Keycloak pods from it; install the Operator with Helm or with its official manifests, then apply the CR either way. Where you want to deploy Keycloak the application directly through Helm values instead of the Operator, only community charts exist. Docker Compose suits a lab that needs a real PostgreSQL database behind Keycloak without a Kubernetes cluster.
+
+### On Kubernetes With Helm
+
+Choose Helm when you already manage cluster add-ons with Helm and want its install and upgrade lifecycle for the Operator itself. The Keycloak project publishes an official chart, but it installs the Operator, not Keycloak directly: [`keycloak-operator-helm` at quay.io](https://quay.io/repository/keycloak/keycloak-operator-helm), described in the [Operator installation guide](https://www.keycloak.org/operator/installation). The chart has no values a reader usually changes beyond which namespaces the Operator watches.
+
+Install the Operator from the OCI chart, pinned to the release that matches the Keycloak version in this manual:
+
+```console
+$ helm install keycloak-operator oci://quay.io/keycloak/keycloak-operator-helm --version 26.8.2 --namespace keycloak-operator --create-namespace
+```
+
+Confirm the Operator pod is running:
+
+```console
+$ kubectl get pods -n keycloak-operator
+```
+
+If you want to deploy Keycloak itself through a Helm chart with application values instead of a CR, the Keycloak project does not publish one. [`codecentric/keycloakx`](https://artifacthub.io/packages/helm/codecentric/keycloakx), maintained by the consultancy codecentric and not by the Keycloak project, is the actively maintained community chart for the Quarkus distribution; its older Wildfly-based sibling chart is end of life. Avoid `bitnami/keycloak`: since late 2025 most Bitnami chart and image content sits behind a paid Broadcom subscription, and the free fallback (`bitnamilegacy/keycloak`) is a frozen, unpatched image that already trails the current Keycloak release.
+
+With the Operator running, create a namespace and a Secret holding the database credentials:
+
+```console
+$ kubectl create namespace keycloak
+```
+
+Create the database Secret:
+
+```console
+$ kubectl create secret generic keycloak-db-secret -n keycloak --from-literal=username=keycloak --from-literal=password='<password>'
+```
+
+Save the `Keycloak` CR as `keycloak.yaml`, pointing at a PostgreSQL host you already run (see the [Databases Field Manual](/docs/databases/)) and a TLS Secret for the public hostname (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)):
+
+```yaml
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: keycloak
+spec:
+  instances: 1
+  db:
+    vendor: postgres
+    host: postgres.keycloak.svc
+    usernameSecret:
+      name: keycloak-db-secret
+      key: username
+    passwordSecret:
+      name: keycloak-db-secret
+      key: password
+  http:
+    tlsSecret: keycloak-tls-secret
+  hostname:
+    hostname: auth.example.org
+  proxy:
+    headers: xforwarded
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f keycloak.yaml
+```
+
+Watch the Operator bring the instance up:
+
+```console
+$ kubectl get keycloak keycloak -n keycloak -w
+```
+
+### On Kubernetes With Manifests
+
+Choose the Operator's own manifests over Helm when you manage cluster add-ons with `kubectl apply` or kustomize and want to avoid adding Helm as a dependency for this one component. Apply the Operator and its CRDs for the namespace you choose, pinned to the same release:
+
+```console
+$ kubectl apply -k 'github.com/keycloak/keycloak-k8s-resources/kubernetes?ref=26.8.2'
+```
+
+This installs the Operator scoped to watch every namespace; the kustomize overlay under `kubernetes/cluster-wide` at the same ref restricts it to one namespace instead, for a shared cluster. Apply the same `keycloak.yaml` CR and Secret shown above; the Operator reconciles the server the same way regardless of how you installed it.
+
+### With Docker Compose
+
+Keycloak ships no official Compose file; the getting-started guide shows only a single `docker run` for the embedded development database. This `compose.yaml` adds the PostgreSQL database the production guidance above expects, for a lab that needs persistence without a cluster:
+
+```yaml
+services:
+  postgres:
+    image: postgres:19.0
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: "<password>"
+    volumes:
+      - keycloak-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: start-dev
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: "<password>"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "<password>"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&3; grep -q 'HTTP/1.0 200' <&3; } 3<>/dev/tcp/127.0.0.1/9000"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  keycloak-db:
+```
+
+The image has shipped no `curl` or `wget` since Keycloak 21, so the healthcheck opens the management port as a raw TCP socket from Bash and reads the response itself; the [Check Health and Configuration](#check-health-and-configuration) section above uses `curl` the same way, but from outside the container, where it is available. `start-dev` still skips the production safeguards `bin/kc.sh build` and `start --optimized` apply; it is here only so the lab starts without a build step. Bring the stack up:
+
+```console
+$ docker compose up -d
+```
+
+Confirm both containers are healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm Keycloak answers on the published port, from the host:
+
+```console
+$ curl -sf -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/realms/master/.well-known/openid-configuration
+```
+
+These three paths are a starting point for a lab. Before production, size `instances` for the load you expect, put the database password and client secrets in a secret store rather than a CR or environment file (see the [Secrets Field Manual](/docs/secrets/)), and terminate real TLS at the hostname Keycloak serves (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)).
 
 ## Administer From the Command Line With kcadm.sh
 
@@ -733,10 +885,31 @@ $ bin/kc.sh start --optimized --db-pool-max-size=200
 
 If the pool refills and drains again, the database itself is slow; look at the database before raising the cap further.
 
+### Keycloak Pod Never Becomes Ready After the Operator Deploys It
+
+The Operator created the StatefulSet, but `kubectl get keycloak` keeps reporting the instance is not ready. Likely causes, in order: the database Secret's keys do not match what the CR names, the database host is unreachable from the cluster, or the TLS Secret named in `spec.http.tlsSecret` does not exist. Read the CR's own status conditions first; the Operator writes the reason there instead of only in pod logs:
+
+```console
+$ kubectl get keycloak keycloak -n keycloak -o jsonpath='{.status.conditions}'
+```
+
+Then read the pod's log for the database or certificate error it names:
+
+```console
+$ kubectl logs -n keycloak -l app.kubernetes.io/managed-by=keycloak-operator --tail=100
+```
+
+Fix the Secret, the database network path, or the TLS Secret, and the Operator reconciles again on its own.
+
 ## Quick Reference
 
 | Task | Command |
 | --- | --- |
+| Install the Operator (Helm) | `helm install keycloak-operator oci://quay.io/keycloak/keycloak-operator-helm --version 26.8.2 -n keycloak-operator --create-namespace` |
+| Install the Operator (manifests) | `kubectl apply -k 'github.com/keycloak/keycloak-k8s-resources/kubernetes?ref=26.8.2'` |
+| Apply the server CR | `kubectl apply -f keycloak.yaml` |
+| Watch the Operator reconcile | `kubectl get keycloak keycloak -n keycloak -w` |
+| Start the Compose lab | `docker compose up -d` |
 | Development server | `bin/kc.sh start-dev` |
 | Bake build options | `bin/kc.sh build --db=postgres --health-enabled=true --metrics-enabled=true` |
 | Production start | `bin/kc.sh start --optimized --hostname https://auth.example.org --proxy-headers xforwarded` |
@@ -754,6 +927,10 @@ If the pool refills and drains again, the database itself is slow; look at the d
 | Failed logins | `kcadm.sh get events -r demo -q type=LOGIN_ERROR` |
 | Issuer string | `curl -s <issuer>/.well-known/openid-configuration \| jq -r .issuer` |
 | Recovery admin (nodes stopped) | `bin/kc.sh bootstrap-admin user` plus the server's `--db` options |
+| Install the Operator (Helm) | `helm install keycloak-operator oci://quay.io/keycloak/keycloak-operator-helm --version 26.8.2 -n keycloak-operator --create-namespace` |
+| Install the Operator (manifests) | `kubectl apply -k 'github.com/keycloak/keycloak-k8s-resources/kubernetes?ref=26.8.2'` |
+| CR status | `kubectl get keycloak <name> -n <namespace> -o jsonpath='{.status.conditions}'` |
+| Compose lab up | `docker compose up -d` |
 
 | Term | One-Line Meaning |
 | --- | --- |
@@ -766,6 +943,11 @@ If the pool refills and drains again, the database itself is slow; look at the d
 
 ## Sources
 
+- [Keycloak Operator installation](https://www.keycloak.org/operator/installation): the kustomize manifests, the cluster-wide overlay, and the OCI Helm chart for the Operator.
+- [`keycloak-operator-helm` on Quay](https://quay.io/repository/keycloak/keycloak-operator-helm): the official Operator chart's tags and digests.
+- [Basic Keycloak deployment](https://www.keycloak.org/operator/basic-deployment): the `Keycloak` custom resource fields this manual's `keycloak.yaml` uses.
+- [`codecentric/keycloakx` on Artifact Hub](https://artifacthub.io/packages/helm/codecentric/keycloakx): the community chart for deploying the Keycloak application directly, without the Operator.
+- [Running Keycloak in a container](https://www.keycloak.org/server/containers): the image's dropped `curl` and `wget`, and the Bash TCP socket healthcheck pattern this manual's Compose file uses.
 - [Keycloak server configuration](https://www.keycloak.org/server/configuration) and [all configuration options](https://www.keycloak.org/server/all-config): build and runtime options, `KC_` variables, defaults for `db-pool-max-size`, `hostname-strict` and the management port.
 - [Configuring the hostname](https://www.keycloak.org/server/hostname): `--hostname`, `--proxy-headers`, `--hostname-strict` and the hostname debug page.
 - [Health checks](https://www.keycloak.org/observability/health): `/health/ready`, `/health/live`, port 9000 and the database check's dependency on metrics.
@@ -774,6 +956,9 @@ If the pool refills and drains again, the database itself is slow; look at the d
 - [Server administration guide](https://www.keycloak.org/docs/latest/server_admin/): the Admin CLI chapter, events, sessions and brute force detection.
 - [Admin REST API](https://www.keycloak.org/docs-api/latest/rest-api/): every endpoint `kcadm.sh` calls.
 - [Keycloak release notes](https://www.keycloak.org/docs/latest/release_notes/index.html) and [GitHub releases](https://github.com/keycloak/keycloak/releases): 26.8.2, OpenJDK 25 support, `KCRAW_` and zero-downtime patch updates in 26.6.0.
+- [Operator installation](https://www.keycloak.org/operator/installation) and [basic deployment](https://www.keycloak.org/operator/basic-deployment): the official Helm chart and kustomize paths, and the `Keycloak` and `KeycloakRealmImport` custom resources.
+- [`codecentric/keycloakx` on Artifact Hub](https://artifacthub.io/packages/helm/codecentric/keycloakx): the actively maintained community Helm chart for deploying Keycloak directly, without the Operator.
+- [Running Keycloak in a container](https://www.keycloak.org/getting-started/getting-started-docker): the official `docker run` quick start this manual's Compose file builds on.
 - [Keycloak OIDC endpoints](https://www.keycloak.org/securing-apps/oidc-layers): endpoint paths under `/realms/<realm>/protocol/openid-connect`.
 - [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) and [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700): OAuth 2.0 roles and grants, PKCE, and the current security rules for flows and redirect matching.
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) and [Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html): ID token claims, validation rules and the discovery document.

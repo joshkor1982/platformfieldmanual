@@ -1,41 +1,49 @@
 // The library's categories, modeled on the CNCF landscape's top-level groups,
-// plus one general shelf. Every manual belongs to exactly one category.
+// plus shelves for languages, Linux and the shell, engineering practice, and AI.
+// Every manual belongs to exactly one category. CategoryIcon.astro draws each
+// category's icon from its key.
 export const CATEGORIES = [
   {
     key: 'orchestration',
     title: 'Orchestration and Management',
     blurb: 'Kubernetes and everything that schedules, routes and connects workloads.',
-    slugs: ['kubernetes', 'kubernetes_security', 'helm', 'istio', 'etcd'],
+    slugs: ['kubernetes', 'kubernetes_security', 'helm', 'istio', 'etcd', 'linkerd', 'keda', 'kubevirt'],
   },
   {
     key: 'runtime',
     title: 'Runtime',
     blurb: 'Containers, container networking, and the storage under them.',
-    slugs: ['docker', 'podman', 'longhorn', 'velero', 'containerd'],
+    slugs: ['docker', 'podman', 'longhorn', 'velero', 'containerd', 'cri_o', 'rook'],
   },
   {
     key: 'networking',
     title: 'Networking',
     blurb: 'The wire up: addressing, DNS, proxies, meshes and secure access, cloud and on premises.',
-    slugs: ['networking', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'cilium'],
+    slugs: ['networking', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'cilium', 'envoy', 'grpc'],
   },
   {
     key: 'provisioning',
     title: 'Provisioning',
     blurb: 'Turning bare machines and accounts into platforms, repeatably.',
-    slugs: ['terraform', 'ansible', 'harbor', 'zarf'],
+    slugs: ['terraform', 'ansible', 'harbor', 'zarf', 'pulumi', 'crossplane', 'uds'],
   },
   {
-    key: 'security',
-    title: 'Security and Compliance',
-    blurb: 'Identity, certificates, secrets, policy and scanning.',
-    slugs: ['falco', 'kyverno', 'trivy', 'cosign', 'cert_manager', 'spire', 'secrets', 'tls_certificates', 'mtls_x509', 'keycloak', 'ory', 'oauth2_proxy', 'linux_hardening', 'cryptography'],
+    key: 'identity',
+    title: 'Identity and Access',
+    blurb: 'Who and what is allowed in: identity providers, workload identity, certificates, secrets and the cryptography under them.',
+    slugs: ['keycloak', 'ory', 'oauth2_proxy', 'spire', 'cert_manager', 'tls_certificates', 'mtls_x509', 'secrets', 'cryptography'],
+  },
+  {
+    key: 'policy',
+    title: 'Policy and Scanning',
+    blurb: 'Enforcing the rules and proving you meet them: admission policy, runtime detection, scanning, signing, hardening and compliance.',
+    slugs: ['kyverno', 'falco', 'trivy', 'cosign', 'linux_hardening', 'opa', 'kubescape', 'pepr', 'compliance', 'lula'],
   },
   {
     key: 'delivery',
     title: 'App Definition and Delivery',
     blurb: 'Git to running software: pipelines, GitOps and releases.',
-    slugs: ['git', 'gitlab', 'pipelines', 'argocd', 'flux'],
+    slugs: ['git', 'gitlab', 'pipelines', 'argocd', 'flux', 'backstage', 'knative', 'dapr'],
   },
   {
     key: 'cloud',
@@ -47,24 +55,42 @@ export const CATEGORIES = [
     key: 'data',
     title: 'Data and Storage',
     blurb: 'Where state lives and how it moves: databases, object stores, backup and transfer.',
-    slugs: ['databases', 'object_storage', 'backup_recovery', 'moving_data'],
+    slugs: ['databases', 'object_storage', 'backup_recovery', 'moving_data', 'vitess'],
   },
   {
     key: 'messaging',
     title: 'Streaming and Messaging',
     blurb: 'Moving events between systems: brokers, protocols and the patterns above them.',
-    slugs: ['kafka', 'nats', 'mqtt', 'zenoh', 'event_driven'],
+    slugs: ['kafka', 'nats', 'mqtt', 'zenoh', 'event_driven', 'cloudevents'],
   },
   {
     key: 'observability',
     title: 'Observability and Analysis',
     blurb: 'Seeing what the platform is doing, and triaging it when it breaks.',
-    slugs: ['observability', 'opentelemetry', 'prometheus', 'grafana', 'platform_triage'],
+    slugs: ['observability', 'opentelemetry', 'prometheus', 'grafana', 'platform_triage', 'jaeger', 'fluent_bit'],
   },
   {
-    key: 'general',
-    title: 'General Platform Engineering',
-    blurb: 'The ground floor: Linux, networking and the connective tissue. Pocket guides land here.',
-    slugs: ['linux_systemd', 'shell_coreutils', 'tmux', 'jq_yq', 'regex', 'platform_engineering', 'open_source_repos', 'pr_review', 'testing', 'software_teams', 'llms_agents', 'cncf_landscape'],
+    key: 'languages',
+    title: 'Languages and Scripting',
+    blurb: 'The languages platform work is written in, and the text tools that glue it together.',
+    slugs: ['bash', 'python', 'go', 'rust', 'perl', 'yaml', 'regex', 'jq_yq'],
+  },
+  {
+    key: 'linux',
+    title: 'Linux and the Shell',
+    blurb: 'The ground floor: services, the core commands, and a terminal that survives a dropped connection.',
+    slugs: ['linux_systemd', 'shell_coreutils', 'tmux'],
+  },
+  {
+    key: 'practice',
+    title: 'Engineering Practice',
+    blurb: 'How platform teams work: reviewing, testing, running a platform as a product, and working in the open.',
+    slugs: ['platform_engineering', 'pr_review', 'testing', 'software_teams', 'open_source_repos', 'cncf_landscape'],
+  },
+  {
+    key: 'ai',
+    title: 'AI and Agents',
+    blurb: 'Large language models and coding agents: what they are good for, and how to run them safely.',
+    slugs: ['llms_agents'],
   },
 ];

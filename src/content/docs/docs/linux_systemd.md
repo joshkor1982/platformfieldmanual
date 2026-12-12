@@ -3,7 +3,7 @@ title: "Linux and systemd Field Manual"
 description: "Read host state, run services and timers with systemd, query the journal, and triage disks, memory, and processes on Debian, Ubuntu, RHEL, and Fedora."
 sidebar:
   label: "Linux and systemd"
-  order: 61
+  order: 91
 ---
 
 Download the [Linux and systemd PDF](/field-manuals/linux_systemd.pdf) for offline use, the [EPUB](/field-manuals/epub/linux_systemd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#linux-and-systemd-field-manual).

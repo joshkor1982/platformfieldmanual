@@ -3,7 +3,7 @@ title: "TLS and Certificates Field Manual"
 description: "How TLS certificates work, and the openssl commands to read, issue, convert, probe and monitor them, with the trust store and lifetime rules that decide whether a connection succeeds."
 sidebar:
   label: "TLS and Certificates"
-  order: 32
+  order: 40
 ---
 
 Download the [TLS and Certificates PDF](/field-manuals/tls_certificates.pdf) for offline use, the [EPUB](/field-manuals/epub/tls_certificates.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#tls-and-certificates-field-manual).

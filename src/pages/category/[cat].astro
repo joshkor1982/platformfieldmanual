@@ -6,6 +6,7 @@ import SiteNav from '../../components/SiteNav.astro';
 import SiteFooter from '../../components/SiteFooter.astro';
 import ThemeBoot from '../../components/ThemeBoot.astro';
 import Cover from '../../components/Cover.astro';
+import CategoryIcon from '../../components/CategoryIcon.astro';
 import { loadCatalog } from '../../lib/catalog';
 import { CATEGORIES } from '../../lib/categories.mjs';
 
@@ -53,6 +54,7 @@ const title = `${category.title} | Platform Field Manual`;
         <nav class="crumb" aria-label="Breadcrumb"><a href="/#categories">Library</a> <span>/</span> {category.title}</nav>
         <section class="band" aria-labelledby="catHeading" style="padding-top: 8px">
           <div class="band-head">
+            <CategoryIcon name={category.key} />
             <h2 id="catHeading">{category.title}</h2>
             <span class="rule" aria-hidden="true"></span>
             <span class="band-link">{shelf.length} manual{shelf.length === 1 ? '' : 's'}</span>

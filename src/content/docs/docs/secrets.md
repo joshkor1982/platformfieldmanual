@@ -3,7 +3,7 @@ title: "Secrets Management Field Manual"
 description: "Keep credentials out of git, images and logs: encrypt them in git, pull them from a store, or inject them at runtime, then rotate without an outage."
 sidebar:
   label: "Secrets"
-  order: 31
+  order: 42
 ---
 
 Download the [Secrets PDF](/field-manuals/secrets.pdf) for offline use, the [EPUB](/field-manuals/epub/secrets.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#secrets-management-field-manual).
@@ -12,7 +12,7 @@ Download the [Secrets PDF](/field-manuals/secrets.pdf) for offline use, the [EPU
 
 This manual covers storing and delivering credentials on a Kubernetes platform: finding where secrets leak, hardening Kubernetes Secrets, and running the tools that keep plaintext out of git and etcd. Those tools are Sealed Secrets, SOPS with age, External Secrets Operator, OpenBao and HashiCorp Vault (which share a command surface), the Secrets Store CSI Driver and Reloader. It assumes you know [Kubernetes](/docs/kubernetes/) objects and [Helm](/docs/helm/). Signing keys for container images are covered in the [Cosign Field Manual](/docs/cosign/), TLS certificate issuance in the [cert-manager Field Manual](/docs/cert_manager/), and replacing static credentials with workload identity in the [SPIRE Field Manual](/docs/spire/).
 
-It was written against **External Secrets Operator v2.15.0** (released 2026-11-10), **Sealed Secrets v0.41.2** (2026-10-26, Helm chart 2.22.0), **SOPS v3.13.3** (2026-07-23), **age v1.4.0** (2026-12-01), **OpenBao v2.7.3** (2026-11-19), **Vault 2.2.2** (2026-11-12), **Secrets Store CSI Driver v1.6.2** (2026-11-05) and **Reloader v1.4.25** (2026-11-20). Every command, flag and configuration key was checked against each project's official documentation and repository on 2026-12-09, and the SOPS and age commands were run locally. Every value shown as `<password>`, `<token>` or `<api-key>` is a placeholder. The `$` is the shell prompt; do not type it.
+It was written against **External Secrets Operator v2.15.0** (released 2026-11-10, Helm chart 2.15.0), **Sealed Secrets v0.41.2** (2026-10-26, Helm chart 2.22.0), **SOPS v3.13.3** (2026-07-23), **age v1.4.0** (2026-12-01), **OpenBao v2.7.3** (2026-11-19, Helm chart 0.30.8), **Vault 2.2.2** (2026-11-12, Helm chart 0.35.0), **Secrets Store CSI Driver v1.6.2** (2026-11-05, Helm chart 1.6.2) and **Reloader v1.4.25** (2026-11-20, Helm chart 2.2.21). Every command, flag and configuration key was checked against each project's official documentation and repository on 2026-12-12, and the SOPS, age and OpenBao dev-mode commands were run locally. Every value shown as `<password>`, `<token>` or `<api-key>` is a placeholder. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
@@ -184,11 +184,45 @@ Inject at runtime when the secret must never sit in etcd, when you can change th
 
 Sealed Secrets is the simplest encrypt-in-git tool. A controller in the cluster holds a private key. You encrypt a Secret with the matching public key into a `SealedSecret` resource, commit it, and the controller decrypts it into a normal Secret. Only that cluster can decrypt.
 
-Add the `sealed-secrets` chart repository (`https://bitnami-labs.github.io/sealed-secrets`), then install the controller under the name `kubeseal` expects:
+## Deploy Sealed Secrets
+
+The controller is a Kubernetes controller with nothing to seal against outside a cluster, so Docker Compose does not apply. Helm is the only path the project documents; it ships no plain manifests.
+
+### On Kubernetes With Helm
+
+The project publishes the official chart, [`sealed-secrets/sealed-secrets` on Artifact Hub](https://artifacthub.io/packages/helm/sealed-secrets/sealed-secrets). Add the chart repository; the project moved it from `bitnami-labs.github.io` to `bitnami.github.io` in 2026, so update any older bookmark:
 
 ```console
-$ helm install sealed-secrets -n kube-system --set-string fullnameOverride=sealed-secrets-controller sealed-secrets/sealed-secrets
+$ helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets
 ```
+
+Refresh the index:
+
+```console
+$ helm repo update
+```
+
+Install the controller, pinned to the chart version this manual checked, under the name `kubeseal` expects:
+
+```console
+$ helm install sealed-secrets sealed-secrets/sealed-secrets --version 2.22.0 -n kube-system --set-string fullnameOverride=sealed-secrets-controller
+```
+
+Confirm the controller is ready:
+
+```console
+$ kubectl -n kube-system get pods -l app.kubernetes.io/name=sealed-secrets
+```
+
+### On Kubernetes With Manifests
+
+Skip plain manifests. The Helm chart is the only install path the project documents.
+
+### With Docker Compose
+
+Skip Compose. The controller only has something to do inside the cluster whose Secrets it seals and unseals; it has no meaning on its own.
+
+Back up the sealing keys before the first production secret, as [Keys, Renewal, and Backup](#keys-renewal-and-backup) below describes; a lost key means every `SealedSecret` in git becomes unrecoverable.
 
 Fetch the public certificate once and commit it; sealing then works offline. If the controller runs under another name or namespace, add `--controller-name` and `--controller-namespace`, or `kubeseal` fails to find it:
 
@@ -374,11 +408,51 @@ $ kustomize build --enable-alpha-plugins --enable-exec .
 
 When credentials already live in a store, External Secrets Operator (ESO) is the pull-from-a-store tool. It reads from a store you run (OpenBao, Vault, a cloud secrets manager, another Kubernetes namespace) and writes Kubernetes Secrets. You describe the mapping in an `ExternalSecret`, and ESO keeps the Secret in sync.
 
-Add the `external-secrets` chart repository (`https://charts.external-secrets.io`), then install; the chart manages the CRDs unless you pass `--set installCRDs=false`:
+## Deploy External Secrets Operator
+
+ESO is a Kubernetes controller: the `SecretStore`, `ClusterSecretStore`, and `ExternalSecret` custom resources it reconciles only exist inside a cluster, so Docker Compose does not apply.
+
+### On Kubernetes With Helm
+
+The project publishes the official chart, [`external-secrets/external-secrets` on Artifact Hub](https://artifacthub.io/packages/helm/external-secrets-operator/external-secrets). Add the chart repository:
 
 ```console
-$ helm install external-secrets external-secrets/external-secrets -n external-secrets --create-namespace
+$ helm repo add external-secrets https://charts.external-secrets.io
 ```
+
+Refresh the index:
+
+```console
+$ helm repo update
+```
+
+Save the one setting most readers change as `values.yaml`; the chart manages the CRDs by default:
+
+```yaml
+installCRDs: true   # false if you manage the CRDs yourself, outside Helm
+```
+
+Install, pinned to the chart version this manual checked:
+
+```console
+$ helm install external-secrets external-secrets/external-secrets --version 2.15.0 -n external-secrets --create-namespace -f values.yaml
+```
+
+Confirm the controller is ready:
+
+```console
+$ kubectl -n external-secrets get pods
+```
+
+### On Kubernetes With Manifests
+
+Skip plain manifests. The Helm chart is the path the project documents and tests; a hand-written Deployment would still need the same CRDs the chart installs.
+
+### With Docker Compose
+
+Skip Compose. ESO reconciles Kubernetes custom resources against the API server, so it has no meaning outside a Kubernetes cluster.
+
+Before you point it at anything, set up the stores below and keep `refreshInterval` short enough that a rotated credential reaches workloads inside your recovery time objective.
 
 ### Stores
 
@@ -515,6 +589,103 @@ storage "raft" {
 - `<2>` The address for Raft and request forwarding between nodes.
 - `<3>` The data directory. Snapshots, not file copies, are the backup.
 
+## Deploy OpenBao or Vault
+
+OpenBao and Vault run anywhere, not only on Kubernetes, so pick the method that matches where the rest of your stores and workloads run.
+
+### On Kubernetes With Helm
+
+Choose Helm to run the server as the cluster's own StatefulSet, with Raft storage on a PersistentVolume. The project publishes the official chart, [`openbao/openbao` on Artifact Hub](https://artifacthub.io/packages/helm/openbao/openbao) (`hashicorp/vault` is the equivalent for Vault). Add the chart repository:
+
+```console
+$ helm repo add openbao https://openbao.github.io/openbao-helm
+```
+
+Refresh the index:
+
+```console
+$ helm repo update
+```
+
+Save the settings you are likely to change as `values.yaml`; `server.ha.raft.enabled` runs integrated Raft storage instead of a single in-cluster instance:
+
+```yaml
+server:
+  ha:
+    enabled: true
+    raft:
+      enabled: true
+      setNodeId: true
+  dataStorage:
+    enabled: true
+    size: 10Gi
+injector:
+  enabled: true     # the Agent Injector mutating webhook; see Agent Injection below
+csi:
+  enabled: true      # the Secrets Store CSI Driver provider; see Secrets Store CSI Driver
+```
+
+Install, pinned to the chart version this manual checked:
+
+```console
+$ helm install bao openbao/openbao --version 0.30.8 -n openbao --create-namespace -f values.yaml
+```
+
+Confirm the pods exist; every replica stays `0/1` ready until you initialize and unseal it below:
+
+```console
+$ kubectl -n openbao get pods
+```
+
+Initialize and unseal each pod from inside the cluster, exactly as [Initialize and Unseal](#initialize-and-unseal) describes, by running `bao` through `kubectl exec` instead of a local shell.
+
+### On Kubernetes With Manifests
+
+Skip plain manifests. The Helm chart manages the StatefulSet, the Raft peer list, and the injector and CSI provider webhooks together; a hand-written StatefulSet would still need the same webhook wiring.
+
+### With Docker Compose
+
+Choose Compose for a single dev or lab instance outside Kubernetes; a production cluster still needs Raft and TLS as [Dev Versus Production](#dev-versus-production) describes, which Compose does not provide with more than one replica. Save this as `compose.yaml`:
+
+```yaml
+services:
+  openbao:
+    image: openbao/openbao:2.7.3
+    cap_add:
+      - IPC_LOCK
+    command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: ${BAO_DEV_ROOT_TOKEN_ID}
+    ports:
+      - "8200:8200"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8200/v1/sys/health?standbyok=true"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+```
+
+Generate a root token and keep it in `.env`, which Compose substitutes and never writes into `compose.yaml`:
+
+```console
+$ echo "BAO_DEV_ROOT_TOKEN_ID=$(openssl rand -hex 16)" > .env
+```
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm it answers, unsealed, as dev mode always is:
+
+```console
+$ curl -s http://127.0.0.1:8200/v1/sys/health
+```
+
+Dev mode runs in memory and starts unsealed with a known root token: anything written is gone on restart, and it must never be reachable from outside your workstation. Replace it with Raft storage and a real seal, as [Dev Versus Production](#dev-versus-production) and [Initialize and Unseal](#initialize-and-unseal) describe, before anything but a lab depends on it; see the [cert-manager manual](/docs/cert_manager/) for issuing the TLS certificate a production listener needs.
+
 ### Initialize and Unseal
 
 Initialization happens once per cluster and prints the unseal key shares and the initial root token. Nothing will ever print them again.
@@ -639,17 +810,51 @@ Back up four things and keep them apart: the snapshots, the unseal or recovery k
 
 The CSI driver is the inject-at-runtime tool. It mounts secrets from an external store into a Pod as files on a memory-backed volume, so the values never enter etcd unless you ask. A provider plugin per store (Vault, Azure, GCP, AWS and others) does the fetching; OpenBao is served by the Vault provider.
 
-Add the `secrets-store-csi-driver` chart repository (`https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts`), then install with rotation and Secret syncing turned on (both are off by default):
+## Deploy Secrets Store CSI Driver
+
+The driver is a Kubernetes CSI (Container Storage Interface) driver, so it runs only on Kubernetes; Docker Compose does not apply, and the project ships no plain manifests to apply by hand.
+
+### On Kubernetes With Helm
+
+The project publishes the official chart, [`secrets-store-csi-driver/secrets-store-csi-driver` on Artifact Hub](https://artifacthub.io/packages/helm/secrets-store-csi-driver/secrets-store-csi-driver). Add the chart repository:
 
 ```console
-$ helm install csi-secrets-store secrets-store-csi-driver/secrets-store-csi-driver --namespace kube-system --set syncSecret.enabled=true --set enableSecretRotation=true --set rotationPollInterval=2m
+$ helm repo add secrets-store-csi-driver https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts
 ```
 
-Install the Vault provider from the Vault chart (the OpenBao chart exposes the same `csi.enabled` value):
+Refresh the index:
 
 ```console
-$ helm install vault hashicorp/vault --set "csi.enabled=true"
+$ helm repo update
 ```
+
+Install, pinned to the chart version this manual checked, with rotation and Secret syncing turned on (both are off by default):
+
+```console
+$ helm install csi-secrets-store secrets-store-csi-driver/secrets-store-csi-driver --version 1.6.2 --namespace kube-system --set syncSecret.enabled=true --set enableSecretRotation=true --set rotationPollInterval=2m
+```
+
+Confirm the driver's DaemonSet is ready on every node:
+
+```console
+$ kubectl -n kube-system get pods -l app=secrets-store-csi-driver
+```
+
+Install the Vault provider from the Vault chart, pinned the same way (the OpenBao chart exposes the same `csi.enabled` value):
+
+```console
+$ helm install vault hashicorp/vault --version 0.35.0 --set "csi.enabled=true"
+```
+
+### On Kubernetes With Manifests
+
+Skip plain manifests. The Helm chart is the only install path the project documents.
+
+### With Docker Compose
+
+Skip Compose. The driver is a CSI plugin registered with the kubelet; it has no meaning outside a Kubernetes node.
+
+Rotation and Secret syncing are both off by default, as shown above; turn them on deliberately and confirm `rotationPollInterval` fits the store's own credential lifetime before you rely on it.
 
 Describe what to mount in a `SecretProviderClass`:
 
@@ -725,10 +930,10 @@ Restart a workload by hand after a Secret change:
 $ kubectl rollout restart deployment/<name> -n <namespace>
 ```
 
-Add the `stakater` chart repository (`https://stakater.github.io/stakater-charts`), then install Reloader to do it automatically:
+Add the `stakater` chart repository (`https://stakater.github.io/stakater-charts`), then install Reloader to do it automatically, pinned to the chart version this manual checked:
 
 ```console
-$ helm install reloader stakater/reloader
+$ helm install reloader stakater/reloader --version 2.2.21
 ```
 
 Annotate the workload, not the Secret: `reloader.stakater.com/auto: "true"` restarts it when any Secret or ConfigMap it references changes, and `secret.reloader.stakater.com/reload: "<name>"` limits that to named Secrets. For CSI-mounted secrets, start Reloader with `--enable-csi-integration=true` and use `secretproviderclass.reloader.stakater.com/auto: "true"`; this also needs rotation enabled in the CSI driver. Reloader handles Deployments, StatefulSets, DaemonSets and Argo Rollouts, among others.
@@ -878,6 +1083,11 @@ The commands an operator reaches for most, by tool:
 | Re-encrypt etcd after a key change | `kubectl get secrets -A -o json \| kubectl replace -f -` |
 | Restart after a Secret change | `kubectl rollout restart deployment/<n>` |
 | Scan a repo for leaks | `gitleaks git -v .` |
+| Deploy Sealed Secrets | `helm install sealed-secrets sealed-secrets/sealed-secrets --version 2.22.0 -n kube-system` |
+| Deploy ESO | `helm install external-secrets external-secrets/external-secrets --version 2.15.0 -n external-secrets --create-namespace` |
+| Deploy OpenBao (Kubernetes) | `helm install bao openbao/openbao --version 0.30.8 -n openbao --create-namespace` |
+| Deploy OpenBao (Compose lab) | `docker compose up -d` (dev mode; never expose it) |
+| Deploy the CSI driver | `helm install csi-secrets-store secrets-store-csi-driver/secrets-store-csi-driver --version 1.6.2 -n kube-system` |
 | Fetch the sealing certificate | `kubeseal --fetch-cert > pub-cert.pem` |
 | Seal a manifest | `kubeseal --cert pub-cert.pem --format yaml < secret.yaml` |
 | Re-encrypt with the newest key | `kubeseal --re-encrypt < old.yaml > new.yaml` |
@@ -907,15 +1117,18 @@ Settings to remember:
 - [Encrypting Confidential Data at Rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/) (providers and their ratings, EncryptionConfiguration, key rotation, etcd verification)
 - [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/) (audit policy and API server flags)
 - [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets) (README and controller flags; v0.41.2, 2026-10-26)
+- [`sealed-secrets/sealed-secrets` on Artifact Hub](https://artifacthub.io/packages/helm/sealed-secrets/sealed-secrets) (the official chart, now published from `bitnami.github.io`)
 - [SOPS documentation](https://getsops.io/docs/) and [SOPS repository](https://github.com/getsops/sops) (usage, configuration, key groups, post-quantum age keys; v3.13.3, 2026-07-23)
 - [age](https://github.com/FiloSottile/age) and [age v1.4.0 release notes](https://github.com/FiloSottile/age/releases/tag/v1.4.0) (post-quantum default keys, `age-keygen -pq=false`; 2026-12-01)
 - [Flux SOPS guide](https://fluxcd.io/flux/guides/mozilla-sops/) (age key Secret, Kustomization decryption)
 - [Argo CD secret management](https://argo-cd.readthedocs.io/en/stable/operator-manual/secret-management/) and [KSOPS](https://github.com/viaduct-ai/kustomize-sops) (destination-cluster tools, KSOPS generator)
 - [External Secrets Operator](https://external-secrets.io/latest/) (ExternalSecret, stores, Vault and Kubernetes providers, refresh and creation policies; v2.15.0, 2026-11-10)
+- [`external-secrets/external-secrets` on Artifact Hub](https://artifacthub.io/packages/helm/external-secrets-operator/external-secrets) (the official chart)
 - [OpenBao documentation](https://openbao.org/docs/) and [releases](https://github.com/openbao/openbao/releases) (server, operator, kv, policies, Kubernetes auth, audit, raft, seals, agent; v2.7.3, 2026-11-19)
 - [Vault documentation](https://developer.hashicorp.com/vault/docs) (Kubernetes auth roles and audience, CSI provider parameters, agent injector annotations; 2.2.2, 2026-11-12)
 - [OpenBao Helm chart](https://github.com/openbao/openbao-helm) (chart repository and values)
 - [Secrets Store CSI Driver](https://secrets-store-csi-driver.sigs.k8s.io/) (installation, rotation, sync as Kubernetes Secret, troubleshooting; v1.6.2, 2026-11-05)
+- [`secrets-store-csi-driver/secrets-store-csi-driver` on Artifact Hub](https://artifacthub.io/packages/helm/secrets-store-csi-driver/secrets-store-csi-driver) (the official chart)
 - [Reloader](https://github.com/stakater/Reloader) (annotations, CSI integration flag, installation; v1.4.25, 2026-11-20)
 - [gitleaks](https://github.com/gitleaks/gitleaks) and [git-filter-repo](https://github.com/newren/git-filter-repo) (history scanning and rewriting)
 - [Docker build secrets](https://docs.docker.com/build/building/secrets/) (BuildKit secret mounts)

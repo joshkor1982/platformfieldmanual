@@ -3,7 +3,7 @@ title: "Databases Field Manual"
 description: "Choose the right database family, then run PostgreSQL like an operator: triage, connections, locks, slow queries, vacuum, replication and pgBackRest, plus safe SQLite backups."
 sidebar:
   label: "Databases"
-  order: 47
+  order: 65
 ---
 
 Download the [Databases PDF](/field-manuals/databases.pdf) for offline use, the [EPUB](/field-manuals/epub/databases.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#databases-field-manual).
@@ -12,7 +12,7 @@ Download the [Databases PDF](/field-manuals/databases.pdf) for offline use, the 
 
 This manual covers two things. First, the database landscape as decision tables: nine families, what each one is for, the leading open-source pick in each, and when not to reach for it. Second, PostgreSQL as the worked example for operating a database: triage, connections, locks, slow queries, vacuum, replication and physical backups with pgBackRest, followed by a short section on backing up SQLite safely. It leaves out schema design, SQL tuning beyond `EXPLAIN`, and managed cloud databases ([the AWS manual](/docs/aws/) maps those services). Backup principles such as the 3-2-1 rule, recovery objectives and restore drills belong to [the Backup and Recovery manual](/docs/backup_recovery/). You need a Linux shell ([the Linux and systemd manual](/docs/linux_systemd/)) and `psql` access to a PostgreSQL server.
 
-Versions, defaults and commands were checked against each project's official documentation on 2026-12-09. The manual was written against **PostgreSQL 19** (19.0, released 2026-11-19) and **PostgreSQL 18** (18.7), **pgBackRest 2.60.1**, **PgBouncer 1.26.1** and **SQLite 3.55.0**. Every `psql` query shown works on PostgreSQL 15 through 19 unless a version is named inline. Placeholders sit in angle brackets: `<db>` is a database name, `<pid>` a backend process ID, `<table>` a table name.
+Versions, defaults and commands were checked against each project's official documentation on 2026-12-12. The manual was written against **PostgreSQL 19** (19.0, released 2026-11-19) and **PostgreSQL 18** (18.7), **pgBackRest 2.60.1**, **PgBouncer 1.26.1** and **SQLite 3.55.0**. The deploy section was checked against **CloudNativePG 1.31.0** (Helm chart `cloudnative-pg` version 0.30.0) and the `postgres:19` Docker Hub image. Every `psql` query shown works on PostgreSQL 15 through 19 unless a version is named inline. Placeholders sit in angle brackets: `<db>` is a database name, `<pid>` a backend process ID, `<table>` a table name.
 
 ## What It Is
 
@@ -74,6 +74,167 @@ $ psql -c "SHOW server_version;"
 ```
 
 A major upgrade needs one of three paths: `pg_dumpall` and restore, `pg_upgrade` (which rewrites the catalog in place and is the fast path for large clusters), or logical replication into a new server. Read the "Migration" section of the target release's notes first. PostgreSQL 19, for example, always runs with `standard_conforming_strings` on, so make dumps for it with the PostgreSQL 19 `pg_dump`, not the old server's copy. It also raises the default `max_locks_per_transaction` from 64 to 128 and turns JIT compilation off by default.
+
+## Deploy PostgreSQL
+
+PostgreSQL runs as an ordinary server process, so all three deployment methods in this manual apply. On Kubernetes, install it through the CloudNativePG operator, with Helm or with CloudNativePG's own install manifest; either path gives you the same operator and the same `Cluster` custom resource (CRD, the schema Kubernetes uses to recognize a new kind of object), never a hand-written StatefulSet. On a single machine or for a quick lab, Docker Compose runs the official `postgres` image directly.
+
+### On Kubernetes With Helm
+
+Choose this when you already manage other cluster add-ons with Helm and want the operator's lifecycle, upgrades and values tracked the same way. CloudNativePG publishes the official chart, [`cloudnative-pg/cloudnative-pg` on Artifact Hub](https://artifacthub.io/packages/helm/cloudnative-pg/cloudnative-pg), which installs the CloudNativePG operator: the controller that watches for `Cluster` objects and creates, fails over and upgrades the PostgreSQL instances behind them. Chart 0.30.0 installs operator version 1.31.0, the current release as of this check, which added support for PostgreSQL 19.
+
+Add the chart repository:
+
+```console
+$ helm repo add cnpg https://cloudnative-pg.github.io/charts
+```
+
+Pull the current chart index:
+
+```console
+$ helm repo update cnpg
+```
+
+Save the settings worth changing from the chart defaults as `values.yaml`. The defaults have no resource requests, so a shared lab cluster benefits from a cap:
+
+```yaml
+# Resource requests and limits for the operator's own controller pod.
+# The chart ships with none set.
+resources:
+  requests:
+    cpu: 100m
+    memory: 200Mi
+  limits:
+    cpu: 500m
+    memory: 500Mi
+```
+
+Install the operator, pinned to the chart version you verified, into its own namespace:
+
+```console
+$ helm upgrade --install cnpg cnpg/cloudnative-pg --version 0.30.0 --namespace cnpg-system --create-namespace -f values.yaml
+```
+
+Confirm the controller pod is running:
+
+```console
+$ kubectl get pods -n cnpg-system
+```
+
+The operator is running but has not started a database yet. Create a `Cluster` to get one. Save this as `cluster.yaml`. It pins the PostgreSQL major version explicitly rather than relying on the operator's default, in keeping with the immutable infrastructure practice of always naming the exact image a cluster runs:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: postgres-lab
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg-lab
+  namespace: postgres-lab
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie
+  storage:
+    size: 1Gi
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f cluster.yaml
+```
+
+Watch the instance pod come up:
+
+```console
+$ kubectl get pods -n postgres-lab
+```
+
+Check the cluster object itself. Its `STATUS` column reports `Cluster in healthy state` once the primary is ready, with no extra tooling required:
+
+```console
+$ kubectl get cluster -n postgres-lab
+```
+
+For deeper detail, the `kubectl cnpg status pg-lab -n postgres-lab` command adds replication slot status, backup configuration and per-instance roles, but it needs the separate `cnpg` kubectl plugin (installed from Krew, Homebrew or CloudNativePG's install script), so treat it as optional beyond the `kubectl get cluster` check above.
+
+### On Kubernetes With Manifests
+
+CloudNativePG also ships an official static install manifest as a release asset on GitHub, so you can install the same operator without Helm. Download and apply the manifest for the version you verified. CloudNativePG's own install instructions require `--server-side` for this apply; client-side apply is not supported for this manifest:
+
+```console
+$ kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.31/releases/cnpg-1.31.0.yaml
+```
+
+Confirm the controller pod is running, the same check as the Helm path:
+
+```console
+$ kubectl get pods -n cnpg-system
+```
+
+This is the same operator and the same `Cluster` CRD as the Helm installation, only applied as a single bundle instead of a chart release. Create the same cluster:
+
+```console
+$ kubectl apply -f cluster.yaml
+```
+
+Confirm it reaches a healthy state:
+
+```console
+$ kubectl get cluster -n postgres-lab
+```
+
+### With Docker Compose
+
+Choose this for a single-node PostgreSQL on your own machine or CI runner, with no Kubernetes involved. PostgreSQL 19 (19.0) has a stable `postgres:19` tag on the official Docker Hub image as of this check. Save this as `compose.yaml`. Images from PostgreSQL 18 onward store data under a major-version subdirectory, so the named volume mounts the parent directory, `/var/lib/postgresql`, not the old `/var/lib/postgresql/data` path; mounting the old path directly leaves a stray `data` directory that the entrypoint refuses to start against:
+
+```yaml
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_PASSWORD: changeme
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  pg-data:
+```
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm PostgreSQL itself answers:
+
+```console
+$ docker compose exec postgres pg_isready -U postgres
+```
+
+```text
+/var/run/postgresql:5432 - accepting connections
+```
+
+These steps are a lab starting point, not a production design. A production cluster needs more than one instance with CloudNativePG managing failover, TLS between the application and the database (see [the TLS Certificates manual](/docs/tls_certificates/)), the database password and connection string kept out of the manifest (see [the Secrets manual](/docs/secrets/)), and the pgBackRest backup strategy this manual covers later in [Backup: `pg_dump` Versus pgBackRest, in Brief](#backup-pg_dump-versus-pgbackrest-in-brief) rather than the single data volume shown here.
 
 ## Triage Order
 
@@ -319,7 +480,7 @@ Drop an abandoned slot:
 $ psql -c "SELECT pg_drop_replication_slot('<slot_name>');"
 ```
 
-Replication is not high availability by itself; something has to detect a failed primary and promote a standby. Patroni (with etcd or Consul as its consensus store, see [the etcd manual](/docs/etcd/)) is the standard answer on virtual machines, and CloudNativePG is the Kubernetes operator that manages the whole lifecycle declaratively. Whichever you run, rehearse a failover on purpose before you need one.
+Replication is not high availability by itself; something has to detect a failed primary and promote a standby. Patroni (with etcd or Consul as its consensus store, see [the etcd manual](/docs/etcd/)) is the standard answer on virtual machines, and CloudNativePG is the Kubernetes operator that manages the whole lifecycle declaratively; [Deploy PostgreSQL](#deploy-postgresql) covers installing it. Whichever you run, rehearse a failover on purpose before you need one.
 
 Replication is also not backup. A standby replays a `DROP TABLE` within milliseconds.
 
@@ -423,6 +584,24 @@ For copying a live database to another host over SSH, SQLite 3.47.0 and later in
 
 ## When It Breaks
 
+### The Cluster Never Reaches Healthy State
+
+Symptom: after installing CloudNativePG and applying a `Cluster`, `kubectl get cluster -n postgres-lab` keeps reporting a status other than `Cluster in healthy state`, and `kubectl get pods -n postgres-lab` shows the instance pod stuck.
+
+Likely causes, in order: the instance pod is `Pending` because its PersistentVolumeClaim has nothing to bind to, which happens on a lab cluster with no default `StorageClass`; the operator pod in `cnpg-system` is not ready yet, so its validating webhook rejects the `Cluster`; or the pinned PostgreSQL image failed to pull. Check the PVC first, since it is the most common cause on a fresh lab cluster:
+
+```console
+$ kubectl get pvc -n postgres-lab
+```
+
+A PVC stuck `Pending` confirms the storage cause; set `storage.storageClassName` in the `Cluster` to a class that exists on your cluster, or enable a default `StorageClass` before retrying. If the PVC is bound, check the operator itself:
+
+```console
+$ kubectl get pods -n cnpg-system
+```
+
+Fix a not-ready operator pod before touching the `Cluster` again; its logs name the failure (webhook certificate, image pull or resource limits).
+
 ### Connections Exhausted
 
 Symptom: `FATAL: sorry, too many clients already`, or `FATAL: too many connections for role "<role>"` when a per-role limit is set.
@@ -513,6 +692,14 @@ The most common root cause is a gap in WAL archiving: `archive_command` failed f
 
 | Task | Command |
 | --- | --- |
+| Install CloudNativePG with Helm | `helm upgrade --install cnpg cnpg/cloudnative-pg --version 0.30.0 --namespace cnpg-system --create-namespace -f values.yaml` |
+| Install CloudNativePG from the official manifest | `kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.31/releases/cnpg-1.31.0.yaml` |
+| Create a PostgreSQL cluster | `kubectl apply -f cluster.yaml` |
+| Verify the operator is running | `kubectl get pods -n cnpg-system` |
+| Verify a cluster is healthy | `kubectl get cluster -n postgres-lab` |
+| Start a lab PostgreSQL with Compose | `docker compose up -d` |
+| Verify the Compose container | `docker compose ps` |
+| Verify PostgreSQL answers | `docker compose exec postgres pg_isready -U postgres` |
 | Server version | `SHOW server_version;` |
 | Connection info | `psql -c '\conninfo'` |
 | Connections by state | `SELECT datname, state, count(*) FROM pg_stat_activity GROUP BY datname, state;` |
@@ -543,6 +730,9 @@ The most common root cause is a gap in WAL archiving: `archive_command` failed f
 
 ## Sources
 
+- [`cloudnative-pg/cloudnative-pg` Helm chart on Artifact Hub](https://artifacthub.io/packages/helm/cloudnative-pg/cloudnative-pg): the official chart, its current version and the operator version it installs.
+- [CloudNativePG installation and upgrades](https://cloudnative-pg.io/docs/1.31/installation_upgrade/) and [CloudNativePG 1.31 release notes](https://cloudnative-pg.io/docs/1.31/release_notes/v1.31/): the manifest install command and PostgreSQL 19 support.
+- [Official `postgres` Docker image](https://hub.docker.com/_/postgres): supported tags, environment variables and the PostgreSQL 18+ data directory layout.
 - [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/): five-year support, current minor releases and end-of-life dates.
 - [PostgreSQL 19 release notes](https://www.postgresql.org/docs/19/release-19.html): release date, `REPACK`, and the migration incompatibilities.
 - [PostgreSQL cumulative statistics views](https://www.postgresql.org/docs/current/monitoring-stats.html): `pg_stat_activity`, `pg_stat_replication`, `pg_stat_archiver` and the lag columns.

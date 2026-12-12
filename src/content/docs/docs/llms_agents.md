@@ -3,16 +3,16 @@ title: "LLMs and Agents Field Manual"
 description: "How a language model works, choosing and pinning one by evaluation, prompting, tool use and the Model Context Protocol, and running agents safely against prompt injection."
 sidebar:
   label: "LLMs and Agents"
-  order: 71
+  order: 100
 ---
 
 Download the [LLMs and Agents PDF](/field-manuals/llms_agents.pdf) for offline use, the [EPUB](/field-manuals/epub/llms_agents.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#llms-and-agents-field-manual).
 
 ## About This Manual
 
-This manual covers working with large language models (LLMs) and the agents built on them: how a model produces text, how to choose and pin a model by evaluation, how to write prompts, how tool use and the Model Context Protocol (MCP) work, how to run agents without handing them more power than you can afford to lose, how to run models locally, and how to evaluate their output. It does not teach one vendor's API or SDK, and it does not cover training or fine-tuning models. It is for a platform engineer who uses coding agents or builds features on hosted models. You should know how a [CI pipeline](/docs/pipelines/) works and how your team handles [secrets](/docs/secrets/).
+This manual covers working with large language models (LLMs) and the agents built on them: how a model produces text, how to choose and pin a model by evaluation, how to write prompts, how tool use and the Model Context Protocol (MCP) work, how to run agents without handing them more power than you can afford to lose, how to run models locally and deploy that server with Helm or Docker Compose, and how to evaluate their output. It does not teach one vendor's API or SDK, and it does not cover training or fine-tuning models. It is for a platform engineer who uses coding agents or builds features on hosted models. You should know how a [CI pipeline](/docs/pipelines/) works and how your team handles [secrets](/docs/secrets/).
 
-Provider documentation, the MCP specification and the OWASP list were checked on 2026-12-09. Model names, prices and limits change every few months, so this manual teaches the mechanics and points you to the page to check for the current names. It describes MCP specification revision 2026-07-28, which runs over JSON-RPC 2.0, and the OWASP Top 10 for LLM Applications 2026 (published 2026-08-04).
+Provider documentation, the MCP specification and the OWASP list were checked on 2026-12-09. Model names, prices and limits change every few months, so this manual teaches the mechanics and points you to the page to check for the current names. It describes MCP specification revision 2026-07-28, which runs over JSON-RPC 2.0, and the OWASP Top 10 for LLM Applications 2026 (published 2026-08-04). The Deploy a Local Model Server section pins the [`otwld/ollama` chart](https://artifacthub.io/packages/helm/ollama-helm/ollama) version 1.97.0 (Ollama 0.40.22) and the [`vllm-production-stack/vllm-stack` chart](https://artifacthub.io/packages/helm/vllm-production-stack/vllm-stack) version 0.1.14 with the official `vllm/vllm-openai:v0.35.0` image, checked against those charts and the Ollama and vLLM release pages on 2026-12-12.
 
 ## What an LLM Is
 
@@ -206,6 +206,196 @@ Know your effective context window. A runtime often caps it below what the model
 
 Local inference is also the best lab for the ideas in [What an LLM Is](#what-an-llm-is), because it is the only place you control every variable: one machine, one process, a fixed seed, and a setting for everything a hosted API hides behind defaults.
 
+## Deploy a Local Model Server
+
+The rest of this manual applies equally to a hosted API and a local model; this section is about getting Ollama or vLLM running so you have something to point a client at. Both are services, so they take Helm, Kubernetes manifests or Docker Compose like any other service; which one fits depends on whether you need a GPU server for many users (vLLM) or a single-host runtime for development and disconnected work (Ollama).
+
+### Ollama
+
+**On Kubernetes with Helm.**
+
+No chart ships from the Ollama project itself. The de facto standard is the community chart maintained by OTWLD, [`otwld/ollama` on Artifact Hub](https://artifacthub.io/packages/helm/ollama-helm/ollama); say so plainly when you adopt it, since nobody at Ollama is responsible for its upkeep. Add the repository:
+
+```console
+$ helm repo add otwld https://helm.otwld.com/
+```
+
+Fetch the current index:
+
+```console
+$ helm repo update
+```
+
+Save the settings you actually change: a GPU for real model sizes, persistent storage so pulled models survive a pod restart, and the models to pull at startup:
+
+```yaml
+# values.yaml
+ollama:
+  gpu:
+    enabled: true          # false runs on CPU only, much slower for anything but tiny models
+    type: 'nvidia'
+    number: 1
+  models:
+    pull:
+      - llama3.2
+
+persistentVolume:
+  enabled: true
+  size: 50Gi
+```
+
+Install chart version 1.97.0, which pins Ollama app version 0.40.22, the current stable release:
+
+```console
+$ helm upgrade --install ollama otwld/ollama --version 1.97.0 --namespace ollama --create-namespace -f values.yaml
+```
+
+Confirm the pod is running:
+
+```console
+$ kubectl -n ollama get pods
+```
+
+**With Docker Compose.**
+
+For a single host or a laptop, run the official image directly, with a named volume so pulled models survive a container restart:
+
+```yaml
+# compose.yaml
+services:
+  ollama:
+    image: ollama/ollama:0.40.22
+    volumes:
+      - ollama-data:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  ollama-data:
+```
+
+GPU acceleration under Compose needs the host's NVIDIA Container Toolkit and a `deploy.resources.reservations.devices` block, which the [Ollama Docker image documentation](https://hub.docker.com/r/ollama/ollama) covers; the CPU-only service above is enough to prove the API answers.
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm the OpenAI-compatible API answers:
+
+```console
+$ curl -s http://localhost:11434/v1/models
+```
+
+Kubernetes manifests do not apply here: the community chart already codifies the probes, the model-pull init logic and the GPU resource claims a hand-written Deployment would otherwise reimplement, so there is nothing a plain manifest does better.
+
+### vLLM
+
+**On Kubernetes with Helm.**
+
+vLLM's own project publishes the Helm chart, [`vllm-production-stack/vllm-stack` on Artifact Hub](https://artifacthub.io/packages/helm/vllm-production-stack/vllm-stack), under its production-stack repository. It is the only supported way to run it on Kubernetes; there is no plain-manifest path, because the chart's router and KV-cache coordination between replicas have no simpler equivalent. Add the repository:
+
+```console
+$ helm repo add vllm https://vllm-project.github.io/production-stack
+```
+
+Fetch the current index:
+
+```console
+$ helm repo update
+```
+
+The chart's default `modelSpec` example pulls a third-party image tagged `latest`; override both to the project's own image and a pinned version before you rely on it:
+
+```yaml
+# values.yaml
+servingEngineSpec:
+  modelSpec:
+    - name: "llama3"
+      repository: "vllm/vllm-openai"
+      tag: "v0.35.0"
+      modelURL: "meta-llama/Llama-3.1-8B-Instruct"
+      replicaCount: 1
+      requestCPU: 4
+      requestMemory: "16Gi"
+      requestGPU: 1
+      pvcStorage: "50Gi"
+```
+
+Install chart version 0.1.14:
+
+```console
+$ helm upgrade --install vllm vllm/vllm-stack --version 0.1.14 --namespace vllm --create-namespace -f values.yaml
+```
+
+Confirm the pods are running:
+
+```console
+$ kubectl -n vllm get pods
+```
+
+**With Docker Compose.**
+
+For a single GPU host, run the official image directly, with a named volume for the Hugging Face model cache so a restart does not re-download the model:
+
+```yaml
+# compose.yaml
+services:
+  vllm:
+    image: vllm/vllm-openai:v0.35.0
+    volumes:
+      - vllm-cache:/root/.cache/huggingface
+    ports:
+      - "8000:8000"
+    command:
+      - --model
+      - meta-llama/Llama-3.1-8B-Instruct
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  vllm-cache:
+```
+
+This also needs the host's NVIDIA Container Toolkit and a GPU reservation in the service, the same requirement as Ollama above.
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container is healthy:
+
+```console
+$ docker compose ps
+```
+
+Confirm the OpenAI-compatible API answers:
+
+```console
+$ curl -s http://localhost:8000/v1/models
+```
+
+These are a lab starting point. For a team-facing deployment, size GPU memory from the model's real weight and KV-cache footprint rather than guessing, put the model weights on fast local storage, and keep any API key the service requires out of `values.yaml` and `compose.yaml`; [the Secrets manual](/docs/secrets/) covers where that belongs.
+
 ## Evaluating Agent Output
 
 Every earlier section ends in the same advice: measure. An evaluation ("eval") is a golden set, a fixed collection of real inputs with known-good expected outputs, graded the cheapest way that still captures the requirement. Teams that ship reliable LLM features have evals; teams that ship by impression do not.
@@ -237,6 +427,18 @@ Overflow is the hard cap: once the window fills, the harness drops or compacts t
 Symptom: the agent tries an approach, fails, tries a near-identical approach, fails the same way, and the session fills with small variations that never escape the loop.
 
 Each repetition makes the next more probable, and the model keeps sampling the neighborhood of what already failed instead of changing strategy. More time will not fix it, because the agent has no new information to act on. In order of preference: make the tool return new information instead of a bare failure code (the failing assertion, not "exit 1"); instruct the agent to change strategy after a fixed number of failures; add a harness-level halt on repeated near-identical actions; and, failing those, interrupt and restate the problem instead of granting more runway. When the difference between consecutive attempts is tiny, the agent is thrashing, not converging.
+
+### A Local Model Server Pod Stays Pending
+
+Symptom: `kubectl get pods` shows the Ollama or vLLM pod stuck `Pending` after `helm upgrade --install`.
+
+Cause, almost always: the chart requested a GPU (`ollama.gpu.enabled` or a model's `requestGPU`) and no node advertises one, or the node pool has fewer GPUs free than requested. Check what the scheduler could not satisfy:
+
+```console
+$ kubectl describe pod -l app.kubernetes.io/name=ollama
+```
+
+Confirm a GPU-enabled node pool exists and reports the resource (`nvidia.com/gpu` by default) with `kubectl describe node <node>`, or set `ollama.gpu.enabled: false` for a CPU-only lab instance; vLLM has no CPU-only path, since the serving engine's whole purpose is GPU batching.
 
 ### Requests Fail or Output Shifts After a Model Change
 
@@ -270,6 +472,15 @@ Return here before you adopt a model, give an agent new access, or install an MC
 8. The agent runs in a sandbox whose worst case you can accept.
 9. The golden set includes an injection canary and runs on every change.
 
+### Deploying a Local Model Server
+
+| Task | Command |
+| --- | --- |
+| Install Ollama with Helm | `helm upgrade --install ollama otwld/ollama --version 1.97.0 -n ollama --create-namespace -f values.yaml` |
+| Install vLLM with Helm | `helm upgrade --install vllm vllm/vllm-stack --version 0.1.14 -n vllm --create-namespace -f values.yaml` |
+| Start either with Compose | `docker compose up -d` |
+| Check the OpenAI-compatible API | `curl -s http://<host>:<port>/v1/models` |
+
 ### MCP at a Glance
 
 | Item | Value |
@@ -298,3 +509,6 @@ Return here before you adopt a model, give an agent new access, or install an MC
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) and the [GGUF format specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md): local inference and the single-file model format.
 - [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility) and [Ollama context length](https://docs.ollama.com/context-length): the `/v1/` API, default context sizes and `OLLAMA_CONTEXT_LENGTH`.
 - [vLLM documentation](https://docs.vllm.ai/): serving models to many concurrent users.
+- [`otwld/ollama` on Artifact Hub](https://artifacthub.io/packages/helm/ollama-helm/ollama) and the [Ollama Docker image](https://hub.docker.com/r/ollama/ollama): the community Helm chart and the official container image.
+- [vLLM production stack](https://github.com/vllm-project/production-stack) and [`vllm-stack` on Artifact Hub](https://artifacthub.io/packages/helm/vllm-production-stack/vllm-stack): the project's own Helm chart for serving vLLM on Kubernetes.
+- [vLLM Docker image](https://hub.docker.com/r/vllm/vllm-openai): the official OpenAI-compatible server image used in the Helm values and the Compose deployment.

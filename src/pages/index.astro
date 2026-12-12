@@ -6,6 +6,7 @@ import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import ThemeBoot from '../components/ThemeBoot.astro';
 import Cover from '../components/Cover.astro';
+import CategoryIcon from '../components/CategoryIcon.astro';
 import { loadCatalog } from '../lib/catalog';
 import { CATEGORIES } from '../lib/categories.mjs';
 
@@ -13,8 +14,7 @@ const { modules } = await loadCatalog();
 const bySlug = new Map(modules.map((m) => [m.url.replace(/^\/docs\//, '').replace(/\/$/, ''), m]));
 const tiles = CATEGORIES.map((c) => ({
   ...c,
-  count: c.slugs.length,
-  covers: c.slugs.slice(0, 3),
+  count: c.slugs.filter((s) => bySlug.has(s)).length,
 }));
 const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: 'complete-field-manual' };
 
@@ -42,10 +42,10 @@ const description = 'The field manual library for platform engineers: one manual
       <section class="hero">
         <img class="hero-logo pfm-l" src="/pfm-logo-ink.png" alt="PFM: Platform Field Manual" width="1146" height="431" />
         <img class="hero-logo pfm-d" src="/pfm-logo-new.png" alt="PFM: Platform Field Manual" width="1146" height="431" />
-        <h1>Engineering knowledge that works when the network does not. One manual per tool, written for platform engineers at the tactical edge, with or without Kubernetes.</h1>
+        <h1>Built first for platform engineers at the edge.</h1>
         <div class="cta">
           <a class="btn btn-primary" href={library.url}>Read the Complete Edition</a>
-          <a class="btn btn-ghost" href="/manuals/">Browse All Manuals</a>
+          <a class="btn btn-primary" href="/manuals/">Browse All Manuals</a>
         </div>
       </section>
 
@@ -54,14 +54,12 @@ const description = 'The field manual library for platform engineers: one manual
           <div class="band-head">
             <h2 id="catHeading">Choose a Category</h2>
             <span class="rule" aria-hidden="true"></span>
-            <a class="btn btn-ghost btn-small" href="/manuals/">View All {bySlug.size} Manuals</a>
+            <a class="btn btn-primary btn-small" href="/manuals/">View All {bySlug.size} Manuals</a>
           </div>
           <div class="tiles">
             {tiles.map((t) => (
               <a class="tile" href={`/category/${t.key}/`}>
-                <span class="tile-covers" aria-hidden="true">
-                  {t.covers.map((s) => <Cover slug={s} />)}
-                </span>
+                <CategoryIcon name={t.key} />
                 <h3>{t.title}</h3>
                 <p>{t.blurb}</p>
                 <span class="tile-foot"><b>{t.count}</b> manual{t.count === 1 ? '' : 's'} <span class="tile-go">Open</span></span>
@@ -78,8 +76,8 @@ const description = 'The field manual library for platform engineers: one manual
               <p>Every manual in one bound edition, in reading order, with a single index. The whole library offline.</p>
               <div class="complete-actions">
                 <a class="btn btn-primary btn-small" href={library.url}>Read Online</a>
-                <a class="btn btn-ghost btn-small" href={library.pdf} download>Download PDF</a>
-                <a class="btn btn-ghost btn-small" href={library.epub} download>Download EPUB</a>
+                <a class="btn btn-primary btn-small" href={library.pdf} download>Download PDF</a>
+                <a class="btn btn-primary btn-small" href={library.epub} download>Download EPUB</a>
               </div>
             </div>
           </div>

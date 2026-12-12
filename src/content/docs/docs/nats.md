@@ -3,7 +3,7 @@ title: "NATS Field Manual"
 description: "Run NATS Server 2.15 with JetStream: core and durable delivery, streams and consumers, restart and backup, sites that keep working while disconnected, and the failures you will meet."
 sidebar:
   label: "NATS"
-  order: 52
+  order: 71
 ---
 
 Download the [NATS PDF](/field-manuals/nats.pdf) for offline use, the [EPUB](/field-manuals/epub/nats.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#nats-field-manual).
@@ -12,7 +12,7 @@ Download the [NATS PDF](/field-manuals/nats.pdf) for offline use, the [EPUB](/fi
 
 This manual covers operating NATS from a shell: the difference between Core NATS delivery and durable JetStream acceptance, a single-server lab with a stream and a consumer, restart and backup, designing a site that keeps working while its uplink is down, subject permissions, and the failures you meet most. It is for an engineer who runs NATS servers, not for client library development. The lab needs two terminals, a writable scratch directory and free loopback ports 4222 and 8222; no Kubernetes cluster is required. [The Networking manual](/docs/networking/) and [the TLS Certificates manual](/docs/tls_certificates/) cover the connection paths and trust stores this manual assumes.
 
-The manual was written against **NATS Server 2.15.3**, released 2026-11-11, and **NATS CLI 0.5.2**, released 2026-11-18, and checked against the official NATS documentation on 2026-12-09. The server (`nats-server`) and the command-line tool (`nats`) are separate programs with separate version numbers; pin both.
+The manual was written against **NATS Server 2.15.3**, released 2026-11-11, and **NATS CLI 0.5.2**, released 2026-11-18, and checked against the official NATS documentation on 2026-12-12. The server (`nats-server`) and the command-line tool (`nats`) are separate programs with separate version numbers; pin both. The Deploy NATS section was checked against NATS Helm chart **2.15.3**, which installs NATS Server 2.15.3 by default, and the `nats:2.15.3-alpine` container image.
 
 ## What It Is
 
@@ -74,7 +74,7 @@ Confirm the CLI version:
 nats --version
 ```
 
-For a quick experiment, the official container image runs the server without installing anything: `docker run -p 4222:4222 -p 8222:8222 nats:2.15.3 -js -m 8222`.
+For a quick experiment, the official container image runs the server without installing anything: `docker run -p 4222:4222 -p 8222:8222 nats:2.15.3 -js -m 8222`. With Docker Compose in Deploy NATS keeps that same image's data across a restart.
 
 ## Start a Loopback Lab
 
@@ -226,6 +226,258 @@ A database consumer can store the event ID and the state change in one transacti
 When a database change must produce a message, use an **outbox**: write the message to a table in the same transaction as the business change, and let a separate process publish from that table until it gets a PubAck. [The Event-Driven Architecture manual](/docs/event_driven/) covers the outbox and idempotent consumer patterns in depth.
 
 Treat ordering as a business requirement. Concurrent workers, retries and multiple producers can finish events in a different order from the one they were published in. Include a version or sequence number when stale updates must be rejected, and decide how to repair gaps rather than skipping them silently.
+
+## Deploy NATS
+
+Every exercise so far ran against the loopback server from Start a Loopback Lab: one process bound to `127.0.0.1`, gone the moment you stop it. A platform needs a NATS server other machines can reach, storage that survives a restart, and something that keeps the process running when it crashes. This section deploys that server. The sections that follow, starting with Prove Restart and Recovery, apply to this deployed server, not to the loopback lab. If you have not worked with Kubernetes before, [the Kubernetes Field Manual](/docs/kubernetes/) covers Pods, Services and persistent volumes before you need them here.
+
+NATS is a single server binary with no required controller or operator, so all three common deployment methods apply: Kubernetes with Helm, Kubernetes with plain manifests, and Docker Compose. Pick Helm when the cluster already manages other workloads with it and you want its persistent volume claim and health probes set up for you. Pick plain manifests when you want to see and change every field, or the cluster has no Helm. Pick Compose for a single host outside Kubernetes, such as a site gateway or a development machine.
+
+### On Kubernetes With Helm
+
+The NATS project publishes the official chart, [`nats/nats` on Artifact Hub](https://artifacthub.io/packages/helm/nats/nats), from the [`nats-io/k8s` repository](https://github.com/nats-io/k8s). Choose it when the cluster already uses Helm: the chart wires up a PersistentVolumeClaim (a PVC, a request for durable storage that Kubernetes binds to an actual disk), readiness and liveness probes against `/healthz`, and a graceful shutdown hook, so you do not write any of that by hand.
+
+Add the chart repository:
+
+```console
+$ helm repo add nats https://nats-io.github.io/k8s/helm/charts/
+```
+
+Update your local copy of the chart index:
+
+```console
+$ helm repo update nats
+```
+
+Save the settings you are changing from the chart's defaults as `values.yaml`. This turns on JetStream with file storage, the same persistence the loopback lab's `store_dir` setting gave one server, and requests a 10Gi volume for it:
+
+```yaml
+config:
+  jetstream:
+    # Turn on JetStream, the persistence layer the loopback lab already used.
+    enabled: true
+    fileStore:
+      # Store streams on disk, inside the pod's persistent volume, not only in memory.
+      enabled: true
+      pvc:
+        # Size this from your own retention arithmetic; see Size Storage and Watch the Right Numbers.
+        size: 10Gi
+        # Leave empty to use the cluster's default storage class, or name one here.
+        storageClassName: ""
+```
+
+Install the chart into its own namespace, pinned to the chart version this manual checked:
+
+```console
+$ helm upgrade --install nats nats/nats --version 2.15.3 --namespace nats --create-namespace -f values.yaml
+```
+
+Wait for the server's pod to report ready:
+
+```console
+$ kubectl get pods --namespace nats
+```
+
+In a separate terminal, forward the monitoring port to your workstation:
+
+```console
+$ kubectl port-forward --namespace nats svc/nats 8222:8222
+```
+
+Query the health endpoint the same way the loopback lab did:
+
+```console
+$ curl --fail http://127.0.0.1:8222/healthz
+```
+
+A healthy server returns `{"status":"ok"}`. The chart's version and the NATS Server version it installs track together: chart **2.15.3** installs NATS Server **2.15.3** by default, in the `nats:2.15.3-alpine` image. Pin the chart version with `--version` on every install and upgrade, the same way you pin the `nats-server` and `nats` binaries.
+
+### On Kubernetes With Manifests
+
+NATS needs no operator or controller for a single server, so plain YAML works as well as the chart. The official Dockerfile for the `nats:2.15.3-alpine` image carries no `USER` instruction, so the container runs as root unless the pod says otherwise; the manifest below sets a non-root user explicitly. It uses a StatefulSet, the Kubernetes workload for a pod that needs a stable identity and its own persistent storage, a headless Service (one with no cluster IP, so a client reaches the pod by its own stable name instead of a load-balanced address), and a ConfigMap, a Kubernetes object that stores configuration text and mounts it into a pod as a file.
+
+Save this as `nats-manifests.yaml`. The ConfigMap reuses the `server.conf` shape from Start a Loopback Lab, with the bind address changed from `127.0.0.1` to `0.0.0.0` for a container and `store_dir` pointing at the mounted volume instead of a relative path:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nats-lab
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats-config
+  namespace: nats-lab
+data:
+  server.conf: |
+    server_name: nats-lab-0
+    host: 0.0.0.0
+    port: 4222
+    http: 0.0.0.0:8222
+    jetstream {
+      store_dir: "/data"
+      max_memory_store: 64MB
+      max_file_store: 256MB
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  namespace: nats-lab
+  labels:
+    app: nats
+spec:
+  clusterIP: None
+  selector:
+    app: nats
+  ports:
+    - name: client
+      port: 4222
+    - name: monitor
+      port: 8222
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nats
+  namespace: nats-lab
+spec:
+  serviceName: nats
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nats
+  template:
+    metadata:
+      labels:
+        app: nats
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: nats
+          image: nats:2.15.3-alpine
+          args: ["--config", "/etc/nats/server.conf"]
+          ports:
+            - name: client
+              containerPort: 4222
+            - name: monitor
+              containerPort: 8222
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nats
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8222
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8222
+            initialDelaySeconds: 10
+            periodSeconds: 20
+      volumes:
+        - name: config
+          configMap:
+            name: nats-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f nats-manifests.yaml
+```
+
+Wait for the StatefulSet's pod to report ready:
+
+```console
+$ kubectl rollout status statefulset/nats --namespace nats-lab
+```
+
+Forward the monitoring port and check health the same way as the Helm install:
+
+```console
+$ kubectl port-forward --namespace nats-lab svc/nats 8222:8222
+```
+
+```console
+$ curl --fail http://127.0.0.1:8222/healthz
+```
+
+This StatefulSet runs one replica, consistent with the single server this manual teaches throughout. Production JetStream clustering needs three or five nodes with their own clustering and routing configuration, which this manual does not design.
+
+### With Docker Compose
+
+Compose fits a single host outside Kubernetes, such as a site gateway or a development machine. This file enables JetStream with the `-js` flag and sets the store directory with `-sd`, instead of mounting a `server.conf`, because a single flag covers what a Compose lab needs; mount a configuration file instead once you also need authorization or TLS, as Secure Subjects and Operations describes. Save this as `compose.yaml`:
+
+```yaml
+services:
+  nats:
+    image: nats:2.15.3-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8222/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  nats-data:
+```
+
+The healthcheck runs `wget` inside the container, not `curl`. The `alpine` variant's base image includes BusyBox, which provides a small `wget`; the default `scratch` variant used by the `nats:2.15.3` tag has no shell and no tools to run either one.
+
+Start the deployment:
+
+```console
+$ docker compose up -d
+```
+
+Check its status:
+
+```console
+$ docker compose ps
+```
+
+The `STATUS` column reports `healthy` once the healthcheck passes. Confirm the server answers from outside the container:
+
+```console
+$ curl --fail http://localhost:8222/healthz
+```
+
+The aside earlier in Install the Server and CLI ran the same image with no volume. The `nats-data` volume here is what makes JetStream's stream data survive a container restart.
+
+These three paths are a lab starting point, not a production design. Add TLS to the client port and the monitoring port before any of this leaves a private network; [the TLS Certificates manual](/docs/tls_certificates/) covers issuing and rotating the certificates it needs. Move passwords and credential files out of `values.yaml`, the ConfigMap and `compose.yaml` and into a secret store instead of a file in Git; [the Secrets manual](/docs/secrets/) covers that. Replace the single replica in whichever method you deployed with a three node or five node JetStream cluster, with its own `cluster {}` block and quorum behavior, before you rely on it surviving the loss of one server.
 
 ## Prove Restart and Recovery
 
@@ -426,6 +678,26 @@ Causes, most likely first: the server started from a different directory with a 
 
 Compare the `store_dir` in the running configuration with the directory that holds the data, and read the server's startup log, which names the storage directory it uses. Use an absolute `store_dir` in every non-lab configuration.
 
+### A JetStream Pod Stays Pending After Deploy
+
+Symptom: after a Helm install or `kubectl apply`, the NATS pod stays in `Pending` and never starts.
+
+Causes, most likely first: the PersistentVolumeClaim cannot bind because the named storage class does not exist or the cluster has no default one; the requested size exceeds what any storage class can provision; or no node satisfies the pod's resource requests.
+
+Check the claim's events, which name the reason it will not bind:
+
+```console
+$ kubectl describe pvc --namespace <namespace> <claim-name>
+```
+
+Compare the name against the storage classes the cluster actually has:
+
+```console
+$ kubectl get storageclass
+```
+
+Set `config.jetstream.fileStore.pvc.storageClassName` (chart) or the manifest's `volumeClaimTemplates` entry to a storage class that exists, or lower the requested size to what the cluster can provision.
+
 ### A Leaf Node Shows Healthy but the Hub Sees Nothing
 
 Symptom: the site server is up and its local clients work, but nothing from the site reaches the hub.
@@ -460,6 +732,11 @@ Read the site server's log for the leaf connection error, and check the hub's `/
 | Validate a backup | `nats backup validate <dir>` |
 | Restore a stream | `nats backup restore stream <dir>` |
 | Hash a password | `nats server passwd` |
+| Add the NATS Helm repository | `helm repo add nats https://nats-io.github.io/k8s/helm/charts/` |
+| Install or upgrade the Helm release | `helm upgrade --install nats nats/nats --version <chart-version> --namespace <namespace> --create-namespace -f values.yaml` |
+| Apply hand-written Kubernetes manifests | `kubectl apply -f nats-manifests.yaml` |
+| Start a Docker Compose deployment | `docker compose up -d` |
+| Check a Docker Compose deployment | `docker compose ps` |
 
 | Setting | Default |
 | --- | --- |
@@ -487,3 +764,6 @@ Read the site server's log for the leaf connection error, and check the hub's `/
 - [Healthz endpoint reference](https://docs.nats.io/reference/system/monitor/healthz) and [`sync_interval` reference](https://docs.nats.io/reference/config/jetstream/sync_interval): health check options and disk sync behavior.
 - [Slow consumers](https://docs.nats.io/learn/resilient-clients/slow-consumers): why subscribers drop messages and how clients report it.
 - [NATS CLI source at v0.5.2](https://github.com/nats-io/natscli/tree/v0.5.2/cli): flags for `stream add`, `consumer add` and `consumer next`, and the deprecated `nats stream backup` alias.
+- [NATS Helm chart on Artifact Hub](https://artifacthub.io/packages/helm/nats/nats): the official chart's version, app version and install command.
+- [`nats-io/k8s` Helm chart source](https://github.com/nats-io/k8s/tree/main/helm/charts/nats): the `values.yaml` keys for JetStream, file storage and the persistent volume claim, and the chart's default health probes.
+- [Official `nats` Docker image](https://hub.docker.com/_/nats): supported tags, the default configuration file path, and the `-js`, `-sd` and `-m` flags.

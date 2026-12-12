@@ -3,7 +3,7 @@ title: "Cosign and Sigstore Field Manual"
 description: "Sign container images, attestations and files with a key or a CI identity, verify them anywhere, and enforce signatures at cluster admission."
 sidebar:
   label: "Cosign"
-  order: 28
+  order: 47
 ---
 
 Download the [Cosign PDF](/field-manuals/cosign.pdf) for offline use, the [EPUB](/field-manuals/epub/cosign.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cosign-and-sigstore-field-manual).
@@ -12,7 +12,7 @@ Download the [Cosign PDF](/field-manuals/cosign.pdf) for offline use, the [EPUB]
 
 This manual covers cosign, the Sigstore command-line tool, for signing container images, attestations and files, and for verifying them on a laptop, in a pipeline and at cluster admission. It also covers signing without the public Sigstore services, for private and disconnected estates. It assumes you know registries and image digests (see the [Docker Field Manual](/docs/docker/)) and can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)). Admission policy gets one section here; the [Kyverno Field Manual](/docs/kyverno/) owns it in depth. Storing and rotating the signing key itself belongs to the [Secrets Management Field Manual](/docs/secrets/).
 
-It was written against **cosign v3.1.6**, released 2026-11-25, a security release that fixes four verification advisories; run at least this version. The project also supports the last v2 release, **v2.6.6** (2026-12-03). Every command and flag was checked against the generated CLI reference at the v3.1.6 tag and the Sigstore documentation on 2026-12-09, and the key-pair and file-signing commands were run against cosign v3.1.3. The `$` is the shell prompt; do not type it.
+It was written against **cosign v3.1.6**, released 2026-11-25, a security release that fixes four verification advisories; run at least this version. The project also supports the last v2 release, **v2.6.6** (2026-12-03). Every command and flag was checked against the generated CLI reference at the v3.1.6 tag and the Sigstore documentation on 2026-12-12, and the key-pair and file-signing commands were run against cosign v3.1.3. Policy-controller, the cluster-side piece this manual deploys, was checked against its chart, version 0.10.8 (app version 0.13.1), on the same date. The `$` is the shell prompt; do not type it.
 
 ## What It Is
 
@@ -599,11 +599,53 @@ In either CI system, attach SLSA provenance in the same job with `cosign attest`
 
 ## Verifying in the Cluster
 
-A signature nobody checks is decoration. Admission control is where verification becomes policy: the Kubernetes API server asks a webhook whether a pod's images carry acceptable signatures before the pod is scheduled. Two engines read cosign signatures: Sigstore's own policy-controller, and Kyverno.
+A signature nobody checks is decoration. Admission control is where verification becomes policy: the Kubernetes API server asks a webhook whether a pod's images carry acceptable signatures before the pod is scheduled. Two engines read cosign signatures: Sigstore's own policy-controller, deployed below, and Kyverno.
 
-### Policy-Controller
+### Kyverno
 
-Policy-controller is a Sigstore project. It enforces `ClusterImagePolicy` resources on namespaces you opt in, resolves tags to digests, and rejects or warns per policy.
+Kyverno 1.20 verifies images with `ImageValidatingPolicy` (API group `policies.kyverno.io/v1`), a policy type written in CEL, the Common Expression Language. The older `ClusterPolicy` with `verifyImages` rules is deprecated and no longer executes in Kyverno 1.20, so convert any you find; the [Kyverno Field Manual](/docs/kyverno/) covers installing Kyverno, image verification policies, and migration in depth.
+
+A minimal policy accepting one GitHub workflow identity:
+
+```yaml
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-release-signature
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchImageReferences:
+    - glob: "registry.example.test/*"
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - subject: "https://github.com/example-org/app/.github/workflows/release.yml@refs/heads/main"
+              issuer: "https://token.actions.githubusercontent.com"
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
+      message: image must be signed by the release workflow
+```
+
+Kyverno's documentation does not state which cosign signature formats each release reads, and its release notes show ongoing fixes for cosign v2 and v3 differences. Sign a test image with your cosign version and run it through your Kyverno version in `Audit` mode before you enforce.
+
+## Deploy Policy-Controller
+
+Policy-controller is a Sigstore project, and the piece of this manual's toolchain that actually runs: a Kubernetes admission webhook, so it runs only on Kubernetes and Docker Compose does not apply. It enforces `ClusterImagePolicy` resources on namespaces you opt in, resolves tags to digests, and rejects or warns per policy.
+
+### On Kubernetes With Helm
+
+Choose Helm; it is the only install path the project documents. The project publishes the official chart, [`sigstore/policy-controller` on Artifact Hub](https://artifacthub.io/packages/helm/sigstore/policy-controller).
 
 Add the Sigstore chart repository:
 
@@ -623,10 +665,16 @@ Create the namespace the chart expects:
 $ kubectl create namespace cosign-system
 ```
 
-Install the controller:
+Install the controller, pinned to the chart version this manual checked:
 
 ```console
-$ helm install policy-controller -n cosign-system sigstore/policy-controller
+$ helm install policy-controller -n cosign-system sigstore/policy-controller --version 0.10.8
+```
+
+Confirm the webhook deployment is ready:
+
+```console
+$ kubectl -n cosign-system get pods
 ```
 
 Opt a namespace in. From then on, a pod there whose image matches no policy is rejected by default (the `no-match-policy` key in the `config-policy-controller` ConfigMap changes that to `warn` or `allow`), and a pod whose image matches a policy must satisfy it:
@@ -685,43 +733,15 @@ Watch what the webhook rejects while a policy is in `warn` mode:
 $ kubectl get events -n production --field-selector reason=FailedCreate
 ```
 
-### Kyverno
+### On Kubernetes With Manifests
 
-Kyverno 1.20 verifies images with `ImageValidatingPolicy` (API group `policies.kyverno.io/v1`), a policy type written in CEL, the Common Expression Language. The older `ClusterPolicy` with `verifyImages` rules is deprecated and no longer executes in Kyverno 1.20, so convert any you find; the [Kyverno Field Manual](/docs/kyverno/) covers installation, rollout and migration.
+Skip plain manifests. Policy-controller ships no static manifest bundle with its releases; the Helm chart is the only path the project documents, because it also manages the webhook's TLS certificates.
 
-A minimal policy accepting one GitHub workflow identity:
+### With Docker Compose
 
-```yaml
-apiVersion: policies.kyverno.io/v1
-kind: ImageValidatingPolicy
-metadata:
-  name: verify-release-signature
-spec:
-  validationActions: [Deny]
-  matchConstraints:
-    resourceRules:
-      - apiGroups: [""]
-        apiVersions: ["v1"]
-        operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
-  matchImageReferences:
-    - glob: "registry.example.test/*"
-  attestors:
-    - name: release
-      cosign:
-        keyless:
-          identities:
-            - subject: "https://github.com/example-org/app/.github/workflows/release.yml@refs/heads/main"
-              issuer: "https://token.actions.githubusercontent.com"
-        ctlog:
-          url: https://rekor.sigstore.dev
-  validations:
-    - expression: >-
-        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
-      message: image must be signed by the release workflow
-```
+Skip Compose. Policy-controller is a Kubernetes admission webhook: the API server calls it over the cluster network as part of every matching Pod request, so it has no meaning outside a Kubernetes cluster.
 
-Kyverno's documentation does not state which cosign signature formats each release reads, and its release notes show ongoing fixes for cosign v2 and v3 differences. Sign a test image with your cosign version and run it through your Kyverno version in `Audit` mode before you enforce.
+This lab enforces one namespace with one authority. Before you rely on it, set `mode: warn` for the first rollout of any new policy, keep the signing key or the CI identity it trusts current as described above, and see the [Secrets manual](/docs/secrets/) for keeping a key-based authority's secret out of a values file in git.
 
 ## Air-Gapped and Private Sigstore
 
@@ -1057,6 +1077,8 @@ The commands this manual uses most, in the order a release meets them:
 | `cosign signing-config create ...` | Describe signing services, or none |
 | `cosign trusted-root create ...` | Describe private verification material |
 | `cosign env` | List environment variables cosign reads |
+| `helm install policy-controller -n cosign-system sigstore/policy-controller --version 0.10.8` | Deploy the admission webhook |
+| `kubectl label namespace <ns> policy.sigstore.dev/include=true` | Opt a namespace into enforcement |
 
 Environment variables you reach for:
 
@@ -1082,5 +1104,6 @@ Environment variables you reach for:
 - [cosign-installer](https://github.com/sigstore/cosign-installer) (GitHub Action, v4.1.4)
 - [GitLab signing examples](https://docs.gitlab.com/ci/yaml/signing_examples/) (GitLab keyless signing)
 - [policy-controller documentation](https://docs.sigstore.dev/policy-controller/overview/) and [API types](https://github.com/sigstore/policy-controller/blob/main/docs/api-types/index.md) (namespace opt-in, `no-match-policy`, `signatureFormat`, `mode`)
+- [`sigstore/policy-controller` on Artifact Hub](https://artifacthub.io/packages/helm/sigstore/policy-controller) (the official chart, current and past versions)
 - [Kyverno ImageValidatingPolicy](https://kyverno.io/docs/policy-types/image-validating-policy/) (attestor fields, `keyless.trustedRoot`)
 - [sigstore/scaffolding](https://github.com/sigstore/scaffolding) (private Sigstore stack)

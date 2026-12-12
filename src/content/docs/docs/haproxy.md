@@ -3,7 +3,7 @@ title: "HAProxy Field Manual"
 description: "Run HAProxy as a TCP and HTTP load balancer: backend pools, health checks, TLS, client addresses, rate limits, draining servers through the runtime API, and the failures you meet most."
 sidebar:
   label: "HAProxy"
-  order: 18
+  order: 23
 ---
 
 Download the [HAProxy PDF](/field-manuals/haproxy.pdf) for offline use, the [EPUB](/field-manuals/epub/haproxy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#haproxy-field-manual).
@@ -12,7 +12,7 @@ Download the [HAProxy PDF](/field-manuals/haproxy.pdf) for offline use, the [EPU
 
 This manual covers open source HAProxy on Linux as a load balancer and reverse proxy: the configuration model, backend pools and health checks, routing, TLS termination and passthrough, client addresses, timeouts, rate limits, the runtime API, draining servers, observability, reloads and the failures you meet most. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), client certificate design (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)), the HAProxy Kubernetes ingress controller and the commercial HAProxy Enterprise product. You need a Linux host where you can use `sudo`, `curl` and `socat`, two test backends, and a basic grasp of [networking](/docs/networking/) and [systemd](/docs/linux_systemd/).
 
-It was written against the **HAProxy 3.4 LTS** branch (3.4.9, released 2026-11-26). Everything shown also works on 3.2 LTS, except where a note says otherwise. Keywords, defaults and runtime commands were checked against the HAProxy 3.4 configuration manual and management guide on 2026-12-09, and the configurations were syntax-checked and the lab run on an HAProxy 3.0 container. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
+It was written against the **HAProxy 3.4 LTS** branch (3.4.9, released 2026-11-26). Everything shown also works on 3.2 LTS, except where a note says otherwise. Keywords, defaults and runtime commands were checked against the HAProxy 3.4 configuration manual and management guide on 2026-12-12, and the configurations were syntax-checked and the lab run on an HAProxy 3.0 container. [Deploy HAProxy](#deploy-haproxy) pins the same `haproxy:3.4.9` image in its manifest and Compose examples, and uses the official `haproxytech/haproxy` chart at version 1.32.0 for the Helm option. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
 ## What It Is
 
@@ -115,6 +115,248 @@ $ curl --fail --show-error http://127.0.0.1:8080/healthz
 ```
 
 The body is `ready`, and the first terminal shows the log line. Request another path and confirm a 404. Stop the lab with Ctrl-C.
+
+## Deploy HAProxy
+
+The rest of this manual builds one `haproxy.cfg` by hand. This section covers delivering that
+file: with the project's own Helm chart, with plain manifests, or with Docker Compose. All
+three apply, since HAProxy is one binary that reads one configuration file wherever it runs.
+
+### On Kubernetes With Helm
+
+Choose Helm when you run HAProxy as a standalone load balancer inside the cluster, separate
+from the HAProxy Kubernetes Ingress Controller this manual does not cover. HAProxy
+Technologies, the company behind HAProxy, publishes the official chart,
+[`haproxytech/haproxy` on Artifact Hub](https://artifacthub.io/packages/helm/haproxytech/haproxy).
+A second chart in the same repository, `haproxytech/kubernetes-ingress`, deploys the Ingress
+controller instead; do not confuse the two when you add the repository.
+
+Add the chart repository:
+
+```console
+$ helm repo add haproxytech https://haproxytech.github.io/helm-charts
+```
+
+Update it:
+
+```console
+$ helm repo update haproxytech
+```
+
+Save a `values.yaml` with the settings you change. The chart's own appVersion tracks the
+newest stable release (3.5.0 at this check); pin `image.tag` to the LTS branch this manual
+covers, and supply `config` with the `haproxy.cfg` body from [Add a Backend
+Pool](#add-a-backend-pool):
+
+```yaml
+# values.yaml
+replicaCount: 2
+image:
+  tag: "3.4.9"               # chart 1.32.0 defaults to appVersion 3.5.0, the newest stable branch
+service:
+  type: ClusterIP
+config: |
+  global
+      log stdout format raw local0
+
+  defaults
+      mode http
+      log global
+      option httplog
+      timeout connect 3s
+      timeout client 30s
+      timeout server 30s
+
+  frontend fe_main
+      bind *:8404
+      default_backend be_main
+
+  backend be_main
+      balance roundrobin
+      server app1 127.0.0.1:9000 check
+```
+
+Install it, pinned to the chart version you rendered, into a named namespace:
+
+```console
+$ helm install field-haproxy haproxytech/haproxy --version 1.32.0 --namespace field-lb --create-namespace -f values.yaml
+```
+
+Confirm the pods are running:
+
+```console
+$ kubectl -n field-lb get pods -l app.kubernetes.io/instance=field-haproxy
+```
+
+Check the frontend through a port-forward:
+
+```console
+$ kubectl -n field-lb port-forward svc/field-haproxy 8404:8404
+```
+
+### On Kubernetes With Manifests
+
+Manifests suit a small, fixed configuration you want to read as one file. Save this as
+`haproxy-manifests.yaml`, with a readiness check at the TCP layer, since
+[Make Health Checks Answer the Right Question](#make-health-checks-answer-the-right-question)
+covers choosing an HTTP check once you add one to `haproxy.cfg`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: field-lb
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: field-haproxy-cfg
+  namespace: field-lb
+data:
+  haproxy.cfg: |
+    global
+        log stdout format raw local0
+
+    defaults
+        mode http
+        log global
+        option httplog
+        timeout connect 3s
+        timeout client 30s
+        timeout server 30s
+
+    frontend fe_main
+        bind *:8080
+        default_backend be_main
+
+    backend be_main
+        balance roundrobin
+        option httpchk
+        http-check send meth GET uri /healthz
+        http-check expect status 200
+        server app1 field-app.field-web.svc.cluster.local:8080 check inter 3s fall 3 rise 2
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: field-haproxy
+  namespace: field-lb
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: field-haproxy
+  template:
+    metadata:
+      labels:
+        app: field-haproxy
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 99
+        runAsGroup: 99
+      containers:
+        - name: haproxy
+          image: haproxy:3.4.9
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          volumeMounts:
+            - name: conf
+              mountPath: /usr/local/etc/haproxy
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: field-haproxy-cfg
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: field-haproxy
+  namespace: field-lb
+spec:
+  selector:
+    app: field-haproxy
+  ports:
+    - port: 80
+      targetPort: 8080
+```
+
+The official image runs as UID 99 when it does not need to bind a port below 1024, which is
+why the frontend listens on 8080 rather than 80. Apply it:
+
+```console
+$ kubectl apply -f haproxy-manifests.yaml
+```
+
+Confirm the pods are running:
+
+```console
+$ kubectl -n field-lb get pods
+```
+
+### With Docker Compose
+
+Compose suits a single host fronting a small pool of backends. The configuration lives in a
+named volume, so an operator can update `haproxy.cfg` and recreate the container without
+touching the image:
+
+```yaml
+services:
+  haproxy:
+    image: haproxy:3.4.9
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - field_haproxy_cfg:/usr/local/etc/haproxy:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  field_haproxy_cfg:
+```
+
+The image carries no `curl` or `wget`, so the healthcheck opens a TCP connection to the
+frontend with `bash`'s `/dev/tcp` instead; it proves the port accepts connections, not that a
+backend answers behind it. Copy a `haproxy.cfg` with a `/healthz` route, like the one in
+[Validate a Local HTTP
+Configuration](#validate-a-local-http-configuration), into the `field_haproxy_cfg` volume,
+then start the service:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Prove it answers:
+
+```console
+$ curl --fail --show-error http://127.0.0.1:8080/healthz
+```
+
+Each of these is a lab starting point. For production, add TLS as shown in [Terminate TLS at
+HAProxy](#terminate-tls-at-haproxy), keep certificates and the runtime socket's credentials out
+of the image as [the Secrets manual](/docs/secrets/) describes, and run more than the single
+replica these examples start.
 
 ## Add a Backend Pool
 
@@ -444,6 +686,20 @@ The server closed the connection or sent an invalid response. Look for `SH--` or
 
 Test with `openssl s_client` against the frontend and check the name, chain, key and, for mutual TLS, the client certificate, as shown in the [TLS and Certificates Field Manual](/docs/tls_certificates/). For backend TLS, check that the certificate matches the SNI or `verifyhost` name. Do not set `verify none` as a fix.
 
+### The Helm Install Runs a Different HAProxy Version Than Expected
+
+Symptom: `kubectl -n <namespace> exec <pod> -- haproxy -vv` on a chart-managed pod reports a
+newer version than the one you tested with on the command line. Cause: the chart's own
+`appVersion` tracks the newest stable branch, not the LTS branch the rest of this manual
+pins. Check the image the chart actually requested:
+
+```console
+$ kubectl -n <namespace> get pod <pod> -o jsonpath='{.spec.containers[0].image}'
+```
+
+Set `image.tag` explicitly in `values.yaml` to the LTS release you want, as [On Kubernetes
+With Helm](#on-kubernetes-with-helm) shows, and reinstall or upgrade the release.
+
 ### Servers Flap Between Up and Down
 
 The check is too strict, too fast or testing the wrong thing. Compare the exact check request with what the application expects, including the Host header, and widen `inter` or `fall` only after you know the cause. A TCP-only check that passes while the application fails is the opposite problem.
@@ -474,6 +730,9 @@ All three proxies terminate TLS, route by host and path, balance across backends
 | Service definition | `systemctl cat haproxy` |
 | Reload after a check | `sudo systemctl reload haproxy` |
 | Send a runtime command | `echo '<command>' \| sudo socat stdio unix-connect:/run/haproxy/admin.sock` |
+| Deploy with the official Helm chart | `helm install field-haproxy haproxytech/haproxy --version 1.32.0 -n field-lb --create-namespace -f values.yaml` |
+| Deploy with plain manifests | `kubectl apply -f haproxy-manifests.yaml` |
+| Deploy with Compose | `docker compose up -d` |
 
 | Runtime Command | Effect |
 | --- | --- |
@@ -500,5 +759,6 @@ All three proxies terminate TLS, route by host and path, balance across backends
 - [HAProxy 3.4 management guide](https://docs.haproxy.org/3.4/management.html): command-line flags, master-worker reloads and the runtime API commands.
 - [HAProxy 3.2 configuration manual](https://docs.haproxy.org/3.2/configuration.html): behavior on the previous LTS branch.
 - [HAProxy documentation index](https://docs.haproxy.org/): configuration manuals and management guides for every branch.
+- [`haproxytech/haproxy` Helm chart](https://artifacthub.io/packages/helm/haproxytech/haproxy): the official chart from HAProxy Technologies, its `config` value and default appVersion.
 - [Prometheus exporter README](https://github.com/haproxy/haproxy/blob/master/addons/promex/README): build option and exported metrics.
 - [The PROXY protocol specification](https://www.haproxy.org/download/3.4/doc/proxy-protocol.txt): versions 1 and 2 of the preamble.

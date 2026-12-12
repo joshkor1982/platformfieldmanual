@@ -3,7 +3,7 @@ title: "Podman Field Manual"
 description: "Daemonless, rootless containers with Podman: pods, SELinux volumes, pasta networking, Quadlet systemd units, auto-update, and the Podman machine VM on macOS and Windows."
 sidebar:
   label: "Podman"
-  order: 8
+  order: 11
 ---
 
 Download the [Podman PDF](/field-manuals/podman.pdf) for offline use, the [EPUB](/field-manuals/epub/podman.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#podman-field-manual).
@@ -12,7 +12,7 @@ Download the [Podman PDF](/field-manuals/podman.pdf) for offline use, the [EPUB]
 
 This manual covers daemonless containers with Podman: rootless operation, images, pods, SELinux-labeled volumes, networking, Quadlet units under systemd, secrets, Kubernetes YAML, the Podman machine VM, and the places Podman differs from Docker enough to bite. It assumes you know what a container, an image and a registry are; the [Docker Field Manual](/docs/docker/) explains them, and most of its `docker` commands work unchanged as `podman`. It leaves out Podman Desktop and the remote API in depth. The [Linux and systemd Field Manual](/docs/linux_systemd/) covers the systemd basics Quadlet builds on.
 
-It was written against **Podman 6.2.1** (released 2026-11-24). Podman 6.0 (released 2026-06-24) removed cgroups v1, iptables, CNI and slirp4netns support, and these removals are flagged inline. The 5.8 line (5.8.11, released the same day as 6.2.1) is still patched for Intel Macs and Windows 10, which Podman 6 no longer supports; where 5.x behaves differently, a one-line note says so. Commands were checked against docs.podman.io and the Podman release notes on 2026-12-09. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
+It was written against **Podman 6.2.1** (released 2026-11-24). Podman 6.0 (released 2026-06-24) removed cgroups v1, iptables, CNI and slirp4netns support, and these removals are flagged inline. The 5.8 line (5.8.11, released the same day as 6.2.1) is still patched for Intel Macs and Windows 10, which Podman 6 no longer supports; where 5.x behaves differently, a one-line note says so. Commands were checked against docs.podman.io and the Podman release notes on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
 
 ## What It Is
 
@@ -435,6 +435,53 @@ Reach the host itself from inside a container:
 $ podman exec <name> getent hosts host.containers.internal
 ```
 
+## Deploy Podman
+
+A single `podman run` does not describe a real application, and Podman has no cluster of its own to deploy onto, so two of the series' three deployment methods, Kubernetes with Helm and Kubernetes with plain manifests, do not apply here: deploying onto an actual Kubernetes cluster goes through the kubelet and its container runtime, covered in the [Kubernetes Field Manual](/docs/kubernetes/), not through Podman on a workstation or edge host. What applies instead is Docker Compose, through an external provider, and two Podman-native paths this manual covers separately: Quadlet, which hands a container to systemd, right after this section, and `podman kube play`, which replays a Kubernetes-shaped manifest locally with no cluster at all, in [Generate Kube and Play Kube](#generate-kube-and-play-kube).
+
+### With Docker Compose
+
+Podman ships no Compose engine of its own; `podman compose` is the thin wrapper described in [The Docker-to-Podman Reflex](#the-docker-to-podman-reflex), and it needs `docker-compose` or `podman-compose` installed to do the work. Install one, then this stack runs exactly as it would under Docker: one web server with a named volume for its content, a health check, and a restart policy. Save it as `compose.yaml`:
+
+```yaml
+services:
+  web:
+    image: docker.io/library/nginx:1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - web-content:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  web-content:
+```
+
+The image name is fully qualified, as [What It Is](#what-it-is) recommends for anything that is not typed interactively. Start the stack:
+
+```console
+$ podman compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ podman compose ps
+```
+
+Prove the service answers:
+
+```console
+$ curl --fail http://127.0.0.1:8080/
+```
+
+This stack is a lab starting point. For production, put TLS in front of the service (see the [TLS Certificates manual](/docs/tls_certificates/)), pass credentials through a [Podman secret](#secrets) or a secrets manager rather than inline values (see the [Secrets manual](/docs/secrets/)), and decide how the named volume's data is backed up (see the [Backup and Recovery manual](/docs/backup_recovery/)). A host that must restart the stack on boot without a login session is better served by Quadlet, below, than by a Compose file and a cron job.
+
 ## Quadlet: Containers Under systemd
 
 Because Podman has no daemon to restart containers, systemd does that job. **Quadlet** is a systemd generator: at every `daemon-reload` it reads small declarative files and writes full systemd services from them. It is the supported way to run Podman containers at boot; the older `podman generate systemd` is deprecated and receives only urgent fixes.
@@ -851,6 +898,24 @@ If the VM is still wedged, remove it and create a new one with `podman machine i
 $ podman machine rm
 ```
 
+### Compose Has No Provider to Run
+
+Symptom: `podman compose` fails immediately, reporting that it cannot find a compose provider.
+
+`podman compose` only wraps `docker-compose` or `podman-compose`; Podman ships neither. Check whether one is on the `PATH`:
+
+```console
+$ command -v docker-compose podman-compose
+```
+
+Install one, then run the stack again. If both are present and the wrong one wins, override the provider for one run:
+
+```console
+$ PODMAN_COMPOSE_PROVIDER=podman-compose podman compose up -d
+```
+
+Set `compose_providers` in the `[engine]` table of `containers.conf` to make the choice permanent.
+
 ### Storage Corruption
 
 Symptom: `layer not known`, `image not known`, or storage errors naming paths under `containers/storage`, often after a full disk or a power cut.
@@ -893,6 +958,7 @@ $ podman system reset
 | Apply new ID ranges | `podman system migrate` |
 | Fix rootless file ownership | `podman unshare chown -R <uid>:<gid> <dir>` |
 | Docker API socket | `systemctl --user enable --now podman.socket` |
+| Deploy a Compose stack | `podman compose up -d` |
 | Pull fully qualified | `podman pull docker.io/library/<image>:<tag>` |
 | Image to another host | `podman image scp <image> <user>@<host>::` |
 | Pod with a port | `podman pod create --name <pod> -p 8080:8080` |

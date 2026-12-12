@@ -292,8 +292,6 @@ body.pfm {
 }
 .pfm .btn-primary { background: var(--btn-primary-bg); color: var(--btn-primary-ink); box-shadow: 0 1px 2px rgb(10 16 23 / .12); }
 .pfm .btn-primary:hover { background: var(--btn-primary-bg-hi); transform: translateY(-1px); }
-.pfm .btn-ghost { border-color: var(--line-color); color: var(--fg-body); background: var(--bg-surface); }
-.pfm .btn-ghost:hover { border-color: var(--fg-muted); background: var(--bg-hover); color: var(--fg-strong); }
 .pfm .btn-small { height: 32px; padding: 0 14px; font-size: 13px; }
 
 /* ---------- Sections ---------- */
@@ -431,14 +429,15 @@ body.pfm {
   transition: border-color var(--speed), background var(--speed), transform var(--speed), box-shadow var(--speed);
 }
 .pfm .tile:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: 0 14px 30px rgb(10 16 23 / .12); }
-.pfm .tile-covers { display: flex; margin-bottom: var(--space-2); padding-left: 2px; }
-.pfm .tile-covers .cover { width: 66px; flex: 0 0 auto; margin-right: -26px; }
-.pfm .tile-covers .cover:last-child { margin-right: 0; }
-.pfm .tile-covers .cover img {
-  width: 100%; height: auto; aspect-ratio: 19 / 30; object-fit: cover;
-  border-radius: var(--radius-s); border: 1px solid var(--line-color);
-  box-shadow: var(--cover-shadow);
+.pfm .tile-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 48px; height: 48px; margin-bottom: var(--space-2);
+  border-radius: var(--radius-s); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  transition: background var(--speed);
 }
+.pfm .tile-icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.pfm .tile:hover .tile-icon { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .pfm .tile h3 { margin: 0; font-size: 17px; color: var(--fg-strong); font-family: var(--font-display); }
 .pfm .tile p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; flex: 1; }
 .pfm .tile-foot {
@@ -484,3 +483,4 @@ body.pfm {
 .pfm .cover img.cover-l { display: block; }
 :root[data-theme='dark'] .pfm .cover img.cover-l { display: none; }
 :root[data-theme='dark'] .pfm .cover img.cover-d { display: block; }
+.pfm .band-head .tile-icon { margin-bottom: 0; }

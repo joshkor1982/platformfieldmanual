@@ -12,7 +12,7 @@ Download the [etcd PDF](/field-manuals/etcd.pdf) for offline use, the [EPUB](/fi
 
 This manual covers operating etcd from a shell: connecting with `etcdctl`, reading cluster health, quorum, TLS, compaction and defragmentation, the space quota alarm, snapshot backup and restore with `etcdutl`, upgrades, and the etcd that sits under a kubeadm or k3s cluster. It is for the engineer who owns a Kubernetes control plane or a standalone etcd cluster and needs to keep it healthy or bring it back. It does not cover the etcd client API for application developers, or securing the Kubernetes API in front of etcd; [the Kubernetes Security manual](/docs/kubernetes_security/) covers encryption at rest and control plane hardening, and [the Kubernetes manual](/docs/kubernetes/) covers `kubectl`. You need a Linux shell and the TLS basics in [the TLS Certificates manual](/docs/tls_certificates/).
 
-It was written against **etcd v3.7.4**, released 2026-11-18, with notes on the v3.6 line (v3.6.17) and v3.5 line (v3.5.36), which still receive patch releases. kubeadm in Kubernetes v1.37 deploys etcd 3.7.0 by default. Commands and defaults were checked against the etcd v3.7 documentation, the etcd changelogs and the kubeadm and k3s documentation on 2026-12-09.
+It was written against **etcd v3.7.4**, released 2026-11-18, with notes on the v3.6 line (v3.6.17) and v3.5 line (v3.5.36), which still receive patch releases. kubeadm in Kubernetes v1.37 deploys etcd 3.7.0 by default. Commands and defaults were checked against the etcd v3.7 documentation, the etcd changelogs and the kubeadm and k3s documentation, most recently on 2026-12-12.
 
 ## What It Is
 
@@ -72,6 +72,211 @@ $ etcdctl version
 ```
 
 `ETCDCTL_API=3` was required on etcd v3.3 and earlier. Since v3.4 the v3 API is the default, so you do not need to set it; older guides that still export it are harmless.
+
+## Deploy etcd
+
+Everything after this section assumes a cluster to point `etcdctl` at. The rest of the manual covers etcd running under kubeadm or k3s already; this section stands up a standalone lab cluster instead, the way you would for an application that embeds etcd directly rather than through Kubernetes.
+
+etcd-io publishes no official Helm chart, and no official plain manifest either; the project's own install instructions cover only the binary and the container image. Both a community Helm chart and a Kubernetes manifest are still worth having, so this section gives you one of each, plus a single-container Docker Compose lab, which the etcd container image supports directly.
+
+### On Kubernetes With Helm
+
+Choose this only when a community chart already fits how the rest of your cluster is managed; it is not the etcd project's own chart. The most current option is [`cloudpirates/etcd`](https://github.com/CloudPirates-io/helm-charts/tree/main/charts/etcd), maintained by CloudPirates, an independent Kubernetes tooling group, not etcd-io. It is published only as an OCI chart, currently at chart version 0.9.2, which installs etcd v3.7.3, one patch behind the v3.7.4 this manual pins. [Charts Offline and OCI Registries](/docs/helm/#charts-offline-and-oci-registries) in the Helm manual covers the `oci://` addressing this chart uses; it needs no `helm repo add`.
+
+Install it into its own namespace:
+
+```console
+$ helm install etcd-lab oci://registry-1.docker.io/cloudpirates/etcd --version 0.9.2 -n pfm-etcd --create-namespace
+```
+
+Confirm the pods come up:
+
+```console
+$ kubectl get pods -n pfm-etcd
+```
+
+Check the version it actually installed before you trust it against examples in this manual that assume v3.7.4:
+
+```console
+$ kubectl -n pfm-etcd exec etcd-lab-0 -- etcdctl version
+```
+
+### On Kubernetes With Manifests
+
+Save this as `etcd-statefulset.yaml`. It runs a three-member cluster with one pod per member, a headless Service so each pod gets a stable DNS name, a pinned image, resource requests, and both probes:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pfm-etcd
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: etcd
+  namespace: pfm-etcd
+spec:
+  clusterIP: None            # <1>
+  selector:
+    app: etcd
+  ports:
+    - name: client
+      port: 2379
+    - name: peer
+      port: 2380
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: etcd
+  namespace: pfm-etcd
+spec:
+  serviceName: etcd
+  replicas: 3
+  selector:
+    matchLabels:
+      app: etcd
+  template:
+    metadata:
+      labels:
+        app: etcd
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000          # <2>
+      containers:
+        - name: etcd
+          image: gcr.io/etcd-development/etcd:v3.7.4
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          command:
+            - etcd
+            - --name=$(POD_NAME)
+            - --data-dir=/etcd-data
+            - --listen-peer-urls=http://0.0.0.0:2380
+            - --listen-client-urls=http://0.0.0.0:2379
+            - --advertise-client-urls=http://$(POD_NAME).etcd.pfm-etcd.svc.cluster.local:2379
+            - --initial-advertise-peer-urls=http://$(POD_NAME).etcd.pfm-etcd.svc.cluster.local:2380
+            - --initial-cluster=etcd-0=http://etcd-0.etcd.pfm-etcd.svc.cluster.local:2380,etcd-1=http://etcd-1.etcd.pfm-etcd.svc.cluster.local:2380,etcd-2=http://etcd-2.etcd.pfm-etcd.svc.cluster.local:2380  # <3>
+            - --initial-cluster-state=new
+            - --initial-cluster-token=pfm-etcd-lab
+          ports:
+            - containerPort: 2379
+              name: client
+            - containerPort: 2380
+              name: peer
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+          readinessProbe:
+            exec:
+              command: ["etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+            initialDelaySeconds: 5
+          livenessProbe:               # <4>
+            exec:
+              command: ["etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          volumeMounts:
+            - name: data
+              mountPath: /etcd-data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+```
+
+- `<1>` A headless Service (no cluster IP) gives each pod a resolvable name, `<pod>.etcd.pfm-etcd.svc.cluster.local`, instead of load-balancing between members the way a normal Service would.
+- `<2>` The etcd image has no dedicated unprivileged user, so the pod sets one explicitly and `fsGroup` makes the mounted volume writable by it.
+- `<3>` `StatefulSet` pod names are predictable (`etcd-0`, `etcd-1`, `etcd-2`), so the full peer list can be written out instead of discovered.
+- `<4>` Both probes reuse the same health check; a liveness failure restarts the container, so give it a longer delay and period than readiness, exactly as in [Deploy a Workload](/docs/kubernetes/#deploy-a-workload) in the Kubernetes manual.
+
+Apply it:
+
+```console
+$ kubectl apply -f etcd-statefulset.yaml
+```
+
+Wait for all three members to be ready:
+
+```console
+$ kubectl -n pfm-etcd rollout status statefulset/etcd
+```
+
+Check cluster health from inside one member:
+
+```console
+$ kubectl -n pfm-etcd exec etcd-0 -- etcdctl --endpoints=http://127.0.0.1:2379 endpoint health --cluster
+```
+
+### With Docker Compose
+
+A single container is enough for a disposable local lab; it is a one-member cluster, not a quorum, so never run it as anything but scratch space. Save this as `compose.yaml`:
+
+```yaml
+services:
+  etcd:
+    image: gcr.io/etcd-development/etcd:v3.7.4
+    restart: unless-stopped
+    ports:
+      - "2379:2379"
+    volumes:
+      - etcd-data:/etcd-data
+    command:
+      - etcd
+      - --name=lab-1
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://0.0.0.0:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --initial-cluster=lab-1=http://etcd:2380
+      - --initial-cluster-state=new
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  etcd-data:
+```
+
+`--initial-advertise-peer-urls` and the matching entry in `--initial-cluster` both name the Compose service, `etcd`, rather than `0.0.0.0`; etcd otherwise advertises its container's real address and refuses to start because that address is missing from `--initial-cluster`.
+
+Start it:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Check cluster health the same way the manifest example does:
+
+```console
+$ docker exec $(docker compose ps -q etcd) etcdctl --endpoints=http://127.0.0.1:2379 endpoint health
+```
+
+Whichever of these you use, it is a lab starting point. Add TLS before anything reaches this cluster over a real network ([TLS Flags](#tls-flags) covers the certificate flags), and move to three members with the manifest or chart, never the single-container Compose form, before you rely on it surviving a node failure.
 
 ## Connecting to a Cluster
 
@@ -517,6 +722,8 @@ etcd logs this when a peer's clock differs from the local clock by more than one
 
 | Task | Command |
 | --- | --- |
+| Deploy a lab cluster (Compose) | `docker compose up -d` |
+| Deploy a lab cluster (manifests) | `kubectl apply -f etcd-statefulset.yaml` |
 | Client version | `etcdctl version` |
 | Members and URLs | `etcdctl member list -w table` |
 | Health of every member | `etcdctl endpoint health --cluster` |
@@ -558,3 +765,5 @@ etcd logs this when a peer's clock differs from the local clock by more than one
 - [https://github.com/etcd-io/etcd/releases](https://github.com/etcd-io/etcd/releases) (release archives and SHA256SUMS; current v3.5, v3.6 and v3.7 patches)
 - [https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/](https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/) (stopping API servers for a restore, kubeadm data directory change, five-member recommendation)
 - [https://docs.k3s.io/cli/etcd-snapshot](https://docs.k3s.io/cli/etcd-snapshot) (k3s snapshot schedule and retention, cluster-reset restore steps)
+- [CloudPirates etcd chart](https://github.com/CloudPirates-io/helm-charts/tree/main/charts/etcd) (the community Helm chart used in Deploy etcd, its pinned etcd version and OCI location)
+- [https://etcd.io/docs/v3.7/install/](https://etcd.io/docs/v3.7/install/) (the official `gcr.io/etcd-development/etcd` container image used in the manifest and Compose examples; tags match the GitHub releases above)

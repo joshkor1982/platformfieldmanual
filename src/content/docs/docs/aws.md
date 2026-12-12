@@ -3,7 +3,7 @@ title: "AWS Field Manual"
 description: "AWS in plain words: how accounts, Regions and IAM fit together, the services you meet every week, the CLI, the bills that surprise you, and the same service on Google Cloud and Azure."
 sidebar:
   label: "AWS"
-  order: 44
+  order: 62
 ---
 
 Download the [AWS PDF](/field-manuals/aws.pdf) for offline use, the [EPUB](/field-manuals/epub/aws.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#aws-field-manual).

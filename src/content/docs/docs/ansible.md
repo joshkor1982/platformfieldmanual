@@ -3,16 +3,16 @@ title: "Ansible Field Manual"
 description: "Configure the machines you run with Ansible: inventory, ad hoc commands, playbook runs, variables, vault, collections offline, upgrades, and the debugging flags that matter."
 sidebar:
   label: "Ansible"
-  order: 22
+  order: 29
 ---
 
 Download the [Ansible PDF](/field-manuals/ansible.pdf) for offline use, the [EPUB](/field-manuals/epub/ansible.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#ansible-field-manual).
 
 ## About This Manual
 
-This manual covers the Ansible you use at a shell: installing it, inventory, ad hoc commands, playbook runs, variables, vault, collections on a disconnected network, linting, upgrades, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform. You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)).
+This manual covers the Ansible you use at a shell: installing it, inventory, ad hoc commands, playbook runs, variables, vault, managing a Helm release from a playbook, collections on a disconnected network, linting, upgrades, and the failures you meet most. It leaves out writing your own modules and Ansible Automation Platform. You need SSH access to the machines you manage (see [the SSH manual](/docs/ssh/)) and your playbooks in version control (see [the Git manual](/docs/git/)).
 
-It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the **Ansible 15** community package (15.1.0, released 2026-12-01), **ansible-lint 26.11.1** (2026-11-25) and **Molecule 26.12.0** (2026-12-02), and checked against their official documentation on 2026-12-09. Nearly every command here works unchanged on older ansible-core releases; the upgrade section lists the changes that break older playbooks. Placeholders sit in angle brackets: `<pattern>` is a host pattern such as `all`, a group name, or `web*`, and `<host>` is one inventory host. Examples pass an inventory file named `inventory.ini` with `-i`; drop the flag where `ansible.cfg` already names your inventory.
+It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the **Ansible 15** community package (15.1.0, released 2026-12-01), **ansible-lint 26.11.1** (2026-11-25) and **Molecule 26.12.0** (2026-12-02), and checked against their official documentation on 2026-12-09. The Manage a Helm Release From Ansible section pins the **kubernetes.core 7.0.0** collection, checked against the Galaxy collection index on 2026-12-12. Nearly every command here works unchanged on older ansible-core releases; the upgrade section lists the changes that break older playbooks. Placeholders sit in angle brackets: `<pattern>` is a host pattern such as `all`, a group name, or `web*`, and `<host>` is one inventory host. Examples pass an inventory file named `inventory.ini` with `-i`; drop the flag where `ansible.cfg` already names your inventory.
 
 ## What It Is
 
@@ -613,6 +613,44 @@ Install a single local tarball:
 $ ansible-galaxy collection install ./community-general-14.1.0.tar.gz --offline
 ```
 
+## Manage a Helm Release From Ansible
+
+Ansible configures the machines Terraform provisions; it does not usually reach into a Kubernetes cluster. The exception is a bootstrap playbook that needs a chart installed as one step alongside the nodes it is configuring, so the whole site comes up from one run instead of a playbook plus a separate `helm install`. The `kubernetes.core.helm` module, from the `kubernetes.core` collection, drives Helm for that case; [the Helm manual](/docs/helm/) covers the `helm` command itself, and [the Terraform manual](/docs/terraform/#manage-a-helm-release-from-terraform) covers the same idea for infrastructure already managed in Terraform state.
+
+Install the collection if `ansible-galaxy collection list kubernetes.core` shows nothing:
+
+```console
+$ ansible-galaxy collection install kubernetes.core
+```
+
+The module needs the `helm` binary and the PyYAML Python library on the control node, the same two requirements as running `helm` by hand. A task looks like the `kubernetes.core.helm` module's other arguments: a release name, a chart reference and repository, a pinned version, and values:
+
+```yaml
+# deploy_podinfo.yml
+- name: Deploy podinfo with Helm
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Install or upgrade the podinfo release
+      kubernetes.core.helm:
+        name: podinfo
+        chart_ref: podinfo
+        chart_repo_url: https://stefanprodan.github.io/podinfo
+        chart_version: "7.0.0"
+        release_namespace: pfm-demo
+        create_namespace: true
+        values:
+          replicaCount: 2
+```
+
+Run it:
+
+```console
+$ ansible-playbook -i inventory.ini deploy_podinfo.yml
+```
+
+Check mode has a documented gap: with `chart_repo_url` set, a `--check` run can miss changes the module would actually make. Install `helm diff` (version 3.4.1 or later) on the control node for a reliable `--check --diff`, the same way [Playbook Runs](#playbook-runs) above warns that `command` and `shell` tasks are not trustworthy under check mode either.
+
 ## Linting and Testing
 
 Linting catches mistakes before a run, and testing proves a role converges. Both run without touching production hosts.
@@ -771,6 +809,18 @@ $ ansible-playbook -i inventory.ini site.yml --vault-id prod@~/.vault_pass_prod
 
 A `1.1` header has no label; a `1.2` header names one. Unless `vault_id_match` is on, Ansible tries every offered secret against every file, so a rejection means none of the passwords you offered is correct.
 
+### The Helm Task Fails With "Unable to Locate Helm Binary"
+
+Symptom: a `kubernetes.core.helm` task fails immediately with a message about not finding the `helm` executable, even though `helm version` works in your own shell.
+
+The module runs on the control node, not the managed host, and it uses the `PATH` of the account Ansible runs as, which can differ from your interactive shell (a `pipx`-installed `helm`, a different login shell, or a service account with a minimal `PATH`). Confirm what the module sees:
+
+```console
+$ ansible localhost -m ansible.builtin.command -a 'which helm'
+```
+
+Set `binary_path` on the task to the full path, or fix the control node's `PATH` for the account that runs Ansible.
+
 ### Collection Version Conflicts
 
 Symptom: `ansible-galaxy` dependency resolution fails, or a playbook errors on a module option that exists only in a newer collection.
@@ -829,6 +879,8 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 | Config in effect | `ansible-config dump --only-changed` |
 | Readable results | `ANSIBLE_CALLBACK_RESULT_FORMAT=yaml` |
 | Install pinned collections | `ansible-galaxy collection install -r requirements.yml` |
+| Install the Helm collection | `ansible-galaxy collection install kubernetes.core` |
+| Deploy a chart from a playbook | `ansible-playbook -i inventory.ini deploy_podinfo.yml` |
 | Bundle collections for offline use | `ansible-galaxy collection download -r requirements.yml -p <dir>` |
 | Lint | `ansible-lint --profile production` |
 | Full role test | `molecule test` |
@@ -855,5 +907,6 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 - [Collections guide](https://docs.ansible.com/projects/ansible-core/devel/collections_guide/): installing, listing, verifying and downloading collections.
 - [community.general changelog](https://github.com/ansible-collections/community.general/blob/stable-12/CHANGELOG.md): removal of the `yaml` callback in 12.0.0.
 - [amazon.aws.aws_ec2 inventory plugin](https://docs.ansible.com/projects/ansible/latest/collections/amazon/aws/aws_ec2_inventory.html): the cloud inventory example.
+- [kubernetes.core.helm module](https://docs.ansible.com/projects/ansible/latest/collections/kubernetes/core/helm_module.html) and the [kubernetes.core collection](https://galaxy.ansible.com/ui/repo/published/kubernetes/core/): the module's requirements, arguments and the check-mode caveat with `chart_repo_url`.
 - [ansible-lint documentation](https://docs.ansible.com/projects/lint/) and [releases](https://github.com/ansible/ansible-lint/releases): profiles, `--fix` and version 26.11.1.
 - [Molecule documentation](https://docs.ansible.com/projects/molecule/) and [releases](https://github.com/ansible/molecule/releases): subcommands and version 26.12.0.

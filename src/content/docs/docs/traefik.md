@@ -3,7 +3,7 @@ title: "Traefik Field Manual"
 description: "Run Traefik Proxy v3: install and routing configuration, the file, Docker and Kubernetes providers, certificates and ACME, mutual TLS, backend TLS, upgrades and the failures you meet most."
 sidebar:
   label: "Traefik"
-  order: 19
+  order: 24
 ---
 
 Download the [Traefik PDF](/field-manuals/traefik.pdf) for offline use, the [EPUB](/field-manuals/epub/traefik.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#traefik-field-manual).
@@ -12,7 +12,7 @@ Download the [Traefik PDF](/field-manuals/traefik.pdf) for offline use, the [EPU
 
 This manual covers Traefik Proxy, the open source edition, as a reverse proxy: how its configuration is split, routing with the file provider, route discovery from Docker and Kubernetes, certificates and ACME, mutual TLS, backend TLS, health checks and timeouts, the dashboard, logs, upgrades and the failures you meet most. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), client certificate design (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), TCP and UDP routing, plugins, and the commercial Traefik Hub and Enterprise products. You need a Linux host with `curl`, a test HTTP backend, and for the provider sections a working [Docker](/docs/docker/) or [Kubernetes](/docs/kubernetes/) setup.
 
-It was written against **Traefik Proxy v3.8** (3.8.1, released 2026-12-07). Options, defaults and migration notes were checked against the v3.8 documentation and the GitHub releases on 2026-12-09, and the file-provider configuration was run on a Traefik v3.2 container. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
+It was written against **Traefik Proxy v3.8** (3.8.1, released 2026-12-07). Options, defaults and migration notes were checked against the v3.8 documentation and the GitHub releases on 2026-12-12, and the file-provider configuration was run on a Traefik v3.2 container. [Deploy Traefik](#deploy-traefik) pins the same `traefik:v3.8.1` image in its manifest and Compose examples, and uses the official `traefik/traefik` chart at version 43.2.0, which installs v3.8.1 by default, for the Helm option. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
 ## What It Is
 
@@ -122,6 +122,226 @@ The file provider watches its directory (`watch` defaults to true) and applies a
 In a container, mount the directory, not a single file. Many editors save by writing a new file and renaming it over the old one, and a single-file bind mount keeps pointing at the old file, so Traefik never sees the change.
 
 After every change, read the Traefik log for provider errors and send a fresh request. Traefik logs an error for a file it cannot parse, and the routes you expected do not appear. To roll back, restore the last known-good file and repeat the same requests.
+
+## Deploy Traefik
+
+The lab above ran Traefik from a binary with `--configFile`. This section covers running it as
+the long-lived process it is in practice: with the project's own Helm chart, with plain
+manifests, or with Docker Compose. All three apply.
+
+### On Kubernetes With Helm
+
+Choose Helm when Traefik is your Ingress controller or Gateway API implementation for the
+whole cluster, which is the common case. The project publishes the official chart,
+[`traefik/traefik` on Artifact Hub](https://artifacthub.io/packages/helm/traefik/traefik).
+Chart v43.2.0 installs Traefik Proxy v3.8.1 by default, the version this manual covers.
+
+Add the chart repository:
+
+```console
+$ helm repo add traefik https://traefik.github.io/charts
+```
+
+Update it:
+
+```console
+$ helm repo update traefik
+```
+
+Save a `values.yaml` with the settings you change. The dashboard stays off by default, as
+[Keep the Dashboard Private](#keep-the-dashboard-private) recommends:
+
+```yaml
+# values.yaml
+image:
+  tag: "v3.8.1"             # pins the version this manual covers; the chart's own default tracks it
+deployment:
+  replicas: 2
+ingressRoute:
+  dashboard:
+    enabled: false
+providers:
+  kubernetesIngress:
+    enabled: true
+  kubernetesCRD:
+    enabled: true
+```
+
+Install it, pinned to the chart version you rendered, into a named namespace:
+
+```console
+$ helm install field-traefik traefik/traefik --version 43.2.0 --namespace field-edge --create-namespace -f values.yaml
+```
+
+Confirm the pods are running:
+
+```console
+$ kubectl -n field-edge get pods -l app.kubernetes.io/instance=field-traefik
+```
+
+Check the built-in health endpoint through a port-forward:
+
+```console
+$ kubectl -n field-edge port-forward svc/field-traefik 9000:9000
+```
+
+### On Kubernetes With Manifests
+
+Manifests suit a small, fixed install configuration you want to read as one file, with routing
+configuration still coming from Kubernetes Ingress or CRD resources that Traefik discovers.
+Save this as `traefik-manifests.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: field-edge
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: field-traefik-install
+  namespace: field-edge
+data:
+  traefik.yaml: |
+    entryPoints:
+      web:
+        address: ":8000"
+      traefik:
+        address: ":8080"
+    ping: {}
+    providers:
+      kubernetesIngress: {}
+    log:
+      level: INFO
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: field-traefik
+  namespace: field-edge
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: field-traefik
+  template:
+    metadata:
+      labels:
+        app: field-traefik
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: traefik
+          image: traefik:v3.8.1
+          args:
+            - --configFile=/etc/traefik/traefik.yaml
+          ports:
+            - containerPort: 8000
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 8080
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 8080
+          volumeMounts:
+            - name: install-config
+              mountPath: /etc/traefik
+              readOnly: true
+      volumes:
+        - name: install-config
+          configMap:
+            name: field-traefik-install
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: field-traefik
+  namespace: field-edge
+spec:
+  selector:
+    app: field-traefik
+  ports:
+    - port: 80
+      targetPort: 8000
+```
+
+The `ping` entry point is what the probes and the `traefik healthcheck` command use; it is off
+until you add it to install configuration. Apply the manifest:
+
+```console
+$ kubectl apply -f traefik-manifests.yaml
+```
+
+Confirm the pods are running:
+
+```console
+$ kubectl -n field-edge get pods
+```
+
+### With Docker Compose
+
+Compose suits a single host fronting containers on the same Docker network, usually with
+[Docker discovery](#use-docker-discovery-with-explicit-exposure) added once this is running.
+Install configuration and routing configuration live in separate named volumes:
+
+```yaml
+services:
+  traefik:
+    image: traefik:v3.8.1
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - field_traefik_install:/etc/traefik:ro
+      - field_traefik_dynamic:/etc/traefik/dynamic:ro
+    command:
+      - --configFile=/etc/traefik/traefik.yaml
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  field_traefik_install:
+  field_traefik_dynamic:
+```
+
+Copy a `traefik.yaml` with the `ping` entry point enabled, like the one in the manifests
+example, into the `field_traefik_install` volume, then start the service:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Prove it answers:
+
+```console
+$ curl --resolve app.example.internal:8000:127.0.0.1 http://app.example.internal:8000/
+```
+
+Each of these is a lab starting point. For production, supply certificates or an ACME resolver
+as shown in [Plan ACME as a Stateful Dependency](#plan-acme-as-a-stateful-dependency), keep the
+ACME storage file and any backend credentials off the image as [the Secrets
+manual](/docs/secrets/) describes, and run more than the single replica the Compose example
+starts.
 
 ## Match Hosts and Paths Deliberately
 
@@ -413,6 +633,21 @@ Traefik never saw the new file, or rejected it. Check that the directory, not a 
 
 The dashboard shows loaded configuration, not traffic. Send a request to the application and follow its access log record to the router and service.
 
+### The Healthcheck or Probe Fails on a Fresh Deployment
+
+Symptom: `docker compose ps` shows the container unhealthy, or the Kubernetes readiness probe
+never passes, even though `docker compose logs traefik` shows no errors. Cause: the `ping`
+entry point is off by default in install configuration; `traefik healthcheck --ping` and an
+HTTP probe against `/ping` both fail with a connection error until you add it. Confirm it is
+missing:
+
+```console
+$ docker compose exec traefik traefik healthcheck --ping
+```
+
+Add `ping: {}` to the install configuration, as [Deploy Traefik](#deploy-traefik) shows, and
+restart, since install configuration needs a restart to take effect.
+
 ## Choosing nginx, HAProxy or Traefik
 
 All three proxies terminate TLS, route by host and path, balance across backends and check backend health, so the choice is rarely about a missing feature. Choose by where your routes come from and what else the proxy must do. nginx suits a host that also serves static files, caches responses or carries many hand-written virtual hosts; see the [nginx Field Manual](/docs/nginx/). HAProxy suits a dedicated load balancer: TCP and HTTP balancing with detailed health checks, connection queues, stick-table rate limits and a runtime API that drains or adds servers without a reload; see the [HAProxy Field Manual](/docs/haproxy/). Traefik suits platforms where services appear and disappear, because it builds routes from container labels or Kubernetes resources and can obtain ACME certificates itself; the price is that routing lives in labels, custom resources and provider state rather than in one file you read top to bottom. If your team already runs one of them well, staying with it usually beats switching for a single feature.
@@ -429,6 +664,10 @@ All three proxies terminate TLS, route by host and path, balance across backends
 | Kubernetes resource types | `kubectl api-resources` |
 | Ingress classes | `kubectl get ingressclass` |
 | Service logs | `sudo journalctl -u traefik -n 100 --no-pager` |
+| Deploy with the official Helm chart | `helm install field-traefik traefik/traefik --version 43.2.0 -n field-edge --create-namespace -f values.yaml` |
+| Deploy with plain manifests | `kubectl apply -f traefik-manifests.yaml` |
+| Deploy with Compose | `docker compose up -d` |
+| Ping health endpoint | `traefik healthcheck --ping` |
 
 | Setting | Default | Where |
 | --- | --- | --- |
@@ -443,6 +682,7 @@ All three proxies terminate TLS, route by host and path, balance across backends
 ## Sources
 
 - [Traefik releases](https://github.com/traefik/traefik/releases) and [release support policy](https://doc.traefik.io/traefik/deprecation/releases/): versions, dates and support windows.
+- [`traefik/traefik` Helm chart](https://artifacthub.io/packages/helm/traefik/traefik): the official chart, its default Traefik Proxy version and install configuration values.
 - [v3 migration notes](https://doc.traefik.io/traefik/v3.8/migrate/v3/): per-version changes, including `strictTLSOptions`, `trustForwardHeader`, StripPrefix, encoded characters and `peerCertSANs`.
 - [File provider](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/providers/others/file/) and [Docker provider](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/providers/docker/): `directory`, `watch`, `exposedByDefault` and `network`.
 - [Routers](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/routing/router/) and [rules and priority](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/routing/rules-and-priority/): matchers and default priority.

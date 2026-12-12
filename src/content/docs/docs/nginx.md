@@ -3,7 +3,7 @@ title: "nginx Field Manual"
 description: "Run nginx as a web server and reverse proxy: request routing, upstreams, TLS, streaming, caching, rate limits, safe reloads and the failures you meet most."
 sidebar:
   label: "nginx"
-  order: 17
+  order: 22
 ---
 
 Download the [nginx PDF](/field-manuals/nginx.pdf) for offline use, the [EPUB](/field-manuals/epub/nginx.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#nginx-field-manual).
@@ -12,7 +12,7 @@ Download the [nginx PDF](/field-manuals/nginx.pdf) for offline use, the [EPUB](/
 
 This manual covers open source nginx on Linux as a web server and reverse proxy: how a request finds its configuration, serving files, proxying to applications, TLS toward clients and backends, streaming, caching, rate limits, trusted client addresses, logs, safe reloads and the failures you meet most. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), client certificate design (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)) and the commercial NGINX Plus product. You need a Linux host where you can use `sudo`, `curl` and `openssl`, and a basic grasp of [networking](/docs/networking/) and [systemd](/docs/linux_systemd/).
 
-It was written against the **nginx 1.30 stable** series (1.30.9, released 2026-12-09), with notes where the **1.31 mainline** series (1.31.11, released the same day) or older builds behave differently. Directives, defaults and commands were checked against the nginx.org documentation and change logs on 2026-12-09, and the configurations were syntax-checked and the lab run on an nginx 1.27 container. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
+It was written against the **nginx 1.30 stable** series (1.30.9, released 2026-12-09), with notes where the **1.31 mainline** series (1.31.11, released the same day) or older builds behave differently. Directives, defaults and commands were checked against the nginx.org documentation and change logs on 2026-12-12, and the configurations were syntax-checked and the lab run on an nginx 1.27 container. [Deploy nginx](#deploy-nginx) pins the same `nginx:1.30.9` image in its manifest and Compose examples, and explains why it uses no Helm chart. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
 ## What It Is
 
@@ -149,6 +149,183 @@ $ sudo nginx -s quit -c /tmp/nginx-field.conf
 ```
 
 The `-c` flag makes `nginx -s` read this configuration's PID file, so the signal reaches the lab and not the system service.
+
+## Deploy nginx
+
+[Install and Choose a Release Line](#install-and-choose-a-release-line) covers the distribution
+package and the official container images. This section covers running nginx as a container,
+with Kubernetes manifests or Docker Compose supplying the configuration from the sections
+above. Kubernetes with Helm applies only indirectly: nginx the project publishes no Helm chart
+for running plain nginx as a web server or reverse proxy, which is what this manual covers.
+
+### On Kubernetes With Helm
+
+Two different Kubernetes products carry an nginx name, and neither is the plain web server and
+reverse proxy this manual teaches. The community `ingress-nginx` chart deploys an Ingress
+controller; [Choosing nginx, HAProxy or
+Traefik](#choosing-nginx-haproxy-or-traefik) already covers its retirement in March 2026 and
+archived repository. NGINX Ingress Controller and NGINX Gateway Fabric, from the nginx project
+itself, are separate, maintained products with their own chart, not plain nginx.
+
+For plain nginx as a workload there is no chart from the nginx project. The long-standing
+community chart is Bitnami's, but in 2025 Bitnami moved most of its free container images to a
+legacy repository that no longer receives updates, so the chart's default images cannot be kept
+patched without a paid subscription. This manual does not recommend it. Deploy plain nginx with
+the manifests below, which pin the official `nginx` image, and if your team packages its own
+charts, wrap those manifests in one as [the Helm manual](/docs/helm/) describes.
+
+### On Kubernetes With Manifests
+
+Manifests give you the same `nginx.conf` you build throughout this manual, mounted from a
+ConfigMap, which suits a hand-written virtual host more than a chart's generated one. Save
+this as `nginx-manifests.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: field-web
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: field-nginx-conf
+  namespace: field-web
+data:
+  default.conf: |
+    server {
+        listen 8080;
+        location /healthz {
+            default_type text/plain;
+            return 200 "ready\n";
+        }
+        location / {
+            root /usr/share/nginx/html;
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: field-nginx
+  namespace: field-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: field-nginx
+  template:
+    metadata:
+      labels:
+        app: field-nginx
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+      containers:
+        - name: nginx
+          image: nginx:1.30.9
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: field-nginx-conf
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: field-nginx
+  namespace: field-web
+spec:
+  selector:
+    app: field-nginx
+  ports:
+    - port: 80
+      targetPort: 8080
+```
+
+The stock image runs as UID 101 (`nginx`) when it does not need to bind a privileged port, so
+listening on 8080 instead of 80 lets `runAsNonRoot` hold. Apply it:
+
+```console
+$ kubectl apply -f nginx-manifests.yaml
+```
+
+Confirm the pods are running:
+
+```console
+$ kubectl -n field-web get pods
+```
+
+### With Docker Compose
+
+Compose suits a single host serving static files or proxying to backends on the same machine.
+Named volumes hold the configuration and content separately from the image, so updating either
+does not mean rebuilding it:
+
+```yaml
+services:
+  nginx:
+    image: nginx:1.30.9
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - field_nginx_conf:/etc/nginx/conf.d:ro
+      - field_nginx_html:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  field_nginx_conf:
+  field_nginx_html:
+```
+
+Copy the `default.conf` from the manifests example into the `field_nginx_conf` volume, then
+start the service:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Prove it answers:
+
+```console
+$ curl --fail --show-error http://127.0.0.1:8080/healthz
+```
+
+Each of these is a lab starting point. For production, add TLS termination as shown in
+[Terminate TLS and Verify the Upstream](#terminate-tls-and-verify-the-upstream), move
+certificates and any upstream credentials out of the image as
+[the Secrets manual](/docs/secrets/) describes, and run more than one replica behind a load
+balancer or Kubernetes Service rather than the single instance these examples start.
 
 ## Serve Files Without Exposing the Host
 
@@ -517,6 +694,8 @@ In [Kubernetes](/docs/kubernetes/), note that the community `ingress-nginx` cont
 | Listening sockets | `sudo ss -ltnp` |
 | File and parent permissions | `namei -l <path>` |
 | Probe a TLS endpoint | `openssl s_client -connect <host>:443 -servername <host> -verify_return_error` |
+| Deploy with plain manifests | `kubectl apply -f nginx-manifests.yaml` |
+| Deploy with Compose | `docker compose up -d` |
 
 | Directive | Default | Why It Matters |
 | --- | --- | --- |

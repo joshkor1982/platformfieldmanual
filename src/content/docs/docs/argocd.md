@@ -3,7 +3,7 @@ title: "Argo CD Field Manual"
 description: "Install Argo CD, then create, sync, diff, roll back, and debug GitOps Applications with the argocd CLI."
 sidebar:
   label: "Argo CD"
-  order: 42
+  order: 57
 ---
 
 Download the [Argo CD PDF](/field-manuals/argocd.pdf) for offline use, the [EPUB](/field-manuals/epub/argocd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#argo-cd-field-manual).
@@ -12,7 +12,7 @@ Download the [Argo CD PDF](/field-manuals/argocd.pdf) for offline use, the [EPUB
 
 This manual covers running Argo CD from the `argocd` CLI: a minimal install, creating and syncing Applications, reading diffs and health, rolling back, managing repositories and projects, and diagnosing the failures you meet most. It does not cover high-availability sizing, Argo Rollouts or the source hydrator. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/).
 
-It was checked against the official Argo CD documentation on 2026-12-09 and written against **Argo CD 3.6**. Version 3.6.0 shipped on 2026-11-03, and the newest patch on the check date was 3.6.4 (2026-12-02). Argo CD ships a minor release every three months and patches only the three most recent minors, so 3.6, 3.5 and 3.4 were supported on that date; 3.6 is tested against Kubernetes 1.34 to 1.37. In the examples, `<app>` is an Application name, `<project>` a project name, and `argocd.example.test` stands in for your API server.
+It was checked against the official Argo CD documentation on 2026-12-12 and written against **Argo CD 3.6**. Version 3.6.0 shipped on 2026-11-03, and the newest patch on the check date was 3.6.6 (2026-12-10); 3.6.5 was tagged but never published, after its release build failed on a missing platform in a pinned base image, so 3.6.6 carries everything that would have shipped in it. Argo CD ships a minor release every three months and patches only the three most recent minors, so 3.6, 3.5 and 3.4 were supported on that date; 3.6 is tested against Kubernetes 1.34 to 1.37. The Deploy Argo CD section also pins the community Helm chart, `argo/argo-cd` **10.20.9**, whose `appVersion` matches 3.6.6. In the examples, `<app>` is an Application name, `<project>` a project name, and `argocd.example.test` stands in for your API server.
 
 ## What Argo CD Is
 
@@ -33,9 +33,54 @@ Argo CD runs as a few components in the `argocd` namespace. The API server (`arg
 
 [Flux](/docs/flux/) implements the same GitOps principles. Pick Argo CD when teams want a web UI, SSO-backed RBAC and one control plane that deploys to many clusters; pick Flux when you want lightweight per-cluster controllers configured only through Kubernetes objects, with no UI or API server to run.
 
-## Install Argo CD
+## Deploy Argo CD
 
-A single-replica install is enough for a lab and for learning the CLI. For production, use the HA manifests (`manifests/ha/install.yaml`) and put the API server behind your ingress with TLS from [cert-manager](/docs/cert_manager/).
+Argo CD's three controllers only reconcile against a Kubernetes API, so it runs on Kubernetes alone; Docker Compose does not apply. Use the official manifests when you want exactly what the project tests and documents. Use Helm only if your cluster already standardizes installs on Helm and you accept a chart the Argo project does not maintain itself.
+
+### On Kubernetes With Helm
+
+Choose Helm when your team manages every cluster add-on through one `helm install` workflow and is willing to track a chart release that lags or leads the core project independently. The chart lives in the separate `argo-helm` project; its own README says plainly, "This is a community maintained chart," so it is not the Argo CD maintainers' own packaging. Add the repository and update it:
+
+```console
+$ helm repo add argo https://argoproj.github.io/argo-helm
+```
+
+```console
+$ helm repo update
+```
+
+Save the settings a lab actually changes. `configs.params.create` turns on the `argocd-cmd-params-cm` ConfigMap, which is where chart users set server flags such as `server.insecure` instead of a dedicated value:
+
+```yaml
+# values.yaml
+redis:
+  enabled: true
+dex:
+  enabled: false   # skip the built-in SSO broker for a lab; see the Keycloak manual to add SSO later
+server:
+  service:
+    type: ClusterIP   # change to LoadBalancer, or add an Ingress, for anything beyond kubectl port-forward
+  extraArgs: []
+configs:
+  params:
+    create: true
+```
+
+Install the chart pinned to a version whose `appVersion` matches the Argo CD release you intend to run, here chart 10.20.9 for Argo CD v3.6.6:
+
+```console
+$ helm install argocd argo/argo-cd --version 10.20.9 --namespace argocd --create-namespace -f values.yaml
+```
+
+Confirm every component came up:
+
+```console
+$ kubectl get pods -n argocd
+```
+
+### On Kubernetes With Manifests
+
+This is the path the Argo CD project itself tests and documents, so prefer it over the Helm chart when you want the exact thing the release notes describe. A single-replica install is enough for a lab and for learning the CLI. For production, apply the HA manifests (`manifests/ha/install.yaml`) instead and put the API server behind your ingress with TLS from [cert-manager](/docs/cert_manager/).
 
 Create the namespace:
 
@@ -46,8 +91,18 @@ $ kubectl create namespace argocd
 Apply the install manifest for a pinned release. Server-side apply is required because some CRDs exceed the client-side annotation limit:
 
 ```console
-$ kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.4/manifests/install.yaml
+$ kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/install.yaml
 ```
+
+Confirm every component came up:
+
+```console
+$ kubectl get pods -n argocd
+```
+
+These steps are a lab starting point. For production, move to the HA manifests or the chart's HA values, add real replica counts, put TLS in front of `argocd-server`, and keep repository and cluster credentials in a secret store rather than plain Secrets manifests; see [the Secrets manual](/docs/secrets/) and [the TLS Certificates manual](/docs/tls_certificates/).
+
+## Install the CLI and Sign In
 
 Install the CLI with Homebrew:
 
@@ -58,7 +113,7 @@ $ brew install argocd
 Or download the CLI binary for the same release on Linux:
 
 ```console
-$ curl -fsSL -o argocd https://github.com/argoproj/argo-cd/releases/download/v3.6.4/argocd-linux-amd64
+$ curl -fsSL -o argocd https://github.com/argoproj/argo-cd/releases/download/v3.6.6/argocd-linux-amd64
 ```
 
 Install it on your path:
@@ -572,6 +627,18 @@ Before a minor upgrade, read the upgrade notes for every minor you cross. Argo C
 
 ## When It Breaks
 
+### Install Fails With Annotation Too Long
+
+Symptom: `kubectl apply -f install.yaml` fails immediately with `metadata.annotations: Too long: must have at most 262144 bytes`, before Argo CD runs at all.
+
+Cause: a plain `kubectl apply` stores the whole manifest in the `kubectl.kubernetes.io/last-applied-configuration` annotation, and the Application CRD exceeds that limit on its own. Re-run with server-side apply, which the install command above already uses:
+
+```console
+$ kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/install.yaml
+```
+
+If a runbook or script strips `--server-side` to make an older `kubectl` happy, upgrade `kubectl` instead; the CRD does not fit in a client-side annotation regardless of version.
+
 ### OutOfSync That Will Not Converge
 
 Symptom: the application reports `OutOfSync` seconds after every successful sync, forever.
@@ -728,6 +795,9 @@ To make it permanent, add the `ServerSideApply=true` sync option to the Applicat
 
 | Task | Command |
 | --- | --- |
+| Install (manifests) | `kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/install.yaml` |
+| Install (Helm) | `helm install argocd argo/argo-cd --version 10.20.9 --namespace argocd --create-namespace -f values.yaml` |
+| Verify the install | `kubectl get pods -n argocd` |
 | Log in | `argocd login <server> --sso` (or `--username admin`) |
 | Who am I | `argocd account get-user-info` |
 | List apps | `argocd app list` |
@@ -754,6 +824,7 @@ To make it permanent, add the `ServerSideApply=true` sync option to the Applicat
 
 - [Argo CD command reference](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd/) (every `argocd` command and flag used here, diff exit codes)
 - [Getting started](https://argo-cd.readthedocs.io/en/stable/getting_started/) (install manifest, CLI install, initial password, port-forward login)
+- [`argo-helm` chart `argo-cd` on Artifact Hub](https://artifacthub.io/packages/helm/argo/argo-cd) (chart version, `appVersion`, and the values this manual sets)
 - [Automated sync policy](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/) (prune and self-heal defaults, refresh interval, rollback restriction)
 - [Sync options](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/) (server-side apply and other sync options)
 - [Diffing customization](https://argo-cd.readthedocs.io/en/stable/user-guide/diffing/) (`ignoreDifferences`)
@@ -762,5 +833,6 @@ To make it permanent, add the `ServerSideApply=true` sync option to the Applicat
 - [Upgrading 2.14 to 3.0](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/2.14-3.0/) (annotation tracking, fine-grained RBAC, logs RBAC)
 - [Upgrading 3.5 to 3.6](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/3.5-3.6/) (server-side diff with server-side apply, `--local-include` defaults)
 - [Release process and cadence](https://argo-cd.readthedocs.io/en/stable/developer-guide/release-process-and-cadence/) (quarterly minors, three supported minors)
-- [Argo CD releases](https://github.com/argoproj/argo-cd/releases) (3.6.0 and 3.6.4 release dates)
+- [Argo CD releases](https://github.com/argoproj/argo-cd/releases) (3.6.0 and 3.6.6 release dates, and the skipped 3.6.5)
+- [`argo-helm` chart source and README](https://github.com/argoproj/argo-helm/tree/main/charts/argo-cd) (the community-maintained disclaimer, chart version 10.20.9 and its `appVersion`)
 - [OpenGitOps principles](https://opengitops.dev/) (the four GitOps principles)

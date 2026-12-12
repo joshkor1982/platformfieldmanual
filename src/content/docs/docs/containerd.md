@@ -3,7 +3,7 @@ title: "containerd Field Manual"
 description: "containerd on a Kubernetes or Docker node: ctr, crictl and nerdctl, namespaces, config.toml version 3, registry hosts.toml, image garbage collection, and ImagePullBackOff from the inside."
 sidebar:
   label: "containerd"
-  order: 11
+  order: 14
 ---
 
 Download the [containerd PDF](/field-manuals/containerd.pdf) for offline use, the [EPUB](/field-manuals/epub/containerd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#containerd-field-manual).
@@ -12,7 +12,7 @@ Download the [containerd PDF](/field-manuals/containerd.pdf) for offline use, th
 
 This manual covers containerd as you meet it on a node: which client to use, how containerd separates its users into namespaces, how to read images and containers the way the kubelet sees them, the `config.toml` settings that matter (the cgroup driver, the CRI plugin, registry mirrors and credentials), disk pressure, and the failures you hit most. It leaves out writing containerd plugins and the Go client API. It assumes you know what images, registries and rootless containers are; the [Docker Field Manual](/docs/docker/) explains them. For the Kubernetes side of the same failures, see the [Kubernetes Field Manual](/docs/kubernetes/).
 
-It was written against **containerd 2.4.3** (released 2026-12-03), with the long-term-support line **2.3** (2.3.8, released the same day) in mind, and the `version = 3` configuration format introduced in containerd 2.0. Where containerd 1.7 differs in a way you still meet in the field, the difference is flagged inline. The clients covered are **crictl 1.37.0** (from cri-tools, released 2026-09-01) and **nerdctl 2.4.3** (released 2026-12-04). Commands were checked against the containerd documentation, the containerd, cri-tools and nerdctl repositories, and kubernetes.io on 2026-12-09. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
+It was written against **containerd 2.4.3** (released 2026-12-03), with the long-term-support line **2.3** (2.3.8, released the same day) in mind, and the `version = 3` configuration format introduced in containerd 2.0. Where containerd 1.7 differs in a way you still meet in the field, the difference is flagged inline. The clients covered are **crictl 1.37.0** (from cri-tools, released 2026-09-01) and **nerdctl 2.4.3** (released 2026-12-04). Commands were checked against the containerd documentation, the containerd, cri-tools and nerdctl repositories, and kubernetes.io on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
 
 ## What It Is
 
@@ -133,6 +133,53 @@ Import an image tar made by `docker save` into the Kubernetes namespace, for a n
 ```console
 $ sudo ctr -n k8s.io images import image.tar
 ```
+
+## Deploy containerd
+
+containerd is the node's runtime daemon, not a deployment tool for an application, and it has no Helm chart or plain manifest of its own to apply: deploying an application onto an actual Kubernetes cluster goes through the kubelet and the CRI plugin this manual covers, and through Helm or `kubectl` covered in the [Kubernetes Field Manual](/docs/kubernetes/), not by reaching into containerd directly. What applies here is Docker Compose, run with `nerdctl`, the Docker-compatible client from [ctr, crictl, and nerdctl: Which to Use When](#ctr-crictl-and-nerdctl-which-to-use-when), for running an application directly on a containerd host outside Kubernetes.
+
+### With Docker Compose
+
+`nerdctl` implements the Compose Specification, so the same `compose.yaml` any other manual in this series writes works unchanged. This stack runs one web server with a named volume for its content, a health check, and a restart policy. Save it as `compose.yaml`:
+
+```yaml
+services:
+  web:
+    image: docker.io/library/nginx:1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - web-content:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  web-content:
+```
+
+`nerdctl` defaults to the `default` namespace, as [Namespaces](#namespaces) explains, which is correct here: this stack does not run under Kubernetes, so it never needs `-n k8s.io`. Start it:
+
+```console
+$ sudo nerdctl compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ sudo nerdctl compose ps
+```
+
+Prove the service answers:
+
+```console
+$ curl --fail http://127.0.0.1:8080/
+```
+
+This stack is a lab starting point. For production, put TLS in front of the service (see the [TLS Certificates manual](/docs/tls_certificates/)), pass credentials through a secrets manager rather than inline values (see the [Secrets manual](/docs/secrets/)), and decide how the named volume's data is backed up (see the [Backup and Recovery manual](/docs/backup_recovery/)). On a development machine, [Rootless containerd](#rootless-containerd) below runs the same compose file without root at all.
 
 ## Inspecting a Running Container Without Docker
 
@@ -430,6 +477,18 @@ $ sudo du -sh /var/lib/containerd /var/log/pods
 
 Large `/var/log/pods` points at log rotation settings in the kubelet. Large snapshot directories with few images point at containers writing heavily inside their own filesystem instead of to a volume.
 
+### nerdctl Compose Cannot Create a Network
+
+Symptom: `nerdctl compose up` fails while creating the stack's network, or the containers start with no network at all.
+
+`nerdctl` builds container networks through the CNI (Container Network Interface) plugin binaries, the same ones a release tarball install does not provide on its own, as [Install and Check](#install-and-check) notes. Confirm they are present:
+
+```console
+$ ls /opt/cni/bin
+```
+
+Install the CNI plugin binaries from the containerd project's release, or use the `nerdctl-full` bundle, which includes them, and retry.
+
 ### Registry Mirror Silently Not Used
 
 Symptom: pulls succeed, but traffic goes to the public registry instead of the configured mirror.
@@ -460,6 +519,7 @@ Confirm the `hosts.toml` directory name matches the registry host exactly, inclu
 | Import a tar for Kubernetes | `sudo ctr -n k8s.io images import image.tar` |
 | Process list in a container | `sudo ctr -n k8s.io task ps <container-id>` |
 | Docker-style listing | `sudo nerdctl -n k8s.io ps -a` |
+| Deploy a Compose stack | `sudo nerdctl compose up -d` |
 
 | File, Path or Setting | Purpose |
 | --- | --- |
@@ -482,6 +542,6 @@ Confirm the `hosts.toml` directory name matches the registry host exactly, inclu
 - [Getting started with containerd](https://github.com/containerd/containerd/blob/main/docs/getting-started.md): installation from release tarballs or `containerd.io` packages, runc and CNI.
 - [Docker's containerd packaging](https://github.com/docker/containerd-packaging): the `containerd.io` default `config.toml` with CRI disabled.
 - [crictl user guide](https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md) and [Debugging Kubernetes nodes with crictl](https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/): commands, endpoints and `/etc/crictl.yaml`.
-- [nerdctl](https://github.com/containerd/nerdctl) and its [rootless guide](https://github.com/containerd/nerdctl/blob/main/docs/rootless.md): the Docker-compatible client and `containerd-rootless-setuptool.sh`.
+- [nerdctl](https://github.com/containerd/nerdctl), its [Compose guide](https://github.com/containerd/nerdctl/blob/main/docs/compose.md) and its [rootless guide](https://github.com/containerd/nerdctl/blob/main/docs/rootless.md): the Docker-compatible client, `nerdctl compose`, and `containerd-rootless-setuptool.sh`.
 - [Kubelet configuration (v1beta1)](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/) and [Logging architecture](https://kubernetes.io/docs/concepts/cluster-administration/logging/): image garbage collection and container log rotation defaults.
 - [Container runtimes](https://kubernetes.io/docs/setup/production-environment/container-runtimes/): why the kubelet and runtime must share a cgroup driver, `RuntimeConfig` detection, and changing drivers on a joined node.

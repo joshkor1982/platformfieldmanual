@@ -3,7 +3,7 @@ title: "CI/CD Pipelines Field Manual"
 description: "How CI/CD pipelines work in any system, then GitHub Actions and Tekton in depth: triggers, jobs, runners, caching, secrets and OIDC, and debugging failed runs."
 sidebar:
   label: "CI/CD Pipelines"
-  order: 41
+  order: 56
 ---
 
 Download the [CI/CD Pipelines PDF](/field-manuals/pipelines.pdf) for offline use, the [EPUB](/field-manuals/epub/pipelines.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cicd-pipelines-field-manual).
@@ -12,7 +12,7 @@ Download the [CI/CD Pipelines PDF](/field-manuals/pipelines.pdf) for offline use
 
 This manual explains CI/CD pipelines in terms that hold for every system, then covers two systems in depth: GitHub Actions, the CI/CD service built into GitHub, and Tekton, which runs pipelines as Kubernetes objects on your own cluster. GitLab CI/CD has its own manual, [the GitLab manual](/docs/gitlab/), which uses the same concepts. What tests belong in which stage is in [the Testing manual](/docs/testing/), code review is in [the Reviewing Pull Requests manual](/docs/pr_review/), and deploying from Git with a GitOps controller is in [the Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/). The Tekton sections assume a working cluster and `kubectl` ([the Kubernetes manual](/docs/kubernetes/)).
 
-The manual was checked against the official GitHub and Tekton documentation on 2026-12-09. It was written against GitHub Actions as documented on that date, with the action versions listed in [Actions Worth Knowing](#actions-actions-worth-knowing) and **GitHub CLI (`gh`) 2.106.1**, released 2026-12-04. It covers **Tekton Pipelines v1.19.0**, released 2026-11-30, and the long-term support release **v1.18.0**, released 2026-10-29, both on the stable `tekton.dev/v1` API, with **`tkn` 0.47.1**, released 2026-12-04. `<owner>/<repo>` is a GitHub repository and `registry.example.com` a container registry.
+The manual was checked against the official GitHub and Tekton documentation on 2026-12-12. It was written against GitHub Actions as documented on that date, with the action versions listed in [Actions Worth Knowing](#actions-actions-worth-knowing) and **GitHub CLI (`gh`) 2.106.1**, released 2026-12-04. It covers **Tekton Pipelines v1.19.0**, released 2026-11-30, and the long-term support release **v1.18.0**, released 2026-10-29, both on the stable `tekton.dev/v1` API, with **`tkn` 0.47.1**, released 2026-12-04. [Deploy Self-Hosted Actions Runners](#deploy-self-hosted-actions-runners) also pins actions-runner-controller's two Helm charts at version **0.15.1**. `<owner>/<repo>` is a GitHub repository and `registry.example.com` a container registry.
 
 ## What It Is
 
@@ -181,6 +181,65 @@ List the repository's self-hosted runners from the CLI:
 ```console
 $ gh api repos/<owner>/<repo>/actions/runners
 ```
+
+## Deploy Self-Hosted Actions Runners
+
+GitHub Actions itself is a hosted service with nothing to deploy; what you deploy is the self-hosted runner fleet behind `runs-on: [self-hosted, ...]`. The actions-runner-controller project (ARC) runs that fleet as Kubernetes pods that scale with queued jobs, so only the Kubernetes path applies; there is no Compose or plain-manifest distribution.
+
+### On Kubernetes With Helm
+
+Choose Helm; it is the only path GitHub documents for ARC. Two charts split the controller from the runners it manages, both published as OCI artifacts in the project's own registry rather than a traditional chart repository: [`gha-runner-scale-set-controller`](https://github.com/actions/actions-runner-controller/pkgs/container/actions-runner-controller-charts%2Fgha-runner-scale-set-controller) and [`gha-runner-scale-set`](https://github.com/actions/actions-runner-controller/pkgs/container/actions-runner-controller-charts%2Fgha-runner-scale-set), both at version 0.15.1 as of this check. Install the controller first, in its own namespace:
+
+```console
+$ helm install arc --namespace arc-systems --create-namespace oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller --version 0.15.1
+```
+
+Confirm the controller pod is running:
+
+```console
+$ kubectl get pods -n arc-systems
+```
+
+Create the GitHub token the runner scale set uses to register itself, as a Secret rather than a `--set` value that lands in shell history:
+
+```console
+$ kubectl create secret generic arc-runner-token -n arc-runners --from-literal=github_token=<token>
+```
+
+Save the settings a lab actually changes. `controllerServiceAccount` points at the controller you just installed; the chart derives the name from the controller release (`<release>-gha-rs-controller`) and cannot discover it automatically at template time:
+
+```yaml
+# values.yaml
+githubConfigUrl: https://github.com/<org>/<repo>
+githubConfigSecret: arc-runner-token
+minRunners: 0
+maxRunners: 5
+controllerServiceAccount:
+  namespace: arc-systems
+  name: arc-gha-rs-controller
+```
+
+Install the runner scale set into its own namespace, separate from the controller as GitHub's own docs recommend:
+
+```console
+$ helm install arc-runner-set --namespace arc-runners --create-namespace oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set --version 0.15.1 -f values.yaml
+```
+
+Confirm the listener pod came up; it stays at rest until a job queues for this scale set's runner group:
+
+```console
+$ kubectl get pods -n arc-runners
+```
+
+### On Kubernetes With Manifests
+
+Skip hand-written manifests: ARC publishes only the two OCI Helm charts above, with no plain-manifest install documented, so there is nothing official to apply instead.
+
+### With Docker Compose
+
+Docker Compose does not apply. ARC schedules runner pods on a Kubernetes cluster to answer autoscaling events from GitHub; a single Compose host has no equivalent to scale against. A fixed number of long-lived runners on one host is still a plain `docker run` of the runner image, which [Runners](#actions-runners) above already covers conceptually; it is not what ARC is for.
+
+These two installs are a lab starting point. Before production, move the GitHub token into a secret store your cluster already trusts (see the [Secrets Field Manual](/docs/secrets/)), set `minRunners` above zero only where cold-start latency matters, and scope the token or GitHub App to the narrowest set of repositories the runner group needs.
 
 ## Actions: Actions Worth Knowing
 
@@ -355,9 +414,17 @@ Turn on step debug output for every run:
 $ gh variable set ACTIONS_STEP_DEBUG --body true
 ```
 
-## Tekton: Install
+## Deploy Tekton
 
-Tekton turns pipelines into Kubernetes objects, so you install it into a cluster like any other controller. It needs Kubernetes 1.28 or later. Four releases a year are long-term support (LTS) releases, supported for a year; other releases are supported for about a month, so pin an LTS release for anything long-lived.
+Tekton turns pipelines into Kubernetes objects, so it runs only on Kubernetes; Docker Compose does not apply. It needs Kubernetes 1.28 or later.
+
+### On Kubernetes With Helm
+
+Skip Helm: the Tekton project maintains no official chart. A maintainer confirmed on the project's own tracker that no Helm chart is planned; the Tekton Operator, covered in Manifests below, is the project's answer to managed installs instead. A third-party chart exists from the CD Foundation (`cdfoundation/tekton-helm-chart`), originally tuned for Jenkins X, but it is not maintained by the Tekton project and this manual does not use it.
+
+### On Kubernetes With Manifests
+
+This is the official path. Four releases a year are long-term support (LTS) releases, supported for a year; other releases are supported for about a month, so pin an LTS release for anything long-lived.
 
 Install the v1.18.0 LTS release:
 
@@ -371,7 +438,19 @@ Watch the components start; installation is complete when every pod shows `1/1` 
 $ kubectl get pods --namespace tekton-pipelines --watch
 ```
 
-This manifest install suits labs and single clusters. For managed upgrades of several Tekton components, the Tekton Operator is the supported route. The `tkn` CLI is a single binary from the `tektoncd/cli` releases page, also packaged in Homebrew as `tektoncd-cli`.
+This manifest install suits labs and single clusters. For managed upgrades of several Tekton components (Pipelines, Triggers, Chains, the dashboard) as one unit, install the Tekton Operator instead, itself a plain-manifest install, pinned the same way:
+
+```console
+$ kubectl apply --filename https://infra.tekton.dev/tekton-releases/operator/previous/v0.82.2/release.yaml
+```
+
+The `tkn` CLI is a single binary from the `tektoncd/cli` releases page, also packaged in Homebrew as `tektoncd-cli`.
+
+### With Docker Compose
+
+Docker Compose does not apply. Tekton runs every Task and Pipeline as pods on a Kubernetes cluster; there is no single-host form of the controller to run in a container.
+
+A manifest install has no persistence to size and no replicas to raise beyond what the release.yaml already sets. Before relying on it, read the Tekton Operator's upgrade notes for whatever components you add, and keep the exact release.yaml you applied alongside your cluster's other provisioning files so a rebuild reproduces the same version.
 
 ## Tekton: Tasks and Pipelines
 
@@ -565,6 +644,18 @@ $ tkn taskrun logs <taskrun> -s compile
 
 ## When It Breaks
 
+### Runner Scale Set Install Cannot Find the Controller
+
+Symptom: `helm install` of the `gha-runner-scale-set` chart fails immediately with `No gha-rs-controller deployment found using label (app.kubernetes.io/part-of=gha-rs-controller)`. The chart looks up the controller's ServiceAccount by label at install time, and either the controller chart is not installed yet or it was installed under a different release name than the chart expects.
+
+Confirm the controller is running and read its ServiceAccount name:
+
+```console
+$ kubectl get serviceaccount -n arc-systems
+```
+
+Set `controllerServiceAccount.name` and `.namespace` in the runner scale set's values to match exactly what you found, as shown in [Deploy Self-Hosted Actions Runners](#deploy-self-hosted-actions-runners), rather than relying on discovery.
+
 ### Workflow Not Triggering
 
 Symptom: you push and nothing appears in the Actions tab.
@@ -699,7 +790,10 @@ Authenticate GitHub API calls in workflows with `GITHUB_TOKEN`: it allows 1,000 
 | Download artifacts | `gh run download <run-id> --name <name> --dir <dir>` |
 | Set a secret | `gh secret set <name>` |
 | API budget | `gh api rate_limit` |
+| Install the ARC controller | `helm install arc -n arc-systems --create-namespace oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller --version 0.15.1` |
+| Install a runner scale set | `helm install arc-runner-set -n arc-runners --create-namespace oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set --version 0.15.1 -f values.yaml` |
 | Install Tekton (LTS) | `kubectl apply --filename https://infra.tekton.dev/tekton-releases/pipeline/previous/v1.18.0/release.yaml` |
+| Install the Tekton Operator | `kubectl apply --filename https://infra.tekton.dev/tekton-releases/operator/latest/release.yaml` |
 | Start a pipeline and follow it | `tkn pipeline start <pipeline> --workspace <binding> --showlog` |
 | Re-run with last values | `tkn pipeline start <pipeline> --last` |
 | Logs of the last run | `tkn pipelinerun logs --last -f` |
@@ -718,6 +812,10 @@ Authenticate GitHub API calls in workflows with `GITHUB_TOKEN`: it allows 1,000 
 
 ## Sources
 
+- [Deploy runner scale sets](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/deploy-runner-scale-sets) and [get started with ARC](https://docs.github.com/en/actions/tutorials/use-actions-runner-controller/get-started): the controller and runner scale set Helm commands, namespaces and `githubConfigSecret`.
+- [actions-runner-controller releases](https://github.com/actions/actions-runner-controller/releases): the 0.15.1 chart and controller version.
+- [Tekton Helm chart request](https://github.com/tektoncd/pipeline/issues/1542) and the [CD Foundation chart](https://github.com/cdfoundation/tekton-helm-chart): why no official Tekton chart exists.
+- [Installing Tekton Operator](https://tekton.dev/docs/operator/install/): the managed-install alternative to the plain LTS manifest.
 - [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax): keys, defaults for `timeout-minutes` and `fail-fast`, and the 256-job matrix limit.
 - [Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows): filters, schedules and `timezone`, `workflow_dispatch`, and fork pull request behavior.
 - [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners): runner labels and what the `-latest` labels map to.

@@ -3,7 +3,7 @@ title: "Kafka Field Manual"
 description: "Run Apache Kafka 4.4 in KRaft mode: a working broker, topic and partition design, consumer lag, access control, quotas, and the failures that cost the most hours."
 sidebar:
   label: "Kafka"
-  order: 51
+  order: 70
 ---
 
 Download the [Kafka PDF](/field-manuals/kafka.pdf) for offline use, the [EPUB](/field-manuals/epub/kafka.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kafka-field-manual).
@@ -12,7 +12,7 @@ Download the [Kafka PDF](/field-manuals/kafka.pdf) for offline use, the [EPUB](/
 
 This manual covers running and operating Apache Kafka from a shell: a minimal single-node broker, topic and partition design, producing and consuming, consumer group health, access control, quotas, and the failures you hit most. It is for an engineer who has to stand up or keep alive a Kafka cluster and needs the exact commands. It does not cover Kafka Streams, Kafka Connect or client application code. You need a Linux shell, Java 17 or later, and a working idea of TCP ports and DNS; [the Networking manual](/docs/networking/) and [the Linux and systemd manual](/docs/linux_systemd/) cover both.
 
-The manual was written against **Apache Kafka 4.4.0**, released 2026-10-22, and checked against the official Kafka documentation on 2026-12-09. Since Kafka 4.0, every cluster runs in KRaft mode only: ZooKeeper support was removed, so a cluster still on ZooKeeper must migrate to KRaft on a 3.x release before it can upgrade to 4.x.
+The manual was written against **Apache Kafka 4.4.0**, released 2026-10-22, and checked against the official Kafka documentation on 2026-12-12. Since Kafka 4.0, every cluster runs in KRaft mode only: ZooKeeper support was removed, so a cluster still on ZooKeeper must migrate to KRaft on a 3.x release before it can upgrade to 4.x. The Kubernetes deployment path uses the Strimzi Kafka Operator, whose current release supports Kafka 4.3.2 rather than 4.4.0; [Deploy Kafka](#deploy-kafka) explains the gap.
 
 ## What It Is
 
@@ -106,13 +106,211 @@ Consume from the beginning as a named consumer group:
 bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic site-a.readings --group archive --from-beginning
 ```
 
-For a throwaway lab, the official container image runs the same single-node setup in one command:
-
-```sh
-docker run -d --name kafka -p 9092:9092 apache/kafka:4.4.0
-```
+For a throwaway lab, [With Docker Compose](#with-docker-compose) in the next section runs this same single-node setup in one container, with no Java install needed.
 
 A production cluster needs more than this. Run three or more controllers and three or more brokers, under systemd with a dedicated user and a dedicated data volume. Set replication factor 3 and `min.insync.replicas=2` on important topics. Producers need `acks=all` and idempotence, both the default in current Java clients. Every listener that leaves the host needs TLS plus authentication, either SASL/SCRAM (username and password) or mutual TLS; [the TLS Certificates manual](/docs/tls_certificates/) and [the mTLS and X.509 manual](/docs/mtls_x509/) cover the certificate side.
+
+## Deploy Kafka
+
+Kafka runs as an ordinary stateful server process, so every method here applies, each suited to a different setting: Helm and plain manifests for a cluster you operate on Kubernetes, Docker Compose for a single host or a local lab. Kafka itself publishes no Helm chart and no operator. Almost every Kubernetes deployment runs on the Strimzi Kafka Operator instead, a project that owns broker and controller lifecycle, certificate rotation and rolling upgrades, so both Kubernetes paths below install Strimzi rather than a hand written broker StatefulSet, which would reimplement what the operator already does, worse.
+
+Strimzi's current stable release, **1.3.1** (released 2026-11-04), supports Apache Kafka **4.2.0 through 4.2.2 and 4.3.0 through 4.3.2**. It does not yet support the 4.4.0 release this manual is otherwise written against, so the custom resources below pin Kafka to **4.3.2**, the newest version Strimzi 1.3.1 actually supports.
+
+### On Kubernetes With Helm
+
+Choose Helm when you already manage the cluster's other operators with Helm and want Strimzi's install, upgrade and removal to go through the same tool. Strimzi publishes the official chart, [`strimzi-kafka-operator` on Artifact Hub](https://artifacthub.io/packages/helm/strimzi/strimzi-kafka-operator). The chart is distributed as an OCI (Open Container Initiative) artifact on Quay.io rather than through a classic Helm chart repository, so there is no `helm repo add` step: reference it directly by its registry address.
+
+A values file lets you keep the operator watching only the namespace you install Kafka into, instead of every namespace in the cluster. Save this as `values.yaml`:
+
+```yaml
+# Restrict the operator to this namespace instead of watching the whole cluster.
+watchNamespaces:
+  - kafka
+```
+
+Install the operator, pinned to the chart version you verified, into a dedicated namespace:
+
+```console
+$ helm install strimzi-cluster-operator oci://quay.io/strimzi-helm/strimzi-kafka-operator --version 1.3.1 --namespace kafka --create-namespace -f values.yaml
+```
+
+The chart installs its CustomResourceDefinitions (CRDs) along with the operator, so wait for the operator pod before applying a Kafka cluster:
+
+```console
+$ kubectl get pods -n kafka
+```
+
+Strimzi runs Kafka in KRaft mode with two custom resources: a `KafkaNodePool`, which defines a set of nodes and the roles they hold, and a `Kafka` resource, which defines the cluster those nodes join. For a single-node lab, one node holds both the `controller` and `broker` roles. Save this as `kafka-single-node.yaml`, matching Strimzi's own KRaft quick start shape:
+
+```yaml
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual-role
+  labels:
+    strimzi.io/cluster: lab
+spec:
+  replicas: 1
+  roles:
+    - controller
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: 10Gi
+        kraftMetadata: shared
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: lab
+spec:
+  kafka:
+    version: 4.3.2
+    metadataVersion: 4.3-IV0
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      default.replication.factor: 1
+      min.insync.replicas: 1
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}
+```
+
+Apply it:
+
+```console
+$ kubectl apply -n kafka -f kafka-single-node.yaml
+```
+
+Watch the broker and controller pod come up:
+
+```console
+$ kubectl get pods -n kafka
+```
+
+Check the cluster's own status, which the operator fills in once the broker is ready:
+
+```console
+$ kubectl get kafka -n kafka
+```
+
+### On Kubernetes With Manifests
+
+Choose plain manifests when you do not want Helm in the cluster, or you want to review every object before it lands. Strimzi publishes a plain installation bundle alongside its chart, as an alternative to Helm, so use that instead of writing a broker StatefulSet by hand. Download the bundle for the same version you verified:
+
+```console
+$ curl -fLO https://github.com/strimzi/strimzi-kafka-operator/releases/download/1.3.1/strimzi-cluster-operator-1.3.1.yaml
+```
+
+The bundle hardcodes its namespace as `myproject` inside its RoleBindings, so point it at the namespace you intend to use before applying it:
+
+```console
+$ sed -i 's/namespace: myproject/namespace: kafka/' strimzi-cluster-operator-1.3.1.yaml
+```
+
+Create the namespace:
+
+```console
+$ kubectl create namespace kafka
+```
+
+Apply the bundle. It carries the CRDs, the operator's Deployment, and its RBAC:
+
+```console
+$ kubectl apply -n kafka -f strimzi-cluster-operator-1.3.1.yaml
+```
+
+Apply the same `KafkaNodePool` and `Kafka` resources shown in the Helm path above:
+
+```console
+$ kubectl apply -n kafka -f kafka-single-node.yaml
+```
+
+Prove it the same way:
+
+```console
+$ kubectl get pods -n kafka
+```
+
+```console
+$ kubectl get kafka -n kafka
+```
+
+### With Docker Compose
+
+Choose Compose for a single host or a local lab where a full Kubernetes cluster is not worth running. The official image is `apache/kafka`, maintained by the Apache Software Foundation; it needs no Java installation on the host, unlike the quick start above. Save this as `compose.yaml`:
+
+```yaml
+services:
+  kafka:
+    image: apache/kafka:4.4.0
+    hostname: kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://localhost:9092"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data/kraft-combined-logs"
+      CLUSTER_ID: "zavpQ1JzTJu1C31UGeLEtw"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+
+volumes:
+  kafka-data:
+```
+
+There is no HTTP health endpoint to poll, so the healthcheck runs the broker's own `kafka-broker-api-versions.sh` script against the bootstrap address; it exits zero only once the broker answers. Generate your own `CLUSTER_ID` instead of reusing the one above, the same way the quick start generates one, but through the image itself:
+
+```console
+$ docker run --rm apache/kafka:4.4.0 /opt/kafka/bin/kafka-storage.sh random-uuid
+```
+
+Start the broker:
+
+```console
+$ docker compose up -d
+```
+
+Confirm it reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Prove the broker answers, using the CLI scripts baked into the image instead of the extracted tarball path the quick start uses:
+
+```console
+$ docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+```
+
+These steps are a lab starting point, not a production design. For production, scale the `KafkaNodePool` to three or more replicas, add a TLS listener and SASL or mutual TLS authentication, and keep the entity operator's topic and user operators on so Strimzi manages topics and ACLs declaratively instead of by hand; [the TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the certificate and credential side. The Compose file above has no authentication at all, so keep it off any network you do not control.
 
 ## Topics and Partitions
 
@@ -417,6 +615,24 @@ bin/kafka-metadata-quorum.sh --bootstrap-server localhost:9092 describe --replic
 
 If the command itself times out, or `LeaderEpoch` keeps climbing between runs, controllers cannot agree on a leader. Check that each controller is running and that the controller listener port is reachable between them before you look anywhere else.
 
+### Compose Container Restarts in a Loop
+
+Symptom: the `apache/kafka` container in [Deploy Kafka](#deploy-kafka) exits seconds after starting, and `docker compose up` keeps restarting it.
+
+Cause: `KAFKA_CONTROLLER_QUORUM_VOTERS` names a node ID or address that does not match `KAFKA_NODE_ID` or the service's own hostname, so the controller quorum can never form. A stale `KAFKA_LOG_DIRS` volume formatted under an old `CLUSTER_ID` causes the same failure.
+
+Read the broker's own error, which names the mismatch directly:
+
+```console
+$ docker compose logs kafka
+```
+
+Fix the voter entry so it matches `KAFKA_NODE_ID` and the service name in `KAFKA_LISTENERS`. If the data is disposable, this command deletes the named volume and every topic in it:
+
+```console
+$ docker compose down -v
+```
+
 ## Choosing Kafka
 
 Choose Kafka at a regional hub or a core site with power, disk and staff to operate it, when the log itself is the product: archive, audit, reprocessing, change data capture from a database, stream processing, or many independent consumer groups reading the same data at their own pace. Redpanda is an alternative that speaks the Kafka wire protocol without a JVM. Avoid Kafka on a constrained node or across a flapping link; use [MQTT](/docs/mqtt/), [Zenoh](/docs/zenoh/) or [NATS with JetStream](/docs/nats/) there, and bridge into Kafka at the hub. [The Event-Driven Architecture manual](/docs/event_driven/) compares the options side by side.
@@ -440,6 +656,12 @@ Choose Kafka at a regional hub or a core site with power, disk and staff to oper
 | Disk use per partition | `kafka-log-dirs.sh --bootstrap-server <host:port> --describe --topic-list <name>` |
 | Verify a reassignment | `kafka-reassign-partitions.sh --bootstrap-server <host:port> --reassignment-json-file <file> --verify` |
 | Controller quorum status | `kafka-metadata-quorum.sh --bootstrap-server <host:port> describe --status` |
+| Install Strimzi (Helm) | `helm install strimzi-cluster-operator oci://quay.io/strimzi-helm/strimzi-kafka-operator --version <chart-version> --namespace <ns> --create-namespace -f values.yaml` |
+| Install Strimzi (manifests) | `kubectl apply -n <ns> -f strimzi-cluster-operator-<version>.yaml` |
+| Apply the lab Kafka cluster | `kubectl apply -n <ns> -f kafka-single-node.yaml` |
+| Check the Strimzi-managed cluster | `kubectl get kafka -n <ns>` |
+| Start the Compose broker | `docker compose up -d` |
+| List topics in the Compose broker | `docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list` |
 
 | Setting | Default | Where |
 | --- | --- | --- |
@@ -462,3 +684,8 @@ Choose Kafka at a regional hub or a core site with power, disk and staff to oper
 - [Topic configuration reference](https://kafka.apache.org/44/configuration/topic-configs/): `retention.bytes` per-partition behavior and retention defaults.
 - [Consumer configuration reference](https://kafka.apache.org/44/configuration/consumer-configs/): `max.poll.interval.ms` and `group.protocol` defaults.
 - [Kafka source at tag 4.4.0](https://github.com/apache/kafka/tree/4.4.0/tools/src/main/java/org/apache/kafka/tools): console producer and consumer options, including the `--property` deprecation, and `kafka-get-offsets.sh` time specifiers.
+- [`apache/kafka` on Docker Hub](https://hub.docker.com/r/apache/kafka): the official image, its tags, and the `KAFKA_`-prefixed environment variables for KRaft mode.
+- [Kafka Docker image examples](https://github.com/apache/kafka/tree/trunk/docker/examples): the project's own single-node KRaft Compose file, the source for the environment variables this manual uses.
+- [`strimzi-kafka-operator` on Artifact Hub](https://artifacthub.io/packages/helm/strimzi/strimzi-kafka-operator): the Strimzi Helm chart, its version and its OCI install reference.
+- [Strimzi downloads](https://strimzi.io/downloads/): the current release, its supported Kafka versions, and the plain manifest installation bundle.
+- [Strimzi deploying guide](https://strimzi.io/docs/operators/latest/deploying): the `KafkaNodePool` and `Kafka` custom resource fields, and KRaft deployment in Strimzi.

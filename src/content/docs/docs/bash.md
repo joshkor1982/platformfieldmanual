@@ -1,0 +1,975 @@
+---
+title: "Bash Field Manual"
+description: "Write Bash scripts that fail safely: strict mode and its traps, quoting, parameter expansion, arrays, functions, trap, getopts, ShellCheck, bats-core tests, and running a script as a Kubernetes Job, a CronJob or a Compose service."
+sidebar:
+  label: "Bash"
+  order: 83
+---
+
+Download the [Bash PDF](/field-manuals/bash.pdf) for offline use, the [EPUB](/field-manuals/epub/bash.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#bash-field-manual).
+
+## About This Manual
+
+This manual covers Bash as a scripting language for platform work: strict mode and its traps, quoting, parameter expansion, arrays, functions, conditionals and arithmetic, safe loops, exit codes, `trap`, `getopts`, here-documents, subshells, reading input, portability, ShellCheck, bats-core, and running a finished script on Kubernetes or Docker Compose. It is for an engineer who types commands at a prompt and now writes scripts that run unattended. The commands a script calls (`find`, `grep`, `sed`, `awk`, `xargs`), pipes and redirection are in [the Shell and Coreutils manual](/docs/shell_coreutils/); read it first or alongside this one.
+
+Everything was checked on 2026-12-12 against the GNU Bash Reference Manual and the projects' release notes. The manual was written against **Bash 5.3**, released 2025-07-05 and at patch level 5.3.20 when checked, with notes for the **Bash 3.2.57** that macOS ships as `/bin/bash`. Tooling covers **ShellCheck 0.12.0** (2026-12-02) and **bats-core 1.14.0** (2026-07-21), and the deploy examples pin the official `bash:5.3.20-alpine3.25` image.
+
+## What Bash Is
+
+Bash is a shell: a program that reads commands, expands them, and runs them. A **script** is a file of those commands. Its first line, the **shebang**, names the interpreter:
+
+```bash
+#!/usr/bin/env bash
+```
+
+`/usr/bin/env bash` runs the first `bash` on `PATH`, which matters on macOS, where `/bin/bash` is the old 3.2 and a current Bash from Homebrew lives elsewhere. A script that starts with `#!/bin/sh` runs under whatever `/bin/sh` is on that machine, which is dash on Debian and Ubuntu, so Bash features in it break there.
+
+One idea explains most Bash bugs: **expansion happens before the command runs**. Bash substitutes variables and command output, splits the result into words, expands wildcards against file names, and only then runs the command. If `$dir` holds `my files`, then `rm -r $dir` runs `rm` with two arguments, `my` and `files`. The command never sees your variable, only what expansion produced.
+
+Bash is the right tool for gluing commands together. Once a script needs real data structures, JSON handling beyond a `jq` call ([the jq and yq manual](/docs/jq_yq/)), or more than a few hundred lines, move it to Python or Go.
+
+## Start Every Script in Strict Mode
+
+Bash's defaults favor carrying on over stopping, so every script that is not a throwaway starts with the same two lines:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+```
+
+Each flag fixes one default, and each has limits.
+
+**`set -e` (errexit)** exits the script when a command returns a non-zero status, so a failed `cd` does not leave the next line running in the wrong directory. Bash ignores failures in several places, and these are the traps:
+
+- A command tested by `if`, `while` or `until`, or negated with `!`, never triggers an exit.
+- In `a && b` or `a || b`, only the last command can trigger an exit.
+- A function called from such a test runs **with errexit off for its whole body**. `deploy || echo "deploy failed"` runs every line of `deploy`, even after one fails.
+- `local var=$(cmd)` and `export var=$(cmd)` return the status of `local` or `export`, so a failing `cmd` is ignored. Plain `var=$(cmd)` does exit.
+- Command substitutions do not inherit `-e` unless you set `shopt -s inherit_errexit` (Bash 4.4 and later).
+- `((count++))` returns status 1 when the value was 0, so on Bash 4.1 and later the first increment of a zeroed counter kills the script. Write `count=$((count + 1))`.
+
+Here `f` keeps running after `false`, and `f failed` never prints:
+
+```console
+$ bash -c 'set -e; f() { false; echo "still running"; }; f || echo "f failed"'
+still running
+```
+
+A function also returns the status of its last command, so one that ends in a test-and-act returns 1 when the test is false, and the caller exits:
+
+```bash
+check() {
+  [[ -n ${DEBUG:-} ]] && echo "debug on"
+}
+check   # exits the script when DEBUG is empty
+```
+
+Use `if` for conditional actions, and treat `set -e` as a safety net, not as error handling.
+
+**`set -u` (nounset)** makes expanding an unset variable an error, which turns a typo such as `$hostnmae` into a clear failure. It does not catch a variable set to the empty string. Give optional variables an explicit default: `${DEBUG:-}`. On Bash before 4.4, including macOS `/bin/bash`, `"${arr[@]}"` on an empty array also fails with `unbound variable`.
+
+**`set -o pipefail`** makes a pipeline fail when any command in it fails, not only the last. Its side effect: a reader that stops early, such as `grep -q`, closes the pipe, the writer dies of `SIGPIPE`, and the pipeline returns 141 even though the match was found:
+
+```console
+$ bash -c 'set -o pipefail; yes | grep -q y; echo "status=$?"'
+status=141
+```
+
+Capture the output first, then test it. ShellCheck 0.12.0 warns about this pattern as SC2337.
+
+## Quote Every Expansion
+
+Strict mode stops a script that fails; quoting stops one that succeeds at the wrong thing. Bash splits every **unquoted** expansion on the characters in `IFS` (space, tab, newline) and then expands any `*`, `?` or `[` in the pieces against file names. Double quotes turn both steps off and still expand variables. [The Shell and Coreutils manual](/docs/shell_coreutils/#quoting-rules) covers the quote types; this section covers scripts.
+
+Quote every variable and command substitution unless you can say why not. `--` ends option parsing, so a file named `-rf` is not read as flags:
+
+```bash
+cp -- "$src" "$dest/"
+```
+
+`"$@"` expands to all of a script's or function's arguments, each kept as one word. `"$*"` joins them into one string, and unquoted `$*` splits them again:
+
+```console
+$ show() { printf '[%s]' "$@"; echo; }; set -- "a b" c; show "$@"; show "$*"; show $*
+[a b][c]
+[a b c]
+[a][b][c]
+```
+
+Build a command line in an array, never in a string, which loses the boundaries between arguments when it expands:
+
+```bash
+args=(--silent --fail --max-time 5)
+if [[ -n ${TOKEN:-} ]]; then
+  args+=(--header "Authorization: Bearer $TOKEN")
+fi
+curl "${args[@]}" "$url"
+```
+
+Never rebuild a command with `eval`: anything in the text, including a file name someone else chose, becomes code.
+
+## Transform Values With Parameter Expansion
+
+Parameter expansion changes a value without starting another process, and replaces most calls to `sed`, `basename` and `dirname` inside scripts.
+
+| Form | Result |
+| --- | --- |
+| `${var:-default}` | `default` when `var` is unset or empty |
+| `${var:=default}` | Same, and also assigns it to `var` |
+| `${var:?message}` | Exits with `message` when `var` is unset or empty |
+| `${var:+alt}` | `alt` when `var` is set and not empty |
+| `${#var}` | Length in characters |
+| `${var#pat}`, `${var##pat}` | Remove the shortest or longest match from the front |
+| `${var%pat}`, `${var%%pat}` | Remove the shortest or longest match from the end |
+| `${var/old/new}`, `${var//old/new}` | Replace the first or every match |
+| `${var:offset:length}` | Substring |
+| `${var^^}`, `${var,,}` | Uppercase, lowercase (Bash 4.0 and later) |
+
+Without the colon, `${var-default}` tests only for unset. The patterns are shell wildcards, not regular expressions:
+
+```console
+$ path=/srv/backups/db-2026-12-12.tar.gz; echo "${path##*/} ${path%/*} ${path%%.*}"
+db-2026-12-12.tar.gz /srv/backups /srv/backups/db-2026-12-12
+```
+
+Require a value before a destructive command, so an empty variable can never widen its target:
+
+```bash
+rm -rf -- "${backup_dir:?backup_dir is not set}/old"
+```
+
+## Store Lists in Arrays
+
+Arrays hold lists of hosts, files and arguments without the splitting problems of space-separated strings. An **indexed array** is numbered from 0:
+
+```bash
+hosts=(web-1 web-2 "db 1")
+hosts+=(cache-1)
+echo "${hosts[0]} ${#hosts[@]}"
+for h in "${hosts[@]}"; do echo "$h"; done
+```
+
+Always expand the whole array as `"${hosts[@]}"`, which keeps `db 1` as one element. Read a file into an array, one line per element, with `mapfile -t hosts < hosts.txt` (Bash 4.0 and later).
+
+An **associative array** maps string keys to values (Bash 4.0 and later). Declare it with `declare -A` first; without the declaration, Bash treats the keys as arithmetic and silently stores everything at index 0:
+
+```bash
+declare -A port=([http]=80 [https]=443)
+port[ssh]=22
+for name in "${!port[@]}"; do
+  printf '%s=%s\n' "$name" "${port[$name]}"
+done
+```
+
+`"${!port[@]}"` lists the keys in no guaranteed order. `[[ -v port[ssh] ]]` tests whether a key exists (Bash 4.3 and later).
+
+## Write Functions With Local Scope
+
+A function takes arguments as `$1`, `$2` and `"$@"`, like a script, and returns a status from 0 to 255. Variables are global unless declared `local`, and a called function sees its caller's locals, so declare every variable a function uses:
+
+```bash
+backup_file() {
+  local src=$1
+  local dest_dir=${2:-/var/backups}
+  local stamp
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  cp -- "$src" "$dest_dir/${src##*/}.$stamp"
+}
+```
+
+`stamp` is declared on one line and assigned on the next, because `local stamp=$(date ...)` would hide the status of `date`. ShellCheck reports that as SC2155.
+
+A function returns data by printing it, and the caller captures the output:
+
+```bash
+config_path() {
+  printf '%s/%s.conf\n' "${CONFIG_DIR:-/etc/app}" "$1"
+}
+path=$(config_path web)
+```
+
+`return` ends a function; `exit` ends the script. Send messages meant for people to stderr, so they never mix with captured data. Most scripts define these two helpers first:
+
+```bash
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
+die() { log "error: $*"; exit 1; }
+```
+
+## Test Conditions and Do Arithmetic
+
+`if` runs any command and branches on its exit status, so `if grep -q '^ERROR' app.log; then` needs no brackets. For strings and files, use Bash's `[[ ]]`, which does not split or glob its variables and supports `&&`, `||`, patterns and regular expressions. The older `[ ]` is a plain command that needs every variable quoted; keep it for POSIX `sh`.
+
+| Test | True when |
+| --- | --- |
+| `[[ -z $s ]]`, `[[ -n $s ]]` | String is empty, not empty |
+| `[[ $a == "$b" ]]` | Strings are equal (quoted right side compares literally) |
+| `[[ $a == web-* ]]` | `$a` matches the wildcard pattern |
+| `[[ $a =~ ^v[0-9]+$ ]]` | `$a` matches the extended regular expression |
+| `[[ -f $p ]]`, `-d`, `-e` | Regular file, directory, exists |
+| `[[ -r $p ]]`, `-w`, `-x`, `-s` | Readable, writable, executable, not empty |
+| `[[ -v name ]]` | Variable is set (Bash 4.2 and later) |
+
+After a successful `=~`, the match and its groups are in `BASH_REMATCH`. Leave the regular expression unquoted, because a quoted right side matches as a literal string. [The Regex manual](/docs/regex/) covers the syntax.
+
+Compare numbers with `(( ))`, where variable names need no `$`:
+
+```bash
+if (( attempts >= max_attempts )); then
+  die "gave up after $attempts attempts"
+fi
+```
+
+Arithmetic is integer only, and a leading zero means octal, so `08` from `date +%m` fails with `value too great for base`. Force base 10:
+
+```console
+$ m=08; echo $(( 10#$m + 1 ))
+9
+```
+
+Branch on a value with `case`, which matches wildcard patterns:
+
+```bash
+case $env in
+  prod | production) replicas=3 ;;
+  staging) replicas=2 ;;
+  *) replicas=1 ;;
+esac
+```
+
+## Loop Over Files and Lines Safely
+
+A bad loop repeats its mistake for every item. Two rules cover most cases: let the shell expand globs instead of parsing `ls`, and read lines with `read -r`.
+
+Loop over matching files with a glob, with `nullglob` set so that no matches means no iterations instead of one pass over the literal pattern:
+
+```bash
+shopt -s nullglob
+for f in /var/log/app/*.log; do
+  gzip -- "$f"
+done
+```
+
+`for f in $(ls *.log)` splits names on spaces and breaks them. For subdirectories, set `shopt -s globstar` (Bash 4.0 and later) and use `**/*.log`, or use `find` with null-separated names:
+
+```bash
+while IFS= read -r -d '' f; do
+  sha256sum -- "$f"
+done < <(find /srv/data -type f -name '*.tar.gz' -print0)
+```
+
+Read a file line by line. `IFS=` keeps leading spaces, `-r` keeps backslashes, and `|| [[ -n $line ]]` handles a last line with no newline:
+
+```bash
+while IFS= read -r line || [[ -n $line ]]; do
+  printf 'got: %s\n' "$line"
+done < input.txt
+```
+
+Feed a loop from a file or from process substitution, `< <(cmd)`, not from a pipe. Each command in a pipeline runs in a **subshell**, a copy of the shell, so variables set inside `cmd | while ...` vanish when the loop ends:
+
+```console
+$ count=0; printf 'a\nb\n' | while read -r l; do count=$((count + 1)); done; echo "$count"
+0
+```
+
+The same loop written `while ...; done < <(printf 'a\nb\n')` prints 2. When a command inside the loop also reads stdin, such as `ssh`, see [the Shell and Coreutils manual](/docs/shell_coreutils/#a-loop-over-hosts-stops-after-the-first-one).
+
+## Handle Errors and Exit Codes
+
+Strict mode catches the failures you did not expect; handle the ones you did. [The Shell and Coreutils manual](/docs/shell_coreutils/#exit-codes) lists what common exit statuses mean. Give your scripts a small, documented set so that cron and Kubernetes can react: 0 for success, 1 for "ran and found a problem", 2 for a usage error.
+
+Test a command in `if` rather than reading `$?` later, after another command may have replaced it:
+
+```bash
+if ! curl --silent --fail --output /dev/null "$url"; then
+  die "health check failed for $url"
+fi
+```
+
+Allow a failure on purpose with `|| true`, and say why. `grep -c` exits 1 when it counts zero matches:
+
+```bash
+errors=$(grep -c ERROR app.log || true)
+```
+
+To find which line failed in a long script, add an **ERR trap**, which runs whenever a command fails in a way that would trigger `set -e`. `set -E` makes functions inherit it:
+
+```bash
+set -Eeuo pipefail
+trap 'echo "error: line $LINENO: $BASH_COMMAND exited $?" >&2' ERR
+```
+
+A failing `ls` inside a function then prints `error: line 5: ls /nonexistent-path exited 1` before the script exits.
+
+## Clean Up With `trap`
+
+A script that creates temporary files or takes a lock must undo that however it ends. `trap` runs a command when the shell receives a signal or exits, and the `EXIT` trap runs on every exit: normal completion, `exit`, a `set -e` failure, and termination by `SIGINT` or `SIGTERM`.
+
+Create a private working directory and remove it on exit:
+
+```bash
+workdir=$(mktemp -d)
+cleanup() {
+  rm -rf -- "$workdir"
+}
+trap cleanup EXIT
+```
+
+`mktemp -d` creates a directory with an unpredictable name that only you can read; never build temporary names from `$$` in a shared `/tmp`. Set the trap right after creating the resource, and use a function or single quotes so variables expand when the trap runs.
+
+A process killed by a signal exits with 128 plus the signal number: 130 for `SIGINT` (Ctrl-C), 143 for `SIGTERM`. Kubernetes and Docker stop a container with `SIGTERM`, then `SIGKILL` after a grace period. A Bash script running as the container's first process (PID 1) ignores `SIGTERM` unless it traps it, and Bash runs a trap only after the current foreground command finishes. To stop promptly, trap the signal and wait on background work, because `wait` returns as soon as a trapped signal arrives:
+
+```bash
+trap 'exit 0' TERM INT
+sleep 300 &
+wait $!
+```
+
+## Parse Arguments With `getopts`
+
+Now the pieces come together. A script with options needs named flags, a help message and clear errors. `getopts` is a builtin (also in POSIX `sh`) that parses short options such as `-f file -v`.
+
+The option string lists the accepted letters; a letter followed by `:` takes a value, delivered in `OPTARG`. A leading `:` turns on silent mode, in which `getopts` sets the option variable to `:` for a missing value and `?` for an unknown option, and you print the errors. After the loop, `shift $((OPTIND - 1))` leaves the remaining arguments in `"$@"`.
+
+This script checks that every URL in a list answers. Save it as `scripts/check-endpoints.sh`:
+
+```bash
+#!/usr/bin/env bash
+# check-endpoints.sh: check that every URL in a list answers.
+# Exit status: 0 all answered, 1 at least one failed, 2 usage error.
+set -euo pipefail
+
+timeout=5
+verbose=0
+url_file=""
+
+usage() {
+  cat <<USAGE
+Usage: ${0##*/} -f <url-file> [-t <seconds>] [-v]
+
+Check every URL in <url-file>, one per line. Blank lines and
+text after # are ignored.
+
+  -f <url-file>  file of URLs to check (required)
+  -t <seconds>   timeout for each request (default: ${timeout})
+  -v             print every result, not only failures
+  -h             show this help
+USAGE
+}
+
+log() {
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2
+}
+
+die() {
+  log "error: $*"
+  exit 2
+}
+
+probe() {
+  local url=$1
+  if command -v curl >/dev/null 2>&1; then
+    curl --silent --fail --output /dev/null --max-time "$timeout" "$url"
+  else
+    wget -q -T "$timeout" -O /dev/null "$url"
+  fi
+}
+
+while getopts ':f:t:vh' opt; do
+  case $opt in
+    f) url_file=$OPTARG ;;
+    t) timeout=$OPTARG ;;
+    v) verbose=1 ;;
+    h) usage; exit 0 ;;
+    :) die "option -$OPTARG needs a value" ;;
+    *) die "unknown option -$OPTARG" ;;
+  esac
+done
+shift $((OPTIND - 1))
+
+if [[ -z $url_file ]]; then
+  usage >&2
+  exit 2
+fi
+[[ -r $url_file ]] || die "cannot read $url_file"
+[[ $timeout =~ ^[0-9]+$ ]] || die "timeout must be whole seconds: $timeout"
+
+failed=()
+checked=0
+while IFS= read -r line || [[ -n $line ]]; do
+  line=${line%%#*}
+  line=${line//[[:space:]]/}
+  [[ -n $line ]] || continue
+  checked=$((checked + 1))
+  if probe "$line"; then
+    if ((verbose)); then
+      log "ok $line"
+    fi
+  else
+    log "FAIL $line"
+    failed+=("$line")
+  fi
+done <"$url_file"
+
+log "checked=$checked failed=${#failed[@]}"
+((${#failed[@]} == 0))
+```
+
+Some choices are deliberate. `probe` prefers `curl` and falls back to `wget`, so the script runs on a laptop and in an Alpine image that has only BusyBox `wget`. `${line//[[:space:]]/}` also strips the carriage return a Windows editor leaves. `if ((verbose))` avoids `((verbose)) && log`, which would return 1. The last line is the exit status. The script uses no Bash 4 features, so it runs on macOS `/bin/bash`.
+
+Save the list of URLs as `scripts/urls.txt`:
+
+```text
+# Endpoints to check, one per line.
+https://example.com/
+https://example.org/
+```
+
+Run the script with every result printed:
+
+```console
+$ bash scripts/check-endpoints.sh -v -f scripts/urls.txt
+```
+
+`getopts` handles only single letters. For long options such as `--file`, loop with `while (( $# ))`, `case "$1"` and `shift`.
+
+## Feed Text With Here-Documents
+
+The `usage` function uses a **here-document**: text fed to a command's stdin, ending at a line that holds only the delimiter. With an unquoted delimiter (`<<EOF`), variables and `$(...)` expand inside; with a quoted one (`<<'EOF'`), the text passes through exactly, which is what you want when writing out a file that contains `$`. `<<-` strips leading **tab** characters, not spaces, so editors that turn tabs into spaces break it.
+
+Write a configuration file with values from variables:
+
+```bash
+cat > "$workdir/app.conf" <<EOF
+listen = ${LISTEN_ADDR:-127.0.0.1:8080}
+log_level = ${LOG_LEVEL:-info}
+EOF
+```
+
+A **here-string**, `<<<`, feeds one string to stdin without a pipe, so it runs in the current shell:
+
+```bash
+read -r major minor _ <<< "${version//./ }"
+```
+
+## Know When You Are in a Subshell
+
+A variable vanishing after a pipe is the most common subshell surprise. A **subshell** is a forked copy of the shell; it starts with copies of every variable, and its changes are discarded when it exits. These run in a subshell:
+
+- `( commands )` and `$(commands)`.
+- Every command in a pipeline, except the last one when a script sets `shopt -s lastpipe` (Bash 4.2 and later).
+- A background job, `cmd &`.
+
+Use one on purpose to change directory for a few commands without affecting the script: `(cd "$build_dir" && make)`. Braces, `{ cmd1; cmd2; }`, group commands in the current shell instead.
+
+**Process substitution**, `<(cmd)`, hands a command's output to another command as a file name; [the Shell and Coreutils manual](/docs/shell_coreutils/#process-substitution) covers it. Bash 5.3 adds `${ cmd; }`, a command substitution that runs in the current shell without forking; scripts that must run on older Bash cannot use it.
+
+## Read Input Safely
+
+Scripts read from arguments, the environment and stdin. Treat all three as untrusted and validate before use.
+
+Read a secret without echoing it, then print the newline the user's Enter did not:
+
+```bash
+read -r -s -p "Token: " token; echo
+```
+
+Validate against what you expect with an allow-list pattern, which is safer than stripping bad characters:
+
+```bash
+[[ $ns =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || die "not a valid namespace: $ns"
+```
+
+Add `-t 30` to give up instead of hanging when nobody answers. Pass secrets to commands through files or stdin, never as arguments, which other users can read in the process list. [The Secrets manual](/docs/secrets/) covers where secrets should come from.
+
+## Stay Portable Across Bash Versions and `sh`
+
+Production meets your script with dash as `/bin/sh` in Debian-based images, BusyBox `sh` in Alpine, and Bash 3.2 on every Mac. Choose a target and write the shebang to match.
+
+A script that needs Bash says `#!/usr/bin/env bash`, and its image must include Bash; Alpine does not by default. A script for any POSIX `sh` gives up `[[ ]]`, arrays, process substitution, `{1..5}` and `&>`. POSIX.1-2024 added `set -o pipefail`, but older `sh` implementations, including the dash on many current systems, reject it with `Illegal option -o pipefail`.
+
+| Feature | Minimum Bash |
+| --- | --- |
+| `+=` on strings and arrays | 3.1 |
+| `declare -A`, `mapfile`, `${var^^}`, `globstar` | 4.0 |
+| `[[ ]]` and `(( ))` honor `set -e` | 4.1 |
+| `[[ -v name ]]`, `shopt -s lastpipe` | 4.2 |
+| Namerefs (`declare -n`), `wait -n`, `[[ -v arr[key] ]]` | 4.3 |
+| Empty `"${arr[@]}"` under `set -u`, `inherit_errexit`, `${var@Q}` | 4.4 |
+| `EPOCHSECONDS`, `EPOCHREALTIME` | 5.0 |
+| `${ cmd; }` command substitution, `GLOBSORT` | 5.3 |
+
+On a Mac, install a current Bash with `brew install bash` and keep the `env` shebang so it is found first. Test against the old version by running a script with `/bin/bash` explicitly, or in the official image with `docker run --rm -v "$PWD:/w" bash:3.2 bash /w/script.sh`. Check the version from inside a script that depends on a feature:
+
+```bash
+if (( BASH_VERSINFO[0] < 4 )); then
+  echo "this script needs bash 4 or later" >&2
+  exit 1
+fi
+```
+
+Differences between GNU and BSD commands are in [the Shell and Coreutils manual](/docs/shell_coreutils/#sed--i-works-on-linux-but-fails-on-macos).
+
+## Lint Every Script With ShellCheck
+
+Quoting bugs pass review because the script works in the one test its author ran. ShellCheck is a static analyzer that reads a script without running it and reports each problem with a code, such as SC2086, and a wiki page explaining it.
+
+Install it with `sudo apt install shellcheck` or `brew install shellcheck`; distribution packages may lag the current release. Check a script; no output and exit status 0 mean no findings:
+
+```console
+$ shellcheck scripts/check-endpoints.sh
+```
+
+Run the pinned official image to get the same version everywhere, including CI:
+
+```console
+$ docker run --rm -v "$PWD:/mnt" koalaman/shellcheck:v0.12.0 scripts/check-endpoints.sh
+```
+
+| Code | Meaning | Fix |
+| --- | --- | --- |
+| SC2086 | Unquoted variable will split and glob | `"$var"` |
+| SC2046 | Unquoted `$(...)` will split and glob | Quote it, or read into an array |
+| SC2155 | `local x=$(cmd)` hides the exit status | Declare, then assign |
+| SC2164 | `cd` without handling failure | `cd dir \|\| exit` |
+| SC2337 | `grep -q` in a pipeline under `pipefail` | Capture output first |
+
+Silence one finding with a directive on the line above it, and say why:
+
+```bash
+# shellcheck disable=SC2086  # $opts is meant to split into flags
+tool $opts
+```
+
+Put project-wide settings, such as `external-sources=true`, in a `.shellcheckrc` at the repository root, and fail the build on findings; [the Pipelines manual](/docs/pipelines/) shows how to add the job.
+
+## Test Scripts With bats-core
+
+ShellCheck proves a script is well formed; tests prove it does the right thing. bats-core runs test files in which each test is a Bash block marked `@test`, and a test passes when every command in it succeeds.
+
+Install it with Homebrew; on Linux use the distribution's `bats` package, the `install.sh` in the `v1.14.0` release, or the `bats/bats:1.14.0` image:
+
+```console
+$ brew install bats-core
+```
+
+The key helper is `run`: it runs a command, stores its exit status in `$status` and its combined stdout and stderr in `$output`, and never fails the test itself, so you assert afterward. `setup` runs before every test, and `$BATS_TEST_TMPDIR` is a fresh directory per test.
+
+This file tests the endpoint script without the network. `setup` puts a fake `curl` first on `PATH` that fails for any URL containing `down`, a technique called **stubbing**. Save it as `test/check-endpoints.bats`:
+
+```bash
+#!/usr/bin/env bats
+
+setup() {
+  SCRIPT="$BATS_TEST_DIRNAME/../scripts/check-endpoints.sh"
+  # Put a fake curl first on PATH: it fails for any URL containing "down".
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  [[ $arg == *down* ]] && exit 22
+done
+exit 0
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/curl"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+}
+
+@test "prints usage and exits 2 without -f" {
+  run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ $output == *Usage:* ]]
+}
+
+@test "exits 0 when every URL answers, skipping comments and blanks" {
+  printf 'https://a.example.com\n# a comment\n\nhttps://b.example.com\n' >"$BATS_TEST_TMPDIR/urls.txt"
+  run bash "$SCRIPT" -f "$BATS_TEST_TMPDIR/urls.txt"
+  [ "$status" -eq 0 ]
+  [[ $output == *"checked=2 failed=0"* ]]
+}
+
+@test "exits 1 and names the URL that failed" {
+  printf 'https://up.example.com\nhttps://down.example.com' >"$BATS_TEST_TMPDIR/urls.txt"
+  run bash "$SCRIPT" -f "$BATS_TEST_TMPDIR/urls.txt"
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL https://down.example.com"* ]]
+}
+```
+
+The third test's list has no final newline, which proves the `|| [[ -n $line ]]` guard works. Run every test file in the directory:
+
+```console
+$ bats test/
+1..3
+ok 1 prints usage and exits 2 without -f
+ok 2 exits 0 when every URL answers, skipping comments and blanks
+ok 3 exits 1 and names the URL that failed
+```
+
+Two 1.14.0 changes affect older suites. `run` now honors `set -e` inside the functions it calls, so a function that used to carry on past a failure now stops. And `bats` fails when it finds no tests, unless you pass `--allow-empty-suite`. [The Testing manual](/docs/testing/) covers where script tests fit in a test strategy.
+
+## Deploy a Bash Script
+
+A tested script still needs somewhere to run: a Kubernetes **Job** for a one-off run, a **CronJob** for a schedule, or a Docker Compose service on one host. Helm does not apply, because a script has no chart of its own; a chart you already maintain can carry the same Job and ConfigMap as templates, as [the Helm manual](/docs/helm/) shows.
+
+The examples run `check-endpoints.sh` in the official `bash:5.3.20-alpine3.25` image, which has Bash and BusyBox `wget`. The script is mounted from a **ConfigMap**, a Kubernetes object that holds text files, so the image stays pinned and the script changes without a build.
+
+### On Kubernetes With Manifests
+
+Create a namespace:
+
+```console
+$ kubectl create namespace ops-scripts
+```
+
+Store the script and its URL list in a ConfigMap. When either file changes, rerun the command with `--dry-run=client -o yaml | kubectl apply -f -` appended:
+
+```console
+$ kubectl create configmap check-endpoints -n ops-scripts --from-file=scripts/check-endpoints.sh --from-file=scripts/urls.txt
+```
+
+Save this Job as `job.yaml`. It runs the script once:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: check-endpoints
+  namespace: ops-scripts
+spec:
+  # Retry a failed pod twice, then mark the Job failed.
+  backoffLimit: 2
+  # Stop the whole Job after five minutes, retries included.
+  activeDeadlineSeconds: 300
+  # Delete the finished Job and its pods after an hour.
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: check-endpoints
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # 65534 is the "nobody" user in the image.
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: bash:5.3.20-alpine3.25
+          command: ["bash", "/scripts/check-endpoints.sh"]
+          args: ["-f", "/scripts/urls.txt", "-v"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: check-endpoints
+```
+
+The settings that matter for a script:
+
+- `command` runs `bash` with the script as its argument, because ConfigMap files are mounted with mode `0644` and cannot be executed directly.
+- The script's exit status decides the outcome: 0 completes the Job, anything else is a failure. `backoffLimit` sets how many retries a failure gets, with a growing delay between them; the default of 6 is too many for a check that fails the same way each time.
+- `restartPolicy: Never` starts a new pod per retry, keeping every attempt's logs, and `activeDeadlineSeconds` stops a hung run.
+- The security context runs as a non-root user with a read-only root filesystem and no Linux capabilities. A script that needs scratch space should mount an `emptyDir` volume at `/tmp`.
+
+Apply the Job:
+
+```console
+$ kubectl apply -f job.yaml
+```
+
+Wait for it to finish:
+
+```console
+$ kubectl wait -n ops-scripts --for=condition=complete job/check-endpoints --timeout=120s
+```
+
+Read the script's output:
+
+```console
+$ kubectl logs -n ops-scripts job/check-endpoints
+```
+
+To run on a schedule, wrap the same pod template in a CronJob. Save this as `cronjob.yaml`:
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: check-endpoints
+  namespace: ops-scripts
+spec:
+  # Every 15 minutes.
+  schedule: "*/15 * * * *"
+  timeZone: "Etc/UTC"
+  # Skip a run while the previous one is still going.
+  concurrencyPolicy: Forbid
+  # Skip a run that could not start within five minutes.
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: check-endpoints
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: check
+              image: bash:5.3.20-alpine3.25
+              command: ["bash", "/scripts/check-endpoints.sh"]
+              args: ["-f", "/scripts/urls.txt"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: check-endpoints
+```
+
+`concurrencyPolicy` decides what happens when a run is due while the last is still going. The default, `Allow`, starts another, so two copies can work on the same data at once; `Forbid` skips the new run; `Replace` stops the old one. Use `Forbid` for any script that is not safe to run twice at once. Without `timeZone`, the schedule follows the controller's local time zone.
+
+Apply the CronJob:
+
+```console
+$ kubectl apply -f cronjob.yaml
+```
+
+Start one run now to test it, instead of waiting for the schedule:
+
+```console
+$ kubectl create job -n ops-scripts --from=cronjob/check-endpoints check-endpoints-manual
+```
+
+List the CronJob and the Jobs it created:
+
+```console
+$ kubectl get cronjob,jobs -n ops-scripts
+```
+
+[The Kubernetes manual](/docs/kubernetes/) covers Jobs, pod security and resources in depth.
+
+### With Docker Compose
+
+On one host, run the script as a long-lived service that repeats the check. Save this as `compose.yaml` next to the `scripts` directory:
+
+```yaml
+services:
+  check-endpoints:
+    image: bash:5.3.20-alpine3.25
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./scripts:/scripts:ro
+    # $$ writes a literal $ past Compose's own variable interpolation.
+    command:
+      - bash
+      - -c
+      - |
+        trap 'exit 0' TERM INT
+        while true; do
+          if bash /scripts/check-endpoints.sh -f /scripts/urls.txt; then
+            touch /tmp/last-ok
+          fi
+          sleep 300 &
+          wait $$!
+        done
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          [[ -e /tmp/last-ok ]] &&
+          (( EPOCHSECONDS - $$(stat -c %Y /tmp/last-ok) < 900 ))
+      interval: 60s
+      timeout: 5s
+      retries: 1
+      start_period: 30s
+    restart: unless-stopped
+```
+
+The loop checks every five minutes and touches `/tmp/last-ok` after each success; the health check reports unhealthy when that file is missing or older than 15 minutes. The `trap` and `wait` let `docker compose stop` end the loop at once. The script keeps no state, so it needs no named volume, and `/tmp` is an in-memory `tmpfs` because the root filesystem is read-only.
+
+Validate the file:
+
+```console
+$ docker compose config --quiet
+```
+
+Start the service:
+
+```console
+$ docker compose up -d
+```
+
+Check that it is running and, after the first interval, healthy:
+
+```console
+$ docker compose ps
+```
+
+Read the script's output:
+
+```console
+$ docker compose logs check-endpoints
+```
+
+These steps are a lab starting point. For production, ship the script in a versioned image so you know which version ran, alert on failed Jobs instead of reading logs, and mount credentials from Kubernetes Secrets as files, as [the Secrets manual](/docs/secrets/) describes. [The Docker manual](/docs/docker/) covers Compose health checks.
+
+## When It Breaks
+
+### Script Works by Hand but Fails in Cron
+
+Symptom: the script runs from your terminal, but from cron it reports `command not found`, cannot find its files, or does nothing.
+
+Causes, most likely first: cron's `PATH` is minimal (typically `/usr/bin:/bin`); cron starts in your home directory; cron does not read your shell profile; the crontab line runs the script with `sh`; or an unescaped `%` in the line became a newline. Capture cron's environment with a temporary crontab line:
+
+```text
+* * * * * env > /tmp/cron-env.txt 2>&1
+```
+
+Fix it in the script: set `PATH` near the top, `cd "$(dirname "$0")"` before using relative paths, keep the Bash shebang, and log output with `>> /var/log/job.log 2>&1`. For new scheduled work, a systemd timer ([the Linux and systemd manual](/docs/linux_systemd/)) or a CronJob records failures for you.
+
+### Script Stops Partway Through With No Error Message
+
+Symptom: the script exits non-zero and prints nothing about why.
+
+`set -e` stopped it at a quiet failure: a `grep` that matched nothing, `((count++))` at zero, or a function ending in a false `[[ ]] && ...`. Trace each command as it runs; the last one printed is the culprit:
+
+```console
+$ bash -x scripts/check-endpoints.sh -f scripts/urls.txt
+```
+
+Add the ERR trap from [Handle Errors and Exit Codes](#handle-errors-and-exit-codes) so future failures name their line.
+
+### An Empty Array Fails With `unbound variable`
+
+Symptom: the script works on Linux but fails on a Mac or in an old image with `arr[@]: unbound variable`.
+
+Bash before 4.4 treats an empty array as unset under `set -u`. Check which Bash ran it with `bash --version`. Run a current Bash, or guard the expansion with `${arr[@]+"${arr[@]}"}`, which expands to nothing for an empty array.
+
+### Bash Syntax Fails With `invalid option` or `"(" unexpected`
+
+Symptom: `declare -A` fails with `invalid option`, `${var^^}` with `bad substitution`, or the first array or `[[ ]]` with `Syntax error: "(" unexpected` or `[[: not found`.
+
+The first two mean Bash 3.2 ran the script; the last two mean dash or BusyBox `sh` ran it. Check the shebang and how the script was started, because `sh script.sh` ignores the shebang. Use `#!/usr/bin/env bash` and run it as `./script.sh` or `bash script.sh`, or rewrite it for POSIX `sh` and lint with `shellcheck --shell=sh`.
+
+### The Job Pod Fails With `permission denied`
+
+Symptom: the pod shows `StartError`, and its events report `exec: "/scripts/check-endpoints.sh": permission denied`.
+
+The container command is the script path, and ConfigMap files are not executable. Read the events:
+
+```console
+$ kubectl describe pod -n ops-scripts -l job-name=check-endpoints
+```
+
+Run the script through the interpreter, `command: ["bash", "/scripts/check-endpoints.sh"]`, as the manifests above do.
+
+### Reapplying the Job Fails With `field is immutable`
+
+Symptom: `kubectl apply -f job.yaml` after an edit fails with `The Job "check-endpoints" is invalid: spec.template: Invalid value: ... field is immutable`.
+
+A Job's pod template cannot change once the Job exists. Delete the old Job and its pods, then apply again:
+
+```console
+$ kubectl delete job -n ops-scripts check-endpoints
+```
+
+For repeated work, use the CronJob; each new run uses its current template.
+
+### Scheduled Runs Overlap
+
+Symptom: two copies of a scheduled script run at once and corrupt each other's output.
+
+Runs take longer than the interval, and `concurrencyPolicy` is the default `Allow`. Compare run durations with the schedule:
+
+```console
+$ kubectl get jobs -n ops-scripts
+```
+
+Set `concurrencyPolicy: Forbid` and bound each run with `activeDeadlineSeconds`. Under plain cron, take a lock: `flock -n /run/lock/job.lock /opt/scripts/job.sh` exits at once while another copy holds it.
+
+## Quick Reference
+
+| Task | Syntax |
+| --- | --- |
+| Script header | `#!/usr/bin/env bash` then `set -euo pipefail` |
+| Trace execution | `bash -x script.sh` |
+| Default, required value | `${VAR:-default}`, `${VAR:?message}` |
+| Pass all arguments through | `"$@"` |
+| Build a command safely | `args=(...); cmd "${args[@]}"` |
+| Numeric and regex tests | `(( a > b ))`, `[[ $s =~ ^v[0-9]+$ ]]` |
+| Read lines safely | `while IFS= read -r line \|\| [[ -n $line ]]; do ...; done < file` |
+| Null-safe `find` loop | `while IFS= read -r -d '' f; do ...; done < <(find ... -print0)` |
+| Temporary directory | `d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT` |
+| Report the failing line | `set -E; trap '... $LINENO ...' ERR` |
+| Stop promptly on `SIGTERM` | `trap 'exit 0' TERM; sleep N & wait $!` |
+| Parse options | `while getopts ':f:v' opt; do case $opt in ...; esac; done` |
+| Lint, test | `shellcheck script.sh`, `bats test/` |
+| Run once on Kubernetes | `kubectl apply -f job.yaml` |
+| Trigger a CronJob now | `kubectl create job --from=cronjob/<name> <name>-manual` |
+
+| Exit status | Meaning |
+| --- | --- |
+| `0`, `1`, `2` | Success, failure, usage error (Bash builtins also use 2 for misuse) |
+| `126`, `127` | Not executable, not found |
+| `130`, `143` | Killed by `SIGINT`, by `SIGTERM` |
+| `141` | Killed by `SIGPIPE`, common under `pipefail` |
+
+## Sources
+
+- [GNU Bash Reference Manual](https://www.gnu.org/software/bash/manual/bash.html): `set -e` exceptions, `pipefail`, `nounset`, parameter expansion, arrays, `[[ ]]`, arithmetic, `getopts`, here-documents, `trap` and signals.
+- [Bash 5.3 release announcement](https://lists.gnu.org/archive/html/bug-bash/2025-07/msg00005.html) and [Bash 5.3 patches](https://ftp.gnu.org/gnu/bash/bash-5.3-patches/): the release date and patch level 20.
+- [Bash NEWS file](https://cgit.git.savannah.gnu.org/cgit/bash.git/plain/NEWS?h=bash-5.3): the version that introduced each feature in the portability table.
+- [Official `bash` container image](https://hub.docker.com/_/bash): the `5.3.20-alpine3.25` and `3.2` tags.
+- [ShellCheck v0.12.0 release](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and [ShellCheck wiki](https://www.shellcheck.net/wiki/): release date, SC2337, every SC code, directives and `.shellcheckrc`.
+- [bats-core v1.14.0 release](https://github.com/bats-core/bats-core/releases/tag/v1.14.0) and [bats-core documentation](https://bats-core.readthedocs.io/): release date, `run` and `set -e`, `--allow-empty-suite`, `setup`, `$BATS_TEST_TMPDIR` and installation.
+- [POSIX.1-2024 Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html): what portable `sh` guarantees, including `set -o pipefail`.
+- [Kubernetes Jobs](https://kubernetes.io/docs/concepts/workloads/controllers/job/) and [CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/): `backoffLimit`, `activeDeadlineSeconds`, `ttlSecondsAfterFinished`, `timeZone`, `concurrencyPolicy` and `startingDeadlineSeconds`.
+- [Compose file reference: services](https://docs.docker.com/reference/compose-file/services/) and [interpolation](https://docs.docker.com/reference/compose-file/interpolation/): `command`, `healthcheck`, `read_only`, `tmpfs`, `restart` and `$$`.

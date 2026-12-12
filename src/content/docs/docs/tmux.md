@@ -3,7 +3,7 @@ title: "tmux Field Manual"
 description: "Keep a remote shell alive through a dropped link: tmux sessions, windows, panes, copy mode, configuration and scripting, with the failures you hit most."
 sidebar:
   label: "tmux"
-  order: 63
+  order: 93
 ---
 
 Download the [tmux PDF](/field-manuals/tmux.pdf) for offline use, the [EPUB](/field-manuals/epub/tmux.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#tmux-field-manual).

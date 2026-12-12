@@ -3,7 +3,7 @@ title: "Zarf Field Manual"
 description: "Package Kubernetes software on a connected network, carry one file across an air gap, and deploy, sign, verify, and upgrade it on the far side."
 sidebar:
   label: "Zarf"
-  order: 24
+  order: 31
 ---
 
 Download the [Zarf PDF](/field-manuals/zarf.pdf) for offline use, the [EPUB](/field-manuals/epub/zarf.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#zarf-field-manual).
@@ -12,7 +12,7 @@ Download the [Zarf PDF](/field-manuals/zarf.pdf) for offline use, the [EPUB](/fi
 
 This manual covers Zarf from install to upgrade: preparing a cluster with `zarf init`, writing and building a package, carrying it into a disconnected network, deploying and inspecting it, signing and verifying it, and repairing the failures people hit most. It leaves out custom init packages, published component imports, and the Go SDK. You need a working Kubernetes cluster and kubeconfig ([the Kubernetes manual](/docs/kubernetes/)) and a basic grasp of Helm charts ([the Helm manual](/docs/helm/)).
 
-It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10). Every command and flag was checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the generated CLI reference at the v1.1.0 tag on 2026-12-09. Sample output appears only where it is deterministic.
+It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10). Every command and flag was checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the generated CLI reference at the v1.1.0 tag on 2026-12-12. Sample output appears only where it is deterministic.
 
 ## What It Is
 
@@ -75,6 +75,28 @@ $ zarf version
 ```
 
 Zarf bundles the tools it relies on, so `zarf tools kubectl`, `zarf tools helm`, and `zarf tools registry` (a wrapper around crane) work on a far-side host that has nothing else installed.
+
+## Deploy Zarf
+
+Zarf itself is prebuilt binaries, installed through Homebrew or a GitHub release as [Install the CLI](#install-the-cli) covers, so neither a Helm chart nor a Compose file applies to installing Zarf the program; it publishes no official chart or Compose file for itself. What Zarf deploys into Kubernetes is the init package and the packages you build, and the commands for that are Zarf's own, not `helm install` or `kubectl apply` run by hand. Internally the init package's components are Helm charts bundled inside the Zarf binary, but you never invoke Helm yourself; `zarf init` and `zarf package deploy` are the supported path, and the rest of this manual is their detail.
+
+Prepare the cluster once. This deploys the in-cluster registry and the Zarf Agent, the init package covered in full in [Initialize a Cluster](#initialize-a-cluster) below:
+
+```console
+$ zarf init --confirm
+```
+
+Deploy a built package into the initialized cluster, covered in full in [Deploy Packages](#deploy-packages) below:
+
+```console
+$ zarf package deploy zarf-package-<name>-<arch>-<version>.tar.zst --confirm
+```
+
+Confirm what is deployed:
+
+```console
+$ zarf package list
+```
 
 ## Initialize a Cluster
 

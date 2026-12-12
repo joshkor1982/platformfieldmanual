@@ -3,7 +3,7 @@ title: "WireGuard Field Manual"
 description: "Build and debug WireGuard tunnels by hand: keys, wg-quick, AllowedIPs, MTU and keepalive, a three-node mesh, and when to move to a coordinator such as Tailscale, Headscale, NetBird, Nebula or ZeroTier."
 sidebar:
   label: "WireGuard"
-  order: 14
+  order: 19
 ---
 
 Download the [WireGuard PDF](/field-manuals/wireguard.pdf) for offline use, the [EPUB](/field-manuals/epub/wireguard.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#wireguard-field-manual).
@@ -21,7 +21,9 @@ and it leaves general routing, DNS and packet capture to
 It was written against **wireguard-tools v1.0.20260223** (released 23 February 2026), which
 provides the `wg` and `wg-quick` commands, and the in-kernel WireGuard module that Linux has
 shipped since kernel 5.6. Commands and defaults were checked against the `wg(8)` and
-`wg-quick(8)` manual pages, the protocol documentation and the whitepaper on 2026-12-09.
+`wg-quick(8)` manual pages, the protocol documentation and the whitepaper on 2026-12-12.
+[Deploy WireGuard](#deploy-wireguard) pins the `linuxserver/wireguard:1.0.20260223-r0-ls133`
+image, which bundles the same wireguard-tools release, for its Compose option.
 
 ## What It Is
 
@@ -322,6 +324,85 @@ $ sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'
 touch `Address`, `MTU`, `DNS` or the kernel routes that `wg-quick` installed. After adding a
 peer with a prefix outside the interface's own subnet, add its route yourself or restart the
 interface.
+
+## Deploy WireGuard
+
+WireGuard itself is a kernel module plus the `wg` and `wg-quick` tools you already installed;
+there is no server process to package, so "deploying WireGuard" means choosing how a host
+runs `wg-quick`. [Bring It Up](#bring-it-up) covers the systemd path, the one most hosts use.
+Kubernetes with Helm and Kubernetes with Manifests do not apply: a WireGuard interface belongs
+to the host's network namespace, not to a pod, and the coordinators in [The Mesh Overlay
+Landscape](#the-mesh-overlay-landscape) are how larger fleets run WireGuard on Kubernetes
+nodes rather than as a workload inside the cluster.
+
+### With Docker Compose
+
+Compose fits a host where you already manage other services that way, or a disposable lab
+node. The WireGuard project publishes no server container image; `linuxserver/wireguard` is a
+well-known, actively maintained community image, not an official one, and this example pins
+it to the build carrying the same `wireguard-tools` release this manual covers:
+
+```yaml
+services:
+  wireguard:
+    image: linuxserver/wireguard:1.0.20260223-r0-ls133
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+      - SERVERURL=vpn.example.internal
+      - SERVERPORT=51820
+      - PEERS=2
+    volumes:
+      - wireguard_config:/config
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - "51820:51820/udp"
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    healthcheck:
+      test: ["CMD", "wg", "show"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  wireguard_config:
+```
+
+`NET_ADMIN` and `SYS_MODULE` are the same capabilities `wg-quick` needs outside a container;
+`SYS_MODULE` is unnecessary on a host whose kernel already has the module loaded, as
+[Install](#install) describes, but the image requests it to probe for that case itself. The
+`PEERS` variable makes the image generate that many peer configurations into the named volume
+on first start; read them from there rather than hand-writing `[Peer]` blocks inside the
+container. Bring it up:
+
+```console
+$ docker compose up -d
+```
+
+Confirm the container reports healthy:
+
+```console
+$ docker compose ps
+```
+
+Prove a tunnel from the container's own interface, the same way [Verify, Don't
+Assume](#verify-dont-assume) does on a bare host:
+
+```console
+$ docker compose exec wireguard wg show wg0 latest-handshakes
+```
+
+This is a lab starting point. For a permanent deployment, prefer the systemd path in [Bring It
+Up](#bring-it-up) unless you already operate the host's other services through Compose, keep
+the generated peer configurations and the private keys inside them out of the image as [the
+Secrets manual](/docs/secrets/) describes, and read [The Egress Firewall
+Lockout](#the-egress-firewall-lockout) before you change the host's firewall around it.
 
 ## Verify, Don't Assume
 
@@ -720,6 +801,8 @@ Read-only commands come first. Commands marked `!` change live state.
 | `! sudo wg-quick down wg0` | Tear the interface down |
 | `! sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'` | Apply peer changes without a restart |
 | `! sudo systemctl enable --now wg-quick@wg0` | Start now and at every boot |
+| `! docker compose up -d` | Deploy with Compose instead of systemd |
+| `docker compose exec wireguard wg show wg0 latest-handshakes` | Handshake timestamps from a Compose deployment |
 
 | Setting | Default | Note |
 | --- | --- | --- |
@@ -740,6 +823,7 @@ Read-only commands come first. Commands marked `!` change live state.
 - [WireGuard quick start](https://www.wireguard.com/quickstart/): key generation and the
   25-second keepalive guidance.
 - [WireGuard installation](https://www.wireguard.com/install/): packages per distribution.
+- [`linuxserver/wireguard` image](https://docs.linuxserver.io/images/docker-wireguard/): the community image used in [Deploy WireGuard](#deploy-wireguard), its environment variables and generated peer configurations.
 - [wg(8) manual page](https://git.zx2c4.com/wireguard-tools/about/src/man/wg.8): `wg`
   subcommands, configuration keys and defaults.
 - [wg-quick(8) manual page](https://git.zx2c4.com/wireguard-tools/about/src/man/wg-quick.8):
