@@ -3,14 +3,14 @@ title: "Generative AI on Kubernetes Field Manual"
 description: "Run generative AI as a platform service on Kubernetes: schedule and share GPUs, serve models with vLLM, KServe and llm-d, autoscale on queue depth, cache and sign model weights, and operate the stack on a disconnected network."
 sidebar:
   label: "Generative AI on Kubernetes"
-  order: 112
+  order: 118
 ---
 
 Download the [Generative AI on Kubernetes PDF](/field-manuals/genai_kubernetes.pdf) for offline use, the [EPUB](/field-manuals/epub/genai_kubernetes.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#generative-ai-on-kubernetes-field-manual).
 
 ## About This Manual
 
-This manual covers running generative AI as a platform on Kubernetes: scheduling and sharing GPUs, serving models with vLLM, KServe and llm-d, routing with the Gateway API Inference Extension, autoscaling on queue depth, storing model weights, a retrieval stack, fine-tuning jobs, monitoring, quotas, model supply-chain security, and running disconnected. It does not teach how a language model works, prompting, choosing a model or the basic single-server deploy; [the LLMs and Agents manual](/docs/llms_agents/) owns those, so read it first. Tool servers belong to [the MCP Agents manual](/docs/mcp_agents/) and agent loops to [the Harnesses, Graphs, and Loops manual](/docs/agent_harnesses/). It is for platform engineers who give other teams a model endpoint they can depend on. You need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/) at working level and admin access to a lab cluster with an NVIDIA GPU node. To stand up a first model endpoint, start at [Deploy a GPU Inference Stack](#deploy-a-gpu-inference-stack). If a model server is failing now, go to [When It Breaks](#when-it-breaks). To pick between vLLM, KServe and llm-d, read [Choosing a Serving Stack](#choosing-a-serving-stack).
+This manual covers running generative AI as a platform on Kubernetes: scheduling and sharing GPUs, sizing a GPU machine you own, serving models with vLLM, KServe and llm-d, routing with the Gateway API Inference Extension, autoscaling on queue depth, storing model weights, a retrieval stack, fine-tuning jobs, monitoring, quotas, model supply-chain security, and running disconnected. It does not teach how a language model works, prompting, choosing a model or the basic single-server deploy; [the LLMs and Agents manual](/docs/llms_agents/) owns those, so read it first. Tool servers belong to [the MCP Agents manual](/docs/mcp_agents/) and agent loops to [the Harnesses, Graphs, and Loops manual](/docs/agent_harnesses/). It is for platform engineers who give other teams a model endpoint they can depend on. You need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/) at working level and admin access to a lab cluster with an NVIDIA GPU node. To stand up a first model endpoint, start at [Deploy a GPU Inference Stack](#deploy-a-gpu-inference-stack). If a model server is failing now, go to [When It Breaks](#when-it-breaks). To pick between vLLM, KServe and llm-d, read [Choosing a Serving Stack](#choosing-a-serving-stack).
 
 Everything here was checked against official documentation and release pages on 2026-12-12, against Kubernetes 1.37, the **NVIDIA GPU Operator v26.7.3** (2026-11-17, bundling device plugin v0.20.2 and DCGM Exporter 4.9.0), **vLLM v0.35.0** (2026-12-08), **KServe v0.21.0**, **llm-d v1.1.0**, the **Gateway API Inference Extension v1.6.2**, **KEDA 2.21.1**, **Kueue 0.21.1**, **Kubeflow Trainer 2.4.0**, **KubeRay 1.8.0**, **pgvector 1.0.0** on **CloudNativePG 1.31.0**, **Qdrant 1.20.3** and Sigstore **`model-signing` 1.1.1**. On the Cloud Native Computing Foundation (CNCF) maturity ladder (sandbox, incubating, graduated), checked on cncf.io the same day, KServe is **incubating** (since 2025-09-29), llm-d is **sandbox** (since 2026-03-12), and Kubeflow and KEDA are **graduated**. The `$` is the shell prompt; do not type it.
 
@@ -643,6 +643,118 @@ On a 24 GB GPU about 8 GiB remains after the weights: room for a handful of full
 vLLM fills what the weights leave with KV cache at startup. In v0.35.0, `--gpu-memory-utilization` is unset by default and resolves to 1.0 with its extensible KV cache (0.92 otherwise); lower it only when something vLLM does not measure shares the GPU. A GPU that looks full in `nvidia-smi` right after start is working as designed.
 
 When one GPU is not enough, `--tensor-parallel-size N` splits each layer across N GPUs in one pod that requests `nvidia.com/gpu: N`. Splitting a model across nodes is a different design, which llm-d and KServe's multi-node runtime handle.
+
+## Size a GPU Machine You Own for Local Models
+
+The previous section fits a model to a GPU you already have. This section works the other way: you know which models you want to run, and you need to decide what machine to buy or build. The order of the decisions is GPU memory first, then memory bandwidth, then the number of GPUs, then the rest of the host, then power and cooling. [The LLMs and Agents manual](/docs/llms_agents/#size-a-model-before-you-pull-it) covers choosing the model itself.
+
+### Work Out the GPU Memory a Model Needs
+
+GPU memory (also called VRAM) must hold the weights, the KV cache for every sequence in flight, and a working buffer. The weights dominate, and their size depends on how many bits each parameter uses. Quantization stores each weight in fewer bits than the model was trained with, which shrinks the weights at some cost in answer quality.
+
+The llama.cpp project publishes measured sizes for its quantization formats. Its 4-bit and 8-bit formats use slightly more than 4 or 8 bits per weight, because they also store scale factors for each block of weights:
+
+| Format | Bits per Weight | Weights for 7.6 Billion Parameters | Weights for 72.7 Billion Parameters |
+| --- | --- | --- | --- |
+| 16-bit (bfloat16 or F16) | 16 | 14.2 GiB | 135.4 GiB |
+| 8-bit (`Q8_0`) | 8.5 | 7.5 GiB | 71.9 GiB |
+| 4-bit (`Q4_K_M`) | 4.9 | 4.3 GiB | 41.4 GiB |
+
+Weights in GiB are parameters x bits per weight / 8 / 1,073,741,824. The bits per weight come from llama.cpp's table for an 8-billion-parameter model; other models land within a few percent.
+
+Worked example. You want to run `Qwen/Qwen2.5-72B-Instruct` at 4-bit for a small team, with 8,192 tokens of context per request. Its published configuration gives 80 layers, 8 key-value heads and head dimension 128 (8,192 hidden size / 64 attention heads), stored in bfloat16:
+
+| Item | Arithmetic | Result |
+| --- | --- | --- |
+| Weights at 4-bit | 72.7 billion x 4.9 bits / 8 | 41.4 GiB |
+| KV cache per token | 2 x 80 x 8 x 128 x 2 bytes | 327,680 bytes (320 KiB) |
+| One 8,192-token sequence | 327,680 x 8,192 | 2.5 GiB |
+| Four sequences at once | 4 x 2.5 GiB | 10 GiB |
+| Total before the working buffer | 41.4 + 10 | about 51.4 GiB |
+
+So this model at 4-bit does not fit one 24 GB or one 48 GB GPU with room for four users. It fits two 48 GB GPUs, or one GPU with about 64 GB or more. At 16-bit it needs about 135 GiB for the weights alone, which means several large GPUs. The same arithmetic for the 7.6-billion-parameter model in [Size a Model to a GPU](#size-a-model-to-a-gpu) gives 4.3 GiB of weights at 4-bit, which fits an 8 GB card with room for context.
+
+Compare your total with the memory that `nvidia-smi` reports for the card, not with the number in the product name, and keep about 10 percent free for the working buffer and the driver. Show the memory section of the report:
+
+```console
+$ nvidia-smi -q -d MEMORY
+```
+
+Check the quality of a quantized model before you buy hardware around it. Run your own evaluation set against it, as [the LLMs and Agents manual](/docs/llms_agents/#evaluating-agent-output) describes; if 4-bit answers are not good enough for your task, the memory budget doubles.
+
+### Memory Bandwidth Sets Generation Speed
+
+Once the model fits, its speed depends on two different properties of the GPU. Prefill, reading the prompt, is limited by compute: how many operations per second the GPU performs. Decode, writing the answer one token at a time, is limited by memory bandwidth: how many bytes per second the GPU can read from its own memory. For a dense model, the GPU reads every weight once for each output token.
+
+That gives a useful upper bound for one request:
+
+```text
+maximum tokens per second for one request = memory bandwidth / size of the weights
+```
+
+For example, a GPU with 1,000 GB/s of memory bandwidth and 41.4 GiB (44.5 GB) of 4-bit weights can produce at most about 22 tokens per second for one user. The same GPU with the 4.7 GB 4-bit 7.6-billion-parameter model can produce at most about 215. Real numbers come in lower. Batching several users shares each read of the weights, so total throughput rises with users while each user's speed stays at or below this bound.
+
+Two rules follow. When people complain that answers appear slowly, compare memory bandwidth between candidate GPUs before you compare compute. When people complain that the first token takes long with large documents in the prompt, compute matters more.
+
+### One GPU or Several
+
+Buy one GPU that holds the model whenever you can. The vLLM documentation says the same: if a model fits on one GPU, you do not need distributed inference. A single GPU has no communication cost between devices and no extra failure points.
+
+When the model does not fit on one GPU, split it across several GPUs in the same machine:
+
+- **Tensor parallelism** splits every layer across the GPUs, so they exchange data on every token. It needs a fast link between the GPUs. For GPUs without NVLink, NVIDIA's direct GPU-to-GPU link, the vLLM documentation suggests pipeline parallelism for higher throughput. In vLLM, set `--tensor-parallel-size` to the number of GPUs.
+- **Pipeline parallelism** gives each GPU a block of whole layers. It sends less data between GPUs and accepts an uneven split. In vLLM, set `--pipeline-parallel-size`.
+- **Layer split in llama.cpp** puts whole layers on each GPU, its default `--split-mode layer`; `--tensor-split 3,1` sets the share per GPU when the cards differ in size.
+
+llama.cpp can also keep some layers in system memory with `--n-gpu-layers` (`-ngl`) set below the model's layer count. This lets a model run that does not fit in GPU memory, but every layer on the CPU side runs at the speed of system memory, which is usually several times slower than GPU memory. Use it to test a model, not to serve users.
+
+Several smaller GPUs also serve another purpose: running one model per GPU for different teams, which is simpler than splitting one model and keeps one team's load away from another's.
+
+### CPU, System Memory and Disk for the Host
+
+The GPU does the model work, but the host still decides how fast the model loads and how reliably it serves.
+
+- **System memory.** Plan enough RAM to hold the largest model file in the page cache, plus what the operating system and other services need. The weights are read from disk through system memory on their way to the GPU, and a model file still in the page cache loads again without a disk read. Part-offloading with llama.cpp also needs RAM for every layer kept on the CPU side.
+- **Disk.** Use NVMe storage for model files. Load time is roughly the file size divided by the disk's read speed: 44.5 GB takes about 15 seconds at 3 GB/s and about 90 seconds at 0.5 GB/s. Plan space for every model version you keep, because rollback means loading the previous file.
+- **CPU.** Tokenizing, the HTTP server and the retrieval stack need a few cores, not many. CPU speed matters most when part of the model runs on the CPU side.
+- **PCIe slots and lanes.** Give each GPU its own x16 slot where the board allows it, with physical space and airflow for the card. Check that the board actually provides the lanes when every slot is full; some boards share lanes between slots.
+
+### Power and Heat
+
+A GPU host draws much more power than a general server, and every watt becomes heat in the room. Read each GPU's power limit and current draw before you plan circuits:
+
+```console
+$ nvidia-smi -q -d POWER
+```
+
+Worked example for a host with two GPUs limited to 350 W each and 250 W for the rest of the machine, behind a power supply that is 92 percent efficient:
+
+```text
+DC load   = 2 x 350 W + 250 W        = 950 W
+Wall draw = 950 W / 0.92             = about 1,033 W
+Heat      = 1,033 W x 3.412          = about 3,525 BTU/h
+```
+
+That fits the 1,440 VA planning limit of a 120 V, 15 A circuit with little room for anything else. A third GPU does not. [The Power manual](/docs/power/#the-power-budget-is-the-cooling-budget) covers measuring real draw and the 80 percent rule, and [the Capacity Math manual](/docs/capacity_math/#power-and-heat) has the formulas.
+
+You can lower a GPU's power limit to fit a circuit or a cooling budget. The limit must sit between the minimum and maximum that the power report shows. The speed you lose depends on the model and the GPU, so measure tokens per second before and after. Setting the limit needs root:
+
+```console
+$ sudo nvidia-smi -pl <watts>
+```
+
+Watch `DCGM_FI_DEV_GPU_TEMP_CELSIUS` and `DCGM_FI_DEV_BOARD_POWER_WATTS` (see [GPU Metrics From DCGM Exporter](#gpu-metrics-from-dcgm-exporter)). A GPU that gets too hot or reaches its power cap lowers its own clock speed, and the symptom is slower answers with no error anywhere. [Answers Get Slower With No Error](#answers-get-slower-with-no-error) shows how to confirm it.
+
+### When a Cluster Is More Than You Need
+
+Everything else in this manual assumes Kubernetes. For one machine you own, a cluster often adds more work than it saves. One host running one or two models for one team is a good fit for the Docker Compose setup in [With Docker Compose](#with-docker-compose), or a local runtime from [the LLMs and Agents manual](/docs/llms_agents/#run-models-locally).
+
+Move to a cluster when one of these becomes true:
+
+- You have more than one GPU host, and you want models to move between them or survive a host failure.
+- Several teams share the GPUs, and you need quotas and separate endpoints, as [Share the Platform](#share-the-platform-multi-tenancy-and-quotas) describes.
+- Load changes enough during the day that you want to add and remove replicas automatically.
+- You already run Kubernetes for everything else, and a separate host would be the only machine outside it.
 
 ## Serve Models: vLLM, KServe and llm-d
 
@@ -1344,6 +1456,20 @@ $ curl -s http://localhost:9400/metrics | grep -o '^DCGM_FI_[A-Z_]*' | sort -u
 
 Update queries and alerts to the new names and rescale thresholds: above 90 becomes above 0.9.
 
+### Answers Get Slower With No Error
+
+Symptom: tokens per second fall over hours or on warm days, `vllm:inter_token_latency_seconds` rises, and nothing in the logs reports an error. Or a model you sized for one GPU runs far slower than the estimate in [Memory Bandwidth Sets Generation Speed](#memory-bandwidth-sets-generation-speed).
+
+Causes, most likely first: the GPU lowers its clocks because it is too hot or at its power cap; part of the model runs on the CPU because it did not fit in GPU memory; or more users share the GPU than the KV cache holds, so requests wait. On the GPU host, read the clock event reasons, which name any active slowdown such as `SW Power Cap` or `HW Thermal Slowdown`:
+
+```console
+$ nvidia-smi -q -d PERFORMANCE
+```
+
+If every reason shows `Not Active`, the clocks are not reduced. Then check the llama.cpp startup log for how many layers it placed on the GPU, or read `vllm:num_requests_waiting` and `vllm:kv_cache_usage_perc` as [The Model Loads but Requests Time Out](#the-model-loads-but-requests-time-out) shows.
+
+For thermal slowdown, improve airflow or lower the power limit; for a power cap, check the limit and the power supply; for offloading, use a smaller quantization or more GPU memory; for queueing, add capacity.
+
 ### The Model Server Does Not Scale Up Under Load
 
 Symptom: `vllm:num_requests_waiting` stays above the threshold and TTFT climbs, but the Deployment keeps one replica.
@@ -1431,6 +1557,8 @@ The commands and settings from this manual that you return to.
 | Read a model server's last failed start | `kubectl -n llm logs deploy/qwen --previous --tail=50` |
 | Read KServe download errors | `kubectl -n models logs -l serving.kserve.io/inferenceservice=qwen -c storage-initializer` |
 | See who holds GPU memory | `kubectl -n gpu-operator exec <driver-pod> -- nvidia-smi` |
+| See why a GPU runs slower (on the host) | `nvidia-smi -q -d PERFORMANCE` |
+| Read GPU power limits (on the host) | `nvidia-smi -q -d POWER` |
 | Pick up a changed API key Secret | `kubectl -n llm rollout restart deployment/qwen` |
 | See why KEDA does not scale | `kubectl -n llm describe scaledobject qwen` |
 
@@ -1473,6 +1601,10 @@ The commands and settings from this manual that you return to.
 | Weights | parameters x bytes per parameter (2 for bfloat16) |
 | KV cache per token | 2 x layers x KV heads x head dimension x bytes per value |
 | Cost per million output tokens | hourly GPU cost / (output tokens per second x 3,600 / 1,000,000) |
+| Quantized weights | parameters x bits per weight / 8 (about 8.5 bits for `Q8_0`, 4.9 for `Q4_K_M`) |
+| Upper bound on decode speed for one request | memory bandwidth / size of the weights |
+| Wall power of a GPU host | (GPU power limits + rest of host) / power supply efficiency |
+| Heat | watts x 3.412 = BTU per hour |
 
 ## Sources
 
@@ -1499,5 +1631,9 @@ The commands and settings from this manual that you return to.
 - [pgvector](https://github.com/pgvector/pgvector) and [CloudNativePG PostgreSQL images](https://github.com/cloudnative-pg/postgres-containers): pgvector 1.0.0, distance operators, HNSW indexes and the `standard` image contents.
 - [Qdrant Helm chart](https://github.com/qdrant/qdrant-helm): the official chart and version 1.20.3.
 - [Sigstore model-transparency](https://github.com/sigstore/model-transparency) and the [OpenSSF Model Signing specification](https://github.com/ossf/model-signing-spec): the `model_signing` CLI and the OMS signature format.
+- [llama.cpp quantization](https://github.com/ggml-org/llama.cpp/blob/master/tools/quantize/README.md) and [llama.cpp server options](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md): bits per weight for each quantization format, `--n-gpu-layers`, `--split-mode` and `--tensor-split`.
+- [`Qwen/Qwen2.5-72B-Instruct` model card](https://huggingface.co/Qwen/Qwen2.5-72B-Instruct) and its [configuration](https://huggingface.co/Qwen/Qwen2.5-72B-Instruct/blob/main/config.json): 72.7 billion parameters, 80 layers, 8 key-value heads and hidden size 8,192 for the sizing example.
+- [vLLM parallelism and scaling](https://docs.vllm.ai/en/latest/serving/parallelism_scaling.html): when to use one GPU, tensor parallelism or pipeline parallelism, and the advice for GPUs without NVLink.
+- [nvidia-smi documentation](https://docs.nvidia.com/deploy/nvidia-smi/index.html): `-q -d` display sections, clock event reasons and `-pl` power limits.
 - [Docker Compose GPU support](https://docs.docker.com/compose/how-tos/gpu-support/): the device reservation syntax and its rules.
 - [AMD GPU Operator](https://github.com/ROCm/gpu-operator) and [Intel device plugins for Kubernetes](https://github.com/intel/intel-device-plugins-for-kubernetes): AMD and Intel GPU resource names and installs.

@@ -14,7 +14,7 @@ export const CATEGORIES = [
     key: 'orchestration',
     title: 'Orchestration and Management',
     blurb: 'Kubernetes and everything that schedules, routes and connects workloads.',
-    slugs: ['kubernetes', 'kubernetes_security', 'helm', 'istio', 'etcd', 'linkerd', 'keda', 'kubevirt'],
+    slugs: ['kubernetes', 'kubernetes_security', 'multi_tenancy', 'helm', 'istio', 'etcd', 'linkerd', 'keda', 'cluster_autoscaling', 'kubevirt'],
   },
   {
     key: 'runtime',
@@ -26,7 +26,7 @@ export const CATEGORIES = [
     key: 'networking',
     title: 'Networking',
     blurb: 'The wire up: addressing, DNS, proxies, meshes and secure access, cloud and on premises.',
-    slugs: ['networking', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'cilium', 'multus_sriov', 'envoy', 'grpc'],
+    slugs: ['networking', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'caddy', 'cilium', 'multus_sriov', 'envoy', 'grpc'],
   },
   {
     key: 'hardware',
@@ -38,7 +38,7 @@ export const CATEGORIES = [
     key: 'provisioning',
     title: 'Provisioning',
     blurb: 'Turning bare machines and accounts into platforms, repeatably.',
-    slugs: ['bare_metal_hypervisors', 'terraform', 'ansible', 'harbor', 'zarf', 'pulumi', 'crossplane', 'uds'],
+    slugs: ['automation_layer', 'bare_metal_hypervisors', 'terraform', 'ansible', 'harbor', 'zarf', 'pulumi', 'crossplane', 'uds'],
   },
   {
     key: 'identity',
@@ -56,7 +56,7 @@ export const CATEGORIES = [
     key: 'delivery',
     title: 'App Definition and Delivery',
     blurb: 'Git to running software: pipelines, GitOps and releases.',
-    slugs: ['git', 'gitlab', 'pipelines', 'argocd', 'flux', 'backstage', 'knative', 'dapr'],
+    slugs: ['git', 'gitlab', 'pipelines', 'golden_path', 'argocd', 'flux', 'backstage', 'knative', 'dapr'],
   },
   {
     key: 'cloud',
@@ -98,7 +98,7 @@ export const CATEGORIES = [
     key: 'practice',
     title: 'Engineering Practice',
     blurb: 'How platform teams work: reviewing, testing, running a platform as a product, and working in the open.',
-    slugs: ['pr_review', 'testing', 'software_teams', 'open_source_repos', 'cncf_landscape'],
+    slugs: ['pr_review', 'executable_standards', 'testing', 'software_teams', 'open_source_repos', 'cncf_landscape'],
   },
   {
     key: 'ai',

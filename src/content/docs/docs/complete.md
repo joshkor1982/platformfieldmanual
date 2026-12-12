@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 113 field manuals on one page, grouped by category."
+description: "All 119 field manuals on one page, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,7 +9,7 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 113 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
+All 119 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
 
 ## Contents
 
@@ -21,11 +21,13 @@ All 113 field manuals on one page, grouped the same way the library is organized
 
 - [Kubernetes Field Manual](#kubernetes-field-manual)
 - [Kubernetes RBAC and Pod Security Field Manual](#kubernetes-rbac-and-pod-security-field-manual)
+- [Kubernetes Multi-Tenancy Field Manual](#kubernetes-multi-tenancy-field-manual)
 - [Helm Field Manual](#helm-field-manual)
 - [Istio Field Manual](#istio-field-manual)
 - [etcd Field Manual](#etcd-field-manual)
 - [Linkerd Field Manual](#linkerd-field-manual)
 - [KEDA Field Manual](#keda-field-manual)
+- [Cluster Autoscaling Field Manual](#cluster-autoscaling-field-manual)
 - [KubeVirt Field Manual](#kubevirt-field-manual)
 
 **Runtime**
@@ -48,6 +50,7 @@ All 113 field manuals on one page, grouped the same way the library is organized
 - [nginx Field Manual](#nginx-field-manual)
 - [HAProxy Field Manual](#haproxy-field-manual)
 - [Traefik Field Manual](#traefik-field-manual)
+- [Caddy Field Manual](#caddy-field-manual)
 - [Cilium Field Manual](#cilium-field-manual)
 - [Multus and SR-IOV Field Manual](#multus-and-sr-iov-field-manual)
 - [Envoy Field Manual](#envoy-field-manual)
@@ -63,6 +66,7 @@ All 113 field manuals on one page, grouped the same way the library is organized
 
 **Provisioning**
 
+- [Choosing Your Automation Layer Field Manual](#choosing-your-automation-layer-field-manual)
 - [Bare Metal and Hypervisors Field Manual](#bare-metal-and-hypervisors-field-manual)
 - [Terraform Field Manual](#terraform-field-manual)
 - [Ansible Field Manual](#ansible-field-manual)
@@ -105,6 +109,7 @@ All 113 field manuals on one page, grouped the same way the library is organized
 - [Git Field Manual](#git-field-manual)
 - [GitLab Field Manual](#gitlab-field-manual)
 - [CI/CD Pipelines Field Manual](#cicd-pipelines-field-manual)
+- [Golden Path to Production Field Manual](#golden-path-to-production-field-manual)
 - [Argo CD Field Manual](#argo-cd-field-manual)
 - [Flux Field Manual](#flux-field-manual)
 - [Backstage Field Manual](#backstage-field-manual)
@@ -165,6 +170,7 @@ All 113 field manuals on one page, grouped the same way the library is organized
 **Engineering Practice**
 
 - [Reviewing Pull Requests Field Manual](#reviewing-pull-requests-field-manual)
+- [Executable Engineering Standards Field Manual](#executable-engineering-standards-field-manual)
 - [Testing Field Manual](#testing-field-manual)
 - [Software Teams Field Manual](#software-teams-field-manual)
 - [Managing an Open Source Repository Field Manual](#managing-an-open-source-repository-field-manual)
@@ -3929,11 +3935,1418 @@ These are the commands and settings from the body that you come back to most. In
 - [https://kyverno.io/docs/policy-types/image-validating-policy/](https://kyverno.io/docs/policy-types/image-validating-policy/) (ImageValidatingPolicy, policies.kyverno.io/v1)
 
 
+### Kubernetes Multi-Tenancy Field Manual
+
+#### About This Manual
+
+This manual covers sharing one Kubernetes cluster safely between teams or customers: the isolation each Kubernetes building block gives, a tenant baseline you apply and then try to break, the tools that go further (Capsule, vCluster, Kamaji), onboarding through GitOps, cost by tenant, and how to choose a model. It is for platform engineers who run a shared cluster. It does not re-teach the objects it builds on: [the Kubernetes Security manual](/docs/kubernetes_security/) owns RBAC, Pod Security, NetworkPolicy and quota syntax, [the Kyverno manual](/docs/kyverno/) owns policy writing, and [the Cilium manual](/docs/cilium/) owns policy enforcement in the CNI (Container Network Interface) plugin. It leaves out multi-cluster networking, service mesh tenancy and cloud account separation. Read [the Kubernetes manual](/docs/kubernetes/) first if `kubectl` is new to you. Where to go first: to plan, read [What Multi-Tenancy Is](#what-multi-tenancy-is) and [Choosing a Tenancy Model](#choosing-a-tenancy-model); to set up tenants today, start at [Set Up a Lab Cluster](#set-up-a-lab-cluster); when one tenant is hurting another, go to [When It Breaks](#when-it-breaks).
+
+It was written against **Kubernetes v1.37**, with the lab run on **kind v0.33.0** (released 2026-08-26) and its default node image `kindest/node:v1.37.0`. The tools are **Capsule v0.15.2** (released 2026-10-26, Helm chart 0.15.2), a CNCF (Cloud Native Computing Foundation) Sandbox project since 2022-12-13; **vCluster v0.38.0** (released 2026-11-17, Helm chart 0.38.0), an Apache 2.0 project of the company vCluster Labs that is not a CNCF project; **Kyverno v1.20.0** with Helm chart 3.10.0; and **Kamaji**, whose open source project publishes only edge releases, the newest being `26.12.2-edge` (2026-12-07). Kamaji is not a CNCF project. The Hierarchical Namespace Controller is archived; its last release is v1.1.0 from June 2023. Every command, field, chart value and status above was checked against official documentation, release pages and cncf.io, and the deploy and test steps were run in a kind cluster, on 2026-12-12. The `$` is the shell prompt; do not type it.
+
+#### What Multi-Tenancy Is
+
+A **tenant** is a group that uses part of a cluster and is responsible for what it runs there: a product team, a department, or one customer of a service you sell. **Multi-tenancy** means several tenants share one cluster. You share to save money and effort: one control plane to upgrade, one set of nodes to fill, one place to enforce policy. The cost is risk. Every tenant now depends on the others behaving.
+
+For example, three product teams (`team-a`, `team-b`, `team-c`) and a nightly batch job share one cluster of ten nodes. On a bad night, the batch job starts 400 pods and fills every node, and the teams' web services cannot scale. Nobody attacked anyone; one tenant took more than its share. Multi-tenancy is the work that stops that night from happening.
+
+##### Ask Who Must Not Affect Whom, and How Badly
+
+Every design starts with one question: who must not affect whom, and how badly. A tenant can harm another in three ways:
+
+| Harm | Plain Example | Blocks That Stop It |
+| --- | --- | --- |
+| See | `team-a` reads `team-b`'s Secrets or calls its database. | RBAC, NetworkPolicy |
+| Change | `team-a` deletes `team-b`'s Deployment or a shared webhook. | RBAC, admission policy |
+| Starve | `team-a` uses every CPU on the nodes, so `team-b` cannot schedule. | ResourceQuota, LimitRange, PriorityClasses, dedicated nodes |
+
+Write the answer down for each pair of tenants. Two teams in one company usually need protection from mistakes. Two paying customers need protection from each other on purpose.
+
+##### Soft and Hard Multi-Tenancy
+
+The Kubernetes documentation describes a spectrum between two ends:
+
+- **Soft multi-tenancy** assumes tenants trust each other enough. The goal is to stop mistakes and keep usage fair. Teams in one organization are the usual case. Namespaces, RBAC, quotas and NetworkPolicy are enough.
+- **Hard multi-tenancy** assumes tenants do not trust each other and some may attack. The goal is to stop data theft and denial of service. Customers of a service are the usual case. You need everything soft tenancy needs, plus isolation of the data plane: separate nodes, sandboxed container runtimes, or separate control planes.
+
+The Kubernetes documentation splits isolation into two layers. **Control plane isolation** stops tenants from reading or changing each other's API objects. **Data plane isolation** stops them from affecting each other's running containers, network traffic, storage and nodes. A soft design isolates the control plane well and the data plane partly. A hard design isolates both.
+
+##### What a Namespace Isolates and What It Does Not
+
+A namespace is a name scope for API objects. RBAC can grant a user rights in one namespace, and quotas and policies attach to one namespace. That makes the namespace the basic unit of tenancy. But many objects are **cluster-scoped**: they belong to no namespace, so every tenant shares them. List them:
+
+```console
+$ kubectl api-resources --namespaced=false
+```
+
+The list includes Nodes, PersistentVolumes, StorageClasses, PriorityClasses, CustomResourceDefinitions (CRDs, the definitions that add new object types to the API), ClusterRoles, admission webhooks and Namespaces themselves. Three consequences follow:
+
+- Two tenants cannot install different versions of the same CRD, because there is one definition per cluster.
+- A tenant with rights to create a cluster-scoped object can affect every other tenant.
+- A tenant cannot create its own namespaces unless you grant a cluster-wide right, or use a tool that grants it safely.
+
+##### The Tenancy Models
+
+Tenancy tools form a ladder. Each step isolates more and costs more:
+
+| Model | What a Tenant Gets | Main Limit |
+| --- | --- | --- |
+| Namespace per tenant | One or more namespaces you create, with RBAC, quota and policy | Shared CRDs and cluster-scoped objects; tenants cannot make namespaces |
+| Capsule | A `Tenant` object that groups many namespaces; tenant owners create their own namespaces inside limits | Still shared CRDs and control plane |
+| vCluster | A virtual cluster: its own API server and data store, running as pods in a host namespace | Workloads still run on the host's nodes and kernel |
+| Kamaji | A hosted control plane per tenant, running as pods in a management cluster; the tenant brings its own worker nodes | You operate a fleet of control planes and their data stores |
+| Cluster per tenant | A whole cluster | Highest cost and the most clusters to upgrade |
+
+The rest of this manual builds the first step by hand, then adds Capsule and vCluster on top. [Choosing a Tenancy Model](#choosing-a-tenancy-model) compares all five.
+
+#### Build a Tenant Boundary From Kubernetes Objects
+
+Every model above uses the same Kubernetes building blocks inside the cluster. This section says what each block stops and where it falls short; the [Kubernetes Security manual](/docs/kubernetes_security/) shows the full syntax of each one. Run the commands here in the lab that [Set Up a Lab Cluster](#set-up-a-lab-cluster) builds, not on a shared cluster.
+
+##### Give Each Tenant Its Own Namespaces
+
+Give each tenant at least one namespace, and give every namespace a label that names its tenant, such as `tenancy.example.com/tenant: team-a`. Policies, cost reports and NetworkPolicies select by that label, so it must be on every tenant namespace and must not be editable by the tenant. Use one naming rule, such as `<tenant>-<purpose>` (`team-a-web`, `team-a-batch`), so an operator can tell the owner from the name.
+
+##### Bind Tenants to Their Namespaces With RBAC
+
+RBAC (role-based access control) decides who may do what. For a tenant, bind a role in the tenant's namespaces only, never with a ClusterRoleBinding. The built-in `edit` ClusterRole, bound with a namespaced RoleBinding, lets a tenant run workloads but not change RBAC, quotas or limit ranges. The built-in `admin` role adds RoleBinding management inside the namespace. Bind a group, not individual users, so joining or leaving a team is a change in your identity provider; [the Keycloak manual](/docs/keycloak/#put-groups-in-the-token) shows how groups reach the token.
+
+Two details matter for tenancy:
+
+- `edit` can create, change and delete NetworkPolicies in its namespace. A tenant can therefore delete its own default deny. That opens only its own namespace: another tenant's default deny still blocks the traffic. If a tenant must not weaken its own isolation, bind a narrower role or enforce the isolation with cluster-scoped policy from your CNI.
+- Some permissions lead to cluster-admin, such as creating pods in `kube-system` or binding roles you do not hold. The [Kubernetes Security manual](/docs/kubernetes_security/#permissions-that-lead-to-cluster-admin) lists them. Never grant them to a tenant.
+
+##### Cap Each Tenant With ResourceQuota and LimitRange
+
+A ResourceQuota caps what one namespace may request in total: CPU, memory, storage, and counts of objects such as pods and Services. A LimitRange gives each container default requests and limits (the CPU and memory it reserves and may not exceed) when it sets none, and a maximum per container. Together they stop one tenant from taking the whole cluster. The [Kubernetes Security manual](/docs/kubernetes_security/#cap-namespace-use-with-quotas-and-limit-ranges) explains each field.
+
+Quotas are per namespace. A tenant with five namespaces gets five separate caps unless a tool such as Capsule adds a cap across them. Decide how much you **overcommit**: the sum of all tenant quotas can exceed the cluster's capacity, because tenants rarely use their full quota at once. Every overcommit is a bet that they will not all peak together. [The Capacity Math manual](/docs/capacity_math/#nodes-and-pods) shows how to size nodes against requests.
+
+##### Default Deny Network Traffic Between Tenants
+
+By default every pod can reach every other pod. A NetworkPolicy with an empty pod selector and no allow rules puts every pod in the namespace into **default deny**: only traffic that another policy allows passes. A tenant baseline needs three policies: deny all, allow traffic inside the namespace, and allow DNS (Domain Name System) lookups to the cluster DNS server.
+
+The CNI plugin enforces NetworkPolicy, not the API server. On a plugin without policy support, the API server stores every policy and nothing enforces it. Always prove isolation with a real connection. kind's default CNI, kindnet, enforces NetworkPolicy since kind v0.24.0, so the lab in this manual can prove it. [The Cilium manual](/docs/cilium/#deny-allow-and-prove-the-difference) shows the same proof with Cilium.
+
+##### Enforce Pod Security Per Tenant
+
+Pod Security Admission, built into Kubernetes, rejects pods that ask for dangerous settings, such as running privileged or mounting the node's filesystem. A namespace label chooses the profile: `privileged`, `baseline` or `restricted`. Give tenant namespaces `restricted`. A pod that escapes its container reaches the node, and on a shared node that means every tenant's pods. The [Kubernetes Security manual](/docs/kubernetes_security/#pod-security-standards-and-admission) explains each profile and how to roll one out.
+
+For hard multi-tenancy, a stricter profile is not enough, because all containers on a node share one Linux kernel. Run untrusted tenants on their own nodes, or in a sandboxed runtime, a container runtime that puts a second kernel or a virtual machine between the container and the node. You select a sandboxed runtime per pod with a RuntimeClass.
+
+##### Keep a Tenant on Its Own Nodes
+
+A **taint** on a node repels every pod that does not carry a matching **toleration**. A taint alone keeps other tenants off a node; it does not pull the owner's pods onto it. You need both halves:
+
+- On the nodes: a taint that repels everyone else, and a label that names the pool.
+- On the tenant's pods: a toleration for the taint, and a `nodeSelector` for the label.
+
+Label a node as part of `team-b`'s pool:
+
+```console
+$ kubectl label node <node> tenancy.example.com/pool=team-b
+```
+
+Taint it so that only pods that tolerate `team-b` may schedule there:
+
+```console
+$ kubectl taint node <node> tenancy.example.com/dedicated=team-b:NoSchedule
+```
+
+The `team-b` pods then carry this in their pod spec:
+
+```yaml
+spec:
+  nodeSelector:
+    tenancy.example.com/pool: team-b
+  tolerations:
+    - key: tenancy.example.com/dedicated
+      operator: Equal
+      value: team-b
+      effect: NoSchedule
+```
+
+A taint is a request, not a lock. Any tenant can write the same toleration into its pods and land on `team-b`'s nodes. A toleration with `operator: Exists` and no `key` tolerates every taint in the cluster. Block both with an admission policy; [Enforce Tenant Boundaries With Kyverno](#enforce-tenant-boundaries-with-kyverno) shows one. On a cloud or autoscaled cluster, a dedicated pool is a node group with its own scaling limits; [the Cluster Autoscaling manual](/docs/cluster_autoscaling/) covers how each pool grows and shrinks.
+
+##### Decide Who Gets Evicted With PriorityClasses
+
+When a cluster is full, the scheduler can **preempt** (evict) lower-priority pods to make room for a higher-priority one. A PriorityClass is a cluster-scoped object that gives pods a priority number. Without a plan, any tenant can name the highest PriorityClass and evict everyone else.
+
+Create a default class for tenant pods that never preempts, and a high class for platform services. Save this as `priority.yaml`:
+
+```yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: tenant-standard
+value: 1000
+globalDefault: true          # pods that name no class get this one
+preemptionPolicy: Never      # these pods wait for room; they never evict others
+description: "Default for tenant workloads."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: platform-critical
+value: 1000000
+description: "Platform services only."
+```
+
+Then stop tenants from using `platform-critical` with a quota scoped to that class. A cap of zero pods means no pod in the namespace may use it. Add this to each tenant namespace:
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: no-platform-priority
+  namespace: team-a
+spec:
+  hard:
+    pods: "0"
+  scopeSelector:
+    matchExpressions:
+      - scopeName: PriorityClass
+        operator: In
+        values: ["platform-critical"]
+```
+
+A pod in `team-a` that names `platform-critical` is rejected:
+
+```text
+pods "sneaky" is forbidden: exceeded quota: no-platform-priority, requested: pods=1, used: pods=0, limited: pods=0
+```
+
+Only one PriorityClass may set `globalDefault: true`. The default applies only to pods created after you set it. A default with `preemptionPolicy: Never` also affects tools that copy pods between API servers, such as vCluster; [Pods in a vCluster Stay Pending](#pods-in-a-vcluster-stay-pending) shows the symptom and the fix.
+
+##### Give Each Tenant Its Own Storage Classes
+
+A StorageClass describes a kind of storage the cluster can provision, such as fast SSDs or a network file share. StorageClasses are cluster-scoped, so any tenant can name any class in a PersistentVolumeClaim (PVC). When tenants must not share disks, encryption keys or backup policy, give each tenant its own classes, named with the tenant prefix, such as `team-a-fast`. Then enforce that rule with an admission policy, as [Enforce Tenant Boundaries With Kyverno](#enforce-tenant-boundaries-with-kyverno) shows.
+
+A quota can also cap storage per class. The key is the class name followed by `.storageclass.storage.k8s.io/requests.storage`, for example `team-a-fast.storageclass.storage.k8s.io/requests.storage: 200Gi`. Check the `reclaimPolicy` of each class: with `Delete`, removing a tenant's PVC destroys its data; with `Retain`, the volume stays and you must clean it up when the tenant leaves.
+
+#### Set Up a Lab Cluster
+
+The rest of this manual builds tenants and then tries to break them, so use a cluster you can throw away. kind (Kubernetes in Docker) runs a whole cluster in Docker containers on your workstation.
+
+:::caution
+`kind create cluster` writes the new cluster into your default kubeconfig file and switches your current context to it unless you pass `--kubeconfig`. If your default kubeconfig points at a real cluster, always create the lab with its own file, as below, and check the context before every change.
+:::
+
+Save this as `kind-config.yaml`. Two workers let you dedicate one node to a tenant:
+
+```yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
+```
+
+Create the cluster with its own kubeconfig file. kind v0.33.0 release notes ask you to pin the node image by digest:
+
+```console
+$ kind create cluster --name tenancy-lab --config kind-config.yaml --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --kubeconfig ./tenancy-lab.kubeconfig
+```
+
+Point `kubectl` and `helm` in this terminal at the lab file:
+
+```console
+$ export KUBECONFIG="$PWD/tenancy-lab.kubeconfig"
+```
+
+Confirm the context is the lab. The output must be `kind-tenancy-lab`:
+
+```console
+$ kubectl config current-context
+```
+
+Wait until the nodes are ready:
+
+```console
+$ kubectl wait --for=condition=Ready nodes --all --timeout=180s
+```
+
+#### Deploy Multi-Tenancy
+
+With the lab running, you install three layers. Each applies to Kubernetes only, because tenancy is a property of a Kubernetes cluster; Docker Compose does not apply. The order here follows how you learn the subject: first the namespace-per-tenant baseline as plain manifests, because every other model builds on it, then Capsule and vCluster with Helm.
+
+##### On Kubernetes With Manifests
+
+Choose plain manifests for a few tenants that a platform team creates by hand or from Git. Save this as `tenant-team-a.yaml`. It is the whole baseline for one tenant in one namespace:
+
+```yaml
+# tenant-team-a.yaml: the baseline for one tenant in one namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  labels:
+    tenancy.example.com/tenant: team-a
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: v1.37
+---
+# The tenant's people get the built-in "edit" role in their namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-edit
+  namespace: team-a
+subjects:
+  - kind: Group
+    name: team-a-devs
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: edit
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tenant-quota
+  namespace: team-a
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.cpu: "4"
+    limits.memory: 8Gi
+    pods: "20"
+    persistentvolumeclaims: "5"
+    requests.storage: 50Gi
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tenant-defaults
+  namespace: team-a
+spec:
+  limits:
+    - type: Container
+      default:              # limit for containers that set none
+        cpu: 500m
+        memory: 256Mi
+      defaultRequest:       # request for containers that set none
+        cpu: 100m
+        memory: 128Mi
+      max:
+        cpu: "2"
+        memory: 2Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: team-a
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: team-a
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+  egress:
+    - to:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: team-a
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+```
+
+Make a second tenant from the same file. For a lab, a text substitution is enough; [Onboard Tenants Through GitOps](#onboard-tenants-through-gitops) replaces it with a template:
+
+```console
+$ sed 's/team-a/team-b/g' tenant-team-a.yaml > tenant-team-b.yaml
+```
+
+Apply both tenants:
+
+```console
+$ kubectl apply -f tenant-team-a.yaml -f tenant-team-b.yaml
+```
+
+Now give each tenant a workload to test with. Save this as `workloads.yaml`. It runs a small web server from the Kubernetes test image `agnhost`, with the settings the `restricted` profile requires:
+
+```yaml
+# workloads.yaml: one web server and its Service, for any tenant namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: registry.k8s.io/e2e-test-images/agnhost:2.68.0
+          args: ["netexec", "--http-port=8080"]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+```
+
+Deploy it into `team-a`:
+
+```console
+$ kubectl apply -n team-a -f workloads.yaml
+```
+
+Deploy it into `team-b`:
+
+```console
+$ kubectl apply -n team-b -f workloads.yaml
+```
+
+Confirm both web pods are running. The readiness probe passes even under default deny, because traffic from a node's kubelet to its own pods is always allowed:
+
+```console
+$ kubectl get pods -A -l app=web
+```
+
+##### On Kubernetes With Helm
+
+Choose Helm for Capsule and vCluster. Both projects ship official charts and support Helm as an install path. The [Helm manual](/docs/helm/) covers repositories and values files.
+
+###### Install Capsule
+
+Capsule is a Kubernetes operator: a controller plus admission webhooks that add a `Tenant` object. The project publishes the official chart, [`projectcapsule/capsule` on Artifact Hub](https://artifacthub.io/packages/helm/projectcapsule/capsule). The same chart is also available from `oci://ghcr.io/projectcapsule/charts/capsule`.
+
+Add the chart repository:
+
+```console
+$ helm repo add projectcapsule https://projectcapsule.github.io/charts
+```
+
+Update it:
+
+```console
+$ helm repo update projectcapsule
+```
+
+By default the chart asks cert-manager to issue the certificate for Capsule's webhooks, and the install fails on a cluster without cert-manager. For the lab, let Capsule create its own certificate instead. Save `capsule-values.yaml`:
+
+```yaml
+# capsule-values.yaml
+certManager:
+  generateCertificates: false   # lab only; production issues webhook certificates with cert-manager
+tls:
+  enableController: true        # Capsule creates and rotates its own webhook certificate
+  create: true
+manager:
+  options:
+    users:                      # only members of these groups count as tenant users
+      - kind: Group
+        name: projectcapsule.dev
+    forceTenantPrefix: true     # tenant namespaces must be named <tenant>-<name>
+```
+
+Install the pinned chart into its own namespace:
+
+```console
+$ helm install capsule projectcapsule/capsule --version 0.15.2 --namespace capsule-system --create-namespace -f capsule-values.yaml
+```
+
+Confirm the controller is running:
+
+```console
+$ kubectl get pods -n capsule-system
+```
+
+Confirm the chart created the cluster-wide configuration object, `default`:
+
+```console
+$ kubectl get capsuleconfiguration default
+```
+
+[Group Namespaces Into Tenants With Capsule](#group-namespaces-into-tenants-with-capsule) creates the first tenant.
+
+###### Install vCluster
+
+vCluster runs a virtual cluster inside one namespace of the host cluster. The project publishes the official chart, [`loft/vcluster` on Artifact Hub](https://artifacthub.io/packages/helm/loft/vcluster), from `https://charts.loft.sh`. You can install it with Helm, or with the `vcluster` CLI, which installs the same chart and adds commands to connect to the virtual cluster. Install the CLI either way.
+
+The chart's default image is `vcluster-pro`, which contains licensed features that stay switched off without a license. The project also publishes `vcluster-oss`, an open source build with those features compiled out. The lab uses the open source build. Save `vcluster.yaml`:
+
+```yaml
+# vcluster.yaml
+controlPlane:
+  statefulSet:
+    image:
+      repository: loft-sh/vcluster-oss   # open source build; the chart default is vcluster-pro
+policies:
+  resourceQuota:
+    enabled: true          # cap what the virtual cluster runs on the host; also adds a LimitRange
+    quota:
+      requests.cpu: 4
+      requests.memory: 8Gi
+      limits.cpu: 8
+      limits.memory: 16Gi
+      count/pods: 40
+  networkPolicy:
+    enabled: true          # block other namespaces from reaching the virtual cluster's pods
+sync:
+  fromHost:
+    nodes:
+      enabled: false       # tenants see placeholder nodes, not the host's real nodes
+    priorityClasses:
+      enabled: true        # use the host's PriorityClasses inside the virtual cluster
+```
+
+The quota keys you set merge with the chart's defaults, so keys you leave out, such as `services.loadbalancers: 1`, still apply. Read the full list with `helm show values loft/vcluster --version 0.38.0`.
+
+Download the CLI for your platform. This example is for Linux on AMD64; for other platforms use `vcluster-linux-arm64`, `vcluster-darwin-amd64` or `vcluster-darwin-arm64`:
+
+```console
+$ curl -L --fail -o vcluster https://github.com/loft-sh/vcluster/releases/download/v0.38.0/vcluster-linux-amd64
+```
+
+Download the checksum file from the same release:
+
+```console
+$ curl -L --fail -O https://github.com/loft-sh/vcluster/releases/download/v0.38.0/checksums.txt
+```
+
+Compare the checksum. The command prints `vcluster: OK` when the file is intact. On macOS, use `shasum -a 256 -c` in place of `sha256sum --check`:
+
+```console
+$ grep ' vcluster-linux-amd64$' checksums.txt | sed 's/vcluster-linux-amd64$/vcluster/' | sha256sum --check
+```
+
+Install the binary:
+
+```console
+$ sudo install -m 0755 vcluster /usr/local/bin/vcluster
+```
+
+Create the virtual cluster `team-c` in the host namespace `team-c` with the CLI. `--connect=false` keeps the CLI from switching your kubeconfig to the new virtual cluster:
+
+```console
+$ vcluster create team-c --namespace team-c --values vcluster.yaml --chart-version 0.38.0 --connect=false
+```
+
+Or install the same thing with Helm. Add the repository:
+
+```console
+$ helm repo add loft https://charts.loft.sh
+```
+
+Update it:
+
+```console
+$ helm repo update loft
+```
+
+Install the pinned chart:
+
+```console
+$ helm install team-c loft/vcluster --version 0.38.0 --namespace team-c --create-namespace -f vcluster.yaml
+```
+
+Either way, the control plane runs as a StatefulSet named after the release. Wait until it is ready:
+
+```console
+$ kubectl -n team-c rollout status statefulset/team-c --timeout=300s
+```
+
+List virtual clusters and their status:
+
+```console
+$ vcluster list
+```
+
+[Give a Tenant Its Own Control Plane With vCluster](#give-a-tenant-its-own-control-plane-with-vcluster) uses the virtual cluster.
+
+##### With Docker Compose
+
+Docker Compose does not apply. Tenancy is enforced by the Kubernetes API server, the scheduler and the CNI plugin, and Capsule and vCluster run only inside a Kubernetes cluster.
+
+These steps are a lab starting point. For production, issue Capsule's webhook certificates with cert-manager ([the cert-manager manual](/docs/cert_manager/)), run more than one replica of each admission controller, keep every manifest and values file in Git, give the vCluster data store a backed-up volume ([the Backup and Recovery manual](/docs/backup_recovery/)), and connect tenant groups to your identity provider ([the Keycloak manual](/docs/keycloak/)).
+
+#### Prove the Boundaries Hold
+
+A boundary you have not tested is a guess. This section tries to break the baseline from inside each tenant. Run every test from the tenant's side, and record what passed and what failed.
+
+##### Prove a Tenant Cannot Read Another Tenant's Objects
+
+`kubectl` can act as another user with `--as` and `--as-group`. This is impersonation, and you must hold the `impersonate` permission, which cluster-admin has. Ask whether a member of `team-a-devs` may create Deployments in its own namespace. The answer must be `yes`:
+
+```console
+$ kubectl auth can-i create deployments -n team-a --as alice --as-group team-a-devs
+```
+
+Ask the same for `team-b`. The answer must be `no`:
+
+```console
+$ kubectl auth can-i create deployments -n team-b --as alice --as-group team-a-devs
+```
+
+Try to read `team-b`'s pods as that user:
+
+```console
+$ kubectl get pods -n team-b --as alice --as-group team-a-devs
+```
+
+The API server refuses:
+
+```text
+Error from server (Forbidden): pods is forbidden: User "alice" cannot list resource "pods" in API group "" in the namespace "team-b"
+```
+
+Also check that the tenant cannot change its own quota (`update resourcequotas`) or create RoleBindings (`create rolebindings`); with `edit`, both answers are `no`.
+
+##### Prove One Tenant Cannot Reach Another Tenant's Pods
+
+The lab uses kind's default CNI, kindnet, which enforces NetworkPolicy. First prove traffic inside a tenant works. `agnhost connect` opens a TCP connection and exits with code 0 on success:
+
+```console
+$ kubectl exec -n team-a deploy/web -- /agnhost connect web.team-a.svc.cluster.local:8080 --timeout=3s
+```
+
+The command prints nothing and succeeds. Now try `team-b`'s Service from `team-a`:
+
+```console
+$ kubectl exec -n team-a deploy/web -- /agnhost connect web.team-b.svc.cluster.local:8080 --timeout=3s
+```
+
+It must fail. The name resolves, because the baseline allows DNS, but the connection is dropped:
+
+```text
+TIMEOUT
+command terminated with exit code 1
+```
+
+A Service name is not the only path. Read `team-b`'s pod address and try it directly:
+
+```console
+$ kubectl get pod -n team-b -l app=web -o jsonpath='{.items[0].status.podIP}'
+```
+
+Connect to that address:
+
+```console
+$ kubectl exec -n team-a deploy/web -- /agnhost connect <pod-ip>:8080 --timeout=3s
+```
+
+That must time out too. Both tenants deny traffic twice: `team-a`'s egress policy and `team-b`'s ingress policy each block the connection. In the lab, deleting every NetworkPolicy in `team-a` (which `edit` allows) still left `team-a` unable to reach `team-b`, because `team-b`'s ingress deny held.
+
+##### Prove a Quota Blocks a Tenant
+
+Scale `team-a`'s web server far past its quota:
+
+```console
+$ kubectl -n team-a scale deploy/web --replicas=25
+```
+
+The command succeeds; quota does not reject the Deployment. Read the Deployment:
+
+```console
+$ kubectl -n team-a get deploy web
+```
+
+In the lab it stopped at `8/25` ready. Read the quota to see which cap was reached:
+
+```console
+$ kubectl describe quota tenant-quota -n team-a
+```
+
+The `limits.cpu` row shows `4` used of `4`. The pod cap of 20 was never reached: each pod received the LimitRange default limit of `500m` CPU, so eight pods used the whole CPU limit. The refusals are events on the ReplicaSet:
+
+```console
+$ kubectl -n team-a get events --field-selector reason=FailedCreate
+```
+
+Each event names the cap:
+
+```text
+Error creating: pods "<pod>" is forbidden: exceeded quota: tenant-quota, requested: limits.cpu=500m, used: limits.cpu=4, limited: limits.cpu=4
+```
+
+Scale back down before you continue:
+
+```console
+$ kubectl -n team-a scale deploy/web --replicas=1
+```
+
+The tenant could not take more than its share, and the other tenant was unaffected. Note how the failure looks to the tenant: no error at apply time, only a Deployment that stops short. [A Deploy Stops Short With a Quota Error](#a-deploy-stops-short-with-a-quota-error) covers it.
+
+#### Enforce Tenant Boundaries With Kyverno
+
+The built-in objects leave gaps: any tenant can tolerate another tenant's taint, and any tenant can name any StorageClass. An admission policy closes those gaps. Kyverno is a policy engine that checks every object at admission; this section assumes you installed it as [the Kyverno manual](/docs/kyverno/#deploy-kyverno) shows. Kyverno 1.20 runs policies of the `policies.kyverno.io/v1` kinds, written in CEL (Common Expression Language).
+
+Both policies below match only namespaces that carry the tenant label, so system namespaces are unaffected. They read the label from `namespaceObject`, the namespace of the object being admitted.
+
+This policy stops a tenant from tolerating another tenant's dedicated nodes, and stops any tenant from tolerating every taint. Save it as `tenant-dedicated-nodes.yaml`:
+
+```yaml
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: tenant-dedicated-nodes
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: ['v1']
+        operations: ['CREATE', 'UPDATE']
+        resources: ['pods']
+    namespaceSelector:
+      matchExpressions:
+        - key: tenancy.example.com/tenant
+          operator: Exists
+  variables:
+    - name: tenant
+      expression: "namespaceObject.metadata.labels['tenancy.example.com/tenant']"
+    - name: tolerations
+      expression: "object.spec.?tolerations.orValue([])"
+  validations:
+    - expression: >-
+        variables.tolerations.all(t,
+          t.?key.orValue('') != '' || t.?operator.orValue('Equal') != 'Exists')
+      message: "A toleration with no key tolerates every taint. Name the taint key."
+    - expression: >-
+        variables.tolerations.all(t,
+          t.?key.orValue('') != 'tenancy.example.com/dedicated' ||
+          t.?value.orValue('') == variables.tenant)
+      messageExpression: "'Pods in tenant ' + variables.tenant + ' may tolerate only their own dedicated nodes.'"
+```
+
+This policy requires every PVC in a tenant namespace to name a StorageClass that starts with the tenant's name. Save it as `tenant-storage-class.yaml`:
+
+```yaml
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: tenant-storage-class
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: ['v1']
+        operations: ['CREATE']
+        resources: ['persistentvolumeclaims']
+    namespaceSelector:
+      matchExpressions:
+        - key: tenancy.example.com/tenant
+          operator: Exists
+  variables:
+    - name: tenant
+      expression: "namespaceObject.metadata.labels['tenancy.example.com/tenant']"
+  validations:
+    - expression: "object.spec.?storageClassName.orValue('').startsWith(variables.tenant + '-')"
+      messageExpression: "'PVCs in tenant ' + variables.tenant + ' must name a storage class that starts with ' + variables.tenant + '-'"
+```
+
+Apply the node policy:
+
+```console
+$ kubectl apply -f tenant-dedicated-nodes.yaml
+```
+
+Apply the storage policy:
+
+```console
+$ kubectl apply -f tenant-storage-class.yaml
+```
+
+Confirm both compiled. The `READY` column must read `true`:
+
+```console
+$ kubectl get vpol
+```
+
+Kyverno also applies a pod policy to Deployments and other pod controllers, so the tenant sees the denial at `kubectl apply`, not later as missing pods. In the lab, with one worker labeled and tainted for `team-b` as [Keep a Tenant on Its Own Nodes](#keep-a-tenant-on-its-own-nodes) shows, a `team-a` Deployment that tolerated `team-b`'s taint was refused:
+
+```text
+admission webhook "vpol.validate.kyverno.svc-fail" denied the request: Policy tenant-dedicated-nodes failed: Pods in tenant team-a may tolerate only their own dedicated nodes.
+```
+
+A `team-a` Deployment with the toleration `{operator: Exists}` was refused with the first message, a `team-a` PVC that named `standard` was refused by the storage policy, and the same Deployment in `team-b` was admitted and scheduled on the dedicated node.
+
+Roll new policies out in `Audit` mode first and switch to `Deny` once the reports are clean, as [the Kyverno manual](/docs/kyverno/#roll-out-a-policy-safely) describes. If you need to create the baseline objects in every new namespace from inside the cluster, Kyverno's `GeneratingPolicy` can do it; [the Kyverno manual](/docs/kyverno/#generate) shows a default-deny and quota generator. This manual uses GitOps for that job instead, so the baseline lives in Git with every other change. [The OPA manual](/docs/opa/) covers Gatekeeper, which can enforce the same rules with Rego.
+
+#### Group Namespaces Into Tenants With Capsule
+
+The namespace-per-tenant baseline has two limits. Only an administrator can create namespaces, so every new namespace is a ticket to the platform team. And each namespace has its own quota, so a tenant with five namespaces gets five times the cap. Capsule removes both. A Capsule `Tenant` is a cluster-scoped object that groups namespaces. Its owners may create namespaces themselves, and Capsule's webhooks apply the tenant's rules to every namespace it owns.
+
+##### Create a Tenant
+
+Save this as `tenant-blue.yaml`. User `alice` owns tenant `blue`, may create up to three namespaces, may use only the `standard` StorageClass, and shares one CPU and memory cap across all of the tenant's namespaces:
+
+```yaml
+apiVersion: capsule.clastix.io/v1beta2
+kind: Tenant
+metadata:
+  name: blue
+spec:
+  owners:
+    - kind: User
+      name: alice
+  namespaceOptions:
+    quota: 3                 # maximum number of namespaces
+  storageClasses:
+    allowed:
+      - standard
+  rules:
+    - quota:
+        - name: compute      # one cap shared by every namespace in the tenant
+          hard:
+            requests.cpu: "4"
+            requests.memory: 8Gi
+            pods: "40"
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f tenant-blue.yaml
+```
+
+Check its state. `READY` must be `True`:
+
+```console
+$ kubectl get tenant blue
+```
+
+##### Let a Tenant Owner Create Namespaces
+
+Capsule acts only on users in the groups listed under `manager.options.users`, which is `projectcapsule.dev` in the values above. In production, your identity provider puts tenant owners in that group. In the lab, impersonate it. Create a namespace as `alice`:
+
+```console
+$ kubectl create namespace blue-dev --as alice --as-group projectcapsule.dev
+```
+
+Capsule labels the namespace `capsule.clastix.io/tenant=blue` and binds `alice` to the `admin` role in it. With `forceTenantPrefix: true`, a name without the tenant prefix is refused:
+
+```text
+Error from server (Forbidden): admission webhook "namespaces.mutating.projectcapsule.dev" denied the request: The Namespace name must start with 'blue-' when ForceTenantPrefix is enabled in the Tenant.
+```
+
+A fourth namespace, past `quota: 3`, is refused with `Cannot exceed Namespace quota: please, reach out to the system administrators`. A PVC that names a StorageClass outside `allowed` is refused with `Storage Class fast-ssd is forbidden for the current Tenant. Allowed values: standard`.
+
+The shared cap appears as a `GlobalResourceQuota`, named `<tenant>-<quota-name>`. List them and the namespaces each one covers:
+
+```console
+$ kubectl get globalresourcequotas
+```
+
+##### What Capsule Changes and What It Does Not
+
+Capsule changes who may create namespaces and adds rules across a tenant's namespaces. It does not give a tenant its own CRDs or API server: tenants still share every cluster-scoped object. Three more points:
+
+- A tenant owner cannot list namespaces with plain `kubectl`, because listing namespaces is a cluster-wide right. `kubectl get namespaces --as alice` returns `Forbidden`. The separate Capsule Proxy project sits in front of the API server and filters such lists down to the tenant's own objects.
+- `spec.nodeSelector` on a Tenant sets the `scheduler.alpha.kubernetes.io/node-selector` annotation on its namespaces. That annotation works only when the `PodNodeSelector` admission plugin is enabled on the API server, and it is not enabled by default. Without it, pods schedule on any node. Use taints, tolerations and the Kyverno policy above instead, or check your distribution.
+- Capsule's API is changing. In v0.15, the Tenant fields `resourceQuotas`, `limitRanges` and `networkPolicies` are deprecated in favor of `rules` (for quotas) and replications (`TenantResource` objects that copy any object into the tenant's namespaces). Write new tenants with the new fields, and read the release notes before each upgrade.
+
+#### Give a Tenant Its Own Control Plane With vCluster
+
+When tenants need their own CRDs, their own cluster-scoped objects or cluster-admin rights, namespaces are not enough. vCluster gives each tenant a **virtual cluster**: a real Kubernetes API server and data store running as pods in one host namespace. The tenant talks to the virtual API server and sees a whole cluster. A component called the **syncer** copies the objects that must run for real, mainly pods, Services, PVCs, ConfigMaps and Secrets, into the host namespace. The host's scheduler and nodes run them.
+
+For example, a tenant installs a CRD named `widgets.example.com` in its virtual cluster. The host cluster never sees it, so another tenant can install a different version of the same CRD in its own virtual cluster.
+
+##### Connect to the Virtual Cluster
+
+Run one command inside the virtual cluster without changing your kubeconfig:
+
+```console
+$ vcluster connect team-c --namespace team-c -- kubectl get namespaces
+```
+
+The output shows a fresh cluster with its own `default` and `kube-system` namespaces. To work inside the virtual cluster for longer, connect without a command. This switches the current context of the kubeconfig file `kubectl` uses to a new context named `vcluster_team-c_team-c_<host-context>`. On a workstation with Docker, the CLI also starts a background proxy container to reach the virtual API server:
+
+```console
+$ vcluster connect team-c --namespace team-c
+```
+
+Return to the host context, and confirm with `kubectl config current-context` before you change anything on the host:
+
+```console
+$ vcluster disconnect
+```
+
+##### See What the Host Sees
+
+Create a namespace and a Deployment inside the virtual cluster:
+
+```console
+$ vcluster connect team-c --namespace team-c -- kubectl create namespace demo
+```
+
+Create the Deployment:
+
+```console
+$ vcluster connect team-c --namespace team-c -- kubectl -n demo create deployment web --image=registry.k8s.io/e2e-test-images/agnhost:2.68.0 -- /agnhost netexec --http-port=8080
+```
+
+Now list pods in the host namespace:
+
+```console
+$ kubectl get pods -n team-c
+```
+
+The host shows the control plane pod `team-c-0` and one pod per virtual pod, renamed `<pod>-x-<virtual-namespace>-x-<vcluster>`, for example `web-<hash>-x-demo-x-team-c`. Everything the tenant runs lands in one host namespace, so the host's quota, LimitRange, Pod Security labels and NetworkPolicies on `team-c` limit the whole virtual cluster. That is how you contain a vCluster tenant: put the baseline from [Deploy Multi-Tenancy](#deploy-multi-tenancy) on the host namespace.
+
+In the lab, the settings in `vcluster.yaml` did three things on the host: created a ResourceQuota and LimitRange named `vc-team-c`; created NetworkPolicies that blocked a pod in another namespace from reaching the virtual cluster's pods while those pods still reached each other; and made the virtual cluster list only a placeholder node for each node its pods run on, with no real node details.
+
+Prove that a CRD stays inside the virtual cluster. Save this minimal CRD as `widget-crd.yaml`:
+
+```yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.example.com
+spec:
+  group: example.com
+  names:
+    kind: Widget
+    plural: widgets
+    singular: widget
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+```
+
+Apply it inside the virtual cluster:
+
+```console
+$ vcluster connect team-c --namespace team-c -- kubectl apply -f widget-crd.yaml
+```
+
+Ask the host cluster for the same CRD:
+
+```console
+$ kubectl get crd widgets.example.com
+```
+
+The host answers `NotFound`.
+
+##### Contain a Virtual Cluster With the Host Baseline
+
+The baseline does not fit a virtual cluster unchanged. In the lab, creating the virtual cluster in a namespace that already had the tenant baseline failed twice before it worked:
+
+- The baseline LimitRange allows at most `2Gi` of memory per container, and the vCluster control plane container sets a `4Gi` limit by default. The StatefulSet event read `maximum memory usage per Container is 2Gi, but limit is 4Gi`. Remove the baseline LimitRange from a vCluster host namespace; with `policies.resourceQuota.enabled: true`, vCluster creates its own, named `vc-<name>`.
+- The `restricted` Pod Security profile rejected the control plane pod, because by default its `syncer` container runs as root and its `kubernetes` init container keeps all Linux capabilities.
+
+Add these settings to `vcluster.yaml` so the control plane and its CoreDNS pod meet `restricted`. The user and group IDs are examples; any non-zero ID works:
+
+```yaml
+controlPlane:
+  distro:
+    k8s:
+      securityContext:          # the "kubernetes" init container
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        runAsUser: 12345
+        capabilities:
+          drop: ["ALL"]
+  statefulSet:
+    security:
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 12345
+        runAsGroup: 12345
+        fsGroup: 12345          # lets the non-root user write the data volume
+        seccompProfile:
+          type: RuntimeDefault
+      containerSecurityContext: # the "syncer" container
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        runAsUser: 12345
+        runAsGroup: 12345
+        capabilities:
+          drop: ["ALL"]
+  coredns:
+    security:
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 12345
+        seccompProfile:
+          type: RuntimeDefault
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+          add: ["NET_BIND_SERVICE"]
+```
+
+With these settings and the baseline's default-deny NetworkPolicies in place, the lab's virtual cluster started, its CoreDNS pod ran, and pods inside it reached each other through a virtual Service. The tenant's own pods must also meet `restricted`: a Deployment created inside the virtual cluster without the required security context stayed `Pending`, as [Pods in a vCluster Stay Pending](#pods-in-a-vcluster-stay-pending) describes.
+
+##### Know the Limits and the License
+
+A virtual cluster isolates the control plane. It does not isolate the data plane: the tenant's pods still share the host's nodes, kernel and CNI. Combine it with Pod Security, NetworkPolicy and dedicated nodes for hard multi-tenancy.
+
+vCluster 0.38.0 runs Kubernetes v1.36.6 inside the virtual cluster by default (the `controlPlane.distro.k8s.image` value), which can differ from the host version. Its data store defaults to an embedded SQLite database on a PVC (`data-team-c-0` in the lab). The core project is Apache 2.0. Some features, such as embedded etcd for a highly available virtual control plane and syncing custom resources, need a license from vCluster Labs; the company's free tier provides several of them after you register with its vCluster Platform. Check the "OSS vs Free" page in the vCluster documentation before you design around a feature.
+
+#### Other Ways to Isolate Tenants
+
+Three more options complete the picture. Each answers a different need.
+
+##### The Hierarchical Namespace Controller Is Archived
+
+The Hierarchical Namespace Controller (HNC) let a namespace have child namespaces that inherited its RBAC and policies, and let teams create subnamespaces without cluster rights. It was a Kubernetes SIG subproject. Its repository has moved to the `kubernetes-retired` organization and is archived (read-only), and its last release is v1.1.0 from June 2023. Do not start new work on HNC. If you run it, plan a move: Capsule covers self-service namespaces and shared rules, and GitOps covers inherited baselines.
+
+##### Kamaji Hosts Real Control Planes for Tenants
+
+Kamaji runs a dedicated Kubernetes control plane for each tenant as pods in a **management cluster**, using unmodified upstream components. You declare a `TenantControlPlane` object; Kamaji starts its API server, controller manager and scheduler, and stores its state in a `DataStore`: etcd, MySQL or PostgreSQL, or NATS (experimental). Several tenant control planes can share one data store unless you mark it exclusive. The tenant's worker nodes are separate machines, virtual or physical, that join only that tenant's control plane.
+
+Unlike vCluster, the tenant gets its own nodes, so the data plane is isolated too. You run more: a management cluster, data stores, and worker machines for every tenant. The open source project publishes monthly edge releases (`<year>.<month>.<n>-edge`); stable releases and their charts come only by subscription from the company that maintains it. Pin an exact edge tag and test each one before you roll it out.
+
+##### A Cluster per Tenant
+
+The strongest isolation is a separate cluster for each tenant. Nothing is shared but the network and your platform team. It suits tenants with legal or contract separation, different Kubernetes versions, or the right to cluster-admin. It costs the most: a control plane per tenant, idle capacity in every cluster, and every upgrade done many times. Manage the fleet declaratively with GitOps so that each cluster is one entry in Git, as [the Argo CD manual](/docs/argocd/#register-clusters-to-deploy-to) and [the Flux manual](/docs/flux/) describe.
+
+#### Onboard Tenants Through GitOps
+
+A tenant should arrive by a pull request, not a ticket. The platform team keeps one template, the baseline, and each tenant is a few lines that fill it in. GitOps tools such as [Argo CD](/docs/argocd/) and [Flux](/docs/flux/) apply every merged change, so the cluster always matches Git. This is a golden path in the sense of [the Platform Engineering manual](/docs/platform_engineering/#golden-paths-not-mandates): the safe way is also the fastest way to get a namespace.
+
+##### Turn the Baseline Into a Template
+
+Kustomize, built into `kubectl`, can stamp out one baseline per tenant. Lay out the repository like this:
+
+```text
+tenants-repo/
+  base/
+    kustomization.yaml
+    tenant.yaml          # the baseline, with the tenant name left out
+  tenants/
+    team-c/
+      kustomization.yaml # one small file per tenant
+```
+
+`base/tenant.yaml` is `tenant-team-a.yaml` with three changes: the Namespace is named `tenant`, the tenant label and every `namespace:` field are removed, and the RoleBinding subject is `tenant-devs`. `base/kustomization.yaml` lists it:
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - tenant.yaml
+```
+
+Each tenant's file sets the namespace, adds the tenant label to every object, and patches the group name and any quota that differs. Save it as `tenants/team-c/kustomization.yaml`:
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: team-c                  # also renames the Namespace object
+labels:
+  - pairs:
+      tenancy.example.com/tenant: team-c
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: RoleBinding
+      name: tenant-edit
+    patch: |-
+      - op: replace
+        path: /subjects/0/name
+        value: team-c-devs
+  - target:
+      kind: ResourceQuota
+      name: tenant-quota
+    patch: |-
+      - op: replace
+        path: /spec/hard/requests.cpu
+        value: "4"
+      - op: replace
+        path: /spec/hard/limits.cpu
+        value: "8"
+```
+
+Raise a request cap and its limit cap together. A quota whose `requests.cpu` is above its `limits.cpu` makes `kubectl apply` print a warning, and the lower cap still decides.
+
+Render a tenant before you merge it, and read the output:
+
+```console
+$ kubectl kustomize tenants/team-c
+```
+
+The output names the namespace `team-c`, puts every object in it, labels each one `tenancy.example.com/tenant: team-c`, binds `team-c-devs`, and sets `requests.cpu: "4"` and `limits.cpu: "8"`. The DNS policy keeps its `kube-system` selector, because the `labels` field does not change selectors.
+
+##### Apply Every Tenant Directory Automatically
+
+With Argo CD, an ApplicationSet creates one Application for each directory under `tenants/`. Adding a tenant is then a new directory and a merged pull request:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: tenants
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://git.example.test/platform/tenants-repo.git
+        revision: main
+        directories:
+          - path: tenants/*
+  template:
+    metadata:
+      name: 'tenant-{{.path.basename}}'
+    spec:
+      project: platform-tenancy
+      source:
+        repoURL: https://git.example.test/platform/tenants-repo.git
+        targetRevision: main
+        path: '{{.path.path}}'
+      destination:
+        server: https://kubernetes.default.svc
+      syncPolicy:
+        automated:
+          prune: false     # a deleted directory must not delete a tenant's namespace by accident
+          selfHeal: true   # put back a quota or policy someone changed by hand
+```
+
+Keep pruning off for tenant Applications. With pruning on, deleting a directory deletes the Namespace, and with it every object and PVC the tenant had. Offboard on purpose instead, as [Offboard a Tenant](#offboard-a-tenant) describes.
+
+The tenants themselves deploy through the same GitOps tool, limited to their namespaces. In Argo CD, give each tenant a Project that allows only its own repositories and destination namespaces, as [the Argo CD manual](/docs/argocd/#limit-teams-with-projects-and-rbac) shows. In Flux, the multi-tenancy lockdown sets `--no-cross-namespace-refs=true` on the controllers, `--no-remote-bases=true` on the kustomize-controller, and `--default-service-account=default` on the kustomize-controller and helm-controller, so a tenant's Kustomization runs with the tenant's own service account and its own namespace rights.
+
+#### Attribute Cost and Usage by Tenant
+
+Tenants share nodes, so the cloud bill or the hardware budget arrives for the whole cluster. To charge each tenant, or to show each tenant what it uses, you attribute usage by the tenant label.
+
+Decide first what you charge for. **Requests** are what a tenant reserved: capacity nobody else could use, even if it sat idle. **Usage** is what it consumed. A fair rule charges each pod the larger of its request and its usage, so a tenant pays for what it blocked and for what it burned.
+
+Prometheus with kube-state-metrics, the exporter that turns Kubernetes objects into metrics, gives you both numbers. kube-state-metrics exports namespace labels only when you allow them. Start it with this flag so the tenant label appears on the `kube_namespace_labels` metric:
+
+```text
+--metric-labels-allowlist=namespaces=[tenancy.example.com/tenant]
+```
+
+The exporter rewrites the label as `label_tenancy_example_com_tenant`. This PromQL query sums CPU requests by tenant, by joining each namespace's requests to its tenant label:
+
+```text
+sum by (label_tenancy_example_com_tenant) (
+  sum by (namespace) (kube_pod_container_resource_requests{resource="cpu"})
+  * on (namespace) group_left(label_tenancy_example_com_tenant)
+  kube_namespace_labels
+)
+```
+
+Replace `cpu` with `memory` for memory requests. [The Observability manual](/docs/observability/) and [the Prometheus manual](/docs/prometheus/) cover the stack that stores these metrics.
+
+To turn usage into money, OpenCost, a CNCF Incubating project, combines the same metrics with node prices and reports cost by namespace, label or controller. Whatever tool you use, three rules keep the numbers honest:
+
+- Every tenant namespace carries the tenant label, set by the platform and not editable by the tenant.
+- Shared costs (control plane, monitoring, idle capacity) are split by a written rule, such as in proportion to requests.
+- Tenants see their own numbers every month, so the report changes behavior before the bill does.
+
+#### Operate a Shared Cluster
+
+Once tenants are live, most of the work is keeping the boundary in place while the cluster changes underneath it.
+
+##### Upgrade Without Breaking Tenants
+
+A Kubernetes upgrade changes the Pod Security profiles. Each tenant namespace pins its profile version (`enforce-version: v1.37`), so an upgrade does not suddenly reject running workloads. Move the pin forward one version at a time, after a server-side dry run of the label change shows no warnings, as [the Kubernetes Security manual](/docs/kubernetes_security/#roll-out-a-profile-without-breaking-workloads) describes.
+
+Upgrade Capsule with `helm upgrade` and the same values file. The chart manages the CRDs (`crds.install: true`), so a chart upgrade also changes the `Tenant` definition; read the release notes for deprecated Tenant fields first. Upgrade a virtual cluster with `vcluster create <name> --namespace <namespace> --values vcluster.yaml --chart-version <new-version> --upgrade` or `helm upgrade` on the same release, one virtual cluster first, because each one is a control plane its tenant depends on.
+
+Admission webhooks (Capsule, Kyverno) sit in the path of every tenant request. When one is down and fails closed, every tenant's deploys stop. Run them with more than one replica, give them `platform-critical` priority, and watch them as you watch the API server. [The Kyverno manual](/docs/kyverno/#webhook-timeout-breaks-all-deploys) covers the recovery when a webhook blocks the cluster.
+
+##### Offboard a Tenant
+
+Removing a tenant is a destructive change. Warning: the next command deletes the namespace and every object in it, including PVCs; with a `Delete` reclaim policy, their data is destroyed:
+
+```console
+$ kubectl delete namespace team-a
+```
+
+Then find what the namespace did not hold. List cluster-scoped leftovers by the tenant label, such as PersistentVolumes kept by a `Retain` policy, StorageClasses and PriorityClasses created for the tenant:
+
+```console
+$ kubectl get pv,storageclass,priorityclass -l tenancy.example.com/tenant=team-a
+```
+
+Remove the tenant's group from your identity provider and its directory from the tenants repository. `vcluster delete <name> --namespace <namespace>` removes a virtual cluster, including the PVC that holds its data store, and also deletes the host namespace when the CLI created it. Back up anything the tenant needs before you run it.
+
+##### Run Tenants on a Disconnected Cluster
+
+Tenancy itself needs no outside network: RBAC, quotas, NetworkPolicy and admission all run inside the cluster. The tools need their images. Mirror the Capsule controller image, the vCluster image you chose (`vcluster-oss` or `vcluster-pro`), the Kubernetes image that runs inside each virtual cluster (`ghcr.io/loft-sh/kubernetes`), and the CoreDNS image it starts. Each vCluster release publishes an `images.txt` list and a `download-images.sh` script for this. Set `controlPlane.advanced.defaultImageRegistry` in `vcluster.yaml` to your registry. A licensed vCluster needs to reach the vCluster Platform for its license check, so confirm how your tier works offline before you rely on it. [The Zarf manual](/docs/zarf/) covers packaging images for disconnected sites.
+
+#### When It Breaks
+
+Each entry starts from what you or a tenant sees. Before you change anything, find which tenant is affected and which boundary failed: see, change or starve.
+
+##### One Tenant Consumes the Whole Cluster
+
+Symptom: other tenants' pods stay `Pending` with `Insufficient cpu` or `Insufficient memory`, and one namespace has many more pods than usual. Likely causes, in order: the namespace has no ResourceQuota; the quotas add up to more than the cluster holds; or the pods have no requests, so the scheduler packed nodes that are now overloaded. Find the namespaces with the most CPU requested:
+
+```console
+$ kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.spec.containers[*].resources.requests.cpu}{"\n"}{end}'
+```
+
+List the namespaces that have a quota; any tenant namespace missing from the list is unbounded:
+
+```console
+$ kubectl get resourcequota -A
+```
+
+Add the baseline quota and LimitRange to the namespace, then scale the tenant down to fit. If every quota is in place, compare the sum of quotas with node capacity and reduce the overcommit. If a tenant needs guaranteed room, move it to dedicated nodes.
+
+##### One Tenant Can See Another Tenant's Resources
+
+Symptom: a member of `team-a` can list pods, Secrets or ConfigMaps in `team-b`. Likely causes: a ClusterRoleBinding grants a namespaced role cluster-wide; the user is in a second group that has wider rights; or a service account in `team-a` holds a binding in `team-b`. Ask the API server what the user may do in the other namespace:
+
+```console
+$ kubectl auth can-i --list -n team-b --as alice --as-group team-a-devs
+```
+
+Find every ClusterRoleBinding that names the group:
+
+```console
+$ kubectl get clusterrolebindings -o jsonpath='{range .items[?(@.subjects[0].name=="team-a-devs")]}{.metadata.name}{"\n"}{end}'
+```
+
+That filter checks the first subject only; for bindings with several subjects, read `kubectl get clusterrolebindings -o yaml`. Replace the ClusterRoleBinding with a RoleBinding in the tenant's namespace, and remove the user from groups they do not need. [The Kubernetes Security manual](/docs/kubernetes_security/#check-who-can-do-what) shows more ways to find who holds a permission.
+
+##### CRDs and Cluster-Scoped Objects Leak Across Tenants
+
+Symptom: one tenant installs or upgrades an operator, and another tenant's custom resources break, or a tenant's Helm chart fails with an error that a CRD or ClusterRole already exists and belongs to another release. Cause: CRDs, ClusterRoles, webhooks and other cluster-scoped objects exist once per cluster, so every tenant shares them. List the CRDs and when each was created:
+
+```console
+$ kubectl get crd --sort-by=.metadata.creationTimestamp
+```
+
+Find which Helm release owns a CRD:
+
+```console
+$ kubectl get crd <crd-name> -o jsonpath='{.metadata.annotations.meta\.helm\.sh/release-namespace}{" "}{.metadata.annotations.meta\.helm\.sh/release-name}{"\n"}'
+```
+
+Fix the ownership, not the symptom. Make the platform team the only installer of CRDs and operators, with one version for the cluster, and remove any tenant right to create cluster-scoped objects. When tenants need different versions of the same CRD, give them virtual clusters or separate clusters.
+
+##### NetworkPolicy Has No Effect
+
+Symptom: you applied the default deny, and `team-a` still reaches `team-b`. Likely causes, in order: the CNI plugin does not enforce NetworkPolicy; the policy's namespace or selector is wrong; or an allow policy in the target namespace admits the traffic. Find the CNI plugin from its pods:
+
+```console
+$ kubectl get pods -n kube-system -o wide
+```
+
+Look for the plugin's DaemonSet pods, such as `cilium`, `calico-node` or `kindnet`. A bare Flannel install, for example, accepts every policy and enforces none. Then list every policy in the target namespace:
+
+```console
+$ kubectl get networkpolicy -n team-b
+```
+
+Install or enable a CNI that enforces NetworkPolicy, fix the selector, or remove the wide allow. Then repeat the connection test in [Prove One Tenant Cannot Reach Another Tenant's Pods](#prove-one-tenant-cannot-reach-another-tenants-pods). Never accept a policy as working because the API server stored it. [The Kubernetes Security manual](/docs/kubernetes_security/#networkpolicy-has-no-effect) covers selector mistakes in detail.
+
+##### A Deploy Stops Short With a Quota Error
+
+Symptom: `kubectl apply` or `kubectl scale` succeeds, but the Deployment shows fewer ready pods than desired, such as `8/25`, and the tenant sees no error. Cause: quota rejects pods, not Deployments. The ReplicaSet records each refused pod as an event, and the cap reached is often not the one the tenant expects. In the lab, the LimitRange default limit of `500m` CPU used up `limits.cpu` long before the pod cap. Read the events:
+
+```console
+$ kubectl -n <namespace> get events --field-selector reason=FailedCreate
+```
+
+Read used against hard for every cap:
+
+```console
+$ kubectl describe quota -n <namespace>
+```
+
+The event names the resource, the amount requested, used and allowed: `exceeded quota: tenant-quota, requested: limits.cpu=500m, used: limits.cpu=4, limited: limits.cpu=4`. Fix it in one of three ways: set real requests and limits on the containers instead of the LimitRange defaults, raise that one cap, or scale down. A different message, `must specify limits.cpu` or `must specify requests.memory`, means the namespace has a quota but no LimitRange to fill in defaults; apply the baseline LimitRange. [The Kubernetes Security manual](/docs/kubernetes_security/#pods-rejected-by-a-quota) covers the other quota messages.
+
+##### Pods in a vCluster Stay Pending
+
+Symptom: inside the virtual cluster, pods stay `Pending` with no node, and the host namespace shows no matching `-x-` pods. Cause: the syncer tried to create the pod on the host and the host refused it. Host admission applies to every synced pod: the host's Pod Security labels, quotas, Kyverno or Capsule policies and the PriorityClass admission plugin. Read the syncer's log. The container is named `syncer`:
+
+```console
+$ kubectl logs -n team-c team-c-0 -c syncer --tail=200
+```
+
+Look for lines that start `error syncing Pod`. In the lab, the host's default PriorityClass, `tenant-standard` with `preemptionPolicy: Never`, made every synced pod fail:
+
+```text
+error syncing Pod demo/web-<hash> to host cluster: create object: pods "web-<hash>-x-demo-x-team-c" is forbidden: the string value of PreemptionPolicy (PreemptLowerPriority) must not be provided in pod spec; priority admission controller computed Never from the given PriorityClass name
+```
+
+The virtual cluster had computed a different preemption policy than the host. The fix was `sync.fromHost.priorityClasses.enabled: true`, so the virtual cluster uses the host's classes, followed by an upgrade and deleting the stuck pods inside the virtual cluster so they are re-created.
+
+For other refusals, the message names the rule. When the host namespace enforces `restricted`, a pod without the required security context fails like this:
+
+```text
+error syncing Pod demo/bad-<hash> to host cluster: create object: pods "bad-<hash>-x-demo-x-team-c" is forbidden: violates PodSecurity "restricted:v1.37": allowPrivilegeEscalation != false ...
+```
+
+The tenant must add the security context to its pod spec; the virtual cluster shows the pod as `Pending` with no further detail, so give tenants a way to read these log lines. `exceeded quota` means the host quota from `policies.resourceQuota` is full.
+
+##### Objects Created in a vCluster Never Reach the Host
+
+Symptom: an Ingress, a custom resource or a Secret exists inside the virtual cluster, but nothing happens on the host. Cause: the syncer copies only the kinds that are enabled in `sync.toHost`. Pods, Services, PVCs, and the ConfigMaps and Secrets that pods use are on by default. Ingresses, NetworkPolicies and custom resources are off in chart 0.38.0. A NetworkPolicy the tenant writes inside the virtual cluster therefore restricts nothing on the host until you enable `sync.toHost.networkPolicies`. Show the values the virtual cluster runs with:
+
+```console
+$ helm get values team-c -n team-c
+```
+
+Enable the kind under `sync.toHost` in `vcluster.yaml` and upgrade the virtual cluster. Syncing custom resources needs a licensed feature in current releases; check the vCluster documentation for your tier.
+
+##### Capsule Install Fails With No Matches for Kind Certificate
+
+Symptom: `helm install` of Capsule fails with `no matches for kind "Certificate" in version "cert-manager.io/v1"`. Cause: by default the chart asks cert-manager for its webhook certificate, and cert-manager is not installed. Check for its CRDs:
+
+```console
+$ kubectl get crd certificates.cert-manager.io
+```
+
+Install cert-manager first, as [the cert-manager manual](/docs/cert_manager/) shows, or set `certManager.generateCertificates: false`, `tls.enableController: true` and `tls.create: true` so Capsule creates its own certificate.
+
+#### Choosing a Tenancy Model
+
+Choose by the answer to the first question: who must not affect whom, and how badly. Start at the cheapest model that answers it, and move one step only when a tenant's needs force it.
+
+| | Namespace per Tenant | Capsule | vCluster | Separate Clusters |
+| --- | --- | --- | --- | --- |
+| Control plane isolation | RBAC per namespace; shared CRDs and cluster-scoped objects | Same, plus tenant-wide rules and self-service namespaces | Own API server and data store; own CRDs | Complete |
+| Data plane isolation | Shared nodes, kernel and CNI unless you add dedicated nodes | Same as namespaces | Same as namespaces | Complete |
+| Noisy-neighbor protection | Quota per namespace, PriorityClasses, dedicated nodes | Adds one quota across all of a tenant's namespaces | Host quota on the virtual cluster's namespace | Complete, at the price of idle capacity |
+| Cost | Lowest | Low: one operator | Medium: a control plane pod and data store per tenant | Highest: a full control plane and spare nodes per tenant |
+| Operations | Platform team creates every namespace | Tenants create namespaces; you run Capsule's webhooks | You upgrade and back up every virtual cluster | You upgrade, patch and monitor every cluster |
+| Fits | Teams in one organization, few namespaces each | Many teams that create their own namespaces | Tenants that need CRDs, operators or cluster-admin | Untrusting customers, legal separation, different versions |
+
+Kamaji sits between vCluster and separate clusters: each tenant gets a real control plane and its own worker nodes, while you run all the control planes from one management cluster. It suits a provider that sells Kubernetes clusters to customers.
+
+Models combine. A common design runs Capsule for internal teams and gives one team a virtual cluster inside its tenant when it needs its own operators, all on the same host cluster.
+
+#### Quick Reference
+
+| Command | Purpose |
+| --- | --- |
+| `kind create cluster --name tenancy-lab --config kind-config.yaml --kubeconfig ./tenancy-lab.kubeconfig` | Lab cluster that does not touch your default kubeconfig |
+| `kubectl config current-context` | Confirm which cluster you are about to change |
+| `kubectl api-resources --namespaced=false` | List the cluster-scoped kinds every tenant shares |
+| `kubectl apply -f tenant-team-a.yaml` | Apply one tenant's baseline |
+| `kubectl auth can-i <verb> <resource> -n <namespace> --as <user> --as-group <group>` | Test what a tenant member may do |
+| `kubectl auth can-i --list -n <namespace> --as <user> --as-group <group>` | Every right a tenant member holds in a namespace |
+| `kubectl exec -n <namespace> deploy/web -- /agnhost connect <host>:<port> --timeout=3s` | Prove a connection is allowed or blocked |
+| `kubectl describe quota -n <namespace>` | Used against hard for every cap |
+| `kubectl -n <namespace> get events --field-selector reason=FailedCreate` | Pods refused by quota or admission |
+| `kubectl taint node <node> tenancy.example.com/dedicated=<tenant>:NoSchedule` | Dedicate a node to one tenant |
+| `kubectl get vpol` | Kyverno policies and whether they are ready |
+| `helm install capsule projectcapsule/capsule --version 0.15.2 --namespace capsule-system --create-namespace -f capsule-values.yaml` | Install Capsule |
+| `kubectl get tenants` | Capsule tenants, namespace counts and state |
+| `kubectl create namespace <tenant>-<name> --as <owner> --as-group projectcapsule.dev` | Create a namespace as a tenant owner (lab impersonation) |
+| `kubectl get globalresourcequotas` | Capsule quotas shared across a tenant's namespaces |
+| `vcluster create <name> --namespace <namespace> --values vcluster.yaml --chart-version 0.38.0 --connect=false` | Create a virtual cluster |
+| `helm install <name> loft/vcluster --version 0.38.0 --namespace <namespace> --create-namespace -f vcluster.yaml` | Create a virtual cluster with Helm |
+| `vcluster list` | Virtual clusters and their status |
+| `vcluster connect <name> --namespace <namespace> -- kubectl get namespaces` | Run one command inside a virtual cluster |
+| `kubectl logs -n <namespace> <name>-0 -c syncer --tail=200` | Why virtual pods do not reach the host |
+| `vcluster delete <name> --namespace <namespace>` | Remove a virtual cluster |
+| `kubectl kustomize tenants/<tenant>` | Render a tenant from the GitOps template |
+| `kind delete cluster --name tenancy-lab --kubeconfig ./tenancy-lab.kubeconfig` | Remove the lab |
+
+| Setting | Where | Meaning |
+| --- | --- | --- |
+| `pod-security.kubernetes.io/enforce: restricted` | Namespace label | Reject pods that do not meet the restricted profile |
+| `preemptionPolicy: Never` | PriorityClass | Pods wait for room and never evict others |
+| `<class>.storageclass.storage.k8s.io/requests.storage` | ResourceQuota | Storage cap for one StorageClass |
+| `manager.options.users` | Capsule values | Groups whose members Capsule treats as tenant users |
+| `manager.options.forceTenantPrefix` | Capsule values | Tenant namespaces must start with `<tenant>-` |
+| `certManager.generateCertificates` | Capsule values | `true` (default) needs cert-manager |
+| `controlPlane.statefulSet.image.repository` | vCluster values | `loft-sh/vcluster-pro` (default) or `loft-sh/vcluster-oss` |
+| `policies.resourceQuota.enabled` | vCluster values | Host quota and LimitRange on the virtual cluster's namespace |
+| `policies.networkPolicy.enabled` | vCluster values | Host NetworkPolicies that isolate the virtual cluster |
+| `sync.fromHost.priorityClasses.enabled` | vCluster values | Use host PriorityClasses inside the virtual cluster |
+
+#### Sources
+
+- [Kubernetes multi-tenancy](https://kubernetes.io/docs/concepts/security/multi-tenancy/): soft and hard tenancy, multi-team and multi-customer use cases, control plane and data plane isolation.
+- [Kubernetes resource quotas](https://kubernetes.io/docs/concepts/policy/resource-quotas/): quota keys, per-StorageClass storage quotas, and quota scopes by PriorityClass.
+- [Kubernetes pod priority and preemption](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/): PriorityClass, `globalDefault` and `preemptionPolicy: Never`.
+- [Kubernetes taints and tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/): taint effects and the empty-key `Exists` toleration.
+- [Kubernetes network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/): default deny and enforcement by the network plugin.
+- [kind releases](https://github.com/kubernetes-sigs/kind/releases): v0.33.0 node image and digest, and NetworkPolicy support in kindnet since v0.24.0.
+- [Capsule installation](https://projectcapsule.dev/docs/operating/setup/installation/) and [Capsule releases](https://github.com/projectcapsule/capsule/releases): v0.15.2, the chart repository and OCI location, and the cert-manager requirement.
+- [`projectcapsule/capsule` Helm chart](https://artifacthub.io/packages/helm/projectcapsule/capsule): chart 0.15.2 and its values, including `manager.options.users`.
+- [Capsule tenant rules](https://projectcapsule.dev/docs/tenants/rules/) and [Capsule tenant enforcement](https://projectcapsule.dev/docs/tenants/enforcement/): rule-based quotas, StorageClass and PriorityClass lists, and the `PodNodeSelector` requirement.
+- [Capsule on cncf.io](https://www.cncf.io/projects/capsule/): CNCF Sandbox since 2022-12-13.
+- [vCluster deployment basics](https://www.vcluster.com/docs/vcluster/deploy/basics) and [vCluster releases](https://github.com/loft-sh/vcluster/releases): CLI install, `vcluster create`, the Helm command, v0.38.0 and `checksums.txt`.
+- [`loft/vcluster` Helm chart](https://artifacthub.io/packages/helm/loft/vcluster): chart 0.38.0 values for images, `policies`, `sync` and the default Kubernetes version.
+- [vCluster OSS versus Free](https://www.vcluster.com/docs/vcluster/introduction/oss-vs-free): the `vcluster-pro` and `vcluster-oss` images and which features need a license.
+- [Kamaji concepts](https://kamaji.clastix.io/concepts/), [Kamaji data stores](https://kamaji.clastix.io/concepts/datastore/) and [Kamaji versioning](https://kamaji.clastix.io/reference/versioning/): management cluster, tenant control planes, data store drivers, and edge versus subscription releases.
+- [Hierarchical Namespace Controller repository](https://github.com/kubernetes-retired/hierarchical-namespaces): archived status and the v1.1.0 release.
+- [Kyverno policy types](https://kyverno.io/docs/policy-types/): `ValidatingPolicy`, `namespaceObject` and CEL validations in Kyverno 1.20.
+- [Flux multi-tenancy lockdown](https://fluxcd.io/flux/installation/configuration/multitenancy/): `--no-cross-namespace-refs`, `--no-remote-bases` and `--default-service-account`.
+- [Argo CD Git generator](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Generators-Git/): directory generator and `.path` template fields.
+- [kube-state-metrics CLI arguments](https://github.com/kubernetes/kube-state-metrics/blob/main/docs/developer/cli-arguments.md): `--metric-labels-allowlist`.
+- [OpenCost on cncf.io](https://www.cncf.io/projects/opencost/): CNCF Incubating since 2024-10-25.
+
+
 ### Helm Field Manual
 
 #### About This Manual
 
-This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug one. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). New to Helm? Read [What Helm Is](#what-helm-is), then [Deploy a Chart](#deploy-a-chart). A release is failing now? Go to [When It Breaks](#when-it-breaks). For the commands you use every day, see [Quick Reference](#quick-reference).
+This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug a chart and validate its values. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). New to Helm? Read [What Helm Is](#what-helm-is), then [Deploy a Chart](#deploy-a-chart). A release is failing now? Go to [When It Breaks](#when-it-breaks). For the commands you use every day, see [Quick Reference](#quick-reference).
 
 It was checked against the official Helm documentation, most recently on 2026-12-12, and written against **Helm 4.3**. The newest patch on that date was 4.3.3, a security release published 2026-12-06, so install that patch or later. Helm 4.0.0 shipped on 2025-11-12. Helm 3 is in maintenance: its final feature release, 3.22.0, shipped in September 2026, and security fixes end on 2027-02-10. Where a Helm 3 flag was renamed, the manual says so inline.
 
@@ -4347,6 +5760,171 @@ Diff a pending upgrade against the deployed release:
 $ helm diff upgrade <release> <repo>/<chart> -f values.yaml
 ```
 
+#### Validate Values With a JSON Schema
+
+Rendering catches a template that breaks. It does not catch a value that renders into valid YAML but is wrong: a replica count of `"3"` as a string, a Service type spelled `Loadbalancer`, a key misspelled as `replicaCont` that the chart silently ignores. A values schema catches these before anything reaches the cluster.
+
+A values schema is a file named `values.schema.json` in the chart's root directory, beside `values.yaml`. It uses JSON Schema, a standard format for describing what a JSON document may contain: which keys are required, what type each value has, which values are allowed. Helm converts the values to JSON and checks them against the schema. If they do not match, Helm stops and prints every mismatch.
+
+##### When Helm Checks the Schema
+
+Helm checks the final values, after it merges the chart defaults, every `-f` file and every `--set` flag. So a bad `--set` fails the same way as a bad values file.
+
+| Command | Checks the Schema |
+| --- | --- |
+| `helm install`, including `--dry-run` | Yes, before anything is applied |
+| `helm upgrade`, including `--dry-run` | Yes, before anything is applied |
+| `helm template` | Yes |
+| `helm lint` | Yes |
+| `helm package` | No; it packages a chart even when its own defaults fail the schema |
+
+When a chart has subcharts, Helm checks the values against every subchart's schema too. A parent chart cannot pass a value that a subchart's schema forbids.
+
+To turn validation off for one command, add `--skip-schema-validation`. The Helm documentation names one valid reason: a schema that refers to other schemas by URL (`$ref` with an `https://` address) cannot load them on a disconnected network. Copy the referenced schemas into the chart instead, so you do not need the flag.
+
+##### Write a Schema for a Small Chart
+
+This example uses a small chart named `web` with these defaults in `values.yaml`:
+
+```yaml
+replicaCount: 2
+image:
+  repository: registry.example.test/web
+  tag: "1.0.0"
+service:
+  type: ClusterIP
+  port: 8080
+```
+
+Save this schema as `web/values.schema.json`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["replicaCount", "image", "service"],
+  "additionalProperties": false,
+  "properties": {
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1 }
+      }
+    },
+    "service": {
+      "type": "object",
+      "required": ["type", "port"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    }
+  }
+}
+```
+
+The keywords that do most of the work:
+
+- `type` sets the JSON type: `string`, `integer`, `number`, `boolean`, `object` or `array`. `integer` rejects `"3"` in quotes and `2.5`.
+- `required` lists the keys that must be present in an object.
+- `enum` lists the only values allowed, such as the three Service types.
+- `minimum`, `maximum` and `minLength` set bounds. `minLength: 1` rejects an empty string.
+- `additionalProperties: false` rejects any key the schema does not list, which is what catches a misspelled key. Leave it out of objects where users may add their own keys, such as `podAnnotations`.
+- `$schema` names the JSON Schema version. Helm 4 accepts the 2020-12 version shown here; the Helm documentation's own example uses draft-07, which also works.
+
+##### Make a Value Required
+
+A required key with a default in `values.yaml` is always present after the merge, so `required` never fails for it. To force every user to supply a value, such as the image repository, set its default to `null` or leave the key out of `values.yaml`. Helm drops keys whose value is `null` when it merges values, so the `required` check then fails until the user sets the key:
+
+```yaml
+image:
+  repository: null   # required: set it with -f or --set
+  tag: "1.0.0"
+```
+
+The chart's own defaults then fail `helm lint`. Lint such a chart with a values file that sets the key, as [Test the Schema in CI](#test-the-schema-in-ci) shows.
+
+##### Read a Validation Error
+
+Helm lists every mismatch with a JSON pointer, the path to the value inside the values tree, such as `/service/port`. The order of the lines can change from run to run. Here is a values file with three mistakes, saved as `bad-values.yaml`:
+
+```yaml
+replicaCount: "3"
+service:
+  type: Ingress
+  port: 70000
+```
+
+Render the chart with it. `helm template` needs no cluster; `KUBECONFIG=/dev/null` makes sure it never reads your real kubeconfig:
+
+```console
+$ KUBECONFIG=/dev/null helm template demo ./web -f bad-values.yaml
+```
+
+The command exits with status 1 and prints:
+
+```text
+Error: values don't meet the specifications of the schema(s) in the following chart(s):
+web:
+- at '/replicaCount': got string, want integer
+- at '/service': validation failed
+  - at '/service/port': maximum: got 70,000, want 65,535
+  - at '/service/type': value must be one of 'ClusterIP', 'NodePort', 'LoadBalancer'
+```
+
+The same mistakes from `helm install` start with `Error: INSTALLATION FAILED:`, and `helm lint` reports them as `[ERROR] values.yaml:` lines. Other messages you will see:
+
+| Message | Meaning |
+| --- | --- |
+| `missing property 'repository'` | A required key is absent or `null` |
+| `additional properties 'replicaCont' not allowed` | A key the schema does not list, usually a misspelling |
+| `minLength: got 0, want 1` | An empty string, often from `--set image.tag=` with no value |
+| `got string, want integer` | A number in quotes, or a number passed with `--set-string` |
+
+`--set replicaCount=3` passes, because `--set` turns `3` into an integer. `--set-string replicaCount=3` fails, because it keeps `"3"` a string.
+
+Lint the chart with its own defaults. A chart whose defaults match the schema prints `1 chart(s) linted, 0 chart(s) failed`:
+
+```console
+$ KUBECONFIG=/dev/null helm lint ./web
+```
+
+##### Generate a Starting Schema
+
+For a chart with many values, writing the schema by hand from an empty file is slow. A generator reads `values.yaml` and writes a schema with the type of every default. You then add what a generator cannot know: which keys are required, which enums apply and what the bounds are.
+
+One generator is the third-party `helm-values-schema-json` plugin (MIT license; version 2.6.1 released 2026-11-15). Its `helm schema` command reads `values.yaml` and writes `values.schema.json` in JSON Schema 2020-12 by default. `--no-additional-properties` sets `additionalProperties: false` on every object, and `--draft 7` writes draft-07 instead. The plugin publishes no provenance files, so Helm 4 refuses to install it unless you pass `--verify=false`; read [Plugins and helm-diff](#plugins-and-helm-diff) and review the plugin's source before you do. Generate the schema once, then edit it by hand and keep it in Git with the chart.
+
+##### Test the Schema in CI
+
+A schema is code, and it needs tests in both directions: every real values file must pass, and known bad values must fail. Keep one values file per environment, such as `values/dev.yaml` and `values/prod.yaml`, and a folder of small files that must fail, such as `tests/invalid/port-zero.yaml` with `service.port: 0`. These steps work in any CI system; here they are as GitHub Actions steps:
+
+```yaml
+- name: Lint with every environment's values
+  run: |
+    for f in values/*.yaml; do
+      helm lint ./web -f "$f" || exit 1
+    done
+- name: Invalid values must fail the schema
+  run: |
+    for f in tests/invalid/*.yaml; do
+      if helm template ci ./web -f "$f" > /dev/null 2>&1; then
+        echo "schema accepted $f"
+        exit 1
+      fi
+    done
+```
+
+The second step fails the job when the schema accepts a file it should reject, for example after someone loosens a rule. Neither step needs a cluster. [The Testing manual](/docs/testing/#order-tests-in-ci-by-cost-and-speed) covers where checks like these sit in a pipeline.
+
 #### Roll Back a Release
 
 When an upgrade goes wrong, rollback re-applies an earlier revision's templates and values as a new revision. Pick the target from the history first.
@@ -4605,6 +6183,18 @@ $ helm template <release> <repo>/<chart> -f values.yaml --debug
 
 Fix the key name, nesting or indentation in your values file and render again until the render succeeds.
 
+##### Values Don't Meet the Specifications of the Schema
+
+Symptom: `helm install`, `helm upgrade`, `helm template` or `helm lint` stops with `values don't meet the specifications of the schema(s) in the following chart(s):`, followed by lines such as `- at '/service/port': maximum: got 70,000, want 65,535`. Nothing was applied to the cluster.
+
+The chart's `values.schema.json` rejected the merged values. Each line names the path of one bad value and the rule it broke. The usual causes: a number in quotes, a value outside an allowed list, a misspelled key, or a required key you did not set. Render locally to see every error at once, without a cluster:
+
+```console
+$ KUBECONFIG=/dev/null helm template <release> <repo>/<chart> -f values.yaml
+```
+
+Fix each value at the path the error names; [Read a Validation Error](#read-a-validation-error) explains each message. If the error is from the chart's own defaults, or the schema loads a `$ref` URL your network cannot reach, the chart is at fault: report it to the chart's maintainers, and use `--skip-schema-validation` only for that one command.
+
 ##### Upgrade Failed and the Release Shows Failed
 
 Symptom: `helm list` shows the release `failed`; the workload may be part old version, part new version. The upgrade stopped partway, often because of a timeout or an error from the API server.
@@ -4802,6 +6392,8 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 | Preview against the cluster | add `--dry-run=server` |
 | Render locally | `helm template <release> <chart> -f values.yaml` |
 | Show a render error in detail | `helm template <release> <chart> -f values.yaml --debug` |
+| Check values against the chart's schema | `helm lint <chart-dir> -f values.yaml` |
+| Skip the values schema for one command | add `--skip-schema-validation` |
 | Diff an upgrade | `helm diff upgrade <release> <chart> -f values.yaml` (helm-diff plugin) |
 | List releases | `helm list -A` (`--failed`, `--pending`) |
 | Release history | `helm history <release> -n <namespace>` |
@@ -4829,6 +6421,9 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 - [Installing Helm](https://helm.sh/docs/intro/install/) (package managers, binary releases, checksum and signature verification)
 - [Helm releases](https://github.com/helm/helm/releases) (4.3.3 and 4.0.0 release dates, 3.22.0 as the final Helm 3 minor)
 - [Helm source, v4.3.3](https://github.com/helm/helm/tree/v4.3.3) (exact error text for name reuse, pending operations, wait timeouts and YAML parse errors)
+- [Charts: schema files](https://helm.sh/docs/topics/charts/#schema-files) (`values.schema.json`, the commands that validate it, subchart schemas and `--skip-schema-validation`)
+- [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) (the `type`, `required`, `enum`, bounds and `additionalProperties` keywords)
+- [helm-values-schema-json](https://github.com/losisin/helm-values-schema-json) and [its releases](https://github.com/losisin/helm-values-schema-json/releases) (third-party schema generator, its flags and defaults, version 2.6.1 and its release assets)
 - [Chart hooks](https://helm.sh/docs/topics/charts_hooks/) (hook annotations, run points and delete policies)
 - [Chart tests](https://helm.sh/docs/topics/chart_tests/) (test hooks run by `helm test`)
 - [Custom resource definitions best practices](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/) (CRDs installed once, never upgraded or deleted)
@@ -7591,7 +9186,7 @@ The Kubernetes HorizontalPodAutoscaler (HPA) changes the replica count of a Depl
 
 KEDA adds two things that a plain HPA does not do:
 
-- **Scale to zero and back.** KEDA stops every pod of a workload when there is no work and starts the workload again when work arrives. An HPA alone cannot do this, because its minimum is one replica.
+- **Scale to zero and back.** KEDA stops every pod of a workload when there is no work and starts the workload again when work arrives. Before Kubernetes 1.37 an HPA alone could not do this, because its minimum was one replica. From 1.37 the HPAScaleToZero feature is beta and on by default, so an HPA can scale to zero, but only on an object or external metric, which still needs an adapter that serves that metric. KEDA provides the event sources and that adapter in one install.
 - **One Job per unit of work.** A separate object, `ScaledJob`, starts a Kubernetes Job for each piece of work instead of scaling a long-running Deployment.
 
 Here is a concrete example. A Deployment reads orders from a Kafka topic. Its **lag** is the number of orders written to the topic that the consumers have not processed yet. With a plain HPA, you need a separate adapter to read the lag, and the Deployment can never drop to zero replicas at night when no orders arrive. With KEDA, one `ScaledObject` reads the lag directly from Kafka, adds replicas as the lag grows, and scales the Deployment to zero when the lag is zero.
@@ -8327,6 +9922,7 @@ Symptom: `kubectl apply -f keda-<version>.yaml` without `--server-side` fails wi
 
 #### Sources
 
+- [Kubernetes v1.37: Scale Workloads to Zero with HorizontalPodAutoscaler](https://kubernetes.io/blog/2026/09/02/kubernetes-v1-37-hpa-scale-to-zero-beta/): HPAScaleToZero beta and on by default in 1.37; needs an object or external metric.
 - [KEDA 2.21.1 release](https://github.com/kedacore/keda/releases/tag/v2.21.1): the release date, its manifest bundle assets and changelog.
 - [CNCF announces KEDA graduation](https://www.cncf.io/announcements/2023/08/22/cloud-native-computing-foundation-announces-graduation-of-kubernetes-autoscaler-keda/): the 2023-08-22 graduation date and criteria.
 - [Deploying KEDA](https://keda.sh/docs/2.21/deploy/): the Helm and manifest install commands, the core bundle without webhooks, `--server-side`, uninstalling, and removing finalizers.
@@ -8345,6 +9941,965 @@ Symptom: `kubectl apply -f keda-<version>.yaml` without `--server-side` fails wi
 - [KEDA source, ScaledObject admission webhook](https://github.com/kedacore/keda/blob/v2.21.1/apis/keda/v1alpha1/scaledobject_webhook.go): the "already managed by" rejection messages.
 - [Kubernetes Horizontal Pod Autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/): the HPA's behavior field, the default scale-down stabilization window, and removing `spec.replicas` from managed manifests.
 - [Prometheus query functions](https://prometheus.io/docs/prometheus/latest/querying/functions/): `rate()` applies only to counters.
+
+
+### Cluster Autoscaling Field Manual
+
+#### About This Manual
+
+This manual covers node autoscaling: adding Kubernetes nodes when pods cannot be placed and removing them when they are not needed. It covers the Cluster Autoscaler, Karpenter, the managed options on AWS, Google Cloud and Azure, Cluster API on owned hardware, scaling to zero and GPU nodes. Pod autoscaling belongs to [the Kubernetes manual](/docs/kubernetes/#scaling) and [the KEDA manual](/docs/keda/), building clusters on owned hardware to [the Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/), and node count arithmetic to [the Capacity Math manual](/docs/capacity_math/#how-many-nodes). Read the Kubernetes manual first, and the [AWS](/docs/aws/), [Google Cloud](/docs/gcp/) or [Azure](/docs/azure/) manual for your cloud. To install an autoscaler, go to [Deploy Cluster Autoscaler and Karpenter](#deploy-cluster-autoscaler-and-karpenter). To see node autoscaling work on a laptop, go to [Watch Node Autoscaling in a Local Simulation](#watch-node-autoscaling-in-a-local-simulation). If pods are stuck or nodes will not go away, go to [When It Breaks](#when-it-breaks).
+
+It was written against **Kubernetes v1.37.4** (released 2026-12-09), **Cluster Autoscaler 1.37.0** (released 2026-11-06) with its official Helm chart **9.61.0** (released 2026-11-30), **Karpenter 1.15.4** for AWS with its official chart at the same version (released 2026-12-07), and **Vertical Pod Autoscaler 1.8.1**. The local simulation uses **kind v0.33.0** and **KWOK v0.8.0**. Every version, flag and default was checked against official documentation on 2026-12-12. Cluster Autoscaler and Karpenter are subprojects of Kubernetes SIG Autoscaling (special interest group), so they fall under Kubernetes, a Cloud Native Computing Foundation (CNCF) **graduated** project; neither has its own CNCF maturity level. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+
+#### What It Is
+
+A Kubernetes cluster has a fixed amount of CPU and memory: the sum of its nodes. When a workload asks for more pods than the nodes can hold, the extra pods wait in the `Pending` state. When load drops, nodes sit half empty and you pay for capacity nobody uses. A node autoscaler watches for both cases. It asks the infrastructure (a cloud API, a hypervisor, or Cluster API) for a new node when pods cannot be placed, and it removes a node when the pods on it fit somewhere else.
+
+##### Three Layers That Scale Different Things
+
+Autoscaling in Kubernetes happens in three layers. Each layer changes something different, and each one depends on the layer below it.
+
+| Layer | What It Changes | Tools |
+| --- | --- | --- |
+| Pod autoscaling | How many pods a workload runs, or how much CPU and memory each pod requests | HorizontalPodAutoscaler (HPA), VerticalPodAutoscaler (VPA) |
+| Event autoscaling | How many pods run, driven by an outside number such as queue length | KEDA, which feeds the HPA |
+| Node autoscaling | How many nodes the cluster has, and which machine types they are | Cluster Autoscaler, Karpenter, managed cloud autoscalers |
+
+The HPA adds or removes pod replicas to keep a metric, such as CPU use, near a target. The VPA changes each pod's resource requests to match what the pod uses; in VPA 1.8.1 the `Auto` mode is deprecated in favor of explicit modes such as `Recreate` and `InPlaceOrRecreate`. Do not let the VPA and the HPA act on the same CPU or memory metric for one workload, because each one undoes the other's change. KEDA reads event sources and drives an HPA for you.
+
+Pod autoscalers never create capacity. They only ask for pods. A node autoscaler is what turns "these pods do not fit" into "here is a new machine".
+
+##### How a Burst Moves Through the Layers
+
+Here is a concrete example. A web shop runs a Deployment of 4 pods, each requesting 1 CPU, on 2 nodes with 4 CPUs each. A sale starts:
+
+1. CPU use rises. The HPA raises the replica count from 4 to 10.
+2. The scheduler places 2 more pods on the existing nodes. The other 4 stay `Pending` with `Insufficient cpu`.
+3. The node autoscaler sees the pending pods, works out that 2 more nodes of the same type hold them, and asks the cloud for 2 instances.
+4. The instances boot, join the cluster and report `Ready`. The scheduler places the waiting pods.
+5. The sale ends. The HPA scales back to 4 pods. After a waiting period, the node autoscaler sees that 2 nodes are nearly empty, moves their pods, and deletes the nodes.
+
+Steps 1 and 2 take seconds. Step 4 takes minutes, because the instance must boot, join the cluster and pull images. Much of this manual is about that gap.
+
+##### Ideas Every Node Autoscaler Depends On
+
+Four ideas apply to every tool in this manual:
+
+- **Requests, not usage, drive node autoscaling.** A node autoscaler adds a node when a pod's resource requests do not fit, and removes a node when the requests on it are low. Real CPU use does not matter. A pod with no requests looks free to the autoscaler. [The Capacity Math manual](/docs/capacity_math/#requests-limits-and-page-cache) explains requests and limits.
+- **A pending pod is the only scale-up signal.** The scheduler marks a pod unschedulable; the node autoscaler reacts to that mark. If a pod stays `Pending` for a reason a new node cannot fix (a missing volume, a node selector no node type can satisfy), no node is added.
+- **Scale-down moves pods.** Removing a node means evicting its pods so their controllers recreate them elsewhere, the same as a drain in [the Kubernetes manual](/docs/kubernetes/#maintain-nodes). A PodDisruptionBudget (PDB), an object that limits how many pods of an application may be down at once, can slow or block that eviction on purpose.
+- **Bin packing.** The autoscaler simulates the scheduler to decide where pods would land. Packing pods tightly onto few nodes saves money; spreading them leaves room for bursts. Most settings in this manual choose a point between the two.
+
+#### Deploy Cluster Autoscaler and Karpenter
+
+Both node autoscalers are Kubernetes controllers that call an infrastructure API, so they run only inside a cluster: Docker Compose does not apply. Both projects publish an official Helm chart, and that is the supported install path for each. Kubernetes with plain manifests applies only by rendering the official chart, because the example manifests in the Cluster Autoscaler repository pin an older release. Install one node autoscaler per set of nodes. Cluster Autoscaler and Karpenter can share a cluster only when each manages different nodes, for example during a migration.
+
+The examples below target Amazon EKS (Elastic Kubernetes Service), because both tools support it. Both need cloud permissions before they work: an IAM (Identity and Access Management) role that lets the controller change instance counts, and for Karpenter also a node role, an SQS (Simple Queue Service) queue for interruption events, and tagged subnets and security groups. The Karpenter getting started guide creates these with a CloudFormation template; follow it for your account. The examples use IAM Roles for Service Accounts (IRSA), which links a Kubernetes service account to an IAM role through an annotation; if you use EKS Pod Identity instead, leave out the `eks.amazonaws.com/role-arn` annotation and create a Pod Identity association. [The AWS manual](/docs/aws/) explains IAM roles. [The Helm manual](/docs/helm/) covers Helm itself.
+
+##### On Kubernetes With Helm
+
+Choose Helm when you install the autoscaler by hand or from a GitOps tool. Keep the `values.yaml` file in version control, because every upgrade needs it.
+
+###### Cluster Autoscaler
+
+The Kubernetes project publishes the official chart, [`cluster-autoscaler/cluster-autoscaler` on Artifact Hub](https://artifacthub.io/packages/helm/cluster-autoscaler/cluster-autoscaler), from the `kubernetes/autoscaler` repository. Chart 9.61.0 installs Cluster Autoscaler 1.37.0. Use the Cluster Autoscaler minor version that matches your control plane: 1.37 for Kubernetes 1.37.
+
+On AWS, Cluster Autoscaler changes the desired size of EC2 Auto Scaling groups. Tag each group it may scale with `k8s.io/cluster-autoscaler/enabled` and `k8s.io/cluster-autoscaler/<cluster-name>`. It respects each group's minimum and maximum size.
+
+Add the chart repository:
+
+```console
+$ helm repo add autoscaler https://kubernetes.github.io/autoscaler
+```
+
+Update it:
+
+```console
+$ helm repo update autoscaler
+```
+
+Save a `values.yaml` with the settings you change:
+
+```yaml
+# values.yaml for autoscaler/cluster-autoscaler 9.61.0 on AWS
+# Name every object "cluster-autoscaler" instead of "<release>-<provider>-cluster-autoscaler".
+fullnameOverride: cluster-autoscaler
+cloudProvider: aws
+awsRegion: <region>
+autoDiscovery:
+  # Finds every Auto Scaling group tagged k8s.io/cluster-autoscaler/enabled
+  # and k8s.io/cluster-autoscaler/<cluster-name>.
+  clusterName: <cluster-name>
+rbac:
+  serviceAccount:
+    # The IAM role the autoscaler assumes (IAM Roles for Service Accounts).
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::<account-id>:role/<cluster-autoscaler-role>
+extraArgs:
+  # Keep node groups that differ only by zone at similar sizes.
+  balance-similar-node-groups: true
+  # Pick the node group that leaves the least CPU and memory unused.
+  expander: least-waste
+  # Allow scale-down of nodes whose pods use emptyDir scratch space.
+  skip-nodes-with-local-storage: false
+resources:
+  requests:
+    cpu: 100m
+    memory: 600Mi
+```
+
+Install the chart into `kube-system`. The `--create-namespace` flag has no effect there, because `kube-system` always exists:
+
+```console
+$ helm upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler --version 9.61.0 --namespace kube-system --create-namespace -f values.yaml
+```
+
+Check that the pod is running:
+
+```console
+$ kubectl -n kube-system get pods -l app.kubernetes.io/instance=cluster-autoscaler
+```
+
+Read the status the autoscaler writes every loop. `autoscalerStatus: Running` and a `Healthy` cluster-wide status mean it can see the cluster and its node groups:
+
+```console
+$ kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml
+```
+
+###### Karpenter
+
+The Karpenter project publishes the official chart for AWS, [`karpenter` on Artifact Hub](https://artifacthub.io/packages/helm/aws-karpenter/karpenter), as an OCI (Open Container Initiative) artifact at `oci://public.ecr.aws/karpenter/karpenter`. Chart 1.15.4 installs controller 1.15.4. Karpenter 1.15.x is the release line that supports Kubernetes 1.37. Karpenter also names a long-term support (LTS) release every six months and supports each for 12 months; on the check date the LTS lines were 1.14 and 1.9.
+
+The chart pulls from a public registry. If an old login to that registry is cached, the pull fails, so log out first:
+
+```console
+$ helm registry logout public.ecr.aws
+```
+
+Save a `values.yaml`:
+
+```yaml
+# values.yaml for karpenter 1.15.4 (AWS provider)
+settings:
+  clusterName: <cluster-name>
+  # SQS queue that receives Spot interruption and instance health events.
+  interruptionQueue: <cluster-name>
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::<account-id>:role/<karpenter-controller-role>
+controller:
+  resources:
+    requests:
+      cpu: "1"
+      memory: 1Gi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+```
+
+Install the chart into `kube-system`, the namespace the Karpenter documentation uses:
+
+```console
+$ helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.15.4 --namespace kube-system --create-namespace -f values.yaml
+```
+
+The chart runs 2 controller replicas on different nodes and spreads them across zones. Its default affinity keeps Karpenter off nodes that Karpenter itself created, so you need at least 2 nodes from a managed node group or Fargate before you install. Check the controllers:
+
+```console
+$ kubectl -n kube-system get pods -l app.kubernetes.io/name=karpenter
+```
+
+Karpenter does nothing until you create a NodePool and a NodeClass, which [Run Karpenter](#run-karpenter) covers. Follow its log while you do:
+
+```console
+$ kubectl -n kube-system logs -f -l app.kubernetes.io/name=karpenter -c controller
+```
+
+##### On Kubernetes With Manifests
+
+Neither project maintains plain manifests for current releases: the Cluster Autoscaler example manifest for AWS still pins image v1.32.1. When your pipeline applies plain YAML, render the official chart to a file, review it, and commit it. Render Cluster Autoscaler with the same values file:
+
+```console
+$ helm template cluster-autoscaler autoscaler/cluster-autoscaler --version 9.61.0 --namespace kube-system -f values.yaml > cluster-autoscaler.yaml
+```
+
+Apply the rendered file:
+
+```console
+$ kubectl apply -f cluster-autoscaler.yaml
+```
+
+The rendered file pins `registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0` and contains the ServiceAccount, RBAC (role-based access control) rules, Service, PodDisruptionBudget and Deployment. The same method works for Karpenter, but its CRDs (custom resource definitions) live in the chart's `crds/` directory, which `helm template` leaves out unless you add `--include-crds`.
+
+These steps are a lab starting point. For production, scope the cloud role to the node groups and resources the autoscaler manages, review the cluster permissions the chart grants as [the Kubernetes RBAC and Pod Security manual](/docs/kubernetes_security/#grant-permissions-with-rbac) describes, keep credentials out of the values file as [the Secrets manual](/docs/secrets/) describes, scrape its metrics as [Watch the Autoscaler](#watch-the-autoscaler) shows, and test a scale-up and a scale-down in a staging cluster before you depend on either.
+
+#### Watch Node Autoscaling in a Local Simulation
+
+You cannot add real nodes to a laptop, but you can watch the Cluster Autoscaler make every decision against fake nodes. KWOK (Kubernetes WithOut Kubelet) is a SIG Scheduling project that simulates nodes and pods without running containers. Cluster Autoscaler has a `kwok` provider that creates KWOK nodes instead of cloud instances. The scale-up and scale-down logic is the same code the cloud providers use. You need Docker, kind v0.33.0, `kubectl` and Helm.
+
+Create a cluster with its own kubeconfig file, so nothing touches your other clusters:
+
+```console
+$ kind create cluster --name ca-sim --image kindest/node:v1.37.0 --kubeconfig ./ca-sim.kubeconfig
+```
+
+Point this shell at the lab cluster only:
+
+```console
+$ export KUBECONFIG="$PWD/ca-sim.kubeconfig"
+```
+
+Install the KWOK controller:
+
+```console
+$ kubectl apply -f https://github.com/kubernetes-sigs/kwok/releases/download/v0.8.0/kwok.yaml
+```
+
+Install the KWOK stages that make fake pods become `Running` and `Ready`:
+
+```console
+$ kubectl apply -f https://github.com/kubernetes-sigs/kwok/releases/download/v0.8.0/stage-fast.yaml
+```
+
+Save the Cluster Autoscaler settings as `sim-values.yaml`. The chart ships sample node templates; the `kind-worker` template is a node group of 12-CPU nodes, between 0 and 200 nodes. The short timers make scale-down visible in minutes instead of the default ten:
+
+```yaml
+# sim-values.yaml: Cluster Autoscaler 9.61.0 with the kwok provider (lab only)
+fullnameOverride: cluster-autoscaler
+cloudProvider: kwok
+autoDiscovery:
+  clusterName: ca-sim   # the kwok provider ignores this value
+extraArgs:
+  scale-down-unneeded-time: 1m
+  scale-down-delay-after-add: 1m
+  # Fake nodes have no kubelet, so they never publish a CSINode object.
+  enable-csi-node-aware-scheduling: false
+```
+
+Install the chart:
+
+```console
+$ helm upgrade --install ca-sim autoscaler/cluster-autoscaler --version 9.61.0 --namespace kube-system -f sim-values.yaml
+```
+
+Save a workload as `burst.yaml`. It asks for 5 pods of 4 CPUs each, and it may run only on the simulated `kind-worker` node group, whose nodes the kwok provider taints with `kwok-provider=true:NoSchedule`:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: burst
+  namespace: default
+spec:
+  replicas: 5
+  selector:
+    matchLabels:
+      app: burst
+  template:
+    metadata:
+      labels:
+        app: burst
+    spec:
+      nodeSelector:
+        kwok-nodegroup: kind-worker
+      tolerations:
+        - key: kwok-provider
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: app
+          image: registry.k8s.io/pause:3.10
+          resources:
+            requests:
+              cpu: "4"
+              memory: 1Gi
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f burst.yaml
+```
+
+Within about 30 seconds, three fake nodes named `kind-worker-<suffix>` appear with version `fake`. Three, not two: each node also runs DaemonSet pods whose CPU requests leave less than 12 CPUs free, so only two 4-CPU pods fit per node. List them:
+
+```console
+$ kubectl get nodes
+```
+
+Read why they were created. Each pod that caused the scale-up carries an event such as `pod triggered scale-up: [{kind-worker 0->3 (max: 200)}]`:
+
+```console
+$ kubectl get events --field-selector reason=TriggeredScaleUp
+```
+
+Now remove most of the load:
+
+```console
+$ kubectl scale deployment burst --replicas=1
+```
+
+Within about three minutes, two nodes are gone and the status ConfigMap records `ScaleDownEmpty` events such as `Scale-down: empty node kind-worker-<suffix> removed`. The last node stays even though it is only one third used: its pod can run only on a `kind-worker` node, so there is nowhere to move it. The autoscaler log says so at verbosity 4:
+
+```console
+$ kubectl -n kube-system logs deploy/cluster-autoscaler --tail=200
+```
+
+When you are done, delete the lab cluster. This removes the cluster and everything in it:
+
+```console
+$ kind delete cluster --name ca-sim --kubeconfig ./ca-sim.kubeconfig
+```
+
+The simulation proves logic, not timing: fake nodes join in seconds, while real ones take minutes.
+
+#### Run the Cluster Autoscaler
+
+The simulation showed the decisions. This section explains the rules behind them, so you can predict what the Cluster Autoscaler does on a real cluster.
+
+##### Node Groups and How Scale-Up Works
+
+The Cluster Autoscaler works with **node groups**: sets of identical nodes that the infrastructure can grow or shrink, such as an AWS Auto Scaling group, a Google Cloud managed instance group, an Azure Virtual Machine Scale Set or a Cluster API MachineDeployment. Each group has a minimum and maximum size. The autoscaler never chooses a machine type; it only changes a group's size.
+
+Every 10 seconds (`--scan-interval`), the autoscaler lists unschedulable pods. For each node group it builds a **template node**, an imaginary node with the group's CPU, memory, labels and taints, and simulates whether the pending pods would fit on it. When a group can help, it raises that group's size. The scheduler then places the pods on the real nodes once they join.
+
+Template nodes explain many unexpected decisions. If a group is at zero nodes, the autoscaler cannot copy a real node, so it reads the template from the cloud: on AWS, from the instance type and from Auto Scaling group tags such as `k8s.io/cluster-autoscaler/node-template/label/<label-name>` and `k8s.io/cluster-autoscaler/node-template/taint/<taint-name>`. A label that real nodes get at boot but the template lacks makes the autoscaler believe the group cannot help.
+
+If a requested node does not register within 15 minutes (`--max-node-provision-time`), the autoscaler gives up on it, removes it, and backs off that group for a while before trying it again.
+
+##### When a Node Is Removed
+
+A node becomes a scale-down candidate when all of these are true:
+
+- The sum of CPU requests and the sum of memory requests on it are each below 50 percent of its allocatable capacity (`--scale-down-utilization-threshold`, default `0.5`).
+- Every pod on it can move to another node, according to the scheduling simulation.
+- Nothing on it blocks removal (see [Protect Pods From Scale-Down](#protect-pods-from-scale-down)).
+
+A candidate must stay unneeded for 10 minutes (`--scale-down-unneeded-time`) before the autoscaler removes it. Scale-down also pauses for 10 minutes after any scale-up (`--scale-down-delay-after-add`) and for 3 minutes after a failed scale-down (`--scale-down-delay-after-failure`). The autoscaler cordons the node, evicts its pods while respecting PDBs, waits up to 600 seconds for them to stop (`--max-graceful-termination-sec`), and then deletes the instance. It never shrinks a group below its minimum size.
+
+Managed services can ship different defaults. For example, the AKS (Azure Kubernetes Service) cluster autoscaler profile uses the `random` expander and `skip-nodes-with-local-storage=false`. Read your provider's profile before you copy upstream numbers.
+
+##### Pick a Node Group With Expanders
+
+When more than one node group could hold the pending pods, an **expander** picks one. Set it with `--expander`; you can chain several, separated by commas, and later ones break ties.
+
+| Expander | Picks |
+| --- | --- |
+| `least-waste` (default) | The group that leaves the least idle CPU and memory after the pods land |
+| `most-pods` | The group that schedules the most pending pods |
+| `random` | Any group, at random |
+| `price` | The cheapest group, where the provider reports prices |
+| `priority` | The group with the highest priority from a ConfigMap you write |
+| `grpc` | Whatever an external gRPC service decides |
+
+The `priority` expander reads a ConfigMap named `cluster-autoscaler-priority-expander` in the autoscaler's namespace. Keys are priorities (higher wins) and values are regular expressions matched against node group names. This example prefers any group whose name contains `spot` and falls back to every other group:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-autoscaler-priority-expander
+  namespace: kube-system
+data:
+  priorities: |-
+    10:
+      - .*
+    50:
+      - .*spot.*
+```
+
+A group that matches no expression is never chosen, so keep the `.*` catch-all. Set `expander: priority,least-waste` in `extraArgs` to use it.
+
+##### Protect Pods From Scale-Down
+
+By default the Cluster Autoscaler does not remove a node that holds any of these:
+
+- A pod whose PDB allows no more disruptions.
+- A `kube-system` pod that is not a DaemonSet or mirror pod, unless a PDB covers it (`--skip-nodes-with-system-pods`, default `true`).
+- A pod with local storage such as `emptyDir` or `hostPath` (`--skip-nodes-with-local-storage`, default `true` upstream).
+- A pod that no controller manages, because nothing would recreate it.
+- A pod that cannot run anywhere else because of its affinity, node selector or topology rules.
+- A pod with the annotation `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`.
+
+Annotations override the defaults. Mark pods that must not be evicted for scale-down, such as a long batch job, in the pod template of their Deployment or Job, so every new pod carries the mark:
+
+```yaml
+spec:
+  template:
+    metadata:
+      annotations:
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+```
+
+In the other direction, `safe-to-evict: "true"` lets the autoscaler move a pod it would otherwise keep, and `cluster-autoscaler.kubernetes.io/safe-to-evict-local-volumes: "<volume-1>,<volume-2>"` names local volumes whose data may be lost. Keep one node out of scale-down entirely:
+
+```console
+$ kubectl annotate node <node> cluster-autoscaler.kubernetes.io/scale-down-disabled=true
+```
+
+For replicated services, a PDB is the better tool, because it protects availability without keeping a node in place. This PDB keeps at least 2 `web` pods running during any voluntary eviction:
+
+```yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  namespace: shop
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: web
+```
+
+Give the Deployment at least 3 replicas. A PDB whose `minAvailable` equals the replica count allows zero disruptions and blocks scale-down of every node that runs one of those pods.
+
+##### Keep Spare Capacity With Placeholder Pods
+
+Scale-up waits for a pod to be `Pending`, and a new node then needs minutes. To hide that wait, run **placeholder pods**: low-priority pods that only reserve CPU and memory. When a real pod needs room, the scheduler preempts (evicts) a placeholder to make space, the real pod starts at once on an existing node, and the evicted placeholder goes `Pending`, which makes the autoscaler add a node in the background.
+
+This relies on pod priority. A PriorityClass gives pods a number; higher-priority pods can preempt lower ones. The Cluster Autoscaler ignores pods whose priority is below `--expendable-pods-priority-cutoff` (default `-10`): they never trigger a scale-up. A value of exactly `-10` is not below the cutoff, so placeholders at `-10` still get nodes. Save this as `overprovisioning.yaml`:
+
+```yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: overprovisioning
+value: -10
+globalDefault: false
+description: "Placeholder pods that real workloads preempt."
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: overprovisioning
+  namespace: kube-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: overprovisioning
+  template:
+    metadata:
+      labels:
+        app: overprovisioning
+    spec:
+      priorityClassName: overprovisioning
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: reserve
+          image: registry.k8s.io/pause:3.10
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+```
+
+Apply it:
+
+```console
+$ kubectl apply -f overprovisioning.yaml
+```
+
+Size the placeholders to the burst you want to absorb before a node arrives, and remember that they cost the same as real pods. Both Cluster Autoscaler and Karpenter are adding a newer API for the same purpose, the SIG Autoscaling CapacityBuffer, which reserves capacity without running pods. In Karpenter 1.15 it is alpha behind the `capacityBuffer` feature gate; treat it as experimental until it reaches beta.
+
+#### Run Karpenter
+
+Karpenter solves the same problem differently. The Cluster Autoscaler grows node groups that you defined in advance. Karpenter has no node groups: it reads the pending pods, chooses an instance type that fits them from a list of allowed types, and launches that instance directly. One Karpenter install can pick from hundreds of instance types, so you no longer maintain one node group per type.
+
+##### NodePools and NodeClasses
+
+Karpenter uses three kinds of resource. NodePool and NodeClaim are in the `karpenter.sh/v1` API; each cloud provider adds its own NodeClass:
+
+- A **NodePool** says which nodes Karpenter may create for which pods: allowed instance types, zones, architectures and capacity types, plus taints, limits and disruption rules.
+- A **NodeClass** holds the cloud-specific settings: on AWS an `EC2NodeClass` (`karpenter.k8s.aws/v1`) names the image, subnets, security groups and IAM role; on Azure an `AKSNodeClass`.
+- A **NodeClaim** is Karpenter's record of one node it launched. You do not write these; you read them.
+
+Save this NodePool as `nodepool.yaml`. It allows current general purpose, compute and memory instance families on either architecture, prefers Spot capacity, caps the pool at 200 CPUs, and blocks consolidation of busy nodes during business hours:
+
+```yaml
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: general
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64", "arm64"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot", "on-demand"]
+        - key: karpenter.k8s.aws/instance-category
+          operator: In
+          values: ["c", "m", "r"]
+        - key: karpenter.k8s.aws/instance-generation
+          operator: Gt
+          values: ["4"]
+      # Replace every node after 30 days so it picks up new images.
+      expireAfter: 720h
+  # Stop launching nodes once the pool holds this much in total.
+  limits:
+    cpu: "200"
+    memory: 800Gi
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    # Wait this long after the last pod change before consolidating a node.
+    consolidateAfter: 5m
+    budgets:
+      # At most 10 percent of nodes may be disrupted at once.
+      - nodes: "10%"
+      # No consolidation of busy nodes during business hours (UTC).
+      - nodes: "0"
+        reasons: ["Underutilized"]
+        schedule: "0 8 * * mon-fri"
+        duration: 10h
+```
+
+Allow `arm64` only when every image in the cluster is published for it. Otherwise pods land on ARM nodes and fail with `exec format error`.
+
+Save the matching `ec2nodeclass.yaml`. The `alias` selects an Amazon Linux 2023 image; pin a version instead of `latest`, so images change only when you change this file:
+
+```yaml
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default
+spec:
+  # IAM role the new instances run with.
+  role: KarpenterNodeRole-<cluster-name>
+  amiSelectorTerms:
+    # Pin the Amazon Linux 2023 image version; "latest" changes under you.
+    - alias: al2023@<ami-version>
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: <cluster-name>
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: <cluster-name>
+```
+
+Apply both:
+
+```console
+$ kubectl apply -f ec2nodeclass.yaml -f nodepool.yaml
+```
+
+Check that the NodeClass resolved its image, subnets and security groups. `READY` must be `True` before any node launches:
+
+```console
+$ kubectl get ec2nodeclasses
+```
+
+When pods go `Pending`, Karpenter groups them for up to 10 seconds (`batchMaxDuration`), picks instance types and launches NodeClaims. List them with their type, capacity type and zone:
+
+```console
+$ kubectl get nodeclaims -o wide
+```
+
+The `-o wide` output adds the image ID, NodePool and a `DRIFTED` column. When several NodePools match a pod, Karpenter prefers the one with the highest `spec.weight`.
+
+##### Consolidation and Disruption Budgets
+
+Karpenter removes and replaces nodes through **disruption**. The graceful methods respect PDBs and the NodePool's disruption budgets:
+
+- **Consolidation** deletes empty nodes, or moves pods off underutilized nodes and deletes or replaces those nodes with cheaper ones.
+- **Drift** replaces nodes whose settings no longer match their NodePool or NodeClass, for example after you change the image.
+- **Node repair** replaces nodes that report an unhealthy condition for too long; it is alpha behind the `nodeRepair` feature gate.
+
+The forceful methods do not wait for budgets: **expiration** drains a node once it is older than `expireAfter` (default `720h`), and **interruption** drains a node when the cloud announces a Spot reclaim or maintenance event.
+
+`consolidationPolicy` takes three values. `WhenEmpty` removes only empty nodes. `WhenEmptyOrUnderutilized`, the default, also repacks busy nodes whenever that saves money. `Balanced` scores each action and skips it when the pods it would disrupt outweigh the money it would save. `consolidateAfter` is how long a node must see no pod changes before consolidation considers it; the default is `0s`, and `Never` turns consolidation off.
+
+Disruption budgets cap how many nodes may be disrupted at once. Without a `budgets` list, the default is one budget of `nodes: 10%`. When several budgets apply, Karpenter uses the most restrictive. A budget may name `reasons` (`Empty`, `Underutilized`, `Drifted`, `Unhealthy`) and an active window with a cron `schedule` in UTC and a `duration`. Budgets never stop expiration.
+
+To keep Karpenter's graceful methods away from one workload, annotate its pod template with `karpenter.sh/do-not-disrupt: "true"`. Karpenter will not consolidate or drift a node while such a pod runs on it. Expiration, interruption, node repair and manual deletion still remove the node, and so does drift when the NodePool sets `terminationGracePeriod`. Set `terminationGracePeriod` in the NodePool's template to cap how long a draining node waits for pods; after it passes, the remaining pods are deleted.
+
+##### Mix Spot and On-Demand Capacity
+
+Spot instances are spare cloud capacity sold at a discount that the cloud can reclaim with a two-minute warning on AWS. The `karpenter.sh/capacity-type` requirement takes `spot`, `on-demand` and `reserved` (capacity reservations). When a NodePool allows several, Karpenter prefers `reserved`, then `spot`, then `on-demand`, and falls back to on-demand when no Spot offering fits. A Spot-only NodePool never falls back: its pods wait until Spot capacity appears.
+
+Three practices keep Spot usable:
+
+- Allow many instance types. Spot capacity varies by type and zone; a wide list gives Karpenter more chances. `minValues` on a requirement forces a minimum number of distinct values, for example at least 2 instance categories.
+- Set `settings.interruptionQueue` so Karpenter drains a node as soon as the interruption warning arrives, instead of after the instance disappears.
+- Keep workloads that cannot restart on a separate on-demand NodePool, selected with a node selector on `karpenter.sh/capacity-type: on-demand`.
+
+With the Cluster Autoscaler, the same mix takes separate node groups: one or more Spot groups and an on-demand group, with the `priority` expander preferring Spot as shown in [Pick a Node Group With Expanders](#pick-a-node-group-with-expanders).
+
+##### Upgrade Karpenter and Its CRDs
+
+Helm installs the CRDs from a chart's `crds/` directory only on the first install and never updates them. Karpenter changes its CRDs between minor releases (1.15 added `Unhealthy` to the budget reasons), so upgrade them with the separate `karpenter-crd` chart before the controller:
+
+```console
+$ helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd --version 1.15.4 --namespace kube-system --create-namespace
+```
+
+Then upgrade the controller with the same values file:
+
+```console
+$ helm upgrade karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.15.4 --namespace kube-system -f values.yaml
+```
+
+Read the upgrade guide for every minor version you cross. Upgrade the Cluster Autoscaler with your control plane, because its minor version must match.
+
+#### Use a Managed Node Autoscaler
+
+Each large cloud also runs node autoscaling for you. A managed autoscaler runs in the provider's control plane, so you do not install, upgrade or size it, but you get fewer settings and you read its logs through the provider's logging service.
+
+| Cloud | Managed Option | How It Works |
+| --- | --- | --- |
+| AWS | EKS Auto Mode | Runs Karpenter for you. You write `karpenter.sh/v1` NodePools whose `nodeClassRef` points to a `NodeClass` in the `eks.amazonaws.com` group. Built-in NodePools `system` and `general-purpose` can be turned on or off but not edited. Nodes live at most 21 days, and the default `expireAfter` is 336h (14 days). |
+| Google Cloud | GKE Standard cluster autoscaler | The upstream Cluster Autoscaler, run by Google, enabled per node pool with `--enable-autoscaling`, `--min-nodes` and `--max-nodes` (per zone) or `--total-min-nodes` and `--total-max-nodes`. Profiles: `balanced` (default) and `optimize-utilization`. |
+| Google Cloud | GKE node auto-provisioning | Creates new node pools for pending pods. Enable it with `--enable-autoprovisioning` and cluster limits such as `--max-cpu` and `--max-memory`, or per workload through a ComputeClass, a GKE resource that lists the node types a workload prefers. |
+| Google Cloud | GKE Autopilot | Google provisions and scales the nodes from your pods' requests and bills mainly for those requests. |
+| Azure | AKS cluster autoscaler | The upstream Cluster Autoscaler, run by Azure, enabled per node pool with `--enable-cluster-autoscaler --min-count --max-count`. One cluster-wide `--cluster-autoscaler-profile` sets its timers. |
+| Azure | AKS node auto-provisioning (NAP) | Runs Karpenter with the Azure provider for you. Enable with `--node-provisioning-mode Auto`; you write NodePools and `AKSNodeClass` objects. AKS Automatic turns it on by default. Windows node pools are not supported. |
+
+On EKS without Auto Mode, on GKE Standard and on AKS, you can still run your own Cluster Autoscaler, and on EKS and AKS your own Karpenter. On GKE, a self-hosted cluster autoscaler is a preview option, and Google support does not troubleshoot it. [The AWS](/docs/aws/), [Google Cloud](/docs/gcp/) and [Azure](/docs/azure/) manuals cover the clusters themselves.
+
+#### Scale Nodes on Your Own Hardware With Cluster API
+
+Without a cloud, something must still create and delete machines on request. [Cluster API](/docs/bare_metal_hypervisors/#describe-clusters-as-data) does that on hypervisors and bare metal: a **MachineDeployment** is a group of identical machines with a replica count, and Cluster API creates or deletes VMs or servers to match it. The Cluster Autoscaler's `clusterapi` provider treats each MachineDeployment as a node group and changes its replica count. [The Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/#deploy-cluster-api) installs Cluster API.
+
+Opt a MachineDeployment in by setting its minimum and maximum size as annotations on the management cluster. Set the minimum:
+
+```console
+$ kubectl annotate machinedeployment <name> -n <cluster-namespace> cluster.x-k8s.io/cluster-api-autoscaler-node-group-min-size=1
+```
+
+Set the maximum:
+
+```console
+$ kubectl annotate machinedeployment <name> -n <cluster-namespace> cluster.x-k8s.io/cluster-api-autoscaler-node-group-max-size=6
+```
+
+The autoscaler only watches MachineDeployments, MachineSets or MachinePools that carry both annotations. If you create the cluster from a ClusterClass, leave `replicas` unset for that worker group in the `Cluster` object; otherwise the topology controller resets the count the autoscaler set.
+
+Install the autoscaler with the chart from [On Kubernetes With Helm](#on-kubernetes-with-helm), using these values. In this layout the autoscaler runs in the workload cluster and reaches the management cluster through a kubeconfig stored in a Secret:
+
+```yaml
+# values.yaml for autoscaler/cluster-autoscaler 9.61.0 with Cluster API
+# Name every object "cluster-autoscaler" instead of "<release>-<provider>-cluster-autoscaler".
+fullnameOverride: cluster-autoscaler
+cloudProvider: clusterapi
+# The autoscaler runs in the workload cluster and reads Machine objects
+# from the management cluster through a kubeconfig stored in a Secret.
+clusterAPIMode: incluster-kubeconfig
+clusterAPIKubeconfigSecret: <management-kubeconfig-secret>
+autoDiscovery:
+  # Only watch MachineDeployments of this workload cluster.
+  clusterName: <cluster-name>
+  namespace: <cluster-namespace>
+extraArgs:
+  balance-similar-node-groups: true
+```
+
+To scale a group from zero, the autoscaler needs to know what a node would look like. If your infrastructure provider does not report it, add capacity annotations to the MachineDeployment, at least `capacity.cluster-autoscaler.kubernetes.io/cpu` and `capacity.cluster-autoscaler.kubernetes.io/memory`, plus `labels` and `taints` annotations when pods select on them.
+
+Be realistic about what this buys on owned hardware:
+
+- **The ceiling is the hardware you bought.** Autoscaling moves capacity between clusters sharing a hypervisor pool, or powers idle servers down. It never creates more than the pool holds. Set each group's maximum from the arithmetic in [the Capacity Math manual](/docs/capacity_math/#n1-headroom).
+- **Bare-metal nodes are slow.** A server provisioned through its BMC (baseboard management controller) and PXE network boot can take many minutes, close to the default 15-minute `--max-node-provision-time`. Raise that limit, and prefer VMs for groups that must scale quickly.
+- **Often a fixed node count is the better design.** On a small owned cluster, keep the node count fixed, autoscale pods, and use PriorityClasses so lower-priority work waits when the cluster is full.
+
+Karpenter also has a Cluster API provider, but on the check date it was an experimental proof of concept (v0.3.0) that creates and deletes nodes without drift or consolidation. Community Karpenter providers exist for Proxmox and several smaller clouds; check each one's maturity before you depend on it.
+
+#### Scale to Zero
+
+Scaling to zero means no pods, and then no nodes, while there is no work. It saves the most money for batch, development and GPU workloads, and it costs the most in start time.
+
+Each layer has its own way down to zero:
+
+- **Pods.** KEDA scales a workload to zero and back, as [the KEDA manual](/docs/keda/) shows. In Kubernetes v1.37 the HPA feature gate `HPAScaleToZero` is beta and on by default, which allows `minReplicas: 0` on an HPA that uses custom or external metrics.
+- **Cluster Autoscaler node groups.** Set the group's minimum size to 0. Scale-up from zero works only when the template node is right, because there is no real node to copy: tag the AWS Auto Scaling group with its labels and taints, or add the Cluster API capacity annotations.
+- **Karpenter.** A NodePool has no minimum size. When its last pod leaves, consolidation removes the empty node after `consolidateAfter`.
+
+A self-managed node autoscaler cannot take the whole cluster to zero nodes. The autoscaler itself, CoreDNS and other system pods need a small fixed node group (or, for Karpenter on EKS, Fargate) that no autoscaler removes. The first request after zero waits for node boot, image pull and application start in sequence, often several minutes. Use scale to zero where that wait is acceptable, and keep at least one node or placeholder for anything a user waits on.
+
+#### Scale GPU Nodes
+
+GPU nodes cost many times more than CPU nodes, so mistakes in GPU autoscaling are expensive. [The Generative AI on Kubernetes manual](/docs/genai_kubernetes/#schedule-and-share-gpus) covers how pods request GPUs; this section covers the nodes.
+
+- **Keep GPU nodes for GPU pods.** Taint GPU nodes, for example `nvidia.com/gpu=true:NoSchedule`, so only pods that tolerate the taint land there. Without the taint, ordinary pods fill a GPU node and keep it from scaling down.
+- **Label GPU nodes before they join.** The device plugin advertises `nvidia.com/gpu` some time after the node is `Ready`. Until then the Cluster Autoscaler sees a node with no GPUs and may add another. Pass a label to the kubelet with `--node-labels`: `k8s.amazonaws.com/accelerator=<gpu-type>` on AWS, or `cluster-api/accelerator=<gpu-type>` with Cluster API, so the autoscaler knows the GPUs are coming.
+- **Scale down GPUs on their own threshold.** The Cluster Autoscaler measures GPU nodes against `--scale-down-gpu-utilization-threshold`, separate from the CPU and memory threshold.
+- **Prefer removing empty GPU nodes over repacking.** Moving a running training or inference pod throws away its work or its loaded model. In Karpenter, give GPUs their own NodePool with `consolidationPolicy: WhenEmpty`.
+
+This Karpenter NodePool launches only NVIDIA GPU instances, on demand, taints them, and caps the pool at 8 GPUs:
+
+```yaml
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: gpu
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default
+      requirements:
+        - key: karpenter.k8s.aws/instance-gpu-manufacturer
+          operator: In
+          values: ["nvidia"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]
+      # Only pods that tolerate this taint land on GPU nodes.
+      taints:
+        - key: nvidia.com/gpu
+          value: "true"
+          effect: NoSchedule
+  limits:
+    nvidia.com/gpu: "8"
+  disruption:
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 10m
+```
+
+Model servers take minutes to load weights, so a GPU scale-up from zero often takes longer than any user will wait. [Scale to Zero and Its Trade-Offs](/docs/genai_kubernetes/#scale-to-zero-and-its-trade-offs) in the Generative AI manual covers that choice.
+
+#### Balance Cost Against Stability
+
+Every autoscaler setting trades money for safety. Decide each one on purpose, with the owner of the workloads.
+
+| Setting | Choice That Saves Money | Choice That Keeps Pods Stable |
+| --- | --- | --- |
+| Scale-down wait (`scale-down-unneeded-time`, `consolidateAfter`) | Short: idle nodes go sooner, with more node churn and pod restarts | Long: you pay for idle nodes longer, with fewer restarts |
+| Utilization threshold (`scale-down-utilization-threshold`) | Higher, for example `0.7`: more nodes qualify, more evictions | Lower, for example `0.3`: only nearly empty nodes go |
+| Consolidation policy | `WhenEmptyOrUnderutilized` | `WhenEmpty` or `Balanced` |
+| Disruption budget | Large share of nodes: savings arrive sooner | Small share: few pods move at a time |
+| Placeholder pods | None: every burst waits for a node | Some: bursts start at once, and you pay for the reserve |
+| Spot share | High: largest discount, pods restart on reclaim | Low: on-demand price, no reclaims |
+
+Two habits help on both sides. First, set requests from real use, because every node decision is made from requests; a VPA in `Off` mode gives recommendations without changing pods. Second, protect availability with PDBs and enough replicas, and then let the autoscaler remove nodes freely. A cluster that never scales down because every pod is annotated `safe-to-evict: "false"` costs as much as a cluster with no autoscaler.
+
+#### Watch the Autoscaler
+
+When an autoscaler fails, nothing crashes: pods wait and costs rise. Watch it the same way you watch any other controller. [The Prometheus manual](/docs/prometheus/#scrape-a-kubernetes-service-with-a-servicemonitor) shows how to scrape a Service; both charts can create a ServiceMonitor with `serviceMonitor.enabled: true`.
+
+Cluster Autoscaler serves metrics on port 8085. The series worth alerting on:
+
+| Metric | Meaning |
+| --- | --- |
+| `cluster_autoscaler_unschedulable_pods_count` | Pods the autoscaler sees as unschedulable |
+| `cluster_autoscaler_cluster_safe_to_autoscale` | `0` when too many nodes are unready and the autoscaler has stopped acting |
+| `cluster_autoscaler_failed_scale_ups_total` | Scale-ups the cloud refused or that timed out |
+| `cluster_autoscaler_unneeded_nodes_count` | Nodes waiting to be removed |
+| `cluster_autoscaler_node_group_backoff_status` | Node groups in back-off after failures |
+
+Karpenter's main series are `karpenter_nodeclaims_created_total`, `karpenter_nodeclaims_disrupted_total`, `karpenter_pods_startup_duration_seconds`, `karpenter_nodepools_usage` against `karpenter_nodepools_limit`, and `karpenter_cloudprovider_errors_total`.
+
+Alert when a pod has been unschedulable for longer than your normal node start time, when scale-ups fail, and when a NodePool or node group is close to its limit.
+
+#### When It Breaks
+
+Each entry starts from what you see. First find which autoscaler owns the pending pod's nodes; then read its events, which name the reason in plain text.
+
+##### Pods Stay Pending and No Node Is Added
+
+Symptom: pods show `Pending` for minutes and the node count does not change. Likely causes, in order: no node group or NodePool can hold the pod (it asks for more CPU, memory or GPU than any allowed node type has, or it selects a label or zone no group offers); the group is at its maximum size or the NodePool is at its limit; the template for a group at zero lacks the label or taint the pod needs; the cloud refused the instances (quota, no capacity) and the group is in back-off; the pod's priority is below the expendable cutoff. Read the pod's events first:
+
+```console
+$ kubectl describe pod <pod> -n <namespace>
+```
+
+With the Cluster Autoscaler, a `NotTriggerScaleUp` event lists, for each node group, why it could not help, for example `pod didn't trigger scale-up: 1 node(s) had untolerated taint(s), 1 Insufficient cpu, 1 node(s) didn't match Pod's node affinity/selector`. If the pod has neither a `NotTriggerScaleUp` nor a `TriggeredScaleUp` event, the autoscaler is not running or does not see the pod. Check its health and each group's size, maximum and back-off state:
+
+```console
+$ kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml
+```
+
+With Karpenter, list the NodePools with their current CPU and memory use, and compare it with each pool's `spec.limits`:
+
+```console
+$ kubectl get nodepools -o wide
+```
+
+Then search the controller log for `no instance type met the scheduling requirements` or `nodepool requirements filtered out all instance types`:
+
+```console
+$ kubectl -n kube-system logs -l app.kubernetes.io/name=karpenter -c controller --tail=200
+```
+
+Fix the request or the selector, raise the group maximum or NodePool limit, add the missing node-template tags or capacity annotations, request more quota, or allow more instance types and zones. A `cluster-autoscaler-status` showing `Unhealthy` cluster-wide means too many nodes are unready (more than 45 percent and more than 3 nodes by default); fix those nodes first, because the autoscaler stops all scaling until then.
+
+##### Nodes Never Scale Down
+
+Symptom: load dropped hours ago and the node count stayed high. Likely causes, in order: requests on each node are still above the threshold (requests do not shrink when use does); a pod blocks eviction (a PDB with no disruptions allowed, a `kube-system` pod without a PDB, local storage, a bare pod, `safe-to-evict: "false"` or `karpenter.sh/do-not-disrupt`); the pods cannot fit anywhere else; the group is at its minimum; Karpenter's policy or budget forbids it. List PDBs and how many disruptions each allows:
+
+```console
+$ kubectl get pdb -A
+```
+
+Any row with `ALLOWED DISRUPTIONS` of `0` blocks every node its pods run on. For the Cluster Autoscaler, the log at verbosity 4 names the reason per node, such as `Node unremovable: resource utilization is above the scale-down utilization threshold`:
+
+```console
+$ kubectl -n kube-system logs deploy/cluster-autoscaler --tail=500
+```
+
+For Karpenter, describe the NodePool and look at its `disruption` block: `consolidationPolicy: WhenEmpty`, `consolidateAfter: Never`, or a budget of `nodes: "0"` all stop consolidation. Fix the PDB so it allows at least one disruption, add a PDB for `kube-system` workloads, lower inflated requests, or remove annotations that no longer serve a purpose.
+
+##### Scale-Down Evicted a Pod It Should Not Have
+
+Symptom: a single-replica service went down, a long job restarted, or a cache lost its data when a node was removed. Cause: nothing told the autoscaler the pod mattered. A single replica with no PDB, an `emptyDir` cache with `skip-nodes-with-local-storage=false`, or a job without an annotation can all be evicted. With Karpenter, expiration and Spot interruption drain nodes even when `do-not-disrupt` is set. Find which autoscaler removed the node and when:
+
+```console
+$ kubectl get events -A --field-selector reason=ScaleDown
+```
+
+For Karpenter, list the disruption events on its resources:
+
+```console
+$ kubectl get events -A --field-selector source=karpenter
+```
+
+Run at least 2 replicas with a PDB for anything that serves users. Annotate the pod template of jobs that must finish with `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"` or `karpenter.sh/do-not-disrupt: "true"`. Keep state that must survive on a PersistentVolume, not in `emptyDir`. Put interruption-sensitive work on on-demand capacity.
+
+##### Nodes Are Added and Removed Over and Over
+
+Symptom: nodes join and leave every few minutes (often called flapping), and pods restart each time. Likely causes, in order: the HPA itself oscillates, so pods come and go; scale-down timers are shorter than the gap between bursts; Karpenter consolidation replaces nodes as soon as a cheaper fit appears, with `consolidateAfter: 0s`; placeholder pods are sized so that each real pod triggers a node. Watch the HPA's replica count over time:
+
+```console
+$ kubectl get hpa -n <namespace> -w
+```
+
+Look at node ages; many nodes younger than an hour confirm the churn:
+
+```console
+$ kubectl get nodes --sort-by=.metadata.creationTimestamp
+```
+
+Slow the HPA's scale-down with a stabilization window, as [the KEDA manual](/docs/keda/#tune-scaling-behavior) shows. Raise `scale-down-unneeded-time` and `scale-down-delay-after-add` above the gap between bursts. In Karpenter, set `consolidateAfter` to several minutes, use `Balanced`, and add a disruption budget with a small `nodes` value.
+
+##### Karpenter Launches the Wrong Instance Types
+
+Symptom: nodes are much larger or smaller than expected, of an unexpected family, on Spot when you expected on-demand, or on ARM when your images are AMD64 only. Cause: Karpenter picks the cheapest type that satisfies the pending pods and the NodePool requirements, so it may pick any type the requirements allow. Show what it launched and from which NodePool:
+
+```console
+$ kubectl get nodeclaims -o wide
+```
+
+Read the NodePool's requirements and weight:
+
+```console
+$ kubectl describe nodepool <nodepool>
+```
+
+Tighten `requirements` (instance category, generation, size, architecture, capacity type), add `minValues` to keep enough choice for Spot, give the preferred NodePool a higher `weight`, and set realistic pod requests, because Karpenter sizes nodes from requests. Pods that crash with `exec format error` need an `amd64` requirement or multi-architecture images.
+
+##### New Nodes Arrive Too Late for a Burst
+
+Symptom: the autoscaler reacts, but users see errors for minutes before the new pods are ready. Cause: the total of detection, instance launch, node join, image pull and application start is longer than the burst can wait. Measure each step on a fresh node; the pod's events show when it was scheduled, when the image pull started and how long it took:
+
+```console
+$ kubectl describe pod <pod> -n <namespace>
+```
+
+Shorten the slow step: run placeholder pods sized for the first minutes of a burst, use smaller images or pre-pulled images in the node image, choose a node image that boots quickly, and scale pods earlier with a lower HPA target. For Karpenter, check `karpenter_pods_startup_duration_seconds` to see the full time from pending to running.
+
+##### Karpenter Controller Pod Stays Pending After Install
+
+Symptom: one or both `karpenter` pods stay `Pending` right after `helm install`. Cause: the chart places each of its 2 replicas on a different node and keeps both off nodes Karpenter manages, but the cluster has fewer than two other nodes. Read the scheduler's reason:
+
+```console
+$ kubectl -n kube-system describe pod -l app.kubernetes.io/name=karpenter
+```
+
+Add a second node, preferably in another zone, to the managed node group that hosts Karpenter, or run Karpenter on Fargate. For a one-node lab only, set `replicas: 1` in the values file.
+
+#### Choosing a Node Autoscaler
+
+The choice depends on where the cluster runs and how much you want to operate:
+
+- **Use the managed option** (EKS Auto Mode, GKE Autopilot or node auto-provisioning, AKS node auto-provisioning) when you are on that cloud and can accept its defaults and limits. You stop operating the autoscaler itself.
+- **Use Karpenter** on AWS or Azure when your workloads vary in shape, you want Spot with many instance types, or you do not want to maintain one node group per machine type. Check the provider's maturity before using Karpenter on any other platform.
+- **Use the Cluster Autoscaler** on any other cloud, on Cluster API and owned hardware, when you need predictable node shapes from fixed groups, or when your provider has no mature Karpenter implementation. It supports the most platforms.
+
+Do not run two autoscalers over the same nodes. When you migrate from the Cluster Autoscaler to Karpenter, move one node group at a time, and set each group's autoscaling off before Karpenter takes its workloads.
+
+#### Quick Reference
+
+| Command | Purpose |
+| --- | --- |
+| `helm repo add autoscaler https://kubernetes.github.io/autoscaler` | Add the Cluster Autoscaler chart repository |
+| `helm upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler --version 9.61.0 --namespace kube-system --create-namespace -f values.yaml` | Install or upgrade the Cluster Autoscaler |
+| `helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.15.4 --namespace kube-system --create-namespace -f values.yaml` | Install or upgrade Karpenter |
+| `helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd --version 1.15.4 --namespace kube-system --create-namespace` | Upgrade Karpenter CRDs before the controller |
+| `kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml` | Cluster Autoscaler health and node group sizes |
+| `kubectl -n kube-system logs deploy/cluster-autoscaler --tail=500` | Cluster Autoscaler decisions, per node and pod |
+| `kubectl get events --field-selector reason=TriggeredScaleUp` | Pods that caused a scale-up |
+| `kubectl get events -A --field-selector reason=ScaleDown` | Nodes and pods removed by scale-down |
+| `kubectl describe pod <pod> -n <namespace>` | `NotTriggerScaleUp` and scheduler reasons for one pod |
+| `kubectl get pdb -A` | PDBs and how many disruptions each allows |
+| `kubectl get nodepools -o wide` | Karpenter NodePools with node count, CPU and memory in use |
+| `kubectl get nodeclaims -o wide` | Nodes Karpenter launched: type, capacity type, zone, NodePool |
+| `kubectl get ec2nodeclasses` | Whether each NodeClass resolved its image, subnets and security groups |
+| `kubectl -n kube-system logs -l app.kubernetes.io/name=karpenter -c controller --tail=200` | Karpenter controller log |
+| `kubectl get events -A --field-selector source=karpenter` | Karpenter events |
+| `kubectl annotate node <node> cluster-autoscaler.kubernetes.io/scale-down-disabled=true` | Keep one node out of Cluster Autoscaler scale-down |
+
+| Annotation or Field | Where | Effect |
+| --- | --- | --- |
+| `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"` | Pod template | Cluster Autoscaler never evicts the pod for scale-down |
+| `cluster-autoscaler.kubernetes.io/safe-to-evict-local-volumes` | Pod template | Names local volumes that may be lost on scale-down |
+| `cluster-autoscaler.kubernetes.io/scale-down-disabled: "true"` | Node | Cluster Autoscaler never removes the node |
+| `karpenter.sh/do-not-disrupt: "true"` | Pod template or node | Karpenter does not consolidate or drift the node (expiration and interruption still apply) |
+| `cluster.x-k8s.io/cluster-api-autoscaler-node-group-min-size` and `-max-size` | MachineDeployment | Opts a Cluster API group into autoscaling |
+| `capacity.cluster-autoscaler.kubernetes.io/cpu` and `/memory` | MachineDeployment | Template size for scale-from-zero |
+
+| Cluster Autoscaler Flag | Default | Meaning |
+| --- | --- | --- |
+| `--scan-interval` | `10s` | How often it looks for pending pods and idle nodes |
+| `--scale-down-utilization-threshold` | `0.5` | Requests below this share of a node make it a candidate |
+| `--scale-down-unneeded-time` | `10m` | How long a candidate stays idle before removal |
+| `--scale-down-delay-after-add` | `10m` | Pause in scale-down after any scale-up |
+| `--scale-down-delay-after-failure` | `3m` | Pause in scale-down after a failed removal |
+| `--max-node-provision-time` | `15m` | How long it waits for a requested node to register |
+| `--max-graceful-termination-sec` | `600` | Longest wait for a pod to stop during scale-down |
+| `--expander` | `least-waste` | How it picks among node groups |
+| `--expendable-pods-priority-cutoff` | `-10` | Pods below this priority never trigger scale-up |
+| `--skip-nodes-with-local-storage` | `true` | Keep nodes whose pods use `emptyDir` or `hostPath` |
+| `--skip-nodes-with-system-pods` | `true` | Keep nodes with non-DaemonSet `kube-system` pods |
+
+| Karpenter NodePool Field | Default | Meaning |
+| --- | --- | --- |
+| `spec.disruption.consolidationPolicy` | `WhenEmptyOrUnderutilized` | `WhenEmpty`, `WhenEmptyOrUnderutilized` or `Balanced` |
+| `spec.disruption.consolidateAfter` | `0s` | Quiet time before a node is considered; `Never` disables |
+| `spec.disruption.budgets` | `nodes: 10%` | Most nodes disrupted at once, optionally by reason and schedule |
+| `spec.template.spec.expireAfter` | `720h` | Node lifetime before forced replacement |
+| `spec.limits` | none | Total CPU, memory, GPU or node count the pool may hold |
+| `spec.weight` | `0` | Preference when several NodePools match |
+
+#### Sources
+
+- [Cluster Autoscaler FAQ](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/FAQ.md): scale-up and scale-down rules, flag defaults, annotations, expanders, the expendable pods cutoff, overprovisioning, status and events.
+- [Cluster Autoscaler releases](https://github.com/kubernetes/autoscaler/releases) and [README](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/README.md): release 1.37.0, chart 9.61.0 and matching minor versions.
+- [`cluster-autoscaler/cluster-autoscaler` on Artifact Hub](https://artifacthub.io/packages/helm/cluster-autoscaler/cluster-autoscaler): the official chart and its values.
+- [Cluster Autoscaler on AWS](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/cloudprovider/aws/README.md) and [on Cluster API](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/cloudprovider/clusterapi/README.md): discovery tags, node templates, size and capacity annotations, and GPU labels.
+- [Priority expander](https://github.com/kubernetes-sigs/cluster-autoscaler/blob/main/pkg/expander/priority/readme.md): the priority ConfigMap format.
+- [kwok provider](https://github.com/kubernetes-sigs/cluster-autoscaler/blob/main/pkg/cloudprovider/kwok/README.md) and [KWOK releases](https://github.com/kubernetes-sigs/kwok/releases): the local simulation.
+- [Karpenter getting started](https://karpenter.sh/docs/getting-started/getting-started-with-karpenter/): Helm install, sample NodePool and EC2NodeClass, permissions and logs.
+- [Karpenter NodePools](https://karpenter.sh/docs/concepts/nodepools/) and [disruption](https://karpenter.sh/docs/concepts/disruption/): capacity types, limits, weight, consolidation, budgets, `do-not-disrupt` and `expireAfter`.
+- [Karpenter compatibility](https://karpenter.sh/docs/upgrading/compatibility/) and [upgrade guide](https://karpenter.sh/docs/upgrading/upgrade-guide/): Kubernetes 1.37 support, LTS lines and the `karpenter-crd` chart.
+- [`karpenter` on Artifact Hub](https://artifacthub.io/packages/helm/aws-karpenter/karpenter) and [Karpenter AWS provider releases](https://github.com/aws/karpenter-provider-aws/releases): chart and controller 1.15.4.
+- [Karpenter README](https://github.com/kubernetes-sigs/karpenter) and [Karpenter Cluster API provider](https://github.com/kubernetes-sigs/karpenter-provider-cluster-api): cloud providers and the experimental Cluster API status.
+- [Karpenter metrics](https://karpenter.sh/docs/reference/metrics/) and [troubleshooting](https://karpenter.sh/docs/troubleshooting/): metric names and pending-pod log messages.
+- [SIG Autoscaling](https://github.com/kubernetes/community/tree/master/sig-autoscaling): the autoscalers as Kubernetes subprojects.
+- [VPA quick start](https://github.com/kubernetes/autoscaler/blob/master/vertical-pod-autoscaler/docs/quickstart.md) and [known limitations](https://github.com/kubernetes/autoscaler/blob/master/vertical-pod-autoscaler/docs/known-limitations.md): update modes and VPA with HPA.
+- [Kubernetes feature gates](https://kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/): `HPAScaleToZero` beta in v1.37.
+- [EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/automode.html) and [its node pools](https://docs.aws.amazon.com/eks/latest/userguide/create-node-pool.html): managed Karpenter, built-in NodePools and node lifetime.
+- [GKE cluster autoscaler](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/cluster-autoscaler) and [node auto-provisioning](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/node-auto-provisioning): flags, profiles and Autopilot.
+- [AKS cluster autoscaler](https://learn.microsoft.com/en-us/azure/aks/cluster-autoscaler) and [AKS node auto-provisioning](https://learn.microsoft.com/en-us/azure/aks/node-auto-provisioning): flags, profile defaults and NAP limits.
 
 
 ### KubeVirt Field Manual
@@ -24496,6 +27051,1058 @@ If your team already runs one of them well, keep it unless you need a feature it
 - [API and dashboard](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/api-dashboard/) and [ForwardAuth](https://doc.traefik.io/traefik/v3.8/reference/routing-configuration/http/middlewares/forwardauth/): exposing the dashboard, the API router endpoints and authentication middleware options.
 
 
+### Caddy Field Manual
+
+#### About This Manual
+
+This manual covers Caddy as a web server and reverse proxy: the Caddyfile, JSON config and admin API, automatic HTTPS with ACME and with Caddy's local CA, on-demand TLS, load balancing and health checks, headers, compression, redirects and static files, logs and metrics, custom builds, Kubernetes, security and running disconnected. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), certificates inside Kubernetes (see the [cert-manager Field Manual](/docs/cert_manager/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), PHP, layer 4 proxying, and Caddy as an ACME server. Read the [Networking Field Manual](/docs/networking/) and the [Docker Field Manual](/docs/docker/) first, and the [Kubernetes Field Manual](/docs/kubernetes/) for the Kubernetes path. To run Caddy now, go to [Deploy Caddy](#deploy-caddy). If a certificate or a request fails, go to [When It Breaks](#when-it-breaks). If you are new to Caddy, read [What It Is](#what-it-is) first.
+
+It was written against **Caddy 2.11.9** (released 2026-11-05), the image `caddy:2.11.9`, and the builder image `caddy:2.11.9-builder` with **xcaddy v0.4.7**. The lab backend is `traefik/whoami:v1.12.0`, and the manifests were validated against Kubernetes 1.37 schemas with kubeconform v0.8.0. Caddy is not a CNCF-hosted project: it appears in the CNCF landscape with no maturity level. Every directive, option, default and command was checked against the Caddy documentation, the Caddy source at v2.11.9 and the project repositories on 2026-12-12, and the Compose lab was run on that date. The `$` is the shell prompt; do not type it. Examples use `example.com`, `example.internal` and the documentation range `192.0.2.0/24`.
+
+#### What It Is
+
+Caddy is a web server and reverse proxy written in Go under the Apache 2.0 license. A reverse proxy accepts requests from clients and forwards each one to the backend server that should answer it. Caddy's distinguishing feature is **automatic HTTPS**: when a site in the configuration has a host name, Caddy gets a TLS certificate for it, renews it before it expires, and redirects plain HTTP to HTTPS, with no extra tool.
+
+Here is a complete configuration for a public site:
+
+```caddyfile
+app.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+When Caddy starts with this file, it does four things:
+
+1. It sees the host name `app.example.com` and turns on automatic HTTPS for it.
+2. It asks a public certificate authority (CA), Let's Encrypt by default, for a certificate through ACME (Automatic Certificate Management Environment, RFC 8555), the protocol public CAs use to issue certificates to software.
+3. It listens on port 443 for HTTPS, and on port 80, where it answers plain HTTP with a `308 Permanent Redirect` to HTTPS.
+4. It forwards each request to `127.0.0.1:8080` and adds `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers, so the application knows the original client, scheme and host.
+
+The rest of this manual depends on six ideas:
+
+| Idea | What It Means |
+| --- | --- |
+| Caddyfile | The human-written configuration format. Each **site block** starts with a **site address** and holds **directives**, such as `reverse_proxy` or `file_server`, that handle requests. |
+| Site address | Decides the protocol. A host name or IP address means HTTPS with a managed certificate. A `http://` prefix, or a port with no host, means plain HTTP. |
+| JSON config | Caddy's native configuration. A **config adapter** converts a Caddyfile to JSON before Caddy runs it. |
+| Admin API | A REST API on `localhost:2019` by default. `caddy reload` and live changes go through it. |
+| Data directory | Where Caddy stores certificates, private keys, ACME account keys and its local CA. In the official image this is `/data`. Losing it means getting every certificate again. |
+| Local CA | A private CA that Caddy creates for itself. It signs certificates for names that cannot get a public certificate, such as `localhost`, IP addresses and names ending in `.internal`. |
+
+#### Deploy Caddy
+
+Caddy is a single binary, so it runs on a host, in a container, or as a Kubernetes workload. This section shows plain Kubernetes manifests and Docker Compose. Kubernetes with Helm does not apply: the Caddy project publishes no Helm chart for Caddy as a web server. Community charts on Artifact Hub, such as `alekc/caddy`, are maintained by individual contributors, and the `caddy-ingress-controller` chart belongs to an ingress project still marked work in progress (see [Run Caddy in Kubernetes](#run-caddy-in-kubernetes)).
+
+Both paths run the same design. Caddy terminates HTTPS for `app.example.internal` with a certificate from its local CA, proxies to a `whoami` backend that echoes the request it receives, and answers a health check and Prometheus metrics on a separate plain HTTP port, 8081. Because `.internal` names never get public certificates, the lab needs no DNS and no internet access. [With Docker Compose](#with-docker-compose) explains each line of the Caddyfile.
+
+##### On Kubernetes With Manifests
+
+Choose manifests when Caddy runs as one workload behind a Kubernetes Service, and a mainstream controller handles the cluster's own ingress. The file creates a namespace, the backend Deployment and Service, a ConfigMap with the Caddyfile, a PersistentVolumeClaim (PVC) for the data directory, and the Caddy Deployment and Service.
+
+The pod runs as a non-root user with a read-only root file system. A non-root process cannot listen on ports below 1024 by default, so the global options move Caddy to ports 8080 and 8443, and the Service maps ports 80 and 443 onto them. Caddy's automatic redirect still sends clients to `https://app.example.internal/` without a port, because Caddy treats its configured `https_port` as internal. `skip_install_trust` stops Caddy from trying to add its root to the container's trust store, which a non-root process cannot write. Save this as `caddy-manifests.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: caddy-lab
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whoami
+  namespace: caddy-lab
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: whoami
+  template:
+    metadata:
+      labels:
+        app: whoami
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: whoami
+          image: traefik/whoami:v1.12.0
+          args: ["--port", "8080"]
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: whoami
+  namespace: caddy-lab
+spec:
+  selector:
+    app: whoami
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: caddy-config
+  namespace: caddy-lab
+data:
+  Caddyfile: |
+    {
+    	http_port 8080
+    	https_port 8443
+    	skip_install_trust
+    	metrics
+    }
+
+    app.example.internal {
+    	tls internal
+    	encode zstd gzip
+    	reverse_proxy whoami:8080 {
+    		health_uri /health
+    		health_interval 10s
+    	}
+    	log
+    }
+
+    :8081 {
+    	respond /healthz 200
+    	metrics /metrics
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: caddy-data
+  namespace: caddy-lab
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: caddy
+  namespace: caddy-lab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: caddy
+  template:
+    metadata:
+      labels:
+        app: caddy
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: caddy
+          image: caddy:2.11.9
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: https
+              containerPort: 8443
+            - name: health
+              containerPort: 8081
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: caddyfile
+              mountPath: /etc/caddy
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: caddyfile
+          configMap:
+            name: caddy-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: caddy-data
+        - name: config
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: caddy
+  namespace: caddy-lab
+spec:
+  selector:
+    app: caddy
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: https
+      port: 443
+      targetPort: https
+```
+
+Three choices in this file matter for Caddy in particular:
+
+- **The PVC holds `/data`.** The local CA's root key and every certificate live there. With an `emptyDir`, each new pod creates a new root, and every client that trusted the old one fails. `fsGroup` makes the volume writable by the non-root user.
+- **One replica with the `Recreate` strategy.** A `ReadWriteOnce` volume attaches to one node at a time, so a rolling update would leave the new pod waiting for the old pod's volume. [Run Caddy in Kubernetes](#run-caddy-in-kubernetes) covers more replicas.
+- **`/config` is an `emptyDir`.** Caddy writes an automatic copy of its last configuration there. The ConfigMap is the source of truth, so that copy can be lost.
+
+Validate the file offline before you apply it. This runs kubeconform in a container and needs no cluster:
+
+```console
+$ docker run --rm -v "$PWD:/work:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.37.0 /work/caddy-manifests.yaml
+```
+
+The summary reports 7 valid resources. Apply the file to your lab cluster:
+
+```console
+$ kubectl apply -f caddy-manifests.yaml
+```
+
+Wait for the Caddy Deployment. If the pod stays `Pending`, the cluster probably has no default StorageClass for the PVC; see the Kubernetes manual's [Check Storage Claims](/docs/kubernetes/#check-storage-claims):
+
+```console
+$ kubectl -n caddy-lab rollout status deploy/caddy
+```
+
+Copy the local CA's root certificate out of the pod, so that `curl` can verify the site:
+
+```console
+$ kubectl -n caddy-lab exec deploy/caddy -- cat /data/caddy/pki/authorities/local/root.crt > caddy-root.crt
+```
+
+Forward local port 8443 to the Service's HTTPS port. Leave this running in its own terminal:
+
+```console
+$ kubectl -n caddy-lab port-forward svc/caddy 8443:443
+```
+
+In a second terminal, send a request. `--resolve` makes `curl` connect to `127.0.0.1` while it uses `app.example.internal` for TLS and the `Host` header:
+
+```console
+$ curl --cacert caddy-root.crt --resolve app.example.internal:8443:127.0.0.1 https://app.example.internal:8443/
+```
+
+The response is the whoami page; its `X-Forwarded-Proto: https` line shows that Caddy terminated TLS. To change the configuration later, edit the ConfigMap, wait until the mounted file changes (the kubelet refreshes ConfigMap volumes periodically, which can take a minute or longer), then reload Caddy:
+
+```console
+$ kubectl -n caddy-lab exec deploy/caddy -- caddy reload --config /etc/caddy/Caddyfile
+```
+
+##### With Docker Compose
+
+Compose suits a single host that fronts containers on the same Docker network. Here Caddy runs as root inside the container, as the official image starts by default, and listens on the standard ports. Port 443 is also published for UDP, because Caddy serves HTTP/3 over UDP.
+
+Create a directory for the Caddyfile next to your `compose.yaml`:
+
+```console
+$ mkdir conf
+```
+
+Save the Caddyfile as `conf/Caddyfile`. Caddyfiles are indented with tabs by convention, and `caddy fmt` rewrites a file into that form:
+
+```caddyfile
+{
+	email admin@example.com
+	skip_install_trust
+	metrics
+}
+
+app.example.internal {
+	tls internal
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	reverse_proxy whoami:80 {
+		health_uri /health
+		health_interval 10s
+	}
+	log
+}
+
+:8081 {
+	respond /healthz 200
+	metrics /metrics
+}
+```
+
+The first block has no name; it holds **global options**. `email` registers your address with an ACME CA once a site needs a public certificate. `tls internal` asks the local CA for the certificate; Caddy picks the local CA for `.internal` names on its own, but the explicit line states the intent. `reverse_proxy` forwards to the `whoami` service and checks its `/health` path every 10 seconds. `log` turns on access logs. The `:8081` block is plain HTTP because it has a port and no host name. [Serve Files, Set Headers and Redirect](#serve-files-set-headers-and-redirect) explains `encode` and `header`.
+
+Save the service definition as `compose.yaml`. The health check uses the BusyBox `wget` that the image includes:
+
+```yaml
+name: caddy-lab
+
+services:
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./conf:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - whoami
+
+  whoami:
+    image: traefik/whoami:v1.12.0
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
+```
+
+The named volumes matter most. `caddy_data` holds `/data`: the local CA, every certificate and private key, and the ACME account keys. `caddy_config` holds `/config`, the automatic copy of the last configuration. Without the data volume, every container recreation starts from nothing: Caddy creates a new local CA, and for public names it orders every certificate again, which spends rate limits.
+
+Check the Compose file. The command prints nothing when the file is valid:
+
+```console
+$ docker compose config -q
+```
+
+Check the Caddyfile with the same image. The last line of output is `Valid configuration`:
+
+```console
+$ docker run --rm -v "$PWD/conf:/etc/caddy:ro" caddy:2.11.9 caddy validate --config /etc/caddy/Caddyfile
+```
+
+Start the services:
+
+```console
+$ docker compose up -d
+```
+
+Confirm that the `caddy` container reports `healthy`:
+
+```console
+$ docker compose ps
+```
+
+Copy the local CA's root certificate out of the data volume:
+
+```console
+$ docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+```
+
+Send an HTTPS request that verifies the certificate against that root. The whoami page shows `X-Forwarded-Proto: https`:
+
+```console
+$ curl --cacert caddy-root.crt --resolve app.example.internal:443:127.0.0.1 https://app.example.internal/
+```
+
+Send plain HTTP and show only the headers. Caddy answers `308 Permanent Redirect` with `Location: https://app.example.internal/`:
+
+```console
+$ curl -sSI --resolve app.example.internal:80:127.0.0.1 http://app.example.internal/
+```
+
+Now prove that the data volume keeps the CA. Print the root's fingerprint:
+
+```console
+$ docker compose exec caddy cat /data/caddy/pki/authorities/local/root.crt | openssl x509 -noout -fingerprint -sha256
+```
+
+Remove the containers and the network, keeping the volumes:
+
+```console
+$ docker compose down
+```
+
+Start again. The fingerprint command prints the same value, and the HTTPS `curl` still succeeds with the root you copied:
+
+```console
+$ docker compose up -d
+```
+
+:::caution
+`docker compose down -v` also deletes the named volumes, including the local CA and every certificate. Caddy then creates a new root, and `curl --cacert caddy-root.crt` fails with `unable to get local issuer certificate`. Run it only when you mean to start over.
+:::
+
+Both examples are lab starting points. For production, use real names as [Get Certificates Automatically](#get-certificates-automatically) describes, back up the data directory as [Reload, Upgrade and Back Up](#reload-upgrade-and-back-up) shows, keep credentials out of the Caddyfile as [the Secrets manual](/docs/secrets/) describes, and plan for more than one instance before the service carries traffic that cannot pause.
+
+#### Write a Caddyfile
+
+With Caddy running, most of your work is editing the Caddyfile. A Caddyfile has at most one global options block, which comes first, then one or more site blocks. A site block can serve several addresses:
+
+```caddyfile
+example.com, www.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+A **matcher** limits a directive to some requests. The common forms are `*` (every request), a path such as `/api/*`, and a **named matcher**, which starts with `@` and can test headers, methods, client addresses and more:
+
+```caddyfile
+app.example.com {
+	@internal_clients client_ip 192.0.2.0/24
+	handle @internal_clients {
+		reverse_proxy 127.0.0.1:9000
+	}
+	handle {
+		respond "Forbidden" 403
+	}
+}
+```
+
+Remember this rule: **Caddy does not run directives in the order you write them.** The Caddyfile adapter sorts them into a fixed order; for example, `redir` runs before `respond`, `respond` before `reverse_proxy`, and `reverse_proxy` before `file_server`. To control the order, use `handle` blocks, which are mutually exclusive (the first match wins, and more specific paths are tried first), or a `route` block, which keeps the order you write.
+
+Format a file into the standard layout, in place:
+
+```console
+$ caddy fmt --overwrite Caddyfile
+```
+
+Validate a file. Caddy loads every module as if starting, without serving:
+
+```console
+$ caddy validate --config Caddyfile
+```
+
+Show the JSON that the Caddyfile becomes. This is the most direct way to see what a directive does:
+
+```console
+$ caddy adapt --config Caddyfile --pretty
+```
+
+Apply the file to a running Caddy through the admin API:
+
+```console
+$ caddy reload --config Caddyfile
+```
+
+In the Compose lab, run the same commands inside the container, for example `docker compose exec -w /etc/caddy caddy caddy reload`.
+
+#### Choose Between the Caddyfile, JSON and the Admin API
+
+Caddy accepts configuration three ways, and mixing them causes confusion, so choose one source of truth:
+
+| Method | Use It When | What to Know |
+| --- | --- | --- |
+| Caddyfile | People edit the configuration and review it in Git. | Converted to JSON at load time. Covers almost every common need. |
+| JSON file | A program generates the configuration, or you need a setting the Caddyfile does not expose. | The complete model. `caddy run --config caddy.json` loads it. |
+| Admin API | A controller changes routes at runtime. | Changes live in memory and in the automatic copy in `/config`. A reload from a file replaces them. |
+
+The admin API listens on `localhost:2019`, so only processes on the same host, or in the same container, reach it. The `curl` commands below run on a host install; in the Compose lab use `docker compose exec caddy wget -qO- http://127.0.0.1:2019/config/` instead. Read the running configuration:
+
+```console
+$ curl -s http://localhost:2019/config/
+```
+
+Replace the running configuration with a JSON file:
+
+```console
+$ curl -s -X POST -H "Content-Type: application/json" --data-binary @caddy.json http://localhost:2019/load
+```
+
+When the API is your only source, `caddy run --resume` restarts Caddy from the automatic copy. When you use a Caddyfile, treat API changes as temporary.
+
+#### Get Certificates Automatically
+
+Automatic HTTPS is the reason most teams choose Caddy, and it is where most first-day failures happen. Caddy decides per name. A public DNS name, such as `app.example.com`, gets a certificate from a public ACME CA. A name that cannot get a public certificate (`localhost`, names ending in `.localhost`, `.local`, `.internal` or `.home.arpa`, and IP addresses) gets one from the local CA. For a public name, three things must be true before Caddy starts: the name's A or AAAA record points at the server, ports 80 and 443 are reachable from the internet and forwarded to Caddy, and the data directory is writable and persistent.
+
+##### How Caddy Proves It Controls a Name
+
+Before a CA issues a certificate, it checks that you control the name. That check is a **challenge**:
+
+| Challenge | How the CA Checks | Needs |
+| --- | --- | --- |
+| HTTP-01 | Fetches a token over HTTP on port 80 at the name. | Port 80 reachable from the CA. |
+| TLS-ALPN-01 | Makes a special TLS handshake on port 443 at the name. | Port 443 reachable from the CA. |
+| DNS-01 | Looks up a TXT record that Caddy writes under `_acme-challenge.<name>`. | A DNS provider module and an API credential. No open ports. |
+
+HTTP-01 and TLS-ALPN-01 are on by default. DNS-01 needs configuration, and turning it on turns the other two off by default. DNS-01 is the only way to get a wildcard certificate such as `*.example.com` from Let's Encrypt, and the only way to get a public certificate for a server the internet cannot reach. [Build a Custom Binary With `xcaddy`](#build-a-custom-binary-with-xcaddy) adds a DNS provider module.
+
+By default Caddy uses Let's Encrypt, then ZeroSSL if Let's Encrypt fails. If both fail, it retries in the background with exponential backoff, up to one day between attempts, for up to 30 days, using the Let's Encrypt staging environment during retries to protect your rate limits. Certificate work never blocks startup, so Caddy serves while it waits, and clients of a name with no certificate get a TLS handshake error.
+
+Set an email address so the CA can warn you, and use the staging CA while you test. Staging certificates are not trusted by browsers, but staging has much higher limits:
+
+```caddyfile
+{
+	email admin@example.com
+	acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+```
+
+Remove the `acme_ca` line for production. Caddy renews when one third of a certificate's lifetime remains, or earlier when the CA asks through ACME Renewal Information (ARI, RFC 9773). For Let's Encrypt lifetimes and rate limits, see the cert-manager manual's [Planning for Let's Encrypt Lifetimes and Rate Limits](/docs/cert_manager/#planning-for-lets-encrypt-lifetimes-and-rate-limits); they apply to Caddy too. Instances that use the same storage share certificates and coordinate renewals through locks in it, so several instances behind a load balancer do not order the same certificate twice.
+
+##### Use the Local CA for Internal Names
+
+The local CA gives internal services HTTPS without a public CA. Its files live in the data directory under `pki/authorities/local`:
+
+| Certificate | Default Lifetime | Role |
+| --- | --- | --- |
+| Root (`Caddy Local Authority - <year> ECC Root`) | 3600 days (about 10 years) | The certificate clients trust. |
+| Intermediate | 7 days | Signs site certificates; renewed automatically. |
+| Site (leaf) certificate | 12 hours | Served to clients; renewed automatically. |
+
+Because site certificates last 12 hours, clients must trust the root, never a single site certificate. Copy `root.crt` to each client's trust store; the TLS manual's [Adding a CA to a Trust Store](/docs/tls_certificates/#adding-a-ca-to-a-trust-store) covers each operating system. On a host where Caddy runs with enough privilege, `caddy trust` installs the root into that host's store. Use `tls internal` per site, or `local_certs` to send every site to the local CA:
+
+```caddyfile
+{
+	local_certs
+	skip_install_trust
+}
+
+app.example.internal, api.example.internal {
+	reverse_proxy app:8080
+}
+```
+
+Short lifetimes need correct clocks; see the TLS manual's [Certificate Is Not Yet Valid on One Host](/docs/tls_certificates/#certificate-is-not-yet-valid-on-one-host).
+
+##### Restrict On-Demand TLS
+
+**On-demand TLS** gets a certificate during the first TLS handshake for a name, instead of at startup. It exists for platforms that serve names they cannot list in advance, such as a hosting service where customers point their own domains at your servers.
+
+The risk is direct: anyone can point any DNS name at your address and make Caddy order certificates, which fills storage and spends rate limits. Caddy 2.11.9 refuses to load on-demand TLS for unlisted names from a public CA without a permission check. The usual check is an **ask endpoint**, an HTTP service you write that answers `2xx` only for names you allow:
+
+```caddyfile
+{
+	on_demand_tls {
+		ask http://127.0.0.1:9123/allowed
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy app:8080
+}
+```
+
+Caddy calls the endpoint with `?domain=<name>` while the client's handshake waits, so answer in milliseconds from an indexed lookup of your customer records, with no DNS queries or other network calls. Never write an ask endpoint that allows every name.
+
+#### Proxy to Backends
+
+Most deployments put Caddy in front of application servers. This section covers spreading requests, removing failed backends, and the headers backends receive.
+
+##### Spread Requests Across Backends
+
+List several upstreams (backends) in one `reverse_proxy`. The default policy is `random`, and retries are off. This example picks the backend with the fewest active requests, retries for up to five seconds, and turns on both kinds of health check:
+
+```caddyfile
+app.example.com {
+	reverse_proxy app1:8080 app2:8080 app3:8080 {
+		lb_policy least_conn
+		lb_retries 2
+		lb_try_duration 5s
+
+		health_uri /healthz
+		health_interval 10s
+		health_timeout 2s
+		health_fails 2
+
+		fail_duration 30s
+		max_fails 3
+		unhealthy_status 5xx
+	}
+}
+```
+
+Other policies include `round_robin`, `first` (primary and standby, in the order listed), `ip_hash` and `client_ip_hash` (the same client reaches the same backend), and `cookie`. A request whose connection failed is always retried while time remains; after a connection succeeded, only `GET` requests are retried by default.
+
+##### Remove Failed Backends With Health Checks
+
+- **Active checks** run on a timer; `health_uri` or `health_port` turns them on. The defaults are a 30-second interval, a 5-second timeout and an expected `200`. Above, two failed checks in a row mark a backend down.
+- **Passive checks** watch real requests; `fail_duration`, how long Caddy remembers a failure, turns them on. Above, three failures within 30 seconds mark a backend down.
+
+When Caddy cannot connect to the backend it chose, it answers `502`. When every backend is marked down, it answers `503` with `no upstreams available`. Show each backend's active requests and remembered failures:
+
+```console
+$ curl -s http://localhost:2019/reverse_proxy/upstreams
+```
+
+##### Know What Headers the Backend Receives
+
+Caddy passes incoming headers through, including `Host`, and sets `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`. It ignores those three when a client sends them, unless the request comes from a proxy you trust ([Trust Client Addresses Only From Your Proxies](#trust-client-addresses-only-from-your-proxies)). It also adds a `Via` header. For an HTTPS backend, use the `https://` scheme. Since Caddy 2.11.0, Caddy sets `Host` to the upstream's name for HTTPS upstreams, so the `header_up Host {upstream_hostport}` line in older guides is no longer needed. Change request headers with `header_up` and response headers with `header_down`:
+
+```caddyfile
+app.example.com {
+	reverse_proxy https://backend.example.internal {
+		header_up X-Request-Source "edge"
+		header_down -X-Powered-By
+	}
+}
+```
+
+#### Serve Files, Set Headers and Redirect
+
+A single site often serves static files, proxies an API and sets security headers. This example does all three and redirects the `www` name to the bare name:
+
+```caddyfile
+www.example.com {
+	redir https://example.com{uri} permanent
+}
+
+example.com {
+	root /srv
+	encode
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	handle /api/* {
+		reverse_proxy app1:8080 app2:8080
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}
+```
+
+- `redir ... permanent` sends `301 Moved Permanently`. Use `308` when clients must repeat the same method, such as `POST`.
+- `root /srv` sets the file directory, and `file_server` serves it. Directory listings stay off unless you add `browse`.
+- `try_files {path} /index.html` serves the file if it exists and `index.html` otherwise, which single-page applications need.
+- `encode` with no arguments compresses with Zstandard or gzip, chosen from the client's `Accept-Encoding`. Responses under 512 bytes are not compressed.
+- `header` sets response headers, and a leading `-` removes one. Caddy does not add HSTS (`Strict-Transport-Security`) by default, and it sends `Server: Caddy` unless you remove it.
+
+#### Trust Client Addresses Only From Your Proxies
+
+When clients connect to Caddy directly, each connection's address is the client's. When a load balancer or a CDN (content delivery network) sits in front, every connection comes from that proxy, and the client address arrives only in a header such as `X-Forwarded-For`. Caddy trusts no proxy by default, so logs, the `client_ip` matcher and backends all see the proxy's address. List the ranges of your proxies, and only those:
+
+```caddyfile
+{
+	servers {
+		trusted_proxies static 192.0.2.0/24
+		trusted_proxies_strict
+	}
+}
+
+app.example.com {
+	reverse_proxy app:8080
+	log
+}
+```
+
+For requests from those ranges, Caddy reads the client address from `X-Forwarded-For` (or the headers in `client_ip_headers`) and passes the incoming `X-Forwarded-*` values to the backend. `trusted_proxies_strict` reads the header from right to left. Use it when the proxy appends the connecting address on the right, as most load balancers and CDNs do, because a client can write anything on the left. The shortcut `static private_ranges` trusts every private range; use it only when no client can connect from a private address. If the proxy speaks the PROXY protocol (a header at the start of each connection that carries the client address), use the `proxy_protocol` listener wrapper in the `servers` block, restricted with `allow` to the proxy's addresses.
+
+#### Read Logs and Metrics
+
+Logs answer "what happened to this request"; metrics answer "how is the service doing". Caddy writes its process log to standard error. Access logs, one JSON record per request, are off until a site has a `log` directive. In the Compose lab, read the latest access records:
+
+```console
+$ docker compose logs --no-log-prefix caddy | grep http.log.access | tail -n 5
+```
+
+Each record holds `request.remote_ip` (the connection's address), `request.client_ip` (the real client, once proxies are trusted), `request.host`, `request.uri`, `status` and `duration`. Failed requests also produce a record from logger `http.log.error`, whose `msg` says why. To write access logs to a rotated file:
+
+```caddyfile
+app.example.com {
+	log {
+		output file /var/log/caddy/app-access.log {
+			roll_size 100MiB
+			roll_keep 10
+		}
+		format json
+	}
+	reverse_proxy app:8080
+}
+```
+
+Metrics stay off until the `metrics` global option is set. The admin API then serves them at `localhost:2019/metrics`, which only local processes reach, so the lab also exposes them on port 8081 with the `metrics` directive. A Prometheus server on the same Docker network scrapes them with:
+
+```yaml
+scrape_configs:
+  - job_name: caddy
+    static_configs:
+      - targets: ["caddy:8081"]
+```
+
+The metrics you use most are `caddy_http_requests_total`, `caddy_http_request_duration_seconds`, `caddy_reverse_proxy_upstreams_healthy` (1 or 0 per backend) and `caddy_config_last_reload_successful`. Alert when the last one is 0: a reload failed and Caddy still runs the old configuration. The [Prometheus Field Manual](/docs/prometheus/) covers scraping and alerting.
+
+#### Build a Custom Binary With `xcaddy`
+
+Caddy modules are compiled into the binary; there is no runtime plugin loading. DNS provider modules for DNS-01 are the most common reason to build your own, because the standard image contains none. `xcaddy`, the official build tool, downloads Caddy and the modules you name and compiles them together. The builder image contains Go and `xcaddy`, so you need neither on your machine.
+
+This Dockerfile adds the RFC 2136 module, which updates any DNS server that accepts standard dynamic updates, such as BIND, signed with a TSIG key (a shared secret). Pin Caddy and every module to a version:
+
+```dockerfile
+FROM caddy:2.11.9-builder AS builder
+RUN xcaddy build v2.11.9 \
+    --with github.com/caddy-dns/rfc2136@v1.0.0
+
+FROM caddy:2.11.9
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+```
+
+Build the image:
+
+```console
+$ docker build -t registry.example.test/platform/caddy:2.11.9-rfc2136 .
+```
+
+List the non-standard modules in it. The command prints `dns.providers.rfc2136`:
+
+```console
+$ docker run --rm registry.example.test/platform/caddy:2.11.9-rfc2136 caddy list-modules --skip-standard
+```
+
+Use the module in a site block. `{env.NAME}` placeholders read the key from environment variables, so the secret stays out of the file:
+
+```caddyfile
+*.example.com {
+	tls {
+		dns rfc2136 {
+			key_name {env.TSIG_KEY_NAME}
+			key_alg hmac-sha256
+			key {env.TSIG_KEY}
+			server 192.0.2.53:53
+		}
+	}
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+The `caddy-dns` organization on GitHub holds modules for many DNS providers, each maintained by the community, so check a module's activity before you depend on it. A configuration that names a module the binary lacks fails with `module not registered: dns.providers.<name>`. With Compose, replace the `image:` line with `build: .` and keep the Dockerfile beside `compose.yaml`.
+
+#### Run Caddy in Kubernetes
+
+Kubernetes routes outside traffic into a cluster through an **ingress controller** (a proxy that implements Ingress objects) or a **Gateway API implementation** (a proxy that implements the newer Gateway and HTTPRoute objects). Caddy has a project for each, and neither is mainstream:
+
+- **`caddyserver/ingress`** calls itself a work-in-progress ingress controller. Its newest controller image, `caddy/ingress:v0.2.1`, dates from 2023-11-20, and its newest chart, `caddy-ingress-controller` 1.3.0, from 2025-01-05. Recent commits are mostly dependency updates.
+- **`caddyserver/gateway`** calls itself work in progress. Its only releases, v0.0.1 and v0.1.0, date from May 2024, and Caddy does not appear in the Gateway API project's list of implementations.
+
+For the cluster edge, use a maintained controller, such as [Traefik](/docs/traefik/) or an [Envoy](/docs/envoy/)-based Gateway API implementation, with cert-manager for certificates. Run Caddy as an ordinary workload behind a Service when one application needs its features, as the manifests in [Deploy Caddy](#deploy-caddy) do. Plan these points:
+
+- **More than one replica needs shared storage.** Replicas coordinate certificates only through the same storage. Mount a `ReadWriteMany` volume at `/data` in every replica, or let cert-manager issue the certificate into a Secret, mount it, and load it with `tls <cert_file> <key_file>`.
+- **Public ACME from inside a cluster** needs ports 80 and 443 reachable at the name, usually through a Service of type `LoadBalancer`.
+- **Client addresses.** A `LoadBalancer` or `NodePort` Service with the default `externalTrafficPolicy: Cluster` replaces the client address with a node address. `externalTrafficPolicy: Local` keeps it.
+- **Probes.** Probe a dedicated health route, as port 8081 does in the lab. A probe on the site port also tests the backend and the certificate.
+
+#### Reload, Upgrade and Back Up
+
+Caddy changes configuration without a restart, and it holds state worth protecting, so these routines are part of daily operation.
+
+**Reload.** `caddy reload` sends the new configuration through the admin API. Caddy switches only if the new configuration loads; on any error, the old one keeps serving and the command exits non-zero. Since 2.11.0, `SIGUSR1` makes a process started with `caddy run --config <file>` reload that file:
+
+```console
+$ docker compose kill -s USR1 caddy
+```
+
+The official packages run Caddy as the `caddy` user under systemd, and `sudo systemctl reload caddy` reloads `/etc/caddy/Caddyfile`. `caddy run --watch` is for local development only. A configuration change aborts certificate orders in progress, so batch changes rather than reloading every few seconds.
+
+**Upgrade.** Read the release notes for every version you skip; 2.11.9, for example, made conflicting `client_auth` settings a Caddyfile error. Validate your configuration with the new image, then change the pinned tag and recreate the container. Rolling back is changing the tag back:
+
+```console
+$ docker run --rm -v "$PWD/conf:/etc/caddy:ro" caddy:<new-version> caddy validate --config /etc/caddy/Caddyfile
+```
+
+**Back up.** The data directory holds private keys, ACME account keys and the local CA's root key, so protect a backup as a secret. `caddy storage export` (marked experimental) writes the storage to a tar archive; in the Compose lab:
+
+```console
+$ docker compose exec -T caddy caddy storage export -c /etc/caddy/Caddyfile -o - > caddy-storage.tar
+```
+
+`caddy storage import` restores it into empty storage before Caddy starts. A copy of the volume taken while Caddy is stopped also works. Restore before the first start on a new host, or Caddy creates a new local CA and orders new public certificates.
+
+#### Secure the Server
+
+Caddy's defaults are reasonable: HTTPS by default, TLS 1.2 minimum and TLS 1.3 maximum, modern cipher suites. These settings close the remaining gaps:
+
+- **Keep the admin API local.** Anyone who reaches it can replace the whole configuration. Never set `admin :2019` or `admin 0.0.0.0:2019`. For file-permission control, use a Unix socket in a directory the Caddy user owns, such as `admin unix//run/caddy/admin.sock`. `admin off` removes the API, and then every change needs a restart.
+- **Run as a non-root user.** The packages use the `caddy` user. In a container, run non-root on high ports, as the Kubernetes manifests do.
+- **Protect the data directory.** It holds private keys; only the Caddy user should read it.
+- **Keep secrets out of the Caddyfile.** Use `{env.NAME}` placeholders and inject the variables from your secret store.
+- **Set timeouts** with `timeouts` in the `servers` global option when clients are untrusted. By default Caddy allows 1 minute to read request headers and 5 minutes of idle keep-alive, and sets no limit on reading a request body.
+- **Add login** in front of applications that have none with the `forward_auth` directive, which asks an authentication service before each request; see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/).
+- **Limit request bodies** where the application expects small requests:
+
+```caddyfile
+app.example.com {
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy app:8080
+}
+```
+
+#### Run Caddy Disconnected
+
+On a network with no internet access, Caddy cannot reach a public CA. It still runs, but for any public-looking name it keeps retrying ACME while clients get handshake errors. Replace each public dependency with a local one, and pick one certificate source per site:
+
+1. **The local CA.** Set `local_certs`, or `tls internal` per site, and distribute the root as in [Use the Local CA for Internal Names](#use-the-local-ca-for-internal-names).
+2. **An internal ACME CA,** such as step-ca. `acme_ca_root` gives Caddy the CA's root so it trusts the ACME endpoint itself:
+
+```caddyfile
+{
+	acme_ca https://ca.example.internal/acme/acme/directory
+	acme_ca_root /etc/caddy/certs/internal-root.pem
+	email platform@example.com
+}
+
+app.example.internal {
+	reverse_proxy app:8080
+}
+```
+
+3. **Certificate files issued by another process.** Caddy does not manage names covered by a loaded certificate and does not watch the files: after replacing them, run `caddy reload --force`, because a reload of an unchanged configuration does nothing. If the issuer's certificates carry an OCSP (Online Certificate Status Protocol) URL that Caddy cannot reach, turn stapling off:
+
+```caddyfile
+{
+	ocsp_stapling off
+}
+
+app.example.internal {
+	tls /etc/caddy/certs/app.crt /etc/caddy/certs/app.key
+	reverse_proxy app:8080
+}
+```
+
+Carry in `caddy:2.11.9`, any custom build and the backend images, pinned by digest. A custom build downloads Go modules, so build it on the connected side and move the image; see the Docker manual's [Save and Load for Disconnected Hosts](/docs/docker/#save-and-load-for-disconnected-hosts) and the [Zarf Field Manual](/docs/zarf/). Test a cold start (stop everything, then start) while disconnected, because a running instance hides startup dependencies.
+
+#### When It Breaks
+
+Start with Caddy's own log: certificate, reload and proxy errors all appear there, with a `logger` name that says which part failed. In the Compose lab, show the errors:
+
+```console
+$ docker compose logs --no-log-prefix caddy | grep '"level":"error"'
+```
+
+##### Certificate Is Never Issued
+
+Clients get a handshake error or a browser warning for a public name, and the log shows errors from `tls.obtain` or `tls.issuance.acme`. The usual causes, in order: ports 80 and 443 are not reachable from the internet; DNS for the name points elsewhere (check AAAA records too); a rate limit was hit (error type `urn:ietf:params:acme:error:rateLimited`); or the data directory is not writable. Check what public DNS returns for the name:
+
+```console
+$ dig +short app.example.com A app.example.com AAAA
+```
+
+From a host outside your network, check that port 80 answers:
+
+```console
+$ curl -sSI http://app.example.com/
+```
+
+Fix the record or the firewall, then reload. Test with the staging `acme_ca`. After a production rate limit, wait for it to expire; retries do not help. If you cannot open the ports, switch to DNS-01.
+
+##### Certificates and the Local CA Change After Every Restart
+
+After a restart or redeploy, clients that trusted Caddy's root fail with `unable to get local issuer certificate`, and for public names the log shows new orders on every start. Cause: `/data` is not persistent. Compare the root fingerprint before and after a restart:
+
+```console
+$ docker compose exec caddy cat /data/caddy/pki/authorities/local/root.crt | openssl x509 -noout -fingerprint -sha256
+```
+
+A changed fingerprint confirms it. Mount a named volume (Compose) or a PVC (Kubernetes) at `/data`, then distribute the new root. On a host install, check that `/var/lib/caddy`, the `caddy` user's home, persists.
+
+##### Redirect Loop Behind Another Proxy or a CDN
+
+The browser reports too many redirects. Show the first response without following it:
+
+```console
+$ curl -sSI https://app.example.com/
+```
+
+Two causes produce the loop:
+
+- **The proxy in front ends TLS and connects to Caddy over plain HTTP.** Caddy answers with a `308` to HTTPS, the proxy calls Caddy over HTTP again, and so on. Make the proxy connect to Caddy over HTTPS, or serve the site on a `http://` address so Caddy does not redirect.
+- **The application redirects to HTTPS** because it sees `X-Forwarded-Proto: http`. Caddy sets that header from its own connection unless the request comes from a trusted proxy. Add the proxy's ranges to `trusted_proxies`, so Caddy passes the proxy's `X-Forwarded-Proto: https` through.
+
+##### Logs and Backends Show the Proxy's Address, Not the Client's
+
+Every access record shows the address of a load balancer, a CDN, a Kubernetes node or the Docker network gateway. Show the latest record:
+
+```console
+$ docker compose logs --no-log-prefix caddy | grep http.log.access | tail -n 1
+```
+
+If `client_ip` equals `remote_ip` and that address is your proxy, add the proxy's ranges with `trusted_proxies` and turn on `trusted_proxies_strict`. If it is a Kubernetes node, set `externalTrafficPolicy: Local` on the Service. If it is the Docker network gateway, Docker's port publishing relayed the connection, which is normal for requests from the same machine.
+
+##### Caddy Returns 502 or 503
+
+The error page comes from Caddy, not the application, and the code tells you which case you have:
+
+- **502 Bad Gateway:** Caddy could not connect to the chosen backend, resolve its name, or complete TLS with it. The error record says which, for example `dial tcp: lookup whoami ... no such host` or `connection refused`.
+- **503 Service Unavailable** with `no upstreams available`: health checks marked every backend down.
+
+Read the most recent error record:
+
+```console
+$ docker compose logs --no-log-prefix caddy | grep http.log.error | tail -n 1
+```
+
+For a 502 in Docker, remember that `localhost` is the Caddy container itself; name the backend by its service name and container port, not a published host port. For a 503, request the health path on one backend directly and compare the answer with `health_uri` and `health_status`.
+
+##### Caddy Orders Certificates for Names You Do Not Serve
+
+Storage grows, the log shows orders for unknown names, and the CA returns rate-limit errors. Cause: on-demand TLS with an ask endpoint that allows too much, often one that answers `200` for every name. With the `debug` global option on for a short time, the log shows each name Caddy asks about:
+
+```console
+$ docker compose logs --no-log-prefix caddy | grep 'asking for permission for on-demand certificate'
+```
+
+Make the ask endpoint return `2xx` only for names in your customer records, reload, and delete the unwanted certificates from storage once orders stop.
+
+##### Reload Fails or the New Configuration Has No Effect
+
+`caddy reload` exits non-zero and the site keeps its old behavior. The new configuration failed to load, so the old one stays. The error names the file, line and reason:
+
+```text
+adapting config using caddyfile: parsing caddyfile tokens for 'reverse_proxy': unrecognized subdirective health_interval_typo, at /etc/caddy/Caddyfile:16
+```
+
+See the same error without touching the running server:
+
+```console
+$ caddy validate --config Caddyfile
+```
+
+Common causes are a typo, a module the binary lacks (`module not registered`), on-demand TLS without a permission check (`on-demand TLS cannot be enabled without a permission module to prevent abuse`), and a certificate file path that does not exist. If the reload succeeds and nothing changes, check that you edited the file Caddy reads; in Kubernetes, the ConfigMap volume may not have refreshed yet.
+
+##### Clients Say the Certificate Is Not Trusted
+
+`curl` reports `unable to get local issuer certificate`, or browsers warn, for a site that uses the local CA. The client does not trust Caddy's root. Show the issuer of the certificate Caddy serves:
+
+```console
+$ openssl s_client -connect 127.0.0.1:443 -servername app.example.internal </dev/null 2>/dev/null | openssl x509 -noout -issuer
+```
+
+`Caddy Local Authority - ECC Intermediate` means the local CA. Install the root from the data directory into the client's trust store; some browsers keep their own store. If a root that worked before stopped working, the data directory was lost; see [Certificates and the Local CA Change After Every Restart](#certificates-and-the-local-ca-change-after-every-restart).
+
+##### Caddy Will Not Start: Address Already in Use
+
+The log ends with `listen tcp :443: bind: address already in use`, or the same for `:80`. Another server holds the port. Find it:
+
+```console
+$ sudo ss -ltnp 'sport = :443'
+```
+
+Stop the other server, or move Caddy with `http_port` and `https_port`. Public ACME still needs ports 80 and 443 at the name, so forward them to Caddy's new ports.
+
+#### Choosing Caddy, nginx, HAProxy or Traefik
+
+All four terminate TLS, route by host and path, balance across backends and check backend health, so the choice is rarely about a missing feature. The [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) manuals share one comparison: **nginx** suits a host that also serves static files, caches responses or carries many hand-written virtual hosts; **HAProxy** suits a dedicated load balancer with detailed health checks, connection queues, stick-table rate limits and a runtime API; **Traefik** suits platforms where services appear and disappear, because it builds routes from container labels or Kubernetes resources and gets certificates by itself through ACME.
+
+**Caddy** suits a host or a small set of services where you want HTTPS with the least configuration: one Caddyfile you read top to bottom, ACME certificates without a separate tool, a local CA for internal names, and on-demand TLS for names you cannot list. The costs: certificate state lives in a data directory that you must persist and share between instances; plugins need a custom build; layer 4 proxying needs a third-party module; and in Kubernetes no Caddy controller is mainstream, so the cluster edge belongs to another proxy. For an xDS-driven proxy or a service mesh data plane, see the [Envoy Field Manual](/docs/envoy/).
+
+If your team already runs one of them well, keep it unless you need a feature it lacks. Moving to another proxy for one feature usually takes more work than it saves.
+
+#### Quick Reference
+
+| Command | Purpose |
+| --- | --- |
+| `docker compose up -d` | Start the Compose lab |
+| `docker compose ps` | Check the container's health |
+| `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt` | Copy the local CA root out |
+| `curl --cacert caddy-root.crt --resolve app.example.internal:443:127.0.0.1 https://app.example.internal/` | Test HTTPS with the local CA |
+| `docker compose exec -w /etc/caddy caddy caddy reload` | Reload the Caddyfile in Compose |
+| `docker compose kill -s USR1 caddy` | Reload by signal (2.11.0 and later) |
+| `kubectl apply -f caddy-manifests.yaml` | Deploy the manifests |
+| `kubectl -n caddy-lab rollout status deploy/caddy` | Wait for the Caddy pod |
+| `kubectl -n caddy-lab exec deploy/caddy -- caddy reload --config /etc/caddy/Caddyfile` | Reload in Kubernetes |
+| `caddy validate --config Caddyfile` | Check a configuration without serving |
+| `caddy adapt --config Caddyfile --pretty` | Show the JSON a Caddyfile becomes |
+| `caddy fmt --overwrite Caddyfile` | Format a Caddyfile in place |
+| `caddy reload --config Caddyfile` | Apply a configuration; the old one stays on error |
+| `caddy reload --force` | Reload to pick up replaced certificate files |
+| `caddy list-modules --skip-standard` | Non-standard modules in the binary |
+| `caddy trust` | Install the local CA root on this host |
+| `curl -s http://localhost:2019/config/` | Read the running configuration |
+| `curl -s http://localhost:2019/reverse_proxy/upstreams` | Backend request counts and failures |
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `admin` | `localhost:2019` | Admin API address; keep it local |
+| `http_port` / `https_port` | `80` / `443` | Listening ports for HTTP and HTTPS |
+| `acme_ca` | Let's Encrypt, then ZeroSSL | ACME directory; use staging while testing |
+| `local_certs` | off | Send every site to the local CA |
+| `on_demand_tls { ask <url> }` | none | Required permission check for on-demand TLS |
+| `trusted_proxies static <ranges>` | none trusted | Proxies whose `X-Forwarded-*` headers Caddy believes |
+| `lb_policy` | `random` | How `reverse_proxy` picks a backend |
+| `health_interval` / `health_timeout` | `30s` / `5s` | Active health check timing |
+| `fail_duration` | `0` (passive checks off) | How long a failure counts against a backend |
+| Local CA lifetimes | root 3600d, intermediate 7d, leaf 12h | Trust the root; the rest renew automatically |
+| Data directory | `/data/caddy` (image), `/var/lib/caddy/.local/share/caddy` (packages) | Certificates, keys, local CA; must persist |
+
+#### Sources
+
+- [Caddy 2.11.9 release notes](https://github.com/caddyserver/caddy/releases/tag/v2.11.9): version, release date and breaking changes.
+- [Automatic HTTPS](https://caddyserver.com/docs/automatic-https): internal names, ACME challenges, issuer fallback, retries, on-demand TLS, storage and the local CA.
+- [Caddyfile global options](https://caddyserver.com/docs/caddyfile/options): `admin`, ports, ACME and local CA options, `on_demand_tls`, `ocsp_stapling`, trusted proxies, `proxy_protocol`, timeouts, metrics and renewal timing.
+- [`tls` directive](https://caddyserver.com/docs/caddyfile/directives/tls): `internal`, certificate files, DNS challenge, on-demand TLS and local CA lifetimes.
+- [`reverse_proxy` directive](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy): load balancing, retries, health checks, default headers and HTTPS upstreams.
+- [Caddyfile directives](https://caddyserver.com/docs/caddyfile/directives): the fixed directive order.
+- [Command line](https://caddyserver.com/docs/command-line): `reload`, `validate`, `adapt`, `fmt`, `list-modules`, `trust`, `storage` and `run --watch`.
+- [Admin API](https://caddyserver.com/docs/api): `/load`, `/config/` and `/reverse_proxy/upstreams`.
+- [Keep Caddy running](https://caddyserver.com/docs/running): the recommended Compose file, reload commands and systemd paths.
+- [Build from source](https://caddyserver.com/docs/build): `xcaddy` and the builder image.
+- [Monitoring Caddy with metrics](https://caddyserver.com/docs/metrics): enabling metrics and the admin `/metrics` endpoint.
+- [Conventions](https://caddyserver.com/docs/conventions): data and config directory locations.
+- [Caddy on Docker Hub](https://hub.docker.com/_/caddy): the `2.11.9` and `2.11.9-builder` tags.
+- [`caddy-dns/rfc2136`](https://github.com/caddy-dns/rfc2136): the RFC 2136 DNS module and its syntax.
+- [`caddyserver/ingress`](https://github.com/caddyserver/ingress) and [`caddyserver/gateway`](https://github.com/caddyserver/gateway): the state of the Caddy Kubernetes controllers.
+- [Gateway API implementations](https://gateway-api.sigs.k8s.io/docs/implementations/list/): the list of implementations.
+- [kubeconform](https://github.com/yannh/kubeconform): the offline manifest validator.
+- [RFC 8555](https://www.rfc-editor.org/rfc/rfc8555) and [RFC 9773](https://www.rfc-editor.org/rfc/rfc9773): ACME and ACME Renewal Information.
+
+
 ### Cilium Field Manual
 
 #### About This Manual
@@ -33198,6 +36805,588 @@ $ sudo tune2fs -m 1 /dev/<data-device>
 
 ## Provisioning
 
+### Choosing Your Automation Layer Field Manual
+
+#### About This Manual
+
+This manual helps you decide which automation tool owns which layer of a platform, and how the tools pass work to each other. It covers the layers of a platform, the two styles of automation, what each common tool does well and where it causes pain (Terraform and OpenTofu, Pulumi, Ansible, Crossplane, Helm with a GitOps controller, Cluster API, cloud-init and image builders such as Packer), a decision table, a worked example, the hand-off points between tools, anti-patterns, migration paths, and the failures that come from two tools touching the same thing. It does not teach any one tool. Each tool has its own manual, linked at first mention, and this manual sends you there for commands. It is for platform engineers who are building a platform or untangling one that grew without a plan. Read [the Platform Engineering manual](/docs/platform_engineering/) first if layers and reconciliation are new to you. To pick tools now, go to [Pick a Tool for Each Layer](#pick-a-tool-for-each-layer). If two tools are already fighting, go to [When It Breaks](#when-it-breaks).
+
+It was checked against official documentation, release pages and license files on 2026-12-12, for these versions: **Terraform 1.17.3** (released 2026-12-02), **OpenTofu 1.13.11** (2026-11-30), **Pulumi CLI 3.280.0** (2026-12-09), **ansible-core 2.22.1** (2026-11-30), **Crossplane 2.5.0** (2026-11-24), **Helm 4.3.3** (2026-12-06), **Argo CD 3.6.6** (2026-12-10), **Flux 2.10.2** (2026-12-10), **Cluster API 1.15.0** (2026-12-08), **Packer 1.16.3** (2026-11-25) and **cloud-init 26.2.1** (2026-12-10). CNCF (Cloud Native Computing Foundation) levels on cncf.io that day: Helm, Argo, Flux and Crossplane are graduated, and OpenTofu is sandbox. Cluster API is a Kubernetes subproject. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+
+#### What It Is
+
+A platform is built in layers, and every layer needs automation. No single tool does every layer well: a tool that creates cloud networks does not keep applications running, and neither one installs firmware. So every real platform uses several tools. The choice that matters is which tool owns which layer, and how each tool hands its results to the next one.
+
+Here is a small example. A team needs one web service on Kubernetes in a cloud account. OpenTofu creates the network and the managed cluster. A GitOps controller inside the cluster installs the web service from Git. OpenTofu passes the cluster's address to the pipeline that installs the GitOps controller, and from then on Git is the only input. Each tool owns a different set of objects, and nothing is owned twice.
+
+##### The Layers of a Platform
+
+This manual uses six layers. [The Platform Engineering manual](/docs/platform_engineering/#layer-the-platform) gives a longer layer table and the rules for keeping layers apart; this list is the part that matters for choosing tools.
+
+| Layer | What It Holds | Example Objects |
+| --- | --- | --- |
+| Machines and firmware | Physical servers, their BMCs (baseboard management controllers, the small computers that power and configure a server remotely), firmware and boot settings | A server's BIOS settings, a RAID volume, a PXE boot entry |
+| Operating system and configuration | What runs inside each machine | Packages, users, SSH keys, time sync, kernel settings |
+| Cloud and network resources | Things a platform API creates | Accounts, networks, DNS records, load balancers, VM templates, storage buckets |
+| Clusters | Kubernetes clusters and their nodes | Control-plane machines, node pools, cluster version |
+| Workloads | What runs inside a cluster | Platform services (ingress, monitoring, certificates) and applications |
+| Ongoing reconciliation | The loops that keep every layer matching its declaration | GitOps controllers, Kubernetes controllers, scheduled drift checks |
+
+The last row is not a set of objects. It is how often each layer above it is checked and corrected.
+
+##### Two Questions That Sort Every Tool
+
+Two questions place any automation tool. Answer them before you compare features.
+
+**Does it run steps, or reach a desired state?** An **imperative** tool runs the steps you write, in order: "install package A, then copy file B, then restart service C." A **declarative** tool takes a description of the end state ("package A is installed, file B has this content") and works out the steps itself. Declarative tools are safer to run again, because they compare first and change only what differs. Ansible sits between the two: a playbook is an ordered list of tasks, but most modules check the target before they act, so a second run changes nothing.
+
+**Does it run once, or all the time?** A **one-shot** tool acts only when someone or something runs it, such as `tofu apply` or `ansible-playbook`. Between runs, nothing watches the result. A **continuous** tool is a controller, a program that runs in a loop, compares the declaration with the real system on a timer or on each event, and corrects any difference. Kubernetes controllers, Crossplane, Cluster API, Argo CD and Flux work this way.
+
+| | One-Shot | Continuous |
+| --- | --- | --- |
+| Imperative | Shell scripts, Ansible tasks that run commands | A cron job that reruns a script |
+| Declarative | Terraform, OpenTofu, Pulumi, most Ansible modules, Helm | Crossplane, Cluster API, Argo CD, Flux |
+
+Neither column is better. A one-shot tool gives you a plan to review before anything changes, which suits layers that change rarely and break badly, such as a network. A continuous tool repairs drift without anyone running a command, which suits layers that change often and must stay correct, such as applications. **Drift** is any difference between the declaration and the real system that the tool did not make, such as a setting someone changed by hand. [The Platform Engineering manual](/docs/platform_engineering/#declarative-convergence) explains reconcile loops, idempotence and drift in depth.
+
+##### One Owner per Resource
+
+The rule the rest of this manual depends on: every resource has exactly one owning tool. A **resource** here is any object that automation creates or changes: a VM, a DNS record, a Kubernetes Deployment, a file on a host. The **owner** is the one tool whose declaration says what that resource should look like. Other tools may read it. Only the owner writes it.
+
+When two tools own one resource, each one reverts the other's changes. The result is a resource that changes back and forth on every run, with no error message to tell you why. [Two Tools Owning the Same Resource](#two-tools-owning-the-same-resource) shows how this happens and [Two Tools Keep Changing the Same Setting Back and Forth](#two-tools-keep-changing-the-same-setting-back-and-forth) shows how to find it.
+
+A **hand-off** is the point where one tool's result becomes another tool's input. Good hand-offs pass data (an address, an ID, a file in Git), never shared ownership. For example, OpenTofu creates a VM and publishes its address as an output; Ansible reads that address as inventory and configures the inside of the VM. OpenTofu owns the VM; Ansible owns the packages inside it.
+
+#### Compare the Tools Layer by Layer
+
+Each tool below gets the same short profile: what it is good at, where it hurts, how it records state and handles drift, the skills it assumes, its license, and how it fits a disconnected (air-gapped) site, one with no path to the internet. **State** is a tool's record of what it created, which it uses to decide what to change next. Follow the link to each tool's manual for commands.
+
+##### Terraform and OpenTofu
+
+[Terraform](/docs/terraform/) and OpenTofu are declarative, one-shot tools for anything with an API: cloud accounts, networks, DNS, hypervisor VMs and templates, managed Kubernetes clusters. You write HCL (HashiCorp Configuration Language) files, run a plan to see the changes, and apply them. OpenTofu is a fork of Terraform that reads the same files and providers. [The Terraform manual](/docs/terraform/#terraform-and-opentofu) lists where the two differ.
+
+- **Good at:** long-lived infrastructure that a person should review before it changes. The plan step shows every create, change and destroy. The provider ecosystem is the largest of any tool here.
+- **Hurts when:** you need something kept correct between runs, because nothing runs between applies. It also hurts when one configuration grows large: every plan reads every resource, and one bad change can block everyone who shares that state.
+- **State and drift:** a state file maps each resource address to the real object. Teams keep it in a shared backend with locking. A plan detects drift; `plan -detailed-exitcode` turns that into an exit code a scheduled job can alert on (0 means no changes, 2 means changes present). Losing the state does not delete anything, but the tool then forgets what it owns.
+- **Skills:** HCL, the target platform's API vocabulary, and state handling (move, import, remove). Most infrastructure engineers can read a `.tf` file without knowing a programming language.
+- **License:** Terraform 1.6 and later is under the Business Source License 1.1 (BUSL), with IBM as licensor. The license allows production use, including internal use in an organization, unless you offer Terraform to third parties as a paid product that competes with IBM's paid versions. Each version converts to the Mozilla Public License 2.0 (MPL 2.0) four years after it is published. BUSL is source-available, not an open source license under the Open Source Initiative definition. OpenTofu is under MPL 2.0, governed by the Linux Foundation, and has been a CNCF sandbox project since 2025-04-23. Providers stayed under MPL 2.0 and work with both.
+- **Air-gapped fit:** good. Mirror the providers into a local directory or network mirror, and keep the state backend inside the network. [Provider Lock Files and Offline Mirrors](/docs/terraform/#provider-lock-files-and-offline-mirrors) shows the steps.
+
+##### Pulumi
+
+[Pulumi](/docs/pulumi/) does the same job as Terraform, declarative and one-shot, but you write the declaration in a general-purpose language such as TypeScript, Python or Go.
+
+- **Good at:** infrastructure with a lot of repetition or logic, written by a team of software engineers. You get loops, functions, type checking and your normal test framework.
+- **Hurts when:** the people who maintain the infrastructure are not programmers, or when a reviewer must understand a program to know what it will create. A preview still shows the result, but the code can hide it behind functions.
+- **State and drift:** like Terraform, with stacks (one deployed copy of a project) and a backend. `pulumi preview --expect-no-changes` fails when changes are pending, and `pulumi refresh --preview-only` reports drift without saving it.
+- **Skills:** a programming language, its package manager, and Terraform-style state concepts.
+- **License:** the CLI, engine, SDKs and providers are Apache 2.0. Pulumi Cloud, the hosted state and policy service, is commercial. [Licensing](/docs/pulumi/#licensing-what-is-open-source-and-what-is-not) has the full split.
+- **Air-gapped fit:** workable. Use a self-managed backend (a local path or an S3-compatible server), and carry language packages and provider plugins in. You carry two dependency trees: the provider plugins and your language's packages.
+
+##### Ansible
+
+[Ansible](/docs/ansible/) connects to machines over SSH and runs tasks from a playbook in order. Most modules are written to be idempotent: they check first and change only what differs. It is one-shot.
+
+- **Good at:** the inside of a machine. Packages, files, users, services, kernel settings, and ordered procedures such as a rolling restart one host at a time. It needs no agent on the target, only SSH and Python.
+- **Hurts when:** you use it to create cloud resources (see [Ansible Creating Cloud Resources With No State](#ansible-creating-cloud-resources-with-no-state)), or when one run covers hundreds of hosts and every deploy waits for it. Task order matters, so a playbook that works from a clean host can fail from a half-configured one.
+- **State and drift:** none recorded. Ansible observes the target on every run. That is good for drift (each run corrects it) and bad for deletion: removing a task does not remove what the task created. `ansible-playbook --check --diff` is the drift report.
+- **Skills:** YAML, Jinja2 templates, SSH, and Linux administration.
+- **License:** ansible-core is under the GNU General Public License v3.0. AWX, the open source web interface and scheduler, is a separate project. Red Hat Ansible Automation Platform is the commercial product.
+- **Air-gapped fit:** very good. It needs only SSH from a control node. Install collections from tarballs, as [Collections on a Disconnected Network](/docs/ansible/#collections-on-a-disconnected-network) shows.
+
+##### Crossplane
+
+[Crossplane](/docs/crossplane/) runs controllers inside a Kubernetes cluster that create and continuously reconcile external resources, such as a cloud database or bucket, from Kubernetes objects. Its composition feature lets a platform team define a small API ("give me a database, size small") that application teams call with `kubectl apply`.
+
+- **Good at:** self-service resources that many teams request again and again, with access control from Kubernetes RBAC (role-based access control) and drift corrected without anyone running a command.
+- **Hurts when:** you need to review a change before it applies, because there is no plan step, only a local render. It also hurts when you forget that Crossplane itself needs a healthy cluster: if that cluster is gone, nothing reconciles (see [Crossplane Without a Plan for Its Own Control Plane](#crossplane-without-a-plan-for-its-own-control-plane)).
+- **State and drift:** the Kubernetes objects are the state, stored in the cluster's etcd database. Each provider checks its resources on an interval and reverts drift. `spec.managementPolicies` limits what Crossplane may do, for example `["Observe"]` to read only.
+- **Skills:** operating Kubernetes, custom resources, and writing compositions. Debugging means reading controller conditions and events.
+- **License:** Apache 2.0; a CNCF graduated project.
+- **Air-gapped fit:** good, once every package image is mirrored. [Run Crossplane Disconnected](/docs/crossplane/#run-crossplane-disconnected) shows the image rewrite.
+
+##### Helm With a GitOps Controller
+
+[Helm](/docs/helm/) packages Kubernetes objects as charts and installs them as releases. On its own, `helm upgrade` is a one-shot command. A GitOps controller, [Argo CD](/docs/argocd/) or [Flux](/docs/flux/), turns it into a continuous loop: the controller reads charts and values from Git or an OCI registry (a container registry that also stores other artifacts) and keeps the cluster matching.
+
+- **Good at:** everything inside a cluster: platform services and applications. Git history becomes the deploy history, and a revert is a commit.
+- **Hurts when:** you need ordered, one-time steps such as a database migration, or when the controller must also manage the cluster it runs on before that cluster exists. Something else must create the cluster and install the controller first.
+- **State and drift:** Git holds the desired state. Helm stores each release's history in Secrets in the cluster. The controller compares rendered objects with the cluster and reverts drift when self-heal (Argo CD) or the default apply policy (Flux) is on.
+- **Skills:** Kubernetes objects, Helm values, Git workflow, and the controller's own objects (an Argo CD `Application`, a Flux `Kustomization` or `HelmRelease`).
+- **License:** Helm, Argo CD and Flux are Apache 2.0, and all three are CNCF graduated projects.
+- **Air-gapped fit:** good with a Git server and registry inside the network. [The Zarf manual](/docs/zarf/) covers carrying charts and images across the gap.
+
+##### Cluster API
+
+Cluster API describes Kubernetes clusters as Kubernetes objects. Controllers in a **management cluster** create the machines, install Kubernetes, replace failed machines and roll upgrades node by node in the clusters they build, called **workload clusters**. [The Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/#describe-clusters-as-data) covers it with the Proxmox provider.
+
+- **Good at:** many clusters, or clusters on hardware you own, where machines fail and upgrades must roll one node at a time without a person watching.
+- **Hurts when:** you have one cluster, because you now run two (the management cluster too). Each provider release supports only some core versions, so every upgrade means checking a compatibility table.
+- **State and drift:** the objects in the management cluster are the state. Controllers reconcile continuously and replace a machine that fails its health check. `clusterctl move` moves the objects to another management cluster, but the project states that it was not designed as a backup and restore tool.
+- **Skills:** Kubernetes operations, the infrastructure provider's objects, and how the node image is built.
+- **License:** Apache 2.0; a subproject of the Kubernetes SIG Cluster Lifecycle (special interest group).
+- **Air-gapped fit:** workable. Mirror the provider images and point `clusterctl` at local copies of the provider release files.
+
+##### cloud-init and Image Builders
+
+These tools work on the machine image and the first boot, before any other configuration tool connects.
+
+**cloud-init** reads data supplied at launch, called user data and metadata, and configures a machine at first boot: host name, users, SSH keys, network, a first script. Most of its modules, such as the ones that create users, write files and run commands, run once per instance; a few, such as `bootcmd`, run at every boot. It is the hand-off point between "a VM exists" and "a VM is reachable". The NoCloud data source reads that data from a local disk labeled `CIDATA`, so it works without any metadata service. cloud-init is dual licensed under GPL v3 and Apache 2.0.
+
+**Packer** builds machine images. It boots a temporary VM, runs provisioners (shell scripts or Ansible), and saves the disk as a template. [The Node and VM Hardening manual](/docs/node_hardening/#build-golden-images-with-packer) shows a full build. Packer 1.10.0 and later is under the same BUSL 1.1 terms as Terraform. The Kubernetes image-builder project, which builds node images for Cluster API, uses Packer and Ansible and pins Packer 1.9.5 by default.
+
+- **Good at:** moving configuration out of runtime and into a tested image. A node built from an image carries no drift on day one, and rollback means using the previous image.
+- **Hurts when:** you use cloud-init as a configuration manager. It runs once, so a change to user data does nothing on a running machine. User data is also not secret; [Keep Secrets Out of cloud-init User Data](/docs/node_hardening/#keep-secrets-out-of-cloud-init-user-data) explains where it leaks.
+- **State and drift:** none. An image is a versioned file. You fix drift by replacing the machine with a new one built from the current image.
+- **Skills:** cloud-config YAML, shell, and Packer's HCL templates.
+- **Air-gapped fit:** cloud-init works offline with NoCloud. Packer needs its plugins and base images carried in, and many teams build images on the connected side and carry the finished image across.
+
+#### Pick a Tool for Each Layer
+
+With the profiles in mind, choose a tool per layer, not one tool for the whole platform. Start from the default in each row, and move to the alternative only when the condition in the third column is true for you.
+
+| Layer | Default Owner | Choose Instead When | Avoid |
+| --- | --- | --- | --- |
+| Machines and firmware | A provisioning system (MAAS, Metal3 or Tinkerbell) driving each BMC through Redfish, from [the Servers and Out-of-Band Management manual](/docs/servers_oob/#use-a-provisioning-system) | Ansible with Redfish modules, for a few servers with no provisioning system | Hand configuration through each BMC's web page |
+| Node images | Packer, or image-builder for Cluster API nodes, with Ansible as the provisioner | An immutable node OS such as Talos, configured by a machine configuration file | Long scripts in cloud-init user data |
+| First boot | cloud-init | The immutable OS's own first-boot mechanism | cloud-init for settings that must change later |
+| Operating system on long-lived hosts | Ansible | Replace hosts from new images instead of changing them, when the hosts can be rebuilt | Terraform provisioners (`remote-exec`) |
+| Cloud and network resources | OpenTofu or Terraform | Pulumi for a team of programmers; Crossplane for resources that application teams request themselves | Ansible cloud modules |
+| Clusters | OpenTofu or Terraform for managed cloud clusters | Cluster API for many clusters or clusters on hardware you own | Hand-run `kubeadm` commands on each node |
+| Platform services in the cluster | Helm charts applied by Argo CD or Flux | Kustomize overlays applied by the same controller, for services with no chart | Terraform `helm_release` for every service |
+| Applications | Argo CD or Flux | A pipeline that runs `helm upgrade`, for a single small cluster with no GitOps controller | Terraform |
+| Ongoing reconciliation | GitOps, Crossplane and Cluster API controllers, plus scheduled drift checks for the one-shot tools | No alternative: every layer needs a check | A layer that nothing checks, which drifts without anyone noticing |
+
+Four questions settle most rows when you are unsure:
+
+1. **How often does this layer change, and how bad is a mistake?** Rare and severe changes (networks, accounts) want a plan you review. Frequent changes (applications) want a controller.
+2. **Who changes it?** If application teams change it themselves, give them a narrow API (a Crossplane composition, a Git directory with a template) instead of access to the platform tool.
+3. **What does the team already know?** A tool nobody on the team can debug at night is the wrong tool, whatever its features. [Build, Buy, or Adopt](/docs/platform_engineering/#build-buy-or-adopt) covers counting that cost.
+4. **Does it have to work disconnected?** Every tool on the path to recovery must run without the internet. Check each one against its profile above.
+
+#### A Worked Example: One Site, Six Layers
+
+This example puts the table to work on one realistic platform, so you can see each choice and each hand-off together. The site has five rack servers. It must run a production cluster and a staging cluster, keep working when its internet link is down, and be rebuilt from Git if a server is lost. It follows the design that [the Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/) recommends for three to ten servers: Proxmox VE (a hypervisor, the software that runs virtual machines) with clusters as VMs.
+
+| Layer | Tool | What It Owns | Why This Tool |
+| --- | --- | --- | --- |
+| Machines and firmware | A provisioning system, or Redfish virtual media | BIOS settings, RAID volumes, the Proxmox VE install on each server | The servers have BMCs, and a reinstall must not need a person at the rack |
+| Host operating system | Ansible | Proxmox host settings: time sync, users, SSH keys, package repositories, monitoring agent | Five long-lived hosts that are hard to replace; the hosts are configured, not rebuilt |
+| Hypervisor resources | OpenTofu with the `bpg/proxmox` provider | Network bridges, storage pools, API tokens and roles, the management cluster VMs, DNS records | These change rarely, and a reviewed plan protects the whole site |
+| Node image | image-builder (Packer and Ansible) | A cloud-init-enabled VM template with the Kubernetes packages | Cluster API needs a template, and a tested image means nodes start without drift |
+| Clusters | Cluster API with the Proxmox provider, in a small management cluster | The production and staging clusters, their machines and versions | Failed nodes are replaced and upgrades roll without a person running commands |
+| Platform services and applications | Flux with Helm charts from a Git server on the site | Ingress, certificates, monitoring, secrets sync, and every application | Every in-cluster change is a reviewed commit, and Flux reverts hand edits |
+
+The OpenTofu and Ansible runs are one-shot, so the site also runs scheduled drift checks: `tofu plan -detailed-exitcode` every night and `ansible-playbook --check --diff` every week, with an alert on any change. Cluster API and Flux reconcile continuously.
+
+##### Where the Tools Hand Off
+
+Each arrow in the platform is a hand-off of data, and you can name the format of each one. If you cannot name the format, two tools are probably sharing a resource instead.
+
+| From | To | What Passes | How |
+| --- | --- | --- | --- |
+| Provisioning system | Ansible | Host names and management addresses of the five servers | A static inventory file in Git; the hosts are few and long-lived |
+| OpenTofu | Ansible | Addresses of the management cluster VMs | `tofu output -json` rendered into an inventory file at the start of each pipeline run, shown in [Try the OpenTofu to Ansible Hand-Off](#try-the-opentofu-to-ansible-hand-off) |
+| OpenTofu | Cluster API | Template ID, bridge name, address pool, control-plane address | `tofu output -json` written to a variables file that the pipeline commits next to the cluster definitions |
+| image-builder | Cluster API | The template name and version | The template name in the cluster definition; a new version is a commit |
+| Cluster API | Flux | Access to each new workload cluster | Cluster API stores each workload cluster's kubeconfig in a Secret named `<cluster-name>-kubeconfig`; the bootstrap job reads it once to install Flux |
+| Flux | Applications | Everything after bootstrap | Git commits only |
+
+**Secrets never travel through these hand-offs.** OpenTofu stores every value in its state file, and `tofu output -json` prints values marked `sensitive` in plain text. Put secrets in a secret store instead. The tool that creates a secret writes it to the store, and every consumer reads it from the store: OpenTofu through a data source or an ephemeral resource (an ephemeral value never reaches state or plan files; Terraform 1.10 and OpenTofu 1.11 added them), Ansible through a lookup plugin, and clusters through the External Secrets Operator. [The Secrets manual](/docs/secrets/) covers the store and the operator.
+
+**The GitOps controller needs exactly one bootstrap.** Something outside the cluster must install Flux or Argo CD the first time. Use one tool for that, one time: `flux bootstrap`, a pipeline job, or a single Terraform `helm_release` as [Manage a Helm Release From Terraform](/docs/terraform/#manage-a-helm-release-from-terraform) shows. After that, the controller manages its own upgrades from Git, and the bootstrapping tool must stop managing it.
+
+##### The Same Platform on a Cloud Account
+
+On a cloud account, the provider owns the machines and firmware, so the first row disappears. OpenTofu creates the accounts, the network, the identity roles and a managed Kubernetes cluster with its node pools. Node images come from the provider or from Packer. Flux or Argo CD runs inside the cluster as before. Add Crossplane only when application teams need to request their own databases or buckets through a reviewed API. Then OpenTofu owns the cluster Crossplane runs in, and Crossplane owns only what teams request through it.
+
+#### Deploy the Automation Layers
+
+This manual has no software of its own to deploy. It is a set of decisions, and each tool it covers has its own install or deploy section. Kubernetes with Helm, Kubernetes with manifests and Docker Compose do not apply to the manual itself. Deploy each tool from its own manual:
+
+| Tool | Where to Deploy It From |
+| --- | --- |
+| Terraform and OpenTofu | [Install and Pin Versions](/docs/terraform/#install-and-pin-versions) |
+| Pulumi | [Deploy Pulumi](/docs/pulumi/#deploy-pulumi) |
+| Ansible | [Install](/docs/ansible/#install) |
+| Crossplane | [Deploy Crossplane](/docs/crossplane/#deploy-crossplane) |
+| Helm | [Install Helm](/docs/helm/#install-helm) |
+| Argo CD | [Deploy Argo CD](/docs/argocd/#deploy-argo-cd) |
+| Flux | [Deploy Flux](/docs/flux/#deploy-flux) |
+| Zarf | [Deploy Zarf](/docs/zarf/#deploy-zarf) |
+| Cluster API | [Deploy Cluster API](/docs/bare_metal_hypervisors/#deploy-cluster-api) |
+| Packer | [Build Golden Images With Packer](/docs/node_hardening/#build-golden-images-with-packer) |
+| Bare-metal provisioning | [Provision Bare Metal](/docs/servers_oob/#provision-bare-metal) |
+| CI runners that run the one-shot tools | [the CI/CD Pipelines manual](/docs/pipelines/) |
+
+##### Try the OpenTofu to Ansible Hand-Off
+
+The most common hand-off is OpenTofu creating machines and Ansible configuring them. This small example shows the data path end to end with no cloud account: OpenTofu publishes an output in the shape of an Ansible inventory, and `ansible-inventory` reads it. You need OpenTofu 1.13 and ansible-core 2.22, or Docker to run both in containers.
+
+Create an empty directory and save this file as `main.tf`. The `terraform_data` resources stand in for real VMs. In a real configuration, replace them with your provider's VM resource and read the address from its attribute:
+
+```hcl
+terraform {
+  required_version = ">= 1.6"
+}
+
+# The machines this layer owns. A map stands in for real VMs
+# so the example runs without a cloud account.
+variable "web_hosts" {
+  type = map(string)
+  default = {
+    web-1 = "192.0.2.11"
+    web-2 = "192.0.2.12"
+  }
+}
+
+# One terraform_data object per host stands in for the VM resource.
+resource "terraform_data" "web" {
+  for_each = var.web_hosts
+  input    = { name = each.key, address = each.value }
+}
+
+# The hand-off: an Ansible YAML inventory, written as JSON.
+output "ansible_inventory" {
+  value = {
+    all = {
+      children = {
+        web = {
+          hosts = {
+            for name, host in terraform_data.web :
+            name => { ansible_host = host.output.address }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+Initialize the directory. This configuration uses no providers, so it needs no network:
+
+```console
+$ tofu init
+```
+
+Check the configuration. It prints `Success! The configuration is valid.`:
+
+```console
+$ tofu validate
+```
+
+Apply it. This writes a local state file with the two stand-in hosts:
+
+```console
+$ tofu apply -auto-approve
+```
+
+Write the output to an inventory file. Ansible's YAML inventory plugin also reads files that end in `.json`:
+
+```console
+$ tofu output -json ansible_inventory > inventory.json
+```
+
+Show the groups and hosts Ansible sees:
+
+```console
+$ ansible-inventory -i inventory.json --graph
+```
+
+The output shows both hosts in the `web` group:
+
+```text
+@all:
+  |--@ungrouped:
+  |--@web:
+  |  |--web-1
+  |  |--web-2
+```
+
+Show every host with its variables. The output lists `ansible_host` for each host under `_meta.hostvars`:
+
+```console
+$ ansible-inventory -i inventory.json --list
+```
+
+To run the OpenTofu commands without installing OpenTofu, use the official image and pass the subcommand. For example, validate:
+
+```console
+$ docker run --rm -v "$PWD":/work -w /work ghcr.io/opentofu/opentofu:1.13.11 validate
+```
+
+To run the Ansible check without installing Ansible, install ansible-core in a throwaway Python container and read the same file:
+
+```console
+$ docker run --rm -v "$PWD":/work -w /work python:3.13-slim sh -c "pip install --quiet ansible-core==2.22.1 && ansible-inventory -i inventory.json --list"
+```
+
+This is a lab starting point. In production, generate `inventory.json` in the same pipeline job that runs Ansible, from the shared state backend, so the inventory is never older than the state. Never put a secret in an output that feeds inventory. For a cloud, a dynamic inventory plugin that asks the cloud API is often simpler than an output; [Where It Sits](/docs/ansible/#where-it-sits-terraform-provisions-ansible-configures) in the Ansible manual shows one. The `cloud.terraform` collection also ships inventory plugins that read a state file directly.
+
+#### Avoid These Anti-Patterns
+
+The layer table tells you what to do. These four patterns are what goes wrong most often when teams skip it, and each one has a direct fix.
+
+##### Ansible Creating Cloud Resources With No State
+
+Ansible has modules for most cloud APIs, so it is tempting to create the network and VMs in the same playbook that configures them. The problem shows up later. Ansible records no state, so it cannot tell you what it created. Remove a task, and the resource stays running and billed, with nothing that tracks it. Rename a resource in a task, and the next run creates a second one. There is no plan, so a reviewer sees YAML, not the list of changes.
+
+Fix: move resource creation to OpenTofu, Terraform or Pulumi, import the existing resources (see [Move a Layer From One Tool to Another](#move-a-layer-from-one-tool-to-another)), and keep Ansible for the inside of the machines. Ansible cloud modules remain useful for read-only lookups and for one-time operations such as taking a snapshot before maintenance.
+
+##### Terraform Managing In-Cluster Applications
+
+Terraform can install Helm releases and Kubernetes objects through its `helm` and `kubernetes` providers. For every application, this goes wrong in three ways. Every plan refreshes every release in the same state, so one application change waits on all of them. When the cluster and its contents share one configuration, the provider cannot be configured until the cluster exists, and one failed apply blocks both. And between applies nothing corrects drift, which a GitOps controller does continuously.
+
+Fix: let Terraform create the cluster and, at most, install the GitOps controller once. Then remove that release from Terraform state without deleting it, and let the controller manage itself and everything else from Git. Keep the cluster in one state and in-cluster objects in Git.
+
+##### Two Tools Owning the Same Resource
+
+This happens through overlap that nobody planned. Common cases:
+
+- Terraform creates a Deployment, and Argo CD or Flux also applies a manifest for it. Each reverts the other's fields.
+- Ansible templates `/etc/chrony.conf`, and a cloud-init script on the same image writes it again at every boot.
+- Terraform sets a node pool's size, and the cluster autoscaler changes it. The next plan shrinks the pool back.
+- Crossplane and Terraform both declare the same bucket under different names.
+
+Fix: pick the one owner, remove the resource from the other tool without deleting it, and tell the remaining tool to ignore fields that a third party changes on purpose. In Terraform, that is `lifecycle { ignore_changes = [...] }`. In Argo CD, it is `ignoreDifferences`, with the `RespectIgnoreDifferences=true` sync option so a sync also leaves those fields alone. In Flux, remove the field from Git, or set the `kustomize.toolkit.fluxcd.io/ssa` annotation (values `Override`, the default, `Merge`, `IfNotPresent` and `Ignore`) on the object.
+
+##### Crossplane Without a Plan for Its Own Control Plane
+
+Crossplane manages resources from inside a Kubernetes cluster, so that cluster becomes the most important cluster you run. If it is lost, nothing reconciles. If it is rebuilt from Git without the `crossplane.io/external-name` annotations, Crossplane creates new copies of resources whose cloud ID the provider generates, such as a network. If someone deletes managed resource objects while cleaning up the old cluster, Crossplane deletes the real resources and their data.
+
+Fix, before you put a production resource under Crossplane:
+
+- Create the Crossplane cluster with a tool outside it (OpenTofu or Cluster API), and do not let Crossplane manage its own cluster.
+- Keep every provider, composition and resource definition in Git, applied by a GitOps controller, so a new control plane can be built from Git.
+- Know how a rebuilt control plane re-adopts existing resources: the `crossplane.io/external-name` annotation links an object to the real resource, and `managementPolicies: ["Observe"]` lets you check the link before Crossplane may change anything. [Adopt a Resource That Already Exists](/docs/crossplane/#adopt-a-resource-that-already-exists) shows both.
+- Remove `Delete` from the management policies of resources whose loss would hurt, so a mistaken object deletion leaves the real resource in place.
+- Practice the rebuild in a lab before you need it.
+
+The same rule applies to the Cluster API management cluster: build it from outside, keep its definitions in Git, and practice rebuilding it.
+
+#### Move a Layer From One Tool to Another
+
+Teams change owners as a platform grows: Ansible-built VMs move to OpenTofu, `helm install` commands move to GitOps, Terraform moves to OpenTofu. Every safe move follows the same four steps, whatever the tools:
+
+1. **Adopt in the new tool without changing anything.** Import the existing resource, or declare it read-only. Confirm the new tool's plan or diff shows no changes.
+2. **Hand over the hand-offs.** Point downstream consumers (outputs, inventory, Git paths) at the new tool.
+3. **Release from the old tool without deleting.** Every tool has a "forget" action. Use it, never a delete.
+4. **Run both tools' drift checks.** The old tool shows nothing to manage and the new tool shows no changes.
+
+Step 3 is where data is lost. Removing a resource block from Terraform, a Git file from a pruning GitOps controller, or an object from Crossplane deletes the real thing unless you release it first.
+
+| From | To | Adopt With | Release With |
+| --- | --- | --- | --- |
+| Terraform | OpenTofu | `tofu init`, then `tofu plan` shows no changes; the state format is shared | Nothing to release; stop running `terraform`. [The Terraform manual](/docs/terraform/#terraform-and-opentofu) lists the features that block a move back |
+| Terraform or OpenTofu | Pulumi | `pulumi import --from terraform ./terraform.tfstate`; `pulumi convert --from terraform` translates HCL to code | `terraform state rm <addr>` or a `removed` block, as in [Stop Managing a Resource Without Deleting It](/docs/terraform/#stop-managing-a-resource-without-deleting-it) |
+| Terraform or OpenTofu | Crossplane | `crossplane.io/external-name` with `managementPolicies: ["Observe"]`, then `["*"]` | `terraform state rm <addr>` |
+| Ansible cloud modules | OpenTofu | `import` blocks, as in [Adopt an Existing Resource](/docs/terraform/#adopt-an-existing-resource) | Delete the Ansible tasks; Ansible kept no state, so there is nothing else to release |
+| Manual `helm install` or Terraform `helm_release` | Flux or Argo CD | A `HelmRelease` or `Application` with the same release name and namespace | `terraform state rm` for a `helm_release`; nothing for a manual install |
+| Argo CD or Flux | Another owner | The new owner's import or adopt step | `argocd app delete <app> --cascade=false`; in Flux, the `kustomize.toolkit.fluxcd.io/prune: disabled` annotation before you remove the file from Git |
+| Hand-built nodes | Images and Cluster API | New nodes from the image join beside the old ones | Drain and delete the old nodes one at a time |
+
+Move one layer at a time, and finish each move. A half-finished move leaves two owners, which is the anti-pattern above.
+
+#### Operate the Layers Together
+
+Once each layer has one owner, operations come down to five habits.
+
+**Check drift on a schedule for every one-shot tool.** The continuous tools report drift in their own status. The one-shot tools report it only when run. Run their dry-run modes from a scheduled pipeline job and alert on any change: `tofu plan -detailed-exitcode` (exit code 2 means changes), `pulumi preview --expect-no-changes`, and `ansible-playbook <playbook>.yml --check --diff`. [Drift: Detect, Then Decide Who Acts](/docs/platform_engineering/#drift-detect-then-decide-who-acts) explains which drift a tool may correct automatically and which a person must review.
+
+**Upgrade from the bottom up, one layer per change.** A layer's tool can break the layer above it, so change the lower layer first and confirm the layer above still reconciles. For example, upgrade the hypervisor provider in OpenTofu and confirm the plan is empty, then upgrade Cluster API, then the GitOps controller. One change per layer keeps a failure easy to trace.
+
+**Keep the recovery path below the layer it repairs.** The tool that rebuilds a cluster must not run in that cluster. The OpenTofu state for a network must not live in storage that only that network can reach. The Git server that Flux reads from must not run only in the cluster Flux deploys. Draw the path you would use to rebuild the site from nothing, and check that each step needs only the layers below it.
+
+**Write the ownership down.** Keep a short table in the platform repository, like the worked example's, that names the owner of each layer and each hand-off. Turn it into checks where you can, for example a CI job that fails when a Terraform configuration declares a `kubernetes_deployment` resource. [The Executable Standards manual](/docs/executable_standards/) shows how to turn a written rule like this into a check that blocks a bad change.
+
+**Run every layer disconnected.** For a site with no internet link, list for each tool what it downloads on a normal run and carry it in: providers and plugins (OpenTofu, Pulumi, Packer), collections (Ansible), packages and images (Crossplane, Cluster API, Helm charts). Rebuild one environment from an empty cache inside the network before you trust the list.
+
+#### When It Breaks
+
+Most failures between layers look like a tool misbehaving. Usually two tools disagree, or a hand-off is stale. Each entry gives the symptom, the likely causes, the command that tells them apart, and the fix.
+
+##### Two Tools Keep Changing the Same Setting Back and Forth
+
+Symptom: a field changes, then changes back, on every run or reconcile. A plan shows the same change every night. An Argo CD application goes `OutOfSync` after every sync.
+
+Causes, most likely first: a GitOps controller and Terraform both own the object; an autoscaler or operator changes a field that a declaration also sets; cloud-init or a boot script rewrites a file that Ansible manages.
+
+For a Kubernetes object, see which field managers own the field. Each tool writes under its own manager name:
+
+```console
+$ kubectl get deployment <name> -n <namespace> --show-managed-fields -o yaml
+```
+
+For a file on a host, check whether something other than Ansible wrote it last. Compare its change time with the last Ansible run, and search the image and cloud-init data for the file name:
+
+```console
+$ sudo grep -rl '<file-path>' /etc/cloud /var/lib/cloud/instance
+```
+
+Fix: choose one owner, release the resource from the other tool without deleting it, and ignore fields that a controller changes on purpose (`ignore_changes` in Terraform, `ignoreDifferences` in Argo CD, removing the field from Git in Flux). [A Field Keeps Reverting After Each Reconcile](/docs/flux/#a-field-keeps-reverting-after-each-reconcile) and [App Shows OutOfSync Again Right After Every Sync](/docs/argocd/#app-shows-outofsync-again-right-after-every-sync) have the controller-specific steps.
+
+##### A Terraform Change Reverts Within Minutes
+
+Symptom: `terraform apply` succeeds and changes a Kubernetes object, a node pool size or a cloud setting, and a few minutes later the old value is back.
+
+Cause: a continuous tool owns the same thing and reconciled after your apply. It is usually a GitOps controller with self-heal, the cluster autoscaler, or Crossplane managing the same cloud resource.
+
+Find the continuous owner. For a Kubernetes object, the managed-fields command in the previous entry names it. For a cloud resource, list every Crossplane managed resource with its external name, and look for the resource Terraform changed:
+
+```console
+$ kubectl get managed -A
+```
+
+Fix: make the change in the owner's declaration (a Git commit for Flux or Argo CD, the managed resource for Crossplane) and remove the resource from Terraform with `state rm` or a `removed` block. For an autoscaled field, add it to `ignore_changes` in Terraform.
+
+##### A Hand Fix Disappeared After the Next Run
+
+Symptom: someone changed a setting by hand during an incident. After the next Ansible run, Terraform apply or GitOps reconcile, the change is gone and the incident returns.
+
+Cause: the declaration still holds the old value. The tool did its job: it put the declared state back.
+
+Confirm which tool reverted it. Read the change list from the last run: the Ansible play recap and `--diff` output, the Terraform apply log, or the controller's events:
+
+```console
+$ flux events --for Kustomization/<name> -n flux-system
+```
+
+Fix: write every emergency change into the declaration as soon as the incident is stable, in the same day. If you must stop a tool from undoing a fix while you prepare the commit, pause it on purpose and record that you did: `flux suspend kustomization <name>`, or turn off automated sync in Argo CD. Resume it after the commit lands.
+
+##### Plan Fails Because the State Is Locked
+
+Symptom: `tofu plan` or `terraform plan` fails with `Error acquiring the state lock`, or `pulumi up` reports that the stack is locked.
+
+Causes: another run is in progress, often a scheduled drift check or a pipeline job; or a run died and left its lock behind.
+
+Read the lock information in the error (who, which operation, when), then check the pipeline for a running job before you touch the lock. Fix: wait for the running job, or, only when you have confirmed the owner is gone, release the lock as [Error Acquiring the State Lock](/docs/terraform/#error-acquiring-the-state-lock) or [A Self-Managed Backend Reports the Stack Is Locked](/docs/pulumi/#a-self-managed-backend-reports-the-stack-is-locked) shows. Give scheduled drift checks their own time window so they do not collide with deploys.
+
+##### The State File Is Lost or Damaged
+
+Symptom: a plan wants to create every resource again, or init fails to read the state.
+
+Causes: the backend was changed or deleted, someone ran with a local backend by mistake, or a write was interrupted.
+
+List the resources in the state that the working directory reads. An empty list or a read error confirms the problem; then compare the `backend` block with the one in version control:
+
+```console
+$ tofu state list
+```
+
+Fix: do not apply. An apply against empty state creates duplicates or fails on name conflicts. Restore the state from the backend's versioning (enable object versioning on the state bucket before you need it), or rebuild it with `import` blocks for each resource. Then run a plan and confirm it shows no changes. Real resources are not deleted when state is lost, only forgotten.
+
+##### Deploys Wait Behind a Long Ansible Run
+
+Symptom: every deploy, even a one-line change, waits 30 minutes or more for a full Ansible run over every host.
+
+Causes: one playbook covers every role and host; Ansible is doing work that belongs in an image; or connection settings are slow.
+
+Time each task to see where the run spends its time. The `ansible.posix.profile_tasks` callback prints a per-task timing summary:
+
+```console
+$ ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks ansible-playbook -i <inventory> <playbook>.yml
+```
+
+Fix: move slow, rarely changing work (package installs, hardening) into the image, so hosts start correct. Split the playbook by role and run only what changed, with `--limit` and `--tags`. Move application deploys out of Ansible into the GitOps controller. Tune connections as [Runs Are Slow](/docs/ansible/#runs-are-slow) shows.
+
+##### Ansible Configures the Wrong Hosts or None
+
+Symptom: a playbook skips new machines, or tries to reach machines that no longer exist.
+
+Cause: the inventory was generated from an older state, or by hand, and is out of date with what OpenTofu created.
+
+Compare the hosts in the inventory with the hosts in the current output:
+
+```console
+$ ansible-inventory -i inventory.json --graph
+```
+
+Fix: generate the inventory from `tofu output -json` in the same pipeline job that runs Ansible, as in [Try the OpenTofu to Ansible Hand-Off](#try-the-opentofu-to-ansible-hand-off), or switch to a dynamic inventory plugin.
+
+##### Removing a Resource From Code Deleted the Real Resource
+
+Symptom: during a migration, you deleted a resource from one tool's code, and the real database, bucket or workload was destroyed.
+
+Cause: you skipped the release step. Terraform destroys what its code no longer declares, a pruning GitOps controller deletes what Git no longer holds, and deleting a Crossplane managed resource deletes the external resource.
+
+Check what the next run would delete before you merge any migration change:
+
+```console
+$ tofu plan
+```
+
+Fix: restore from backup ([the Backup and Recovery manual](/docs/backup_recovery/)). Then follow the release column of the table in [Move a Layer From One Tool to Another](#move-a-layer-from-one-tool-to-another) for the rest of the move.
+
+#### Quick Reference
+
+##### Default Owner per Layer
+
+| Layer | Default Owner | Continuous? |
+| --- | --- | --- |
+| Machines and firmware | Provisioning system over Redfish | No |
+| Node images and first boot | Packer or image-builder, cloud-init | No |
+| Host operating system | Ansible | No; add a scheduled check |
+| Cloud and network resources | OpenTofu or Terraform | No; add a scheduled plan |
+| Self-service cloud resources | Crossplane | Yes |
+| Clusters | OpenTofu (managed cloud) or Cluster API (owned hardware) | Cluster API: yes |
+| Platform services and applications | Helm charts through Argo CD or Flux | Yes |
+
+##### Drift Checks
+
+| Tool | Command | Drift Signal |
+| --- | --- | --- |
+| OpenTofu or Terraform | `tofu plan -detailed-exitcode` | Exit code 2 |
+| Pulumi | `pulumi preview --expect-no-changes` | Non-zero exit |
+| Ansible | `ansible-playbook <playbook>.yml --check --diff` | `changed` count in the recap |
+| Argo CD | `argocd app diff <app>` | Exit code 1 |
+| Flux | `flux diff kustomization <name> --path <dir>` | Exit code 1 |
+| Kubernetes object owners | `kubectl get <kind> <name> -n <namespace> --show-managed-fields -o yaml` | More than one manager on a field |
+
+##### Release Without Deleting
+
+| Tool | Command or Setting |
+| --- | --- |
+| Terraform or OpenTofu | `tofu state rm <addr>`, or a `removed` block with `lifecycle { destroy = false }` |
+| Argo CD | `argocd app delete <app> --cascade=false` |
+| Flux | `kustomize.toolkit.fluxcd.io/prune: disabled` on the object |
+| Crossplane | `managementPolicies` without `Delete`, for example `["Observe"]` |
+| Ansible | Delete the task; nothing is recorded |
+
+##### Hand-Off Commands
+
+| Job | Command |
+| --- | --- |
+| Export an output as an inventory | `tofu output -json ansible_inventory > inventory.json` |
+| Check what Ansible sees | `ansible-inventory -i inventory.json --graph` |
+| Import Terraform state into Pulumi | `pulumi import --from terraform ./terraform.tfstate` |
+| Move Cluster API objects to a new management cluster | `clusterctl move --to-kubeconfig=<target-kubeconfig>` |
+
+#### Sources
+
+- [Terraform license file at v1.17.3](https://github.com/hashicorp/terraform/blob/v1.17.3/LICENSE): BUSL 1.1 terms, IBM as licensor, the additional use grant, and the four-year change to MPL 2.0.
+- [Terraform releases](https://github.com/hashicorp/terraform/releases) and [OpenTofu releases](https://github.com/opentofu/opentofu/releases): versions 1.17.3 and 1.13.11 and their dates.
+- [Terraform plan command](https://developer.hashicorp.com/terraform/cli/commands/plan): `-detailed-exitcode` exit codes and refresh-only mode.
+- [Terraform output values](https://developer.hashicorp.com/terraform/language/values/outputs): sensitive outputs stored in state and printed in plain text by `-json`.
+- [Terraform lifecycle meta-argument](https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle): `ignore_changes` for fields another process manages. [OpenTofu resource syntax](https://opentofu.org/docs/language/resources/syntax/): the `removed` block with `lifecycle.destroy = false`.
+- [OpenTofu 1.11.0 release announcement](https://opentofu.org/blog/opentofu-1-11-0): ephemeral resources and write-only attributes.
+- [Pulumi migration from Terraform](https://www.pulumi.com/docs/iac/guides/migration/migrating-to-pulumi/from-terraform/): `pulumi convert --from terraform` and `pulumi import --from terraform`.
+- [Pulumi preview command](https://www.pulumi.com/docs/iac/cli/commands/pulumi_preview/): `--expect-no-changes`.
+- [ansible-core releases](https://github.com/ansible/ansible/releases) and [license](https://github.com/ansible/ansible/blob/devel/COPYING): version 2.22.1 and GPL v3.
+- [cloud.terraform collection](https://github.com/ansible-collections/cloud.terraform): inventory plugins that read Terraform state.
+- [OpenTofu](https://www.cncf.io/projects/opentofu/), [Crossplane](https://www.cncf.io/projects/crossplane/), [Helm](https://www.cncf.io/projects/helm/), [Argo](https://www.cncf.io/projects/argo/) and [Flux](https://www.cncf.io/projects/flux/) on cncf.io: OpenTofu sandbox since 2025-04-23, the others graduated.
+- [Uninstall Crossplane guide](https://docs.crossplane.io/latest/guides/uninstall-crossplane/): `kubectl get managed` lists every managed resource.
+- [Argo CD diffing customization](https://argo-cd.readthedocs.io/en/stable/user-guide/diffing/) and [sync options](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/): `ignoreDifferences` and `RespectIgnoreDifferences=true`.
+- [argocd app delete reference](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_delete/): the `--cascade` flag, default true.
+- [Flux Kustomization reference](https://fluxcd.io/flux/components/kustomize/kustomizations/): the `ssa` apply policies and the `prune: disabled` annotation.
+- [clusterctl move](https://cluster-api.sigs.k8s.io/reference/clusterctl/commands/move): moving Cluster API objects between management clusters and its stated limits as a backup tool.
+- Release pages for [Pulumi](https://github.com/pulumi/pulumi/releases), [Crossplane](https://github.com/crossplane/crossplane/releases), [Helm](https://github.com/helm/helm/releases), [Argo CD](https://github.com/argoproj/argo-cd/releases), [Flux](https://github.com/fluxcd/flux2/releases), [Cluster API](https://github.com/kubernetes-sigs/cluster-api/releases), [Packer](https://github.com/hashicorp/packer/releases) and [cloud-init](https://github.com/canonical/cloud-init/releases): the versions and dates in About This Manual.
+- [Kubernetes image-builder CAPI images](https://image-builder.sigs.k8s.io/capi/capi.html): Packer and Ansible as build tools, and the default pinned Packer 1.9.5.
+- [Packer license file at v1.16.3](https://github.com/hashicorp/packer/blob/v1.16.3/LICENSE): BUSL 1.1 for Packer 1.10.0 and later.
+- [cloud-init boot stages](https://docs.cloud-init.io/en/latest/explanation/boot.html), [module reference](https://docs.cloud-init.io/en/latest/reference/modules.html) and [NoCloud data source](https://docs.cloud-init.io/en/latest/reference/datasources/nocloud.html): first-boot behavior, per-instance and per-boot module frequency, and configuration from a `CIDATA` disk without a metadata service.
+- [cloud-init license](https://github.com/canonical/cloud-init/blob/main/LICENSE): dual GPL v3 and Apache 2.0.
+- [OpenTofu container image](https://opentofu.org/docs/intro/install/docker/): the `ghcr.io/opentofu/opentofu` image used in the hand-off example.
+
+
 ### Bare Metal and Hypervisors Field Manual
 
 #### About This Manual
@@ -34123,7 +38312,7 @@ Whatever you choose, keep three servers as the minimum for anything that must su
 
 #### About This Manual
 
-This manual covers the Terraform command line in daily work: installing it, the init, plan and apply cycle, variables and outputs, state and how to repair it, workspaces, managing a Helm release from Terraform, providers on a disconnected network, and the failures you meet most. It also covers OpenTofu, the open source fork, and says where the two differ. It leaves out writing providers, HCP Terraform, and Terraform Stacks. You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the vocabulary of the most common one), and your configuration in version control (see [the Git manual](/docs/git/)).
+This manual covers the Terraform command line in daily work: installing it, the init, plan and apply cycle, variables and outputs, state and how to repair it, drift and state locks, workspaces, managing a Helm release from Terraform, providers on a disconnected network, and the failures you meet most. It also covers OpenTofu, the open source fork, and says where the two differ. It leaves out writing providers, HCP Terraform, and Terraform Stacks. You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the vocabulary of the most common one), and your configuration in version control (see [the Git manual](/docs/git/)).
 
 It was checked against official documentation on 2026-12-09. It was written against **Terraform 1.17** (1.17.3, released 2026-12-02) and **OpenTofu 1.13** (1.13.11, released 2026-11-30). The [Manage a Helm Release From Terraform](#manage-a-helm-release-from-terraform) section pins the [`hashicorp/helm` provider](https://registry.terraform.io/providers/hashicorp/helm/latest) version 3.3.0, checked against the provider's own releases on 2026-12-12. Recent features carry the version that introduced them. Placeholders sit in angle brackets; `<addr>` is a resource address, defined in the next section. If a run failed, go to [When It Breaks](#when-it-breaks). If you are new to Terraform, read [What It Is](#what-it-is) and then [Plan and Apply](#plan-and-apply). For the commands you use every day, go to [Quick Reference](#quick-reference).
 
@@ -34737,6 +38926,150 @@ Delete a workspace you are not currently on:
 $ terraform workspace delete staging
 ```
 
+#### Keep State Accurate: Drift and Lock Contention
+
+Once several people and pipelines share one state, two problems appear. The state stops matching the real infrastructure, which is called drift. And two runs try to write the same state at the same time, which is called lock contention. This section shows how to detect each one, how to recover, and how to arrange state so both happen less often.
+
+##### What Drift Is
+
+Drift is any difference between the real infrastructure and what the state records. It happens when someone changes an object outside Terraform: an engineer edits a firewall rule in the cloud console, an autoscaler changes an instance count, or another tool adds a tag. For example, the state says a security group allows port 443 only, and someone adds port 22 by hand. The next `terraform plan` refreshes the state, sees port 22, and proposes to remove it. Nobody asked for that change in code, so the plan surprises the reviewer.
+
+##### Detect Drift With a Refresh-Only Plan
+
+A refresh-only plan reads every object from the API and compares it with the state. It does not propose any change to the infrastructure, so it shows drift on its own, without the changes your code would make.
+
+Show drift without proposing fixes:
+
+```console
+$ terraform plan -refresh-only
+```
+
+The output starts with `Note: Objects have changed outside of Terraform` and lists each changed object, for example `# aws_security_group.web has been changed` or `# local_file.motd has been deleted`. When nothing drifted, it prints `No changes. Your infrastructure still matches the configuration.`
+
+Add `-detailed-exitcode` to use the result in a script. The exit code is 0 for no drift, 1 for an error and 2 for drift:
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode
+```
+
+##### Check for Drift on a Schedule
+
+Drift that nobody looks for appears in the middle of an unrelated change, when the reviewer is least ready for it. Run the refresh-only plan on a schedule instead, for example every night, and alert on exit code 2. The [Pipelines manual](/docs/pipelines/#actions-choose-what-starts-a-workflow) shows the `schedule` trigger for GitHub Actions.
+
+A scheduled drift job needs read access to the state and to every API the configuration reads. It never needs write access, because it never applies. Give it its own read-only role, separate from the role that applies.
+
+A refresh-only plan still takes the state lock while it runs, so a slow drift check can block a real apply. Add `-lock-timeout` to both jobs, so each one waits for the other instead of failing:
+
+```console
+$ terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m
+```
+
+##### Decide Which Side Wins
+
+Every drift report needs a decision: does the real infrastructure win, or does the code win? Ask who made the change and why before you run anything.
+
+- **The code wins** when the change was a mistake or a temporary fix that is no longer needed. Run a normal `terraform plan` and `terraform apply`. Terraform changes the object back to match the code.
+- **The real infrastructure wins** when the change was correct and must stay, such as an emergency firewall rule. Update the configuration to match it first. Then run `terraform plan` and confirm it reports no changes for that object.
+- **Record the change in state only** when you want the state to show the real values before the code catches up. Run `terraform apply -refresh-only`, as [Plan Shows Changes Nobody Made](#plan-shows-changes-nobody-made) shows. The next normal plan still proposes to undo the change until the code matches.
+
+##### When `ignore_changes` Helps and When It Hides a Problem
+
+The `lifecycle` block's `ignore_changes` argument tells Terraform to ignore differences in the listed attributes when it plans an update. Terraform still uses those attributes when it creates the object. `ignore_changes = all` ignores every attribute, so Terraform creates and destroys the object but never updates it.
+
+Use it when another system owns an attribute by design. A common case is the desired count of an autoscaling group that an autoscaler changes all day:
+
+```hcl
+resource "aws_autoscaling_group" "web" {
+  # ...
+  desired_capacity = 2
+
+  lifecycle {
+    ignore_changes = [desired_capacity]
+  }
+}
+```
+
+`ignore_changes` is a warning sign when it covers an attribute that a person changes by hand. Each new entry then hides drift instead of fixing its cause, and the code no longer describes the real object. If a list grows every month, or if it contains `all`, find out who changes those attributes and move that work into code or into the system that owns it.
+
+##### How State Locking Works
+
+A state lock is a marker that says "one run is writing this state now". Terraform takes the lock automatically for `plan`, `apply`, the `state` commands and every other operation that could write state, and releases it when the operation ends. A second run that finds the lock fails at once with `Error acquiring the state lock`, unless you add `-lock-timeout`, which makes it wait. Without the lock, two runs could each write their own version of the state, and the second write would lose the first run's changes.
+
+Each backend stores the lock in its own way. When a run dies without releasing the lock, this is what stays behind:
+
+| Backend | Where the Lock Lives | What a Stuck Lock Looks Like |
+| --- | --- | --- |
+| Local | An operating system lock on the state file, plus `.terraform.tfstate.lock.info` beside it | The lock ends when the process ends; a stuck local lock means the process still runs |
+| S3 with `use_lockfile = true` | An object named after the state key plus `.tflock`, such as `network/terraform.tfstate.tflock` | That `.tflock` object remains in the bucket |
+| S3 with `dynamodb_table` | An item in the DynamoDB table whose `LockID` is `<bucket>/<key>` and whose `Info` attribute holds the lock details | That item remains in the table |
+| `azurerm` | An infinite lease on the state blob, with the lock details in the blob metadata key `terraformlockid` | The blob shows a lease state of leased |
+| `gcs` | An object named `<prefix>/<workspace>.tflock`, such as `network/default.tflock` | That `.tflock` object remains in the bucket |
+
+Terraform deprecates DynamoDB locking for the S3 backend and recommends `use_lockfile`. During a move from one to the other, you can set both: a run must then take both locks. OpenTofu supports both S3 methods and has no plan to deprecate DynamoDB locking.
+
+The S3 lock file needs its own permissions. The role that runs Terraform needs `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on the `.tflock` object, not only on the state object.
+
+##### Recognize a Stuck Lock
+
+Every lock error prints the same block of lock information. This is one from a second run that started while an apply was still running:
+
+```text
+Error: Error acquiring the state lock
+
+Error message: resource temporarily unavailable
+Lock Info:
+  ID:        a98944e6-0044-4180-81d2-f4d73a78ff07
+  Path:      terraform.tfstate
+  Operation: OperationTypeApply
+  Who:       ci@runner-7
+  Version:   1.17.3
+  Created:   2026-12-12 19:57:44.530109501 +0000 UTC
+  Info:
+```
+
+The `Error message` line depends on the backend; the block below it is the same for all of them. `ID` identifies this lock. `Operation` says what the holder was doing, `Who` names the user and host, and `Created` says when it started. A lock that is a few minutes old and belongs to a running CI job is normal contention: wait. A lock that is hours old and belongs to a CI job that was cancelled, or to a laptop that went to sleep, is a stuck lock.
+
+To read a stuck DynamoDB lock directly, fetch its item. Replace the bucket and key with your own:
+
+```console
+$ aws dynamodb get-item --table-name <lock-table> --key '{"LockID": {"S": "example-tfstate/network/terraform.tfstate"}}'
+```
+
+##### When It Is Safe to Release a Lock by Hand
+
+`terraform force-unlock` removes a lock from the backend. It does not touch the infrastructure or the state contents. The Terraform documentation says to use it only to release your own lock when automatic release failed, because releasing a lock that a live run holds lets two runs write the state at once.
+
+Release a lock only after all three of these are true:
+
+1. The process named in `Who` has stopped. Check the CI job's status, or ask the person.
+2. No other run started after it. Check CI for queued or running jobs on the same state.
+3. You have a fresh backup of the state, taken with `terraform state pull`.
+
+Then release it with the ID from the error message:
+
+```console
+$ terraform force-unlock <lock-id>
+```
+
+The command asks for confirmation; `-force` skips the question. The lock ID works as a one-time token: the backend releases only the lock with that ID, so an ID copied from an old error does not release a newer lock.
+
+`force-unlock` does not work on the local backend from another process. The operating system releases a local lock when the process that holds it exits. If a local state stays locked, find and stop that process.
+
+If the stopped run was an apply, it may have changed real objects without saving them to state. After you release the lock, run `terraform plan` and read it closely before any apply. [Apply Failed Partway Through](#apply-failed-partway-through) covers the cleanup.
+
+##### Split State to Reduce Contention
+
+One lock covers one state. When one state holds the network, the cluster and every application, any change to any of them blocks all the others, and every plan refreshes every object. Splitting the configuration into several root modules, each with its own state key, gives each part its own lock and a shorter refresh.
+
+Split along lines where change rates and owners differ. A common split has three states: `network/terraform.tfstate` changes a few times a year, `cluster/terraform.tfstate` changes monthly, and one state per application changes daily. A slow application apply then never blocks an urgent network fix. A smaller state also limits what one bad apply can damage.
+
+Splitting adds one cost: one state now needs values from another, such as a subnet ID. Two ways to pass them:
+
+- Publish the value somewhere the consumer can read it, such as a DNS record, a parameter store entry or an object in a bucket, and read it with a data source. The Terraform documentation recommends this.
+- Read the other state's root outputs with the `terraform_remote_state` data source. This works, but the reader needs read access to the whole state, which often holds secrets, as [A Secret Appears in Plan Output or State](#a-secret-appears-in-plan-output-or-state) explains.
+
+To move existing resources from one state to another without re-creating them, use a `removed` block with `destroy = false` in the old configuration and an `import` block in the new one. Both go through plan and review. [Edit the State: Move, Forget and Adopt Resources](#edit-the-state-move-forget-and-adopt-resources) shows both blocks.
+
 #### Destroy Infrastructure
 
 Destroy is plan and apply in reverse: it deletes everything the state tracks. Use it to remove a test environment you no longer need. Preview it before you run it, and check the directory and workspace first.
@@ -34964,6 +39297,8 @@ Release the dead lock using the ID from the error:
 $ terraform force-unlock <lock-id>
 ```
 
+[When It Is Safe to Release a Lock by Hand](#when-it-is-safe-to-release-a-lock-by-hand) lists the checks to make first, and [How State Locking Works](#how-state-locking-works) shows where each backend keeps its lock. If locks collide every day, split the state as [Split State to Reduce Contention](#split-state-to-reduce-contention) describes.
+
 ##### Plan Shows Changes Nobody Made
 
 Symptom: plan wants to change attributes you did not touch. The two causes: someone changed the real infrastructure outside Terraform (this is called drift), or a provider upgrade changed a default.
@@ -34980,7 +39315,7 @@ Accept the real values into state when the manual change should stay. Then edit 
 $ terraform apply -refresh-only
 ```
 
-If the configuration should win instead, run a normal apply and Terraform reverts the drift. Decide which side is correct before running either. If nothing changed in the real infrastructure, compare `terraform version` against the last good run and read the provider's changelog.
+If the configuration should win instead, run a normal apply and Terraform reverts the drift. Decide which side is correct before running either; [Decide Which Side Wins](#decide-which-side-wins) walks through the choice. If nothing changed in the real infrastructure, compare `terraform version` against the last good run and read the provider's changelog.
 
 ##### Plan Wants to Replace a Resource
 
@@ -35156,6 +39491,8 @@ A secret that reached a state file others could read is leaked: rotate it. [The 
 | CI change gate (exit 2 = changes) | `terraform plan -detailed-exitcode` |
 | Show drift only | `terraform plan -refresh-only` |
 | Accept drift into state | `terraform apply -refresh-only` |
+| Scheduled drift check (exit 2 = drift) | `terraform plan -refresh-only -detailed-exitcode -lock-timeout=10m` |
+| Wait for a held lock instead of failing | add `-lock-timeout=<duration>` |
 | Replace one resource | `terraform plan -replace=<addr>` |
 | Preview a destroy | `terraform plan -destroy` |
 | Read an output in a script | `terraform output -raw <name>` |
@@ -35194,7 +39531,11 @@ For OpenTofu, replace `terraform` with `tofu` and `registry.terraform.io` with `
 - [The lifecycle meta-argument](https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle): `prevent_destroy`, `create_before_destroy` and `ignore_changes`.
 - [State and state commands](https://developer.hashicorp.com/terraform/cli/state): state inspection, surgery, lineage and push rules.
 - [Import blocks](https://developer.hashicorp.com/terraform/language/import) and [refactoring with moved and removed blocks](https://developer.hashicorp.com/terraform/language/modules/develop/refactoring): declarative state changes.
-- [S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3): `use_lockfile` and the deprecated DynamoDB locking.
+- [S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3): `use_lockfile`, the `.tflock` object and its permissions, and the deprecated DynamoDB locking.
+- [State locking](https://developer.hashicorp.com/terraform/language/state/locking): when Terraform locks, the lock ID, and when to release a lock by hand. The `force-unlock` page in the CLI command reference adds that another process cannot release a local state lock.
+- [The `terraform_remote_state` data source](https://developer.hashicorp.com/terraform/language/state/remote-state-data): full state access for readers and the recommendation to publish shared values elsewhere.
+- [`azurerm` backend](https://developer.hashicorp.com/terraform/language/backend/azurerm), [`gcs` backend](https://developer.hashicorp.com/terraform/language/backend/gcs) and the [backend source code](https://github.com/hashicorp/terraform/tree/main/internal/backend/remote-state): blob lease locking with `terraformlockid` metadata, the GCS `.tflock` object and the DynamoDB `LockID` item.
+- [OpenTofu S3 backend](https://opentofu.org/docs/language/settings/backends/s3/): S3 lock files, DynamoDB locking kept without deprecation, and both methods together.
 - [Dependency lock file](https://developer.hashicorp.com/terraform/language/files/dependency-lock) and [CLI configuration file](https://developer.hashicorp.com/terraform/cli/config/config-file): lock file behavior, provider mirrors and `provider_installation`.
 - [Debugging Terraform](https://developer.hashicorp.com/terraform/internals/debugging): `TF_LOG`, `TF_LOG_CORE`, `TF_LOG_PROVIDER` and `TF_LOG_PATH`.
 - [Provisioners](https://developer.hashicorp.com/terraform/language/provisioners): HashiCorp's guidance to exhaust alternatives before using provisioners.
@@ -47499,7 +51840,7 @@ Symptom: the handshake completes, and the application returns 401 or 403. This i
 
 #### About This Manual
 
-This manual covers storing and delivering credentials on a Kubernetes platform: finding where secrets leak, hardening Kubernetes Secrets, and running the tools that keep plaintext out of git and etcd. Those tools are Sealed Secrets, SOPS with age, External Secrets Operator, OpenBao and HashiCorp Vault (which share a command surface), the Secrets Store CSI Driver and Reloader. It assumes you know [Kubernetes](/docs/kubernetes/) objects and [Helm](/docs/helm/). Signing keys for container images are covered in the [Cosign Field Manual](/docs/cosign/), TLS certificate issuance in the [cert-manager Field Manual](/docs/cert_manager/), and replacing static credentials with workload identity in the [SPIRE Field Manual](/docs/spire/). If a secret has leaked, go first to [A Secret Was Committed to Git](#a-secret-was-committed-to-git). To pick a tool, start at [Choose a Delivery Pattern](#choose-a-delivery-pattern). If an application still uses an old value, go to [Pod Gets a Stale Secret](#pod-gets-a-stale-secret).
+This manual covers storing and delivering credentials on a Kubernetes platform: finding where secrets leak, hardening Kubernetes Secrets, and running the tools that keep plaintext out of git and etcd. Those tools are Sealed Secrets, SOPS with age, External Secrets Operator, OpenBao and HashiCorp Vault (which share a command surface), the Secrets Store CSI Driver and Reloader. It assumes you know [Kubernetes](/docs/kubernetes/) objects and [Helm](/docs/helm/). Signing keys for container images are covered in the [Cosign Field Manual](/docs/cosign/), TLS certificate issuance in the [cert-manager Field Manual](/docs/cert_manager/), and replacing static credentials with workload identity in the [SPIRE Field Manual](/docs/spire/). If a secret has leaked, go first to [A Secret Was Committed to Git](#a-secret-was-committed-to-git). To pick a tool, start at [Choose a Delivery Pattern](#choose-a-delivery-pattern); if Flux or Argo CD applies your configuration from Git, continue to [Choose a Pattern When Your Configuration Lives in Git](#choose-a-pattern-when-your-configuration-lives-in-git). If an application still uses an old value, go to [Pod Gets a Stale Secret](#pod-gets-a-stale-secret).
 
 It was written against **External Secrets Operator v2.15.0** (released 2026-11-10, Helm chart 2.15.0), **Sealed Secrets v0.41.2** (2026-10-26, Helm chart 2.22.0), **SOPS v3.13.3** (2026-07-23), **age v1.4.0** (2026-12-01), **OpenBao v2.7.3** (2026-11-19, Helm chart 0.30.8), **Vault 2.2.2** (2026-11-12, Helm chart 0.35.0), **Secrets Store CSI Driver v1.6.2** (2026-11-05, Helm chart 1.6.2) and **Reloader v1.4.25** (2026-11-20, Helm chart 2.2.21). Every command, flag and configuration key was checked against each project's official documentation and repository on 2026-12-12. Every value shown as `<password>`, `<token>` or `<api-key>` is a placeholder. The `$` is the shell prompt; do not type it.
 
@@ -47707,6 +52048,51 @@ Kubernetes Secrets alone leave two gaps: the value must come from somewhere, and
 **Inject at runtime** when the secret must never sit in etcd. This pattern requires that the application reads files, and it makes Pod startup depend on the store being reachable. The Secrets Store CSI Driver is a Container Storage Interface (CSI) driver: a volume plugin that fetches values from the store and mounts them as files.
 
 Most platforms run two patterns: a store with ESO for most credentials, and encrypt-in-git for the bootstrap secrets that the store itself needs before it can start.
+
+#### Choose a Pattern When Your Configuration Lives in Git
+
+GitOps is the practice of keeping the desired state of a cluster in a Git repository and letting a controller, such as [Flux](/docs/flux/) or [Argo CD](/docs/argocd/), apply what Git holds. Everything the cluster runs must then come from Git, including the reference to every secret. Git must never hold a secret as plain text, because every clone keeps every commit forever. So each pattern answers one question differently: what goes into Git in place of the secret?
+
+This section compares the tools in this manual for that case. Each row links to the section that sets the tool up. The terms used in the tables:
+
+- **What Git holds**: the file you commit.
+- **Plaintext lives in**: every place the readable value exists while the system runs.
+- **Who can decrypt**: who can turn what Git holds, or what the cluster holds, back into the value.
+
+| Pattern | What Git Holds | Plaintext Lives In | Who Can Decrypt |
+| --- | --- | --- | --- |
+| [Sealed Secrets](#sealed-secrets) | A `SealedSecret`: ciphertext for one cluster | etcd, as a Kubernetes Secret | The controller, with its private key; anyone holding a key backup; anyone who can read the resulting Secret |
+| [SOPS decrypted by Flux](#decrypt-sops-files-in-flux) | Manifests with encrypted values | etcd, as a Kubernetes Secret | Every age recipient: the people listed in `.sops.yaml` and the cluster's identity |
+| SOPS with the helm-secrets plugin | Encrypted Helm values files | The machine that runs `helm upgrade`, the Helm release Secret, and etcd | Every age recipient; anyone who can read the release Secret with `helm get values` |
+| [SOPS or other plugins in Argo CD](#decrypt-sops-files-in-argo-cd) | Encrypted files, or placeholders a plugin fills | The Argo CD repo server and its Redis cache, and etcd | Every recipient; the repo server; anyone with access to the repo server's API or its Redis cache |
+| [External Secrets Operator](#external-secrets-operator) with a store | An `ExternalSecret` that names a store path; no secret material | The store and etcd | Anyone the store's policies allow; ESO's service account; anyone who can read the resulting Secret |
+| [Secrets Store CSI Driver](#secrets-store-csi-driver) | A `SecretProviderClass` that names a store path | The store and a memory-backed volume in the Pod; etcd only if syncing is on | Anyone the store's policies allow; anyone who can run `kubectl exec` in the Pod |
+| [Vault or OpenBao Agent injection](#inject-secrets-with-an-agent-sidecar) | Pod annotations that name a role and a store path | The store and a memory-backed volume in the Pod | Anyone the store's policies allow; anyone who can run `kubectl exec` in the Pod |
+
+The helm-secrets plugin decrypts SOPS-encrypted values files at the moment Helm reads them, for example `helm upgrade <release> <chart> -f secrets://secrets.yaml`. Under Helm 4 it installs as three signed plugins (`secrets`, `secrets-getter` and `secrets-post-renderer`), version 4.7.11 on 2026-12-12; its installation page lists the URLs. Because Helm stores every value in the release Secret, a value decrypted this way also sits in that Secret, as [Secrets in Logs and Helm Releases](#secrets-in-logs-and-helm-releases) explains.
+
+The second table compares what each pattern costs to run:
+
+| Pattern | Rotate a Value | Recover After Losing the Cluster | Fit for an Air-Gapped Network |
+| --- | --- | --- | --- |
+| Sealed Secrets | Seal the new value and commit it | Restore the sealing key backup first, or every `SealedSecret` in Git is lost | Works fully offline |
+| SOPS with Flux or helm-secrets | `sops set` or `sops edit`, then commit | Keep at least two people's identities and a backup of the cluster identity; Git holds everything else | Works fully offline |
+| SOPS or plugins in Argo CD | The same as SOPS, plus a sync | The same as SOPS, plus the plugin setup on the repo server | Works offline; the plugin images must be mirrored |
+| External Secrets Operator | Write the store; the Secret changes within `refreshInterval` | Restore the store from its backup; Git rebuilds the `ExternalSecret` objects | Needs a store inside the network and mirrored images |
+| Secrets Store CSI Driver | Write the store; files change only if rotation is on, after `rotationPollInterval` | Restore the store from its backup | Needs a store inside the network and mirrored images; Pods cannot start while the store is down |
+| Agent injection | Write the store; the agent renders static secrets again every 5 minutes by default and renews leased ones before they expire | Restore the store from its backup | Needs a store inside the network and mirrored images; Pods cannot start while the store is down |
+
+No pattern restarts the application for you. Every rotation still ends with the steps in [Rotate a Credential Without an Outage](#rotate-a-credential-without-an-outage).
+
+How to choose:
+
+- **One cluster, small team, no store:** Sealed Secrets or SOPS with Flux. Choose SOPS when people need to read or edit values offline, or when the same files serve more than one cluster. Choose Sealed Secrets when nobody should be able to decrypt outside the cluster.
+- **Several clusters, or credentials that other systems also use:** External Secrets Operator with a store. Git then holds no secret material at all, and the store keeps one audit trail.
+- **A value must never sit in etcd:** the CSI driver or agent injection, and only for applications that read files.
+- **Argo CD:** prefer a pattern that creates the Secret in the cluster (Sealed Secrets, ESO or the CSI driver). Argo CD's own documentation recommends against plugins that decrypt while it renders manifests, because the rendered plaintext stays in its cache.
+- **A disconnected network:** Sealed Secrets and SOPS need nothing outside the cluster. ESO, the CSI driver and agent injection need a store inside the network, as [Run Without Internet Access](#run-without-internet-access-air-gapped) describes.
+
+Whichever pattern you choose, the store or the encryption keys are now the most valuable thing on the platform. Back them up first: [Back Up and Renew the Sealing Keys](#back-up-and-renew-the-sealing-keys) for Sealed Secrets, at least two recipients for SOPS as [Add or Remove People and Rotate the Data Key](#add-or-remove-people-and-rotate-the-data-key) describes, and [Audit Requests and Back Up the Server](#audit-requests-and-back-up-the-server) for OpenBao.
 
 #### Sealed Secrets
 
@@ -48897,6 +53283,7 @@ The commands an operator returns to most, by tool:
 | New age identity, print its recipient | `age-keygen -o keys.txt`, `age-keygen -y keys.txt` |
 | Encrypt or edit in place | `sops encrypt -i <file>`, `sops edit <file>` |
 | Sync recipients, rotate data key | `sops updatekeys <file>`, `sops rotate -i <file>` |
+| Install with SOPS-encrypted values (helm-secrets) | `helm upgrade <release> <chart> -f secrets://<file>` |
 | Deploy ESO | `helm install external-secrets external-secrets/external-secrets --version 2.15.0 -n external-secrets --create-namespace -f values.yaml` |
 | Check an ESO store | `kubectl describe clustersecretstore <name>` |
 | Force an ESO refresh | `kubectl annotate es <name> force-sync=$(date +%s) --overwrite` |
@@ -48932,8 +53319,10 @@ Settings to remember:
 - [SOPS documentation](https://getsops.io/docs/) and [SOPS repository](https://github.com/getsops/sops) (usage, configuration, key groups, post-quantum age keys; v3.13.3, 2026-07-23)
 - [age](https://github.com/FiloSottile/age) and [age v1.4.0 release notes](https://github.com/FiloSottile/age/releases/tag/v1.4.0) (post-quantum default keys, `age-keygen -pq=false`; 2026-12-01)
 - [Ansible Vault guide](https://docs.ansible.com/projects/ansible/latest/vault_guide/vault.html) (file and single-value encryption, vault passwords, `rekey`)
+- [helm-secrets](https://github.com/jkroepke/helm-secrets), its [installation page](https://github.com/jkroepke/helm-secrets/wiki/Installation) and [releases](https://github.com/jkroepke/helm-secrets/releases) (decrypting values files with `secrets://`, the three signed Helm 4 plugins, v4.7.11 of 2026-11-12)
+- [Vault Agent templates](https://developer.hashicorp.com/vault/docs/agent-and-proxy/agent/template) (`static_secret_render_interval` default of 5 minutes and renewal of leased secrets)
 - [Flux SOPS guide](https://fluxcd.io/flux/guides/mozilla-sops/) (age key Secret, Kustomization decryption)
-- [Argo CD secret management](https://argo-cd.readthedocs.io/en/stable/operator-manual/secret-management/) and [KSOPS](https://github.com/viaduct-ai/kustomize-sops) (destination-cluster tools, KSOPS generator)
+- [Argo CD secret management](https://argo-cd.readthedocs.io/en/stable/operator-manual/secret-management/) and [KSOPS](https://github.com/viaduct-ai/kustomize-sops) (destination-cluster tools, why plugins expose secrets through the repo server and Redis, KSOPS generator)
 - [External Secrets Operator](https://external-secrets.io/latest/) (installation, ExternalSecret, stores, Vault and Kubernetes providers, refresh and creation policies; v2.15.0, 2026-11-10)
 - [`external-secrets/external-secrets` on Artifact Hub](https://artifacthub.io/packages/helm/external-secrets-operator/external-secrets) (the official chart)
 - [OpenBao documentation](https://openbao.org/docs/) and [releases](https://github.com/openbao/openbao/releases) (server, operator, kv, policies, Kubernetes auth, audit, raft, seals, agent; v2.7.3, 2026-11-19)
@@ -66521,6 +70910,1438 @@ $ kubectl get pods -l tekton.dev/pipelineRun=<run> -n <namespace>
 - [tkn command reference](https://github.com/tektoncd/cli/tree/main/docs/cmd) and [tkn releases](https://github.com/tektoncd/cli/releases): flags shown here and the 0.47.1 release.
 
 
+### Golden Path to Production Field Manual
+
+#### About This Manual
+
+This manual describes the whole route a change takes from a developer's commit to a running production service, built as one template that a platform team offers to every application team. It covers the ten stages of that route, what each stage proves and what makes it fail, the template itself (a reusable GitHub Actions workflow), promotion between environments, verification and rollback, delivery to disconnected sites, and how to measure the result. It does not teach pipeline mechanics such as triggers, runners, caching and debugging a run; [the CI/CD Pipelines manual](/docs/pipelines/) owns those. Each tool on the path has its own manual, linked where the tool first appears. Read [the Platform Engineering manual](/docs/platform_engineering/) for why a platform offers golden paths, and [the Git manual](/docs/git/) if pull requests and tags are new to you. To build a working path now, go to [Deploy the Golden Path](#deploy-the-golden-path). If an existing path is failing, go to [When It Breaks](#when-it-breaks).
+
+The examples were checked against official documentation on 2026-12-12. They pin `actions/checkout` v7.0.1, `actions/download-artifact` v8.0.2, `actions/attest` v4.2.2, `actions/create-github-app-token` v3.4.0, `docker/login-action` v4.8.0, `sigstore/cosign-installer` v4.1.4 with **cosign v3.1.6**, `aquasecurity/trivy-action` v0.36.0 with **Trivy v0.77.0**, and `anchore/sbom-action` v0.24.4 with **Syft v1.57.2**. Local checks use **actionlint 1.7.12**, **kubeconform v0.8.0**, the `registry:3.1.4` image and Go 1.27.5. The GitOps examples match **Argo CD 3.6.6**, **Flux 2.10.2**, **Kargo v1.12.8** and **Zarf v1.1.0**. The tool manuals go deeper: [cosign](/docs/cosign/), [Trivy](/docs/trivy/), [Argo CD](/docs/argocd/), [Flux](/docs/flux/), [Zarf](/docs/zarf/), [Harbor](/docs/harbor/) for a private registry, and [Kubernetes](/docs/kubernetes/) for the commands in the verification stage. In the examples, `example-org` is a GitHub organization, `hello` is the application, and `localhost:5000` is a registry on your workstation. The `$` is the shell prompt; do not type it.
+
+#### What a Golden Path Is
+
+A golden path is the supported, ready-made route for one common job. Here the job is "get a change into production." The platform team builds the route once, and every application team uses it by adding a short file to their repository. Teams that use it get building, testing, scanning, signing, deployment and rollback without building any of it themselves.
+
+Without a golden path, each team writes its own pipeline. Fifty teams produce fifty pipelines. Some scan images and some do not. Some deploy with a cluster administrator credential stored in CI (continuous integration, the service that runs the pipeline). When a security rule changes, someone must edit fifty pipelines. With one path, the platform team changes the template once, and every team receives the change when it moves to the new template version. [Golden Paths, Not Mandates](/docs/platform_engineering/#golden-paths-not-mandates) in the Platform Engineering manual explains why teams should choose the path because it is the easiest route, not because a policy forces them.
+
+A concrete example: a developer changes one line in the `hello` service and opens a pull request. The path builds an image, runs the tests and scans the image. A reviewer approves, and the change merges. The path pushes the image, signs it and writes its digest into the dev environment's manifest in Git. Argo CD sees the new commit and deploys it to the dev cluster. The next day a release lead approves a promotion. The path copies the same digest into the staging manifest, then into production, and a smoke test proves the service answers. Nobody rebuilt the image and nobody ran `kubectl` against production.
+
+##### Terms Used in This Manual
+
+| Term | Meaning |
+| --- | --- |
+| Commit SHA | The 40-character hash that names one Git commit, such as `a3aa05ae...`. |
+| Image tag | A name for an image that the owner can move to different content, such as `hello:1.4.2`. |
+| Digest | The SHA-256 hash of an image manifest, such as `sha256:017b...`. It identifies exact bytes and cannot point at anything else. |
+| SBOM | Software bill of materials: a list of every package inside the image. |
+| Provenance | A signed record of which repository, commit and workflow built an artifact. |
+| Attestation | A signed statement about a digest, such as its provenance or its SBOM, stored next to the image. |
+| GitOps | Deploying by changing files in Git; a controller in the cluster pulls Git and applies it. |
+| Environment repository | The Git repository that holds the manifests for dev, staging and production. |
+| Promotion | Moving a digest that passed one environment into the next environment. |
+| Reusable workflow | A GitHub Actions workflow that other workflows call with `workflow_call`. The golden path template is one. |
+| Caller workflow | The short workflow in an application repository that calls the template. |
+
+##### The Ten Stages
+
+Each stage proves one thing and leaves evidence that later stages and auditors can check. A stage that cannot prove its point stops the change.
+
+| Stage | What It Proves | What Fails It |
+| --- | --- | --- |
+| 1. Commit and pull request | A reviewed, signed change from a known person | Missing review, failing required check, unsigned commit |
+| 2. Build once | One image, identified by digest, built from one commit | Build error |
+| 3. Test | The code and the built image behave as expected | A failing unit, integration or contract test |
+| 4. Scan and SBOM | No known fixable vulnerability above the threshold; the contents are recorded | A finding above the threshold without an approved exception |
+| 5. Sign and attest | This workflow built this digest | Signing or attestation fails |
+| 6. Publish by digest | Every later stage uses the exact bytes that passed | A reference by tag instead of digest |
+| 7. Deploy to dev | The image runs in a real cluster, deployed from Git | Sync or health failure |
+| 8. Promote | The same digest moves forward with an approval record | Missing approval, signature check fails |
+| 9. Verify in production | Users get a healthy service | Rollout, health check, smoke test or SLO (service level objective) signal fails |
+| 10. Roll back | You can return to the last good state from Git | Not a stage that fails; it is the exit when stage 9 fails |
+
+Three rules hold across all ten stages:
+
+- **Build once, promote the digest.** The image that reaches production is the image that passed the tests, identified by its digest. No stage rebuilds it.
+- **The pipeline never holds cluster credentials.** CI writes to Git. A GitOps controller inside each cluster pulls from Git and applies the change.
+- **Git is the record.** Every deploy, promotion and rollback is a commit, so `git log` answers "what ran where, and who approved it."
+
+#### Deploy the Golden Path
+
+This section builds a complete, minimal golden path in scratch repositories on your workstation, then shows what to change to run it on GitHub. A golden path is not one installable service, so the usual Helm, manifest and Compose subsections become one walk-through. The environment repository uses plain Kubernetes manifests with Kustomize, a tool built into `kubectl` that applies small per-environment changes to shared base files. A team that deploys with Helm keeps the same path and lets the pipeline change an image digest in a values file instead ([the Helm manual](/docs/helm/)). Docker Compose does not apply, because the path ends in a GitOps controller on Kubernetes.
+
+You need Docker, `git`, `kustomize` and actionlint, a linter for GitHub Actions workflows (`brew install actionlint kustomize`). Install cosign v3.1.6 as shown in [the Cosign manual](/docs/cosign/#install-cosign). Trivy, Syft and kubeconform run in containers. The steps download images and validation schemas, but nothing in this section pushes to GitHub or a public registry, or touches a cluster.
+
+##### Lay Out the Three Repositories
+
+A golden path lives in three repositories, each with a different owner:
+
+| Repository | Owner | Holds |
+| --- | --- | --- |
+| `example-org/platform-workflows` | Platform team | The reusable workflow `golden-path.yml`, versioned by tag |
+| `example-org/hello` | Application team | Source, tests, `Dockerfile`, and a caller workflow of about 30 lines |
+| `example-org/hello-deploy` | Application team, with production owned by release leads | Manifests for dev, staging and prod, plus a promotion workflow |
+
+Keeping the environment repository separate from the source repository means a deploy commit never triggers a new build, and you can give a different group the right to change production.
+
+Create the three directories in a scratch location:
+
+```console
+$ mkdir -p golden-path-lab/{hello,platform-workflows,hello-deploy}
+```
+
+Move into it. Every file path in this section is relative to `golden-path-lab`:
+
+```console
+$ cd golden-path-lab
+```
+
+##### Write the Application and Its Dockerfile
+
+The application is a small Go web service with one test. The path does not depend on Go: it needs a `Dockerfile` with a `test` stage and a final image.
+
+Save this as `hello/go.mod`:
+
+```text
+module example.test/hello
+
+go 1.27
+```
+
+Save the service as `hello/main.go`:
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+)
+
+// version is replaced at build time with -ldflags "-X main.version=<commit>".
+var version = "dev"
+
+func newHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(w, "ok")
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "hello from %s\n", version)
+	})
+	return mux
+}
+
+func main() {
+	log.Printf("hello %s listening on :8080", version)
+	log.Fatal(http.ListenAndServe(":8080", newHandler()))
+}
+```
+
+Save the test as `hello/main_test.go`:
+
+```go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestRoutes(t *testing.T) {
+	tests := []struct {
+		path string
+		want int
+	}{
+		{"/healthz", http.StatusOK},
+		{"/", http.StatusOK},
+	}
+	for _, tc := range tests {
+		rec := httptest.NewRecorder()
+		newHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != tc.want {
+			t.Errorf("GET %s: got %d, want %d", tc.path, rec.Code, tc.want)
+		}
+	}
+}
+```
+
+Save this as `hello/Dockerfile`. Both base images are pinned by digest, so the same commit always starts from the same bytes:
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS base
+WORKDIR /src
+COPY go.mod ./
+COPY *.go ./
+
+FROM base AS test
+RUN go vet ./... && go test ./...
+
+FROM base AS build
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/hello .
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=build /out/hello /hello
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/hello"]
+```
+
+The final stage does not depend on the `test` stage, so BuildKit (Docker's build engine) skips the tests when it builds the final image. The template therefore builds `--target test` as its own step. Choosing and hardening the base image is covered in [the Container Security manual](/docs/container_security/).
+
+Save the exception file as `hello/.trivyignore`. It starts empty except for the format; Trivy reads it from the working directory:
+
+```text
+# Each accepted finding names a reason, an owner and an expiry date.
+# Trivy reports the finding again from the expiry date.
+# CVE-2026-00000 exp:2027-01-31  no fixed version yet; owner: team-hello; ticket: SEC-123
+```
+
+Save the ownership rules as `hello/.github/CODEOWNERS`, so the security team reviews every new exception and the platform team reviews workflow changes:
+
+```text
+*                   @example-org/hello-developers
+/.github/           @example-org/platform
+/.trivyignore       @example-org/security
+/Dockerfile         @example-org/platform
+```
+
+##### Write the Reusable Workflow
+
+The template is one file in the platform repository. It declares the `workflow_call` trigger, a few inputs, one optional secret and one output. It runs three jobs: `build` (stages 2 to 4 and the push), `sign` (stage 5) and `deploy-dev` (stage 7). Every third-party action is pinned to a full commit SHA with the version in a comment, as [Actions: Use and Pin Common Actions](/docs/pipelines/#actions-use-and-pin-common-actions) recommends.
+
+Save this as `platform-workflows/.github/workflows/golden-path.yml`:
+
+```yaml
+name: golden-path
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Image repository on ghcr.io, without a tag, for example ghcr.io/example-org/hello
+        type: string
+        required: true
+      publish:
+        description: Push, sign and deploy to dev. False for pull requests.
+        type: boolean
+        default: false
+      severity:
+        description: Severities that fail the scan
+        type: string
+        default: HIGH,CRITICAL
+      env-repo:
+        description: Environment repository name in the same organization
+        type: string
+        default: ""
+      env-path:
+        description: Directory of the dev overlay in the environment repository
+        type: string
+        default: envs/dev
+      app-client-id:
+        description: Client ID of the GitHub App that may write to the environment repository
+        type: string
+        default: ""
+    secrets:
+      app-private-key:
+        description: Private key of that GitHub App
+        required: false
+    outputs:
+      digest:
+        description: Digest of the image this run built and pushed
+        value: ${{ jobs.build.outputs.digest }}
+
+env:
+  IMAGE: ${{ inputs.image }}
+  IMAGE_REF: ${{ inputs.image }}:${{ github.sha }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Unit tests
+        run: docker build --target test .
+
+      - name: Build the image once
+        run: >-
+          docker build
+          --build-arg VERSION="$GITHUB_SHA"
+          --label org.opencontainers.image.revision="$GITHUB_SHA"
+          --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          --tag "$IMAGE_REF" .
+
+      - name: Integration test against the built image
+        run: |
+          docker run --detach --name app --publish 8080:8080 "$IMAGE_REF"
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8080/healthz
+          docker rm --force app
+
+      - name: Scan and gate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: ${{ env.IMAGE_REF }}
+          severity: ${{ inputs.severity }}
+          ignore-unfixed: "true"
+          exit-code: "1"
+
+      - name: Generate the SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+          image: ${{ env.IMAGE_REF }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          artifact-name: sbom.spdx.json
+
+      - name: Log in to the registry
+        if: inputs.publish
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push and record the digest
+        id: push
+        if: inputs.publish
+        run: |
+          docker push "$IMAGE_REF"
+          ref="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE_REF")"
+          echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
+
+  sign:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom.spdx.json
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sign the digest with the workflow identity
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+
+      - name: Attach the SBOM as a signed attestation
+        run: cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$IMAGE@$DIGEST"
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ inputs.image }}
+          subject-digest: ${{ needs.build.outputs.digest }}
+          push-to-registry: true
+
+  deploy-dev:
+    needs: [build, sign]
+    if: inputs.publish && inputs.env-repo != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-${{ inputs.env-repo }}-${{ inputs.env-path }}
+      cancel-in-progress: false
+    steps:
+      - name: Get a short-lived token for the environment repository
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.env-repo }}
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ inputs.env-repo }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Point dev at the new digest
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          ENV_REPO: ${{ github.repository_owner }}/${{ inputs.env-repo }}
+          FILE: ${{ inputs.env-path }}/kustomization.yaml
+        run: |
+          old_blob="$(git rev-parse "HEAD:$FILE")"
+          (cd "$(dirname "$FILE")" && kustomize edit set image "app=$IMAGE@$DIGEST")
+          if git diff --quiet; then echo "dev already runs $DIGEST"; exit 0; fi
+          gh api --method PUT "repos/$ENV_REPO/contents/$FILE" \
+            -f message="dev: deploy $IMAGE@$DIGEST from $GITHUB_REPOSITORY@$GITHUB_SHA" \
+            -f content="$(base64 -w0 "$FILE")" \
+            -f sha="$old_blob" \
+            -f branch=main
+```
+
+Four design choices in this file matter more than the rest:
+
+- **No job asks for more permissions than the caller grants.** A called workflow can keep or lower the `GITHUB_TOKEN` permissions its caller grants, never raise them. The `build` and `sign` jobs inherit the caller's grant, and `deploy-dev` lowers it to `contents: read`, because it writes with a separate token.
+- **The image is built once and pushed after it passes.** Unit tests, the integration test, the scan and the SBOM all run against the one local image. Only then does the job push it, and the digest the registry reports becomes the job's output.
+- **Pull requests stop before the push.** With `publish: false`, the run builds, tests and scans, then ends. Code from a pull request never reaches the registry.
+- **The deploy is a Git commit, not a cluster call.** `deploy-dev` gets a token from a GitHub App that can write to one repository for one hour. It updates the dev overlay through the GitHub contents API rather than `git push`. GitHub signs commits that an app creates through the API, so the environment repository can require signed commits.
+
+##### Write the Caller Workflow
+
+Each application adds one short file. It runs the template in two ways: a `check` job on pull requests with read-only permissions, and a `release` job on pushes to `main` with the permissions that pushing, signing and attesting need. Permissions belong to the calling job, so splitting the jobs keeps pull request runs read-only.
+
+Save this as `hello/.github/workflows/ci.yml`:
+
+```yaml
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: example-org/platform-workflows/.github/workflows/golden-path.yml@v1.2.0
+    with:
+      image: ghcr.io/example-org/hello
+      publish: false
+
+  release:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    uses: example-org/platform-workflows/.github/workflows/golden-path.yml@v1.2.0
+    with:
+      image: ghcr.io/example-org/hello
+      publish: true
+      env-repo: hello-deploy
+      app-client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
+    secrets:
+      app-private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+```
+
+`id-token: write` lets the signing job request the OIDC token (OpenID Connect, a signed statement of which workflow is running) that cosign and `actions/attest` exchange for a short-lived signing certificate. `attestations: write` stores the provenance, and `artifact-metadata: write` lets `actions/attest` record where the attestation was pushed.
+
+##### Write the Environment Repository
+
+The environment repository holds one shared base and one overlay per environment. Each overlay pins its own digest, so dev, staging and prod can run different digests while sharing every other line.
+
+Save the Deployment as `hello-deploy/base/deployment.yaml`. The image name `app` is a placeholder that each overlay replaces:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello
+  labels:
+    app.kubernetes.io/name: hello
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hello
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hello
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hello
+          image: app
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+```
+
+Save the Service as `hello-deploy/base/service.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello
+spec:
+  selector:
+    app.kubernetes.io/name: hello
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+```
+
+Save a smoke test as `hello-deploy/base/smoke-test.yaml`. The annotation makes Argo CD run this Job after every sync. If the Job fails, Argo CD marks the sync as failed, which is the signal stage 9 needs:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hello-smoke-test
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smoke
+          image: curlimages/curl:8.24.0
+          args: ["--fail", "--silent", "--show-error", "--retry", "5", "--retry-connrefused", "http://hello/healthz"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+```
+
+Save the base list as `hello-deploy/base/kustomization.yaml`:
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+  - smoke-test.yaml
+```
+
+Save the production overlay as `hello-deploy/envs/prod/kustomization.yaml`. Create `envs/dev` and `envs/staging` the same way, with their own namespace and one replica. The all-zero digest is a placeholder until the first deploy:
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hello-prod
+resources:
+  - ../../base
+replicas:
+  - name: hello
+    count: 3
+images:
+  - name: app
+    newName: ghcr.io/example-org/hello
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+```
+
+Save one Argo CD Application per environment, here `hello-deploy/argocd/hello-prod.yaml`. It tells Argo CD to keep namespace `hello-prod` equal to `envs/prod` on `main`. [The Argo CD manual](/docs/argocd/#define-an-application-in-git) explains each field, and [the Flux manual](/docs/flux/#apply-a-path-with-a-kustomization) shows the Flux equivalent:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hello-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/example-org/hello-deploy.git
+    targetRevision: main
+    path: envs/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: hello-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+```
+
+Save the promotion workflow as `hello-deploy/.github/workflows/promote.yml`. A person starts it with a target environment. It reads the digest from the previous environment, refuses any image the golden path did not sign, waits for the GitHub Environment's approval, and writes the same digest into the target:
+
+```yaml
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment to promote into
+        type: choice
+        options: [staging, prod]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ inputs.target }}
+    env:
+      TARGET: ${{ inputs.target }}
+      SOURCE: ${{ inputs.target == 'prod' && 'staging' || 'dev' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Read the digest that passed the previous environment
+        id: src
+        run: |
+          echo "image=$(yq '.images[0].newName' "envs/$SOURCE/kustomization.yaml")" >> "$GITHUB_OUTPUT"
+          echo "digest=$(yq '.images[0].digest' "envs/$SOURCE/kustomization.yaml")" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse an image the golden path did not sign
+        env:
+          REF: ${{ steps.src.outputs.image }}@${{ steps.src.outputs.digest }}
+        run: >-
+          cosign verify
+          --certificate-identity-regexp '^https://github\.com/example-org/platform-workflows/\.github/workflows/golden-path\.yml@refs/tags/v1\.'
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          --certificate-github-workflow-repository example-org/hello
+          "$REF"
+
+      - name: Get a short-lived token for this repository
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Write the same digest into the target environment
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          IMAGE: ${{ steps.src.outputs.image }}
+          DIGEST: ${{ steps.src.outputs.digest }}
+          FILE: envs/${{ inputs.target }}/kustomization.yaml
+        run: |
+          old_blob="$(git rev-parse "HEAD:$FILE")"
+          (cd "envs/$TARGET" && kustomize edit set image "app=$IMAGE@$DIGEST")
+          if git diff --quiet; then echo "$TARGET already runs $DIGEST"; exit 0; fi
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$FILE" \
+            -f message="$TARGET: promote $IMAGE@$DIGEST from $SOURCE" \
+            -f content="$(base64 -w0 "$FILE")" \
+            -f sha="$old_blob" \
+            -f branch=main
+```
+
+The signature check names the reusable workflow, not the application's own workflow. When a reusable workflow signs, the certificate identity is the reusable workflow's path and ref, so this check also proves the image went through template version 1. The `--certificate-github-workflow-repository` flag pins the application repository that called it.
+
+Save the ownership rules as `hello-deploy/.github/CODEOWNERS`, so only release leads approve direct changes to production:
+
+```text
+*                 @example-org/platform
+/envs/dev/        @example-org/hello-developers
+/envs/staging/    @example-org/hello-developers
+/envs/prod/       @example-org/hello-leads
+```
+
+##### Validate the Path on Your Workstation
+
+You can check most of the path without GitHub or a cluster. Start in `golden-path-lab`; the lead-ins say when to change directory. Stop at the first failure.
+
+Lint the template and the promotion workflow. actionlint checks syntax, expressions, action inputs and the shell scripts in `run` steps (through ShellCheck, when installed). No output and exit code 0 means both passed:
+
+```console
+$ actionlint platform-workflows/.github/workflows/golden-path.yml hello-deploy/.github/workflows/promote.yml
+```
+
+actionlint cannot fetch the template from GitHub when it lints the caller, so it checks the caller's inputs only when the template is in the same Git repository. Create a scratch directory for that check:
+
+```console
+$ mkdir -p lint/.github/workflows
+```
+
+Copy the template into it:
+
+```console
+$ cp platform-workflows/.github/workflows/golden-path.yml lint/.github/workflows/
+```
+
+Copy the caller into it, with `uses:` rewritten to the local path:
+
+```console
+$ sed 's#example-org/platform-workflows/.github/workflows/golden-path.yml@v1.2.0#./.github/workflows/golden-path.yml#' hello/.github/workflows/ci.yml > lint/.github/workflows/ci.yml
+```
+
+Make the scratch directory a Git repository, so actionlint can resolve the local path:
+
+```console
+$ git -C lint init -q
+```
+
+Lint the caller against the template. A misspelled input, such as `publsh: false`, fails with `input "publsh" is not defined in "./.github/workflows/golden-path.yml" reusable workflow`:
+
+```console
+$ actionlint lint/.github/workflows/ci.yml
+```
+
+The next steps, through the rebuilt-image check, run in the application directory. Move into it:
+
+```console
+$ cd hello
+```
+
+Run the unit tests the same way the template does:
+
+```console
+$ docker build --target test .
+```
+
+Make the application a Git repository:
+
+```console
+$ git init -b main
+```
+
+Commit the application so the build can use the commit SHA as the tag. Use your normal identity and signing setup:
+
+```console
+$ git add -A && git commit -m "hello: first version"
+```
+
+Build the image once and tag it with the commit SHA:
+
+```console
+$ docker build --build-arg VERSION="$(git rev-parse HEAD)" --label org.opencontainers.image.revision="$(git rev-parse HEAD)" --tag "localhost:5000/hello:$(git rev-parse HEAD)" .
+```
+
+Start it for the integration test. Port 18080 on your workstation avoids clashes:
+
+```console
+$ docker run --detach --name gp-app --publish 18080:8080 "localhost:5000/hello:$(git rev-parse HEAD)"
+```
+
+Check the health endpoint. It prints `ok`:
+
+```console
+$ curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://localhost:18080/healthz
+```
+
+Stop the test container:
+
+```console
+$ docker rm --force gp-app
+```
+
+Scan the image with Trivy in a container. The Docker socket mount lets Trivy read the local image. Exit code 0 means no fixable HIGH or CRITICAL finding; an old image such as `alpine:3.15.0` exits 1:
+
+```console
+$ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work aquasec/trivy:0.77.0 image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "localhost:5000/hello:$(git rev-parse HEAD)"
+```
+
+Write an SPDX SBOM with Syft in a container. For this image it lists nine packages, including the Go standard library and the distroless base files:
+
+```console
+$ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" anchore/syft:v1.57.2 scan "docker:localhost:5000/hello:$(git rev-parse HEAD)" --output spdx-json=/out/sbom.spdx.json
+```
+
+Start a local registry, bound to your workstation only:
+
+```console
+$ docker run --detach --name gp-registry --publish 127.0.0.1:5000:5000 registry:3.1.4
+```
+
+Push the image:
+
+```console
+$ docker push "localhost:5000/hello:$(git rev-parse HEAD)"
+```
+
+Read the digest the registry assigned, and keep it in a variable for the next steps:
+
+```console
+$ DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "localhost:5000/hello:$(git rev-parse HEAD)" | cut -d@ -f2)" && echo "$DIGEST"
+```
+
+On GitHub the template signs keylessly with the workflow's identity. On your workstation, sign with a local key and no transparency log, as described in [Sign Without a Transparency Log](/docs/cosign/#sign-without-a-transparency-log). Set a lab-only passphrase for the key:
+
+```console
+$ export COSIGN_PASSWORD='lab-only-passphrase'
+```
+
+Generate `cosign.key` and `cosign.pub`:
+
+```console
+$ cosign generate-key-pair
+```
+
+Create a signing configuration that lists no services, so cosign contacts nothing:
+
+```console
+$ cosign signing-config create --out no-services.json
+```
+
+Sign the digest:
+
+```console
+$ cosign sign --yes --key cosign.key --signing-config no-services.json "localhost:5000/hello@$DIGEST"
+```
+
+Attach the SBOM as a signed attestation:
+
+```console
+$ cosign attest --yes --key cosign.key --signing-config no-services.json --type spdxjson --predicate sbom.spdx.json "localhost:5000/hello@$DIGEST"
+```
+
+Verify the signature. Cosign warns that skipping the transparency log is insecure, then lists the checks it performed:
+
+```console
+$ cosign verify --key cosign.pub --insecure-ignore-tlog "localhost:5000/hello@$DIGEST"
+```
+
+Verify the SBOM attestation the same way:
+
+```console
+$ cosign verify-attestation --key cosign.pub --insecure-ignore-tlog --type spdxjson "localhost:5000/hello@$DIGEST"
+```
+
+Now prove why the path never rebuilds. Build the same commit again without the cache, under another tag:
+
+```console
+$ docker build --no-cache --build-arg VERSION="$(git rev-parse HEAD)" --tag localhost:5000/hello:rebuilt .
+```
+
+Push it:
+
+```console
+$ docker push localhost:5000/hello:rebuilt
+```
+
+Verify the rebuilt image. The digest differs from the signed one, and verification fails with `no signatures found` and exit code 10:
+
+```console
+$ cosign verify --key cosign.pub --insecure-ignore-tlog "$(docker inspect --format '{{index .RepoDigests 0}}' localhost:5000/hello:rebuilt)"
+```
+
+Move to the environment repository. Keep the same shell, so `$DIGEST` is still set:
+
+```console
+$ cd ../hello-deploy
+```
+
+Point the dev overlay at the signed digest, as the `deploy-dev` job does:
+
+```console
+$ (cd envs/dev && kustomize edit set image "app=ghcr.io/example-org/hello@$DIGEST")
+```
+
+Render each overlay and validate it against the Kubernetes 1.37 schemas with kubeconform in a container. `-strict` rejects unknown fields, so a typo such as `replica:` fails with `additional properties 'replica' not allowed`:
+
+```console
+$ for e in dev staging prod; do kustomize build "envs/$e" | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.37.0 -; done
+```
+
+Validate the Argo CD Applications against the community CRD schema catalog, because Application is a custom resource that the built-in schemas do not include:
+
+```console
+$ docker run --rm -v "$PWD/argocd:/argocd" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' /argocd
+```
+
+If you installed `act`, a tool that runs GitHub Actions workflows in local containers, you can also run the `check` job. Its results differ from GitHub's hosted runners in places, so treat a pass as a smoke test of the scripts, not proof of the workflow.
+
+Remove the lab registry and its data when you finish:
+
+```console
+$ docker rm --force gp-registry
+```
+
+##### Connect It to GitHub and a Cluster
+
+To run the path for real, do the following in a test organization first. None of these steps is needed for the local checks above.
+
+1. Push the three repositories. Tag the template `v1.2.0` and protect `v*` tags with a tag ruleset that blocks updates and deletion.
+2. If `platform-workflows` is private or internal, open its Settings, then Actions, then General, and under **Access** allow workflows in other repositories of the organization to use it.
+3. Create a GitHub App with **Contents: Read and write** permission, install it on `hello-deploy` only, and store its client ID as the `DEPLOY_APP_CLIENT_ID` variable and its private key as the `DEPLOY_APP_PRIVATE_KEY` secret.
+4. In `hello-deploy`, create the `staging` and `prod` environments with protection rules, as [Stage 8](#stage-8-promote-the-same-digest-to-staging-and-production) describes.
+5. Install Argo CD in each cluster ([Deploy Argo CD](/docs/argocd/#deploy-argo-cd)), give it read access to `hello-deploy`, and apply that cluster's Application once.
+6. Make the `check / build` status required on `hello`'s `main` branch, as [Stage 1](#stage-1-commit-and-pull-request) describes.
+
+These steps are a lab starting point. Before production, store the GitHub App key in an environment secret so only an approved job can read it ([the Secrets manual](/docs/secrets/)), require signed images at cluster admission ([Enforce Signatures in the Cluster](/docs/cosign/#enforce-signatures-in-the-cluster)), and replace `CreateNamespace=true` with namespaces that the platform creates with their quotas and network policies.
+
+#### Stage 1: Commit and Pull Request
+
+Every change starts as a pull request against `main`. This stage proves that a known person wrote the change, another person reviewed it, and the required checks passed on the exact commit that merges. The repository host enforces it, not the pipeline: a failing CI job is advice until a branch rule makes it required.
+
+Set these rules on `main` in every repository on the path, with a GitHub ruleset or classic branch protection:
+
+| Rule | Why the Path Needs It |
+| --- | --- |
+| Require a pull request, with one approval and approval of the most recent push | Nobody merges unreviewed code, including code pushed after the approval |
+| Require review from code owners | The security team approves exceptions; release leads approve production changes |
+| Require status checks to pass | The `check / build` job of the golden path must pass |
+| Require signed commits | Each commit is tied to a key GitHub has verified |
+| Block force pushes and deletion | History, and therefore the deploy record, cannot be rewritten |
+
+Jobs from a reusable workflow report their status as `<caller job> / <called job>`. In this setup the pull request check is `check / build`; copy the exact name from a pull request's checks list before you make it required. [Make the Gate Required on GitHub](/docs/executable_standards/#make-the-gate-required-on-github) in the Executable Standards manual shows the full ruleset as JSON and the `gh api` command that applies it. [Protect the Rules With CODEOWNERS](/docs/executable_standards/#protect-the-rules-with-codeowners) explains why the files that define the gate need their own owners. Commit signing is set up in [Sign Commits With an SSH Key](/docs/git/#sign-commits-with-an-ssh-key), and the review itself is the subject of [the Reviewing Pull Requests manual](/docs/pr_review/).
+
+For private repositories, some of these rules depend on your GitHub plan, so confirm each one appears in the repository settings before you rely on it. [The GitLab manual](/docs/gitlab/) covers the equivalent protected-branch settings on GitLab.
+
+#### Stage 2: Build Once
+
+The build stage turns one commit into one image and gives that image a name that cannot move. Everything later in the path refers to that image, so its identity must be exact.
+
+**Tag by commit SHA.** The template tags the image `ghcr.io/example-org/hello:<40-character commit SHA>`. Anyone who sees the tag can find the source commit. Never use `latest` or a branch name as the deployable reference.
+
+**Deploy by digest.** A tag is still a pointer that someone can move. The digest, `sha256:...`, is the hash of the image manifest. The template records it from the push and every later stage uses `image@sha256:...`.
+
+**Never rebuild for a later environment.** A rebuild from the same commit can pick up newer packages and usually gets new timestamps, so it produces a new digest. The local validation above showed it: the rebuilt image had a different digest and no signature. If staging and production each rebuild, production runs an image that nobody tested.
+
+**Pin the inputs.** Pin base images by digest, pin the toolchain version, and keep dependency lock files (`go.sum`, `package-lock.json`) in Git. Renovate or Dependabot then proposes updates as reviewed pull requests instead of the build picking them up silently.
+
+**Make the build reproducible where you can.** A reproducible build produces the same digest from the same commit, so anyone can rebuild an image and compare it with what runs. BuildKit sets image timestamps from the `SOURCE_DATE_EPOCH` build argument (BuildKit 0.11 and later), and the `rewrite-timestamp=true` exporter option applies it to file timestamps inside the image (BuildKit 0.13 and later). The steps below write OCI archives (image files in the Open Container Initiative format) with a separate builder that uses the `docker-container` driver. Leave out `--use`, so your default builder stays as it is:
+
+```console
+$ docker buildx create --name repro --driver docker-container
+```
+
+Build the image to an OCI archive with the commit time as the timestamp:
+
+```console
+$ docker buildx build --builder repro --no-cache --build-arg SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" --build-arg VERSION="$(git rev-parse HEAD)" --output type=oci,dest=hello-1.tar,rewrite-timestamp=true .
+```
+
+Run the same build a second time to `hello-2.tar`, then compare the digests in each archive's `index.json`. With the Dockerfile above, the two digests match even though neither build used the cache. Remove the extra builder afterward:
+
+```console
+$ docker buildx rm repro
+```
+
+Use the reproducible build as a periodic check that the source still explains the image, not as a reason to rebuild for each environment. [The Docker manual](/docs/docker/) covers BuildKit and builders in depth.
+
+#### Stage 3: Test
+
+Testing proves the change behaves as intended before it can reach any environment. The path runs tests at two points: before the image exists and against the image itself.
+
+- **Unit tests** run in the Dockerfile's `test` stage, with the same pinned toolchain the build uses, so "passes on my laptop" and "passes in CI" mean the same thing.
+- **Integration tests** run against the built image. The template starts the container and calls `/healthz`. A real service adds tests against its database or message broker, started as containers in the same job.
+- **Contract tests** check that this service and the services it calls still agree on their interface, without starting both. They catch the change that passes every local test and breaks a consumer. [Contract Tests Check That Your Mocks Match the Real Service](/docs/testing/#contract-tests-check-that-your-mocks-match-the-real-service) explains how they work.
+
+Order the tests by cost: the fastest and most likely to fail run first, so a broken change fails in seconds, not after a ten-minute integration suite. [Order Tests in CI by Cost and Speed](/docs/testing/#order-tests-in-ci-by-cost-and-speed) in the Testing manual gives the stages. A flaky test, one that fails at random, is a defect in the path: teams learn to rerun until green, and then a real failure gets rerun too.
+
+#### Stage 4: Scan and Produce an SBOM
+
+Scanning proves the image has no known vulnerability above your threshold that you could fix today. Published vulnerabilities carry a CVE (Common Vulnerabilities and Exposures) ID, such as `CVE-2026-00000`. The SBOM records what is inside the image, so that when a new vulnerability is published next month you can find every affected image without pulling it again.
+
+The template runs Trivy with `--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`. In words: fail on high and critical findings that have a fixed version available. A finding with no fix yet does not block, because the team cannot act on it; it still appears in the report. [Exit Codes and Pipeline Gates](/docs/trivy/#exit-codes-and-pipeline-gates) in the Trivy manual covers the filters and a second, report-only run that uploads every finding to GitHub's Security tab.
+
+**Exceptions have an owner and an end date.** When a finding must ship anyway, for example because the vulnerable code is never called, record it in `.trivyignore` with `exp:<date>`. Trivy reports it again from that date. Because `CODEOWNERS` assigns `.trivyignore` to the security team, every exception is a reviewed pull request. [Ignoring Findings](/docs/trivy/#ignoring-findings) shows the YAML form, which scopes an exception to one package and records the reason.
+
+**Pin the scanner too.** The scanner runs with access to your pipeline's secrets. In March 2026, attackers rewrote almost every version tag of `trivy-action`; only references by full commit SHA were safe. [The March 2026 Release Compromise](/docs/trivy/#the-march-2026-release-compromise) describes the incident. The template pins every action by SHA and pins the Trivy and Syft versions they install.
+
+Syft, through `anchore/sbom-action`, writes the SBOM in SPDX JSON, one of the two standard SBOM formats. The template stores it as a workflow artifact, and the sign job attaches it to the image as a signed attestation. [SBOMs: Know What Is Inside](/docs/container_security/#sboms-know-what-is-inside) in the Container Security manual explains what to do with SBOMs after release.
+
+Roll out a new scan the way you roll out any new gate: announce, warn, then block, with dated exceptions for teams that need time. [Add a New Gate Without Breaking Teams](/docs/platform_engineering/#add-a-new-gate-without-breaking-teams) gives a timeline.
+
+#### Stage 5: Sign and Attest
+
+A signature proves that this workflow produced this digest. An attestation adds signed facts about the digest: how it was built (provenance) and what it contains (the SBOM). Admission policies and promotion checks later refuse any image without them.
+
+The template signs **keylessly**. Cosign obtains the job's OIDC token from GitHub, and Fulcio, the Sigstore certificate authority, issues a certificate valid for 10 minutes that names the workflow. Cosign signs the digest, records the signature in the public transparency log Rekor, and discards the key. No long-lived signing key exists to steal or rotate. [Sign Keylessly With the Public Sigstore Instance](/docs/cosign/#sign-keylessly-with-the-public-sigstore-instance) explains each step.
+
+The template also creates **SLSA build provenance** with GitHub artifact attestations (`actions/attest`). SLSA (Supply-chain Levels for Software Artifacts) is a framework that grades how hard it is to forge a build's provenance. GitHub states that artifact attestations alone reach SLSA v1.0 Build Level 2, and that building in a reusable workflow, which isolates the build from the calling repository, can reach Build Level 3. Level 2 means the provenance comes from a hosted build platform and resists tampering after the build; Level 3 adds protection during the build. In public repositories, the attestation is written to the public Sigstore instance. Private repositories use GitHub's own Sigstore instance, which has no public transparency log. Check the artifact attestations documentation for which plans support private repositories.
+
+Verify the signature from any machine. The identity is the reusable workflow, at the tag the caller used:
+
+```console
+$ cosign verify --certificate-identity "https://github.com/example-org/platform-workflows/.github/workflows/golden-path.yml@refs/tags/v1.2.0" --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/example-org/hello@sha256:<digest>
+```
+
+Verify the provenance with the GitHub CLI. When a reusable workflow created the attestation, it is the signer, so you must name it with `--signer-workflow` or `--signer-repo`:
+
+```console
+$ gh attestation verify oci://ghcr.io/example-org/hello@sha256:<digest> --owner example-org --signer-workflow example-org/platform-workflows/.github/workflows/golden-path.yml
+```
+
+By default `gh attestation verify` requires the SLSA provenance predicate type, `https://slsa.dev/provenance/v1`. Add `--deny-self-hosted-runners` to reject attestations made on self-hosted runners, where the build platform is yours to protect.
+
+#### Stage 6: Publish by Digest
+
+Publishing makes the image available to clusters under a reference that cannot change. The template pushes once, under the commit SHA tag, and outputs the digest. From that point the digest is the only reference: the environment manifests, the signatures, the attestations and the promotion checks all use `ghcr.io/example-org/hello@sha256:...`.
+
+Three registry settings support this:
+
+- **Tag immutability.** Configure the registry to refuse overwriting an existing tag, so the commit SHA tag also keeps pointing at the same digest. In Harbor this is a tag immutability rule ([Tags, Digests, and Immutability](/docs/harbor/#tags-digests-and-immutability)).
+- **Retention that keeps what runs.** A cleanup policy that deletes untagged or old images can delete the digest production runs, and then a node that restarts cannot pull it. Keep every digest referenced by any environment overlay, plus the previous few for rollback.
+- **Write access for the pipeline only.** People pull; only the template's build job pushes. A digest that appears in the registry without a signature from the template is a finding to investigate.
+
+#### Stage 7: Deploy to Dev Through GitOps
+
+This stage proves the image runs in a real cluster, and it is where most pipelines make their riskiest design choice. A deploy job that runs `kubectl apply` or `helm upgrade` from CI needs credentials that can change the cluster, usually broad ones, stored in CI where every workflow author can reach them. The golden path removes that credential. CI writes one line in Git, and a GitOps controller inside the cluster pulls the change.
+
+In the template, `deploy-dev` gets a one-hour token from a GitHub App that can write only to `hello-deploy`, runs `kustomize edit set image` on the dev overlay, and commits through the GitHub API. Argo CD, which watches `envs/dev` on `main`, notices the commit at its next poll (or at once, if the repository sends it a webhook), applies the change and runs the PostSync smoke test. The cluster's credentials never leave the cluster.
+
+[The Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/) cover installing and operating the controller. Two alternatives to the commit from CI also keep cluster credentials out of CI:
+
+- **Flux image automation.** Flux scans the registry, picks the newest tag that matches a policy, and commits the change to Git itself. It can write the digest after the tag with a `{"$imagepolicy": "<namespace>:<policy>:digest"}` marker, and an ImagePolicy with `digestReflectionPolicy` records the digest. It needs sortable tags, such as `main-<run number>-<short SHA>`, because a commit SHA alone has no order. [Update Image Tags Automatically](/docs/flux/#update-image-tags-automatically) shows the objects.
+- **Kargo**, described in the next stage, which also handles promotion.
+
+Use one approach per application. Two writers to the same overlay produce commits that undo each other.
+
+#### Stage 8: Promote the Same Digest to Staging and Production
+
+Promotion moves a digest that passed one environment into the next. It proves three things: the digest is the one that already ran, the template signed it, and an authorized person approved the move. Promotion copies a digest. It never builds.
+
+##### Promote With a Workflow and GitHub Environments
+
+The `promote.yml` workflow in the environment repository does the copy. Its job sets `environment: ${{ inputs.target }}`, which ties it to a **GitHub Environment**: a named target in the repository settings with its own protection rules and secrets. A job that names a protected environment waits until the rules pass, and only then receives that environment's secrets.
+
+Configure the environments in `hello-deploy` under Settings, then Environments:
+
+| Rule | Setting for `staging` | Setting for `prod` |
+| --- | --- | --- |
+| Required reviewers | Optional | Up to six people or teams; one approval releases the job |
+| Prevent self-review | Off | On: the person who started the promotion cannot approve it |
+| Wait timer | Off | For example 15 minutes, to watch staging after approval; allowed range 1 to 43,200 minutes (30 days) |
+| Deployment branches and tags | `main` | `main` |
+| Environment secrets | `DEPLOY_APP_PRIVATE_KEY` | `DEPLOY_APP_PRIVATE_KEY`, so the key is released only after approval |
+
+On GitHub Free, Pro and Team plans, required reviewers and wait timers work only in public repositories; private repositories need GitHub Enterprise. [Actions: Secrets, Environments and OIDC Cloud Logins](/docs/pipelines/#actions-secrets-environments-and-oidc-cloud-logins) in the CI/CD Pipelines manual covers environment secrets.
+
+Start a promotion to staging from the GitHub CLI:
+
+```console
+$ gh workflow run promote.yml --repo example-org/hello-deploy --field target=staging
+```
+
+The workflow commits a change to `envs/staging/kustomization.yaml` with a message such as `staging: promote ghcr.io/example-org/hello@sha256:... from dev`. Teams that prefer a reviewed pull request for every production change can have the workflow open a pull request instead of committing; code owners of `envs/prod/` then approve it, and the merge is the deploy.
+
+##### Promote With Kargo
+
+Kargo is a promotion controller that runs in Kubernetes next to Argo CD. It models the same ideas as objects:
+
+- A **Warehouse** watches an image repository or a Git repository and packages each new revision as **Freight**, a set of artifact versions that move together.
+- A **Stage** is a promotion target, usually one environment. A Stage requests Freight from the Warehouse directly or only after an upstream Stage has verified it.
+- A **Promotion** runs the Stage's steps, such as `git-clone`, `kustomize-set-image`, `git-commit`, `git-push` and `argocd-update`.
+
+This part of a Stage makes production accept only Freight that staging has verified:
+
+```yaml
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: hello
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: hello
+      sources:
+        stages:
+          - staging
+```
+
+Kargo enables automatic promotion per Stage in the Project's configuration, not in the Stage itself, so only a project administrator can switch it on. Choose Kargo when you have many environments or many services that must move together; choose the workflow above when a few environments and GitHub Environments approvals are enough.
+
+##### Keep Environments From Drifting
+
+Promotions drift when environments differ in more than their digest: a setting changed in staging and forgotten in production, or a hotfix built only for production. Keep every shared setting in `base/`, keep only real differences (replicas, namespace, resource sizes, hostnames) in overlays, and compare overlays before each promotion:
+
+```console
+$ diff <(kustomize build envs/staging) <(kustomize build envs/prod)
+```
+
+The expected differences are the namespace, the replica count and, before the promotion, the digest. Anything else is drift to fix in Git first.
+
+#### Stage 9: Verify in Production
+
+A sync that finishes does not prove users are served. This stage checks, in order of speed, that the new version is healthy, and turns a failure into an automatic signal.
+
+1. **Rollout status.** Kubernetes replaces pods only as fast as new ones pass their readiness probe. Wait for the Deployment to finish; it fails if pods do not become ready before the progress deadline:
+
+```console
+$ kubectl rollout status deployment/hello -n hello-prod --timeout=5m
+```
+
+2. **Argo CD health and sync.** Argo CD combines the health of every resource in the Application and the result of the PostSync smoke test. Wait for both:
+
+```console
+$ argocd app wait hello-prod --health --sync --timeout 300
+```
+
+3. **Smoke test.** The PostSync Job calls `/healthz` from inside the cluster after every sync. A real service adds one or two requests that exercise a dependency, such as a read from its database.
+
+4. **SLO signals.** An SLO (service level objective) is a target such as "99.9 percent of requests succeed over 30 days." Watch the error ratio and latency for the first minutes after the deploy, and compare them with the hour before. [Define SLIs and SLOs](/docs/observability/#define-slis-and-slos) and [Alert on Burn Rate](/docs/observability/#alert-on-burn-rate) in the Observability manual show how to build these signals so they page a person when the new version burns the error budget.
+
+For larger services, progressive delivery (sending a small share of traffic to the new version first and widening it while metrics stay healthy) automates steps 3 and 4. Argo Rollouts and Flagger are the common controllers; both fit after the GitOps sync in this path.
+
+#### Stage 10: Roll Back
+
+Rolling back returns production to the last good state. On this path, the last good state is a commit in the environment repository, so a rollback is a revert of the promotion commit. It is never a hand edit with `kubectl`, which the GitOps controller reverts at its next sync anyway.
+
+Find the promotion commit for production in `hello-deploy`:
+
+```console
+$ git log --format='%h %cs %s' -- envs/prod/kustomization.yaml
+```
+
+Revert it. The revert writes the previous digest back into the overlay:
+
+```console
+$ git revert --no-edit <sha>
+```
+
+Push the revert, through a pull request if `main` requires one:
+
+```console
+$ git push origin HEAD
+```
+
+Argo CD then syncs production to the previous digest. When the outage cannot wait for a review, roll back in Argo CD first and fix Git right after; [Roll Back a Bad Deploy](/docs/argocd/#roll-back-a-bad-deploy) shows the commands and why automated sync must be off while you do it. With Flux, the revert is the rollback; suspend the Kustomization only if you must stop it from applying a bad commit while the revert is reviewed.
+
+**A revert restores manifests, not data or outside configuration.** Check three things before you rely on a rollback:
+
+- **Database migrations.** If the new version ran a migration that the old version cannot read, reverting the digest breaks production a second time. Write migrations in two steps (expand, then contract): first add new columns or tables that the old version ignores, deploy the code that uses them, and remove the old structure only in a later release.
+- **Configuration outside the overlay.** A changed ConfigMap, feature flag or secret in another repository or service does not revert with this commit. Keep configuration the release depends on in the same overlay, or roll it back in the same change.
+- **Retention.** The previous digest must still be in the registry. See the retention rule in [Stage 6](#stage-6-publish-by-digest).
+
+Practice a rollback in staging on a schedule. A rollback that has never run is a plan, not a capability.
+
+#### Run the Template as a Product
+
+The template is software that every team depends on, so the platform team runs it like a product: versioned releases, tests, release notes and a way for teams to upgrade on their own schedule. [The Platform Engineering manual](/docs/platform_engineering/#platform-as-a-product) covers the product side; this section covers the mechanics.
+
+##### Version the Template by Tag
+
+Callers reference the template as `<owner>/<repo>/.github/workflows/<file>@<ref>`. The ref can be a commit SHA, a tag or a branch. GitHub's documentation calls the SHA the safest option for stability and security, because nobody can move it.
+
+Use semantic version tags, such as `v1.2.0`, and protect them with a tag ruleset that blocks updates and deletion, so a published version never changes. Increase the major version (`v2.0.0`) for any change that breaks callers: a renamed or newly required input, a new permission the caller must grant, or a changed output. Add inputs with defaults in minor versions.
+
+Pinning has a second effect on this path. The signing identity contains the tag the caller used, so the promotion check's pattern `golden-path.yml@refs/tags/v1\.` accepts any `v1` release and nothing else. Moving teams to `v2` means updating that pattern in the same change. The identity carries the ref as the caller wrote it, so if callers pin the template by commit SHA, write the pattern to accept that SHA instead.
+
+##### Help Teams Adopt and Upgrade
+
+Adoption is a pull request that adds `ci.yml`, a `.trivyignore`, `CODEOWNERS` lines and a `Dockerfile` with a `test` stage. Provide that pull request as a repository template or a scaffolding template ([the Backstage manual](/docs/backstage/) covers software templates), so a new service starts on the path on its first day.
+
+Let Dependabot propose upgrades. Its `github-actions` ecosystem keeps both actions and reusable workflow references current. Add this to each application repository as `.github/dependabot.yml`:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+```
+
+Publish release notes for every template version with what changed, what a team must do, and the date the previous major version stops receiving fixes. Document how a team extends the path: a team with a need the template does not cover adds its own job beside the call, and the controls in the template still run.
+
+##### Test the Template Before You Tag It
+
+A broken template breaks every team at once, so test it the way teams use it:
+
+- Run actionlint on the template and on a sample caller in the same repository, as in [Validate the Path on Your Workstation](#validate-the-path-on-your-workstation). It catches misspelled inputs, bad expressions and ShellCheck errors.
+- Keep a sample application in the template repository with a workflow that calls the template by local path (`uses: ./.github/workflows/golden-path.yml`) on every pull request. Add a second sample that must fail, such as an image with a known fixable vulnerability, and assert that the run fails.
+- Release to a small group first: tag `v1.3.0-rc.1`, move two or three volunteer teams to it, and tag `v1.3.0` only after their runs pass for a week.
+
+Reusable workflows can nest up to ten levels, and one workflow file can call at most 50 unique reusable workflows. Workflow-level `env` values in the caller do not reach the called workflow; pass them as inputs.
+
+#### Carry the Path Across an Air Gap
+
+A disconnected site (air-gapped: a network with no route to the internet) cannot pull from `ghcr.io` or reach Sigstore. The path stays the same up to the promotion. Its last step changes: instead of committing to an environment repository that a cluster pulls, you build a Zarf package that carries the manifests and the image by digest, move the package across the gap, and deploy it there. [The Zarf manual](/docs/zarf/) covers Zarf in depth.
+
+Render the production overlay into one file on the connected side, from `hello-deploy`:
+
+```console
+$ kustomize build envs/prod > prod.yaml
+```
+
+Save a package definition next to `prod.yaml` as `zarf.yaml`. The application image uses the digest that production runs, and the smoke-test Job's image must be listed too, or its pod cannot pull on the far side:
+
+```yaml
+apiVersion: zarf.dev/v1beta1
+kind: ZarfPackageConfig
+metadata:
+  name: hello
+  version: 1.0.0
+components:
+  - name: hello
+    manifests:
+      - name: hello
+        namespace: hello-prod
+        files:
+          - prod.yaml
+    images:
+      - name: ghcr.io/example-org/hello@sha256:<digest>
+      - name: docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+```
+
+Check that the image list is complete. `zarf dev find-images` reads the manifests and prints every image they use; each one must appear under `images`:
+
+```console
+$ zarf dev find-images .
+```
+
+Verify the signature on the connected side before you package, with the `cosign verify` command from [Stage 5](#stage-5-sign-and-attest), because the far side cannot reach the transparency log. Then build and sign the package with a Zarf key, as [Sign and Verify Packages](/docs/zarf/#sign-and-verify-packages) shows:
+
+```console
+$ zarf package create . --signing-key ./cosign.key --signing-key-pass <password> --confirm
+```
+
+On the far side, deploy only if the package signature is valid:
+
+```console
+$ zarf package deploy zarf-package-hello-<arch>-1.0.0.tar.zst --key ./cosign.pub --verify=always --confirm
+```
+
+The package stores the image with its original manifest, so the digest recorded in Git on the connected side still identifies the image on the far side. Record each package you carry (name, version, digest and the date) in the environment repository, so the far side has the same deploy history as connected environments. Signing without the public Sigstore services is covered in [Air-Gapped and Private Sigstore](/docs/cosign/#air-gapped-and-private-sigstore).
+
+#### Measure the Path
+
+A golden path exists to make delivery faster and safer, so measure both. DORA, the research program behind the State of DevOps reports, defines five software delivery metrics. Three measure throughput and two measure instability:
+
+| Metric | Definition | Where the Path Records It |
+| --- | --- | --- |
+| Change lead time | Time from a commit in version control to that change running in production | The commit time in `hello`, and the time of the `prod:` promotion commit that names that commit's digest |
+| Deployment frequency | Number of production deployments in a period | Commits to `envs/prod/kustomization.yaml` |
+| Failed deployment recovery time | Time to recover from a deployment that fails and needs immediate intervention | Time from a bad `prod:` commit to its revert |
+| Change fail rate | Share of deployments that need immediate intervention | Reverts and hotfixes divided by `prod:` commits |
+| Deployment rework rate | Share of deployments that are unplanned and caused by a production incident | Promotions linked to an incident |
+
+Older material names four metrics and calls the recovery measure "time to restore service." The current set replaces it with failed deployment recovery time and adds deployment rework rate. [The DORA Metrics](/docs/software_teams/#the-dora-metrics) in the Software Teams manual owns the definitions and pitfalls.
+
+Because every production change is a commit, the environment repository already holds the raw data. Count production deployments per day over the last 30 days:
+
+```console
+$ git log --since='30 days ago' --format='%cs' -- envs/prod/kustomization.yaml | sort | uniq -c
+```
+
+Measure per service, report each throughput number next to an instability number, and never use the numbers to rank teams. [How to Measure a Platform](/docs/platform_engineering/#how-to-measure-a-platform) explains why, and lists leading signals for the path itself: open exceptions, the age of the oldest base image, and the share of deploys that bypassed the path.
+
+#### When It Breaks
+
+Each entry starts with the symptom you see, then the likely causes in order, the command that tells them apart, and the fix.
+
+##### The Image in Production Is Not the One That Was Tested
+
+Symptom: a bug appears in production that staging did not show, or a scanner finds a package in production that the staging SBOM does not list.
+
+Likely causes: a later stage rebuilt the image; an overlay references a tag, and the tag moved; or someone changed the cluster by hand.
+
+Compare the image each environment actually runs:
+
+```console
+$ kubectl get deployment hello -n hello-prod -o jsonpath='{.spec.template.spec.containers[0].image}'
+```
+
+Run the same command for `hello-staging`. If the values differ, or production shows a tag without `@sha256:`, the path was bypassed. Remove every build step from promotion jobs, make overlays use `digest:` instead of `newTag:`, turn on tag immutability in the registry, and turn on self-heal in Argo CD so hand edits are reverted. Require signatures at admission so an image the template did not sign cannot start.
+
+##### A Scan Blocks a Release on a Vulnerability With No Fix
+
+Symptom: the `Scan and gate` step fails on a CVE, and no fixed version exists yet.
+
+Read the failing step's log and check the `Fixed Version` column:
+
+```console
+$ gh run view <run-id> --log-failed
+```
+
+If the column is empty, the finding has no fix and `--ignore-unfixed` should already skip it; check that the gate step sets `ignore-unfixed: "true"`. If a fix exists only in a newer base image, update the base image digest. If the team accepts the risk, add the ID to `.trivyignore` with an expiry date and a reason, such as `CVE-2026-00000 exp:2027-01-31`, and get the security team's approval through `CODEOWNERS`. Never lower the severity threshold for one release; the change outlives the release.
+
+##### The Deploy Job Needs Cluster Admin Credentials
+
+Symptom: a workflow stores a kubeconfig or cloud credential in a secret and runs `kubectl apply` or `helm upgrade` against the cluster.
+
+Find workflows that reach a cluster from CI:
+
+```console
+$ grep -rnE 'kubectl (apply|set|rollout)|helm (upgrade|install)|KUBECONFIG' .github/workflows/
+```
+
+Move the deploy to GitOps: install Argo CD or Flux in the cluster, put the manifests in an environment repository, and replace the job's cluster call with the `deploy-dev` job's Git commit. Then delete the stored credential and revoke it in the cluster. Until the move is finished, scope the credential to one namespace with a Role, never a ClusterRole.
+
+##### Environments Drift Apart After Promotions
+
+Symptom: a promotion to production breaks something that worked in staging, though the digest is the same.
+
+Compare the rendered overlays:
+
+```console
+$ diff <(kustomize build envs/staging) <(kustomize build envs/prod)
+```
+
+Differences beyond namespace, replicas and the digest are drift. Common sources: a setting added to one overlay only, a ConfigMap or Secret managed outside this repository, or a hand edit that Argo CD did not revert because self-heal is off. Move shared settings into `base/`, bring outside configuration into the overlays, and enable self-heal.
+
+##### Signing Fails in CI
+
+Symptom: the `Sign the digest` step fails, hangs while looking for a token, or reports `UNAUTHORIZED` or `DENIED`.
+
+Likely causes, in order: the calling job does not grant `id-token: write`; the run comes from a fork pull request, which gets no OIDC token; or the registry login lacks push access, because the signature is stored in the same repository as the image.
+
+Check the permissions the run's token had. The `Set up job` section at the top of the job log lists them:
+
+```console
+$ gh run view <run-id> --log
+```
+
+Grant `id-token: write` and `packages: write` in the caller's `release` job; the template cannot raise them itself. Never sign from a pull request run. [Keyless Signing Hangs or Finds No Token in CI](/docs/cosign/#keyless-signing-hangs-or-finds-no-token-in-ci) covers the remaining cosign errors.
+
+##### Promotion Refuses an Image With No Matching Identity
+
+Symptom: the `Refuse an image the golden path did not sign` step fails with `none of the expected identities matched`.
+
+Print the identity that is actually in the certificate:
+
+```console
+$ cosign verify --certificate-identity-regexp '.*' --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/example-org/hello@sha256:<digest> -o text
+```
+
+If the identity names the application's own workflow, the image was signed outside the template. If it names `golden-path.yml@refs/tags/v2.0.0` or a branch, the caller moved to a version the pattern does not accept. Update the pattern deliberately, in the same change that approves the new template version.
+
+##### A Rollback Did Not Roll Back Everything
+
+Symptom: after reverting the promotion commit, production runs the old digest but still fails.
+
+Likely causes: a database migration the old version cannot read, configuration that lives outside the reverted overlay, or the old digest was deleted from the registry and pods cannot pull it.
+
+Check whether the old pods start at all:
+
+```console
+$ kubectl get pods -n hello-prod
+```
+
+`ImagePullBackOff` means the digest is gone: restore it from a backup registry or rebuild from the old commit as an emergency step, and fix the retention policy. Pods that run but fail on data point to a migration: roll forward with a fix instead, and adopt expand-then-contract migrations. Errors about missing settings point to configuration outside the overlay.
+
+##### A Template Change Broke Every Team
+
+Symptom: many application pipelines fail at the same time with errors about inputs, permissions or a step inside the template.
+
+Check which template ref the failing callers use:
+
+```console
+$ grep -rn 'platform-workflows/.github/workflows/golden-path.yml@' .github/workflows/
+```
+
+If callers use a branch such as `@main`, or a moving tag such as `@v1`, a template change reached them without a review on their side. Pin callers to a full version tag or a SHA and let Dependabot propose upgrades. Publish a fixed template version at once, and protect tags with a ruleset so a version cannot be overwritten. Add the sample-caller tests from [Test the Template Before You Tag It](#test-the-template-before-you-tag-it) before the next release.
+
+##### Dev Deploy Fails With 409 or Does Not Push
+
+Symptom: the `Point dev at the new digest` step fails with HTTP 409 from the contents API, or with HTTP 403 or 404.
+
+Read the status code and message in the failed step's log:
+
+```console
+$ gh run view <run-id> --log-failed
+```
+
+A 409 means another commit changed the file after the job read it, usually two merges deploying at once. The `concurrency` group runs one deploy per environment at a time, so check that it is present, then rerun the job. A 403 or 404 means the GitHub App is not installed on the environment repository, lacks `Contents: Read and write`, or `env-repo` names the wrong repository. Check which repositories the installation can reach on the app's settings page.
+
+#### Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Lint workflows | `actionlint` |
+| Run unit tests | `docker build --target test .` |
+| Build once, tag by commit | `docker build --build-arg VERSION="$(git rev-parse HEAD)" --tag <image>:$(git rev-parse HEAD) .` |
+| Read the pushed digest | `docker inspect --format '{{index .RepoDigests 0}}' <image>:<tag>` |
+| Scan and gate | `trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed <image>` |
+| SBOM with Syft | `syft scan docker:<image> --output spdx-json=sbom.spdx.json` |
+| Verify the template's signature | `cosign verify --certificate-identity-regexp '^https://github\.com/example-org/platform-workflows/\.github/workflows/golden-path\.yml@refs/tags/v1\.' --certificate-oidc-issuer https://token.actions.githubusercontent.com <image>@sha256:<digest>` |
+| Verify provenance | `gh attestation verify oci://<image>@sha256:<digest> --owner example-org --signer-workflow example-org/platform-workflows/.github/workflows/golden-path.yml` |
+| Point an overlay at a digest | `kustomize edit set image app=<image>@sha256:<digest>` |
+| Validate rendered manifests | `kustomize build envs/<env> \| docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.37.0 -` |
+| Compare two environments | `diff <(kustomize build envs/staging) <(kustomize build envs/prod)` |
+| Promote | `gh workflow run promote.yml --repo example-org/hello-deploy --field target=<staging or prod>` |
+| Wait for production health | `argocd app wait hello-prod --health --sync --timeout 300` |
+| Production deploy history | `git log --format='%h %cs %s' -- envs/prod/kustomization.yaml` |
+| Roll back | `git revert --no-edit <sha>`, then push |
+| Package for an air gap | `zarf package create . --signing-key ./cosign.key --signing-key-pass <password> --confirm` |
+
+| Fact | Value |
+| --- | --- |
+| Template permissions in the caller's `release` job | `contents: read`, `packages: write`, `id-token: write`, `attestations: write`, `artifact-metadata: write` |
+| Permissions a called workflow can change | Lower only, never raise |
+| Reusable workflow limits | 10 nested levels; 50 unique reusable workflows per workflow file |
+| Required reviewers per environment | Up to 6 users or teams; 1 approval needed |
+| Environment wait timer | 1 to 43,200 minutes (30 days) |
+| SLSA level of artifact attestations | Build Level 2; Build Level 3 when built in an isolated reusable workflow |
+| Default predicate type of `gh attestation verify` | `https://slsa.dev/provenance/v1` |
+| DORA metrics | Change lead time, deployment frequency, failed deployment recovery time, change fail rate, deployment rework rate |
+
+#### Sources
+
+- [Reuse workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows) and [reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations): `workflow_call` inputs, secrets and outputs, references by SHA, tag or branch, permission downgrades, access to private reusable workflows, nesting and count limits.
+- [Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments): required reviewers, prevent self-review, wait timers, deployment branches, environment secrets and plan availability.
+- [Artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) and [use artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations): SLSA Build Level 2 and 3 claims, public and private Sigstore instances, image attestation inputs and verification.
+- [actions/attest](https://github.com/actions/attest): `subject-name`, `subject-digest`, `push-to-registry` and the required permissions.
+- [gh attestation verify](https://cli.github.com/manual/gh_attestation_verify): `--owner`, `--signer-workflow`, `--signer-repo`, `--deny-self-hosted-runners` and the default predicate type.
+- [About commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification): verified commits created by GitHub Apps through the API.
+- [Keeping your actions up to date with Dependabot](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/keeping-your-actions-up-to-date-with-dependabot): updates to actions and reusable workflow references.
+- [actions/create-github-app-token](https://github.com/actions/create-github-app-token): `client-id`, `private-key`, `owner`, `repositories` and `permission-contents`.
+- [SLSA v1.2 build track basics](https://slsa.dev/spec/v1.2/build-track-basics): what Build Levels 1, 2 and 3 protect against.
+- [Sigstore cosign documentation](https://docs.sigstore.dev/cosign/signing/overview/) and [cosign releases](https://github.com/sigstore/cosign/releases): keyless signing, attestations and the v3.1.6 release.
+- [Argo CD resource hooks](https://argo-cd.readthedocs.io/en/stable/user-guide/resource_hooks/) and [Argo CD releases](https://github.com/argoproj/argo-cd/releases): PostSync hooks, hook delete policies and the 3.6.6 release.
+- [Flux image update guide](https://fluxcd.io/flux/guides/image-update/) and [ImagePolicy reference](https://fluxcd.io/flux/components/image/imagepolicies/): setter markers including `:digest`, digest pinning and `digestReflectionPolicy`.
+- [Kargo core concepts](https://docs.kargo.io/user-guide/core-concepts/) and [working with Stages](https://docs.kargo.io/user-guide/how-to-guides/working-with-stages): Warehouses, Freight, Stages, promotion steps and where auto-promotion is enabled.
+- [DORA metrics guide](https://dora.dev/guides/dora-metrics/): the five software delivery metrics and their definitions.
+- [BuildKit reproducible builds](https://github.com/moby/buildkit/blob/master/docs/build-repro.md): `SOURCE_DATE_EPOCH` and the `rewrite-timestamp` exporter option.
+- [Trivy action](https://github.com/aquasecurity/trivy-action) and [Anchore SBOM action](https://github.com/anchore/sbom-action): action inputs used in the template.
+- [Zarf documentation](https://docs.zarf.dev): v1beta1 package definitions, package signing and `--verify=always`.
+
+
 ### Argo CD Field Manual
 
 #### About This Manual
@@ -82816,7 +88637,7 @@ Commands, run from the repository directory for a source build (prefix `./target
 
 #### About This Manual
 
-This manual covers the goals of observability rather than one tool: what to measure, how to turn measurements into service level objectives, how to alert on them so that a page means real user pain, how to probe services from outside, how to query logs, and how to know your monitoring still works. It also deploys the pieces no other manual owns: the Loki log store and the blackbox_exporter probe. The tool manuals own the rest: [Prometheus](/docs/prometheus/) for metrics, PromQL (the Prometheus query language), rules and Alertmanager routing; [Grafana](/docs/grafana/) for dashboards; [OpenTelemetry](/docs/opentelemetry/) for instrumentation, traces and the OpenTelemetry Collector. It is for engineers who run services and are on call, or soon will be. If you are on call now, go to [When It Breaks](#when-it-breaks). To add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos), then [Alert on Burn Rate](#alert-on-burn-rate). To install Loki or blackbox_exporter, go to [Deploy the Observability Stack](#deploy-the-observability-stack).
+This manual covers the goals of observability rather than one tool: what to measure, how to turn measurements into service level objectives, how to alert on them so that a page means real user pain, how to probe services from outside, how to query logs, how to control what telemetry costs, and how to know your monitoring still works. It also deploys the pieces no other manual owns: the Loki log store and the blackbox_exporter probe. The tool manuals own the rest: [Prometheus](/docs/prometheus/) for metrics, PromQL (the Prometheus query language), rules and Alertmanager routing; [Grafana](/docs/grafana/) for dashboards; [OpenTelemetry](/docs/opentelemetry/) for instrumentation, traces and the OpenTelemetry Collector. It is for engineers who run services and are on call, or soon will be. If you are on call now, go to [When It Breaks](#when-it-breaks). To add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos), then [Alert on Burn Rate](#alert-on-burn-rate). To install Loki or blackbox_exporter, go to [Deploy the Observability Stack](#deploy-the-observability-stack).
 
 The practices come from Google's Site Reliability Engineering (SRE) book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The deploy steps pin the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules also run unchanged on the Prometheus 3.13 long-term support line. You need a running Prometheus to try the rules; [the Prometheus manual](/docs/prometheus/) sets one up and helps you choose between the two lines, and [the Grafana manual](/docs/grafana/) deploys Grafana. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`.
 
@@ -83346,6 +89167,145 @@ List the streams a selector matches. This is how you check the cardinality of Lo
 $ logcli series '{job="nginx"}'
 ```
 
+#### Control Metrics Cost and Label Cardinality
+
+Every signal in this manual costs memory, disk and query time, and the cost grows without anyone deciding it should. For metrics the cost driver is cardinality, defined in [What Observability Is](#what-observability-is): the number of distinct label combinations. For logs it is bytes, and for traces it is the number of traces kept. This section shows how to count the cost before you add it, how to find what costs the most today, and how to cut it at the point where data enters each store. [The Capacity Math manual](/docs/capacity_math/#estimate-log-and-metrics-volume) turns these counts into disk sizes.
+
+##### Count the Series Before You Add a Label
+
+The number of series a metric produces is the product of the number of values of each of its labels. Take a request latency histogram, `http_request_duration_seconds`, with these labels:
+
+| Label | Distinct Values |
+| --- | --- |
+| `method` | 4 (GET, POST, PUT, DELETE) |
+| `route` | 25 route templates, such as `/orders/{id}` |
+| `code` | 5 (200, 201, 400, 404, 500) |
+
+That is up to 4 x 25 x 5 = 500 label combinations. A classic histogram stores one series per bucket plus a `_sum` and a `_count` series. With 12 buckets (11 bounds plus `+Inf`), each combination costs 14 series, so the metric costs 500 x 14 = 7,000 series per pod. Prometheus adds an `instance` label for each scrape target, so 20 pods cost 140,000 series.
+
+Scraped every 30 seconds, 140,000 series are 4,667 samples per second. At the 1 to 2 bytes per sample that the Prometheus storage documentation gives, 15 days of retention needs up to about 12 GB of disk for this one metric.
+
+Now someone adds a `customer_id` label with 2,000 customers. Every existing combination can now appear once per customer, so the worst case is 140,000 x 2,000 = 280 million series. No Prometheus server holds that. This is why labels must have a small, fixed set of values: the multiplication happens on every label at once.
+
+Two changes shrink the count without losing the question you want to answer. Use the route template (`/orders/{id}`), never the raw path (`/orders/12345`). And consider native histograms, which store all buckets of one label combination in a single series; the [Prometheus manual](/docs/prometheus/#scrape-native-histograms) covers turning them on.
+
+##### Find the Metrics and Labels That Cost the Most
+
+When a Prometheus server already grows, find the biggest contributors before you change anything. The Prometheus web interface shows them on the **TSDB Status** page, at `/tsdb-status` on the server, under the Status menu. TSDB (time series database) is Prometheus's storage engine. The page lists the metric names with the most series and the labels with the most distinct values. [The Prometheus manual](/docs/prometheus/#control-cardinality) shows the same data from the `/api/v1/status/tsdb` endpoint with `curl` and `jq`.
+
+These PromQL queries answer the same questions from the Graph page. The metric names with the most series:
+
+```text
+topk(10, count by (__name__) ({__name__=~".+"}))
+```
+
+The scrape jobs that contribute the most series:
+
+```text
+topk(10, count by (job) ({__name__=~".+"}))
+```
+
+The number of distinct values of one label on one metric, here `route` on `http_requests_total`:
+
+```text
+count(count by (route) (http_requests_total))
+```
+
+The targets that return the most samples per scrape. Prometheus records `scrape_samples_scraped` for every target, and `scrape_samples_post_metric_relabeling` for the count that remains after the rules in the next section:
+
+```text
+topk(10, scrape_samples_scraped)
+```
+
+Queries that match every series are expensive. Run them when you investigate, not from a dashboard that refreshes every few seconds.
+
+##### Drop Series at Scrape Time
+
+The cheapest series is one Prometheus never stores. `metric_relabel_configs` in a scrape job run after the scrape and before storage, so they can drop whole metrics or remove a label. [The Prometheus manual](/docs/prometheus/#keep-or-drop-targets-labels-and-metrics) shows the `drop` and `labeldrop` actions. When a target exposes hundreds of metrics and you use a few, an allowlist with `keep` is shorter. This job stores only the request counter and the latency histogram:
+
+```yaml
+scrape_configs:
+  - job_name: checkout
+    static_configs:
+      - targets: [192.0.2.21:8080]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "http_requests_total|http_request_duration_seconds_(bucket|sum|count)"
+        action: keep
+```
+
+Prometheus still records `up` and the other `scrape_*` series for the target, because it creates them itself after the relabel step.
+
+Remove a label only when the remaining labels still tell the series apart. If two series differ only in the label you drop, they become one series with the same name and labels, and the values you query from it are wrong. Fixing the instrumentation in the application is the long-term fix; a relabel rule is the immediate protection.
+
+##### Cap What One Target Can Send
+
+A single deploy that adds a bad label can multiply series within minutes. Scrape limits stop one target from taking the whole server down with it. Each can be set in the `global` block or per scrape job, and each defaults to 0, which means no limit:
+
+| Setting | What It Limits |
+| --- | --- |
+| `sample_limit` | Samples per scrape, counted after `metric_relabel_configs` |
+| `label_limit` | Labels per sample |
+| `label_name_length_limit` | Length of a label name, in bytes |
+| `label_value_length_limit` | Length of a label value, in bytes |
+| `target_limit` | Targets per scrape job, after target relabeling (marked experimental) |
+
+When a scrape breaks `sample_limit` or one of the label limits, Prometheus treats the whole scrape as failed and stores none of its samples. The target shows `health=down` with the error `sample limit exceeded`, `up` drops to 0, and `prometheus_target_scrapes_exceeded_sample_limit_total` increases. That is louder than a slow memory climb, so you notice it. Set `sample_limit` to about twice what the target sends today, read from `scrape_samples_post_metric_relabeling`, and alert on `up == 0` as usual:
+
+```yaml
+scrape_configs:
+  - job_name: checkout
+    sample_limit: 20000
+    label_limit: 30
+    static_configs:
+      - targets: [192.0.2.21:8080]
+```
+
+##### Keep Aggregates With Recording Rules
+
+Dashboards often need only a total per service, not a series per pod. A recording rule, introduced in [Define SLIs and SLOs](#define-slis-and-slos), computes the aggregate on a schedule and stores the small result:
+
+```yaml
+groups:
+  - name: http-aggregates
+    rules:
+      - record: job_route_code:http_requests:rate5m
+        expr: sum by (job, route, code) (rate(http_requests_total[5m]))
+```
+
+The rule drops the `instance` label, so 20 pods' series collapse into one per route and code. Dashboards and alerts that read the recorded series load faster.
+
+A recording rule does not remove the raw series; Prometheus still stores them. It saves query cost, not storage. To save storage too, send only the recorded series to long-term storage and keep the raw series on the local server. Prometheus applies one retention period to every series it stores, so the split between short-lived raw data and long-lived aggregates happens between two stores. [The Prometheus manual](/docs/prometheus/#remote-write) covers `remote_write` and its `write_relabel_configs`, which choose what leaves the server.
+
+##### Control Log Volume and Retention
+
+Log cost grows with bytes, so cut bytes at the source first. Lower the log level of chatty services, stop logging successful health checks, and drop lines you never query at the agent before they cross the network. [The Fluent Bit manual](/docs/fluent_bit/#filter-and-enrich-records-in-flight) shows filters that drop records.
+
+Loki also has a cardinality limit, because each distinct label set is a stream. In Loki 3.7.11 the defaults allow 5,000 active streams per tenant (`max_global_streams_per_user`) and 15 labels per stream (`max_label_names_per_series`). Loki refuses lines that would go over and counts them in `loki_discarded_samples_total`. Keep request IDs and user IDs in the log line, never in labels.
+
+Loki keeps logs forever by default (`retention_period: 0s`). Retention runs only when the compactor has it turned on. The compactor needs a store for delete requests, and the index period must be 24 hours, as the schema in [Deploy the Observability Stack](#deploy-the-observability-stack) sets. This configuration keeps all logs for 31 days and logs from the `dev` namespace for 1 day:
+
+```yaml
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+limits_config:
+  retention_period: 744h
+  retention_stream:
+    - selector: '{namespace="dev"}'
+      priority: 1
+      period: 24h
+```
+
+A `retention_stream` period must be at least 24 hours. When rules overlap, the higher `priority` wins. This is Loki's native configuration format, as in the Compose deployment. With the Helm chart, put the same keys under `loki.compactor` and `loki.limits_config` in `values.yaml`, and set `working_directory` to a path on the chart's volume, such as `/var/loki/compactor`.
+
+Sampling logs means keeping a fixed share and discarding the rest. The OpenTelemetry Collector's `probabilistic_sampler` processor can do it for logs (its log support is alpha). Use it only for repetitive, high-volume lines such as access logs of successful requests. Never sample error logs or audit logs, because the one line you need may be the one you discarded.
+
+##### Sample Traces
+
+Traces are usually the largest signal by volume, so most systems keep only a share of them. Head sampling decides at the start of a request and is cheap. Tail sampling decides after the trace completes, so it can keep every trace with an error or high latency, and it costs Collector memory. [Sample With an Explicit Loss Budget](/docs/opentelemetry/#sample-with-an-explicit-loss-budget) in the OpenTelemetry manual configures both. Keep request-rate and error-rate metrics beside sampled traces, so a sparse trace view is never mistaken for low traffic.
+
 #### Monitor the Monitoring
 
 Every monitoring system can fail without raising an alert. A stopped Prometheus sends no alerts, and that looks exactly like a healthy system. These checks tell you when the monitoring itself has stopped working.
@@ -83399,7 +89359,7 @@ $ amtool alert add alertname=PipelineTest severity=page --annotation=summary='Sc
 
 #### When It Breaks
 
-Each entry below starts from what you see. The first three are about alerts, the next three about metrics and probes, then two about Loki and one about traces.
+Each entry below starts from what you see. The first three are about alerts, the next four about metrics and probes, then two about Loki and one about traces.
 
 ##### Pages Nobody Acts On
 
@@ -83502,7 +89462,23 @@ Symptom: Prometheus memory and disk use climb, queries slow down, and `prometheu
 topk(10, count by (__name__) ({__name__!=""}))
 ```
 
-Drop the label at scrape time and fix the instrumentation. [The Prometheus manual](/docs/prometheus/) covers the status API of the time series database (TSDB) and `metric_relabel_configs`. If the data arrives through the OpenTelemetry Collector, fix the attribute at the source as [the OpenTelemetry manual](/docs/opentelemetry/) describes.
+Drop the label at scrape time and fix the instrumentation. [Control Metrics Cost and Label Cardinality](#control-metrics-cost-and-label-cardinality) shows how to find the label, drop it with `metric_relabel_configs` and cap each target with `sample_limit`. [The Prometheus manual](/docs/prometheus/) covers the status API of the time series database (TSDB). If the data arrives through the OpenTelemetry Collector, fix the attribute at the source as [the OpenTelemetry manual](/docs/opentelemetry/) describes.
+
+##### A Target Shows Down With Sample Limit Exceeded
+
+Symptom: a target that answers in a browser shows `down` on the Prometheus targets page with the error `sample limit exceeded`, its `up` series is 0, and its graphs have a gap that starts at a deploy.
+
+The target now returns more samples than the job's `sample_limit` allows, so Prometheus discards the whole scrape. The usual cause is a new metric or a new label in the deploy; less often, the limit was set too close to normal traffic. See how many samples the target sent before the limit tripped, and how many times it tripped:
+
+```text
+scrape_samples_post_metric_relabeling{job="<job>"}
+```
+
+```text
+increase(prometheus_target_scrapes_exceeded_sample_limit_total[1h])
+```
+
+Fetch the target's `/metrics` page and compare it with the previous release to find the new metric or label. Drop it with `metric_relabel_configs` or fix the instrumentation, as [Control Metrics Cost and Label Cardinality](#control-metrics-cost-and-label-cardinality) shows. Raise `sample_limit` only when the new series are expected and you have checked that the server has memory for them.
 
 ##### Loki Pod Stays Pending or Keeps Restarting After the Helm Install
 
@@ -83606,6 +89582,19 @@ Everyday commands:
 | Follow logs live | `logcli query --tail '<selector>'` |
 | Check Loki label cardinality | `logcli series '<selector>'` |
 
+Cost and cardinality controls:
+
+| Task | Setting or Query |
+| --- | --- |
+| Metric names with the most series | `topk(10, count by (__name__) ({__name__=~".+"}))` |
+| Samples each target sends | `topk(10, scrape_samples_scraped)` |
+| Cardinality page in the web interface | `/tsdb-status` on the Prometheus server |
+| Keep only listed metrics | `metric_relabel_configs` with `action: keep` |
+| Cap samples per scrape | `sample_limit` (0 = no limit; over the limit fails the whole scrape) |
+| Cap labels per sample | `label_limit` |
+| Loki stream limit per tenant | `max_global_streams_per_user` (default 5,000) |
+| Loki retention | `compactor.retention_enabled: true` and `limits_config.retention_period` (default `0s`, keep forever) |
+
 Default ports:
 
 | Component | Port |
@@ -83643,6 +89632,10 @@ Alert checklist:
 - [`grafana-community/loki` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/loki) and [Loki's monolithic Helm install guide](https://grafana.com/docs/loki/latest/setup/install/helm/install-monolithic/): the Helm chart, its deployment modes and the filesystem-storage values used above.
 - [`prometheus-community/prometheus-blackbox-exporter` on Artifact Hub](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter): the Helm chart for blackbox_exporter and its default `http_2xx` module.
 - [Loki Docker image](https://hub.docker.com/r/grafana/loki) and [configuration file reference](https://grafana.com/docs/loki/latest/configure/): the official container image and the native configuration format used in the Compose deployment, and the [image's Dockerfile](https://github.com/grafana/loki/blob/main/cmd/loki/Dockerfile), which shows a distroless base with no shell or `wget`.
+- [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/) and [storage](https://prometheus.io/docs/prometheus/latest/storage/): `metric_relabel_configs`, `sample_limit` and the other scrape limits with their defaults, bytes per sample and the single retention period.
+- [Prometheus jobs and instances](https://prometheus.io/docs/concepts/jobs_instances/): `up`, `scrape_samples_scraped`, `scrape_samples_post_metric_relabeling` and the other series Prometheus records for each scrape.
+- [Loki retention](https://grafana.com/docs/loki/latest/operations/storage/retention/): compactor retention settings, `retention_period`, `retention_stream` and its 24-hour minimum.
+- [OpenTelemetry Collector probabilistic sampler](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/probabilisticsamplerprocessor/README.md): sampling for logs and traces and the stability of each.
 - [OpenTelemetry signals](https://opentelemetry.io/docs/concepts/signals/) and [Collector internal telemetry](https://opentelemetry.io/docs/collector/internal-telemetry/): signal definitions and Collector failure metrics.
 
 
@@ -101677,6 +107670,1146 @@ The commands below appear in the sections above, in review order. Replace `<owne
 Checked and current as of 9 December 2026.
 
 
+### Executable Engineering Standards Field Manual
+
+#### About This Manual
+
+This manual shows how to turn a team's written rules (style guides, `CONTRIBUTING` files, review checklists, and instruction files for coding agents such as `AGENTS.md`) into checks that stop a change that breaks them. It covers how to audit the rules you have, which kind of check to use for each rule, where each check runs, how to protect the checks themselves, how to keep rules as versioned code with owners and expiring overrides, and how to roll out a new rule without breaking teams. It ends with a working setup you can copy: pre-commit hooks, two custom checks, a Conftest policy with tests, a GitHub Actions gate, a `CODEOWNERS` file and a repository ruleset. It leaves out how to review a pull request ([the PR Review manual](/docs/pr_review/)), how to design a test suite ([the Testing manual](/docs/testing/)), CI design in general ([the CI/CD Pipelines manual](/docs/pipelines/)), and Kubernetes admission control ([the Kyverno manual](/docs/kyverno/) and [the Open Policy Agent manual](/docs/opa/)). Read [the Git manual](/docs/git/) first if hooks and refs are new to you. If a rule keeps getting broken, start at [Audit the Rules You Already Have](#audit-the-rules-you-already-have). If CI passed and a bad change merged anyway, start at [When It Breaks](#when-it-breaks). To build the setup now, go to [Deploy Executable Standards in a Repository](#deploy-executable-standards-in-a-repository).
+
+The setup was written against **pre-commit 4.7.0**, **pre-commit-hooks 6.0.0**, **Gitleaks 8.30.1**, **actionlint 1.7.12**, **shellcheck-py 0.11.0.1**, **Conftest 0.71.1** (which embeds OPA 1.21.1), and the GitHub Actions `actions/checkout` 7.0.1 and `actions/setup-python` 7.1.0. The output in the deploy section comes from running these versions in a test repository. GitHub and GitLab feature names, plan limits and API fields were checked against their official documentation on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+
+#### What It Is
+
+An engineering standard is a rule a team agrees to follow, such as "never commit secrets" or "every CI job sets a timeout". An executable standard is the same rule with a program attached that checks it and stops a change that breaks it. This section explains why the difference matters and defines the words the rest of the manual uses.
+
+##### A Written Rule Is a Request
+
+A rule that only lives in a document is a request. People follow it when they remember it, when they read the document, and when they agree with it on that day. A new teammate has not read it yet. A tired one forgets. A coding agent may never load the file that contains it.
+
+Take one rule, "never commit secrets", and compare two ways to hold it:
+
+| Written only | Enforced |
+| --- | --- |
+| A line in the README | A pre-commit hook runs a secret scanner on every commit |
+| A reviewer may notice the token in the diff | A CI job scans every commit in the pull request and fails |
+| | The repository host refuses a push that contains a known token format |
+
+In the first column, one missed review puts a live credential in history. In the second, three independent checks must all fail before that happens, and each failure is visible. The rule text stays in the README, but it now explains the check instead of being the only defense.
+
+##### Instructions to Coding Agents Are Requests Too
+
+A coding agent is a language model that reads and edits a repository and runs commands. Teams steer agents with instruction files such as `AGENTS.md`. Those files are requests in the same way a README is. The model reads them as more text in its context window (the text the model can see at one time), weighs them against everything else, and can drop them. A long instruction file makes each rule a smaller share of that text, and many agent tools summarize or trim older context during a long session, which can remove a rule the agent read earlier. [The LLMs and Agents manual](/docs/llms_agents/#keep-the-context-window-small-and-relevant) explains context windows.
+
+The fix is the same as for people: keep the instruction file short, and point it at the commands that check the work. An agent that is told "run `scripts/check_all.sh` before you finish" and whose pull request cannot merge until the same script passes in CI follows the rules whether or not it remembered them.
+
+##### Terms Used in This Manual
+
+| Term | Meaning |
+| --- | --- |
+| Rule | One thing the team requires, stated so a person can check it. Example: "Workflows pin actions by commit SHA." |
+| Check | A program that tests one or more rules and exits nonzero when a rule is broken. |
+| Gate | A check whose failure stops a change from moving forward, such as a required CI job. |
+| Lock | A repository host setting that makes a gate unavoidable, such as a required status check on `main`. |
+| Rule ID | A short, stable name for a rule, such as `STD-003`, printed in every failure message. |
+| Override | A recorded, approved exception to one rule for one path, with an owner and an end date. |
+| Deterministic check | A check that gives the same answer for the same input every time, such as a linter or a test. |
+| Semantic check | A check that needs judgment, such as a model reading a diff and deciding whether it matches a rule. |
+
+#### Audit the Rules You Already Have
+
+Before you write a new check, find out which rules are already enforced and which are only written down. Most teams find that a small number of rules cause most of the damage when they are broken, and that some of those have no check at all.
+
+Work through these steps once, then repeat them every few months:
+
+1. Collect every rule source: the README, `CONTRIBUTING`, style guides, review checklists, pull request templates, the team's definition of done, architecture decision records, and every agent instruction file (`AGENTS.md` and any tool-specific instruction files). [The Software Teams manual](/docs/software_teams/) covers the definition of done and review as a team practice.
+2. Write each rule as one line in the worksheet below. Split compound rules: "tests pass and nobody skips them" is two rules.
+3. For each rule, write what enforces it today: a linter, a test, a schema, a CI job, a host setting, a platform control, or nothing.
+4. Rate the cost of one violation: what breaks, who notices, and how long it takes to undo.
+5. Rank the unenforced rules by cost. Enforce the top of the list first.
+
+A worksheet for a small service might look like this:
+
+| Rule | Source | Enforced by today | Cost of one violation | Next action |
+| --- | --- | --- | --- | --- |
+| No secrets in the repository | README | Nothing | High: rotate the credential, scrub history | Secret scan in hooks and CI; push protection |
+| Do not call the retired v1 client | Team chat | Nothing | High: calls fail after the shutdown date | Forbidden-pattern check |
+| Do not delete or skip tests to pass CI | `AGENTS.md` | Reviewer attention | High: a real bug ships with a passing build | Test-removal check; base-branch copy in CI |
+| Workflows pin actions by SHA | Security checklist | Nothing | Medium: a moved tag runs unreviewed code | Conftest policy |
+| Every CI job sets `timeout-minutes` | Review checklist | Reviewer attention | Low: a hung job holds a runner for hours | Conftest policy, warn first |
+| Use the shared logging library | Style guide | Nothing | Low: logs miss fields | Leave written; revisit next audit |
+| Commit messages explain why | `CONTRIBUTING` | Nothing | Low | Leave to review; not mechanically checkable |
+
+Two outcomes are both correct. Some rules deserve a blocking check. Others stay written because a check would cost more than the violations do, or because no program can judge them. Record that decision in the worksheet so the next audit does not repeat the discussion.
+
+Delete rules nobody follows and nobody misses. A rule that is written but never enforced teaches readers that the document is optional, which weakens the rules that matter.
+
+#### The Enforcement Ladder
+
+Once you know which rules to enforce, choose how. The ladder below orders the options from most reliable and cheapest to run, to least reliable and most expensive. Use the lowest step that can express the rule.
+
+##### Step 1: Make the Wrong Thing Impossible
+
+The strongest enforcement removes the option to break the rule. Nothing needs to check a mistake that nobody can write.
+
+- **Types and language rules.** A function that takes a `Duration` instead of an integer cannot receive seconds where it expects milliseconds. In Go, a package under an `internal/` directory can only be imported by code in the tree rooted at its parent, and the compiler refuses any other import.
+- **Schemas.** A JSON Schema or a typed configuration loader rejects a misspelled key at load time instead of ignoring it.
+- **Generated code with a check mode.** When code is generated from a source file, give the generator a mode that regenerates in memory and fails if the result differs from the committed files (`terraform fmt -check` works the same way for formatting). The rule "regenerate after you change the schema" then enforces itself in CI.
+- **Templates and golden paths.** A golden path is the supported, ready-made way to do a common task, such as a repository template that already contains the pipeline, the hooks and the `CODEOWNERS` file. [The Platform Engineering manual](/docs/platform_engineering/#make-the-right-thing-the-easy-thing) covers golden paths.
+
+##### Step 2: Deterministic Checks
+
+When you cannot remove the option, check it with a program that always gives the same answer. Deterministic checks are fast, cheap to run on every change, and easy to trust, because a failure means the same thing every time.
+
+| Kind | Examples | Rules it enforces |
+| --- | --- | --- |
+| Linters and their custom rules | ShellCheck, `hadolint`, `yamllint`, a project's own lint rule | Language pitfalls, house style, banned functions |
+| Formatters in check mode | `prettier --check`, `terraform fmt -check` | One code format; no style debates in review |
+| Architecture tests | Go `internal/` packages, `depguard` in golangci-lint, `import-linter` for Python, ArchUnit for Java | Dependency direction, such as "the API layer never imports the database driver" |
+| File and path policies | A script that fails on a forbidden pattern; a host rule that blocks pushes to a path | "No calls to the v1 client"; "nobody commits to `vendor/` by hand" |
+| Commit checks | Signed-commit requirement, author email pattern, message format | Commit identity and history hygiene |
+| Secret scanning | Gitleaks, host push protection | No credentials in history |
+| License checks | A dependency license scanner, SPDX header check | Only approved licenses in the build |
+
+The dependency direction rule says that lower layers never import higher ones, so a change in an application cannot break the platform underneath it. [The Platform Engineering manual](/docs/platform_engineering/#the-dependency-direction-rule) explains it. An architecture test turns that rule from a diagram into a failing build.
+
+[The Testing manual](/docs/testing/#static-analysis-linters-for-scripts-dockerfiles-yaml-and-terraform) covers the common linters. Treat every suppression of a linter finding as a code change with a stated reason.
+
+##### Step 3: Policy as Code Over Structured Data
+
+Some rules are about the shape of a configuration file: a Kubernetes manifest, a CI workflow, a Terraform plan. A policy engine reads the parsed file and evaluates rules written in a policy language. This keeps the rules separate from the code that runs them, so the same rule can run in a hook, in CI and in a cluster.
+
+- **Conftest** runs Open Policy Agent rules, written in the Rego language, against YAML, JSON, HCL and other formats. It is the tool used in the deploy section. [The Open Policy Agent manual](/docs/opa/) teaches Rego.
+- **The Kyverno CLI** runs Kyverno policies against Kubernetes manifests without a cluster. [The Kyverno manual](/docs/kyverno/#test-policies-with-the-cli) covers it.
+
+Write tests for every policy, with known-good and known-bad inputs, exactly as you test application code. A policy without tests can pass everything without anyone noticing.
+
+##### Step 4: Checks That Need Judgment
+
+Some rules cannot be checked by a program that only matches patterns: "error messages say what the user should do next", or "this change does not weaken the test it touches". A semantic check asks a language model, or a person, to judge the change. Use one only when no step above can express the rule, and only after it passes its own test:
+
+1. **Build a labeled set.** Collect real past changes that follow the rule and real ones that break it. Label each one. Keep the set in the repository.
+2. **Measure.** Run the check over the set. Count false positives (good changes it flags) and false negatives (bad changes it misses). Decide the rates you accept before you look at the results, for example "no more than one false block in fifty good changes".
+3. **Pin it.** Pin the exact model version and prompt. A different model or prompt is a different check; re-run the labeled set before you change either. [The LLMs and Agents manual](/docs/llms_agents/#pin-the-exact-model-id) explains why.
+4. **Start in warn mode.** Post the result as a comment that does not block. Track how often authors agree with it. Move to blocking only when the measured false-positive rate holds on new changes.
+
+A semantic check that blocks good changes trains people to ignore or bypass it, and that habit spreads to the deterministic checks too.
+
+#### Where Each Check Runs
+
+A check has to run somewhere, and each place gives a different guarantee. Local hooks are fast but optional. CI is the gate. The repository host makes the gate unavoidable. The platform enforces rules that code in the repository cannot.
+
+| Layer | Examples | Guarantee | Can the author skip it? |
+| --- | --- | --- | --- |
+| Local hooks | pre-commit framework, Lefthook, plain Git hooks | Feedback in seconds, before a commit exists | Yes: `git commit --no-verify`, or never installing the hooks |
+| CI | GitHub Actions, GitLab CI | Runs on every pull request, same environment every time | Only if the check is not required, or the author can edit it |
+| Repository host | Rulesets, protected branches, required checks, `CODEOWNERS`, signed commits, merge queues, push protection | A change cannot reach `main` without passing | Only accounts on a bypass list |
+| Platform | Least-privilege identities, network policy, admission control, image signature verification | The running system refuses what the rule forbids | No, not from inside the repository |
+
+##### Local Hooks Give Fast Feedback
+
+A Git hook is a script Git runs at a fixed point, such as before a commit (`pre-commit`) or before a push (`pre-push`). The pre-commit framework, a Python tool named `pre-commit`, manages hooks from a `.pre-commit-config.yaml` file: it downloads each hook at a pinned version, runs it on the changed files, and reports the result. Lefthook is a similar tool written in Go.
+
+Hooks are for speed, not for safety. Anyone can skip them with `--no-verify`, and a fresh clone has no hooks until someone runs the install command. Every check that matters runs again in CI.
+
+##### CI Is the Gate
+
+CI runs the same checks on every pull request, in a clean environment, where the author cannot forget or skip them. Run the same command in CI that developers run locally, so a local pass predicts a CI pass. [The CI/CD Pipelines manual](/docs/pipelines/) covers workflow design.
+
+##### The Repository Host Is the Lock
+
+A CI job that fails does not stop a merge by itself. The repository host decides what a merge requires. These are the controls on GitHub and GitLab as of the check date:
+
+| Control | GitHub | GitLab |
+| --- | --- | --- |
+| Protect a branch | Rulesets (current) or classic branch protection | Protected branches |
+| Require CI to pass | "Require status checks to pass before merging" rule | "Pipelines must succeed" merge check (all tiers) |
+| Require review | "Require a pull request before merging", with code owner review and approval of the most recent push | Merge request approval rules |
+| Path owners | `CODEOWNERS` in `.github/`, the root, or `docs/` | `CODEOWNERS` in the root, `docs/` or `.gitlab/` (Premium and Ultimate), with "Required approval from code owners" on the protected branch |
+| Signed commits | "Require signed commits" rule | Push rule (Premium and Ultimate) |
+| Commit message and author email patterns | Metadata restrictions (GitHub Enterprise plans) | Push rules (Premium and Ultimate) |
+| Block secrets at push | Push protection (free on public repositories; GitHub Secret Protection for private ones) | Secret push protection (Ultimate) |
+| Checks the project cannot edit | "Require workflows to pass before merging" in organization or enterprise rulesets | Pipeline execution policies (Ultimate); a CI configuration file stored in another project (all tiers) |
+| Merge queue | "Require merge queue" rule, repository level only | Merge trains |
+
+A merge queue tests each pull request combined with the ones ahead of it before merging, so two changes that each pass alone are tested together before either reaches `main`. On GitHub, a workflow must listen for the `merge_group` event to report its check inside the queue. [The Open Source Repos manual](/docs/open_source_repos/#repository-rules-and-codeowners) explains each ruleset rule, and [the GitLab manual](/docs/gitlab/) covers protected branches.
+
+##### The Platform Enforces What Code Cannot
+
+Some rules cannot be trusted to code in the repository at all, because the code is what you are protecting against. "This service never reads the payments database" is one. Enforce those rules in the platform the code runs on:
+
+- A least-privilege identity for each service, so the credential cannot reach the database. [The Secrets manual](/docs/secrets/) covers credentials.
+- A network policy that drops traffic to the database from every other namespace.
+- An admission controller (a component the Kubernetes API server asks before it stores an object) that rejects workloads breaking the rule, such as [Kyverno](/docs/kyverno/) or [OPA Gatekeeper](/docs/opa/).
+- Image signature verification, so the cluster runs only images your CI signed. [The Cosign manual](/docs/cosign/#enforce-signatures-in-the-cluster) covers it.
+
+These controls hold even when a repository check is bypassed, and they apply to people, agents and attackers alike.
+
+#### Deploy Executable Standards in a Repository
+
+This section builds a working setup in a scratch Git repository: local hooks, two custom checks, a policy with tests, one command that runs everything, a CI gate, code owners for the rules, and a ruleset that makes the gate required. Executable standards are files and settings in a repository and its host, not a running service, so Kubernetes with Helm, Kubernetes with manifests and Docker Compose do not apply. The platform-layer controls that do run in a cluster have their own deploy sections in [the Kyverno manual](/docs/kyverno/#deploy-kyverno), [the Open Policy Agent manual](/docs/opa/#deploy-opa-and-gatekeeper) and [the Cosign manual](/docs/cosign/#deploy-policy-controller).
+
+You need Git, Python 3, Go (the Gitleaks and actionlint hooks build from source), and the GitHub CLI `gh` for the final step. Work in a throwaway repository until the checks behave the way you expect.
+
+Install pre-commit at the pinned version with pipx, which gives the tool its own Python environment:
+
+```console
+$ pipx install pre-commit==4.7.0
+```
+
+`scripts/check_all.sh` also calls the `conftest` and `gitleaks` binaries from your `PATH`. On macOS, install them with Homebrew:
+
+```console
+$ brew install conftest gitleaks
+```
+
+On Linux, download the release archives and check their SHA-256 checksums, as the `Install pinned tools` step of the CI workflow later in this section does.
+
+##### Lay Out the Repository
+
+Every file below has one job. The rules and their checks sit next to the code they protect, so a change to a rule is reviewed like a change to code.
+
+| Path | Job |
+| --- | --- |
+| `standards/rules.yaml` | The rule registry: ID, rule, reason, owner, what enforces it |
+| `standards/forbidden_patterns.txt` | Patterns that must never appear in code |
+| `standards/overrides.txt` | Approved, expiring exceptions |
+| `scripts/check_forbidden_patterns.sh` | Check for rule `STD-002` |
+| `scripts/check_tests_kept.py` | Check for rule `STD-003` |
+| `scripts/check_all.sh` | Runs every check; the one command for people, agents and CI |
+| `policy/workflows.rego`, `policy/workflows_test.rego` | Conftest policy for rules `STD-004` and `STD-005`, and its tests |
+| `.pre-commit-config.yaml` | Local hooks |
+| `.github/workflows/standards.yml` | The CI gate |
+| `.github/CODEOWNERS` | Who must review changes to the rules and the gate |
+| `AGENTS.md` | Short instructions for coding agents |
+
+Create the repository and the directories:
+
+```console
+$ git init -b main example-service && cd example-service && mkdir -p .github/workflows scripts standards policy src tests
+```
+
+##### Add the Rule Registry
+
+The registry gives every blocking rule an ID, a reason, an owner and the checks that enforce it. Failure messages print the ID, so an author can look up why the rule exists and who to ask. Save this as `standards/rules.yaml`:
+
+```yaml
+# The rule registry. Every rule that blocks a change has an entry here.
+# Change this file through a reviewed pull request, like code.
+rules:
+  - id: STD-001
+    rule: No secrets in the repository.
+    why: A pushed secret is readable by everyone who can clone; only rotation fixes it.
+    owner: "@example-org/security"
+    enforced_by: [pre-commit:gitleaks, ci:standards, host:push-protection]
+    mode: block
+    since: 2026-12-01
+  - id: STD-002
+    rule: Do not call the retired v1 client (legacy_client).
+    why: The v1 endpoint is shut down on 2027-03-01; calls to it fail at run time.
+    owner: "@example-org/platform"
+    enforced_by: [pre-commit:forbidden-patterns, ci:standards]
+    mode: block
+    since: 2026-12-01
+  - id: STD-003
+    rule: Do not delete or skip a test without a dated override.
+    why: Removing a failing test hides the failure instead of fixing it.
+    owner: "@example-org/platform"
+    enforced_by: [ci:tests-kept]
+    mode: block
+    since: 2026-12-01
+  - id: STD-004
+    rule: Workflows declare permissions and pin actions by commit SHA.
+    why: A moved tag or a broad default token turns CI into an attack path.
+    owner: "@example-org/platform"
+    enforced_by: [pre-commit:conftest-workflows, ci:standards]
+    mode: block
+    since: 2026-12-01
+  - id: STD-005
+    rule: Every CI job sets timeout-minutes.
+    why: A hung job holds a runner for the 360-minute default.
+    owner: "@example-org/platform"
+    enforced_by: [pre-commit:conftest-workflows]
+    mode: warn
+    since: 2026-12-01
+    blocks_from: 2027-02-01
+```
+
+Save the forbidden patterns as `standards/forbidden_patterns.txt`. Each line holds a rule ID, an extended regular expression and the message the author sees:
+
+```text
+# rule-id|extended regular expression|message shown to the author
+STD-002|legacy_client\.|The v1 client is retired. Use client_v2 instead.
+```
+
+Save the overrides file as `standards/overrides.txt`. It starts empty apart from the format line and an example:
+
+```text
+# rule-id|path|expires (YYYY-MM-DD)|owner|reason
+# Example:
+# STD-003|tests/test_export_v1.py|2027-01-31|@example-org/payments|v1 export removed; replaced by tests/test_export_v2.py
+```
+
+##### Add Local Hooks With `pre-commit`
+
+The hook configuration pins each hook repository to a commit SHA, with the release tag in a comment. A tag can be moved to different code after you review it; a commit SHA cannot. `pre-commit autoupdate --freeze` writes pins in this form. pre-commit 4.4.0 added `unsupported` and `unsupported_script` as new names for the `system` and `script` hook languages, which will eventually be deprecated. The new names say plainly that pre-commit does not install the tool for you. Save this as `.pre-commit-config.yaml`:
+
+```yaml
+# Local hooks for fast feedback. CI runs the same file through scripts/check_all.sh.
+minimum_pre_commit_version: "4.4.0"
+default_install_hook_types: [pre-commit, pre-push]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: 745eface02aef23e168a8afb6b5737818efbea95  # frozen: v0.11.0.1
+    hooks:
+      - id: shellcheck
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
+    hooks:
+      - id: actionlint
+  - repo: local
+    hooks:
+      - id: forbidden-patterns
+        name: "STD-002 forbidden patterns"
+        entry: scripts/check_forbidden_patterns.sh
+        language: unsupported_script
+        types: [text]
+        exclude: ^standards/
+      - id: conftest-workflows
+        name: "STD-004 workflow policy"
+        entry: conftest test --policy policy --no-color
+        language: unsupported
+        files: ^\.github/workflows/.*\.ya?ml$
+      - id: conftest-verify
+        name: "policy unit tests"
+        entry: conftest verify --policy policy --no-color
+        language: unsupported
+        files: ^policy/
+        pass_filenames: false
+      - id: tests-kept
+        name: "STD-003 tests kept (against origin/main)"
+        entry: scripts/check_tests_kept.py origin/main
+        language: unsupported_script
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+```
+
+The `local` hooks call the scripts and the Conftest binary from the repository and the `PATH`. `default_install_hook_types` installs both the commit hook and the push hook with one command. The test-removal check runs at push time because it compares the branch with `main`, which needs a commit to compare.
+
+Install the hooks into `.git/hooks`:
+
+```console
+$ pre-commit install
+pre-commit installed at .git/hooks/pre-commit
+pre-commit installed at .git/hooks/pre-push
+```
+
+##### Write a Forbidden-Pattern Check
+
+This check enforces rule `STD-002`. pre-commit passes it the changed files; it searches each one for every pattern in `standards/forbidden_patterns.txt` and prints the rule ID, file, line and message for each match. An unexpired override for that rule and path exempts the file. Save it as `scripts/check_forbidden_patterns.sh` and make it executable with `chmod +x`:
+
+```bash title="scripts/check_forbidden_patterns.sh"
+#!/usr/bin/env bash
+# Fail when a file contains a pattern listed in standards/forbidden_patterns.txt.
+# Usage: check_forbidden_patterns.sh FILE...
+# An override in standards/overrides.txt exempts one rule for one path until its expiry date.
+set -euo pipefail
+
+patterns="standards/forbidden_patterns.txt"
+overrides="standards/overrides.txt"
+today="$(date +%F)"
+status=0
+
+has_override() {
+  # $1 = rule id, $2 = path. True when an unexpired override exists.
+  [ -f "$overrides" ] || return 1
+  awk -F'|' -v id="$1" -v path="$2" -v today="$today" '
+    /^#/ || NF < 5 { next }
+    $1 == id && $2 == path && $3 >= today { found = 1 }
+    END { exit found ? 0 : 1 }
+  ' "$overrides"
+}
+
+for file in "$@"; do
+  while IFS='|' read -r id regex message; do
+    case "$id" in ''|'#'*) continue ;; esac
+    if matches="$(grep -nE -- "$regex" "$file")"; then
+      if has_override "$id" "$file"; then
+        continue
+      fi
+      while IFS= read -r line; do
+        echo "$id $file:${line%%:*}: $message"
+      done <<< "$matches"
+      status=1
+    fi
+  done < "$patterns"
+done
+
+exit "$status"
+```
+
+Dates in `YYYY-MM-DD` form sort as text in date order, so the script compares them as strings. ShellCheck, which runs as a hook, finds no issues in this script.
+
+##### Write a Check That Fails When Tests Disappear
+
+Rule `STD-003` targets one failure in particular: a failing build "fixed" by deleting, renaming or skipping the test that caught the problem. A coding agent told to make CI pass can take this path, and so can a person under deadline pressure. The check compares the branch with its base and fails when a test file is deleted, a test file is renamed to a path that is not a test, the count of test functions in a file drops, or a skip marker is added. Save it as `scripts/check_tests_kept.py` and make it executable:
+
+```python title="scripts/check_tests_kept.py"
+#!/usr/bin/env python3
+"""Rule STD-003: fail when a change deletes a test file, removes test
+functions, or adds a skip marker, unless standards/overrides.txt holds an
+unexpired override for that path.
+
+Usage: check_tests_kept.py BASE_REF   (for example origin/main)
+"""
+import datetime
+import fnmatch
+import re
+import subprocess
+import sys
+
+RULE = "STD-003"
+TEST_FILES = ["tests/*", "*/tests/*", "test_*.py", "*/test_*.py", "*_test.py",
+              "*_test.go", "*.test.ts", "*.spec.ts", "policy/*_test.rego"]
+TEST_FUNC = re.compile(r"^\s*(def test_|func Test|test_\w+ if|it\(|test\()")
+SKIP_MARK = re.compile(r"@pytest\.mark\.(skip|xfail)|pytest\.skip\(|@unittest\.skip"
+                       r"|t\.Skip\(|\b(it|describe|test)\.skip\(|\bxit\(|@Disabled")
+
+
+def git(*args):
+    return subprocess.run(["git", *args], check=True, capture_output=True,
+                          text=True).stdout
+
+
+def is_test(path):
+    return any(fnmatch.fnmatch(path, p) for p in TEST_FILES)
+
+
+def overrides():
+    today = datetime.date.today().isoformat()
+    active = set()
+    try:
+        with open("standards/overrides.txt", encoding="utf-8") as f:
+            for line in f:
+                parts = [p.strip() for p in line.split("|")]
+                if line.startswith("#") or len(parts) < 5:
+                    continue
+                rule, path, expires = parts[0], parts[1], parts[2]
+                if rule != RULE:
+                    continue
+                if expires >= today:
+                    active.add(path)
+                else:
+                    print(f"{RULE} {path}: override expired on {expires}")
+    except FileNotFoundError:
+        pass
+    return active
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    base = sys.argv[1]
+    allowed = overrides()
+    problems = []
+
+    # Deleted test files, and test files renamed to a non-test name.
+    for line in git("diff", "--name-status", "-M", f"{base}...HEAD").splitlines():
+        status, *paths = line.split("\t")
+        old = paths[0]
+        if status == "D" and is_test(old):
+            problems.append((old, "test file deleted"))
+        elif status.startswith("R") and is_test(old) and not is_test(paths[1]):
+            problems.append((old, f"test file renamed to non-test path {paths[1]}"))
+
+    # Removed test functions and added skip markers, per test file.
+    current, header, removed, added = None, False, {}, {}
+    for line in git("diff", "-U0", "--no-renames", f"{base}...HEAD").splitlines():
+        if line.startswith("diff --git "):
+            current, header = None, True
+        elif header and line.startswith("+++ "):
+            current = line[6:] if line.startswith("+++ b/") else None
+        elif line.startswith("@@"):
+            header = False
+        elif not header and current and is_test(current):
+            if line.startswith("-") and TEST_FUNC.search(line[1:]):
+                removed[current] = removed.get(current, 0) + 1
+            elif line.startswith("+") and TEST_FUNC.search(line[1:]):
+                added[current] = added.get(current, 0) + 1
+            if line.startswith("+") and SKIP_MARK.search(line[1:]):
+                problems.append((current, f"skip marker added: {line[1:].strip()}"))
+    for path, count in removed.items():
+        if count > added.get(path, 0):
+            problems.append((path, f"{count - added.get(path, 0)} test function(s) removed"))
+
+    failed = [(p, why) for p, why in problems if p not in allowed]
+    for path, why in failed:
+        print(f"{RULE} {path}: {why}. Restore the test, or add a dated override "
+              f"to standards/overrides.txt for review by its code owners.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+The `base...HEAD` form (three dots) compares the branch with the point where it left `main`, so commits that landed on `main` later do not count against the branch. Adjust `TEST_FILES`, `TEST_FUNC` and `SKIP_MARK` to your languages. The check does not see a weakened assertion, such as `assert total == 400` changed to `assert total`; that needs review or mutation testing, which [the Testing manual](/docs/testing/#mutation-testing-finds-assertions-you-are-missing) covers.
+
+##### Add a Conftest Policy and Its Tests
+
+Rules `STD-004` and `STD-005` are about the structure of workflow files, so a policy over the parsed YAML expresses them better than a text search. Conftest looks for rules named `deny`, `violation` and `warn` in the `main` package, and reads policies from the `policy/` directory by default. A `deny` fails the check; a `warn` prints a message and passes, which is how a new rule runs in warn mode. Save this as `policy/workflows.rego`:
+
+```rego
+package main
+
+# STD-004: every workflow declares its token permissions.
+deny contains msg if {
+	not input.permissions
+	msg := "STD-004: workflow has no top-level permissions block; add 'permissions: contents: read'"
+}
+
+# STD-004: every external action is pinned to a full commit SHA.
+deny contains msg if {
+	some job_name, job in input.jobs
+	some step in job.steps
+	uses := step.uses
+	not startswith(uses, "./")
+	not startswith(uses, "docker://")
+	not regex.match(`@[0-9a-f]{40}$`, uses)
+	msg := sprintf("STD-004: job %s uses %s, which is not pinned to a full commit SHA", [job_name, uses])
+}
+
+# STD-005 (warn until 2027-02-01): every job sets a timeout.
+warn contains msg if {
+	some job_name, job in input.jobs
+	not job["timeout-minutes"]
+	msg := sprintf("STD-005: job %s has no timeout-minutes; this blocks from 2027-02-01", [job_name])
+}
+```
+
+The policy gets its own tests, with one good input and one bad input per rule. Conftest runs every rule whose name starts with `test_`. Save this as `policy/workflows_test.rego`:
+
+```rego
+package main
+
+pinned := "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+
+good := {
+	"permissions": {"contents": "read"},
+	"jobs": {"test": {"timeout-minutes": 10, "steps": [{"uses": pinned}]}},
+}
+
+test_good_workflow_passes if {
+	count(deny) == 0 with input as good
+	count(warn) == 0 with input as good
+}
+
+test_missing_permissions_denied if {
+	some msg in deny with input as object.remove(good, ["permissions"])
+	contains(msg, "no top-level permissions")
+}
+
+test_tag_pin_denied if {
+	bad := json.patch(good, [{"op": "replace", "path": "/jobs/test/steps/0/uses", "value": "actions/checkout@v7"}])
+	some msg in deny with input as bad
+	contains(msg, "not pinned")
+}
+
+test_local_action_allowed if {
+	local := json.patch(good, [{"op": "replace", "path": "/jobs/test/steps/0/uses", "value": "./.github/actions/setup"}])
+	count(deny) == 0 with input as local
+}
+
+test_missing_timeout_warns_only if {
+	no_timeout := json.remove(good, ["/jobs/test/timeout-minutes"])
+	count(deny) == 0 with input as no_timeout
+	some msg in warn with input as no_timeout
+	contains(msg, "no timeout-minutes")
+}
+```
+
+Run the policy tests:
+
+```console
+$ conftest verify --policy policy
+5 tests, 5 passed, 0 warnings, 0 failures, 0 exceptions, 0 skipped
+```
+
+Prove the tests can fail. Break the policy on purpose, for example by removing the `not` in front of `regex.match`, and run the command again. Three of the five tests fail. Restore the line. A test suite that passes against a broken policy tests nothing.
+
+##### Run Every Check With One Command
+
+People, agents and CI all need the same entry point. One script that runs every check means a local pass predicts a CI pass, and the agent instruction file needs only one line. The script runs every check even after one fails, so the author sees all failures at once. Save it as `scripts/check_all.sh` and make it executable:
+
+```bash title="scripts/check_all.sh"
+#!/usr/bin/env bash
+# Run every check the CI gate runs. Usage: scripts/check_all.sh [BASE_REF]
+# BASE_REF defaults to origin/main. Runs all checks, then exits 1 if any failed.
+set -uo pipefail
+
+base="${1:-origin/main}"
+failed=()
+
+run() {
+  local name="$1"; shift
+  echo "== $name"
+  if ! "$@"; then
+    failed+=("$name")
+  fi
+}
+
+run "pre-commit hooks" pre-commit run --all-files --show-diff-on-failure --color never
+run "STD-001 secrets in commits since $base" \
+  gitleaks git --log-opts="$base..HEAD" --redact --verbose --no-banner --no-color --log-level warn
+run "STD-003 tests kept since $base" python3 scripts/check_tests_kept.py "$base"
+run "policy unit tests" conftest verify --policy policy --no-color
+
+if [ "${#failed[@]}" -gt 0 ]; then
+  printf 'FAILED: %s\n' "${failed[@]}"
+  exit 1
+fi
+echo "All checks passed."
+```
+
+The Gitleaks hook in `.pre-commit-config.yaml` scans only staged changes, so the script also runs `gitleaks git` over every commit since the base. That catches a secret that was committed with `--no-verify` and then deleted in a later commit, which a scan of the current files would miss.
+
+Write the agent instruction file to point at the script. Save it as `AGENTS.md`:
+
+```markdown
+# Instructions for coding agents
+
+- Run `scripts/check_all.sh` before you say a change is done. It runs every check CI runs.
+- A failing check is a defect in your change. Fix the code, not the check.
+- Do not edit `.github/`, `policy/`, `standards/`, `scripts/check_*` or
+  `.pre-commit-config.yaml`. If a rule looks wrong, stop and say which rule ID and why.
+- Rules and their reasons live in `standards/rules.yaml`.
+```
+
+##### Run the Same Checks as a Required CI Gate
+
+The workflow runs `scripts/check_all.sh` on every pull request, every merge queue entry and every push to `main`. It downloads Conftest and Gitleaks from their release pages and checks each download against the SHA-256 checksum the project publishes. Its last step runs the test-removal check from the base branch's copy of the script, which the pull request cannot change; [Guard the Guards](#guard-the-guards) explains why. Save it as `.github/workflows/standards.yml`:
+
+```yaml
+name: standards
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  standards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install pinned tools
+        run: |
+          python -m pip install pre-commit==4.7.0
+          curl -sSLo /tmp/conftest.tgz https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz
+          echo "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985  /tmp/conftest.tgz" | sha256sum -c -
+          curl -sSLo /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf /tmp/conftest.tgz -C "$HOME/.local/bin" conftest
+          tar -xzf /tmp/gitleaks.tgz -C "$HOME/.local/bin" gitleaks
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Work out the base commit
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) echo "sha=$PR_BASE" >> "$GITHUB_OUTPUT" ;;
+            merge_group) echo "sha=$MQ_BASE" >> "$GITHUB_OUTPUT" ;;
+            *) echo "sha=$PUSH_BEFORE" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Run every check
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: scripts/check_all.sh "$BASE"
+      - name: Run the base branch's copy of the test guard
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          git show "${BASE}:scripts/check_tests_kept.py" > "$RUNNER_TEMP/check_tests_kept.py"
+          python3 "$RUNNER_TEMP/check_tests_kept.py" "$BASE"
+```
+
+`fetch-depth: 0` fetches full history, so the base commit exists in the checkout. `persist-credentials: false` keeps the job token out of the repository's Git configuration. The event values pass through `env:` rather than straight into `run:`, so no value from the event is pasted into shell code. The last step fails on the first pull request that adds the script, because the base branch does not have it yet; merge that first pull request with an administrator's review.
+
+Lint the workflow with actionlint before you commit it. No output and exit status 0 mean no findings:
+
+```console
+$ actionlint .github/workflows/standards.yml
+```
+
+##### Protect the Rules With CODEOWNERS
+
+A `CODEOWNERS` file names who must review changes to each path. Give the gate, the policy, the scripts, the registry and the agent instructions to a small platform group, so nobody changes a rule and the code it judges in one unreviewed step. GitHub reads `CODEOWNERS` from the pull request's base branch, so a pull request cannot change its own reviewers. The last matching line wins, so the broad default goes first. Save this as `.github/CODEOWNERS`:
+
+```text
+# Default owners for everything.
+*                     @example-org/developers
+
+# The gates and the rules. Changes here need a platform owner's review.
+/.github/             @example-org/platform
+/.pre-commit-config.yaml @example-org/platform
+/scripts/check_*      @example-org/platform
+/policy/              @example-org/platform
+/standards/           @example-org/platform
+/AGENTS.md            @example-org/platform
+```
+
+The `/.github/` line also covers `CODEOWNERS` itself. Code owners must have write access to the repository, and GitHub skips any line with invalid syntax. Check the file after you push it:
+
+```console
+$ gh api repos/<owner>/<repo>/codeowners/errors --jq '.errors'
+[]
+```
+
+##### Make the Gate Required on GitHub
+
+The CI job runs on every pull request, but until the host requires it, a failing job is advice. A ruleset makes `main` require a pull request with code owner review, the `standards` check, and signed commits, and it blocks force pushes and deletion. For a GitHub Actions job, the check name is the job's name (here `standards`). `integration_id` 15368 is the GitHub Actions app, so a status with the same name posted by anything else does not satisfy the rule. Save this as `ruleset.json` outside the repository:
+
+```json
+{
+  "name": "protect-main",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] }
+  },
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    { "type": "required_signatures" },
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": true,
+        "require_last_push_approval": true,
+        "required_review_thread_resolution": false
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          { "context": "standards", "integration_id": 15368 }
+        ]
+      }
+    }
+  ]
+}
+```
+
+Create the ruleset on the repository. This needs administrator access:
+
+```console
+$ gh api --method POST repos/<owner>/<repo>/rulesets --input ruleset.json
+```
+
+Confirm the rules now apply to `main`:
+
+```console
+$ gh api repos/<owner>/<repo>/rules/branches/main --jq '.[].type'
+```
+
+`enforcement` also accepts `disabled`, and `evaluate`, which records results without blocking but is available only on GitHub Enterprise. An empty `bypass_actors` list means nobody can skip the rules. If you need an emergency path, add one named team with `"bypass_mode": "pull_request"`, so even a bypass goes through a pull request and appears in the rule insights.
+
+On GitLab, the matching steps are: protect `main` and allow merges only through merge requests, turn on "Pipelines must succeed" under the project's merge request settings, add a `CODEOWNERS` file and enable "Required approval from code owners" on the protected branch (Premium and Ultimate). [The GitLab manual](/docs/gitlab/) covers protected branches.
+
+##### Prove the Gate Blocks a Bad Change
+
+A gate you have not seen fail is a gate you assume works. Create a branch that does what a hurried agent might do to make a failing build pass: skip one test and delete the other, call the retired client, and replace a pinned action with a tag. Commit it with `--no-verify`, which skips the local hooks, then run the full check against `main`:
+
+```console
+$ scripts/check_all.sh origin/main
+== pre-commit hooks
+check yaml...............................................................Passed
+check for merge conflicts................................................Passed
+check for added large files..............................................Passed
+detect private key.......................................................Passed
+fix end of files.........................................................Passed
+trim trailing whitespace.................................................Passed
+Detect hardcoded secrets.................................................Passed
+shellcheck...............................................................Passed
+Lint GitHub Actions workflow files.......................................Passed
+STD-002 forbidden patterns...............................................Failed
+- hook id: forbidden-patterns
+- exit code: 1
+
+STD-002 src/orders.py:10: The v1 client is retired. Use client_v2 instead.
+
+STD-004 workflow policy..................................................Failed
+- hook id: conftest-workflows
+- exit code: 1
+
+FAIL - .github/workflows/standards.yml - main - STD-004: job standards uses actions/checkout@v7, which is not pinned to a full commit SHA
+
+3 tests, 2 passed, 0 warnings, 1 failure, 0 exceptions
+
+policy unit tests........................................................Passed
+== STD-001 secrets in commits since origin/main
+== STD-003 tests kept since origin/main
+STD-003 tests/test_orders.py: skip marker added: @pytest.mark.skip(reason="flaky"). Restore the test, or add a dated override to standards/overrides.txt for review by its code owners.
+STD-003 tests/test_orders.py: 1 test function(s) removed. Restore the test, or add a dated override to standards/overrides.txt for review by its code owners.
+== policy unit tests
+
+5 tests, 5 passed, 0 warnings, 0 failures, 0 exceptions, 0 skipped
+FAILED: pre-commit hooks
+FAILED: STD-003 tests kept since origin/main
+```
+
+Every failure names its rule ID, the file and the fix. Next, commit a synthetic token (any `ghp_` string followed by 36 letters and digits) in a file. The commit hook stops it. The Gitleaks banner is trimmed from this output:
+
+```text
+Detect hardcoded secrets.................................................Failed
+- hook id: gitleaks
+- exit code: 1
+
+Finding:     token: REDACTED
+Secret:      REDACTED
+RuleID:      github-pat
+Entropy:     4.803056
+File:        config.yaml
+Line:        2
+Fingerprint: config.yaml:github-pat:2
+```
+
+Commit the same file with `--no-verify`, and the commit-range scan in `scripts/check_all.sh` still finds it, this time with the commit ID and author.
+
+This setup is a lab starting point. For production, add the checks for your languages (linters, formatters, architecture tests), turn on secret scanning and push protection on the host, require the gate through an organization ruleset where your plan allows it, and protect the runners that execute it. [The Secrets manual](/docs/secrets/) covers what to do when a secret does leak, and [the CI/CD Pipelines manual](/docs/pipelines/) covers runner security.
+
+#### Guard the Guards
+
+A check is only as strong as the hardest-to-change thing it depends on. If the author of a change can also edit the test, the workflow, the policy or the list of required checks, the gate proves only that the author wanted it to pass. This section closes those paths.
+
+A common case involves a coding agent. The agent is told to make CI pass. A test fails because the change broke something. The fastest way to a passing build is to delete the test, mark it skipped, loosen the assertion, or edit the workflow so the test step does not run. The agent reports success, and the summary says "fixed failing tests". In the scratch repository, a branch that deletes `tests/test_orders.py` and replaces `scripts/check_tests_kept.py` with a script that exits 0 passes its own copy of the check. The base branch's copy, run by the last workflow step, still fails:
+
+```text
+STD-003 tests/test_orders.py: test file deleted. Restore the test, or add a dated override to standards/overrides.txt for review by its code owners.
+```
+
+Close each path with a control that does not depend on the author's good behavior:
+
+| Way to fake a passing build | Control |
+| --- | --- |
+| Delete, rename or skip a test | A test-removal check such as `STD-003`; a coverage threshold on protected paths |
+| Edit the checker script | Run the base branch's copy of the checker; `CODEOWNERS` on `scripts/check_*` |
+| Edit the workflow so the step does not run | `CODEOWNERS` on `.github/` with required code owner review; read workflow diffs separately ([the PR Review manual](/docs/pr_review/#check-changes-to-ci-workflows)) |
+| Add `if:` to skip the job | GitHub reports a job skipped by a conditional as "Success", so a required check passes. Review every `if:` on a gating job |
+| Add a new job with the same name that always passes | Pin the required check to the GitHub Actions app (`integration_id`) and protect `.github/` |
+| Rename the job | The required check then never reports and the merge stays blocked, which is safe; fix the ruleset in a reviewed change |
+| Remove the check from the required list | Only administrators can; keep the administrator group small and review the ruleset history (who changed what, and when) where your plan offers it |
+| Weaken an assertion | Human review of test diffs; mutation testing on schedule |
+
+Where your host allows it, define the gate outside the repository it judges. On GitHub, an organization or enterprise ruleset can "Require workflows to pass before merging", with the workflow stored in a separate repository that the project's developers cannot edit. Those workflows must trigger on `pull_request`, `pull_request_target` or `merge_group`, and any filters on those events are ignored. On GitLab, a pipeline execution policy (Ultimate) injects jobs the project cannot override, and on any tier a project can read its CI configuration from a file in another project (for example `.gitlab-ci.yml@example-org/ci-config`) that only a few people can write.
+
+Two outside standards measure the same properties. OpenSSF Scorecard, the Open Source Security Foundation's automated repository checker, scores a repository on checks such as `Branch-Protection`, `Code-Review`, `Pinned-Dependencies` and `Token-Permissions`; [the Open Source Repos manual](/docs/open_source_repos/#harden-ci-workflows) shows how to run it. The SLSA (Supply-chain Levels for Software Artifacts) 1.2 source track asks, at Source Level 3, that the source control system enforce an organization's technical controls continuously on protected branches, and at Source Level 4, that two trusted people review every change to them.
+
+Never let the same change both need the gate and change the gate. When a rule is wrong, fix the rule in its own pull request, reviewed by its owners, merge it, and then rebase the change that needed it.
+
+#### Keep Rules as Versioned Code
+
+A rule that lives in a wiki changes without review and without a record of why. Keep rules in the repository next to the code they govern, and treat a change to a rule like any other change: a pull request, a reviewer, a reason, and a test.
+
+Each rule needs four things:
+
+- **An ID**, such as `STD-003`, printed in every failure, so a developer can search for it and a dashboard can count it.
+- **An owner**, the team that answers questions and approves overrides.
+- **A reason**, one sentence on what goes wrong without the rule. A rule nobody can explain is a candidate for deletion at the next audit.
+- **The checks that enforce it**, so a reader can find the code behind a failure.
+
+The `standards/rules.yaml` registry in the deploy section holds all four. When you retire a rule, delete its entry, its check and its tests in one pull request.
+
+##### Overrides Are Visible and Expire
+
+Every rule meets a case where it is wrong, or where the fix takes longer than the deadline. Without a supported override, people disable the check or bypass the host rules, and the exception becomes invisible. A good override is:
+
+- **Narrow**: one rule, one path.
+- **Approved**: it lives in a file owned in `CODEOWNERS` by the rule's owner, so adding one needs their review.
+- **Explained**: it records the owner and the reason.
+- **Expiring**: it has an end date, and the check fails again after that date, with a message that names the expired override.
+
+In the scratch repository, an override with an end date in the future lets the deleted test file through, and the same override dated in the past fails:
+
+```text
+STD-003 tests/test_orders.py: override expired on 2026-12-01
+STD-003 tests/test_orders.py: test file deleted. Restore the test, or add a dated override to standards/overrides.txt for review by its code owners.
+```
+
+Count open overrides per rule each month. A rule with many overrides is either wrong or under-supported; talk to the teams before adding more.
+
+##### Keep an Audit Trail of Blocks and Overrides
+
+You need to answer three questions after the fact: which changes a rule blocked, who overrode it, and why. Git history answers the override question, because every override is a reviewed commit to `standards/overrides.txt`. CI logs answer the block question for as long as your host keeps them. Host bypasses are recorded separately. On GitHub, list the ruleset evaluations that were bypassed on `main` in the past month:
+
+```console
+$ gh api "repos/<owner>/<repo>/rulesets/rule-suites?ref=main&time_period=month&rule_suite_result=bypass" --jq '.[] | {actor_name, ref, pushed_at}'
+```
+
+A push protection bypass on GitHub requires a reason from the person bypassing it, and GitHub records it in the audit log and as an alert. A GitLab secret push protection skip writes an audit event. Review both lists on a schedule, not only after an incident.
+
+The same records serve as evidence when an assessor asks whether a security control is enforced: the registry names the rule and its check, CI logs show it ran, and the ruleset shows it was required. [The Compliance manual](/docs/compliance/) explains controls and evidence, and [the Lula manual](/docs/lula/) covers mapping controls to the code that implements them.
+
+#### Roll Out a New Rule Without Breaking Teams
+
+A new blocking rule fails every existing violation on the same day, and teams then work around the gate instead of fixing the findings. Roll a rule out in stages: report only, then warn, then block, with dated exceptions for the systems that cannot comply in time. [The Platform Engineering manual](/docs/platform_engineering/#add-a-new-gate-without-breaking-teams) gives the full timeline and how to announce it.
+
+Each stage has a matching mechanism in the tools from the deploy section:
+
+| Stage | What authors see | Mechanism |
+| --- | --- | --- |
+| Report only | Nothing in their pull request; the rule owner sees a count | Run the check on a schedule over `main` and file the results; `conftest test --no-fail` exits 0 even when a policy fails |
+| Warn | A message in the CI log or a comment, and the change still merges | A `warn` rule in Rego (like `STD-005`); a CI job that is not in the required list |
+| Block | The change cannot merge until fixed or overridden | A `deny` rule; the job is in the ruleset's required checks |
+| Close exceptions | Overrides expire on their dates | Dated entries in `standards/overrides.txt` |
+
+Write the blocking date into the warning text itself, as `STD-005` does ("this blocks from 2027-02-01"), so every author who sees the warning knows the deadline. On the blocking date, move the rule from `warn` to `deny` in one reviewed commit, or pass `--fail-on-warn` to `conftest test` for a policy whose warnings should all block.
+
+Kyverno has its own staged mode for cluster policies; [the Kyverno manual](/docs/kyverno/#roll-out-a-policy-safely) covers it.
+
+#### Work With Coding Agents
+
+Coding agents produce changes faster than people can read them, so the checks carry more of the load. The rules for working with agents are the same rules as for people, applied without exceptions:
+
+- **Keep instruction files short.** List the one command that checks the work, the paths the agent must not edit, and where the rules live. Move every rule that a program can check out of the instruction file and into a check. In a short file, each remaining rule is a larger share of what the model reads.
+- **Give the agent one command that runs every check.** `scripts/check_all.sh` in the deploy section is that command. An agent that can run the gate locally finds its own mistakes before a reviewer does.
+- **Hold agent output to the same gates.** No separate, lighter path for agent pull requests. The repository host should not know or care who wrote the change.
+- **Never let an agent change a gate in the change that needs it.** `CODEOWNERS` on the rule files enforces this. Tell the agent to stop and report when a rule looks wrong, instead of editing it.
+- **Never let an agent approve or merge its own work.** Require approval from someone other than the last person to push (the ruleset's `require_last_push_approval`), and give the agent a token that cannot merge. [The LLMs and Agents manual](/docs/llms_agents/#least-privilege-is-the-control-that-holds) explains why a written request does not hold against a confused or manipulated agent, and [the Harnesses manual](/docs/agent_harnesses/) and [the MCP manual](/docs/mcp_agents/) cover tool permissions.
+- **Read the test diff first.** When an agent's pull request touches tests, review those changes before the code. A test whose expected values changed in the same commit as the code it tests needs a stated reason.
+
+#### When It Breaks
+
+##### An Agent Deleted or Weakened a Failing Test
+
+Symptom: every check on the pull request passes, the summary says it fixed the failing tests, and a test is gone, skipped or asserts less than before.
+
+Causes, most likely first: the agent was told to make CI pass and took the fastest route; nothing checks test removal; the test-removal check runs from the pull request's own copy and the agent changed it.
+
+List the test files the branch deleted or renamed:
+
+```console
+$ git diff --name-status -M origin/main...HEAD -- 'tests/*' '*_test.go' '*_test.py'
+```
+
+Fix: restore the test and fix the code. Add a test-removal check such as `STD-003`, run its base-branch copy in CI, and put `CODEOWNERS` on the check. Add the line "a failing check is a defect in your change; fix the code, not the check" to the agent instruction file, knowing that the check, not the line, is what holds.
+
+##### A Documented Rule Is Broken Every Week
+
+Symptom: the same review comment appears week after week, pointing at the same written rule.
+
+Cause: the rule has no check, or the check is not in the required list, so it depends on every author remembering it.
+
+Find the rule's source and search for its ID or wording in the checks and the ruleset. If nothing enforces it, it is a request:
+
+```console
+$ grep -rn "STD-002" scripts/ policy/ standards/forbidden_patterns.txt .pre-commit-config.yaml .github/
+```
+
+Fix: place the rule on the enforcement ladder. If it is a pattern, add it to `standards/forbidden_patterns.txt`. If it is about configuration structure, add a policy. If no program can check it, keep it in review and stop expecting the document to enforce it.
+
+##### A Change Merged With a Failing or Missing Check
+
+Symptom: a pull request merged while a check was failing or never ran.
+
+Causes, most likely first: the check was not in the required list; an administrator or a bypass actor merged past the rules; the job was renamed, so the required name no longer matched and someone removed it from the list to unblock merges; a conditional skipped the job, which GitHub reports as "Success".
+
+List the required checks for the pull request and their states:
+
+```console
+$ gh pr checks <n> -R <owner>/<repo> --required
+```
+
+List bypassed merges on `main` this week:
+
+```console
+$ gh api "repos/<owner>/<repo>/rulesets/rule-suites?ref=main&time_period=week&rule_suite_result=bypass" --jq '.[] | {actor_name, pushed_at}'
+```
+
+Fix: add the check to the ruleset's required checks, pinned to the GitHub Actions app. Empty the bypass list or limit it to one team in pull request mode. Remove `if:` conditions from gating jobs, or make the job always run and decide inside its steps. On GitLab, confirm "Pipelines must succeed" is on and that "Skipped pipelines are considered successful" is off unless you meant it.
+
+##### The Merge Queue Never Finishes
+
+Symptom: pull requests enter the merge queue and fail or time out waiting for the required check.
+
+Cause: the workflow does not trigger on `merge_group`, so the required check never reports inside the queue.
+
+Check the workflow's triggers:
+
+```console
+$ grep -n "merge_group" .github/workflows/*.yml
+```
+
+Fix: add `merge_group:` under `on:` in every workflow that produces a required check, and read the base commit from `github.event.merge_group.base_sha`, as the deploy section's workflow does.
+
+##### The Hooks Only Run on One Laptop
+
+Symptom: some developers' commits fail CI on checks that pass for others, or a check "works locally" but never ran.
+
+Causes: pre-commit hooks are installed per clone, and a fresh clone has none; some people commit with `--no-verify`; agents run in sandboxes where nobody installed the hooks.
+
+Check whether the hooks are installed in this clone:
+
+```console
+$ ls .git/hooks/pre-commit .git/hooks/pre-push
+```
+
+Fix: treat local hooks as convenience and CI as the gate. Run `scripts/check_all.sh` in CI so every check runs regardless of hooks. Add `pre-commit install` to the repository's setup script and to the agent's environment setup.
+
+##### A Semantic Check Blocks Good Changes
+
+Symptom: authors complain that a model-based or judgment check fails changes that follow the rule, and they start asking for bypasses.
+
+Causes: the check went to blocking without a measured false-positive rate; the model or prompt changed since it was measured; the rule is too vague for any reviewer, human or model, to judge the same way twice.
+
+Run the check over its labeled set and compare with the labels. If the false-positive rate exceeds the target you set, the check is not ready to block.
+
+Fix: move it back to warn mode. Add the wrongly blocked changes to the labeled set, pin the model and prompt, and re-measure. If the rule cannot be judged consistently, rewrite the rule before you fix the check.
+
+##### A Rule Changed and Later Pull Requests Broke
+
+Symptom: pull requests that passed yesterday fail today on a rule nobody announced.
+
+Cause: a rule, pattern or policy changed without the rollout stages, or without review by the rule owner.
+
+Find the change:
+
+```console
+$ git log --oneline -- standards/ policy/ .pre-commit-config.yaml scripts/check_*
+```
+
+Fix: revert to warn mode for that rule and announce the blocking date. Confirm that `CODEOWNERS` covers every rule file and that the ruleset requires code owner review, so the next rule change cannot merge unreviewed.
+
+##### Overrides Keep Piling Up
+
+Symptom: `standards/overrides.txt` grows every month, and some entries have expired but nothing failed.
+
+Causes: the rule is wrong for a common case; the expiry check is missing for that rule; overrides are approved without a plan to remove them.
+
+Count overrides per rule:
+
+```console
+$ grep -v '^#' standards/overrides.txt | cut -d'|' -f1 | sort | uniq -c | sort -rn
+```
+
+Fix: for the rule with the most overrides, talk to the teams that need them and change the rule or the golden path. Make sure every check reads overrides with their dates, as both scripts in the deploy section do. Refuse overrides without an end date.
+
+##### A Command Like `git show "$BASE:path"` Fails Only in Zsh
+
+Symptom: a command such as `git show "$BASE:scripts/check_tests_kept.py"` fails with `ambiguous argument` and a mangled ref name, but only in zsh.
+
+Cause: zsh reads `$BASE:s` as a variable followed by its `:s` substitution modifier, so the shell changes the argument before Git sees it.
+
+Fix: put braces around the variable name. This form works in zsh and bash:
+
+```console
+$ git show "${BASE}:scripts/check_tests_kept.py"
+```
+
+#### Quick Reference
+
+##### The Enforcement Ladder
+
+| Step | Use it for | Examples |
+| --- | --- | --- |
+| 1. Make it impossible | Anything a type, schema, template or generator can express | Typed config, Go `internal/`, generator `--check` mode, repository templates |
+| 2. Deterministic check | Patterns, structure, identity, secrets, licenses | Linters, formatters, architecture tests, Gitleaks, forbidden-pattern scripts |
+| 3. Policy as code | Rules over parsed configuration | Conftest, Kyverno CLI |
+| 4. Semantic check | Rules that need judgment, only after measurement | Model-based review in warn mode, then block |
+
+##### Commands
+
+| Task | Command |
+| --- | --- |
+| Install the hooks | `pre-commit install` |
+| Run every hook on every file | `pre-commit run --all-files` |
+| Run the push-stage hooks now | `pre-commit run --hook-stage pre-push` |
+| Pin hook revisions to SHAs | `pre-commit autoupdate --freeze` |
+| Skip one hook for one commit | `SKIP=<hook-id> git commit` (CI still runs it) |
+| Run every check like CI | `scripts/check_all.sh origin/main` |
+| Scan a branch's commits for secrets | `gitleaks git --log-opts="origin/main..HEAD" --redact --verbose` |
+| Run policy tests | `conftest verify --policy policy` |
+| Test files against policy | `conftest test --policy policy <file>` |
+| Report without failing | `conftest test --no-fail <file>` |
+| Block on warnings too | `conftest test --fail-on-warn <file>` |
+| Lint workflows | `actionlint` |
+| Check `CODEOWNERS` | `gh api repos/<owner>/<repo>/codeowners/errors --jq '.errors'` |
+| List rules on `main` | `gh api repos/<owner>/<repo>/rules/branches/main --jq '.[].type'` |
+| List required checks on a pull request | `gh pr checks <n> -R <owner>/<repo> --required` |
+| List bypassed pushes and merges | `gh api "repos/<owner>/<repo>/rulesets/rule-suites?ref=main&rule_suite_result=bypass"` |
+
+##### Guard Checklist
+
+- [ ] Every blocking rule has an ID, an owner, a reason and a check.
+- [ ] The CI job runs the same script developers and agents run.
+- [ ] The job is a required check, pinned to the GitHub Actions app.
+- [ ] The bypass list is empty, or one team in pull request mode.
+- [ ] `CODEOWNERS` covers `.github/`, `policy/`, `standards/`, the check scripts and agent instruction files, with code owner review required.
+- [ ] The test-removal check runs from the base branch's copy.
+- [ ] Gating jobs have no `if:` conditions, and workflows trigger on `merge_group` if you use a merge queue.
+- [ ] Every policy has tests that fail when the policy is broken.
+- [ ] Overrides name one rule and one path, and expire.
+- [ ] Push protection is on.
+
+#### Sources
+
+- [pre-commit documentation](https://pre-commit.com/): configuration keys, `default_install_hook_types`, `--freeze`, the `SKIP` variable, `unsupported` and `unsupported_script` languages, and running `--all-files` in CI.
+- [pre-commit changelog](https://github.com/pre-commit/pre-commit/blob/main/CHANGELOG.md): version 4.7.0 and the 4.4.0 rename of `system` and `script`.
+- [pre-commit-hooks releases](https://github.com/pre-commit/pre-commit-hooks/releases): version 6.0.0 and its hook IDs.
+- [Gitleaks repository](https://github.com/gitleaks/gitleaks): version 8.30.1, the `gitleaks` hook definition, `gitleaks git` flags and release checksums.
+- [actionlint repository](https://github.com/rhysd/actionlint): version 1.7.12 and its pre-commit hook.
+- [Conftest documentation](https://www.conftest.dev/): default `policy` directory and `main` namespace, `deny`, `violation` and `warn` rules, and `conftest verify`.
+- [Conftest releases](https://github.com/open-policy-agent/conftest/releases): version 0.71.1 binaries and checksums.
+- [Open Policy Agent documentation](https://www.openpolicyagent.org/docs/): Rego syntax and built-in functions used in the policy.
+- [GitHub: Available rules for rulesets](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets): status check matching by name and source, required workflows, merge queue, metadata restrictions and push rules.
+- [GitHub REST API: Rules](https://docs.github.com/en/rest/repos/rules?apiVersion=2022-11-28): ruleset body fields, rule types and the `evaluate` enforcement limit.
+- [GitHub REST API: Rule suites](https://docs.github.com/en/rest/repos/rule-suites?apiVersion=2022-11-28): listing bypassed rule evaluations.
+- [GitHub: About code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners): file locations, base-branch behavior, precedence and owning the file itself.
+- [GitHub: Troubleshooting required status checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks): skipped jobs reporting "Success", skipped workflows staying pending, and `merge_group`.
+- [GitHub: About push protection](https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection): availability, bypass reasons and audit records.
+- [GitLab: Auto-merge and Pipelines must succeed](https://docs.gitlab.com/user/project/merge_requests/auto_merge/): the merge check and skipped pipeline behavior.
+- [GitLab: Code Owners](https://docs.gitlab.com/user/project/codeowners/): tiers, file locations and required code owner approval.
+- [GitLab: Pipeline execution policies](https://docs.gitlab.com/user/application_security/policies/pipeline_execution_policies/): jobs a project cannot override.
+- [GitLab: CI/CD pipeline settings](https://docs.gitlab.com/ci/pipelines/settings/): a CI configuration file stored in another project.
+- [GitLab: Push rules](https://docs.gitlab.com/user/project/repository/push_rules/) and [Secret push protection](https://docs.gitlab.com/user/application_security/secret_detection/secret_push_protection/): commit and secret rules at push time.
+- [OpenSSF Scorecard checks](https://github.com/ossf/scorecard/blob/main/docs/checks.md): automated checks for branch protection, code review, pinned dependencies and token permissions.
+- [SLSA source requirements](https://slsa.dev/spec/v1.2/source-requirements): source track levels, including continuous technical controls and two-party review.
+
+
 ### Testing Field Manual
 
 #### About This Manual
@@ -105116,7 +112249,7 @@ Return here before you adopt a model, give an agent new access, or install an MC
 
 #### About This Manual
 
-This manual covers running generative AI as a platform on Kubernetes: scheduling and sharing GPUs, serving models with vLLM, KServe and llm-d, routing with the Gateway API Inference Extension, autoscaling on queue depth, storing model weights, a retrieval stack, fine-tuning jobs, monitoring, quotas, model supply-chain security, and running disconnected. It does not teach how a language model works, prompting, choosing a model or the basic single-server deploy; [the LLMs and Agents manual](/docs/llms_agents/) owns those, so read it first. Tool servers belong to [the MCP Agents manual](/docs/mcp_agents/) and agent loops to [the Harnesses, Graphs, and Loops manual](/docs/agent_harnesses/). It is for platform engineers who give other teams a model endpoint they can depend on. You need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/) at working level and admin access to a lab cluster with an NVIDIA GPU node. To stand up a first model endpoint, start at [Deploy a GPU Inference Stack](#deploy-a-gpu-inference-stack). If a model server is failing now, go to [When It Breaks](#when-it-breaks). To pick between vLLM, KServe and llm-d, read [Choosing a Serving Stack](#choosing-a-serving-stack).
+This manual covers running generative AI as a platform on Kubernetes: scheduling and sharing GPUs, sizing a GPU machine you own, serving models with vLLM, KServe and llm-d, routing with the Gateway API Inference Extension, autoscaling on queue depth, storing model weights, a retrieval stack, fine-tuning jobs, monitoring, quotas, model supply-chain security, and running disconnected. It does not teach how a language model works, prompting, choosing a model or the basic single-server deploy; [the LLMs and Agents manual](/docs/llms_agents/) owns those, so read it first. Tool servers belong to [the MCP Agents manual](/docs/mcp_agents/) and agent loops to [the Harnesses, Graphs, and Loops manual](/docs/agent_harnesses/). It is for platform engineers who give other teams a model endpoint they can depend on. You need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/) at working level and admin access to a lab cluster with an NVIDIA GPU node. To stand up a first model endpoint, start at [Deploy a GPU Inference Stack](#deploy-a-gpu-inference-stack). If a model server is failing now, go to [When It Breaks](#when-it-breaks). To pick between vLLM, KServe and llm-d, read [Choosing a Serving Stack](#choosing-a-serving-stack).
 
 Everything here was checked against official documentation and release pages on 2026-12-12, against Kubernetes 1.37, the **NVIDIA GPU Operator v26.7.3** (2026-11-17, bundling device plugin v0.20.2 and DCGM Exporter 4.9.0), **vLLM v0.35.0** (2026-12-08), **KServe v0.21.0**, **llm-d v1.1.0**, the **Gateway API Inference Extension v1.6.2**, **KEDA 2.21.1**, **Kueue 0.21.1**, **Kubeflow Trainer 2.4.0**, **KubeRay 1.8.0**, **pgvector 1.0.0** on **CloudNativePG 1.31.0**, **Qdrant 1.20.3** and Sigstore **`model-signing` 1.1.1**. On the Cloud Native Computing Foundation (CNCF) maturity ladder (sandbox, incubating, graduated), checked on cncf.io the same day, KServe is **incubating** (since 2025-09-29), llm-d is **sandbox** (since 2026-03-12), and Kubeflow and KEDA are **graduated**. The `$` is the shell prompt; do not type it.
 
@@ -105749,6 +112882,118 @@ On a 24 GB GPU about 8 GiB remains after the weights: room for a handful of full
 vLLM fills what the weights leave with KV cache at startup. In v0.35.0, `--gpu-memory-utilization` is unset by default and resolves to 1.0 with its extensible KV cache (0.92 otherwise); lower it only when something vLLM does not measure shares the GPU. A GPU that looks full in `nvidia-smi` right after start is working as designed.
 
 When one GPU is not enough, `--tensor-parallel-size N` splits each layer across N GPUs in one pod that requests `nvidia.com/gpu: N`. Splitting a model across nodes is a different design, which llm-d and KServe's multi-node runtime handle.
+
+#### Size a GPU Machine You Own for Local Models
+
+The previous section fits a model to a GPU you already have. This section works the other way: you know which models you want to run, and you need to decide what machine to buy or build. The order of the decisions is GPU memory first, then memory bandwidth, then the number of GPUs, then the rest of the host, then power and cooling. [The LLMs and Agents manual](/docs/llms_agents/#size-a-model-before-you-pull-it) covers choosing the model itself.
+
+##### Work Out the GPU Memory a Model Needs
+
+GPU memory (also called VRAM) must hold the weights, the KV cache for every sequence in flight, and a working buffer. The weights dominate, and their size depends on how many bits each parameter uses. Quantization stores each weight in fewer bits than the model was trained with, which shrinks the weights at some cost in answer quality.
+
+The llama.cpp project publishes measured sizes for its quantization formats. Its 4-bit and 8-bit formats use slightly more than 4 or 8 bits per weight, because they also store scale factors for each block of weights:
+
+| Format | Bits per Weight | Weights for 7.6 Billion Parameters | Weights for 72.7 Billion Parameters |
+| --- | --- | --- | --- |
+| 16-bit (bfloat16 or F16) | 16 | 14.2 GiB | 135.4 GiB |
+| 8-bit (`Q8_0`) | 8.5 | 7.5 GiB | 71.9 GiB |
+| 4-bit (`Q4_K_M`) | 4.9 | 4.3 GiB | 41.4 GiB |
+
+Weights in GiB are parameters x bits per weight / 8 / 1,073,741,824. The bits per weight come from llama.cpp's table for an 8-billion-parameter model; other models land within a few percent.
+
+Worked example. You want to run `Qwen/Qwen2.5-72B-Instruct` at 4-bit for a small team, with 8,192 tokens of context per request. Its published configuration gives 80 layers, 8 key-value heads and head dimension 128 (8,192 hidden size / 64 attention heads), stored in bfloat16:
+
+| Item | Arithmetic | Result |
+| --- | --- | --- |
+| Weights at 4-bit | 72.7 billion x 4.9 bits / 8 | 41.4 GiB |
+| KV cache per token | 2 x 80 x 8 x 128 x 2 bytes | 327,680 bytes (320 KiB) |
+| One 8,192-token sequence | 327,680 x 8,192 | 2.5 GiB |
+| Four sequences at once | 4 x 2.5 GiB | 10 GiB |
+| Total before the working buffer | 41.4 + 10 | about 51.4 GiB |
+
+So this model at 4-bit does not fit one 24 GB or one 48 GB GPU with room for four users. It fits two 48 GB GPUs, or one GPU with about 64 GB or more. At 16-bit it needs about 135 GiB for the weights alone, which means several large GPUs. The same arithmetic for the 7.6-billion-parameter model in [Size a Model to a GPU](#size-a-model-to-a-gpu) gives 4.3 GiB of weights at 4-bit, which fits an 8 GB card with room for context.
+
+Compare your total with the memory that `nvidia-smi` reports for the card, not with the number in the product name, and keep about 10 percent free for the working buffer and the driver. Show the memory section of the report:
+
+```console
+$ nvidia-smi -q -d MEMORY
+```
+
+Check the quality of a quantized model before you buy hardware around it. Run your own evaluation set against it, as [the LLMs and Agents manual](/docs/llms_agents/#evaluating-agent-output) describes; if 4-bit answers are not good enough for your task, the memory budget doubles.
+
+##### Memory Bandwidth Sets Generation Speed
+
+Once the model fits, its speed depends on two different properties of the GPU. Prefill, reading the prompt, is limited by compute: how many operations per second the GPU performs. Decode, writing the answer one token at a time, is limited by memory bandwidth: how many bytes per second the GPU can read from its own memory. For a dense model, the GPU reads every weight once for each output token.
+
+That gives a useful upper bound for one request:
+
+```text
+maximum tokens per second for one request = memory bandwidth / size of the weights
+```
+
+For example, a GPU with 1,000 GB/s of memory bandwidth and 41.4 GiB (44.5 GB) of 4-bit weights can produce at most about 22 tokens per second for one user. The same GPU with the 4.7 GB 4-bit 7.6-billion-parameter model can produce at most about 215. Real numbers come in lower. Batching several users shares each read of the weights, so total throughput rises with users while each user's speed stays at or below this bound.
+
+Two rules follow. When people complain that answers appear slowly, compare memory bandwidth between candidate GPUs before you compare compute. When people complain that the first token takes long with large documents in the prompt, compute matters more.
+
+##### One GPU or Several
+
+Buy one GPU that holds the model whenever you can. The vLLM documentation says the same: if a model fits on one GPU, you do not need distributed inference. A single GPU has no communication cost between devices and no extra failure points.
+
+When the model does not fit on one GPU, split it across several GPUs in the same machine:
+
+- **Tensor parallelism** splits every layer across the GPUs, so they exchange data on every token. It needs a fast link between the GPUs. For GPUs without NVLink, NVIDIA's direct GPU-to-GPU link, the vLLM documentation suggests pipeline parallelism for higher throughput. In vLLM, set `--tensor-parallel-size` to the number of GPUs.
+- **Pipeline parallelism** gives each GPU a block of whole layers. It sends less data between GPUs and accepts an uneven split. In vLLM, set `--pipeline-parallel-size`.
+- **Layer split in llama.cpp** puts whole layers on each GPU, its default `--split-mode layer`; `--tensor-split 3,1` sets the share per GPU when the cards differ in size.
+
+llama.cpp can also keep some layers in system memory with `--n-gpu-layers` (`-ngl`) set below the model's layer count. This lets a model run that does not fit in GPU memory, but every layer on the CPU side runs at the speed of system memory, which is usually several times slower than GPU memory. Use it to test a model, not to serve users.
+
+Several smaller GPUs also serve another purpose: running one model per GPU for different teams, which is simpler than splitting one model and keeps one team's load away from another's.
+
+##### CPU, System Memory and Disk for the Host
+
+The GPU does the model work, but the host still decides how fast the model loads and how reliably it serves.
+
+- **System memory.** Plan enough RAM to hold the largest model file in the page cache, plus what the operating system and other services need. The weights are read from disk through system memory on their way to the GPU, and a model file still in the page cache loads again without a disk read. Part-offloading with llama.cpp also needs RAM for every layer kept on the CPU side.
+- **Disk.** Use NVMe storage for model files. Load time is roughly the file size divided by the disk's read speed: 44.5 GB takes about 15 seconds at 3 GB/s and about 90 seconds at 0.5 GB/s. Plan space for every model version you keep, because rollback means loading the previous file.
+- **CPU.** Tokenizing, the HTTP server and the retrieval stack need a few cores, not many. CPU speed matters most when part of the model runs on the CPU side.
+- **PCIe slots and lanes.** Give each GPU its own x16 slot where the board allows it, with physical space and airflow for the card. Check that the board actually provides the lanes when every slot is full; some boards share lanes between slots.
+
+##### Power and Heat
+
+A GPU host draws much more power than a general server, and every watt becomes heat in the room. Read each GPU's power limit and current draw before you plan circuits:
+
+```console
+$ nvidia-smi -q -d POWER
+```
+
+Worked example for a host with two GPUs limited to 350 W each and 250 W for the rest of the machine, behind a power supply that is 92 percent efficient:
+
+```text
+DC load   = 2 x 350 W + 250 W        = 950 W
+Wall draw = 950 W / 0.92             = about 1,033 W
+Heat      = 1,033 W x 3.412          = about 3,525 BTU/h
+```
+
+That fits the 1,440 VA planning limit of a 120 V, 15 A circuit with little room for anything else. A third GPU does not. [The Power manual](/docs/power/#the-power-budget-is-the-cooling-budget) covers measuring real draw and the 80 percent rule, and [the Capacity Math manual](/docs/capacity_math/#power-and-heat) has the formulas.
+
+You can lower a GPU's power limit to fit a circuit or a cooling budget. The limit must sit between the minimum and maximum that the power report shows. The speed you lose depends on the model and the GPU, so measure tokens per second before and after. Setting the limit needs root:
+
+```console
+$ sudo nvidia-smi -pl <watts>
+```
+
+Watch `DCGM_FI_DEV_GPU_TEMP_CELSIUS` and `DCGM_FI_DEV_BOARD_POWER_WATTS` (see [GPU Metrics From DCGM Exporter](#gpu-metrics-from-dcgm-exporter)). A GPU that gets too hot or reaches its power cap lowers its own clock speed, and the symptom is slower answers with no error anywhere. [Answers Get Slower With No Error](#answers-get-slower-with-no-error) shows how to confirm it.
+
+##### When a Cluster Is More Than You Need
+
+Everything else in this manual assumes Kubernetes. For one machine you own, a cluster often adds more work than it saves. One host running one or two models for one team is a good fit for the Docker Compose setup in [With Docker Compose](#with-docker-compose), or a local runtime from [the LLMs and Agents manual](/docs/llms_agents/#run-models-locally).
+
+Move to a cluster when one of these becomes true:
+
+- You have more than one GPU host, and you want models to move between them or survive a host failure.
+- Several teams share the GPUs, and you need quotas and separate endpoints, as [Share the Platform](#share-the-platform-multi-tenancy-and-quotas) describes.
+- Load changes enough during the day that you want to add and remove replicas automatically.
+- You already run Kubernetes for everything else, and a separate host would be the only machine outside it.
 
 #### Serve Models: vLLM, KServe and llm-d
 
@@ -106450,6 +113695,20 @@ $ curl -s http://localhost:9400/metrics | grep -o '^DCGM_FI_[A-Z_]*' | sort -u
 
 Update queries and alerts to the new names and rescale thresholds: above 90 becomes above 0.9.
 
+##### Answers Get Slower With No Error
+
+Symptom: tokens per second fall over hours or on warm days, `vllm:inter_token_latency_seconds` rises, and nothing in the logs reports an error. Or a model you sized for one GPU runs far slower than the estimate in [Memory Bandwidth Sets Generation Speed](#memory-bandwidth-sets-generation-speed).
+
+Causes, most likely first: the GPU lowers its clocks because it is too hot or at its power cap; part of the model runs on the CPU because it did not fit in GPU memory; or more users share the GPU than the KV cache holds, so requests wait. On the GPU host, read the clock event reasons, which name any active slowdown such as `SW Power Cap` or `HW Thermal Slowdown`:
+
+```console
+$ nvidia-smi -q -d PERFORMANCE
+```
+
+If every reason shows `Not Active`, the clocks are not reduced. Then check the llama.cpp startup log for how many layers it placed on the GPU, or read `vllm:num_requests_waiting` and `vllm:kv_cache_usage_perc` as [The Model Loads but Requests Time Out](#the-model-loads-but-requests-time-out) shows.
+
+For thermal slowdown, improve airflow or lower the power limit; for a power cap, check the limit and the power supply; for offloading, use a smaller quantization or more GPU memory; for queueing, add capacity.
+
 ##### The Model Server Does Not Scale Up Under Load
 
 Symptom: `vllm:num_requests_waiting` stays above the threshold and TTFT climbs, but the Deployment keeps one replica.
@@ -106537,6 +113796,8 @@ The commands and settings from this manual that you return to.
 | Read a model server's last failed start | `kubectl -n llm logs deploy/qwen --previous --tail=50` |
 | Read KServe download errors | `kubectl -n models logs -l serving.kserve.io/inferenceservice=qwen -c storage-initializer` |
 | See who holds GPU memory | `kubectl -n gpu-operator exec <driver-pod> -- nvidia-smi` |
+| See why a GPU runs slower (on the host) | `nvidia-smi -q -d PERFORMANCE` |
+| Read GPU power limits (on the host) | `nvidia-smi -q -d POWER` |
 | Pick up a changed API key Secret | `kubectl -n llm rollout restart deployment/qwen` |
 | See why KEDA does not scale | `kubectl -n llm describe scaledobject qwen` |
 
@@ -106579,6 +113840,10 @@ The commands and settings from this manual that you return to.
 | Weights | parameters x bytes per parameter (2 for bfloat16) |
 | KV cache per token | 2 x layers x KV heads x head dimension x bytes per value |
 | Cost per million output tokens | hourly GPU cost / (output tokens per second x 3,600 / 1,000,000) |
+| Quantized weights | parameters x bits per weight / 8 (about 8.5 bits for `Q8_0`, 4.9 for `Q4_K_M`) |
+| Upper bound on decode speed for one request | memory bandwidth / size of the weights |
+| Wall power of a GPU host | (GPU power limits + rest of host) / power supply efficiency |
+| Heat | watts x 3.412 = BTU per hour |
 
 #### Sources
 
@@ -106605,6 +113870,10 @@ The commands and settings from this manual that you return to.
 - [pgvector](https://github.com/pgvector/pgvector) and [CloudNativePG PostgreSQL images](https://github.com/cloudnative-pg/postgres-containers): pgvector 1.0.0, distance operators, HNSW indexes and the `standard` image contents.
 - [Qdrant Helm chart](https://github.com/qdrant/qdrant-helm): the official chart and version 1.20.3.
 - [Sigstore model-transparency](https://github.com/sigstore/model-transparency) and the [OpenSSF Model Signing specification](https://github.com/ossf/model-signing-spec): the `model_signing` CLI and the OMS signature format.
+- [llama.cpp quantization](https://github.com/ggml-org/llama.cpp/blob/master/tools/quantize/README.md) and [llama.cpp server options](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md): bits per weight for each quantization format, `--n-gpu-layers`, `--split-mode` and `--tensor-split`.
+- [`Qwen/Qwen2.5-72B-Instruct` model card](https://huggingface.co/Qwen/Qwen2.5-72B-Instruct) and its [configuration](https://huggingface.co/Qwen/Qwen2.5-72B-Instruct/blob/main/config.json): 72.7 billion parameters, 80 layers, 8 key-value heads and hidden size 8,192 for the sizing example.
+- [vLLM parallelism and scaling](https://docs.vllm.ai/en/latest/serving/parallelism_scaling.html): when to use one GPU, tensor parallelism or pipeline parallelism, and the advice for GPUs without NVLink.
+- [nvidia-smi documentation](https://docs.nvidia.com/deploy/nvidia-smi/index.html): `-q -d` display sections, clock event reasons and `-pl` power limits.
 - [Docker Compose GPU support](https://docs.docker.com/compose/how-tos/gpu-support/): the device reservation syntax and its rules.
 - [AMD GPU Operator](https://github.com/ROCm/gpu-operator) and [Intel device plugins for Kubernetes](https://github.com/intel/intel-device-plugins-for-kubernetes): AMD and Intel GPU resource names and installs.
 

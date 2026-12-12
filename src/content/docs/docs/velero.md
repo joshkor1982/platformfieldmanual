@@ -3,7 +3,7 @@ title: "Velero Field Manual"
 description: "Back up, restore, migrate, and drill Kubernetes workloads against any S3-compatible store."
 sidebar:
   label: "Velero"
-  order: 14
+  order: 16
 ---
 
 Download the [Velero PDF](/field-manuals/velero.pdf) for offline use, the [EPUB](/field-manuals/epub/velero.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#velero-field-manual).

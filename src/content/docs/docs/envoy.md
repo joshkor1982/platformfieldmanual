@@ -3,7 +3,7 @@ title: "Envoy Field Manual"
 description: "Configure Envoy's listeners, routes and clusters, terminate TLS, read its admin stats, deploy it standalone, and know when Envoy Gateway is the better fit."
 sidebar:
   label: "Envoy"
-  order: 28
+  order: 31
 ---
 
 Download the [Envoy PDF](/field-manuals/envoy.pdf) for offline use, the [EPUB](/field-manuals/epub/envoy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#envoy-field-manual).
