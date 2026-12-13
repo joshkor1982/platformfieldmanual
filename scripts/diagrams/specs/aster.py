@@ -1,40 +1,39 @@
 """Aster: publish is a local commit; nodes catch up when they meet, directly or through a relay."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "Two laptops, A and B, as a site plan, with an optional relay above the path between them. "
-        "On laptop A, an application publishes to the Aster node beside it, and the node commits the "
-        "item to its own store, mesh.redb, and returns success with no network. Laptop B has the same "
-        "parts. When the two nodes can reach each other, they open a contact over Iroh on UDP: they "
-        "authenticate, compare what they hold, and send only the missing items. The contact can be "
-        "direct, or the item can wait on a payload-blind relay node that holds only a route grant, "
-        "so it stores and forwards bytes it cannot decrypt. No central server sits in the path."))
-    # Laptop A is a strip along x, laptop B a strip along y, placed so the two nodes stand level
-    # with each other on the page and the direct contact runs straight across.
-    s.zone(0, 0, 9.4, 2.0, "Laptop A")
-    s.zone(9.1, -8.4, 1.8, 8.2, "Laptop B", label_at="right")
-    s.zone(1.6, -7.4, 2.1, 2.1, "")
-    # laptop A: app -> node -> store
-    s.add("appA", 1.3, 0.65, "device", "app", style="neutral", sub="publish")
-    s.add("nodeA", 4.0, 0.5, "server", "node A", sub="aster-agent")
-    s.add("dbA", 7.3, 0.5, "db", "mesh.redb", style="neutral", sub="local commit")
-    # laptop B: the same parts, mirrored, so node B faces node A across the gap
-    s.add("appB", 9.65, -7.7, "device", "app", style="neutral", sub="subscribe")
-    s.add("nodeB", 9.5, -5.0, "server", "node B", sub="aster-agent")
-    s.add("dbB", 9.5, -1.7, "db", "mesh.redb", style="neutral")
-    # optional payload-blind relay, above the middle of the direct path
-    s.add("relay", 2.15, -6.85, "node", "relay node", style="ghost", sub="route grant only")
+    f = Flow(760, alt=(
+        "Two laptops, A and B, in two lanes, with an optional relay in a lane between them. 1: on "
+        "laptop A, an application publishes to the Aster node beside it, node A, which commits the "
+        "item to its own store, mesh.redb, and returns success with no network. Laptop B has the "
+        "same parts: an application that subscribes to node B, which keeps its own mesh.redb. 2: "
+        "when the two nodes can reach each other, node A opens a contact to node B over Iroh on "
+        "UDP: they authenticate, compare what they hold, and send only the missing items. The "
+        "contact can be direct, or the item can travel through a payload-blind relay node that "
+        "holds only a route grant, so it stores and forwards bytes it cannot decrypt. No central "
+        "server sits in the path."),
+        cell_w=200, cell_h=100, top=34)
+    f.lane(0, "Laptop A")
+    f.lane(1, "Between")
+    f.lane(2, "Laptop B")
+    # laptop A: the app publishes, the node commits locally
+    f.card("appA", 0, 0, "app", w=0.5)
+    f.card("nodeA", 1, 0, "node A", "commits to mesh.redb", style="accent", w=0.7)
+    # optional payload-blind relay, off to the side of the direct path
+    f.card("relay", 2, 1, "relay node", "route grant only", style="ghost", w=0.7)
+    # laptop B: the same parts
+    f.card("appB", 0, 2, "app", w=0.5)
+    f.card("nodeB", 1, 2, "node B", "commits to mesh.redb", style="accent", w=0.7)
     # who dials whom
-    s.link("appA", "nodeA", "API", style="flow_acc")
-    s.link("nodeA", "dbA", style="flow_acc")
-    s.link("nodeA", "nodeB", "contact, UDP", style="flow_acc", both=True, lift=0.6)
-    s.link("nodeA", "relay", style="dashed", both=True, lift=0.6)
-    s.link("relay", "nodeB", style="dashed", both=True, lift=0.6)
-    s.link("appB", "nodeB", "API", lift=0.5)
-    s.link("nodeB", "dbB", lift=0.5)
-    s.legend("accent", "Aster nodes, main path")
-    s.legend("neutral", "local app and store")
-    s.legend("ghost", "optional relay, payload-blind")
-    return s
+    f.arrow("appA", "nodeA", "1 publish", style="flow_acc")
+    f.arrow("nodeA", "nodeB", "2 contact, UDP", style="flow_acc")
+    f.arrow("nodeA", "relay", "or via relay", style="dashed")
+    f.arrow("relay", "nodeB", style="dashed", route="v")
+    f.arrow("appB", "nodeB", "subscribe")
+    f.note(0.0, 1.2, "publish returns once")
+    f.note(0.0, 1.37, "the item is on A's disk")
+    f.legend("accent", "Aster nodes, main path")
+    f.legend("ghost", "optional relay, payload-blind")
+    f.legend("flow", "who connects to whom")
+    return f

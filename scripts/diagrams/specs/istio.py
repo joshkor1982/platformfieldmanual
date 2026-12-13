@@ -1,45 +1,42 @@
 """Istio: istiod between the two data plane modes, and who dials whom."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "An Istio mesh as a site plan in three strips. In the middle strip, istiod turns mesh "
-        "resources into proxy configuration and acts as the certificate authority. Every proxy "
-        "dials istiod on port 15012 to fetch its configuration over xDS and its workload "
-        "certificate. In the sidecar strip at the back, pod A and pod B each carry an "
-        "istio-proxy Envoy container, and pod A's proxy calls pod B's proxy over mTLS. In the "
-        "ambient strip at the front, the pods carry no proxy. Pod A's traffic goes to the "
-        "ztunnel on its node, which carries it in an HBONE mTLS tunnel on port 15008 to the "
-        "ztunnel on pod B's node, which hands it to pod B."))
-    # three strips; each proxy sits level with istiod or on a 30 degree line to it,
-    # so no arrow runs down through a label
-    s.zone(5.4, 0.1, 5.9, 1.8, "Sidecar", label_at="right")
-    s.zone(5.0, 3.6, 3.0, 1.8, "Control", label_at="right")
-    s.zone(-1.4, 6.6, 11.8, 1.8, "Ambient", label_at="right")
-    # control plane
-    s.add("istiod", 6.0, 4.0, "server", "istiod", sub="CA, :15012")
+    f = Flow(760, alt=(
+        "An Istio mesh in three lanes: sidecar mode at the top, the control plane in the middle, "
+        "and ambient mode at the bottom. In the control plane, istiod turns mesh resources into "
+        "proxy configuration and acts as the certificate authority. Every proxy dials istiod on "
+        "port 15012 to fetch its configuration over xDS and its workload certificate. In sidecar "
+        "mode, pod A and pod B each carry an istio-proxy Envoy container, and pod A's proxy calls "
+        "pod B's proxy over mTLS. In ambient mode, the pods carry no proxy. Pod A's traffic goes "
+        "to the ztunnel on node 1, which carries it in an HBONE mTLS tunnel on port 15008 to the "
+        "ztunnel on node 2, which hands it to pod B."),
+        cell_w=195, cell_h=100, top=34)
+    f.lane(0, "Sidecar mode")
+    f.lane(1, "Control plane")
+    f.lane(2, "Ambient mode", rows=2)
+    # control plane, centered so a proxy can reach it from each side
+    f.card("istiod", 1, 1, "istiod", "xDS and CA :15012", style="accent", w=0.7)
     # sidecar mode: a proxy in every pod
-    s.add("sa", 6.0, 0.5, "node", "pod A", sub="istio-proxy")
-    s.add("sb", 9.5, 0.5, "node", "pod B", sub="istio-proxy")
+    f.card("sa", 0, 0, "pod A", "istio-proxy", style="accent", w=0.7)
+    f.card("sb", 1, 0, "pod B", "istio-proxy", style="accent", w=0.7)
     # ambient mode: no proxy in the pod, one ztunnel per node
-    s.add("pa", -0.75, 7.25, "pod", "pod A", style="neutral", sub="no proxy")
-    s.add("za", 2.0, 7.0, "node", "ztunnel", sub="node 1")
-    s.add("zb", 6.0, 7.0, "node", "ztunnel", sub="node 2")
-    s.add("pb", 9.25, 7.25, "pod", "pod B", style="neutral", sub="no proxy")
+    f.card("za", 1, 2, "ztunnel", "node 1, :15008", style="accent", w=0.7)
+    f.card("zb", 2, 2, "ztunnel", "node 2, :15008", style="accent", w=0.7)
+    f.card("pa", 1, 3, "pod A", "no proxy, node 1", w=0.7)
+    f.card("pb", 2, 3, "pod B", "no proxy, node 2", w=0.7)
     # the call from pod A to pod B, in each mode
-    s.link("sa", "sb", style="flow_acc", lift=0.5)
-    s.link("pa", "za", style="flow_acc", lift=0.4)
-    s.link("za", "zb", style="flow_acc", lift=0.5)
-    s.link("zb", "pb", style="flow_acc", lift=0.4)
+    f.arrow("sa", "sb", "mTLS", style="flow_acc")
+    f.arrow("pa", "za", style="flow_acc")
+    f.arrow("za", "zb", "HBONE", style="flow_acc")
+    f.arrow("zb", "pb", style="flow_acc")
     # every proxy dials istiod for configuration and its certificate
-    s.link("sa", "istiod", lift=0.6)
-    s.link("sb", "istiod", lift=0.15)
-    s.link("za", "istiod", lift=1.0)
-    s.link("zb", "istiod", lift=0.6)
-    s.note(7.47, 0.10, "mTLS", anchor="start")
-    s.note(3.53, 6.57, "HBONE :15008", anchor="start")
-    s.legend("accent", "Istio proxies and istiod")
-    s.legend("flow_acc", "one call from pod A to pod B")
-    s.legend("flow", "config and certificates")
-    return s
+    f.arrow("sa", "istiod", "config, cert", route="v")
+    f.arrow("sb", "istiod")
+    f.arrow("za", "istiod")
+    f.arrow("zb", "istiod", "config, cert", route="v")
+    f.legend("accent", "Istio proxies and istiod")
+    f.legend("flow_acc", "one call from pod A to pod B")
+    f.legend("flow", "config and certificates")
+    return f

@@ -117,6 +117,27 @@ def _text_width(kind: str, text: str, size: float) -> float:
     return w * size / upm
 
 
+# ---------------------------------------------------------------- geometry
+def _seg_box(p, q, b, pad=0.0) -> bool:
+    """True when segment p-q passes through box b (x0, y0, x1, y1) grown by pad."""
+    x0, y0, x1, y1 = b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    t0, t1 = 0.0, 1.0
+    for pp, qq in ((-dx, p[0] - x0), (dx, x1 - p[0]), (-dy, p[1] - y0), (dy, y1 - p[1])):
+        if pp == 0:
+            if qq < 0:
+                return False
+        else:
+            t = qq / pp
+            t0, t1 = (max(t0, t), t1) if pp < 0 else (t0, min(t1, t))
+    return t0 < t1
+
+
+def _seg_seg(a, b, c, d) -> bool:
+    cr = lambda o, p, q: (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+    return cr(c, d, a) * cr(c, d, b) < 0 and cr(a, b, c) * cr(a, b, d) < 0
+
+
 # ---------------------------------------------------------------- base figure
 @dataclass
 class _Item:
@@ -238,6 +259,7 @@ class Scene(Figure):
         self._has_left_tags = False
         self._tag_texts: list[str] = []
         self._right_tags: list[str] = []
+        self._links: list[tuple] = []
 
     def _fit(self):
         if not self.fit or not self._pts:
@@ -304,7 +326,23 @@ class Scene(Figure):
         for k, sb in boxes.items():
             if sb[0] < 8 or sb[2] > self.width - 8 or sb[1] < 8:
                 warn.append(f"shape '{k}' runs off the frame")
-        return warn
+        segs = self.link_segments()
+        for name, a, b, Q, lab in segs:
+            for (p1, p2) in zip(Q[:-1], Q[1:]):
+                for k, lb in labels.items():
+                    if lb and k not in (a, b) and _seg_box(p1, p2, lb, 2):
+                        warn.append(f"arrow {name} crosses the label of '{k}'")
+                for k, sb in boxes.items():
+                    if k not in (a, b) and _seg_box(p1, p2, sb, -4):
+                        warn.append(f"arrow {name} runs through shape '{k}'")
+        for i in range(len(segs)):
+            for j in range(i + 1, len(segs)):
+                A, B = segs[i], segs[j]
+                if {A[1], A[2]} & {B[1], B[2]}:
+                    continue
+                if any(_seg_seg(p, q, r, t) for p, q in zip(A[3][:-1], A[3][1:]) for r, t in zip(B[3][:-1], B[3][1:])):
+                    warn.append(f"arrows {A[0]} and {B[0]} cross")
+        return list(dict.fromkeys(warn))
 
     # projection
     def p(self, x: float, y: float, z: float = 0.0) -> tuple[float, float]:
@@ -479,38 +517,80 @@ class Scene(Figure):
                         f'{escape(n.sub)}</text>')
         return out
 
-    def link(self, a: str, b: str, label: str = "", style: str = "flow", both: bool = False, lift: float = 0.0):
-        """Arrow on the ground from node a to node b. style: flow, flow_acc, dashed, bad."""
+    def link(self, a: str, b: str, label: str = "", style: str = "flow", both: bool = False, lift: float = 0.0,
+             route: str = "auto", shift: float = 0.0):
+        """Arrow on the ground from node a to node b, drawn along the two grid axes.
+
+        style: flow, flow_acc, dashed, bad. route: auto (straight when the shapes share a row or column,
+        else one corner, x leg first), xy (x leg, then y leg), yx (y leg, then x leg). The arrow leaves
+        and enters through a shape's face, never its middle. shift (ground units) slides the last leg
+        sideways so several arrows can enter one face side by side."""
         lab = self._mono(label) if label else ""
+        self._links.append((a, b, lab, lift, route, shift))
 
         def op(P):
-            na, nb = self.nodes[a], self.nodes[b]
-            ca = (na.x + na.w / 2, na.y + na.d / 2)
-            cb = (nb.x + nb.w / 2, nb.y + nb.d / 2)
-            dx, dy = cb[0] - ca[0], cb[1] - ca[1]
-            L = math.hypot(dx, dy) or 1
-            ra = max(na.w, na.d) * 0.78
-            rb = max(nb.w, nb.d) * 0.78 + 0.1
-            sa = (ca[0] + dx / L * ra, ca[1] + dy / L * ra)
-            sb = (cb[0] - dx / L * rb, cb[1] - dy / L * rb)
-            A, B = self.p(*sa, lift + 0.03), self.p(*sb, lift + 0.03)
+            pts = self._route(a, b, route, shift)
+            Q = [self.p(x, y, lift + 0.03) for x, y in pts]
             color = {"flow": P["arrow"], "flow_acc": P["arrow_acc"], "dashed": P["arrow"], "bad": P["bad"]}[style]
             sw = 2.6 if style == "flow_acc" else 2.2
             dash = ' stroke-dasharray="6 5"' if style in ("dashed", "bad") else ""
-            ang = math.atan2(B[1] - A[1], B[0] - A[0])
-            tip = B
-            back = (B[0] - 11 * math.cos(ang), B[1] - 11 * math.sin(ang))
-            svg = (f'<path d="M{A[0]:.1f} {A[1]:.1f}L{back[0]:.1f} {back[1]:.1f}" stroke="{color}" stroke-width="{sw}" '
-                   f'fill="none" stroke-linecap="round"{dash}/>' + self._head(tip, ang, color))
+            (ex, ey), (tx, ty) = Q[-2], Q[-1]
+            ang = math.atan2(ty - ey, tx - ex)
+            back = (tx - 11 * math.cos(ang), ty - 11 * math.sin(ang))
+            d = "M" + "L".join(f"{u:.1f} {v:.1f}" for u, v in Q[:-1]) + f"L{back[0]:.1f} {back[1]:.1f}"
+            svg = (f'<path d="{d}" stroke="{color}" stroke-width="{sw}" fill="none" stroke-linecap="round" '
+                   f'stroke-linejoin="round"{dash}/>' + self._head((tx, ty), ang, color))
             if both:
-                ang2 = ang + math.pi
-                svg += self._head(A, ang2, color)
+                (sx, sy), (nx, ny) = Q[0], Q[1]
+                svg += self._head((sx, sy), math.atan2(sy - ny, sx - nx), color)
             if lab:
-                mx, my = (A[0] + B[0]) / 2, (A[1] + B[1]) / 2
-                svg += f'<text class="al" x="{mx:.1f}" y="{my - 8:.1f}" text-anchor="middle">{escape(lab)}</text>'
+                lx, ly, anchor = self._label_at(Q, lab)
+                svg += f'<text class="al" x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anchor}">{escape(lab)}</text>'
             return [_Item(10_000, svg)]   # arrows sit on top so heads are never hidden
         self._ops.append(op)
         return self
+
+    def _route(self, a: str, b: str, route: str = "auto", shift: float = 0.0):
+        """Ground points of an axis-aligned path from the face of a to the face of b."""
+        na, nb = self.nodes[a], self.nodes[b]
+        ax, ay = na.x + na.w / 2, na.y + na.d / 2
+        bx, by = nb.x + nb.w / 2, nb.y + nb.d / 2
+        gap_a, gap_b = 0.18, 0.28
+        sgn = lambda v: 1.0 if v >= 0 else -1.0
+        dx, dy = bx - ax, by - ay
+        # shapes that share a row or column overlap on the minor axis: one straight leg through the overlap
+        ov_y = (max(na.y, nb.y), min(na.y + na.d, nb.y + nb.d))
+        ov_x = (max(na.x, nb.x), min(na.x + na.w, nb.x + nb.w))
+        if route == "auto" and ov_y[1] - ov_y[0] > 0.2 and abs(dx) >= abs(dy):
+            y = (ov_y[0] + ov_y[1]) / 2 + shift
+            return [(ax + sgn(dx) * (na.w / 2 + gap_a), y), (bx - sgn(dx) * (nb.w / 2 + gap_b), y)]
+        if route == "auto" and ov_x[1] - ov_x[0] > 0.2:
+            x = (ov_x[0] + ov_x[1]) / 2 + shift
+            return [(x, ay + sgn(dy) * (na.d / 2 + gap_a)), (x, by - sgn(dy) * (nb.d / 2 + gap_b))]
+        if route == "yx":
+            y = by + shift
+            return [(ax, ay + sgn(y - ay) * (na.d / 2 + gap_a)), (ax, y), (bx - sgn(dx) * (nb.w / 2 + gap_b), y)]
+        x = bx + shift
+        return [(ax + sgn(x - ax) * (na.w / 2 + gap_a), ay), (x, ay), (x, by - sgn(dy) * (nb.d / 2 + gap_b))]
+
+    def _label_at(self, Q, lab):
+        """Place an arrow label beside the longest screen segment, clear of the line."""
+        segs = list(zip(Q[:-1], Q[1:]))
+        (x1, y1), (x2, y2) = max(segs, key=lambda sg: math.dist(*sg))
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+        if abs(y2 - y1) < 1:
+            return mx, my - 8, "middle"
+        # on a grid diagonal, sit the text beside the line, on the side away from the slope
+        up = (y2 - y1) * (x2 - x1) < 0     # line rises to the right
+        return (mx + 8, my + 4, "start") if up else (mx + 8, my - 6, "start")
+
+    def link_segments(self):
+        """Screen segments of every link, for checks."""
+        out = []
+        for a, b, lab, lift, route, shift in self._links:
+            Q = [self.p(x, y, lift + 0.03) for x, y in self._route(a, b, route, shift)]
+            out.append((f"{a}->{b}", a, b, Q, lab))
+        return out
 
     @staticmethod
     def _head(tip, ang, color):
@@ -546,6 +626,7 @@ class Flow(Figure):
         self.cw, self.ch, self.left, self.top = cell_w, cell_h, (left or 40), top
         self.cards: dict[str, tuple] = {}
         self._card_specs: list[tuple] = []
+        self._arrows: list[tuple] = []
 
     def _xy(self, col: float, row: float):
         return self.left + col * self.cw, self.top + row * self.ch
@@ -582,9 +663,8 @@ class Flow(Figure):
             fill = {"accent": P["card_acc"], "neutral": P["card"], "ghost": P["ghost_fill"], "bad": P["card_acc"]}[style]
             stroke = {"accent": P["acc_left"], "neutral": P["card_stroke"], "ghost": P["ghost_stroke"], "bad": P["bad"]}[style]
             dash = ' stroke-dasharray="5 4"' if style == "ghost" else ""
-            sw = 2.0 if style in ("accent", "bad") else 1.4
-            bar = (f'<rect x="{x:.1f}" y="{y:.1f}" width="5" height="{H:.1f}" rx="2" fill="{P["acc_left"]}"/>'
-                   if style == "accent" else "")
+            sw = 1.6                      # one border weight for every card
+            bar = ""
             lines = t.split("\n")
             ty = y + H / 2 - (len(lines) - 1) * 9 + (5 if not s else -3)
             txt = "".join(f'<text class="ct" x="{x + W / 2:.1f}" y="{ty + i * 18:.1f}" text-anchor="middle">{escape(l)}</text>'
@@ -599,28 +679,13 @@ class Flow(Figure):
     def arrow(self, a: str, b: str, label: str = "", style: str = "flow", route: str = "auto"):
         """Arrow from card a to card b. route: auto (straight or elbow), h (horizontal first), v (vertical first)."""
         lab = self._mono(label) if label else ""
+        self._arrows.append((a, b, route, lab))
 
         def op(P):
-            ax, ay, aw, ah = self.cards[a]
-            bx, by, bw, bh = self.cards[b]
-            acx, acy, bcx, bcy = ax + aw / 2, ay + ah / 2, bx + bw / 2, by + bh / 2
+            pts = self._path(a, b, route)
             color = {"flow": P["arrow"], "flow_acc": P["arrow_acc"], "dashed": P["arrow"], "bad": P["bad"]}[style]
             sw = 2.6 if style == "flow_acc" else 2.0
             dash = ' stroke-dasharray="6 5"' if style in ("dashed", "bad") else ""
-            if abs(acy - bcy) < 4:                      # same row
-                sx, ex = (ax + aw, bx) if bcx > acx else (ax, bx + bw)
-                pts = [(sx, acy), (ex, bcy)]
-            elif abs(acx - bcx) < 4:                    # same column
-                sy, ey = (ay + ah, by) if bcy > acy else (ay, by + bh)
-                pts = [(acx, sy), (bcx, ey)]
-            elif route == "v":
-                sy = ay + ah if bcy > acy else ay
-                ex = bx if bcx > acx else bx + bw
-                pts = [(acx, sy), (acx, bcy), (ex, bcy)]
-            else:
-                sx = ax + aw if bcx > acx else ax
-                ey = by if bcy > acy else by + bh
-                pts = [(sx, acy), (bcx, acy), (bcx, ey)]
             (px, py), (qx, qy) = pts[-2], pts[-1]
             ang = math.atan2(qy - py, qx - px)
             end = (qx - 11 * math.cos(ang), qy - 11 * math.sin(ang))
@@ -640,6 +705,25 @@ class Flow(Figure):
             return items
         self._ops.append(op)
         return self
+
+    def _path(self, a: str, b: str, route: str = "auto"):
+        """Points of a straight or one-corner path from the edge of card a to the edge of card b."""
+        ax, ay, aw, ah = self.cards[a]
+        bx, by, bw, bh = self.cards[b]
+        acx, acy, bcx, bcy = ax + aw / 2, ay + ah / 2, bx + bw / 2, by + bh / 2
+        if abs(acy - bcy) < 4:                      # same row
+            sx, ex = (ax + aw, bx) if bcx > acx else (ax, bx + bw)
+            return [(sx, acy), (ex, bcy)]
+        if abs(acx - bcx) < 4:                      # same column
+            sy, ey = (ay + ah, by) if bcy > acy else (ay, by + bh)
+            return [(acx, sy), (bcx, ey)]
+        if route == "v":
+            sy = ay + ah if bcy > acy else ay
+            ex = bx if bcx > acx else bx + bw
+            return [(acx, sy), (acx, bcy), (ex, bcy)]
+        sx = ax + aw if bcx > acx else ax
+        ey = by if bcy > acy else by + bh
+        return [(sx, acy), (bcx, acy), (bcx, ey)]
 
     def check(self) -> list[str]:
         """Warn about cards or notes that overlap, overflow the frame, or collide with lane labels."""
@@ -661,7 +745,29 @@ class Flow(Figure):
             for k, cx, cy, W, H in specs:
                 if x0 < cx + W and cx < x0 + w and y - 11 < cy + H and cy < y + 3:
                     warn.append(f"note '{t[:30]}' overlaps card '{k}'")
-        return warn
+        paths = [(f"{a}->{b}", a, b, self._path(a, b, r)) for a, b, r, _ in self._arrows]
+        for name, a, b, pts in paths:
+            for p1, p2 in zip(pts[:-1], pts[1:]):
+                for k, x, y, W, H in self._card_specs:
+                    if k not in (a, b) and _seg_box(p1, p2, (x, y, x + W, y + H), -2):
+                        warn.append(f"arrow {name} runs through card '{k}'")
+        for i in range(len(paths)):
+            for j in range(i + 1, len(paths)):
+                A, B = paths[i], paths[j]
+                for p, q in zip(A[3][:-1], A[3][1:]):
+                    for r, t in zip(B[3][:-1], B[3][1:]):
+                        if not ({A[1], A[2]} & {B[1], B[2]}) and _seg_seg(p, q, r, t):
+                            warn.append(f"arrows {A[0]} and {B[0]} cross")
+                        # two segments on the same line that overlap read as one arrow
+                        if abs(p[0] - q[0]) < 1 and abs(r[0] - t[0]) < 1 and abs(p[0] - r[0]) < 3:
+                            lo = max(min(p[1], q[1]), min(r[1], t[1])); hi = min(max(p[1], q[1]), max(r[1], t[1]))
+                            if hi - lo > 6:
+                                warn.append(f"arrows {A[0]} and {B[0]} overlap on one line")
+                        if abs(p[1] - q[1]) < 1 and abs(r[1] - t[1]) < 1 and abs(p[1] - r[1]) < 3:
+                            lo = max(min(p[0], q[0]), min(r[0], t[0])); hi = min(max(p[0], q[0]), max(r[0], t[0]))
+                            if hi - lo > 6:
+                                warn.append(f"arrows {A[0]} and {B[0]} overlap on one line")
+        return list(dict.fromkeys(warn))
 
     def render(self, theme: str) -> str:
         if self.auto_h and self.cards:

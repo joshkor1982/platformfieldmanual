@@ -1,48 +1,40 @@
 """Linux Hardening: the layers on one host, from the way in to the evidence that leaves it."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "One hardened container host as a site plan. Every inbound connection meets the nftables "
-        "firewall on the host first, and its policy is drop. An attacker on the internet with a "
-        "stolen key is dropped on port 22. An admin in the management range, 192.0.2.0/24, passes "
-        "the firewall on port 22 and reaches sshd, which accepts keys only, for members of the "
-        "AllowGroups group. The container runtime is confined by AppArmor or SELinux. auditd records "
-        "each privileged command with the login user ID (auid) and hands the records to rsyslog, "
-        "which forwards them over TLS on port 6514 to a log collector on another machine."))
-    # Shapes are placed by their center in screen terms: u runs left to right, v runs top to bottom.
-    sizes = Scene.SIZES
-
-    def at(key, u, v, kind, label, **kw):
-        w, d, _ = sizes[kind]
-        s.add(key, (u + v) / 2 - w / 2, (v - u) / 2 - d / 2, kind, label, **kw)
-
-    # who tries to get in: two small zones above the host
-    s.zone(-5.4, 0.4, 3.2, 3.2, "Internet")
-    s.zone(0.6, -4.6, 3.2, 3.0, "Mgmt range", label_at="right")
-    at("attacker", -6.0, -2.0, "person", "attacker", style="ghost", sub="stolen key")
-    at("admin", 5.0, -1.4, "person", "admin", style="neutral", sub="192.0.2.0/24")
-    # the host
-    s.zone(0.4, 0.4, 10.0, 8.2, "Host")
-    at("fw", 0.0, 4.6, "switch", "nftables", sub="policy drop")
-    at("sshd", -5.2, 8.6, "server", "sshd", sub="keys, AllowGroups")
-    at("rt", 4.2, 7.6, "stack", "runtime", style="neutral", sub="MAC confined")
-    at("audit", 0.2, 13.8, "node", "auditd", style="neutral", sub="auid per cmd")
-    at("rsys", 4.8, 13.8, "node", "rsyslog", style="neutral", sub="forwarder")
+    f = Flow(760, alt=(
+        "One hardened container host in three lanes: outside, the host, and the log collector. "
+        "Every inbound connection meets the nftables firewall on the host first, and its policy is "
+        "drop. An attacker on the internet with a stolen key is dropped on port 22. 1, an admin in "
+        "the management range, 192.0.2.0/24, passes the firewall on port 22. 2, the connection "
+        "reaches sshd, which accepts keys only, for members of the AllowGroups group. The "
+        "container runtime is confined by AppArmor or SELinux. auditd records each privileged "
+        "command with the login user ID (auid) and hands the records to rsyslog, which forwards "
+        "them over TLS on port 6514 to a log collector on another machine."),
+        cell_w=190, cell_h=100, top=34, left=150)
+    f.lane(0, "Outside")
+    f.lane(1, "Host", rows=2)
+    f.lane(3, "Collector")
+    # who tries to get in
+    f.card("attacker", 0, 0, "attacker", "internet, stolen key", style="ghost", w=0.62)
+    f.card("admin", 1, 0, "admin", "mgmt 192.0.2.0/24", w=0.62)
+    # the host: the way in, then what keeps evidence
+    f.card("fw", 1, 1, "nftables", "policy drop", style="accent", w=0.62)
+    f.card("sshd", 2, 1, "sshd", "keys, AllowGroups", style="accent", w=0.62)
+    f.card("audit", 0, 2, "auditd", "auid per command", w=0.62)
+    f.card("rsys", 1, 2, "rsyslog", "forwarder", w=0.62)
+    f.card("rt", 2, 2, "container runtime", "AppArmor or SELinux", w=0.62)
     # evidence leaves the box
-    s.zone(12.0, 2.0, 3.0, 3.2, "Collector", label_at="right")
-    at("coll", 9.8, 17.4, "db", "log collector", sub="another machine")
-    # who dials whom
-    s.link("attacker", "fw", style="bad")
-    s.note(-0.4, 3.6, ":22 dropped")
-    s.link("admin", "fw", style="flow_acc")
-    s.note(3.9, -0.5, "SSH :22")
-    s.link("fw", "sshd", style="flow_acc")
-    s.link("audit", "rsys", "records")
-    s.link("rsys", "coll", style="flow_acc")
-    s.note(11.0, 3.4, "TLS :6514", anchor="start")
-    s.legend("accent", "control that blocks or keeps evidence")
-    s.legend("flow_acc", "allowed path")
-    s.legend("bad", "dropped")
-    return s
+    f.card("coll", 1, 3, "log collector", "another machine", style="accent", w=0.62)
+    # the way in
+    f.arrow("attacker", "fw", ":22 dropped", style="bad", route="v")
+    f.arrow("admin", "fw", "1 SSH :22", style="flow_acc")
+    f.arrow("fw", "sshd", "2", style="flow_acc")
+    # the evidence path
+    f.arrow("audit", "rsys", "records")
+    f.arrow("rsys", "coll", "TLS :6514", style="flow_acc")
+    f.legend("accent", "control that blocks or keeps evidence")
+    f.legend("flow_acc", "allowed path")
+    f.legend("bad", "dropped")
+    return f

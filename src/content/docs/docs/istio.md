@@ -30,11 +30,11 @@ Istio has a control plane and a data plane:
 | Ambient mode | No proxy inside the pod. A per-node proxy called ztunnel (zero-trust tunnel) handles L4 traffic and mTLS; an optional Envoy-based waypoint proxy handles L7 for a namespace or service. Ambient mode has been generally available since Istio 1.24. |
 | HBONE | HTTP-Based Overlay Network Environment: the mTLS tunnel, on port 15008, that ambient proxies use to carry traffic between nodes. |
 
-The figure shows both modes side by side, with every proxy fetching its configuration and certificate from istiod.
+The figure shows both modes, with every proxy fetching its configuration and certificate from istiod.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/istio-light.svg" alt="An Istio mesh as a site plan in three strips. In the middle strip, istiod turns mesh resources into proxy configuration and acts as the certificate authority. Every proxy dials istiod on port 15012 to fetch its configuration over xDS and its workload certificate. In the sidecar strip at the back, pod A and pod B each carry an istio-proxy Envoy container, and pod A's proxy calls pod B's proxy over mTLS. In the ambient strip at the front, the pods carry no proxy. Pod A's traffic goes to the ztunnel on its node, which carries it in an HBONE mTLS tunnel on port 15008 to the ztunnel on pod B's node, which hands it to pod B." width="760" height="381" loading="lazy" />
-  <img class="fig-d" src="/diagrams/istio-dark.svg" alt="" aria-hidden="true" width="760" height="381" loading="lazy" />
+  <img class="fig-l" src="/diagrams/istio-light.svg" alt="An Istio mesh in three lanes: sidecar mode at the top, the control plane in the middle, and ambient mode at the bottom. In the control plane, istiod turns mesh resources into proxy configuration and acts as the certificate authority. Every proxy dials istiod on port 15012 to fetch its configuration over xDS and its workload certificate. In sidecar mode, pod A and pod B each carry an istio-proxy Envoy container, and pod A's proxy calls pod B's proxy over mTLS. In ambient mode, the pods carry no proxy. Pod A's traffic goes to the ztunnel on node 1, which carries it in an HBONE mTLS tunnel on port 15008 to the ztunnel on node 2, which hands it to pod B." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/istio-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
   <figcaption>Every proxy dials istiod on port 15012 for configuration and certificates. In sidecar mode the proxy rides inside each pod; in ambient mode the pods carry no proxy and a ztunnel on each node carries the call over HBONE.</figcaption>
 </figure>
 

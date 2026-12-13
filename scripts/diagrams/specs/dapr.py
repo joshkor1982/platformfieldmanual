@@ -1,39 +1,41 @@
 """Dapr: every app talks only to its own sidecar; sidecars do the rest."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "Dapr in Kubernetes mode as a site plan. Two pods, order and inventory, each hold an "
-        "application container and a daprd sidecar. 1: the order app calls its own sidecar on "
-        "localhost port 3500. 2: the order sidecar finds the inventory service by app ID and calls "
-        "the inventory sidecar over gRPC with mutual TLS. 3: the inventory sidecar forwards the call "
-        "to the inventory app on its app port. Separately, the order sidecar reads and writes state "
-        "in Redis through the statestore component, so the app holds no Redis client. Both sidecars "
-        "get certificates from Sentry and Component definitions from the operator, in the dapr-system "
-        "control plane, which is not on the call path."))
-    s.zone(-2.6, 0, 9.2, 2.0, "Backends")
-    s.zone(-2.6, 3.0, 9.2, 2.0, "Pod: order")
-    s.zone(-2.6, 6.4, 9.2, 2.0, "Pod: inventory")
-    s.zone(7.8, 3.0, 2.4, 5.4, "dapr-system", label_at="right")
+    f = Flow(760, alt=(
+        "Dapr in Kubernetes mode in four lanes: the backends, the order pod, the inventory pod and "
+        "the dapr-system control plane. Each pod holds an application container and a daprd "
+        "sidecar. 1: the order app calls its own sidecar on localhost port 3500. 2: the order "
+        "sidecar finds the inventory service by app ID and calls the inventory sidecar over gRPC "
+        "with mutual TLS. 3: the inventory sidecar forwards the call to the inventory app on its "
+        "app port. Separately, the order sidecar reads and writes state in Redis through the "
+        "statestore component, so the app holds no Redis client. Both sidecars get certificates "
+        "from Sentry and Component definitions from the operator, in the dapr-system control "
+        "plane, which is not on the call path."),
+        cell_w=190, cell_h=100, top=34, left=192)
+    f.lane(0, "Backends")
+    f.lane(1, "Pod: order")
+    f.lane(2, "Pod: inventory")
+    f.lane(3, "dapr-system")
     # backend, chosen by a Component
-    s.add("redis", 4.0, 0.5, "db", "Redis", style="neutral", sub="statestore")
+    f.card("redis", 1, 0, "Redis", "statestore", w=0.6)
     # pods: an app container and its injected sidecar
-    s.add("oapp", -0.6, 3.5, "server", "order app", style="neutral", sub="calls :3500")
-    s.add("od", 4.0, 3.5, "node", "daprd")
-    s.add("iapp", -1.1, 6.9, "server", "inventory app", style="neutral", sub=":app-port")
-    s.add("id", 4.0, 6.9, "node", "daprd", sub="sidecar")
+    f.card("oapp", 0, 1, "order app", "calls :3500", w=0.6)
+    f.card("od", 1, 1, "daprd", "sidecar", style="accent", w=0.6)
+    f.card("iapp", 0, 2, "inventory app", ":app-port", w=0.6)
+    f.card("id", 1, 2, "daprd", "sidecar", style="accent", w=0.6)
     # control plane: off the call path
-    s.add("cp", 8.4, 3.4, "stack", "Sentry, operator", style="neutral", sub="control plane")
-    # who dials whom
-    s.link("oapp", "od", "1", style="flow_acc")
-    s.link("od", "id", style="flow_acc")
-    s.note(5.0, 6.4, "2 gRPC, mTLS", anchor="start")
-    s.link("id", "iapp", "3", style="flow_acc")
-    s.link("od", "redis", "state")
-    s.link("od", "cp", style="dashed")
-    s.link("id", "cp", style="dashed")
-    s.legend("accent", "daprd sidecar")
-    s.legend("flow_acc", "one call, in order")
-    s.legend("flow", "state, certs, config")
-    return s
+    f.card("cp", 2, 3, "Sentry, operator", "certs, Components", w=0.6)
+    # one call, in order
+    f.arrow("oapp", "od", "1", style="flow_acc")
+    f.arrow("od", "id", "2 gRPC, mTLS", style="flow_acc")
+    f.arrow("id", "iapp", "3", style="flow_acc")
+    # state and the control plane
+    f.arrow("od", "redis", "state")
+    f.arrow("od", "cp", style="dashed", route="h")
+    f.arrow("id", "cp", style="dashed", route="v")
+    f.legend("accent", "daprd sidecar")
+    f.legend("flow_acc", "one call, in order")
+    f.legend("flow", "state, certs, config")
+    return f

@@ -1,37 +1,36 @@
 """OPA: the two ways this manual runs the engine, and who connects to whom in each."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "Two ways to run the same OPA engine, as a site plan in two strips. In the standalone strip, "
-        "your service sends a POST to /v1/data on the OPA server at port 8181 with a JSON input and "
-        "gets a JSON decision back. OPA itself dials the bundle server every 60 to 120 seconds to "
-        "download the latest policy bundle. In the Kubernetes strip, you send "
-        "kubectl apply to the API server. The API server calls the Gatekeeper admission webhook with "
-        "the object under review, and Gatekeeper answers allow or deny from its Constraints. "
-        "Separately, the Gatekeeper audit controller lists existing objects from the API server "
-        "every 60 seconds and writes violations to each Constraint's status."))
-    s.zone(0, 0, 12.8, 2.6, "Standalone")
-    s.zone(0, 4.0, 12.8, 5.2, "Kubernetes")
+    f = Flow(760, alt=(
+        "Two ways to run the same OPA engine, in two lanes. In the standalone lane, your service "
+        "sends a POST to /v1/data on the OPA server at port 8181 with a JSON input and gets a JSON "
+        "decision back. OPA itself dials the bundle server every 60 to 120 seconds to download the "
+        "latest policy bundle. In the Kubernetes lane, you send kubectl apply to the API server on "
+        "port 6443. The API server calls the Gatekeeper admission webhook with an AdmissionReview "
+        "of the object, and Gatekeeper answers allow or deny from its Constraints. Separately, the "
+        "Gatekeeper audit controller lists existing objects from the API server every 60 seconds "
+        "and writes violations to each Constraint's status."),
+        cell_w=200, cell_h=100, top=34)
+    f.lane(0, "Standalone")
+    f.lane(1, "Kubernetes", rows=2)
     # standalone OPA decision service
-    s.add("app", 0.4, 0.8, "node", "your service", style="neutral", sub="client")
-    s.add("opa", 6.0, 0.6, "server", "OPA", sub=":8181")
-    s.add("bundle", 10.9, 0.8, "server", "bundle server", style="neutral", sub="bundle.tar.gz")
+    f.card("app", 0, 0, "Your service", "client", w=0.6)
+    f.card("opa", 1, 0, "OPA", ":8181 /v1/data", style="accent", w=0.6)
+    f.card("bundle", 2, 0, "Bundle server", "bundle.tar.gz", w=0.6)
     # Gatekeeper on a cluster
-    s.add("you", 0.8, 4.9, "person", "you", style="neutral", sub="kubectl")
-    s.add("api", 5.0, 4.7, "server", "API server", style="neutral", sub=":6443")
-    s.add("gk", 10.4, 4.6, "node", "Gatekeeper\nwebhook", sub="allow or deny")
-    s.add("audit", 3.4, 8.2, "node", "Gatekeeper\naudit", sub="every 60s")
+    f.card("you", 0, 1, "You", "kubectl", w=0.6)
+    f.card("api", 1, 1, "API server", ":6443", w=0.6)
+    f.card("gk", 2, 1, "Gatekeeper webhook", "allow or deny", style="accent", w=0.6)
+    f.card("audit", 1, 2, "Gatekeeper audit", "every 60s", style="accent", w=0.6)
     # who dials whom
-    s.link("app", "opa", style="flow_acc")
-    s.note(4.3, 2.2, "POST /v1/data")
-    s.link("opa", "bundle", "poll", style="flow")
-    s.link("you", "api", "apply", style="flow_acc")
-    s.link("api", "gk", style="flow_acc")
-    s.note(8.5, 6.4, "AdmissionReview")
-    s.link("audit", "api", "list", style="flow")
-    s.legend("accent", "the OPA engine: input + Rego -> decision")
-    s.legend("flow_acc", "a decision request")
-    s.legend("flow", "who connects to whom")
-    return s
+    f.arrow("app", "opa", "POST", style="flow_acc")
+    f.arrow("opa", "bundle", "poll")
+    f.arrow("you", "api", "apply", style="flow_acc")
+    f.arrow("api", "gk", "review", style="flow_acc")
+    f.arrow("audit", "api", "list")
+    f.legend("accent", "the OPA engine: input + Rego -> decision")
+    f.legend("flow_acc", "a decision request")
+    f.legend("flow", "who connects to whom")
+    return f
