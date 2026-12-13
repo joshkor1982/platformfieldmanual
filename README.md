@@ -4,6 +4,7 @@
 
 <a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-site-dark.svg?v=6"/><img src=".github/readme/chip-site-light.svg?v=6" alt="Visit the Site"/></picture></a>
 <a href="https://platformfieldmanual.com/manuals/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-library-dark.svg?v=7"/><img src=".github/readme/chip-library-light.svg?v=7" alt="Browse All Manuals"/></picture></a>
+<a href="https://platformfieldmanual.com/resources/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-resources-dark.svg?v=1"/><img src=".github/readme/chip-resources-light.svg?v=1" alt="Cool Resources"/></picture></a>
 <a href="https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-pdf-dark.svg?v=6"/><img src=".github/readme/chip-pdf-light.svg?v=6" alt="The Complete Field Manual PDF"/></picture></a>
 <a href="https://platformfieldmanual.com/field-manuals/epub/complete.epub"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-epub-dark.svg?v=6"/><img src=".github/readme/chip-epub-light.svg?v=6" alt="The Complete Field Manual EPUB"/></picture></a>
 

@@ -60,6 +60,7 @@ for (const theme of ["light", "dark"]) {
 const chips = [
   ["chip-site", "Visit the Site"],
   ["chip-library", "Browse All Manuals"],
+  ["chip-resources", "Cool Resources"],
   ["chip-pdf", "Complete PDF"],
   ["chip-epub", "Complete EPUB"],
 ];
