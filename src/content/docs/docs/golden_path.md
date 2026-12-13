@@ -3,7 +3,7 @@ title: "Golden Path to Production Field Manual"
 description: "Build one reusable path that takes every change from a commit to production the same safe way: build once, test, scan, sign, deploy by GitOps, promote the same digest, verify, and roll back."
 sidebar:
   label: "Golden Path to Production"
-  order: 72
+  order: 77
 ---
 
 Download the [Golden Path to Production PDF](/field-manuals/golden_path.pdf) for offline use, the [EPUB](/field-manuals/epub/golden_path.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#golden-path-to-production-field-manual).
@@ -60,6 +60,14 @@ Three rules hold across all ten stages:
 - **Build once, promote the digest.** The image that reaches production is the image that passed the tests, identified by its digest. No stage rebuilds it.
 - **The pipeline never holds cluster credentials.** CI writes to Git. A GitOps controller inside each cluster pulls from Git and applies the change.
 - **Git is the record.** Every deploy, promotion and rollback is a commit, so `git log` answers "what ran where, and who approved it."
+
+The figure shows the three rules at work for the `hello` service: CI writes only to the registry and to Git, and each cluster pulls its own overlay.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/golden_path-light.svg" alt="The golden path in three lanes. In GitHub, the golden-path.yml template builds the image once, 1: pushes it to ghcr.io and signs it, and 2: commits its digest into the envs/dev overlay of the hello-deploy environment repository. 3: Argo CD in the dev cluster pulls envs/dev and deploys it. The promote.yml workflow, which waits for approval before prod, 4: copies the same digest into envs/staging and 5: into envs/prod, where Argo CD in the staging and production clusters pulls it. Each cluster pulls the image itself from ghcr.io by digest. CI only writes to the registry and to Git, so it never holds cluster credentials, and every deploy and promotion is a Git commit." width="760" height="397" loading="lazy" />
+  <img class="fig-d" src="/diagrams/golden_path-dark.svg" alt="" aria-hidden="true" width="760" height="397" loading="lazy" />
+  <figcaption>The red arrows are the only writes CI makes, and none of them reaches a cluster. The same digest moves from envs/dev to envs/prod without a rebuild, and every cluster arrow points up because the cluster pulls.</figcaption>
+</figure>
 
 ## Deploy the Golden Path
 

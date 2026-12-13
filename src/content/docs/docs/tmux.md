@@ -3,7 +3,7 @@ title: "tmux Field Manual"
 description: "Keep a remote shell alive through a dropped link: tmux sessions, windows, panes, copy mode, configuration and scripting, with the failures you hit most."
 sidebar:
   label: "tmux"
-  order: 111
+  order: 117
 ---
 
 Download the [tmux PDF](/field-manuals/tmux.pdf) for offline use, the [EPUB](/field-manuals/epub/tmux.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#tmux-field-manual).
@@ -27,7 +27,13 @@ The server holds four kinds of object, nested like this:
 - A **pane** is a rectangular split of a window. Each pane runs its own shell.
 - A **client** is a terminal attached to a session. Several clients can attach to one session at once.
 
-A concrete example: you SSH to a build host, run `tmux new -s build`, start a 40-minute build in the first window, and open a second window to watch logs. Your laptop sleeps and the SSH connection drops. You SSH in again, run `tmux attach -t build`, and both windows are where you left them, with the build still running.
+A concrete example: you SSH to a build host, run `tmux new -s build`, start a 40-minute build in the first window, and open a second window to watch logs. Your laptop sleeps and the SSH connection drops. You SSH in again, run `tmux attach -t build`, and both windows are where you left them, with the build still running. The figure shows which parts end with the link and which keep running.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/tmux-light.svg" alt="tmux over SSH as a site plan in three strips. Your terminal on the laptop connects over SSH to the SSH server on the remote host, which starts your login shell and the tmux client. The client connects through a Unix socket under /tmp/tmux-UID to the tmux server. The tmux server owns the session, its windows and panes, and the shells and jobs running in them. When the link drops, the SSH connection and the tmux client end, but the tmux server and the session keep running. On the next login a new client attaches through the same socket and finds the session where you left it." width="760" height="369" loading="lazy" />
+  <img class="fig-d" src="/diagrams/tmux-dark.svg" alt="" aria-hidden="true" width="760" height="369" loading="lazy" />
+  <figcaption>Only the SSH connection and the tmux client depend on the link. The tmux server owns the session and its shells, so when the link drops you lose the client, not the work, and the next tmux attach finds everything still running.</figcaption>
+</figure>
 
 You control tmux with a **prefix key** followed by a command key. The default prefix is `Ctrl-b`, written `C-b` in this manual and in the tmux manual page. `C-b d` means: press `Ctrl-b`, release both keys, then press `d`. The prefix tells tmux that the next key is for tmux and not for the program in the pane.
 

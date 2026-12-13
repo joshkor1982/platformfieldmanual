@@ -3,7 +3,7 @@ title: "Networking Field Manual"
 description: "How a packet leaves a Linux host and why it fails: addressing, subnets, routing, DNS, the connectivity ladder, sockets, packet capture, firewalls and NAT."
 sidebar:
   label: "Networking"
-  order: 20
+  order: 24
 ---
 
 Download the [Networking PDF](/field-manuals/networking.pdf) for offline use, the [EPUB](/field-manuals/epub/networking.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#networking-field-manual).
@@ -26,6 +26,14 @@ Follow one request. A laptop has the address `10.0.0.5` on the subnet `10.0.0.0/
 4. **Transport.** TCP (Transmission Control Protocol) opens a connection to **port** 443 on `10.20.30.40` with a three-step handshake: SYN, SYN-ACK, ACK. The port number picks which program on the server receives the data.
 5. **Filtering and translation.** Firewalls along the path accept or drop the packet. A NAT (Network Address Translation) device may rewrite the laptop's private source address to a public one, and remember the mapping so replies return to the laptop.
 6. **Application.** TLS (Transport Layer Security) encrypts the session, and HTTP carries the request. See [the TLS Certificates manual](/docs/tls_certificates/) for the certificate side.
+
+The figure shows the same trip, with each numbered step at the place where it happens.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/networking-light.svg" alt="One request, curl https://portal.example.org/, as a site plan. The upper slab is the LAN 10.0.0.0/24 with the laptop at 10.0.0.5, a DNS resolver the laptop learned from DHCP, and the default gateway at 10.0.0.1. The lower slab is the remote network with the server portal.example.org at 10.20.30.40. 1: the laptop asks the DNS resolver on port 53 for the name and gets 10.20.30.40. 2: the kernel's route lookup finds that address is not on the local subnet, so the packet goes to the gateway. 3: ARP finds the gateway's MAC address, and the laptop sends it the packet in a frame. 4: TCP opens a connection to port 443 on the server through the gateway. 5: where the packet leaves the subnet, a firewall accepts or drops it and NAT may rewrite the private source address, remembering the mapping so replies return to the laptop. 6: TLS, then HTTP, run inside the TCP connection." width="760" height="503" loading="lazy" />
+  <img class="fig-d" src="/diagrams/networking-dark.svg" alt="" aria-hidden="true" width="760" height="503" loading="lazy" />
+  <figcaption>The DNS question goes to a resolver on the LAN, but the request itself leaves the subnet only through the gateway. Every step that can fail sits at one place on this path, which is why troubleshooting walks it in order.</figcaption>
+</figure>
 
 Each step belongs to a layer. To troubleshoot, you find the first layer that fails:
 

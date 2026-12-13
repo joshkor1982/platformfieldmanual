@@ -3,7 +3,7 @@ title: "Linkerd Field Manual"
 description: "Install Linkerd, inject the proxy, prove mutual TLS by default, route and retry traffic, read the golden metrics, and choose it against Istio."
 sidebar:
   label: "Linkerd"
-  order: 9
+  order: 13
 ---
 
 Download the [Linkerd PDF](/field-manuals/linkerd.pdf) for offline use, the [EPUB](/field-manuals/epub/linkerd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#linkerd-field-manual).
@@ -28,6 +28,12 @@ Linkerd has two parts, and you meet both in every diagnosis:
 Linkerd does not use Envoy, the general-purpose proxy that Istio uses. Linkerd's proxy understands HTTP/1.1, HTTP/2, gRPC and raw TCP well enough to retry, time out and report on them, and little else. Because it does less, each proxy uses less CPU and memory, and you have less configuration to review. The cost is that you cannot extend it: there are no WebAssembly (WASM) plugins and no filter chain to program. [Choosing Linkerd](#choosing-linkerd) compares the two meshes directly.
 
 Here is a concrete example. You add the annotation `linkerd.io/inject: enabled` to a namespace and restart a Deployment in it. The proxy-injector adds a `linkerd-proxy` container to each new pod. From then on, every call into or out of the pod passes through the proxy. The proxy gets a short-lived certificate from `linkerd-identity`, encrypts each connection to another meshed pod with mutual TLS (mTLS, where both ends prove their identity with a certificate), and records each request's latency and result. The application code does not change. This is Linkerd's central idea: encryption and metrics are on by default, with nothing to configure.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/linkerd-light.svg" alt="A Linkerd mesh as a site plan in three strips. In the control plane strip, the Kubernetes API server calls linkerd-proxy-injector, a mutating admission webhook, each time it creates a pod, and the injector adds the linkerd-proxy sidecar. linkerd-destination watches the API server. In the meshed namespace, the web pod and the api pod each hold an app container and a linkerd-proxy. Every proxy dials linkerd-identity for a 24 hour workload certificate tied to its ServiceAccount, and dials linkerd-destination for service discovery, routes and authorization policy. A call from the web app goes to its own proxy, which carries it over mutual TLS to the api pod's proxy, which hands it to the api app. An unmeshed client can still reach the api proxy in plaintext until a Server and AuthorizationPolicy forbid it." width="760" height="581" loading="lazy" />
+  <img class="fig-d" src="/diagrams/linkerd-dark.svg" alt="" aria-hidden="true" width="760" height="581" loading="lazy" />
+  <figcaption>The red path is one call: the web app talks plaintext to its own proxy, and only the two proxies speak mTLS. Every proxy dials linkerd-identity for its certificate and linkerd-destination for routes and policy, and an unmeshed client still gets through in plaintext until a Server forbids it.</figcaption>
+</figure>
 
 Three objects appear in the rest of the manual:
 

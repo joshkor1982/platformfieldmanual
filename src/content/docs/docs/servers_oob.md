@@ -3,7 +3,7 @@ title: "Servers and Out-of-Band Management Field Manual"
 description: "Run rack servers end to end through their BMCs: power, console, virtual media and sensors over IPMI and Redfish, the firmware, storage and NIC settings that matter, bare-metal provisioning, fleet firmware updates, and hardware monitoring in Prometheus."
 sidebar:
   label: "Servers and Out-of-Band"
-  order: 34
+  order: 39
 ---
 
 Download the [Servers and Out-of-Band Management PDF](/field-manuals/servers_oob.pdf) for offline use, the [EPUB](/field-manuals/epub/servers_oob.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#servers-and-out-of-band-management-field-manual).
@@ -32,6 +32,14 @@ When a host hangs, SSH is gone, but the BMC still answers. Through it you can:
 The BMC usually has a dedicated management port. Some servers can also share a host NIC port with it (often called shared LOM, LAN on motherboard). A dedicated port on a separate management network is the safer default, because whoever reaches the BMC controls the server below the operating system; [Secure the BMC](#secure-the-bmc) explains why.
 
 Two protocols talk to a BMC. IPMI (Intelligent Platform Management Interface) is the older one: a binary protocol over UDP port 623 that nearly every server BMC still speaks. Redfish, published by the DMTF (Distributed Management Task Force), is the modern one: a REST API returning JSON over HTTPS on port 443. The companies that wrote IPMI have stated that no further updates to its specification are planned, and Intel's IPMI page points to Redfish. You will meet both for years.
+
+The figure shows one server and everything that reaches it: the host on the production network, the BMC on its own management network, and the paths you and your monitoring use to get to the BMC.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/servers_oob-light.svg" alt="A rack server drawn as two computers in one chassis, the BMC and the host, with the two networks it straddles below it. The host runs your operating system on the production network, where clients reach it over SSH and application traffic. The BMC has its own port on the management network, runs on standby power even when the host is off or hung, and drives the host's power and console. A dashed line marks that there is no route between the two networks. You reach the BMC only through a jump host or management VPN, then call Redfish over HTTPS on port 443. An IPMI exporter on the management network reads each BMC over IPMI on UDP port 623." width="760" height="406" loading="lazy" />
+  <img class="fig-d" src="/diagrams/servers_oob-dark.svg" alt="" aria-hidden="true" width="760" height="406" loading="lazy" />
+  <figcaption>The host and the BMC share a chassis but not a network. When the host hangs and SSH from the production side stops, the red path through the jump host to the BMC still works, because the BMC is a separate computer that keeps running on standby power.</figcaption>
+</figure>
 
 A concrete case: a new server arrives. You change its BMC password, and through Redfish set UEFI boot mode, Secure Boot and a one-time PXE boot (a boot from the network), then reset it. It installs over the network. From then on, an exporter reads its sensors through the BMC, and an alert fires when a fan fails.
 

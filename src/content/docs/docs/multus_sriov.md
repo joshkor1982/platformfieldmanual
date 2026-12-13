@@ -3,7 +3,7 @@ title: "Multus and SR-IOV Field Manual"
 description: "Give a Kubernetes pod a second network interface on a physical VLAN with Multus, or a hardware slice of a network card with SR-IOV, on RKE2, K3s or any cluster, and find the fault when the interface does not appear."
 sidebar:
   label: "Multus and SR-IOV"
-  order: 30
+  order: 35
 ---
 
 Download the [Multus and SR-IOV PDF](/field-manuals/multus_sriov.pdf) for offline use, the [EPUB](/field-manuals/epub/multus_sriov.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#multus-and-sr-iov-field-manual).
@@ -38,7 +38,13 @@ You meet these four things in every task in this manual:
 - **The network-status annotation.** After the pod starts, Multus writes `k8s.v1.cni.cncf.io/network-status` on the pod. It lists every interface with its addresses. This is the first thing to read when an interface is missing.
 - **IPAM.** IP Address Management: the part of a CNI configuration that chooses the address for the interface. You choose an IPAM plugin per NAD.
 
-Multus itself runs as a DaemonSet on every node. It writes its own configuration, `00-multus.conf`, into `/etc/cni/net.d/`. Because the runtime uses the first file in alphabetical order, the runtime now calls Multus, and Multus calls the primary CNI's file (for example `10-calico.conflist`) for `eth0`.
+Multus itself runs as a DaemonSet on every node. It writes its own configuration, `00-multus.conf`, into `/etc/cni/net.d/`. Because the runtime uses the first file in alphabetical order, the runtime now calls Multus, and Multus calls the primary CNI's file (for example `10-calico.conflist`) for `eth0`. The figure shows the whole chain for the `track-reader` pod, in call order.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/multus_sriov-light.svg" alt="How Multus builds the pod track-reader with two interfaces. 1: the container runtime runs the first file in /etc/cni/net.d, 00-multus.conf, so it calls Multus. 2: Multus reads the pod's networks annotation and the NetworkAttachmentDefinition sensor-net from the Kubernetes API. 3: Multus calls the primary CNI, which creates eth0 on the cluster network with address 10.244.1.5. 4: Multus calls the macvlan plugin named in the NAD, which creates net1 on VLAN 100 through the parent eth0.100 with address 198.51.100.101. 5: Multus writes the network-status annotation on the pod through the API, listing both interfaces." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/multus_sriov-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Multus builds no network itself. It calls the primary CNI for eth0 exactly as before, then calls one more plugin per NAD the pod asks for, so a missing net1 points at the NAD or that second plugin.</figcaption>
+</figure>
 
 ### What SR-IOV Adds
 

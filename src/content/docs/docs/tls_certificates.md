@@ -3,7 +3,7 @@ title: "TLS and Certificates Field Manual"
 description: "How TLS certificates work, and the openssl commands to read, issue, convert, probe and monitor them, with the trust store and lifetime rules that decide whether a connection succeeds."
 sidebar:
   label: "TLS and Certificates"
-  order: 52
+  order: 57
 ---
 
 Download the [TLS and Certificates PDF](/field-manuals/tls_certificates.pdf) for offline use, the [EPUB](/field-manuals/epub/tls_certificates.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#tls-and-certificates-field-manual).
@@ -28,7 +28,13 @@ Here is what happens when you open `https://portal.example.test`:
 4. The client walks the chain from the server's certificate (the **leaf**) up to a **root** CA certificate in its **trust store**, the local list of roots it trusts. It checks every signature. It checks that today falls inside each certificate's validity dates. It checks that `portal.example.test` appears in the leaf's **Subject Alternative Name (SAN)** list.
 5. If every check passes, both sides derive session keys and the encrypted conversation begins.
 
-Every failure in this manual is one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match.
+Every failure in this manual is one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match. The figure shows where each of those checks sits.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/tls_certificates-light.svg" alt="How a client decides to trust a server certificate. 1: the client hello names the host it wants, portal.example.test, through SNI, and the server picks the leaf certificate for that name. The server sends the leaf and the intermediate CA certificate; it keeps the private key, which never leaves the server and must match the public key in the leaf. 2: the client checks that the name is in the leaf's SAN list and that today is inside its validity dates, then follows the leaf's issuer to the intermediate and checks its signature. 3: it follows the intermediate's issuer to a root CA certificate that is already in the client's trust store. If any link is missing, untrusted, expired or for the wrong name, the connection fails." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/tls_certificates-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The server sends the leaf and the intermediate but never the private key, and the client follows each issuer up to a root it already holds. A missing intermediate or a root absent from the trust store breaks the walk.</figcaption>
+</figure>
 
 Use TLS 1.3 wherever both ends support it, and TLS 1.2 only for peers that cannot. TLS 1.0 and 1.1 are formally deprecated (RFC 8996), and RFC 9852 (July 2026) requires new protocols built on TLS to require TLS 1.3.
 

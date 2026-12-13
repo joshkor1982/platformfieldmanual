@@ -3,7 +3,7 @@ title: "Incidents, Root Cause Analysis and Postmortems Field Manual"
 description: "Run an incident with clear roles and steady updates, keep a timeline, find contributing factors without blame, write a postmortem, and turn its action items into fixes that stop the failure from coming back."
 sidebar:
   label: "Incidents and Postmortems"
-  order: 98
+  order: 103
 ---
 
 Download the [Incidents and Postmortems PDF](/field-manuals/incidents_postmortems.pdf) for offline use, the [EPUB](/field-manuals/epub/incidents_postmortems.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#incidents-root-cause-analysis-and-postmortems-field-manual).
@@ -47,6 +47,14 @@ Every incident passes through the same stages:
 | Resolve | The incident is closed and the system is stable | [Close the Incident](#close-the-incident) |
 | Review | The team writes and discusses the postmortem | [Write the Postmortem](#write-the-postmortem) |
 | Follow up | Action items are done and checked | [Make Action Items Get Done](#make-action-items-get-done) |
+
+The figure shows the same stages as one path, with the timeline running beside the response and feeding the postmortem.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/incidents_postmortems-light.svg" alt="The path of one incident. 1: an alert or a user report is detected and someone declares an incident, naming one incident commander and a severity. 2: the response mitigates first, stopping the harm before the cause is known. 3: the incident is closed once the system is stable and the final update is out. 4: the team writes a blameless postmortem. 5: the postmortem produces action items, each with one owner, a due date and proof that it works. From detection on, the scribe records every event in a UTC timeline, and that timeline is the main input to the postmortem." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/incidents_postmortems-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Mitigation comes before the cause is known, and the work is not over at close: the postmortem reads the timeline and ends in action items that someone owns and proves.</figcaption>
+</figure>
 
 A few terms appear throughout:
 

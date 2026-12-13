@@ -3,7 +3,7 @@ title: "Testing Field Manual"
 description: "How to test platform code so a green build means something: the test pyramid, test doubles, table-driven and property tests, coverage and mutation testing, infrastructure tests, CI gating, and flaky test triage."
 sidebar:
   label: "Testing"
-  order: 114
+  order: 120
 ---
 
 Download the [Testing PDF](/field-manuals/testing.pdf) for offline use, the [EPUB](/field-manuals/epub/testing.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#testing-field-manual).
@@ -576,7 +576,13 @@ Test the image digest you are about to push, then scan the same digest, so the i
 
 ## Order Tests in CI by Cost and Speed
 
-The CI pipeline is where you decide which tests run on every change and which can wait. The [Pipelines manual](/docs/pipelines/) covers how to build one; this section covers what to put in each stage. Run the checks that are cheapest and most likely to fail first, so a developer learns about a typo in seconds instead of after a slow stage.
+The CI pipeline is where you decide which tests run on every change and which can wait. The [Pipelines manual](/docs/pipelines/) covers how to build one; this section covers what to put in each stage. Run the checks that are cheapest and most likely to fail first, so a developer learns about a typo in seconds instead of after a slow stage. The figure shows the path one change takes through these stages.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/testing-light.svg" alt="The order a change meets its tests, cheapest and fastest first. 1: before the push, pre-commit hooks run format and lint checks in seconds. 2: on the pull request, the fast stage builds, runs static analysis and unit tests in under 5 minutes. 3: the medium stage runs integration, contract and image tests in under 15 minutes. Both pull request stages block the merge. 4: after merge, the change deploys to a staging or ephemeral environment for smoke and end-to-end tests in under 30 minutes, which blocks promotion. 5: every deploy runs a smoke test and canary analysis, and a failure there triggers a rollback to the previous version. Separately, scheduled jobs run fuzzing, mutation testing, soak tests and chaos experiments for hours, and open an issue with an owner instead of blocking a merge." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/testing-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Each stage costs more time than the one before it, so a cheap failure stops the change early. Scheduled jobs run outside this path and open issues instead of blocking a merge.</figcaption>
+</figure>
 
 | Stage | Contents | Budget | Blocks Merge |
 | --- | --- | --- | --- |

@@ -3,7 +3,7 @@ title: "Envoy Field Manual"
 description: "Configure Envoy's listeners, routes and clusters, terminate TLS, read its admin stats, deploy it standalone, and know when Envoy Gateway is the better fit."
 sidebar:
   label: "Envoy"
-  order: 31
+  order: 36
 ---
 
 Download the [Envoy PDF](/field-manuals/envoy.pdf) for offline use, the [EPUB](/field-manuals/epub/envoy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#envoy-field-manual).
@@ -26,6 +26,12 @@ A concrete example: a request arrives on a **listener** bound to port 10000. The
 | Filter chain | An ordered list of filters; for HTTP, typically the HTTP connection manager, which parses requests and applies routing. |
 | Route | A match (path, headers, authority) inside the HTTP connection manager's route configuration, naming which cluster handles a match. |
 | Cluster | A named upstream group: its endpoints, load balancing policy, health checking and, for HTTPS upstreams, its TLS settings. |
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/envoy-light.svg" alt="One HTTP request through Envoy. 1: a client connects to the listener on port 10000. 2: the listener runs the connection through its filter chain, where the HTTP connection manager parses the request. 3: the connection manager matches the request against the route table, top to bottom, and the first match wins. 4: the matching route names a cluster, here backend. 5: the cluster's round robin load balancer picks one healthy endpoint and Envoy forwards the request to it on port 8080. The other endpoint gets a later request. Separately, the admin interface listens on 127.0.0.1 port 9901 and serves stats, the running configuration and readiness, with no authentication." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/envoy-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Every request takes the same red path: listener, filter chain, route, cluster, then one endpoint the cluster picks. The admin interface is a separate port on loopback and never carries client traffic.</figcaption>
+</figure>
 
 Configuration reaches Envoy in one of two ways:
 

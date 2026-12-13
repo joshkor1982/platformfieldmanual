@@ -3,7 +3,7 @@ title: "KubeVirt Field Manual"
 description: "Run virtual machines on Kubernetes with KubeVirt: install the operator, import disk images with CDI, create and access VMs with virtctl, live migrate them, and find where a VM fails to start."
 sidebar:
   label: "KubeVirt"
-  order: 12
+  order: 16
 ---
 
 Download the [KubeVirt PDF](/field-manuals/kubevirt.pdf) for offline use, the [EPUB](/field-manuals/epub/kubevirt.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubevirt-field-manual).
@@ -38,6 +38,14 @@ A KubeVirt installation adds these components. You meet them in every diagnosis:
 | `virt-launcher` | One pod per running VM. It holds the QEMU process. |
 
 A VM's disk is ordinary Kubernetes storage, a PersistentVolumeClaim (PVC). A new PVC is empty, so something must copy a disk image into it before the VM can boot. **CDI** (the Containerized Data Importer, a separate project in the KubeVirt organization on GitHub) does that copy. It fills a PVC from an HTTP server, a container registry, or a file you upload. CDI's **DataVolume** object describes one such copy: "create a PVC of this size and fill it from this source." When you put a DataVolume inside a `VirtualMachine`, creating the VM also creates the disk and sets up its import, so you do not run the import as a separate step.
+
+The figure shows how these parts work together when you start a VM.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kubevirt-light.svg" alt="What happens when you start a KubeVirt virtual machine. 1: you run virtctl start, which reaches the Kubernetes API server and virt-api. 2: virt-controller sees the change, creates a VirtualMachineInstance (VMI), and creates a virt-launcher pod for it. 3: the normal Kubernetes scheduler picks a node for that pod. 4: the kubelet on that node starts the pod. 5: virt-handler, which runs on every node, sees the VMI on its node and tells libvirt inside the virt-launcher pod to boot the VM, so QEMU runs as a process in the pod and uses KVM. The VM boots from a PersistentVolumeClaim (PVC) that a CDI importer filled beforehand from an HTTP server or container registry." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kubevirt-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Starting a VM ends in an ordinary pod: virt-controller creates the virt-launcher pod, the normal scheduler and kubelet place and start it, and virt-handler on that node boots QEMU inside it. The disk is a PVC that CDI filled before the VM started.</figcaption>
+</figure>
 
 ## Deploy KubeVirt
 

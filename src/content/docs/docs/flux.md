@@ -3,7 +3,7 @@ title: "Flux Field Manual"
 description: "Bootstrap Flux, then reconcile, suspend, trace, upgrade, and debug GitOps delivery from the flux CLI."
 sidebar:
   label: "Flux"
-  order: 74
+  order: 79
 ---
 
 Download the [Flux PDF](/field-manuals/flux.pdf) for offline use, the [EPUB](/field-manuals/epub/flux.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#flux-field-manual).
@@ -28,7 +28,13 @@ The objects the rest of this manual uses:
 - **Alerts** and **Providers** send events to chat and incident tools, and **Receivers** accept webhooks that trigger an immediate reconcile. The notification-controller runs them.
 - **Reconcile** is one pass of a controller: fetch, build, apply, check health, record status.
 
-A concrete example: a `GitRepository` named `fleet` tracks `main` every minute, and a Kustomization named `apps` applies `./apps/production` from it every ten minutes. You merge a change to `main`. Within a minute the source has the new commit. The Kustomization applies it on its next pass, or at once if you run `flux reconcile`.
+A concrete example: a `GitRepository` named `fleet` tracks `main` every minute, and a Kustomization named `apps` applies `./apps/production` from it every ten minutes. You merge a change to `main`. Within a minute the source has the new commit. The Kustomization applies it on its next pass, or at once if you run `flux reconcile`. The figure shows that path, one controller per step.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/flux-light.svg" alt="How a change in Git reaches the cluster under Flux. 1: the source-controller in the flux-system namespace fetches the Git repository, or a Helm or OCI registry or a bucket, on an interval and stores the content as an artifact inside the cluster. 2: the kustomize-controller downloads that artifact for each Kustomization, and the helm-controller downloads chart artifacts for each HelmRelease. 3: each applies the result through the Kubernetes API server, which holds the live objects. The notification-controller sends events to a chat tool. Every step is a pull started inside the cluster; nothing outside pushes changes in." width="760" height="462" loading="lazy" />
+  <img class="fig-d" src="/diagrams/flux-dark.svg" alt="" aria-hidden="true" width="760" height="462" loading="lazy" />
+  <figcaption>Each controller does one step: the source-controller fetches and stores an artifact, then the kustomize-controller and helm-controller apply it. Flux pulls the change from inside the cluster, so nothing outside pushes it in.</figcaption>
+</figure>
 
 [Argo CD](/docs/argocd/) implements the same GitOps principles. Pick Flux when you want lightweight per-cluster controllers configured only through Kubernetes objects, with no UI or API server to run. Pick Argo CD when teams want a web UI, SSO-backed RBAC and one control plane that deploys to many clusters.
 

@@ -3,7 +3,7 @@ title: "Ansible Field Manual"
 description: "Configure the machines you run with Ansible: inventory, ad hoc commands, playbook runs, variables, vault, collections offline, upgrades, and the debugging flags that matter."
 sidebar:
   label: "Ansible"
-  order: 41
+  order: 46
 ---
 
 Download the [Ansible PDF](/field-manuals/ansible.pdf) for offline use, the [EPUB](/field-manuals/epub/ansible.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#ansible-field-manual).
@@ -16,7 +16,13 @@ It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the 
 
 ## What It Is
 
-Ansible is an agentless automation tool: it needs no program of its own running on the machines it manages. From one machine, the **control node**, it connects to each **managed node** over SSH, copies a small program (a **module**) to it, runs the module, collects the JSON result and removes the program. Nothing is installed or left running on the managed nodes beyond Python and an SSH server.
+Ansible is an agentless automation tool: it needs no program of its own running on the machines it manages. From one machine, the **control node**, it connects to each **managed node** over SSH, copies a small program (a **module**) to it, runs the module, collects the JSON result and removes the program. Nothing is installed or left running on the managed nodes beyond Python and an SSH server. The figure shows the connections one playbook run makes.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/ansible-light.svg" alt="Ansible as a site plan in two strips. On the control node you run ansible-playbook, which reads the inventory, the list of managed nodes in groups, and the playbook, the list of tasks. For each task the control node opens an SSH connection on port 22 to every managed node in the play, copies a small module program across, runs it, collects the JSON result and deletes the module. The managed nodes run no Ansible agent; they need only an SSH server and Python. Every connection starts at the control node." width="760" height="468" loading="lazy" />
+  <img class="fig-d" src="/diagrams/ansible-dark.svg" alt="" aria-hidden="true" width="760" height="468" loading="lazy" />
+  <figcaption>Every arrow starts at the control node: it reads the inventory and playbook locally, then reaches out over SSH to each managed node. The managed nodes never call back and run nothing of Ansible's between runs.</figcaption>
+</figure>
 
 A small example. This playbook makes sure the chrony time service is installed and running on every host in the `web` group:
 

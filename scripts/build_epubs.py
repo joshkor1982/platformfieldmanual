@@ -37,6 +37,9 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import figures  # noqa: E402  theme-aware figures become plain images in ebooks
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = REPO_ROOT / "src" / "content" / "docs" / "docs"
 COVERS_DIR = REPO_ROOT / "public" / "field-manuals" / "covers-light"
@@ -118,6 +121,7 @@ def build_one(slug: str, run_epubcheck: bool) -> bool:
     title = str(meta.get("title") or slug).strip().strip('"')
     description = str(meta.get("description") or "").strip().strip('"')
     cleaned = clean_body(body, title, description)
+    cleaned = figures.for_print(cleaned, REPO_ROOT)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 

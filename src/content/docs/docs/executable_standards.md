@@ -3,7 +3,7 @@ title: "Executable Engineering Standards Field Manual"
 description: "Turn written engineering rules and coding-agent instructions into checks that block a bad change, and protect those checks so nobody can skip them quietly."
 sidebar:
   label: "Executable Standards"
-  order: 113
+  order: 119
 ---
 
 Download the [Executable Engineering Standards PDF](/field-manuals/executable_standards.pdf) for offline use, the [EPUB](/field-manuals/epub/executable_standards.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#executable-engineering-standards-field-manual).
@@ -132,7 +132,7 @@ A semantic check that blocks good changes trains people to ignore or bypass it, 
 
 ## Where Each Check Runs
 
-A check has to run somewhere, and each place gives a different guarantee. Local hooks are fast but optional. CI is the gate. The repository host makes the gate unavoidable. The platform enforces rules that code in the repository cannot.
+A check has to run somewhere, and each place gives a different guarantee. Local hooks are fast but optional. CI is the gate. The repository host makes the gate unavoidable. The platform enforces rules that code in the repository cannot. The figure after the table follows one change through all four.
 
 | Layer | Examples | Guarantee | Can the author skip it? |
 | --- | --- | --- | --- |
@@ -140,6 +140,12 @@ A check has to run somewhere, and each place gives a different guarantee. Local 
 | CI | GitHub Actions, GitLab CI | Runs on every pull request, same environment every time | Only if the check is not required, or the author can edit it |
 | Repository host | Rulesets, protected branches, required checks, `CODEOWNERS`, signed commits, merge queues, push protection | A change cannot reach `main` without passing | Only accounts on a bypass list |
 | Platform | Least-privilege identities, network policy, admission control, image signature verification | The running system refuses what the rule forbids | No, not from inside the repository |
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/executable_standards-light.svg" alt="The path of one change through four layers of checks. 1: a person or coding agent commits, and pre-commit hooks give feedback in seconds, but git commit --no-verify skips them. 2: the push starts CI, which runs scripts/check_all.sh from the pull request branch. 3: CI then runs the base branch's copy of the test guard, which the pull request cannot edit. 4: the repository host's ruleset requires that check to pass and requires code owner review for changes to the rules and the gate. 5: only then does the change merge to main. 6: after deploy, platform controls such as admission control and least-privilege identities refuse what the rules forbid, even if a repository check was bypassed." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/executable_standards-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Each layer catches what the one before it lets through: hooks can be skipped, so CI runs the checks again, and CI runs the base branch's copy of the test guard so a pull request cannot edit its own judge. The ruleset makes that gate required before anything reaches main.</figcaption>
+</figure>
 
 ### Local Hooks Give Fast Feedback
 

@@ -3,7 +3,7 @@ title: "cert-manager Field Manual"
 description: "Install cert-manager, issue certificates from ACME and private CAs, distribute trust, renew without outages, and trace a stuck certificate to the resource that failed."
 sidebar:
   label: "cert-manager"
-  order: 51
+  order: 56
 ---
 
 Download the [cert-manager PDF](/field-manuals/cert_manager.pdf) for offline use, the [EPUB](/field-manuals/epub/cert_manager.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cert-manager-field-manual).
@@ -36,7 +36,13 @@ Five resource types carry the work, and a failure always sits in one of them:
 | CertificateRequest | One signing request for one issuance, created by cert-manager from a Certificate. |
 | Order and Challenge | ACME only. An Order is one request to the ACME server; a Challenge is one proof of control of one name. |
 
-The output is a Secret of type `kubernetes.io/tls` with three keys: `tls.crt` (the leaf followed by intermediates), `tls.key` (the private key) and, for most issuers, `ca.crt` (the issuing CA).
+The output is a Secret of type `kubernetes.io/tls` with three keys: `tls.crt` (the leaf followed by intermediates), `tls.key` (the private key) and, for most issuers, `ca.crt` (the issuing CA). The figure shows how one issuance walks from the Certificate to that Secret.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cert_manager-light.svg" alt="How cert-manager issues one certificate. You apply a Certificate and an Issuer or ClusterIssuer. 1: the controller creates a CertificateRequest from the Certificate. 2: the CertificateRequest is signed through the issuer it names: a private CA, an ACME server such as Let's Encrypt, or Vault. For ACME only, the request also creates an Order, and the Order creates one Challenge per name, which the ACME server checks before it signs. 3: the controller writes the private key and the signed certificate into a Secret with the keys tls.crt, tls.key and ca.crt. 4: an Ingress, Gateway or pod mounts that Secret. At two-thirds of the lifetime the controller repeats the chain. A stuck certificate is traced in the same order, stopping at the first resource that reports a problem." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cert_manager-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Every issuance passes through the red cards in order, and ACME issuers add an Order and Challenges. When a certificate is stuck, walk the same order and stop at the first resource that reports a problem.</figcaption>
+</figure>
 
 cert-manager runs three components in its namespace: the **controller**, which does the work; the **webhook**, which validates cert-manager objects when you apply them; and the **cainjector**, which copies CA bundles into webhook and API service configurations.
 

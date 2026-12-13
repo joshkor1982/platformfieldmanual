@@ -3,7 +3,7 @@ title: "Velero Field Manual"
 description: "Back up, restore, migrate, and drill Kubernetes workloads against any S3-compatible store."
 sidebar:
   label: "Velero"
-  order: 16
+  order: 20
 ---
 
 Download the [Velero PDF](/field-manuals/velero.pdf) for offline use, the [EPUB](/field-manuals/epub/velero.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#velero-field-manual).
@@ -56,7 +56,13 @@ Velero does not back up:
 - Resources labeled `velero.io/exclude-from-backup=true`, even when a selector would otherwise match them.
 - Volume data, unless a snapshot path or file system backup applies to that volume. A backup in phase `Completed` can still hold no volume data.
 
-The bucket is the source of truth. Every minute by default, the server reads the backups it finds in the bucket and creates matching Backup resources in the cluster. It also removes `Completed` Backup resources whose files are gone from the bucket. This sync is what makes a restore into a new, empty cluster possible.
+The bucket is the source of truth. Every minute by default, the server reads the backups it finds in the bucket and creates matching Backup resources in the cluster. It also removes `Completed` Backup resources whose files are gone from the bucket. This sync is what makes a restore into a new, empty cluster possible. The figure shows both copy paths and the sync that carries a backup into a second cluster.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/velero-light.svg" alt="How a Velero backup travels from one cluster to another through a shared S3-compatible bucket. 1: in the source cluster, the Velero server, a Deployment in the velero namespace, reads the selected API objects from the API server. 2: it writes them to the bucket as one tarball per backup under backups/&lt;name&gt;/. Separately, the node agent, a DaemonSet with one pod per node, reads volume data and uploads it with Kopia into a repository in the same bucket. 3: in the target cluster, the Velero server reads the bucket every minute and creates a matching Backup resource for each backup it finds. 4: a restore writes the objects back through the target API server, while the target node agent downloads the volume data from the Kopia repository into the new volumes. The bucket is the source of truth that both clusters share." width="760" height="362" loading="lazy" />
+  <img class="fig-d" src="/diagrams/velero-dark.svg" alt="" aria-hidden="true" width="760" height="362" loading="lazy" />
+  <figcaption>API objects and volume data reach the bucket by separate paths: the Velero server writes the tarball, and the node agent uploads volume data with Kopia. The target cluster needs nothing from the source cluster, only the same bucket.</figcaption>
+</figure>
 
 Before you trust a finished backup, confirm what it contains:
 

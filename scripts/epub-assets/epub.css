@@ -95,3 +95,6 @@ nav#toc ol {
 .title {
   text-align: center;
 }
+
+/* Figures: one light diagram per figure, full width. */
+img { display: block; max-width: 100%; height: auto; margin: 1em auto 0.3em; }

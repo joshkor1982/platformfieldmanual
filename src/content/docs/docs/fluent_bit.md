@@ -3,7 +3,7 @@ title: "Fluent Bit Field Manual"
 description: "Deploy Fluent Bit as a Kubernetes DaemonSet or a standalone host agent, build an input-parser-filter-output pipeline that enriches logs with Kubernetes metadata, and keep it delivering when a backend goes down."
 sidebar:
   label: "Fluent Bit"
-  order: 100
+  order: 106
 ---
 
 Download the [Fluent Bit PDF](/field-manuals/fluent_bit.pdf) for offline use, the [EPUB](/field-manuals/epub/fluent_bit.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#fluent-bit-field-manual).
@@ -44,6 +44,14 @@ The `tail` input (covered in [Read Container Logs With the Tail Input](#read-con
 ```
 
 An output then sends that record to a backend, the system that stores and indexes logs, such as Loki or Elasticsearch. There you can search by namespace or pod without opening a file on the node.
+
+The figure shows that path inside one Fluent Bit pod, and the two pieces of state it can keep on the node disk so it can restart without losing its place.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/fluent_bit-light.svg" alt="One Fluent Bit pod on a Kubernetes node, in three bands. 1: the tail input reads new lines from the container log files under /var/log/containers and saves each file's inode and byte offset in its position database, tail.db, on the node disk. 2: records tagged kube.* pass to the kubernetes filter. 3: the filter asks the API server on port 443 for the pod's metadata and caches it. 4: records whose tag matches the output's pattern pass to the loki output. Chunks the output has not delivered yet wait in storage.path on the node disk. 5: the output pushes records to Loki on port 3100 and retries from the buffer while Loki is down." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/fluent_bit-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Follow the red path from the tail input to Loki. The position database and the buffer chunks are what let a restarted pod resume reading and resend what Loki has not yet accepted.</figcaption>
+</figure>
 
 Fluentd is an older, Ruby based project from the same community. It has more plugins and uses more memory, and Fluentd and Fluent Bit can forward logs to each other. This manual does not teach Fluentd. Fluent Bit's documentation describes it as "a CNCF graduated project under the umbrella of Fluentd". The Cloud Native Computing Foundation (CNCF) graduated Fluentd in 2019, and Fluent Bit carries that status as part of the Fluentd project, not as a separate project with its own rating.
 

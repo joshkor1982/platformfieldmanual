@@ -3,7 +3,7 @@ title: "Container Security Field Manual"
 description: "Choose a hardened base image, build a non-root service on it, produce an SBOM, scan and triage it, sign it, and admit only signed images from your own registry, in connected and disconnected sites."
 sidebar:
   label: "Container Security"
-  order: 67
+  order: 72
 ---
 
 Download the [Container Security PDF](/field-manuals/container_security.pdf) for offline use, the [EPUB](/field-manuals/epub/container_security.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#container-security-field-manual).
@@ -186,6 +186,14 @@ A hardened base protects you only if your own build keeps it that way. Most fail
 This section puts the rules above into practice on one service. You build a small Go service on a hardened base, generate an SBOM, scan it, sign it, and deploy it to Kubernetes. It runs non-root on a read-only filesystem, behind admission policies (rules the Kubernetes API server checks before it accepts a pod) that refuse unsigned images and images from any other registry.
 
 The work runs in three steps. Docker Compose drives the local build-and-scan loop, and comes first because the image must exist before Kubernetes can run it. Next you push and sign the image. Plain manifests then deploy it. Helm does not apply here: the workload is one Deployment and one Service with nothing to template, and a chart adds a layer to review without removing any. The admission engine itself installs from its own chart, as [the Kyverno manual](/docs/kyverno/#deploy-kyverno) shows.
+
+The figure shows the whole path: the image and its evidence meet in your registry, and admission reads them back before any pod runs.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/container_security-light.svg" alt="One service image from source to a running pod, in three lanes. In the build lane, a multi-stage build on a hardened base pinned by digest produces a non-root image with no shell. 1: Syft writes its SBOM and Trivy or Grype scans it, failing only on fixable findings. 2: the image is pushed to your own registry, and cosign signs its digest with the release key and attaches the SBOM as a signed attestation. 3: the registry stores the image, signature and SBOM together under that digest. A patch cadence rebuilds the image on a new base, on a schedule or on a new CVE. In the cluster lane, 4: a Deployment that names the image by digest goes to the API server. 5: Kyverno admission reads the signature from the registry and denies any image from another registry or not signed with the release key, and Pod Security rejects risky settings. 6: only an admitted pod runs, as a non-root user on a read-only root filesystem." width="760" height="387" loading="lazy" />
+  <img class="fig-d" src="/diagrams/container_security-dark.svg" alt="" aria-hidden="true" width="760" height="387" loading="lazy" />
+  <figcaption>The registry is the meeting point: CI writes the image, its signature and its SBOM there by digest, and admission verifies them there before a pod can run. A rebuild loop keeps the base current, so the scan stays clean as packages age.</figcaption>
+</figure>
 
 ### With Docker Compose
 

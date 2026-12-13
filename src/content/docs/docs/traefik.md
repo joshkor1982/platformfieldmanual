@@ -3,7 +3,7 @@ title: "Traefik Field Manual"
 description: "Run Traefik Proxy v3: install and routing configuration, the file, Docker and Kubernetes providers, certificates and ACME, mutual TLS, backend TLS, upgrades and the failures you meet most."
 sidebar:
   label: "Traefik"
-  order: 27
+  order: 32
 ---
 
 Download the [Traefik PDF](/field-manuals/traefik.pdf) for offline use, the [EPUB](/field-manuals/epub/traefik.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#traefik-field-manual).
@@ -34,6 +34,14 @@ Here is what happens when a client requests `https://app.example.internal/api/or
 3. The router's middlewares run in order; here one strips `/api` from the path.
 4. The router's service picks a healthy server and forwards the request.
 5. The response returns to the client, and Traefik writes an access log record that names the router and service.
+
+The figure shows the same request, and where the routers, middlewares and services it passes through come from.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/traefik-light.svg" alt="One request for https://app.example.internal/api/orders through Traefik. Providers, such as a directory of files, the Docker API or the Kubernetes API, supply the routers, middlewares and services, and Traefik updates them without a restart. 1: the client connects to the websecure entry point on port 443, which completes TLS. 2: Traefik compares the request with the routers on that entry point, and the router with the rule Host app.example.internal and PathPrefix /api/ matches; if no router matches, Traefik answers 404 itself. 3: the router's middlewares run in order, here stripping /api from the path. 4: the router hands the request to its service. 5: the service picks a healthy backend server and forwards the request. The response returns to the client and Traefik writes an access log record that names the router and the service." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/traefik-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The request crosses four objects in a fixed order, but the routes themselves come from providers and change while Traefik runs. A request that matches no router never reaches a backend: Traefik answers 404 itself.</figcaption>
+</figure>
 
 Objects carry their provider's name after an `@`: `field-app@file` and `field-app@docker` are different routers. Use the qualified name when one provider refers to an object from another.
 

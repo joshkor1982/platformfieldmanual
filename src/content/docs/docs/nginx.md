@@ -3,7 +3,7 @@ title: "nginx Field Manual"
 description: "Run nginx as a web server and reverse proxy: request routing, upstreams, TLS, streaming, caching, rate limits, safe reloads and the failures you meet most."
 sidebar:
   label: "nginx"
-  order: 25
+  order: 30
 ---
 
 Download the [nginx PDF](/field-manuals/nginx.pdf) for offline use, the [EPUB](/field-manuals/epub/nginx.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#nginx-field-manual).
@@ -27,6 +27,14 @@ Here is what happens when a browser requests `https://app.example.internal/api/o
 3. Inside that server, it picks a `location` block by matching the URI (the path part of the address, here `/api/orders`).
 4. The location says `proxy_pass http://field_app`, so nginx opens or reuses a connection to a server in the `field_app` upstream group and forwards the request.
 5. The response flows back through nginx, which logs the request with its status and timings.
+
+The figure shows those five steps and the two choices, server then location, that nginx makes inside the worker.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/nginx-light.svg" alt="One request for https://app.example.internal/api/orders through nginx. 1: the browser connects to an nginx worker on port 443, which completes TLS with the certificate for that name. 2: nginx picks a server block by listening address, then by the Host header. 3: inside that server it picks a location block by matching the URI /api/orders. 4: the proxy_pass in that location forwards the request to a server in the field_app upstream group, here 127.0.0.1:9000. 5: the response returns through nginx to the browser, and nginx logs it with its status and timings. Most failures come from nginx picking a different server or location than expected." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/nginx-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>nginx finishes TLS, then picks a server block and a location block, before any backend sees the request. The response returns through nginx, which logs it on the way out.</figcaption>
+</figure>
 
 Every section below configures one of those steps. Most failures come from nginx picking a different server or location than you expected.
 

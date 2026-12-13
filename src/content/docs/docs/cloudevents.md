@@ -3,7 +3,7 @@ title: "CloudEvents Field Manual"
 description: "Write portable event envelopes with the CloudEvents specification: required and optional attributes, the HTTP binary and structured modes, the Kafka, NATS and MQTT protocol bindings, official SDKs, and schema and versioning advice."
 sidebar:
   label: "CloudEvents"
-  order: 91
+  order: 96
 ---
 
 Download the [CloudEvents PDF](/field-manuals/cloudevents.pdf) for offline use, the [EPUB](/field-manuals/epub/cloudevents.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cloudevents-field-manual).
@@ -112,6 +112,14 @@ A receiver reads the `Content-Type` header and applies one rule:
 - A value that starts with `application/cloudevents-batch` means batched mode.
 - A value that starts with `application/cloudevents` means structured mode.
 - Any other value means binary mode.
+
+The figure follows one event through both modes to the receiver's check.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cloudevents-light.svg" alt="One CloudEvent, with the attributes id, source and type plus a data payload, leaves the producer in one of two content modes. In binary mode the attributes become headers, ce-id over HTTP and ce_id over Kafka, and the message body is the data exactly as it is. In structured mode the whole event, attributes and data together, is one JSON document in the body. The receiver reads the Content-Type header. A value that starts with application/cloudevents means structured mode, so it parses the body; any other value is the type of the data, so it reads the attributes from the headers." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cloudevents-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The same event reaches the receiver in either mode, and only the Content-Type prefix tells it where the attributes are. A consumer that skips this check looks in the wrong place and finds nothing.</figcaption>
+</figure>
 
 ### Choose a Mode
 

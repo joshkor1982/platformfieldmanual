@@ -3,7 +3,7 @@ title: "Secrets Management Field Manual"
 description: "Keep credentials out of git, images and logs: encrypt them in git, pull them from a store, or inject them at runtime, then rotate without an outage."
 sidebar:
   label: "Secrets"
-  order: 54
+  order: 59
 ---
 
 Download the [Secrets PDF](/field-manuals/secrets.pdf) for offline use, the [EPUB](/field-manuals/epub/secrets.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#secrets-management-field-manual).
@@ -201,7 +201,13 @@ Grant `get` on named Secrets through a Role with `resourceNames`. Do not grant `
 
 ## Choose a Delivery Pattern
 
-Kubernetes Secrets alone leave two gaps: the value must come from somewhere, and it must not sit in git as plain text. Every secrets setup for Kubernetes closes those gaps in one of three ways. Choose by where the plaintext may live and by what the application can read.
+Kubernetes Secrets alone leave two gaps: the value must come from somewhere, and it must not sit in git as plain text. Every secrets setup for Kubernetes closes those gaps in one of three ways. Choose by where the plaintext may live and by what the application can read. The figure shows the path the value takes in each pattern.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/secrets-light.svg" alt="The three ways a secret reaches a Pod on Kubernetes. Encrypt in git: git holds only ciphertext, a SealedSecret or a SOPS file; GitOps applies it and a controller (Sealed Secrets or Flux with SOPS) decrypts it into a Kubernetes Secret, so the plaintext sits in etcd. Pull from a store: the value lives in a store such as OpenBao or a cloud secrets manager; External Secrets Operator reads it on a refresh interval and writes a Kubernetes Secret, so the plaintext sits in the store and in etcd. Inject at runtime: the Secrets Store CSI Driver or a Vault or OpenBao agent fetches the value when the Pod starts and writes it as files on a memory-backed volume inside the Pod, so it never reaches etcd unless syncing is turned on." width="760" height="422" loading="lazy" />
+  <img class="fig-d" src="/diagrams/secrets-dark.svg" alt="" aria-hidden="true" width="760" height="422" loading="lazy" />
+  <figcaption>Only inject at runtime keeps the readable value out of etcd. The other two patterns both end in an ordinary Kubernetes Secret, so the access rules on Secrets still decide who can read it.</figcaption>
+</figure>
 
 | Pattern | Tools | Plaintext Lives In |
 | --- | --- | --- |

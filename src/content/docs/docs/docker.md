@@ -3,7 +3,7 @@ title: "Docker Field Manual"
 description: "What containers and images are, and the Docker commands to build, run, network, store, ship, clean up and rescue them from the command line."
 sidebar:
   label: "Docker"
-  order: 13
+  order: 17
 ---
 
 Download the [Docker PDF](/field-manuals/docker.pdf) for offline use, the [EPUB](/field-manuals/epub/docker.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#docker-field-manual).
@@ -29,6 +29,14 @@ Docker is several programs that pass work to each other. When you type `docker r
 3. containerd hands the container to **runc**, the low-level OCI runtime that makes the kernel calls to create the namespaces and cgroups, and then starts your process.
 
 You rarely touch containerd or runc directly on a Docker host. They become visible on Kubernetes nodes, where the kubelet (the Kubernetes node agent) talks to containerd without Docker; the [containerd Field Manual](/docs/containerd/) covers that view.
+
+The figure shows the same `docker run` path on one host, and where the image and your data end up.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/docker-light.svg" alt="What happens on one Linux host when you type docker run nginx:1.27, in three lanes: the inputs, the Docker Engine, and what lands on the host. 1, the docker CLI sends the request to the Docker daemon, dockerd, over the socket /var/run/docker.sock. 2, dockerd asks containerd to pull the image if it is missing and to create the container; containerd pulls the image layers from the registry into the image store. 3, containerd hands the container to runc, the OCI runtime. 4, runc asks the kernel for namespaces and cgroups and starts the process. The container runs on the read-only image layers plus one thin writable layer that is deleted with the container. Data that must survive goes in a volume, which the container mounts." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/docker-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Follow the red path: the CLI only talks to dockerd, and runc is what actually starts your process. Image layers are read-only and the writable layer is deleted with the container, so keep data that must survive in a volume.</figcaption>
+</figure>
 
 ### Image Names, Tags and Digests
 

@@ -24,7 +24,13 @@ A platform is a set of capabilities, offered through stable interfaces, that let
 
 **Without understanding the substrate** means the platform takes complexity off the user. A platform that requires every user to understand admission control, certificate rotation and storage classes has not removed any complexity; it has moved the complexity into a different repository.
 
-The white paper lists seven attributes of a good platform: it is run as a product, it has a good user experience, it is documented with a real onboarding path, it is self-service, it reduces users' cognitive load (the amount of the system a person must hold in their head to get work done), its parts are optional and composable, and it is secure by default. The rest of this manual shows how to reach those attributes.
+The white paper lists seven attributes of a good platform: it is run as a product, it has a good user experience, it is documented with a real onboarding path, it is self-service, it reduces users' cognitive load (the amount of the system a person must hold in their head to get work done), its parts are optional and composable, and it is secure by default. The rest of this manual shows how to reach those attributes. The figure shows a small delivery platform where one change follows the golden path from request to running service.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/platform_engineering-light.svg" alt="A platform in four layers. At the top are its two kinds of users: an application team that wants speed and an auditor who wants evidence. 1: the application team asks the golden path, the platform's one self-service interface of templates, an API and a command-line tool, and never calls the tools behind it. 2: the golden path configures the shared pipeline. 3: the pipeline builds and signs the artifact and pushes it to the registry. 4: the pipeline deploys it to the cluster, which runs on cloud or bare metal. 5: the cluster sends its logs to observability, which also keeps a record of each deploy, and the auditor reads that evidence there without asking the team. A dashed card marks the team's own tooling: an unsupported exit that stays open and tells the platform team where the golden path falls short." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/platform_engineering-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The application team only ever calls the golden path, the platform's supported, ready-made route; the pipeline, registry and cluster behind it can change without changing anything the team wrote. The same path that gives the team speed leaves the evidence the auditor needs, and the exit to the team's own tooling stays open.</figcaption>
+</figure>
 
 ### What a Platform Is Not
 

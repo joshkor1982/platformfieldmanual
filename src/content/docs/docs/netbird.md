@@ -3,7 +3,7 @@ title: "NetBird Field Manual"
 description: "Enroll NetBird peers, write access policies, reach private networks through routing peers, run the self-hosted management plane, and tell direct, relayed and DNS failures apart."
 sidebar:
   label: "NetBird"
-  order: 23
+  order: 28
 ---
 
 Download the [NetBird PDF](/field-manuals/netbird.pdf) for offline use, the [EPUB](/field-manuals/epub/netbird.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#netbird-field-manual).
@@ -68,6 +68,15 @@ through Signal and try them in pairs. NetBird prefers a direct path and uses the
 no direct path works. The NAT traversal section of
 [the WireGuard manual](/docs/wireguard/#nat-traversal-and-relays-in-plain-terms) explains
 hole punching and relays in more depth.
+
+The figure shows who dials whom: both peers call out to the NetBird services, and the
+traffic itself takes the direct tunnel between them.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/netbird-light.svg" alt="A NetBird mesh as a site plan. A laptop at overlay address 100.64.0.10 sits on the left and a database server at 100.64.0.20 on the right. In front of them is the control plane: management and signal. Each peer dials out to management on TCP 443 for its keys, addresses, policy and network map, and to signal on TCP 443 to exchange connection offers. The laptop then reaches the database server through a direct WireGuard tunnel over UDP that passes through no central service. Behind them sits the relay with its STUN service. Only when no direct path works do both peers dial the relay, which carries the still encrypted WireGuard traffic between them." width="760" height="456" loading="lazy" />
+  <img class="fig-d" src="/diagrams/netbird-dark.svg" alt="" aria-hidden="true" width="760" height="456" loading="lazy" />
+  <figcaption>Every arrow to a NetBird service starts at a peer, so no peer needs an inbound port. The red tunnel carries the application traffic; management and signal only coordinate, and the relay is used only when the direct path fails.</figcaption>
+</figure>
 
 Four more terms appear throughout:
 

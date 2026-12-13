@@ -3,7 +3,7 @@ title: "NATS Field Manual"
 description: "Run NATS Server 2.15 with JetStream: core and durable delivery, streams and consumers, restart and backup, sites that keep working while disconnected, and the failures you will meet."
 sidebar:
   label: "NATS"
-  order: 87
+  order: 92
 ---
 
 Download the [NATS PDF](/field-manuals/nats.pdf) for offline use, the [EPUB](/field-manuals/epub/nats.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#nats-field-manual).
@@ -20,7 +20,13 @@ NATS is a messaging system built around one small server binary. Clients connect
 
 That plain routing is **Core NATS**, and it stores nothing. If no subscriber is listening when a message is published, the message is gone. **JetStream** is the persistence layer built into the same server. A **stream** captures messages on chosen subjects and stores them on disk or in memory. A **consumer** is a server-side record of how one reader is progressing through a stream. An **acknowledgement** (ack) is a reply that confirms one specific step happened.
 
-A concrete example: sensors publish readings on `site-a.*.readings`. A live dashboard subscribes with Core NATS and shows whatever arrives; if it misses a reading, a new one replaces it seconds later. An archiver needs every reading, so a stream captures `site-a.*.readings` and the archiver reads through a durable consumer. If the archiver restarts, it resumes where it stopped.
+A concrete example: sensors publish readings on `site-a.*.readings`. A live dashboard subscribes with Core NATS and shows whatever arrives; if it misses a reading, a new one replaces it seconds later. An archiver needs every reading, so a stream captures `site-a.*.readings` and the archiver reads through a durable consumer. If the archiver restarts, it resumes where it stopped. The figure follows one reading through both paths in the same server.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/nats-light.svg" alt="One NATS server handling one publish two ways. 1: sensor-1 publishes a reading on the subject site-a.sensor-1.readings. 2: Core NATS routing matches the subject and forwards a copy to the live dashboard, which subscribes to site-a.*.readings. Core NATS stores nothing, so a subscriber that is not connected now misses the message. 3: in the same server, the JetStream stream READINGS captures site-a.*.readings and stores the message on disk. 4: the stream returns a publish acknowledgement, PubAck, to sensor-1 to confirm it is stored. 5: the durable consumer, the server's record of one reader's progress, takes the next stored message. 6: it delivers the message to the archiver, and the archiver acknowledges it. The consumer records that position, so an archiver that restarts resumes where it stopped." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/nats-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Core NATS hands the reading only to subscribers connected right now and keeps nothing. JetStream stores it, confirms storage with a PubAck, and the consumer remembers how far the archiver got.</figcaption>
+</figure>
 
 NATS fits a platform as the message layer between services and sites. The same server also offers request and reply, a key-value store and an object store; this manual covers Core NATS and JetStream streams. [The Event-Driven Architecture manual](/docs/event_driven/) compares NATS with [Kafka](/docs/kafka/), [MQTT](/docs/mqtt/) and [Zenoh](/docs/zenoh/).
 

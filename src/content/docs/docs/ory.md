@@ -3,7 +3,7 @@ title: "Ory Field Manual"
 description: "Run the open source Ory stack (Kratos, Hydra, Keto and Oathkeeper) as separate services: identities, OAuth 2.0 and OIDC, permissions, migrations, backup and recovery."
 sidebar:
   label: "Ory"
-  order: 48
+  order: 53
 ---
 
 Download the [Ory PDF](/field-manuals/ory.pdf) for offline use, the [EPUB](/field-manuals/epub/ory.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#ory-field-manual).
@@ -28,7 +28,13 @@ For example, a document-sharing product might use Kratos for sign-up, login and 
 | Oathkeeper | Identity and access proxy: authenticates and authorizes requests before they reach a backend | 4455 (proxy) | 4456 (API) |
 | Login and consent app | Your application: shows login and consent screens and connects Hydra to Kratos or another user store | You choose | None |
 
-Hydra has no user database and no login screen of its own. When a client asks Hydra for tokens, Hydra redirects the browser to your login and consent app. That app authenticates the user (often through Kratos) and tells Hydra's admin API whom to issue tokens for. Ory also sells a hosted service, Ory Network, and enterprise builds. Their documentation shares a site with the open source projects, so check the deployment-model banner on a page before you copy an example.
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/ory-light.svg" alt="The Ory stack as a site plan in three strips. The middle strip holds the four Ory services, each with a public port and an admin port: Keto on 4466 and 4467, Oathkeeper on 4455 and 4456, Kratos on 4433 and 4434, and Hydra on 4444 and 4445. In the front strip, the browser sends app requests to Oathkeeper, which checks the session with Kratos, asks Keto whether the request is allowed, and only then forwards it to your backend in the back strip. A partner app, an OAuth client, asks Hydra for tokens on its public port. Your login and consent app, also in the back strip, is the only caller of an admin port: it accepts the login on Hydra admin port 4445." width="760" height="470" loading="lazy" />
+  <img class="fig-d" src="/diagrams/ory-dark.svg" alt="" aria-hidden="true" width="760" height="470" loading="lazy" />
+  <figcaption>Browsers and partner apps reach only public ports, and every request to the backend first passes Oathkeeper, which checks the session with Kratos and the permission with Keto. The one dashed admin call comes from your own server-side login and consent app.</figcaption>
+</figure>
+
+Hydra has no user database and no login screen of its own. When a client asks Hydra for tokens, Hydra redirects the browser to your login and consent app. That app authenticates the user (often through Kratos) and tells Hydra's admin API whom to issue tokens for. The figure shows this path: the login and consent app is the caller of Hydra admin port 4445. Ory also sells a hosted service, Ory Network, and enterprise builds. Their documentation shares a site with the open source projects, so check the deployment-model banner on a page before you copy an example.
 
 ## Keep Admin APIs Off the Public Network
 

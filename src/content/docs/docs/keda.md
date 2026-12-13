@@ -3,7 +3,7 @@ title: "KEDA Field Manual"
 description: "Install KEDA, scale a Deployment on Kafka or NATS lag and a Prometheus query, run a ScaledJob per message, and read why a ScaledObject did or did not scale."
 sidebar:
   label: "KEDA"
-  order: 10
+  order: 14
 ---
 
 Download the [KEDA PDF](/field-manuals/keda.pdf) for offline use, the [EPUB](/field-manuals/epub/keda.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#keda-field-manual).
@@ -45,6 +45,14 @@ KEDA adds its own resource types to Kubernetes through custom resource definitio
 - A **`ScaledJob`** connects triggers to a Job template. No HPA is involved. KEDA creates one Job per unit of work and lets each Job run to completion.
 - A **`TriggerAuthentication`** holds the credentials a trigger needs, such as a broker password, read from a Kubernetes Secret. A `ScaledObject` or `ScaledJob` refers to it, so the secret never appears in the trigger's own fields.
 - A **`ClusterTriggerAuthentication`** is the cluster-wide version of `TriggerAuthentication`, usable from any namespace.
+
+The figure shows how the operator, the metrics server and the HPA share the scaling work for one `ScaledObject`.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/keda-light.svg" alt="How KEDA scales one Deployment that reads orders from a Kafka topic. You apply a ScaledObject, and the KEDA operator watches it. The operator reads the consumer lag from Kafka on every polling interval. When work appears, the operator itself scales the Deployment from zero to one replica, and when the work is gone it scales it back to zero. Between one replica and the maximum, the HPA that KEDA created decides: it asks the KEDA metrics server for the lag through the Kubernetes API aggregation layer, the metrics server gets the value from the operator, and the HPA sets the Deployment's replica count." width="760" height="387" loading="lazy" />
+  <img class="fig-d" src="/diagrams/keda-dark.svg" alt="" aria-hidden="true" width="760" height="387" loading="lazy" />
+  <figcaption>Two parts set the replica count. The operator alone moves the Deployment between zero and one replica, and the HPA it created moves it between one and the maximum, using the lag the metrics server reports.</figcaption>
+</figure>
 
 ## Deploy KEDA
 

@@ -3,7 +3,7 @@ title: "Jaeger Field Manual"
 description: "Run Jaeger 2.x, the OpenTelemetry Collector based tracing backend, to store, search and read distributed traces, from a one container lab to a Helm deployment backed by Elasticsearch."
 sidebar:
   label: "Jaeger"
-  order: 99
+  order: 105
 ---
 
 Download the [Jaeger PDF](/field-manuals/jaeger.pdf) for offline use, the [EPUB](/field-manuals/epub/jaeger.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#jaeger-field-manual).
@@ -35,7 +35,13 @@ Jaeger version 2 is one binary, also named `jaeger`, built on the OpenTelemetry 
 - **Exporters** send data onward, for example to storage.
 - **Extensions** add capabilities outside the data path, such as health checks or the query UI.
 
-Jaeger adds three components to that framework. The `jaeger_storage` extension holds the storage backend drivers. The `jaeger_storage_exporter` writes spans from the pipeline to a backend that `jaeger_storage` defines. The `jaeger_query` extension serves the query API and the Jaeger UI from the same process. Because Jaeger v2 is a Collector distribution, it accepts OTLP directly. Jaeger spans and OpenTelemetry spans use the same data model, so there is no translation step.
+Jaeger adds three components to that framework. The `jaeger_storage` extension holds the storage backend drivers. The `jaeger_storage_exporter` writes spans from the pipeline to a backend that `jaeger_storage` defines. The `jaeger_query` extension serves the query API and the Jaeger UI from the same process. Because Jaeger v2 is a Collector distribution, it accepts OTLP directly. Jaeger spans and OpenTelemetry spans use the same data model, so there is no translation step. The figure shows how these parts connect inside one process.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/jaeger-light.svg" alt="How spans move through Jaeger 2. 1: an application instrumented with an OpenTelemetry SDK sends spans over OTLP, usually to an OpenTelemetry Collector in front of Jaeger. 2: the Collector forwards them to the otlp receiver in the jaeger process, on port 4317 for gRPC or 4318 for HTTP. 3: the traces pipeline hands the spans to the jaeger_storage_exporter. 4: the exporter writes them to the storage backend named primary_store, which the jaeger_storage extension defines. 5: you open the Jaeger UI in a browser on port 16686, served by the jaeger_query extension in the same process. 6: jaeger_query reads traces from the same primary_store backend. Only the storage backend keeps state." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/jaeger-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Spans enter through the otlp receiver and leave through the storage exporter, while the UI reads from the same named backend. Every red box runs in the one jaeger binary, and only the storage backend keeps state.</figcaption>
+</figure>
 
 The binary runs in different **roles**, chosen by its configuration:
 

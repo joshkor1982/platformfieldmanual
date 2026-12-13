@@ -3,7 +3,7 @@ title: "WireGuard Field Manual"
 description: "Build and debug WireGuard tunnels by hand: keys, wg-quick, AllowedIPs, MTU and keepalive, a three-node mesh, and when to move to a coordinator such as Tailscale, Headscale, NetBird, Nebula or ZeroTier."
 sidebar:
   label: "WireGuard"
-  order: 22
+  order: 27
 ---
 
 Download the [WireGuard PDF](/field-manuals/wireguard.pdf) for offline use, the [EPUB](/field-manuals/epub/wireguard.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#wireguard-field-manual).
@@ -55,7 +55,13 @@ Example: a laptop at `100.64.20.2` and a server at `100.64.20.1` share a tunnel.
 runs `ssh 100.64.20.1`. The kernel routes the packet into `wg0`. WireGuard encrypts it with
 the session key for the server and sends it in UDP to the server's public address on port
 51820. The server decrypts it, checks that the laptop is allowed to use source address
-`100.64.20.2`, and delivers it to `sshd`.
+`100.64.20.2`, and delivers it to `sshd`. The figure follows that packet.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/wireguard-light.svg" alt="One packet from a laptop at overlay address 100.64.20.2 to a server at 100.64.20.1. 1: the laptop runs ssh 100.64.20.1, the kernel routes the packet into wg0, and WireGuard picks the peer whose AllowedIPs contains 100.64.20.1, using AllowedIPs as a routing table. 2: it encrypts the packet with the session key for that peer. 3: it sends the result in a UDP datagram across the underlay to the server's public address, 198.51.100.20, on port 51820. 4: the server's wg0 decrypts it with the session key for the laptop. 5: the server checks that the source address 100.64.20.2 falls inside the laptop's AllowedIPs, using AllowedIPs as an access list. 6: it delivers the packet to sshd. The underlay sees only UDP traffic to port 51820. An arriving packet that fails to decrypt or fails the source check is dropped, and the sender gets no reply." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/wireguard-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>AllowedIPs does two jobs. On the way out it picks which peer gets the packet; on the way in it decides whether the packet's source address is allowed.</figcaption>
+</figure>
 
 Placeholders appear in angle brackets. Underlay addresses use the documentation ranges
 `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. Overlay addresses use

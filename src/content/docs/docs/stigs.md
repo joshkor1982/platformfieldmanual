@@ -3,7 +3,7 @@ title: "STIGs in Practice Field Manual"
 description: "Get the right STIG and SCAP content, scan hosts and images with OpenSCAP, turn results into STIG Viewer checklists, apply and verify fixes, write exceptions an assessor accepts, and keep fixed findings from coming back."
 sidebar:
   label: "STIGs in Practice"
-  order: 65
+  order: 70
 ---
 
 Download the [STIGs in Practice PDF](/field-manuals/stigs.pdf) for offline use, the [EPUB](/field-manuals/epub/stigs.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#stigs-in-practice-field-manual).
@@ -43,7 +43,13 @@ Each rule also carries a chain of identifiers that ends at a NIST SP 800-53 cont
 
 The Rule ID's revision suffix matters more in daily work than any other field: scanners and checklists match on it, and a mismatch is the most common reason results fail to import. [The Compliance manual](/docs/compliance/#map-stig-rules-to-controls) shows how to follow CCIs to controls across a whole STIG.
 
-STIG work follows one loop, and this manual follows it in order: get the STIG and the scanner content, scan, record each rule's status in a checklist, fix what you can, document what you cannot, and scan again so that fixed findings stay fixed.
+STIG work follows one loop, and this manual follows it in order: get the STIG and the scanner content, scan, record each rule's status in a checklist, fix what you can, document what you cannot, and scan again so that fixed findings stay fixed. The figure shows that loop for one asset.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/stigs-light.svg" alt="The STIG loop for one asset. Two downloads start it: SCAP content, such as the SCAP Security Guide data stream ssg-rhel9-ds.xml, which the scanner runs, and the DISA STIG zip, whose manual XCCDF file becomes a new STIG Viewer checklist with every rule Not Reviewed. 1: OpenSCAP (oscap xccdf eval with the stig profile) reads the target, a host, an image or a node, through a read-only mount. 2: it writes results, the ARF evidence file and the --stig-viewer file. 3: STIG Viewer imports the --stig-viewer file into the checklist, matching each result on Rule ID and revision. 4: for failed rules, oscap generates a fix, such as an Ansible playbook, from the ARF. 5: the fix is applied to the target, and the target is scanned again. 6: open findings that cannot be fixed become exceptions in the checklist: Not Applicable with proof, or Open with a POA&amp;M entry." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/stigs-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The scanner and the checklist start from two different downloads, so a scan result only lands in the checklist when its Rule ID and revision match. Failed rules loop back through a fix and a rescan; the ones you cannot fix leave the loop as written exceptions.</figcaption>
+</figure>
 
 ## The STIGs You Will Meet
 

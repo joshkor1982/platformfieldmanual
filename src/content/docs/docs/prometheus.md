@@ -3,7 +3,7 @@ title: "Prometheus Field Manual"
 description: "Run Prometheus 3.x: scrape configuration, PromQL for operators, recording and alerting rules, Alertmanager routing, federation, remote write and cardinality control."
 sidebar:
   label: "Prometheus"
-  order: 95
+  order: 100
 ---
 
 Download the [Prometheus PDF](/field-manuals/prometheus.pdf) for offline use, the [EPUB](/field-manuals/epub/prometheus.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#prometheus-field-manual).
@@ -18,7 +18,13 @@ It was written against **Prometheus 3.16.0** (released 2026-11-05) and the **Pro
 
 Prometheus is a monitoring server. It collects numeric measurements from your systems, stores them on local disk as time series, and lets you query them and alert on them. It is a Cloud Native Computing Foundation (CNCF) graduated project and the default metrics system in most Kubernetes platforms.
 
-Prometheus pulls data. Each application or agent that you want to watch serves a plain-text page, usually at `/metrics` over HTTP, that lists its current values. An **exporter** is a small program that serves that page for a system that cannot do it natively. For example, `node_exporter` serves the CPU, memory and disk values of a Linux host. Prometheus fetches (**scrapes**) every configured page on a fixed interval. It stores the values in its own time series database (the **TSDB**) and evaluates rules against the stored data. When an alerting rule fires, Prometheus sends the alert to **Alertmanager**, a separate program that groups, silences and delivers notifications. Grafana or the built-in web UI draws the graphs.
+Prometheus pulls data. Each application or agent that you want to watch serves a plain-text page, usually at `/metrics` over HTTP, that lists its current values. An **exporter** is a small program that serves that page for a system that cannot do it natively. For example, `node_exporter` serves the CPU, memory and disk values of a Linux host. Prometheus fetches (**scrapes**) every configured page on a fixed interval. It stores the values in its own time series database (the **TSDB**) and evaluates rules against the stored data. When an alerting rule fires, Prometheus sends the alert to **Alertmanager**, a separate program that groups, silences and delivers notifications. Grafana or the built-in web UI draws the graphs. The figure shows who connects to whom.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/prometheus-light.svg" alt="Prometheus as a site plan in three strips. In the targets strip, an application serves its own values on /metrics at port 8080 and node_exporter serves host values on port 9100. In the monitoring strip, Prometheus on port 9090 pulls: it connects out to each target and scrapes it on a fixed interval, every 15 seconds in this manual. It writes the samples to its TSDB on local disk, kept 15 days by default, evaluates its rules, and sends firing alerts to Alertmanager on port 9093. In the consumers strip, Alertmanager delivers notifications to a receiver such as Slack or email, Grafana or the web UI sends PromQL queries to Prometheus, and an optional long-term store receives a copy of every sample through remote write." width="760" height="475" loading="lazy" />
+  <img class="fig-d" src="/diagrams/prometheus-dark.svg" alt="" aria-hidden="true" width="760" height="475" loading="lazy" />
+  <figcaption>Every scrape arrow starts at Prometheus: a target only serves a page and never sends data on its own. The samples stay on the server's local disk unless you add remote write.</figcaption>
+</figure>
 
 Here is a concrete example. `node_exporter` on a host at 192.0.2.11 serves a line like `node_filesystem_avail_bytes{mountpoint="/"} 4.2e+10` (42 GB free). Prometheus scrapes it every 15 seconds. You can then ask "how fast is free space on `/` going down?" and page someone before it reaches zero.
 

@@ -3,7 +3,7 @@ title: "CNCF Landscape Field Manual"
 description: "Every graduated and incubating CNCF project, grouped by area, with what it replaces and the first problem teams hit after they adopt it."
 sidebar:
   label: "CNCF Landscape"
-  order: 117
+  order: 123
 ---
 
 Download the [CNCF Landscape PDF](/field-manuals/cncf_landscape.pdf) for offline use, the [EPUB](/field-manuals/epub/cncf_landscape.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cncf-landscape-field-manual).
@@ -35,6 +35,14 @@ Each hosted project sits at one level. The criteria come from the TOC's incubati
 | Archived | The TOC has retired the project; the code stays readable, but the foundation no longer supports it | That the software stopped working, only that nobody is accountable for it |
 
 A graduated level is a signal about governance and adoption. It is not a product review. An incubating project with a narrow scope is often a better operational choice than a graduated platform of which you would use five percent. Projects are archived when their maintainers leave: rkt in 2019 and Open Service Mesh in 2023 are two examples.
+
+The figure shows the ladder as a path: two TOC votes move a project up, and the TOC can retire it from any level.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cncf_landscape-light.svg" alt="The CNCF maturity ladder. A product on the landscape map got there because a vendor submitted its logo; nobody reviewed it and it has no level. A hosted project enters at Sandbox when the Technical Oversight Committee (TOC) accepts it. A TOC vote moves it to Incubating once it has at least three verified adopters, a security self-assessment and documented governance. A second TOC vote moves it to Graduated once it has verified production adopters, maintainers from at least two organizations and a third-party security review. From any level, the TOC can retire a project to Archived, usually when its maintainers leave; the code stays readable but nobody is accountable for it. This manual covers the incubating and graduated projects." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cncf_landscape-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Only a TOC vote moves a project up the ladder, and a logo on the landscape map is not on the ladder at all. Archived projects keep their code but lose foundation support.</figcaption>
+</figure>
 
 ### How to Read the Project Tables
 

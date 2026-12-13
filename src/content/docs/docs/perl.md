@@ -3,7 +3,7 @@ title: "Perl Field Manual"
 description: "Sigils and context, the regex engine, one-liners, and file processing, through hands-on log-munging labs, to writing Perl you can trust and deploying it."
 sidebar:
   label: "Perl"
-  order: 105
+  order: 111
 ---
 
 Download the [Perl PDF](/field-manuals/perl.pdf) for offline use, the [EPUB](/field-manuals/epub/perl.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#perl-field-manual).
@@ -256,6 +256,14 @@ A one-liner is a complete Perl program passed on the command line with `-e`. A f
 | `-0777` | Read each file as one string instead of line by line |
 
 Single-letter flags combine into one bundle, such as `-lane`. Put the `e` last, because the program text follows it. Always wrap the program in single quotes so the shell does not expand `$_`, `$1` or other Perl variables before Perl sees them.
+
+The figure shows the loop that `-n` or `-p` builds around your program, and where `-l`, `-a`, `BEGIN` and `END` fit into it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/perl-light.svg" alt="What perl -lane or perl -lpe does with your program. A BEGIN block runs once before any input. Then, for every input line: Perl reads the line into $_, the -l flag strips the newline, the -a flag splits the line into the array @F, and your -e code runs. With -p, Perl then prints $_; with -n it prints nothing unless your code does. Perl then reads the next line. When there is no more input, the END block runs once, which is where totals and summaries print." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/perl-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Your -e code is only the middle of the loop: -n or -p supplies the read, -l and -a prepare the line, and -p adds the print. BEGIN and END sit outside the loop and run once each.</figcaption>
+</figure>
 
 Print the lines that match a pattern, the `grep` job:
 

@@ -3,7 +3,7 @@ title: "Git Field Manual"
 description: "Commit, branch, rebase, search history, undo mistakes, sign your work and recover lost commits with Git 2.56, offline and from the command line."
 sidebar:
   label: "Git"
-  order: 69
+  order: 74
 ---
 
 Download the [Git PDF](/field-manuals/git.pdf) for offline use, the [EPUB](/field-manuals/epub/git.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#git-field-manual).
@@ -27,7 +27,13 @@ A small set of ideas explains every command in this manual:
 - A **remote** is a named URL for another copy of the repository, usually called `origin`. A **remote-tracking branch** such as `origin/main` is your local record of where that remote's branch was at your last fetch.
 - A branch's **upstream** is the remote-tracking branch it pushes to and pulls from by default. For example, your local `main` usually has `origin/main` as its upstream.
 
-A concrete example: you edit `app.conf`, run `git add app.conf` to copy that change into the index, run `git commit` to record a snapshot, and run `git push` to send the new commit to `origin`. Until the push, the commit exists only on your machine.
+A concrete example: you edit `app.conf`, run `git add app.conf` to copy that change into the index, run `git commit` to record a snapshot, and run `git push` to send the new commit to `origin`. Until the push, the commit exists only on your machine. The figure shows those steps and the two that bring in other people's work.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/git-light.svg" alt="The four places a change lives in Git, top to bottom: the working tree, the index, the repository in .git/ and a remote. 1: git add copies a change from the working tree into the index. 2: git commit records the index as a new commit on the local branch main. 3: git push sends the new commits to the remote origin. 4: git fetch copies the remote's new commits into the remote-tracking branch origin/main. 5: git merge or git rebase brings those commits into main. Steps 1, 2 and 5 work offline; only push and fetch use the network. git pull is fetch followed by merge or rebase." width="760" height="462" loading="lazy" />
+  <img class="fig-d" src="/diagrams/git-dark.svg" alt="" aria-hidden="true" width="760" height="462" loading="lazy" />
+  <figcaption>Add, commit, merge and rebase all happen inside your own clone; only push and fetch talk to the remote. origin/main is your local record of the remote, so it changes only when you fetch or push.</figcaption>
+</figure>
 
 In a platform, Git holds the source of truth: application code, infrastructure definitions and, with GitOps, the desired state of clusters. GitOps is a deployment model in which a controller keeps a cluster matching what a Git repository declares. [The Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/) show controllers that deploy straight from a Git repository.
 

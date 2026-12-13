@@ -8,7 +8,9 @@ from html import escape as html_escape
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parent.parent
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from chrome_path import find_chrome  # noqa: E402
+CHROME = find_chrome()
 RED = "#b8453f"
 PALETTES = {
     "dark":  dict(bg="#0e1116", body="#e6ebf0", top_b="#aab6c2", top_s="#67737f", mark="pfm-logo-new.png",

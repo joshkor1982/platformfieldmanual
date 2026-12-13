@@ -3,7 +3,7 @@ title: "Vitess Field Manual"
 description: "Scale MySQL horizontally with Vitess: keyspaces, shards and VSchema, vtgate and vttablet, the topology service, resharding with MoveTables and Reshard, and backup and restore."
 sidebar:
   label: "Vitess"
-  order: 85
+  order: 90
 ---
 
 Download the [Vitess PDF](/field-manuals/vitess.pdf) for offline use, the [EPUB](/field-manuals/epub/vitess.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#vitess-field-manual).
@@ -45,6 +45,14 @@ Two more processes manage the whole cluster instead of individual queries:
 ### The Topology Service
 
 The cluster's metadata lives in the **topology service**: which keyspaces and shards exist, which tablet is the current primary, and the VSchema itself. The topology service is a distributed key-value store and lock service. Vitess can use etcd, ZooKeeper or Consul for it. [The etcd manual](/docs/etcd/) explains the quorum and watch mechanics of etcd, the most common choice. On Kubernetes, the vitess-operator creates and runs this etcd cluster for you.
+
+The figure shows the path a query takes through a keyspace split into two shards.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/vitess-light.svg" alt="The path of a query through a Vitess keyspace split into two shards, -80 and 80-. 1: the application connects to vtgate over the MySQL protocol on port 3306, as it would to one MySQL server. 2: vtgate reads the VSchema and the tablet locations from the topology service, an etcd cluster. 3: vtgate sends the query over gRPC to the primary tablet of the shard whose keyspace ID range holds the row. A tablet is a vttablet beside one mysqld. Each shard also has a replica tablet, which copies the binary log from its primary." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/vitess-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>A query follows the red path: the application connects to vtgate, and vtgate sends it to the primary tablet of the one shard that holds the row, using the map it reads from the topology service. Each replica copies its primary's binary log.</figcaption>
+</figure>
 
 ## Deploy Vitess
 

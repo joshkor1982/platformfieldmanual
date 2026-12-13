@@ -3,7 +3,7 @@ title: "oauth2-proxy Field Manual"
 description: "Put an OIDC login in front of any web app: provider setup, cookies, who gets in, header trust, nginx and Traefik integration, and redirect-loop debugging."
 sidebar:
   label: "oauth2-proxy"
-  order: 49
+  order: 54
 ---
 
 Download the [oauth2-proxy PDF](/field-manuals/oauth2_proxy.pdf) for offline use, the [EPUB](/field-manuals/epub/oauth2_proxy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#oauth2-proxy-field-manual).
@@ -56,6 +56,14 @@ Every path under `/oauth2/` belongs to the proxy, not the application. `--proxy-
 3. The proxy checks `state` against the CSRF cookie, redeems the code at the token endpoint, and verifies the ID token's signature, issuer and audience.
 4. It applies the allow rules: email domain, allowed groups, allowed emails. A failure here is a `403`.
 5. It writes the session cookie and redirects to `/page`. From then on, each request carries the cookie and passes without a login.
+
+The figure shows the same login as three passes through the proxy, numbered in order.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/oauth2_proxy-light.svg" alt="One login through oauth2-proxy, in three passes. With no session: 1, the browser asks for /page; 2, oauth2-proxy sets a CSRF cookie and redirects the browser to the IdP sign-in page. On the callback: 3, after sign-in the IdP redirects the browser to /oauth2/callback with a code and a state value, and the proxy checks the state against the CSRF cookie; 4, the proxy redeems the code at the IdP token endpoint; 5, it verifies the ID token and applies its allow rules, answering 403 if a rule fails; 6, it sets the _oauth2_proxy session cookie and redirects the browser back to /page. Signed in: 7, the browser sends /page with the cookie; 8, the proxy finds a valid session and forwards the request to the upstream app with X-Forwarded-User and X-Forwarded-Email headers. The app never sees a password or a token." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/oauth2_proxy-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The browser carries only redirects, the one-time code and the session cookie; the proxy redeems the code with the IdP directly. The app sees only the signed-in request, with the user's identity in X-Forwarded headers.</figcaption>
+</figure>
 
 ## Choose a Deployment Mode
 

@@ -3,7 +3,7 @@ title: "Observability Field Manual"
 description: "Choose what to measure, set SLOs and error budgets, and design alerts that page only for real user pain."
 sidebar:
   label: "Observability"
-  order: 93
+  order: 98
 ---
 
 Download the [Observability PDF](/field-manuals/observability.pdf) for offline use, the [EPUB](/field-manuals/epub/observability.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#observability-field-manual).
@@ -30,6 +30,14 @@ Telemetry comes in four signals:
 | Profiles | Where code spends CPU and memory | Which function is slow | Sampling rate | Not covered |
 
 Two terms appear throughout this manual. A **label** is a key-value pair attached to a metric series, such as `job="checkout"`. **Cardinality** is the number of distinct label combinations a metric has. Every combination is its own series, stored and queried separately. A label that holds user IDs creates one series per user, so storage grows with your user count. Keep the values of every label to a small, fixed set.
+
+The figure shows how the pieces in this manual connect: who opens each connection, which path turns a metric into a page, and how logs and the dead man's switch travel beside it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/observability-light.svg" alt="The observability stack as a site plan. In the service zone, the checkout service reports its own metrics on /metrics and a Fluent Bit agent reads its log files. In the monitoring zone, Prometheus pulls: it scrapes the service and scrapes blackbox_exporter on port 9115, and blackbox_exporter in turn probes the service over HTTPS the way a user reaches it. Fluent Bit pushes logs to Loki on port 3100. Prometheus evaluates the SLO burn-rate rules and sends firing alerts to Alertmanager on port 9093, which pages the on-call engineer. Alertmanager also sends an always-firing Watchdog alert to a watcher outside the cluster, a dead man's switch that pages if that alert stops arriving." width="760" height="507" loading="lazy" />
+  <img class="fig-d" src="/diagrams/observability-dark.svg" alt="" aria-hidden="true" width="760" height="507" loading="lazy" />
+  <figcaption>Prometheus pulls: it scrapes the service and the blackbox probe, and only its rules decide when Alertmanager pages a person. Logs take a separate path, pushed by an agent into Loki, and the Watchdog heartbeat goes to a watcher outside the cluster so a dead pipeline still pages.</figcaption>
+</figure>
 
 The next section installs the parts of the stack this manual owns. If they already run, skip to [Choose What to Measure](#choose-what-to-measure).
 

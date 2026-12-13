@@ -33,6 +33,9 @@ from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import figures  # noqa: E402  theme-aware figures become plain images in print
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = REPO_ROOT / "src" / "content" / "docs" / "docs"
 PDF_DIR = REPO_ROOT / "public" / "field-manuals"
@@ -47,13 +50,8 @@ def _find_pandoc():
     return _shutil.which("pandoc") or "/opt/homebrew/bin/pandoc"
 
 def _find_chrome():
-    if _os.environ.get("CHROME_BIN"):
-        return _os.environ["CHROME_BIN"]
-    for name in ("google-chrome", "google-chrome-stable", "chromium-browser", "chromium"):
-        found = _shutil.which(name)
-        if found:
-            return found
-    return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    from chrome_path import find_chrome
+    return find_chrome()
 
 PANDOC = _find_pandoc()
 CHROME = _find_chrome()
@@ -206,6 +204,7 @@ def build_one(slug: str, css_path: Path) -> bool:
     meta, raw_body = load_frontmatter_and_body(md_path.read_text(encoding="utf-8"))
     title = meta.get("title") or slug
     body = strip_boilerplate(raw_body)
+    body = figures.for_print(body, REPO_ROOT)
 
     with tempfile.TemporaryDirectory(prefix=f"pfm-pdf-{slug}-") as tmp:
         tmp_dir = Path(tmp)

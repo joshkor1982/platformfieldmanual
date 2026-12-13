@@ -3,7 +3,7 @@ title: "LLMs and Agents Field Manual"
 description: "How a language model works, choosing and pinning one by evaluation, prompting, tool use and the Model Context Protocol, and running agents safely against prompt injection."
 sidebar:
   label: "LLMs and Agents"
-  order: 118
+  order: 124
 ---
 
 Download the [LLMs and Agents PDF](/field-manuals/llms_agents.pdf) for offline use, the [EPUB](/field-manuals/epub/llms_agents.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#llms-and-agents-field-manual).
@@ -390,6 +390,14 @@ A prompt shapes what a model says; tool use lets it act. Tool use, also called f
 2. The model emits a call when it decides a tool would help: a tool name plus arguments.
 3. Your code executes the call. This is the only deterministic step in the loop, and it is where every enforcement mechanism in this manual lives, because it is the only step that does not depend on the model's judgment.
 4. The result returns to the model as new context, and the model continues with more text or another call.
+
+The figure shows one pass of that loop, the two checks your code enforces, and where untrusted text enters it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/llms_agents-light.svg" alt="One tool call in an agent loop. 1: the harness, your code, sends the context to the model: the prompt, the tool declarations and every earlier result. 2: the model replies with text that names a tool and its arguments; it runs nothing itself. 3: your code checks the call against deny rules and a scoped token, and only then runs the tool against a file, an API or a command. 4: the result returns to the context for the next call. A tool result can carry text planted in a web page or an issue, and the model cannot tell that text from your instructions. Actions that leave the machine, such as a merge, a send or a deploy, go through a human gate that also runs as code." width="760" height="380" loading="lazy" />
+  <img class="fig-d" src="/diagrams/llms_agents-dark.svg" alt="" aria-hidden="true" width="760" height="380" loading="lazy" />
+  <figcaption>The model only writes text; every action happens in your code, where the permission check and the human gate hold whatever the model was told. In an agent, untrusted content usually arrives as a tool result, so a planted instruction reaches the model as ordinary context.</figcaption>
+</figure>
 
 A tool declaration looks like this. The example uses the field names of Anthropic's Messages API (`input_schema`); OpenAI's APIs put the same JSON Schema under `parameters`:
 

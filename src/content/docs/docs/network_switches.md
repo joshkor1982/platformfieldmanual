@@ -3,7 +3,7 @@ title: "Network Switches Field Manual"
 description: "Configure and operate the Ethernet switches under your clusters: VLANs, trunks, LACP and MLAG, spanning tree, MTU, LLDP and access-port protection, with NetBox and Ansible as the source of truth."
 sidebar:
   label: "Network Switches"
-  order: 35
+  order: 40
 ---
 
 Download the [Network Switches PDF](/field-manuals/network_switches.pdf) for offline use, the [EPUB](/field-manuals/epub/network_switches.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#network-switches-field-manual).
@@ -904,6 +904,14 @@ The layout:
 | Gateway | A VLAN 20 SVI on both switches sharing one virtual address (`ip virtual-router address` on EOS; VRRP, the Virtual Router Redundancy Protocol, is the standard alternative). |
 | Uplinks | A routed link from each ToR to the core, or an MLAG port-channel to an upstream pair. |
 | MTU and STP | As in the earlier sections: jumbo end to end or 1500 everywhere; the pair as root with BPDU guard on edge ports. |
+
+The figure shows how the pieces connect: every node bonds to both switches, and the switches back each other up over the peer link.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/network_switches-light.svg" alt="A top-of-rack pair for a small Kubernetes cluster as a site plan in three strips. Two switches, tor-a and tor-b, form an MLAG pair: they share MAC and LACP state over a peer link and check each other with a keepalive over the management network. Each node has two data links, one to each switch, bundled into one LACP bond that carries VLAN 20 for nodes and the Kubernetes API and VLAN 30 for storage. Each switch has its own uplink to the core, so the rack survives losing any one cable, port or switch." width="760" height="727" loading="lazy" />
+  <img class="fig-d" src="/diagrams/network_switches-dark.svg" alt="" aria-hidden="true" width="760" height="727" loading="lazy" />
+  <figcaption>Each node's bond has one leg on each switch, so losing a cable, a port or a whole switch leaves the other leg carrying traffic. The keepalive runs over the management network, not the peer link, so each switch can tell a dead peer from a dead peer link.</figcaption>
+</figure>
 
 On each node, a netplan file builds the bond, its tagged VLANs and jumbo frames:
 

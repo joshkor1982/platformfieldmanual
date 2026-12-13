@@ -3,7 +3,7 @@ title: "Regular Expressions Field Manual"
 description: "Syntax, flavor traps, catastrophic backtracking, and worked one-liners for grep, sed, awk, ripgrep, and jq."
 sidebar:
   label: "Regex"
-  order: 107
+  order: 113
 ---
 
 Download the [Regex PDF](/field-manuals/regex.pdf) for offline use, the [EPUB](/field-manuals/epub/regex.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#regular-expressions-field-manual).
@@ -33,7 +33,13 @@ Most surprising regex behavior comes from one split in how engines work. Knowing
 
 A **backtracking engine** tries one path through the pattern at a time. At each choice point (alternation, or a quantifier that could match more or fewer times) it picks a branch, remembers the other options, and goes back to try them when the branch fails. Perl, PCRE2, Python, JavaScript, Java, Ruby, and .NET all work this way. The same mechanism gives them their extra features (backreferences, lookarounds, conditionals) and their risk: on some inputs the search time has no upper bound.
 
-An **automata engine** compiles the pattern into a finite state machine that reads the input once and tracks every possible match state at the same time. It never retries, so matching time grows in proportion to the input length for every pattern the engine accepts. The RE2-class engines (RE2, Go's `regexp`, and Rust's `regex` crate, which is the engine inside ripgrep) work this way. The cost is features: they have no backreferences and no lookarounds. This is a design decision, and no flag turns those features on.
+An **automata engine** compiles the pattern into a finite state machine that reads the input once and tracks every possible match state at the same time. It never retries, so matching time grows in proportion to the input length for every pattern the engine accepts. The RE2-class engines (RE2, Go's `regexp`, and Rust's `regex` crate, which is the engine inside ripgrep) work this way. The cost is features: they have no backreferences and no lookarounds. This is a design decision, and no flag turns those features on. The figure shows both families running the same pattern against a subject it cannot match.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/regex-light.svg" alt="How the two regex engine families run the same pattern, (a+)+$, against a run of a characters followed by !. A backtracking engine (PCRE2, Python, JavaScript, Java) tries one branch and saves the other choices; when the branch fails it backs up to the last saved choice and tries again. That retry loop is what gives it backreferences and lookarounds, and it is also why the time has no upper bound: this pattern has 2^(n-1) ways to split n characters, so every added character doubles the work. An automata engine (RE2, Go regexp, Rust regex, ripgrep) compiles the pattern once into a state machine and reads the input a single time, tracking every possible match state at once. It never retries, so time grows in step with input length, and it has no backreferences and no lookarounds." width="760" height="384" loading="lazy" />
+  <img class="fig-d" src="/diagrams/regex-dark.svg" alt="" aria-hidden="true" width="760" height="384" loading="lazy" />
+  <figcaption>The backtracking engine loops back to a saved choice every time a branch fails, and that loop is where both its extra features and its unbounded run time come from. The automata engine has no loop: it reads the input once, so its time grows only with input length.</figcaption>
+</figure>
 
 The families also differ in which match they report when several alternatives can match at the same position. A **leftmost-first** engine (every engine in this manual except the POSIX tools) reports the first alternative, in pattern order, that leads to a match. A **leftmost-longest** engine (POSIX `grep`, `sed` and `awk`) reports the longest match.
 

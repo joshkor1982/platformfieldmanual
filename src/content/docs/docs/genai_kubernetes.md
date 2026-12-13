@@ -3,7 +3,7 @@ title: "Generative AI on Kubernetes Field Manual"
 description: "Run generative AI as a platform service on Kubernetes: schedule and share GPUs, serve models with vLLM, KServe and llm-d, autoscale on queue depth, cache and sign model weights, and operate the stack on a disconnected network."
 sidebar:
   label: "Generative AI on Kubernetes"
-  order: 119
+  order: 125
 ---
 
 Download the [Generative AI on Kubernetes PDF](/field-manuals/genai_kubernetes.pdf) for offline use, the [EPUB](/field-manuals/epub/genai_kubernetes.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#generative-ai-on-kubernetes-field-manual).
@@ -37,7 +37,13 @@ Every request has two phases whose names appear in metrics. **Prefill** reads th
 | Data | Weights, caches and vectors | OCI (Open Container Initiative) registry, PersistentVolumeClaims (PVCs), pgvector, Qdrant |
 | Operations | Metrics, supply chain, disconnected install | DCGM Exporter, Sigstore model signing, Zarf |
 
-A concrete example: a team wants a help-desk chat model. You install the GPU Operator once, so GPU nodes advertise `nvidia.com/gpu`. You deploy vLLM serving `Qwen/Qwen2.5-7B-Instruct` on one GPU with its weights cached on a volume. KEDA, the event-driven autoscaler, adds a replica when more than five requests wait. [Grafana](/docs/grafana/) shows TTFT beside GPU memory, and the team's namespace has a two-GPU quota. Each later section expands one part of that picture.
+A concrete example: a team wants a help-desk chat model. You install the GPU Operator once, so GPU nodes advertise `nvidia.com/gpu`. You deploy vLLM serving `Qwen/Qwen2.5-7B-Instruct` on one GPU with its weights cached on a volume. KEDA, the event-driven autoscaler, adds a replica when more than five requests wait. [Grafana](/docs/grafana/) shows TTFT beside GPU memory, and the team's namespace has a two-GPU quota. Each later section expands one part of that picture. The figure shows that picture with an inference gateway in front, the routing layer from the table.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/genai_kubernetes-light.svg" alt="A generative AI platform on Kubernetes as a site plan in three strips. A team's app sends an OpenAI-style request to the inference gateway. For each request the gateway asks the endpoint picker which model server should answer, and the picker reads each vLLM pod's queue depth and KV cache usage. The gateway then forwards the request to the chosen vLLM pod on port 8000. Each vLLM pod holds one GPU and loads the model weights from a cached volume. Prometheus scrapes every pod's metrics, and KEDA queries Prometheus for waiting requests and adds a replica when more than five wait." width="760" height="499" loading="lazy" />
+  <img class="fig-d" src="/diagrams/genai_kubernetes-dark.svg" alt="" aria-hidden="true" width="760" height="499" loading="lazy" />
+  <figcaption>The request path in red goes from the team app through the gateway to one vLLM pod, after the endpoint picker chooses the pod with the shortest queue and most free KV cache. Scaling runs on a separate loop: Prometheus reads each pod's queue, and KEDA adds a replica when requests start to wait.</figcaption>
+</figure>
 
 ## Deploy a GPU Inference Stack
 

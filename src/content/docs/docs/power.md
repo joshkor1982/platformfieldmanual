@@ -3,7 +3,7 @@ title: "Power Field Manual"
 description: "Read a power label, budget a kit's power and cooling for any country, size a UPS and its runtime, keep running on generators and dirty power, shut hosts down cleanly with NUT, watch UPS health in Prometheus, and ship batteries within the rules."
 sidebar:
   label: "Power"
-  order: 36
+  order: 41
 ---
 
 Download the [Power PDF](/field-manuals/power.pdf) for offline use, the [EPUB](/field-manuals/epub/power.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#power-field-manual).
@@ -354,6 +354,14 @@ When mains fails, the UPS reports `OB` (on battery). When it reports `LB` (low b
 5. The UPS cuts power to everything it feeds. When mains returns, it waits `ondelay` seconds and restores power, and every host starts as if it had been unplugged.
 
 Cutting power in step 5 is deliberate: a host that shut itself down cleanly otherwise waits for its power button.
+
+The figure shows these parts on a small site, laid out in the order they stop.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/power-light.svg" alt="One UPS and the hosts it feeds, drawn as three areas read left to right in shutdown order. On the left, a workload host and a storage host each run upsmon as NUT secondaries. Both connect through the network switch to upsd on the NUT primary, on TCP port 3493. The switch is on the UPS too, because a secondary that loses contact while on battery shuts down. On the right, the NUT primary is cabled to the UPS over USB: its driver reads the UPS status, OB for on battery and LB for low battery. The workload host stops first, after a timer on battery; the storage host stops when the UPS goes critical; the primary stops last and, at the end of its shutdown, tells the UPS to cut power to everything it feeds." width="760" height="379" loading="lazy" />
+  <img class="fig-d" src="/diagrams/power-dark.svg" alt="" aria-hidden="true" width="760" height="379" loading="lazy" />
+  <figcaption>Every secondary reaches upsd on the primary through the switch, so the switch must stay on the UPS. Only the primary talks to the UPS, and it stops last.</figcaption>
+</figure>
 
 ### Order the Shutdown: Workloads, Storage, Network
 

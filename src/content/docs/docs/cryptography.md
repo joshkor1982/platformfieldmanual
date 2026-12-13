@@ -3,7 +3,7 @@ title: "Cryptography Field Manual"
 description: "What hashing, encryption and signing each prove, which algorithms to pick, how to store passwords, where randomness comes from, what post-quantum means today, and the openssl command for each."
 sidebar:
   label: "Cryptography"
-  order: 55
+  order: 60
 ---
 
 Download the [Cryptography PDF](/field-manuals/cryptography.pdf) for offline use, the [EPUB](/field-manuals/epub/cryptography.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cryptography-field-manual).
@@ -147,7 +147,13 @@ A plain hash needs no key, and an HMAC needs one shared secret. The rest of the 
 
 **Symmetric** cryptography uses one secret key for both directions: encrypt and decrypt, or tag and check. It is fast, and it carries your data: every TLS session, VPN tunnel and encrypted disk uses a symmetric cipher for the bulk data.
 
-**Asymmetric** (public key) cryptography gives each party a key pair: a private key that never leaves its owner, and a public key anyone can have. You never encrypt bulk data directly with a public key, because public-key operations are far slower than a symmetric cipher and their outputs are large. Instead you use the public key to agree on or wrap a fresh symmetric key, then encrypt the data with that symmetric key. This pattern is **hybrid encryption**, and TLS, SSH, age and PGP all work this way.
+**Asymmetric** (public key) cryptography gives each party a key pair: a private key that never leaves its owner, and a public key anyone can have. You never encrypt bulk data directly with a public key, because public-key operations are far slower than a symmetric cipher and their outputs are large. Instead you use the public key to agree on or wrap a fresh symmetric key, then encrypt the data with that symmetric key. This pattern is **hybrid encryption**, and TLS, SSH, age and PGP all work this way. The figure follows one file through age.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cryptography-light.svg" alt="Hybrid encryption of one file, the way age does it. The sender generates a fresh random 32-byte file key. 1: the sender encrypts the file with that key using ChaCha20-Poly1305, an AEAD cipher, which produces ciphertext with an authentication tag. 2: the sender wraps the file key to the recipient&#39;s public key. 3: two things cross the wire: the wrapped file key in the file header, and the ciphertext with its tag in the file body. The file key itself never travels. 4: the recipient unwraps the file key with their private key. 5: with the same file key, the recipient decrypts the body and checks the tag; a changed file fails the check and is rejected." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cryptography-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>The public key only wraps a 32-byte file key; the fast symmetric cipher carries the data. Only the wrapped key and the ciphertext cross the wire, and a changed file fails the tag check.</figcaption>
+</figure>
 
 The table uses three more terms. FIPS 140 is the US federal standard for validated cryptographic modules; a "FIPS system" may use only approved algorithms (the [Compliance Field Manual](/docs/compliance/) covers it). An **HSM** (hardware security module) is a device that stores keys and signs with them without ever releasing them. The **public web PKI** (public key infrastructure) is the set of public certificate authorities that browsers trust.
 

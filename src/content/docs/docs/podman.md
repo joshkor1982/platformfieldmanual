@@ -3,7 +3,7 @@ title: "Podman Field Manual"
 description: "Daemonless, rootless containers with Podman: pods, SELinux volumes, pasta networking, Quadlet systemd units, auto-update, and the Podman machine VM on macOS and Windows."
 sidebar:
   label: "Podman"
-  order: 14
+  order: 18
 ---
 
 Download the [Podman PDF](/field-manuals/podman.pdf) for offline use, the [EPUB](/field-manuals/epub/podman.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#podman-field-manual).
@@ -23,6 +23,12 @@ Three consequences shape the rest of this manual:
 - **Rootless is the normal case.** Run `podman` as an ordinary user and it runs containers inside a **user namespace**: a kernel feature that maps root inside the container to your own UID on the host, and maps the other container UIDs onto a block of spare host IDs reserved for you (your **subordinate ID range**). The [Docker Field Manual](/docs/docker/#rootful-and-rootless) explains the model. Run `podman` with `sudo` and you get a separate, rootful set of images and containers. For example, an image you pull as yourself does not appear in `sudo podman images`.
 - **systemd supervises long-lived containers.** With no daemon to restart them, Podman hands services to systemd through **Quadlet**, a tool that turns short unit files into ordinary systemd services.
 - **Pods are built in.** A **pod** is a group of containers that share one network namespace, the same idea as a Kubernetes pod. Podman reads and writes Kubernetes YAML.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/podman-light.svg" alt="How rootless Podman starts one container, with no daemon. 1: you type podman run, or at boot systemd starts a service that Quadlet generated from a .container file, and that service runs podman. podman runs as your user. It pulls the image from a registry if it is missing and keeps the layers in your own storage under ~/.local/share/containers. 2: podman starts one conmon process for the container and then exits. 3: conmon calls the OCI runtime, crun, which 4: creates the container in your user namespace, where root inside the container is your own UID on the host. conmon stays running to watch the container and collect its exit code." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/podman-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Follow the red path: podman does its work as your user and exits, and only conmon stays behind with the container. Nothing in the path is a root-owned daemon, which is why systemd, not Podman, restarts services.</figcaption>
+</figure>
 
 Two related tools share Podman's storage and configuration. **Buildah** builds images; `podman build` uses it. **Skopeo** copies images between registries and archives.
 

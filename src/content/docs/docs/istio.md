@@ -3,7 +3,7 @@ title: "Istio Field Manual"
 description: "Install Istio in sidecar or ambient mode, onboard workloads, prove mTLS, route and authorize traffic, upgrade by revision, and debug the proxies."
 sidebar:
   label: "Istio"
-  order: 7
+  order: 11
 ---
 
 Download the [Istio PDF](/field-manuals/istio.pdf) for offline use, the [EPUB](/field-manuals/epub/istio.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#istio-field-manual).
@@ -29,6 +29,14 @@ Istio has a control plane and a data plane:
 | Sidecar mode | Istio injects an Envoy container (`istio-proxy`) into every pod. Each pod's proxy handles its L4 and L7 traffic. |
 | Ambient mode | No proxy inside the pod. A per-node proxy called ztunnel (zero-trust tunnel) handles L4 traffic and mTLS; an optional Envoy-based waypoint proxy handles L7 for a namespace or service. Ambient mode has been generally available since Istio 1.24. |
 | HBONE | HTTP-Based Overlay Network Environment: the mTLS tunnel, on port 15008, that ambient proxies use to carry traffic between nodes. |
+
+The figure shows both modes side by side, with every proxy fetching its configuration and certificate from istiod.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/istio-light.svg" alt="An Istio mesh as a site plan in three strips. In the middle strip, istiod turns mesh resources into proxy configuration and acts as the certificate authority. Every proxy dials istiod on port 15012 to fetch its configuration over xDS and its workload certificate. In the sidecar strip at the back, pod A and pod B each carry an istio-proxy Envoy container, and pod A's proxy calls pod B's proxy over mTLS. In the ambient strip at the front, the pods carry no proxy. Pod A's traffic goes to the ztunnel on its node, which carries it in an HBONE mTLS tunnel on port 15008 to the ztunnel on pod B's node, which hands it to pod B." width="760" height="381" loading="lazy" />
+  <img class="fig-d" src="/diagrams/istio-dark.svg" alt="" aria-hidden="true" width="760" height="381" loading="lazy" />
+  <figcaption>Every proxy dials istiod on port 15012 for configuration and certificates. In sidecar mode the proxy rides inside each pod; in ambient mode the pods carry no proxy and a ztunnel on each node carries the call over HBONE.</figcaption>
+</figure>
 
 Every workload's identity is a SPIFFE ID (SPIFFE, the Secure Production Identity Framework for Everyone, is a standard format for workload identities) derived from its Kubernetes service account, for example `spiffe://cluster.local/ns/shop/sa/frontend`. Policies name callers by that identity, written without the scheme as `cluster.local/ns/shop/sa/frontend`. The [SPIRE Field Manual](/docs/spire/) covers SPIFFE and using SPIRE as Istio's identity source.
 

@@ -3,7 +3,7 @@ title: "Moving Data Field Manual"
 description: "Move bytes reliably and prove they arrived intact: rsync as the worked example, scp and sftp, bad links, checksum manifests, object stores with rclone and s5cmd, air gaps, and big files."
 sidebar:
   label: "Moving Data"
-  order: 84
+  order: 89
 ---
 
 Download the [Moving Data PDF](/field-manuals/moving_data.pdf) for offline use, the [EPUB](/field-manuals/epub/moving_data.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#moving-data-field-manual).
@@ -54,7 +54,13 @@ rsync is the default tool for moving a directory tree between two systems. It do
 
 ### How rsync Sends Only What Changed
 
-Over a network, rsync does not resend a changed file whole. It uses the **delta transfer** algorithm instead. The receiver splits its existing copy into blocks and sends a checksum of each block. The sender slides a rolling checksum (one that is cheap to update one byte at a time) through the new version to find which of those blocks it already contains. Only the data the receiver does not have crosses the link.
+Over a network, rsync does not resend a changed file whole. It uses the **delta transfer** algorithm instead. The receiver splits its existing copy into blocks and sends a checksum of each block. The sender slides a rolling checksum (one that is cheap to update one byte at a time) through the new version to find which of those blocks it already contains. Only the data the receiver does not have crosses the link. The figure shows the order of those steps for a file with one changed block.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/moving_data-light.svg" alt="rsync delta transfer of one changed file. The receiver already holds an old copy made of blocks A, B, C and D; the sender has a new version A, B, X, D. 1: the receiver splits its old copy into blocks and computes a checksum of each block. 2: those block checksums cross the link to the sender. 3: the sender slides a rolling checksum through the new version, byte by byte, and finds blocks A, B and D, which the receiver already has. 4: only a short delta crosses the link: copy A, B and D from the old copy, plus the literal bytes of X. 5: the receiver builds the new copy from its own old blocks and those new bytes, then checks a whole-file checksum." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/moving_data-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Only the block checksums and a short delta cross the link. The receiver rebuilds the new file mostly from blocks it already holds, so one changed block costs little more than that block plus the checksums.</figcaption>
+</figure>
 
 For example, if you change one line of a large log file, rsync sends kilobytes instead of gigabytes. Between two paths on the same machine, rsync skips the delta transfer and copies whole files, because on a fast local disk the delta costs more than it saves.
 

@@ -3,7 +3,7 @@ title: "Harnesses, Graphs, and Loops Field Manual"
 description: "Build an agent loop from zero, decide when a harness SDK, a graph framework or a durable workflow engine earns its place, and run agents in production with budgets, checkpoints, evals and traces."
 sidebar:
   label: "Harnesses, Graphs, and Loops"
-  order: 121
+  order: 127
 ---
 
 Download the [Harnesses, Graphs, and Loops PDF](/field-manuals/agent_harnesses.pdf) for offline use, the [EPUB](/field-manuals/epub/agent_harnesses.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#harnesses-graphs-and-loops-field-manual).
@@ -22,6 +22,12 @@ A model call, one request to a large language model (LLM), is stateless: text go
 - **Harness**: everything around the loop that makes it usable: the tool registry, context management (what goes into each call), permissions, retries, state between sessions, and logging. A coding assistant in your terminal is a harness. So is an agent SDK, a library you build your own harness on.
 - **Graph orchestration**: the control flow is a graph you draw in code. Nodes are steps (a model call, a tool call, a human approval), edges say what runs next, and a shared state object travels between them. A state machine is the same idea with the states named explicitly.
 - **Durable execution**: a workflow engine records the result of every step in a persisted history, so a run that crashes resumes from its last completed step on another machine instead of starting over.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/agent_harnesses-light.svg" alt="The agent loop. The harness, your code, keeps the transcript of every message so far. 1: it sends the whole transcript to the model, which keeps nothing between calls. 2: the model replies. The harness checks the reply: if it asks for tools and no budget has run out, 3: the harness runs each requested tool, and 4: appends each result to the transcript, then sends it all again. 5: the run stops when a reply asks for no tools, or when a cap fires: the step cap, the token budget, the time budget, the repeat detector or the external kill switch." width="760" height="390" loading="lazy" />
+  <img class="fig-d" src="/diagrams/agent_harnesses-dark.svg" alt="" aria-hidden="true" width="760" height="390" loading="lazy" />
+  <figcaption>Every pass sends the whole transcript to the model, because the model keeps nothing between calls. Only your code decides to run a tool or to stop, so the caps live in the harness, not in the model.</figcaption>
+</figure>
 
 A concrete example makes the difference visible. Take the task "find out why last night's backup job failed and open a ticket". As a **loop**, the model decides to call `get_job_status`, reads the result, decides to call `get_pod_logs`, reads that, and writes a summary; you did not choose the order. As a **graph**, you wire four fixed nodes: fetch status, fetch logs, summarize with the model, and wait for a human before opening the ticket; the model only fills in one node. As a **durable workflow**, either shape runs inside an engine that remembers the logs were already fetched, so a pod eviction during the summary does not fetch them again or open a second ticket.
 

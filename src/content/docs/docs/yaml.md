@@ -3,7 +3,7 @@ title: "YAML Field Manual"
 description: "Read and write YAML the way Kubernetes, Helm and Compose parse it: scalars and quoting, multi-line strings, anchors and merge keys, YAML 1.1 versus 1.2, indentation errors, yamllint, and schema validation."
 sidebar:
   label: "YAML"
-  order: 106
+  order: 112
 ---
 
 Download the [YAML PDF](/field-manuals/yaml.pdf) for offline use, the [EPUB](/field-manuals/epub/yaml.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#yaml-field-manual).
@@ -36,7 +36,13 @@ ports:
 
 It means the same as this JSON: `{"name": "web", "replicas": 3, "ports": [80, 443]}`. YAML 1.2 is designed so that every JSON document is also valid YAML, so you can paste JSON into a YAML file.
 
-One idea explains most YAML surprises: **the parser, not you, decides the type of an unquoted value**. `replicas: 3` is the number 3, `tag: 1.10` is the number 1.1, and in some tools `country: NO` is the boolean false. The rules for that decision changed between YAML 1.1 and YAML 1.2, and the tools you use do not all follow the same version. Most of this manual is about writing values so that every parser reads them the way you meant.
+One idea explains most YAML surprises: **the parser, not you, decides the type of an unquoted value**. `replicas: 3` is the number 3, `tag: 1.10` is the number 1.1, and in some tools `country: NO` is the boolean false. The rules for that decision changed between YAML 1.1 and YAML 1.2, and the tools you use do not all follow the same version. Most of this manual is about writing values so that every parser reads them the way you meant. The figure shows one plain value read by two parsers, and the quoted form that every parser reads alike.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/yaml-light.svg" alt="How a parser types the value yes. The plain line answer: yes goes to two kinds of parser. A YAML 1.1 parser, such as PyYAML, kubectl or Helm, matches yes against its boolean pattern and produces the boolean true, so a field that expects a string, such as a ConfigMap value, fails. A YAML 1.2 core schema parser, such as ruamel.yaml, has no such pattern and produces the string yes. The quoted line answer: &quot;yes&quot; skips the type patterns in every parser and always produces the string yes." width="760" height="356" loading="lazy" />
+  <img class="fig-d" src="/diagrams/yaml-dark.svg" alt="" aria-hidden="true" width="760" height="356" loading="lazy" />
+  <figcaption>The same plain yes becomes a boolean in a YAML 1.1 parser and a string in a YAML 1.2 parser. Quoting the value takes the decision away from the parser, so every tool reads a string.</figcaption>
+</figure>
 
 ## Write Mappings and Sequences
 

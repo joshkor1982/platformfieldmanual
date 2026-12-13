@@ -3,7 +3,7 @@ title: "Trivy Field Manual"
 description: "Scan images, code, configuration, and clusters, then gate the pipeline on what you find."
 sidebar:
   label: "Trivy"
-  order: 58
+  order: 63
 ---
 
 Download the [Trivy PDF](/field-manuals/trivy.pdf) for offline use, the [EPUB](/field-manuals/epub/trivy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#trivy-field-manual).
@@ -26,6 +26,14 @@ Every Trivy job has the same shape:
 - Pick the scanners: `vuln` (known vulnerabilities), `misconfig` (checks on infrastructure as code, the files that describe servers, clusters, and cloud resources), `secret` (credentials in files), `license`, and the experimental `crypto` scanner (added in v0.75) that lists the certificates and keys in an image.
 - Filter the findings down to what you act on.
 - Write a report or return an exit code.
+
+The figure shows that shape for one scan job, with the databases Trivy reads along the way.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/trivy-light.svg" alt="One Trivy scan job. Trivy pulls its databases from a registry, mirror.gcr.io first and ghcr.io as a fallback, into the local cache whenever the cached copy is stale. 1: Trivy takes the target, such as an image, a directory, an SBOM, or a cluster, and lists the packages and files inside. 2: the scanners, such as vuln, misconfig, secret, and license, check that list against the cached databases and checks. 3: filters such as --severity and .trivyignore cut the findings down to what you act on. 4: Trivy writes a report. 5: Trivy returns an exit code, which is 0 unless you set --exit-code, and that code is what fails the pipeline." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/trivy-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The databases arrive from a registry before the scan, so findings are only as fresh as the cache. The report and the exit code come out of the same filter, but only the exit code can stop a pipeline.</figcaption>
+</figure>
 
 The sections below follow that order: install, the databases, each target and scanner, filtering, reports, and gates. The long-running forms of Trivy (the Operator and a shared server) come after that.
 

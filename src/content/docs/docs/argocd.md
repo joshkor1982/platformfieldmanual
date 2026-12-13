@@ -3,7 +3,7 @@ title: "Argo CD Field Manual"
 description: "Install Argo CD, then create, sync, diff, roll back, and debug GitOps Applications with the argocd CLI."
 sidebar:
   label: "Argo CD"
-  order: 73
+  order: 78
 ---
 
 Download the [Argo CD PDF](/field-manuals/argocd.pdf) for offline use, the [EPUB](/field-manuals/epub/argocd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#argo-cd-field-manual).
@@ -38,6 +38,14 @@ Argo CD runs as a few components in the `argocd` namespace:
 - Dex (`argocd-dex-server`) connects Argo CD to your single sign-on (SSO) provider.
 - The ApplicationSet controller generates Applications from templates.
 - The notifications controller sends alerts about Application events.
+
+The figure shows how the repo server, the application controller and the API server connect to Git, to you and to the clusters, and which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/argocd-light.svg" alt="Argo CD as a site plan. Git and you sit outside the clusters. Inside the cluster where Argo CD runs, the repo server clones the repository from Git and renders the manifests. The application controller asks the repo server for those rendered manifests, compares them with the live objects, and applies the difference: to the cluster it runs in, called in-cluster at kubernetes.default.svc, and to each registered other cluster through that cluster's argocd-manager ServiceAccount. You run the argocd CLI, which calls the API server over HTTPS. Every red arrow starts inside Argo CD: it pulls from Git and applies to the clusters, and nothing in Git pushes into a cluster." width="760" height="400" loading="lazy" />
+  <img class="fig-d" src="/diagrams/argocd-dark.svg" alt="" aria-hidden="true" width="760" height="400" loading="lazy" />
+  <figcaption>Every red arrow starts inside Argo CD: the repo server pulls from Git, and the application controller applies to its own cluster and to each registered cluster. Nothing in Git pushes into a cluster.</figcaption>
+</figure>
 
 Access is controlled by role-based access control (RBAC): rules that say which user or group may do which action on which object.
 

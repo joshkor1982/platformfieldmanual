@@ -3,7 +3,7 @@ title: "Capacity Math Field Manual"
 description: "Answer will it fit, how long will it last and how much hardware to order in minutes: units, disk and retention, storage redundancy, IOPS, memory, CPU, node counts, network transfer time, power and growth."
 sidebar:
   label: "Capacity Math"
-  order: 37
+  order: 42
 ---
 
 Download the [Capacity Math PDF](/field-manuals/capacity_math.pdf) for offline use, the [EPUB](/field-manuals/epub/capacity_math.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#capacity-math-field-manual).
@@ -26,7 +26,13 @@ The whole manual rests on three ideas:
 | Rate times time | Most storage and network questions are a rate (GB per day, Mbps) multiplied or divided by a time. Make the units agree first. |
 | Headroom | The gap you keep on purpose: for spikes, for a failed node's work, for a rebuild, and for the weeks it takes to buy more. |
 
-A concrete example: a team plans "30 days of logs at 100 GB a day, so a 3 TB disk." The disk holds 2.73 TiB as the operating system counts it, the storage keeps three replicas, the filesystem reserves space, and the storage refuses new replicas well before full. The real requirement is over four times the first answer. The sections below show where each factor comes from.
+A concrete example: a team plans "30 days of logs at 100 GB a day, so a 3 TB disk." The disk holds 2.73 TiB as the operating system counts it, the storage keeps three replicas, the filesystem reserves space, and the storage refuses new replicas well before full. The real requirement is over four times the first answer. The figure follows the example one factor at a time, assuming Longhorn on ext4; the sections below show where each factor comes from.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/capacity_math-light.svg" alt="How a demand becomes a raw disk order, using 30 days of logs at 100 GB a day. 1: 100 GB a day kept for 30 days is 3 TB of data. 2: three replicas make it 9 TB. 3: ext4 reserves 5 percent for root, so divide by 0.95 for about 9.5 TB. 4: Longhorn stops placing replicas below 25 percent free, so divide by 0.75. 5: the raw disk to buy is about 12.6 TB, over four times the data. The first guess, a 3 TB disk, holds about 7 days of these logs, not 30." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/capacity_math-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Each factor multiplies or divides the running total, so 3 TB of logs becomes a 12.6 TB raw disk order. Skip the factors and the 3 TB disk fills in about a week.</figcaption>
+</figure>
 
 ## Fast Answers
 

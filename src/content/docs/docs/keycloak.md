@@ -3,7 +3,7 @@ title: "Keycloak Field Manual"
 description: "OAuth 2.0 and OpenID Connect from zero, then running Keycloak: realms, clients, users, tokens, kcadm.sh administration and the failures you meet in production."
 sidebar:
   label: "Keycloak"
-  order: 47
+  order: 52
 ---
 
 Download the [Keycloak PDF](/field-manuals/keycloak.pdf) for offline use, the [EPUB](/field-manuals/epub/keycloak.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#keycloak-field-manual).
@@ -75,7 +75,13 @@ A flow (OAuth calls it a grant) is the sequence a client follows to get tokens. 
 | Implicit | Old single-page apps | Do not use. |
 | Resource owner password credentials | Apps that collect the user's password themselves | Must not be used. Keycloak calls it "direct access grants"; keep it off except for test clients. |
 
-In the authorization code flow, the client redirects the browser to the issuer with its client ID, redirect URI, scopes, a random `state` value and a PKCE challenge. After login, the issuer redirects back with a one-time code. The client sends the code, its PKCE verifier and, if confidential, its secret to the token endpoint and receives tokens. RFC 9700 also requires the issuer to compare redirect URIs by exact string match, which is why most redirect failures are a single character.
+In the authorization code flow, the client redirects the browser to the issuer with its client ID, redirect URI, scopes, a random `state` value and a PKCE challenge. After login, the issuer redirects back with a one-time code. The client sends the code, its PKCE verifier and, if confidential, its secret to the token endpoint and receives tokens. RFC 9700 also requires the issuer to compare redirect URIs by exact string match, which is why most redirect failures are a single character. The figure follows one login against Keycloak, from the first redirect to the API call.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/keycloak-light.svg" alt="The authorization code flow with PKCE against Keycloak. 1: the webapp creates a random state value and a PKCE challenge and redirects the browser to the Keycloak login page at the realm's auth endpoint. 2: after the password and one-time code, Keycloak redirects the browser back to the webapp's registered redirect URI with a one-time code and the state. 3: the webapp sends the code and its PKCE verifier, plus its secret if it is a confidential client, straight to the Keycloak token endpoint. 4: Keycloak returns an access token, an ID token and a refresh token; the ID token stays with the webapp. 5: the webapp calls the API with the access token. 6: the API checks the token's signature against the public keys it fetches and caches from the realm's JWKS URL, then checks iss, aud and exp." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/keycloak-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The browser carries only redirects and the one-time code; the tokens come back on a direct call from the webapp to Keycloak. The API never sees the login, it only needs the realm's public keys to check a token.</figcaption>
+</figure>
 
 ## Install and Run the Server
 

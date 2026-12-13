@@ -3,7 +3,7 @@ title: "AWS Field Manual"
 description: "AWS in plain words: how accounts, Regions and IAM fit together, the services you meet every week, the CLI, the bills that surprise you, and the same service on Google Cloud and Azure."
 sidebar:
   label: "AWS"
-  order: 78
+  order: 83
 ---
 
 Download the [AWS PDF](/field-manuals/aws.pdf) for offline use, the [EPUB](/field-manuals/epub/aws.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#aws-field-manual).
@@ -18,7 +18,13 @@ It was checked against AWS documentation, the AWS products page and AWS What's N
 
 AWS is a public cloud: you rent computing, storage, databases and networking from Amazon through an API, pay for what you use, and never touch the hardware. Every action, whether a click in the web console, a CLI command or a Terraform apply, becomes an authenticated API call to a service endpoint such as `ec2.us-east-1.amazonaws.com`.
 
-Three ideas carry the rest of this manual. An **account** is the container that owns resources and receives the bill. A **Region** is the geographic location where those resources run. **IAM** (Identity and Access Management) decides which identity may call which API on which resource. For example, "create a virtual machine" means: in account 111122223333, in Region `eu-west-1`, an IAM role that is allowed `ec2:RunInstances` calls the EC2 API.
+Three ideas carry the rest of this manual. An **account** is the container that owns resources and receives the bill. A **Region** is the geographic location where those resources run. **IAM** (Identity and Access Management) decides which identity may call which API on which resource. For example, "create a virtual machine" means: in account 111122223333, in Region `eu-west-1`, an IAM role that is allowed `ec2:RunInstances` calls the EC2 API. The figure follows that call from your terminal to a running instance.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/aws-light.svg" alt="One AWS API call that creates a virtual machine in account 111122223333. 1: the AWS CLI on your machine asks the regional AWS STS endpoint to assume a role and gets temporary credentials. 2: the CLI signs a RunInstances call with those credentials and sends it over HTTPS to the regional EC2 endpoint in eu-west-1. 3: the endpoint asks IAM, a global service, whether the role's policies and any SCP allow the call. 4: if they do, EC2 launches the instance in one Availability Zone, eu-west-1a. A second zone, eu-west-1b, is a separate data center in the same Region where you can run a copy to survive the loss of the first." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/aws-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Notice that the CLI never sends a password: it trades its sign-in for temporary credentials from STS, and the regional EC2 endpoint checks those against IAM before it creates anything. Global services such as IAM serve every Region, while the instance lives in a single Availability Zone.</figcaption>
+</figure>
 
 If you know Google Cloud or Azure, the account plays the role of a Google Cloud project or an Azure subscription. The [Google Cloud manual](/docs/gcp/) and the [Azure manual](/docs/azure/) cover those platforms, and the service map near the end of this manual lines up all three.
 

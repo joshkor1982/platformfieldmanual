@@ -3,7 +3,7 @@ title: "Software Teams Field Manual"
 description: "Agile and XP without the ceremony: what each practice buys, Scrum versus Kanban, trunk-based development, review as teaching, the five DORA metrics, team topologies, and how team practice fails."
 sidebar:
   label: "Software Teams"
-  order: 115
+  order: 121
 ---
 
 Download the [Software Teams PDF](/field-manuals/software_teams.pdf) for offline use, the [EPUB](/field-manuals/epub/software_teams.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#software-teams-field-manual).
@@ -171,7 +171,13 @@ Two rules matter most:
 
 ## Trunk-Based Development Versus Long-Lived Branches
 
-The board controls how work flows through the team; the branching model controls how code flows into the mainline. Both decide how big each batch of change is.
+The board controls how work flows through the team; the branching model controls how code flows into the mainline. Both decide how big each batch of change is. The figure follows one change from the board to users.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/software_teams-light.svg" alt="The path of one small change. 1: a developer pulls an item from the Ready column into In progress, where a WIP limit caps how many items are open. 2: the work becomes a small commit on a branch that lives for hours, not weeks. 3: it goes to review as ship, show or ask. 4: it merges into trunk, the one shared mainline, and the ten-minute CI build runs. If the build fails, the team fixes or reverts within minutes. 5: a green build deploys to production with the feature flag off. 6: switching the flag on releases the feature without deploying again. Change lead time runs from commit to deploy; cycle time runs from pull to release." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/software_teams-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Notice that the change stays small at every step, and that deploying and releasing are separate: the code reaches production with its flag off, and switching the flag on releases it.</figcaption>
+</figure>
 
 **Trunk-based development** means everyone integrates their work into one shared mainline (the trunk) at least daily. They commit small changes directly, or use branches that live for hours, not weeks. The opposite approach is long-lived feature branches. GitFlow is the most elaborate form: separate develop, release and feature branches that live for weeks. [The Git manual](/docs/git/#branching-and-merging) covers the branch commands.
 

@@ -3,7 +3,7 @@ title: "Platform Triage Field Manual"
 description: "A method for the first hour of a platform failure: find the failing layer, keep the evidence, change one thing, and prove recovery."
 sidebar:
   label: "Platform Triage"
-  order: 97
+  order: 102
 ---
 
 Download the [Platform Triage PDF](/field-manuals/platform_triage.pdf) for offline use, the [EPUB](/field-manuals/epub/platform_triage.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#platform-triage-field-manual).
@@ -18,7 +18,13 @@ Commands were checked on 2026-12-09 against the Kubernetes 1.37 documentation, t
 
 **Triage** is deciding where to look, and in what order, before you change anything. During an outage you feel pressure to act: restart the pod, roll back the release, scale up. Each of those actions changes the system you are trying to understand, and some destroy the evidence that would show the cause.
 
-The method rests on one fact: a request crosses many layers, and a failure in one layer shows up as a symptom in another. For example, a user sees `503 Service Unavailable` from the load balancer. The load balancer works; it has no healthy backend. The backend pods restart again and again (Kubernetes reports this as `CrashLoopBackOff`) because they cannot reach the database. The database refuses connections because its disk is full. The symptom the user sees is three layers away from the cause.
+The method rests on one fact: a request crosses many layers, and a failure in one layer shows up as a symptom in another. For example, a user sees `503 Service Unavailable` from the load balancer. The load balancer works; it has no healthy backend. The backend pods restart again and again (Kubernetes reports this as `CrashLoopBackOff`) because they cannot reach the database. The database refuses connections because its disk is full. The symptom the user sees is three layers away from the cause. The figure shows that chain and the first check at each layer.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/platform_triage-light.svg" alt="A user request fails with 503 Service Unavailable. The load balancer returned it because it has no healthy backend. 1: the backend pods are in CrashLoopBackOff. 2: they crash because the database refuses their connections. 3: the database refuses connections because its disk is full. The user sees the symptom at the entry proxy, three layers above the cause. Beside each layer is its first check: which proxy returned the error, the previous container log, the database connection count, and disk usage and claim events." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/platform_triage-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The 503 at the load balancer is a symptom, not the cause. Follow the first failing dependency down one layer at a time, running each layer's first check, until you reach the full disk.</figcaption>
+</figure>
 
 The rest of the manual uses five ideas:
 

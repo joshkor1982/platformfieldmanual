@@ -3,7 +3,7 @@ title: "Grafana Field Manual"
 description: "Run Grafana 13: data sources and dashboards provisioned as code, the dashboard JSON model, variables, Grafana alerting, reverse proxy setup and database backup."
 sidebar:
   label: "Grafana"
-  order: 96
+  order: 101
 ---
 
 Download the [Grafana PDF](/field-manuals/grafana.pdf) for offline use, the [EPUB](/field-manuals/epub/grafana.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#grafana-field-manual).
@@ -20,7 +20,13 @@ Grafana is a web application that queries other systems and draws the answers as
 
 A concrete example: a "Node Health" dashboard has a panel whose query is the PromQL (Prometheus query language) expression `1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))`. When you open the dashboard, Grafana sends that query to the Prometheus data source for the selected time range and draws one line per host.
 
-Grafana's own state (users, teams, folders, dashboards saved in the UI, service accounts, alert rules and their state, annotations) lives in a small backing database: SQLite by default, or MySQL or PostgreSQL in production. That database is separate from, and unrelated to, the data the dashboards display. Losing it loses your Grafana setup, not your metrics.
+Grafana's own state (users, teams, folders, dashboards saved in the UI, service accounts, alert rules and their state, annotations) lives in a small backing database: SQLite by default, or MySQL or PostgreSQL in production. That database is separate from, and unrelated to, the data the dashboards display. Losing it loses your Grafana setup, not your metrics. The figure shows which side opens each connection: your browser talks only to Grafana, and Grafana does all the querying.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/grafana-light.svg" alt="Grafana as a site plan in three strips. Your browser talks only to the Grafana server on port 3000. In proxy mode the Grafana server, not the browser, sends each panel query to the data sources: Prometheus on port 9090, Loki on port 3100 and PostgreSQL on port 5432. Those systems hold the metrics, logs and rows; Grafana stores none of them. Grafana keeps its own state (users, dashboards saved in the UI, alert rules) in a backing database, SQLite by default or PostgreSQL in production, and reads provisioning YAML files at startup. Firing alerts go out to a contact point such as a Slack webhook." width="760" height="530" loading="lazy" />
+  <img class="fig-d" src="/diagrams/grafana-dark.svg" alt="" aria-hidden="true" width="760" height="530" loading="lazy" />
+  <figcaption>Notice that every arrow to a data source starts at the Grafana server, not the browser. The backing database holds only Grafana's own setup; the metrics, logs and rows stay in the data sources.</figcaption>
+</figure>
 
 Grafana does not collect data either. Collection is the job of Prometheus, the OpenTelemetry Collector (see [the OpenTelemetry manual](/docs/opentelemetry/)), or Grafana Alloy, the distribution of the OpenTelemetry Collector from Grafana Labs, the company that develops Grafana. Alloy replaces Grafana Agent, which reached end of life on 2025-11-01 and no longer receives fixes. If you still run Agent, migrate to Alloy.
 

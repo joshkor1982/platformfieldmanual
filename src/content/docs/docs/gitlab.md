@@ -3,7 +3,7 @@ title: "GitLab Field Manual"
 description: "Write GitLab 19.6 pipelines, run and register runners, drive GitLab from glab and the REST API, and back up and upgrade a self-managed instance."
 sidebar:
   label: "GitLab"
-  order: 70
+  order: 75
 ---
 
 Download the [GitLab PDF](/field-manuals/gitlab.pdf) for offline use, the [EPUB](/field-manuals/epub/gitlab.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#gitlab-field-manual).
@@ -24,7 +24,13 @@ CI/CD in GitLab has three parts:
 - The **GitLab server** reads that file on every push, merge request or schedule, and creates a **pipeline**: the set of jobs that apply to that event, grouped into ordered **stages**.
 - **GitLab Runner** is a separate program, installed wherever you want jobs to run. It asks the server for work, runs each job with an **executor** (for example, in a fresh Docker container), and sends back the log and any files the job saves.
 
-A concrete example: you push a branch and open a merge request. GitLab reads `.gitlab-ci.yml`, creates a pipeline with `build`, `test` and `deploy` jobs, and queues them. A runner whose tags match picks up `build`, runs `make build` in a container, and uploads `dist/` as an **artifact**, a set of files saved to GitLab for later jobs. `test` then runs with that artifact. `deploy` waits for someone to click it.
+A concrete example: you push a branch and open a merge request. GitLab reads `.gitlab-ci.yml`, creates a pipeline with `build`, `test` and `deploy` jobs, and queues them. A runner whose tags match picks up `build`, runs `make build` in a container, and uploads `dist/` as an **artifact**, a set of files saved to GitLab for later jobs. `test` then runs with that artifact. `deploy` waits for someone to click it. The figure shows which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/gitlab-light.svg" alt="GitLab CI/CD as a site plan in three strips. You push commits over HTTPS or SSH to the GitLab server. The server reads .gitlab-ci.yml, creates a pipeline and keeps its state in PostgreSQL, uses Redis for caching and background work, and keeps artifacts in object storage. On a separate runner host, GitLab Runner dials the server over HTTPS to ask for jobs whose tags it matches; the server never connects to the runner. The runner starts each job in a fresh container through its Docker executor, then sends the job log and any artifacts back to the server." width="760" height="485" loading="lazy" />
+  <img class="fig-d" src="/diagrams/gitlab-dark.svg" alt="" aria-hidden="true" width="760" height="485" loading="lazy" />
+  <figcaption>The runner opens the connection and asks the server for work, so a runner works behind a firewall that allows only outbound HTTPS. The server never reaches into the runner host.</figcaption>
+</figure>
 
 `glab` is GitLab's official command-line tool. It does from the terminal what the web interface does: merge requests, pipelines, job logs and configuration checks.
 

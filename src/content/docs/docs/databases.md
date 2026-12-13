@@ -3,7 +3,7 @@ title: "Databases Field Manual"
 description: "Choose the right database family, then run PostgreSQL like an operator: triage, connections, locks, slow queries, vacuum, replication and pgBackRest, plus safe SQLite backups."
 sidebar:
   label: "Databases"
-  order: 81
+  order: 86
 ---
 
 Download the [Databases PDF](/field-manuals/databases.pdf) for offline use, the [EPUB](/field-manuals/epub/databases.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#databases-field-manual).
@@ -18,7 +18,13 @@ Versions, defaults and commands were checked against each project's official doc
 
 A database is the system of record for state that must survive a crash: orders, accounts, configuration, anything an application cannot recompute. It gives you three guarantees a plain file does not. A **transaction** groups several changes so they all happen or none do; moving money between two accounts never leaves one debited and the other not credited. **Durability** means a committed change survives a power cut. **Concurrency control** means two users editing the same row at once get a defined result instead of a corrupt one.
 
-PostgreSQL delivers durability with a **write-ahead log (WAL)**: every change is written to a sequential log and flushed to disk before the data files change, so after a crash the server replays the log to a consistent state. The same log feeds two other features in this manual. **Streaming replication** ships WAL to **standby** servers that follow the **primary** (the one server that accepts writes). **Point-in-time recovery (PITR)** replays archived WAL on top of a backup to reach any chosen moment.
+PostgreSQL delivers durability with a **write-ahead log (WAL)**: every change is written to a sequential log and flushed to disk before the data files change, so after a crash the server replays the log to a consistent state. The same log feeds two other features in this manual. **Streaming replication** ships WAL to **standby** servers that follow the **primary** (the one server that accepts writes). **Point-in-time recovery (PITR)** replays archived WAL on top of a backup to reach any chosen moment. The figure shows the one log feeding all three.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/databases-light.svg" alt="How one write-ahead log does three jobs in PostgreSQL. 1: an application sends a COMMIT and the primary flushes the change to the write-ahead log (WAL) in pg_wal before the commit returns. 2: the primary writes the change into the data files later, at a checkpoint, so after a crash it replays the WAL to reach a consistent state. The same WAL streams to a standby server, which replays it to stay a copy of the primary, and archive_command pushes each finished WAL segment to a pgBackRest repository that also holds full and incremental backups. To recover, a restore takes a backup from the repository and replays archived WAL on top of it up to any chosen moment: point-in-time recovery." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/databases-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Every change reaches the WAL before the data files, and the standby and the backup repository both copy that same log. Notice that the standby replays every change, mistakes included, while the archived WAL lets a restore stop at any moment you choose.</figcaption>
+</figure>
 
 Two ideas from the backup manual apply throughout. The **recovery point objective (RPO)** is how much recent data you can afford to lose, and the **recovery time objective (RTO)** is how long the restore may take. Replication and backups answer different questions: replication keeps you running when a machine dies, and a backup brings data back after someone deletes it. [The Backup and Recovery manual](/docs/backup_recovery/) explains both in full.
 

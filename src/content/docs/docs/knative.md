@@ -3,7 +3,7 @@ title: "Knative Field Manual"
 description: "Install Knative Serving and Eventing in a lab cluster, deploy a scale-to-zero Service, split traffic across Revisions, wire a Source through a Broker and Trigger, and find why a cold start or an event never arrives."
 sidebar:
   label: "Knative"
-  order: 76
+  order: 81
 ---
 
 Download the [Knative PDF](/field-manuals/knative.pdf) for offline use, the [EPUB](/field-manuals/epub/knative.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#knative-field-manual).
@@ -35,6 +35,14 @@ Older articles mention a fourth component, **Knative Build**, which built contai
 In Eventing, a **Source** is an object that reads or receives events from something outside Knative and sends them on as CloudEvents (the standard event envelope described in [Wire Events With Brokers, Triggers And Sources](#wire-events-with-brokers-triggers-and-sources)). A few Sources ship inside the core Eventing release and work as soon as you install it, including PingSource and ApiServerSource. Others, such as the Kafka, RabbitMQ and Redis Sources, live in separate `knative-extensions` repositories and you install each one on its own. Check a Source's own repository before you assume it ships with core Eventing.
 
 Here is how the two components work together. A Service runs a container image and sits at zero pods most of the day. An event arrives at a Broker, and a Trigger forwards it to the Service. Knative's autoscaler starts a pod to handle it, so that first event waits for a cold start. You do not have to use both components. Most platforms start with Serving alone for scale to zero and add Eventing when one event must reach more than one consumer.
+
+The figure shows that cold start path, numbered in order, for a plain HTTP request and for an event.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/knative-light.svg" alt="How Knative serves the first request for a Revision that has zero pods. A client sends an HTTP request to the Kourier gateway, the networking layer. Events take the same path: a PingSource sends a CloudEvent to a Broker, and a Trigger on the Broker POSTs each matching event to the gateway. 1: because the Revision has zero pods, the gateway sends the request to the activator, which holds it. 2: the activator asks the autoscaler for a pod. 3: the autoscaler, which reads load from the queue-proxy sidecar in each Revision pod, starts one pod. 4: when the pod is ready, the activator forwards the held request to it. The autoscaler adds more pods as load grows and scales back to zero after a full stable window with no traffic." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/knative-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>A request or an event reaches the Kourier gateway the same way. When the Revision has zero pods, the activator holds the request until the autoscaler starts a pod, and that wait is the cold start.</figcaption>
+</figure>
 
 Knative is a graduated project of the Cloud Native Computing Foundation (CNCF), the open source foundation that also hosts Kubernetes. CNCF announced the graduation in October 2025.
 

@@ -3,7 +3,7 @@ title: "gRPC Field Manual"
 description: "Define gRPC services with Protocol Buffers, use all four call types, set deadlines and read status codes, secure connections with TLS and mTLS, and deploy a sample service with health checks behind a proxy."
 sidebar:
   label: "gRPC"
-  order: 32
+  order: 37
 ---
 
 Download the [gRPC PDF](/field-manuals/grpc.pdf) for offline use, the [EPUB](/field-manuals/epub/grpc.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#grpc-field-manual).
@@ -20,9 +20,15 @@ gRPC is a remote procedure call (RPC) framework. An RPC lets a program call a fu
 
 The `.proto` file uses **Protocol Buffers** (protobuf), a binary serialization format and an interface definition language, both from Google. A `.proto` file declares **messages** (records with typed, numbered fields) and **services** (methods that take one message and return another). The `protoc` compiler reads the file and, with a plugin for each language, generates the message types, a server interface you implement, and a client stub. Every field has a number, and the number, not the name, identifies the field on the wire. Because of this, a server can add a field or a method and older clients keep working: they skip fields they do not know. This matters most between services that different teams own and release on different schedules.
 
-A small example runs through this whole manual: a `Greeter` service with a method `SayHello` that takes a name and returns a greeting. The `.proto` file is the contract. The generated Go, Python, or Java code on each side lets your program call that contract like a normal function. Later sections add the other three call types, TLS, health checks, and deployment to the same example.
+A small example runs through this whole manual: a `Greeter` service with a method `SayHello` that takes a name and returns a greeting. The `.proto` file is the contract. The generated Go, Python, or Java code on each side lets your program call that contract like a normal function. Later sections add the other three call types, TLS, health checks, and deployment to the same example. The figure shows both halves: the build step that generates code from the contract, and the path one call takes at run time.
 
 gRPC runs over HTTP/2, the second major version of HTTP. HTTP/2 carries many requests at the same time on one TCP connection. gRPC fits a platform as the call convention between your own services, most often inside a cluster where you or another team in your organization control both the caller and the server. It is a poor fit for a public API that browsers and arbitrary web clients call, because those clients expect plain HTTP and JSON. gRPC-Web and gRPC-Gateway translate between the two, and this manual does not cover them.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/grpc-light.svg" alt="How one gRPC call works. The greeter.proto file is the contract. The protoc compiler and its language plugins read it and generate a client stub for the caller and a server interface that your handler implements. At run time, 1: your code calls SayHello on the stub like a local function. 2: the stub encodes the request as protobuf and hands it to the channel. 3: the channel sends it over a long-lived HTTP/2 connection to the gRPC server on port 50051. 4: the server decodes the request and calls your handler. The reply travels back the same way." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/grpc-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>One .proto file generates the client stub and the server interface, so both sides agree on the contract. At run time your code calls the stub like a local function, and the call crosses the network on a reused HTTP/2 channel.</figcaption>
+</figure>
 
 ## Define a Service With Protocol Buffers
 

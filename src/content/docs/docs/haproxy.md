@@ -3,7 +3,7 @@ title: "HAProxy Field Manual"
 description: "Run HAProxy as a TCP and HTTP load balancer: backend pools, health checks, TLS, client addresses, rate limits, draining servers through the runtime API, and the failures you meet most."
 sidebar:
   label: "HAProxy"
-  order: 26
+  order: 31
 ---
 
 Download the [HAProxy PDF](/field-manuals/haproxy.pdf) for offline use, the [EPUB](/field-manuals/epub/haproxy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#haproxy-field-manual).
@@ -27,6 +27,14 @@ The configuration names its parts after the path a connection takes. A **fronten
 3. The backend uses its balancing algorithm to pick a server that passed its recent health checks.
 4. HAProxy forwards the request, waits for the response within its timeouts and sends the response to the client.
 5. It writes one log line with the time spent in each phase and a code that says how the request ended.
+
+The figure shows the same five steps, and the runtime socket that changes server state in the running process.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/haproxy-light.svg" alt="One request for app.example.internal/api/orders through HAProxy. 1: a client connects to the field_web frontend on port 8080. 2: the frontend's rules match the host app.example.internal and the path prefix /api/, and select the field_api_pool backend; any other request falls through to the default backend, field_apps. 3: the backend's balancing algorithm picks a server that passes its health checks, here api1 at 192.0.2.21 port 8080. 4: HAProxy forwards the request and returns the response within its timeouts. 5: it writes one log line with the time spent in each phase and a termination code. Separately, the admin runtime socket changes server state in the running process, for example draining app1 in field_apps, without a reload." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/haproxy-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The frontend only decides which backend gets the request; the backend picks the server. Requests that match no rule go to the default backend, and the runtime socket can drain a server there without a reload.</figcaption>
+</figure>
 
 ## Install and Choose a Branch
 

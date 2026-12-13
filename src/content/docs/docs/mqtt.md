@@ -3,7 +3,7 @@ title: "MQTT Field Manual"
 description: "Run an authenticated Mosquitto 2.1 broker: TLS, passwords and ACLs, QoS and retained messages, bridging a site to a hub, and the failures operators meet most."
 sidebar:
   label: "MQTT"
-  order: 88
+  order: 93
 ---
 
 Download the [MQTT PDF](/field-manuals/mqtt.pdf) for offline use, the [EPUB](/field-manuals/epub/mqtt.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#mqtt-field-manual).
@@ -18,7 +18,13 @@ This manual covers MQTT from the broker operator's side: installing Mosquitto on
 
 MQTT is a small publish/subscribe protocol for unreliable networks and constrained devices, such as sensors and other IoT (Internet of Things) equipment. The OASIS standards body publishes it as versions 3.1.1 and 5.0. Every **client** holds one long-lived TCP connection to a **broker**, the server in the middle. The connection can be wrapped in TLS (Transport Layer Security, the same encryption HTTPS uses). Clients **publish** messages to named **topics** and **subscribe** to the topics they want. The broker matches each published message against the subscriptions and forwards a copy to every match. Publishers and subscribers never connect to each other.
 
-Here is a concrete example. A temperature sensor publishes `21.5` to `site-a/sensor-1/readings` every ten seconds. A logger subscribed to `site-a/+/readings` receives the readings of every sensor at site A. A dashboard subscribed to `site-a/sensor-1/status` sees only that sensor's online state. To add a second logger, you add a subscription; the sensor does not change.
+Here is a concrete example. A temperature sensor publishes `21.5` to `site-a/sensor-1/readings` every ten seconds. A logger subscribed to `site-a/+/readings` receives the readings of every sensor at site A. A dashboard subscribed to `site-a/sensor-1/status` sees only that sensor's online state. To add a second logger, you add a subscription; the sensor does not change. The figure shows this example as a message path.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/mqtt-light.svg" alt="MQTT publish and subscribe through one broker. Every client keeps one TCP or TLS connection to the Mosquitto broker on port 8883, and clients never connect to each other. 1: sensor-1 publishes to site-a/sensor-1/readings and site-a/sensor-1/status, and sensor-2 publishes to site-a/sensor-2/readings. 2: the broker matches each message against the subscriptions and forwards a copy to every match. A logger subscribed to site-a/+/readings receives the readings of both sensors. A dashboard subscribed to site-a/sensor-1/status receives only that one topic." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/mqtt-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The sensors never address the logger or the dashboard. The broker decides who gets each message by matching its topic against the subscriptions, so the wildcard subscription collects both sensors' readings.</figcaption>
+</figure>
 
 Many industrial and IoT devices speak only MQTT, so you often run an MQTT broker because the devices require one. This manual teaches you to run that broker well. Two other brokers you will meet are **EMQX**, a clustered broker with a management interface, and **HiveMQ**, a commercial broker with enterprise clustering. Both suit a site that needs more than one broker node.
 
