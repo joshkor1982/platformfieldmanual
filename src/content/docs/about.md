@@ -23,6 +23,27 @@ documented capability, and a reproduced result are different kinds of evidence,
 and the manuals keep that distinction visible, so you can tell what is proven
 from what is planned.
 
+## Sources Policy
+
+Each manual is checked against the project's own documentation and release
+notes, and its About This Manual section names the version it was written
+against and the date it was checked. A claim about a version, a default or a
+limit points to the page that states it.
+
+- **Primary sources only.** Official documentation, release notes, project
+  repositories, standards (such as RFCs and NIST publications) and vendor
+  documentation. Blog posts and forum answers can point to a problem, but they
+  are never cited as the authority on it.
+- **Commands are run, not copied.** Commands and configuration are run in a
+  test environment wherever that is possible. When something could not be run,
+  the manual says so.
+- **Every manual ends with its sources.** The Sources section lists each link,
+  checked on the date shown at the top of the manual.
+- **Mistakes get fixed in the open.** If something is wrong or out of date,
+  [report a problem on GitHub](https://github.com/joshkor1982/platformfieldmanual/issues/new).
+  Every change is visible in the
+  [repository history](https://github.com/joshkor1982/platformfieldmanual/commits/main).
+
 ## Trademarks
 
 Project names and logos on this site are trademarks of their respective owners. They appear only to refer to the projects these manuals cover, and their use does not imply endorsement.

@@ -15,7 +15,7 @@ export default defineConfig({
       description:
         'The one stop for platform engineers: technology choices, design guidance, field manuals, and docs, with or without Kubernetes.',
       tagline: 'Engineering knowledge that works when the network does not.',
-      lastUpdated: false,
+      lastUpdated: true,
       pagination: true,
       logo: {
         light: './src/assets/pfm-mark-ink.png',
@@ -41,10 +41,10 @@ export default defineConfig({
         },
       },
       social: [
-        { icon: 'github', label: 'GitHub', href: 'https://github.com/joshkor1982' },
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/joshkor1982/platformfieldmanual' },
       ],
       editLink: {
-        // baseUrl: 'https://github.com/<you>/platformfieldmanual/edit/main/',
+        baseUrl: 'https://github.com/joshkor1982/platformfieldmanual/edit/main/',
       },
       sidebar: [
         {

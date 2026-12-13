@@ -34,6 +34,7 @@ from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import edition  # noqa: E402
 import figures  # noqa: E402  theme-aware figures become plain images in print
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -134,6 +135,7 @@ def html_from_markdown(md_path: Path, title: str, tmp_dir: Path, css_path: Path)
         "--standalone",
         f"--css={css_path}",
         f"--metadata=title:{title}",
+        f"--metadata=subtitle:{edition.label()}",
         "-o",
         str(html_out),
     ]

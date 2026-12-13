@@ -1,7 +1,7 @@
 {
   "name": "platformfieldmanual",
   "type": "module",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "render:readme": "node scripts/readme/render.mjs",

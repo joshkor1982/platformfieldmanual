@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history, so each manual's "Last updated" date is its own
+      - name: Check the edition is in the changelog
+        run: python3 scripts/check_release.py
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -31,9 +35,9 @@ jobs:
           sudo apt-get install -y -q pandoc
           pip install --quiet pypdf img2pdf pyyaml
       - name: Build every EPUB
-        run: ls src/content/docs/docs/*.md | xargs -n1 basename | sed 's/.md$//' | grep -v '^index$' | xargs python3 scripts/build_epubs.py
+        run: find src/content/docs/docs -maxdepth 1 -name '*.md' ! -name index.md -exec basename {} .md \; | sort | xargs python3 scripts/build_epubs.py
       - name: Build every PDF
-        run: ls src/content/docs/docs/*.md | xargs -n1 basename | sed 's/.md$//' | grep -v '^index$' | grep -v '^complete$' | xargs python3 scripts/build_pdfs.py && python3 scripts/build_pdfs.py complete
+        run: find src/content/docs/docs -maxdepth 1 -name '*.md' ! -name index.md ! -name complete.md -exec basename {} .md \; | sort | xargs python3 scripts/build_pdfs.py && python3 scripts/build_pdfs.py complete
       - name: Build with Astro
         uses: withastro/action@v4
 
