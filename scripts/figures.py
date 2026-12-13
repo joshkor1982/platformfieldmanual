@@ -24,7 +24,13 @@ ATTR_RE = re.compile(r'(\w[\w-]*)="([^"]*)"')
 CAPTION_RE = re.compile(r"<figcaption>(.*?)</figcaption>", re.DOTALL)
 
 
+# Starlight's titled callouts (:::tip[Title]) are not pandoc syntax: pandoc prints them as
+# text. For print, open a plain callout and make the title its first, bold line.
+CALLOUT_TITLE_RE = re.compile(r"^:::([a-z]+)\[([^\]\n]+)\][ \t]*$", re.MULTILINE)
+
+
 def for_print(body: str, repo_root: Path) -> str:
+    body = CALLOUT_TITLE_RE.sub(lambda m: f":::{m.group(1)}\n**{m.group(2)}**\n", body)
     public = repo_root / "public"
 
     def swap(m: re.Match) -> str:

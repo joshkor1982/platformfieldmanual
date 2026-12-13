@@ -26,6 +26,37 @@ the network is slow, hostile, or gone. New here? Start with the
 - Covers come from one pipeline (`scripts/dark_cover.py`), so the site, the PDFs and
   the EPUBs carry identical art.
 
+## Editions and Releases
+
+The library is versioned as a whole, with semantic versioning. The version in
+`package.json` is the edition. The site footer, every PDF and every EPUB carry
+it, so a reader can tell whether a downloaded copy is current.
+
+- **Major** (2.0.0): a manual renamed, merged or removed, or its address changed.
+- **Minor** (1.1.0): new manuals or new sections.
+- **Patch** (1.0.1): corrections, version updates inside a manual, figure fixes.
+
+To release an edition:
+
+1. Set the new version in `package.json`.
+2. Add a `## [x.y.z] - YYYY-MM-DD` entry at the top of `CHANGELOG.md`. The site's
+   Changelog page and its RSS feed (`/changelog.xml`) read this file.
+3. Commit and push to `main`. The deploy fails if the version has no changelog entry.
+4. Tag the commit and push the tag. The release workflow builds every PDF and EPUB
+   and publishes a GitHub Release with that edition's notes and the books attached.
+
+Check an edition before you tag it:
+
+```sh
+python3 scripts/check_release.py
+```
+
+Tag the edition and push the tag:
+
+```sh
+git tag -s v1.1.0 -m "Edition 1.1.0" && git push origin v1.1.0
+```
+
 ## Run It Locally
 
 Install the dependencies:

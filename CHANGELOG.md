@@ -1,0 +1,35 @@
+# Changelog
+
+Every edition of the Platform Field Manual, newest first. The site, the PDFs
+and the EPUBs carry the edition number, so you can tell whether a copy you
+downloaded is current.
+
+Editions use semantic versioning, applied to a library:
+
+- **Major** (2.0.0): a change that breaks links or habits, such as a manual
+  renamed, merged or removed, or its address changed.
+- **Minor** (1.1.0): new manuals or new sections.
+- **Patch** (1.0.1): corrections, version updates inside a manual, and figure
+  or layout fixes.
+
+## [1.0.0] - 2026-12-13
+
+The first numbered edition: 126 field manuals in 17 categories, each readable
+online, as a PDF and as an EPUB, plus the complete edition in one volume.
+
+### Added
+
+- Six manuals: Do You Need Kubernetes?, Platform Patterns and Anti-Patterns,
+  Architecture Decisions: ADRs and Design Docs, and Systems Engineering for
+  Platform Engineers on the Start Here shelf; Site Reliability Engineering on
+  Observability and Analysis; How DNS Works on Networking.
+- A figure in every manual that shows how the tool works, drawn on one grid in
+  light and dark, with alt text and a caption. The PDFs and EPUBs include them.
+- The edition number and build date under the title of every PDF and EPUB.
+- A Changelog page with an RSS feed, a "last updated" line and an edit link on every
+  manual, and a Sources Policy on the About page.
+
+### Fixed
+
+- Titled callouts such as "Fast answers" printed as raw text in the PDFs and
+  EPUBs; they now print as callouts with a bold title.

@@ -33,6 +33,10 @@ import subprocess
 import sys
 import tempfile
 from datetime import date
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+import edition  # noqa: E402
 from pathlib import Path
 
 import yaml
@@ -143,7 +147,8 @@ def build_one(slug: str, run_epubcheck: bool) -> bool:
             f"--metadata=title:{title}",
             f"--metadata=author:{AUTHOR}",
             f"--metadata=lang:{LANGUAGE}",
-            f"--metadata=date:{date.today().isoformat()}",
+            f"--metadata=date:{edition.built_on()}",
+            f"--metadata=subtitle:{edition.label()}",
             f"--metadata=identifier:urn:pfm:{slug}",
             "-o",
             str(out_path),

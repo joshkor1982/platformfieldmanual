@@ -1,14 +1,37 @@
 ---
-// The shared footer.
+// The shared footer. "Last updated" is the date and short hash of the commit
+// the site was built from, read from git at build time, so it is always true.
+import { execSync } from 'node:child_process';
+import pkg from '../../package.json';
+
+const REPO = 'https://github.com/joshkor1982/platformfieldmanual';
+let updated = new Date().toISOString().slice(0, 10);
+let commit = '';
+try {
+  const [date, hash] = execSync('git log -1 --format=%cs%x20%h', { encoding: 'utf8' }).trim().split(' ');
+  if (date) updated = date;
+  if (hash) commit = hash;
+} catch {
+  // not a git checkout: fall back to the build date
+}
 ---
 <footer class="site">
   <div class="foot-inner">
     <span>Platform Field Manual · Free Platform Engineering Manuals</span>
     <span class="foot-links">
       <a href="/#categories">Library</a>
+      <a href="/manuals/">All Manuals</a>
       <a href="/resources/">Cool Resources</a>
       <a href="/about/">About</a>
-      <a href="https://github.com/joshkor1982" rel="noopener">GitHub</a>
+      <a href="/about/#sources-policy">Sources Policy</a>
+      <a href="/changelog/">Changelog</a>
+      <a href={REPO} rel="noopener">GitHub</a>
     </span>
+    <div class="foot-meta">
+      <span>
+        <a href="/changelog/">Edition {pkg.version}</a> · Last updated {updated}{commit && <> from commit <a href={`${REPO}/commit/${commit}`} rel="noopener"><code>{commit}</code></a></>}
+      </span>
+      <a href={`${REPO}/issues/new`} rel="noopener">Report a Problem</a>
+    </div>
   </div>
 </footer>

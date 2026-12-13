@@ -1,0 +1,52 @@
+# Publish an edition. Push a tag that matches package.json (for example v1.1.0)
+# and this builds every PDF and EPUB and attaches them to a GitHub Release whose
+# notes are that edition's CHANGELOG.md entry. People who watch the repository's
+# releases are notified.
+name: Release an edition
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the tag matches the edition and the changelog
+        run: python3 scripts/check_release.py --tag "$GITHUB_REF_NAME"
+      - name: Install the book toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q pandoc
+          pip install --quiet pypdf img2pdf pyyaml
+      - name: Build every EPUB
+        run: find src/content/docs/docs -maxdepth 1 -name '*.md' ! -name index.md -exec basename {} .md \; | sort | xargs python3 scripts/build_epubs.py
+      - name: Build every PDF
+        run: find src/content/docs/docs -maxdepth 1 -name '*.md' ! -name index.md ! -name complete.md -exec basename {} .md \; | sort | xargs python3 scripts/build_pdfs.py && python3 scripts/build_pdfs.py complete
+      - name: Bundle the books
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          mkdir -p release
+          cp public/field-manuals/complete-field-manual.pdf "release/platform-field-manual-complete-$v.pdf"
+          cp public/field-manuals/epub/complete.epub "release/platform-field-manual-complete-$v.epub"
+          (cd public/field-manuals && zip -q -r "../../release/platform-field-manuals-pdf-$v.zip" ./*.pdf -x complete-field-manual.pdf)
+          (cd public/field-manuals/epub && zip -q -r "../../../release/platform-field-manuals-epub-$v.zip" ./*.epub -x complete.epub)
+          ls -la release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/check_release.py --notes > release/notes.md
+          gh release create "$GITHUB_REF_NAME" release/*.pdf release/*.epub release/*.zip \
+            --title "Edition ${GITHUB_REF_NAME#v}" --notes-file release/notes.md --verify-tag
