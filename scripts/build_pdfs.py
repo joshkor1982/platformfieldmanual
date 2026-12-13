@@ -155,7 +155,9 @@ def pdf_from_html(html_path: Path, pdf_out: Path, tmp_dir: Path) -> None:
         "--no-sandbox",
         f"file://{html_path}",
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    # the complete edition is thousands of pages with every figure; give it room
+    timeout = 1200 if "-complete-" in html_path.parent.name else 180
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if not raw_pdf.exists():
         sys.exit(f"chrome failed to print {html_path}:\n{result.stdout}\n{result.stderr}")
     pdf_out.parent.mkdir(parents=True, exist_ok=True)
