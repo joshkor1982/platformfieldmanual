@@ -1,35 +1,35 @@
 """Power: how NUT coordinates a shutdown across every host one UPS feeds."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "One UPS and the hosts it feeds, drawn as three areas read left to right in shutdown order. "
-        "On the left, a workload host and a storage host each run upsmon as NUT secondaries. Both "
-        "connect through the network switch to upsd on the NUT primary, on TCP port 3493. The switch "
-        "is on the UPS too, because a secondary that loses contact while on battery shuts down. On "
-        "the right, the NUT primary is cabled to the UPS over USB: its driver reads the UPS status, "
-        "OB for on battery and LB for low battery. The workload host stops first, after a timer on "
-        "battery; the storage host stops when the UPS goes critical; the primary stops last and, at "
-        "the end of its shutdown, tells the UPS to cut power to everything it feeds."))
-    # three columns, read left to right in shutdown order
-    s.zone(0, 2.5, 2.4, 6.2, "Secondaries", label_at="right")
-    s.zone(4.6, 2.4, 2.4, 3.6, "Network", label_at="right")
-    s.zone(9.2, -0.2, 2.4, 6.2, "Primary and UPS", label_at="right")
-    # secondaries
-    s.add("work", 0.7, 3.3, "node", "workload", sub="stops 1st")
-    s.add("stor", 0.7, 6.5, "db", "storage", sub="stops 2nd")
-    # network
-    s.add("sw", 5.0, 3.6, "switch", "switch", style="neutral", sub="on the UPS")
-    # power
-    s.add("pri", 9.9, 3.9, "server", "NUT primary", sub="upsd, stops last")
-    s.add("ups", 9.9, 0.4, "ups", "UPS", style="neutral", sub="reports OB, LB")
-    # who connects to whom
-    s.link("pri", "ups", "USB")
-    s.link("work", "sw", "", style="flow_acc")
-    s.link("stor", "sw", "", style="flow_acc")
-    s.link("sw", "pri", ":3493", style="flow_acc")
-    s.legend("accent", "hosts running NUT")
-    s.legend("flow_acc", "upsmon reaches upsd")
-    s.legend("flow", "driver reads the UPS")
-    return s
+    f = Flow(760, alt=(
+        "One UPS and the hosts it feeds, in three lanes: the secondaries, the network, and the "
+        "primary with the UPS. A workload host and a storage host each run upsmon as NUT "
+        "secondaries. Both connect through the network switch to upsd on the NUT primary, on TCP "
+        "port 3493. The switch is on the UPS too, because a secondary that loses contact while on "
+        "battery shuts down. The NUT primary is cabled to the UPS over USB: its driver reads the "
+        "UPS status, OB for on battery and LB for low battery. The workload host stops first, "
+        "after a timer on battery; the storage host stops when the UPS goes critical; the primary "
+        "stops last and, at the end of its shutdown, tells the UPS to cut power to everything it "
+        "feeds."),
+        cell_w=190, cell_h=100, top=34)
+    f.lane(0, "Secondaries")
+    f.lane(1, "Network")
+    f.lane(2, "Primary and UPS")
+    # secondaries run upsmon; the sub-line gives the shutdown order
+    f.card("work", 0, 0, "workload host", "upsmon, stops 1st", style="accent", w=0.66)
+    f.card("stor", 1, 0, "storage host", "upsmon, stops 2nd", style="accent", w=0.66)
+    f.card("sw", 1, 1, "switch", "on the UPS", w=0.66)
+    f.card("pri", 1, 2, "NUT primary", "upsd, stops last", style="accent", w=0.66)
+    f.card("ups", 2, 2, "UPS", "reports OB, LB", w=0.66)
+    # every upsmon reaches upsd through the switch
+    f.arrow("work", "sw", "upsmon", style="flow_acc", route="v")
+    f.arrow("stor", "sw", "upsmon", style="flow_acc")
+    f.arrow("sw", "pri", "TCP 3493", style="flow_acc")
+    # only the primary talks to the UPS
+    f.arrow("pri", "ups", "USB")
+    f.legend("accent", "hosts running NUT")
+    f.legend("flow_acc", "upsmon reaches upsd")
+    f.legend("flow", "driver reads the UPS")
+    return f

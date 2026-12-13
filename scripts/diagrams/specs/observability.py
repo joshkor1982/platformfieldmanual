@@ -1,41 +1,41 @@
 """Observability: who connects to whom between a service, the monitoring stack and the person paged."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "The observability stack as a site plan. In the service zone, the checkout service reports its "
-        "own metrics on /metrics and a Fluent Bit agent reads its log files. In the monitoring zone, "
-        "Prometheus pulls: it scrapes the service and scrapes blackbox_exporter on port 9115, and "
-        "blackbox_exporter in turn probes the service over HTTPS the way a user reaches it. Fluent Bit "
-        "pushes logs to Loki on port 3100. Prometheus evaluates the SLO burn-rate rules and sends firing "
-        "alerts to Alertmanager on port 9093, which pages the on-call engineer. Alertmanager also sends "
-        "an always-firing Watchdog alert to a watcher outside the cluster, a dead man's switch that "
-        "pages if that alert stops arriving."))
-    s.zone(0, 0, 7.6, 2.0, "Service")
-    s.zone(8.8, 0, 2.8, 2.0, "On call", label_at="right")
-    s.zone(0, 4.6, 11.2, 2.2, "Monitoring")
-    s.zone(12.4, 4.6, 2.8, 2.2, "Outside", label_at="right")
+    f = Flow(760, alt=(
+        "The observability stack in three lanes: the service, the monitoring stack, and who is "
+        "notified. The checkout service reports its own metrics on /metrics, and a Fluent Bit agent "
+        "beside it pushes its logs to Loki on port 3100. 1: Prometheus pulls, scraping the service "
+        "directly. It also scrapes blackbox_exporter on port 9115, which in turn probes the service "
+        "over HTTPS the way a user reaches it. 2: Prometheus evaluates the SLO burn-rate rules and "
+        "sends firing alerts to Alertmanager on port 9093. 3: Alertmanager pages the on-call "
+        "engineer. Alertmanager also sends an always-firing Watchdog alert to a watcher outside the "
+        "cluster, a dead man's switch that pages if that alert stops arriving."),
+        cell_w=200, cell_h=100, top=34)
+    f.lane(0, "Service")
+    f.lane(1, "Monitoring", rows=2)
+    f.lane(3, "Notified")
     # the service and its log agent
-    s.add("fb", 0.75, 0.65, "small", "Fluent Bit", style="neutral", sub="log agent")
-    s.add("app", 6.0, 0.5, "server", "checkout", style="neutral", sub="/metrics")
+    f.card("fb", 0, 0, "Fluent Bit", "log agent", w=0.6)
+    f.card("app", 1, 0, "checkout", "/metrics", w=0.6)
     # the monitoring stack
-    s.add("loki", 0.6, 5.2, "db", "Loki", style="neutral", sub=":3100")
-    s.add("bbox", 2.9, 5.2, "node", "blackbox", style="neutral", sub=":9115")
-    s.add("prom", 6.0, 5.1, "server", "Prometheus", sub="SLO rules")
-    s.add("am", 9.2, 5.2, "node", "Alertmanager", sub=":9093")
+    f.card("loki", 0, 1, "Loki", ":3100", w=0.6)
+    f.card("prom", 1, 1, "Prometheus", "SLO rules", style="accent", w=0.6)
+    f.card("bbox", 2, 1, "blackbox_exporter", ":9115", w=0.6)
+    f.card("am", 1, 2, "Alertmanager", ":9093", style="accent", w=0.6)
     # who gets told
-    s.add("oncall", 10.0, 0.75, "person", "engineer", style="neutral", sub="pager")
-    s.add("watch", 13.0, 5.3, "cloud", "watcher", style="neutral", sub="dead man's switch")
-    # who dials whom (arrow from the side that connects)
-    s.link("fb", "loki", "push", lift=0.6)
-    s.link("prom", "app", "scrape", style="flow_acc", lift=0.6)
-    s.link("prom", "bbox", "scrape", lift=0.6)
-    s.link("bbox", "app", "HTTPS probe", lift=0.6)
-    s.link("prom", "am", "alerts", style="flow_acc", lift=0.6)
-    s.link("am", "oncall", "page", style="flow_acc", lift=0.6)
-    s.link("am", "watch", "Watchdog", lift=0.6)
-    s.legend("accent", "alerting path")
-    s.legend("neutral", "supporting parts")
-    s.legend("flow", "who connects to whom")
-    return s
+    f.card("oncall", 1, 3, "On-call engineer", "pager", w=0.6)
+    f.card("watch", 2, 3, "Watcher", "outside the cluster", w=0.6)
+    # the metric-to-page path, then the side paths (arrow from the side that connects)
+    f.arrow("prom", "app", "1 scrape", style="flow_acc")
+    f.arrow("prom", "am", "2 alerts", style="flow_acc")
+    f.arrow("am", "oncall", "3 page", style="flow_acc")
+    f.arrow("prom", "bbox", "scrape")
+    f.arrow("bbox", "app", "HTTPS probe", route="v")
+    f.arrow("fb", "loki", "push logs")
+    f.arrow("am", "watch", "Watchdog")
+    f.legend("accent", "alerting path")
+    f.legend("flow_acc", "metric to page, in order")
+    f.legend("flow", "who connects to whom")
+    return f

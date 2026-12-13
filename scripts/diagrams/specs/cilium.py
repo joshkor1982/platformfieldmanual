@@ -1,43 +1,39 @@
 """Cilium: the four parts of an installation and who connects to whom."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "A Cilium installation as a site plan. In the cluster, the Kubernetes API server sits beside "
-        "two Cilium Deployments: cilium-operator, which handles cluster-wide work such as address "
-        "allocation, and Hubble Relay. Node 1 and node 2 each run a Cilium agent, which watches the "
-        "API server and loads eBPF programs into that node's kernel. The operator also talks to the "
-        "API server. A request from a client pod on node 1 to a server pod on node 2 is forwarded and "
-        "checked by those eBPF programs, and in tunnel mode it crosses between the nodes inside VXLAN "
-        "on UDP 8472. Hubble Relay connects to the Hubble server in every agent on TCP 4244, and you "
-        "read Relay with the hubble CLI on TCP 4245 through a port-forward."))
-    s.zone(0.0, -1.2, 3.6, 1.6, "You", label_at="right")
-    s.zone(0, 2.4, 13.2, 2.0, "Cluster")
-    s.zone(0, 6.2, 5.6, 2.2, "Node 1")
-    s.zone(6.4, 6.2, 6.8, 2.2, "Node 2", label_at="right")
-    # workstation
-    s.add("you", 2.0, -0.7, "person", "you", style="neutral", sub="hubble CLI")
-    # cluster services
-    s.add("relay", 1.0, 2.9, "node", "Hubble Relay", sub=":4245")
-    s.add("api", 5.9, 2.9, "server", "API server", style="neutral")
-    s.add("op", 11.6, 2.6, "node", "cilium-operator", sub="IPAM")
-    # node 1 and node 2
-    s.add("a1", 2.0, 6.7, "server", "agent", sub="eBPF, :4244")
-    s.add("p1", 5.0, 7.6, "pod", "client pod", style="neutral", sub="app=client")
-    s.add("p2", 9.0, 7.3, "pod", "server pod", style="neutral", sub="app=server")
-    s.add("a2", 11.9, 6.7, "server", "agent", sub="eBPF, :4244")
-    # who dials whom
-    s.link("a1", "api", "watch")
-    s.link("a2", "api", lift=1.3)
-    s.link("op", "api")
-    s.link("relay", "a1", lift=0.7)
-    s.link("relay", "a2", lift=0.7)
-    s.link("you", "relay", "port-forward")
-    s.link("p1", "p2", style="flow_acc")
-    s.note(6.4, 6.6, "VXLAN, UDP 8472")
-    s.legend("accent", "Cilium")
-    s.legend("neutral", "Kubernetes")
-    s.legend("flow_acc", "pod traffic, via eBPF")
-    s.legend("flow", "who dials whom")
-    return s
+    f = Flow(760, alt=(
+        "A Cilium installation in five lanes. You run the hubble CLI and reach Hubble Relay on TCP "
+        "4245 through a port-forward. Hubble Relay connects to the Hubble server in the Cilium "
+        "agent on every node on TCP 4244. The agents on node 1 and node 2 load eBPF programs into "
+        "their node's kernel and watch the Kubernetes API server. cilium-operator, which handles "
+        "cluster-wide work such as address allocation, also talks to the API server. A request "
+        "from a client pod on node 1 to a server pod on node 2 is forwarded and checked by those "
+        "eBPF programs, and in tunnel mode it crosses between the nodes inside VXLAN on UDP 8472."),
+        cell_w=196, cell_h=88, top=34)
+    f.lane(0, "You")
+    f.lane(1, "Hubble")
+    f.lane(2, "Cilium")
+    f.lane(3, "Kubernetes")
+    f.lane(4, "Pods")
+    f.card("you", 1, 0, "you", "hubble CLI")
+    f.card("relay", 1, 1, "Hubble Relay", ":4245", style="accent")
+    f.card("a1", 0, 2, "agent", "node 1, eBPF, :4244", style="accent")
+    f.card("op", 1, 2, "cilium-operator", "IPAM", style="accent")
+    f.card("a2", 2, 2, "agent", "node 2, eBPF, :4244", style="accent")
+    f.card("api", 1, 3, "API server")
+    f.card("p1", 0, 4, "client pod", "node 1, app=client")
+    f.card("p2", 2, 4, "server pod", "node 2, app=server")
+    f.arrow("you", "relay", "port-forward")
+    f.arrow("relay", "a1", ":4244")
+    f.arrow("relay", "a2", ":4244")
+    f.arrow("a1", "api", "watch", route="v")
+    f.arrow("a2", "api", "watch", route="v")
+    f.arrow("op", "api")
+    f.arrow("p1", "p2", "VXLAN, UDP 8472", style="flow_acc")
+    f.legend("accent", "Cilium")
+    f.legend("neutral", "Kubernetes")
+    f.legend("flow_acc", "pod traffic, via eBPF")
+    f.legend("flow", "who dials whom")
+    return f

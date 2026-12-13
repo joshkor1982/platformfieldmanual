@@ -1,37 +1,35 @@
 """Kubernetes: who talks to whom in a cluster."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "A Kubernetes cluster as a site plan in three strips. You send kubectl requests over HTTPS "
-        "to the API server in the control plane. The API server is the only component that reads "
-        "and writes etcd. The scheduler and the controller manager watch the API server and write "
-        "their decisions back to it. On each worker node the kubelet watches the API server for pods "
-        "assigned to its node and starts them through the container runtime."))
-    # three parallel strips, like a site plan
-    s.zone(3.0, 0.2, 3.2, 1.8, "You", label_at="right")
-    s.zone(0, 3.0, 11.0, 3.2, "Control plane")
-    s.zone(0, 7.2, 11.0, 2.4, "Worker nodes")
+    f = Flow(760, alt=(
+        "A Kubernetes cluster in three lanes: you, the control plane, and each worker node. You "
+        "send kubectl requests over HTTPS to the API server in the control plane, on port 6443. "
+        "The API server is the only component that reads and writes etcd. The scheduler and the "
+        "controller manager watch the API server and write their decisions back to it. On each "
+        "worker node the kubelet watches the API server for pods assigned to its node and starts "
+        "them through the container runtime."),
+        cell_w=195, cell_h=100, top=34)
+    f.lane(0, "You")
+    f.lane(1, "Control plane")
+    f.lane(2, "Each node")
     # you
-    s.add("you", 4.35, 0.85, "person", "you", style="neutral", sub="kubectl")
-    # control plane
-    s.add("etcd", 0.6, 3.5, "db", "etcd", style="neutral", sub=":2379")
-    s.add("api", 4.0, 4.1, "server", "API server", sub=":6443")
-    s.add("sched", 8.9, 3.2, "node", "scheduler", style="neutral")
-    s.add("cm", 7.9, 5.1, "node", "controller\nmanager", style="neutral")
-    # workers
-    s.add("w1", 0.8, 7.8, "stack", "node 1", sub="kubelet, runtime")
-    s.add("w2", 3.9, 7.8, "stack", "node 2", sub="kubelet, runtime")
-    s.add("w3", 7.6, 7.8, "stack", "node 3", style="ghost", sub="add more")
+    f.card("you", 1, 0, "you", "kubectl", w=0.72)
+    # control plane: the API server in the middle, the only door to etcd
+    f.card("etcd", 0, 1, "etcd", ":2379", w=0.72)
+    f.card("api", 1, 1, "API server", ":6443", style="accent", w=0.72)
+    f.card("ctl", 2, 1, "scheduler and\ncontroller manager", w=0.72)
+    # each worker node
+    f.card("kubelet", 1, 2, "kubelet", "watches its pods", w=0.72)
+    f.card("cri", 2, 2, "container runtime", "containerd", w=0.72)
     # who dials whom
-    s.link("you", "api", "HTTPS", style="flow_acc")
-    s.link("api", "etcd")
-    s.link("sched", "api")
-    s.link("cm", "api")
-    s.link("w1", "api", lift=0.45)
-    s.link("w2", "api", lift=0.45)
-    s.legend("accent", "what you deploy to and call")
-    s.legend("neutral", "control plane parts")
-    s.legend("flow", "who connects to whom")
-    return s
+    f.arrow("you", "api", "HTTPS", style="flow_acc")
+    f.arrow("api", "etcd", "state")
+    f.arrow("ctl", "api", "watch")
+    f.arrow("kubelet", "api", "watch")
+    f.arrow("kubelet", "cri", "start")
+    f.legend("accent", "the single entry point")
+    f.legend("flow_acc", "your request")
+    f.legend("flow", "who connects to whom")
+    return f

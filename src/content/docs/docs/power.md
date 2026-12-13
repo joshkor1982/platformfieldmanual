@@ -355,11 +355,11 @@ When mains fails, the UPS reports `OB` (on battery). When it reports `LB` (low b
 
 Cutting power in step 5 is deliberate: a host that shut itself down cleanly otherwise waits for its power button.
 
-The figure shows these parts on a small site, laid out in the order they stop.
+The figure shows these parts on a small site, with the order in which each host stops.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/power-light.svg" alt="One UPS and the hosts it feeds, drawn as three areas read left to right in shutdown order. On the left, a workload host and a storage host each run upsmon as NUT secondaries. Both connect through the network switch to upsd on the NUT primary, on TCP port 3493. The switch is on the UPS too, because a secondary that loses contact while on battery shuts down. On the right, the NUT primary is cabled to the UPS over USB: its driver reads the UPS status, OB for on battery and LB for low battery. The workload host stops first, after a timer on battery; the storage host stops when the UPS goes critical; the primary stops last and, at the end of its shutdown, tells the UPS to cut power to everything it feeds." width="760" height="379" loading="lazy" />
-  <img class="fig-d" src="/diagrams/power-dark.svg" alt="" aria-hidden="true" width="760" height="379" loading="lazy" />
+  <img class="fig-l" src="/diagrams/power-light.svg" alt="One UPS and the hosts it feeds, in three lanes: the secondaries, the network, and the primary with the UPS. A workload host and a storage host each run upsmon as NUT secondaries. Both connect through the network switch to upsd on the NUT primary, on TCP port 3493. The switch is on the UPS too, because a secondary that loses contact while on battery shuts down. The NUT primary is cabled to the UPS over USB: its driver reads the UPS status, OB for on battery and LB for low battery. The workload host stops first, after a timer on battery; the storage host stops when the UPS goes critical; the primary stops last and, at the end of its shutdown, tells the UPS to cut power to everything it feeds." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/power-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
   <figcaption>Every secondary reaches upsd on the primary through the switch, so the switch must stay on the UPS. Only the primary talks to the UPS, and it stops last.</figcaption>
 </figure>
 

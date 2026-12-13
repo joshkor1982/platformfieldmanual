@@ -1,60 +1,47 @@
 """Harbor: the cooperating containers, who dials whom, and where state lives."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "Harbor as a site plan in four strips. A Docker or Podman client connects over HTTPS to "
-        "the front proxy, which is Harbor's nginx on a single host or an ingress on Kubernetes. "
-        "The proxy sends the web interface to the portal and every API, token, and registry "
-        "request to core. Core issues the client's token, checks policy, and passes pushes and "
-        "pulls through to the registry, which writes blobs and manifests to registry storage. "
-        "Core keeps projects, users, policies, and the map of tags to digests in PostgreSQL, and "
-        "sessions in the Valkey cache. Core hands background work to jobservice, which queues it "
-        "in Valkey and sends scans to the optional Trivy adapter. The state to back up is "
-        "PostgreSQL and registry storage; the cache can be lost."))
-    # Each strip is stepped along x as it moves down in y, so the strips stack on screen
-    # and the columns line up: u is the column, row is the strip.
-    step = 0.55
-    rows = {"a": 0.0, "b": 4.6, "c": 9.7}
-
-    def at(key, u, row, kind, label, **kw):
-        y = rows[row] + 0.45
-        s.add(key, rows[row] * step + 0.45 + u, y, kind, label, **kw)
-
-    def strip(u0, u1, row, label, **kw):
-        y = rows[row]
-        s.zone(y * step + u0 + 1.8, y, u1 - u0 - 1.8, 1.8, label, **kw)
-
-    strip(-11.3, -5.4, "a", "Client")
-    strip(-3.4, 6.9, "a", "Entry", label_at="right")
-    strip(-12.4, 6.9, "b", "Services")
-    strip(-7.6, 6.9, "c", "State")
+    f = Flow(760, alt=(
+        "Harbor in four lanes: the client, the entry, the services, and the state. 1: a Docker or "
+        "Podman client connects over HTTPS to the front proxy, which is Harbor's nginx on a single "
+        "host or an ingress on Kubernetes. The proxy sends the web interface to the portal. 2: it "
+        "sends every API, token, and registry request to core. 3: core issues the client's token, "
+        "checks policy, and passes pushes and pulls through to the registry. 4: the registry "
+        "writes blobs and manifests to registry storage. Core keeps projects, users, policies, and "
+        "the map of tags to digests in PostgreSQL. Core hands background work such as garbage "
+        "collection and scans to jobservice, which queues it in the Valkey cache; Valkey also "
+        "holds sessions. The state to back up is PostgreSQL and registry storage; the cache can "
+        "be lost."),
+        cell_w=195, cell_h=96, top=34)
+    W = 0.66
+    f.lane(0, "Client")
+    f.lane(1, "Entry")
+    f.lane(2, "Services")
+    f.lane(3, "State")
     # client and entry
-    at("client", -8.3, "a", "person", "client", style="neutral", sub="docker, podman")
-    at("proxy", 0.0, "a", "node", "nginx", style="neutral", sub="or ingress")
-    at("portal", 4.2, "a", "node", "portal", style="neutral", sub="web UI")
+    f.card("client", 1, 0, "client", "docker, podman", w=W)
+    f.card("proxy", 1, 1, "nginx", "or ingress", w=W)
+    f.card("portal", 2, 1, "portal", "web UI", w=W)
     # services
-    at("trivy", -10.3, "b", "node", "trivy-adapter", style="ghost", sub="optional")
-    at("jobs", -5.5, "b", "node", "jobservice", style="neutral", sub="GC, scans")
-    at("core", -0.7, "b", "server", "core", sub="API, token, policy")
-    at("registry", 4.2, "b", "server", "registry", sub="Distribution")
+    f.card("jobs", 0, 2, "jobservice", "GC, scans", w=W)
+    f.card("core", 1, 2, "core", "API, token, policy", style="accent", w=W)
+    f.card("registry", 2, 2, "registry", "Distribution", style="accent", w=W)
     # state
-    at("cache", -5.5, "c", "db", "Valkey", style="neutral", sub="sessions, queues", size=(1.0, 1.0, 1.45))
-    at("db", -0.7, "c", "db", "PostgreSQL", style="neutral", sub="tags to digests", size=(1.0, 1.0, 1.45))
-    at("store", 4.25, "c", "disk", "storage", sub="blobs, manifests")
-    # who dials whom
-    s.link("client", "proxy", "HTTPS", style="flow_acc")
-    s.link("proxy", "core", style="flow_acc")
-    s.link("proxy", "portal")
-    s.link("core", "registry", style="flow_acc")
-    s.link("registry", "store", style="flow_acc")
-    s.link("core", "db")
-    s.link("core", "cache")
-    s.link("core", "jobs")
-    s.link("jobs", "cache")
-    s.link("jobs", "trivy")
-    s.legend("accent", "the push and pull path")
-    s.legend("neutral", "supporting parts")
-    s.legend("ghost", "optional")
-    return s
+    f.card("cache", 0, 3, "Valkey", "sessions, queues", w=W)
+    f.card("db", 1, 3, "PostgreSQL", "tags to digests", w=W)
+    f.card("store", 2, 3, "storage", "blobs, manifests", style="accent", w=W)
+    # a push or pull, in order, then the supporting calls
+    f.arrow("client", "proxy", "1 HTTPS", style="flow_acc")
+    f.arrow("proxy", "core", "2", style="flow_acc")
+    f.arrow("core", "registry", "3", style="flow_acc")
+    f.arrow("registry", "store", "4", style="flow_acc")
+    f.arrow("proxy", "portal", "UI")
+    f.arrow("core", "db", "metadata")
+    f.arrow("core", "jobs", "jobs")
+    f.arrow("jobs", "cache", "queue")
+    f.legend("accent", "the push and pull path")
+    f.legend("flow_acc", "steps, in order")
+    f.legend("flow", "supporting calls")
+    return f

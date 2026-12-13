@@ -1,39 +1,33 @@
 """Grafana: who talks to whom, and where Grafana's own state lives."""
-from pfmfig import Scene
+from pfmfig import Flow
 
 
 def build():
-    s = Scene(760, alt=(
-        "Grafana as a site plan in three strips. Your browser talks only to the Grafana server on "
-        "port 3000. In proxy mode the Grafana server, not the browser, sends each panel query to the "
-        "data sources: Prometheus on port 9090, Loki on port 3100 and PostgreSQL on port 5432. Those "
-        "systems hold the metrics, logs and rows; Grafana stores none of them. Grafana keeps its own "
-        "state (users, dashboards saved in the UI, alert rules) in a backing database, SQLite by "
-        "default or PostgreSQL in production, and reads provisioning YAML files at startup. Firing "
-        "alerts go out to a contact point such as a Slack webhook."))
-    s.zone(1.8, 0, 8.6, 1.8, "People")
-    s.zone(0, 3.4, 10.5, 2.4, "Grafana host")
-    s.zone(2.2, 8.2, 10.4, 2.2, "Data sources")
-    # people, and where alerts reach them
-    s.add("you", 3.5, 0.3, "person", "you", style="neutral", sub="browser")
-    s.add("slack", 8.4, 0.4, "cloud", "contact point", style="neutral", sub="Slack webhook")
-    # grafana host
-    s.add("files", 0.8, 4.1, "disk", "provisioning", style="neutral", sub="read at start")
-    s.add("graf", 4.0, 4.0, "server", "Grafana", sub=":3000")
-    s.add("db", 7.6, 4.1, "db", "backing DB", style="neutral", sub="SQLite or PostgreSQL")
-    # data sources
-    s.add("prom", 2.6, 8.8, "node", "Prometheus", style="neutral", sub=":9090", size=(1.0, 1.0, 1.5))
-    s.add("loki", 5.8, 8.8, "node", "Loki", style="neutral", sub=":3100", size=(1.0, 1.0, 1.5))
-    s.add("pg", 10.8, 8.8, "db", "PostgreSQL", style="neutral", sub=":5432", size=(1.0, 1.0, 1.6))
-    # who dials whom
-    s.link("you", "graf", "HTTPS", style="flow_acc")
-    s.link("graf", "prom", "PromQL", style="flow_acc")
-    s.link("graf", "loki")
-    s.link("graf", "pg")
-    s.link("graf", "db")
-    s.link("graf", "files")
-    s.link("graf", "slack", "alerts", style="dashed")
-    s.legend("accent", "the Grafana server")
-    s.legend("flow_acc", "a panel query")
-    s.legend("flow", "who connects to whom")
-    return s
+    f = Flow(760, alt=(
+        "Grafana in three lanes: your browser, the Grafana host, and the data sources. 1: your "
+        "browser talks only to the Grafana server on port 3000. 2: in proxy mode the Grafana "
+        "server, not the browser, sends each panel query to the data sources, such as Prometheus "
+        "on port 9090 and Loki on port 3100. Those systems hold the metrics and logs; Grafana "
+        "stores none of them. Grafana keeps its own state (users, dashboards saved in the UI, "
+        "alert rules) in a backing database, SQLite by default or PostgreSQL in production."),
+        cell_w=195, cell_h=100, top=34)
+    W = 0.66
+    f.lane(0, "Browser")
+    f.lane(1, "Grafana host")
+    f.lane(2, "Data sources")
+    f.card("you", 1, 0, "you", "browser", w=W)
+    f.card("graf", 1, 1, "Grafana", "server :3000", style="accent", w=W)
+    f.card("db", 2, 1, "backing DB", "SQLite or PostgreSQL", w=W)
+    f.card("loki", 0, 2, "Loki", "logs :3100", w=W)
+    f.card("prom", 1, 2, "Prometheus", "metrics :9090", w=W)
+    f.note(1.72, 2.36, "and any other source,")
+    f.note(1.72, 2.54, "such as SQL or cloud")
+    # every connection to a data source starts at the Grafana server
+    f.arrow("you", "graf", "1 HTTPS", style="flow_acc")
+    f.arrow("graf", "prom", "2 PromQL", style="flow_acc")
+    f.arrow("graf", "loki", "LogQL")
+    f.arrow("graf", "db")
+    f.legend("accent", "the Grafana server")
+    f.legend("flow_acc", "a panel query")
+    f.legend("flow", "who connects to whom")
+    return f
