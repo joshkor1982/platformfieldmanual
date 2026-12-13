@@ -3,7 +3,7 @@ title: "Rook Field Manual"
 description: "Run Ceph storage on Kubernetes with the Rook operator: install with Helm, provision block, shared filesystem and object storage, use the toolbox, size OSDs, and recover from failures."
 sidebar:
   label: "Rook"
-  order: 19
+  order: 23
 ---
 
 Download the [Rook PDF](/field-manuals/rook.pdf) for offline use, the [EPUB](/field-manuals/epub/rook.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#rook-field-manual).
@@ -33,7 +33,13 @@ A fifth daemon, RGW (RADOS Gateway), runs only when you create a CephObjectStore
 
 Two more pieces sit between Ceph and your pods. The **CSI drivers** (Container Storage Interface) create volumes in Ceph when a PersistentVolumeClaim (PVC) asks for one, and mount them on the node where the pod runs. Since Rook v1.20, a separate component, the **ceph-csi-operator**, runs those drivers, so a working install has the Rook operator, the ceph-csi-operator, and the drivers.
 
-Here is a concrete example. A CephCluster asks for three mons and for the disks that match a device filter on three nodes. Rook starts three mon pods that form a quorum, finds the matching disks, and starts one OSD pod per disk. A CephBlockPool named `ceph-blockpool` with `replicated.size: 3` and `failureDomain: host` spans those OSDs. Rook connects it to a StorageClass named `ceph-block`. Any PVC that names that StorageClass gets a block volume with three copies on three different hosts, so the volume survives the loss of any one host.
+Here is a concrete example. A CephCluster asks for three mons and for the disks that match a device filter on three nodes. Rook starts three mon pods that form a quorum, finds the matching disks, and starts one OSD pod per disk. A CephBlockPool named `ceph-blockpool` with `replicated.size: 3` and `failureDomain: host` spans those OSDs. Rook connects it to a StorageClass named `ceph-block`. Any PVC that names that StorageClass gets a block volume with three copies on three different hosts, so the volume survives the loss of any one host. The figure shows this example on three nodes.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/rook-light.svg" alt="A Rook cluster as a site plan: a Kubernetes strip behind three storage nodes. You install the charts with Helm, which writes the CephCluster and CephBlockPool custom resources to the API server. The Rook operator watches the API server for those resources, starts one mon on each node and one OSD per matching disk, and runs Ceph commands against the mons to create the pool. The three mons hold the cluster map, and two of the three must agree for the cluster to accept changes. When a PVC names the ceph-block StorageClass, the RBD CSI driver asks Ceph for a new volume and maps it on the node where the app pod runs. The pod writes to an OSD, which copies the data to OSDs on the other two hosts, so the volume keeps three copies on three different hosts." width="760" height="484" loading="lazy" />
+  <img class="fig-d" src="/diagrams/rook-dark.svg" alt="" aria-hidden="true" width="760" height="484" loading="lazy" />
+  <figcaption>The operator only watches the API and talks to the mons; your data never passes through it. One write from the pod lands on an OSD, which copies it to OSDs on the other two nodes.</figcaption>
+</figure>
 
 ## Deploy Rook
 

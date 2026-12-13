@@ -3,7 +3,7 @@ title: "Node and VM Hardening Field Manual"
 description: "Harden a fleet of Kubernetes nodes and virtual machines: build signed golden images, choose a node OS, automate CIS and STIG baselines, check kubelets with kube-bench, coordinate reboots, and protect disks, boot and metadata."
 sidebar:
   label: "Node and VM Hardening"
-  order: 68
+  order: 73
 ---
 
 Download the [Node and VM Hardening PDF](/field-manuals/node_hardening.pdf) for offline use, the [EPUB](/field-manuals/epub/node_hardening.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#node-and-vm-hardening-field-manual).
@@ -26,7 +26,13 @@ Hardening one host is a checklist you run by hand. Hardening a fleet is a system
 
 **Nodes nobody can touch.** Edge nodes, nodes in a locked cage and nodes on a disconnected network have no person nearby to type a disk passphrase or read a console. They must boot, decrypt, patch and report on their own. The [Edge Hardware Field Manual](/docs/edge_hardware/) covers the devices themselves.
 
-A concrete example: a cluster has 40 workers. During an incident an engineer sets worker 17's kubelet to `authorization.mode: AlwaysAllow` to debug a probe, and forgets to revert it. A one-host checklist never catches this, because nobody reruns it on worker 17. In a fleet model, the nightly scan flags worker 17 as the only node with the wrong mode, and the fix is not to log in and edit it back: you drain worker 17 and replace it with a fresh node from the current image, which cannot carry the change.
+A concrete example: a cluster has 40 workers. During an incident an engineer sets worker 17's kubelet to `authorization.mode: AlwaysAllow` to debug a probe, and forgets to revert it. A one-host checklist never catches this, because nobody reruns it on worker 17. In a fleet model, the nightly scan flags worker 17 as the only node with the wrong mode, and the fix is not to log in and edit it back: you drain worker 17 and replace it with a fresh node from the current image, which cannot carry the change. The figure shows that loop.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/node_hardening-light.svg" alt="The fleet hardening loop. 1: the baseline, a CIS or STIG profile with a tailoring file of documented exceptions, lives in git. 2: Packer builds a node image with the baseline baked in. 3: the pipeline signs the image with cosign, and every node boots from that signed version. A node then drifts when someone changes it by hand, such as a kubelet set to AlwaysAllow. 4: a nightly OpenSCAP scan from a systemd timer fails on that node and raises an alert. 5: you drain and delete the drifted node. 6: a fresh node from the current image takes its place, so it cannot carry the change. A change that should last goes back into the code, never onto a node by hand." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/node_hardening-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Notice that no arrow returns from the drifted node to the fleet: a node that fails the nightly scan is drained and replaced from the signed image, never repaired by hand.</figcaption>
+</figure>
 
 The manual builds that model in order: pick an operating system, bake the baseline into a versioned image, enforce and measure it at runtime, harden the kubelet, run the in-cluster checks, patch and reboot without outages, protect the disk and boot chain, restrict what may execute, and close the VM-specific gaps.
 

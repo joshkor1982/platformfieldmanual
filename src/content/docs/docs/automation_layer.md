@@ -3,7 +3,7 @@ title: "Choosing Your Automation Layer Field Manual"
 description: "Decide which automation tool owns each layer of a platform, from firmware to applications, connect the tools at clean hand-off points, and stop two tools from fighting over the same resource."
 sidebar:
   label: "Choosing Your Automation Layer"
-  order: 38
+  order: 43
 ---
 
 Download the [Choosing Your Automation Layer PDF](/field-manuals/automation_layer.pdf) for offline use, the [EPUB](/field-manuals/epub/automation_layer.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#choosing-your-automation-layer-field-manual).
@@ -182,7 +182,13 @@ The OpenTofu and Ansible runs are one-shot, so the site also runs scheduled drif
 
 ### Where the Tools Hand Off
 
-Each arrow in the platform is a hand-off of data, and you can name the format of each one. If you cannot name the format, two tools are probably sharing a resource instead.
+Each arrow in the platform is a hand-off of data, and you can name the format of each one. If you cannot name the format, two tools are probably sharing a resource instead. The figure shows the six hand-offs of this site, and the table after it names the format of each one.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/automation_layer-light.svg" alt="The worked example site, one tool per layer, joined by hand-offs of data. On the hosts, the provisioning system hands the server names to Ansible as a static inventory file. On the hypervisor, OpenTofu hands its outputs to Ansible as an inventory and to Cluster API as a variables file. image-builder hands Cluster API the VM template name. Cluster API stores each new cluster's kubeconfig in a Secret, which a bootstrap job reads once to install Flux. Flux then deploys platform services and applications from Git commits only. Ansible and OpenTofu run one-shot, with weekly and nightly drift checks; Cluster API and Flux reconcile continuously." width="760" height="480" loading="lazy" />
+  <img class="fig-d" src="/diagrams/automation_layer-dark.svg" alt="" aria-hidden="true" width="760" height="480" loading="lazy" />
+  <figcaption>Every arrow carries data, such as an inventory file, a variables file, a template name or a Secret, and each layer has exactly one owning tool. The one-shot tools get scheduled drift checks; Cluster API and Flux correct drift on their own.</figcaption>
+</figure>
 
 | From | To | What Passes | How |
 | --- | --- | --- | --- |

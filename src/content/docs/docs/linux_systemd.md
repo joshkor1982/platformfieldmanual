@@ -3,7 +3,7 @@ title: "Linux and systemd Field Manual"
 description: "Read host state, run services and timers with systemd, query the journal, and triage disks, memory, and processes on Debian, Ubuntu, RHEL, and Fedora."
 sidebar:
   label: "Linux and systemd"
-  order: 109
+  order: 115
 ---
 
 Download the [Linux and systemd PDF](/field-manuals/linux_systemd.pdf) for offline use, the [EPUB](/field-manuals/epub/linux_systemd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#linux-and-systemd-field-manual).
@@ -32,7 +32,13 @@ Packages install unit files under `/usr/lib/systemd/system/` (or `/lib/systemd/s
 
 systemd starts each service inside its own **control group** (cgroup), a kernel grouping of processes. The control group lets systemd find every process a service started, stop all of them together, and limit the memory or CPU they use as a group.
 
-Two more systemd components appear throughout. **journald** collects log output from every unit and the kernel into one indexed store, which you read with `journalctl`. **systemctl** is the command that starts, stops, and inspects units. When a host misbehaves, start with the state checks in the next section; the cross-layer method for deciding where to look lives in [the Platform Triage manual](/docs/platform_triage/).
+Two more systemd components appear throughout. **journald** collects log output from every unit and the kernel into one indexed store, which you read with `journalctl`. **systemctl** is the command that starts, stops, and inspects units. The figure below shows how these parts work together when you start one service. When a host misbehaves, start with the state checks in the next section; the cross-layer method for deciding where to look lives in [the Platform Triage manual](/docs/platform_triage/).
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/linux_systemd-light.svg" alt="How systemd runs one service. 1: you run systemctl start, which asks systemd, PID 1, to start the unit. 2: systemd works from the unit file it loaded, where your files and drop-ins under /etc/systemd/system override the packaged ones under /usr/lib/systemd/system. 3: systemd starts the service's processes inside the service's own control group, and restarts them if the unit says so. 4: the service's standard output and standard error go to journald, which also collects kernel messages into one indexed store. 5: you read that store with journalctl. After you change a unit file by hand, run systemctl daemon-reload so systemd reads it again. Stopping the service ends every process in its control group." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/linux_systemd-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>You never start a service process yourself: systemctl asks systemd, systemd starts the process in its own control group, and the output lands in the journal you read with journalctl. Files under /etc override the packaged unit files.</figcaption>
+</figure>
 
 ## System State at a Glance
 

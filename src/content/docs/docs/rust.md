@@ -3,7 +3,7 @@ title: "Rust Field Manual"
 description: "Ownership, borrowing, traits, and async with Tokio, through hands-on labs and a Zenoh codebase tour, to writing Rust a reviewer approves and deploying it."
 sidebar:
   label: "Rust"
-  order: 104
+  order: 110
 ---
 
 Download the [Rust PDF](/field-manuals/rust.pdf) for offline use, the [EPUB](/field-manuals/epub/rust.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#rust-field-manual).
@@ -567,7 +567,13 @@ async fn store_task(mut rx: mpsc::Receiver<Track>) -> HashMap<String, Track> {
 
 The bounded channel of 1024 is the back-pressure boundary: when it fills, a flood of clients waits on `send().await` instead of growing memory without limit. The accept loop selects between a shutdown signal and a new connection, and Ctrl-C cancels the token and breaks the loop. Dropping the last original sender, `drop(tx)`, lets `store_task` finish once every connection has drained, because its receive loop ends only when every sender clone is gone. Because one task owns the map, no lock is needed.
 
-The design follows the Go pattern on purpose: one owner of the map, many producers over a bounded channel, and a cancellation token in place of `ctx`.
+The design follows the Go pattern on purpose: one owner of the map, many producers over a bounded channel, and a cancellation token in place of `ctx`. The figure shows how a track moves from a client to the store task, and how Ctrl-C winds the server down.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/rust-light.svg" alt="The Lab 3 Tokio server. 1: clients connect over TCP to port 7070. 2: the accept loop in the main task spawns one handle task per connection, each holding its own clone of the channel sender. 3: each handle task parses lines and sends good tracks into one bounded mpsc channel of 1024; a bad line is printed to stderr and never sent. 4: the store task is the only owner of the HashMap and receives tracks from the channel, so the map needs no lock. When the channel is full, senders wait instead of growing memory. Ctrl-C cancels a CancellationToken that stops every handle task; once every sender clone is dropped, the store task's receive loop ends and it returns the map." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/rust-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Every connection task holds its own sender, but only store_task touches the map, so no lock is needed. The bounded channel is where back-pressure happens, and the store finishes only after the last sender is dropped.</figcaption>
+</figure>
 
 ### Lab 4: Check, Lint, and Test
 

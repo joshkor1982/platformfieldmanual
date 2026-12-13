@@ -3,7 +3,7 @@ title: "Linux Hardening Field Manual"
 description: "Lock down a Linux host that runs containers: accounts, SSH, firewall, mandatory access control, audit, updates, integrity, encryption, logging and a CIS self-check, on Ubuntu and RHEL."
 sidebar:
   label: "Linux Hardening"
-  order: 60
+  order: 65
 ---
 
 Download the [Linux Hardening PDF](/field-manuals/linux_hardening.pdf) for offline use, the [EPUB](/field-manuals/epub/linux_hardening.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#linux-hardening-field-manual).
@@ -24,7 +24,13 @@ $ cat /etc/os-release
 
 Hardening a host means three things: removing ways in, shrinking what an intruder can do after getting in, and keeping evidence of what happened. A default server install does none of the three well. Password logins are allowed, every port a package opens is reachable, an administrator's mistake goes unrecorded, and logs live only on the machine an attacker would want to clean up.
 
-A concrete example shows how the layers work together. An attacker steals a developer's laptop and finds an SSH key. On a hardened host the key alone gets nowhere from outside the management network, because the firewall drops SSH from other addresses. From inside that network, the account has no `sudo` rule that grants every command, so the attacker cannot reach root. If they find another way, mandatory access control confines the compromised service, the audit log records each privileged command, and those records have already been shipped to a collector the attacker cannot reach.
+A concrete example shows how the layers work together. An attacker steals a developer's laptop and finds an SSH key. On a hardened host the key alone gets nowhere from outside the management network, because the firewall drops SSH from other addresses. From inside that network, the account has no `sudo` rule that grants every command, so the attacker cannot reach root. If they find another way, mandatory access control confines the compromised service, the audit log records each privileged command, and those records have already been shipped to a collector the attacker cannot reach. The figure shows these layers on one host.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/linux_hardening-light.svg" alt="One hardened container host as a site plan. Every inbound connection meets the nftables firewall on the host first, and its policy is drop. An attacker on the internet with a stolen key is dropped on port 22. An admin in the management range, 192.0.2.0/24, passes the firewall on port 22 and reaches sshd, which accepts keys only, for members of the AllowGroups group. The container runtime is confined by AppArmor or SELinux. auditd records each privileged command with the login user ID (auid) and hands the records to rsyslog, which forwards them over TLS on port 6514 to a log collector on another machine." width="760" height="485" loading="lazy" />
+  <img class="fig-d" src="/diagrams/linux_hardening-dark.svg" alt="" aria-hidden="true" width="760" height="485" loading="lazy" />
+  <figcaption>The same SSH port is dropped for the attacker and open for the admin, because the firewall decides by source address before sshd sees the connection. The evidence path runs the other way: audit records leave the host over TLS as they are written.</figcaption>
+</figure>
 
 A few terms recur. **Least privilege** means each account and process gets only the access its job needs. **Mandatory access control** (MAC) is a kernel policy, AppArmor on Ubuntu and SELinux on RHEL, that confines programs even when they run as root. The **audit subsystem** (`auditd`) records security-relevant system calls. A **CIS Benchmark** is a published hardening baseline from the Center for Internet Security that scanners check a host against. A **container runtime** (Docker, containerd, Podman) is the service that starts and stops containers on the host.
 

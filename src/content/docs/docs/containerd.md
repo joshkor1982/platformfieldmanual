@@ -3,7 +3,7 @@ title: "containerd Field Manual"
 description: "containerd on a Kubernetes or Docker node: ctr, crictl and nerdctl, namespaces, config.toml version 3, registry hosts.toml, image garbage collection, and ImagePullBackOff from the inside."
 sidebar:
   label: "containerd"
-  order: 17
+  order: 21
 ---
 
 Download the [containerd PDF](/field-manuals/containerd.pdf) for offline use, the [EPUB](/field-manuals/epub/containerd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#containerd-field-manual).
@@ -40,6 +40,12 @@ Several clients drive the same daemon over one socket, `/run/containerd/containe
 | `nerdctl` and `ctr` | containerd's native API | `default`, unless you pass `--namespace` |
 
 A **namespace** in this table is containerd's own partition, not a Linux kernel namespace. Each client sees only the images and containers in its namespace. For example, Docker's containers and Kubernetes' pods can share one containerd daemon, and neither sees the other's containers. The kubelet has talked to containerd directly since Kubernetes 1.24 removed **dockershim**, the adapter that let it drive Docker.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/containerd-light.svg" alt="containerd on one Linux node, in three lanes. In the Clients lane, the kubelet talks to containerd over the CRI in the k8s.io namespace, and dockerd, nerdctl and ctr use the native API in the moby and default namespaces. All of them reach the same daemon on containerd.sock. A pod start then runs in order: 1, the kubelet asks containerd over the CRI; 2, containerd pulls the image layers into its content store under /var/lib/containerd; 3, the overlayfs snapshotter unpacks them into a filesystem; 4, containerd starts a shim, containerd-shim-runc-v2. The shim calls runc, the OCI runtime, which creates the container inside the pod, where a pause container holds the pod's network namespace. The shim, not containerd, is the container's parent, so containers keep running when containerd restarts." width="760" height="462" loading="lazy" />
+  <img class="fig-d" src="/diagrams/containerd-dark.svg" alt="" aria-hidden="true" width="760" height="462" loading="lazy" />
+  <figcaption>Every client reaches the same daemon through containerd.sock, each in its own namespace. The red path is a pod start in order; the shim, not containerd, stays the container's parent.</figcaption>
+</figure>
 
 ## Install containerd and Check It Runs
 

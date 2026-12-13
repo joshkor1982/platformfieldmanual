@@ -6,8 +6,8 @@ export const CATEGORIES = [
   {
     key: 'start',
     title: 'Start Here',
-    blurb: 'Platform Engineering: what a platform is, how to run it as a product, and the habits every other manual builds on. Read this one first.',
-    slugs: ['platform_engineering'],
+    blurb: 'What a platform is and how to run it as a product, whether you need Kubernetes at all, the patterns that work, how to record decisions, and the systems engineering underneath. Read these first.',
+    slugs: ['platform_engineering', 'need_kubernetes', 'platform_patterns', 'adrs_design_docs', 'systems_engineering'],
     featured: true,
   },
   {
@@ -26,7 +26,7 @@ export const CATEGORIES = [
     key: 'networking',
     title: 'Networking',
     blurb: 'The wire up: addressing, DNS, proxies, meshes and secure access, cloud and on premises.',
-    slugs: ['networking', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'caddy', 'cilium', 'multus_sriov', 'envoy', 'grpc'],
+    slugs: ['networking', 'how_dns_works', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'caddy', 'cilium', 'multus_sriov', 'envoy', 'grpc'],
   },
   {
     key: 'hardware',
@@ -80,7 +80,7 @@ export const CATEGORIES = [
     key: 'observability',
     title: 'Observability and Analysis',
     blurb: 'Seeing what the platform is doing, and triaging it when it breaks.',
-    slugs: ['observability', 'opentelemetry', 'prometheus', 'grafana', 'platform_triage', 'incidents_postmortems', 'jaeger', 'fluent_bit'],
+    slugs: ['observability', 'opentelemetry', 'prometheus', 'grafana', 'platform_triage', 'incidents_postmortems', 'sre', 'jaeger', 'fluent_bit'],
   },
   {
     key: 'languages',

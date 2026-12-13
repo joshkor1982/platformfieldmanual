@@ -3,7 +3,7 @@ title: "Dapr Field Manual"
 description: "Deploy the Dapr control plane, run an application with an injected sidecar, and use Dapr's building blocks for service invocation, state, pub/sub, bindings, secrets and resiliency."
 sidebar:
   label: "Dapr"
-  order: 77
+  order: 82
 ---
 
 Download the [Dapr PDF](/field-manuals/dapr.pdf) for offline use, the [EPUB](/field-manuals/epub/dapr.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#dapr-field-manual).
@@ -41,6 +41,14 @@ Dapr runs in two modes. The mode decides where the sidecar comes from:
 
 - **Self-hosted mode.** You start one `daprd` process or container per application instance, next to it on the same machine or in the same Compose project. Dapr needs no control plane for the building blocks in this manual.
 - **Kubernetes mode.** You install a **control plane** once per cluster: a set of services that manage the sidecars. It has five parts: the **operator**, which watches `Component` and other Dapr custom resources; the **sidecar injector**, which adds a `daprd` container to each pod you annotate; **Sentry**, the certificate authority; the **placement** service, which tracks where actors run (actors are a building block this manual does not cover); and the **scheduler** service, which stores scheduled jobs. You do not write the sidecar into the pod spec. The injector adds it.
+
+The figure shows the order and inventory example in Kubernetes mode, with a Redis state store added.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/dapr-light.svg" alt="Dapr in Kubernetes mode as a site plan. Two pods, order and inventory, each hold an application container and a daprd sidecar. 1: the order app calls its own sidecar on localhost port 3500. 2: the order sidecar finds the inventory service by app ID and calls the inventory sidecar over gRPC with mutual TLS. 3: the inventory sidecar forwards the call to the inventory app on its app port. Separately, the order sidecar reads and writes state in Redis through the statestore component, so the app holds no Redis client. Both sidecars get certificates from Sentry and Component definitions from the operator, in the dapr-system control plane, which is not on the call path." width="760" height="449" loading="lazy" />
+  <img class="fig-d" src="/diagrams/dapr-dark.svg" alt="" aria-hidden="true" width="760" height="449" loading="lazy" />
+  <figcaption>Each app talks only to its own sidecar, and the sidecars carry the call between pods over mTLS. The control plane hands out certificates and Component definitions but sits off the call path.</figcaption>
+</figure>
 
 ## Deploy Dapr
 

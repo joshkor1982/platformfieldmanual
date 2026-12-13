@@ -3,7 +3,7 @@ title: "Terraform Field Manual"
 description: "Provision infrastructure from code with Terraform or OpenTofu: plan and apply safely, keep state healthy, adopt existing resources, and recover when a run goes wrong."
 sidebar:
   label: "Terraform"
-  order: 40
+  order: 45
 ---
 
 Download the [Terraform PDF](/field-manuals/terraform.pdf) for offline use, the [EPUB](/field-manuals/epub/terraform.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#terraform-field-manual).
@@ -40,6 +40,14 @@ The rest of this manual uses these terms:
 - **Backend**: where the state file lives. The default is a local file. Teams keep it in shared storage with locking, so two people cannot write it at once.
 - **Plan and apply**: plan computes and shows the changes; apply makes them.
 - **Module**: a directory of `.tf` files that other configurations call, like a function.
+
+The figure shows how these parts meet in one plan and apply.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/terraform-light.svg" alt="What one terraform plan and apply does. Terraform core runs on your machine. 1: it reads the configuration, the .tf files that describe the end state you want. 2: it takes the state lock in the backend and reads the state, the file that maps each resource address to a real object ID. 3: it refreshes, asking each provider plugin, such as hashicorp/aws, to read the real objects through the platform API. 4: it compares configuration, state and the real objects and shows the plan for you to review. 5: on apply, the provider calls the API to create, update or delete objects. 6: Terraform writes the new state back to the backend and releases the lock." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/terraform-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Terraform core never touches the platform itself: providers make every API call. State sits between runs as the record of what Terraform made, and the lock keeps a second run from writing it at the same time.</figcaption>
+</figure>
 
 ### Where It Sits: Terraform Provisions, Ansible Configures
 

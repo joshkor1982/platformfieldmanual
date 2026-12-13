@@ -3,7 +3,7 @@ title: "Managing an Open Source Repository Field Manual"
 description: "Run a public repository strangers can build, trust and contribute to: licenses, DCO, signed releases, SECURITY.md, repository rules, CI hardening and governance."
 sidebar:
   label: "Open Source Repos"
-  order: 116
+  order: 122
 ---
 
 Download the [Open Source Repos PDF](/field-manuals/open_source_repos.pdf) for offline use, the [EPUB](/field-manuals/epub/open_source_repos.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#managing-an-open-source-repository-field-manual).
@@ -28,7 +28,13 @@ If any of the three still needs a private conversation with the current team, th
 
 One test settles most licensing and contribution questions: **inbound equals outbound**. The terms that contributions arrive under (inbound) match the terms your code ships under (outbound). For example, if you ship under Apache-2.0, contributions arrive under Apache-2.0. When the two match, the project can accept outside work without a lawyer reading every patch.
 
-The rest of the manual follows the order you set a repository up in: the license, how contributors confirm their rights, versions and releases, release signing, security reports, the standard project files, the rules on `main`, CI hardening, and governance.
+The rest of the manual follows the order you set a repository up in: the license, how contributors confirm their rights, versions and releases, release signing, security reports, the standard project files, the rules on `main`, CI hardening, and governance. The figure traces one change through the middle of that order, from a contributor's commit to a user's verified download.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/open_source_repos-light.svg" alt="The chain of proof from an outside contribution to a verified download, in four lanes. 1: a contributor writes a commit that is both signed (identity) and signed off under the DCO (consent to the license) and opens a pull request from a fork. 2: the repository ruleset on main holds the pull request until CI and the DCO check pass and a code owner approves. 3: only then does it merge into main, which accepts signed commits only and blocks force pushes. 4: a maintainer cuts a signed tag from main. 5: the release job, the only job with id-token: write, builds from the tag and 6: signs one SHA256SUMS manifest keyless through Sigstore, then publishes the release. 7: a user verifies the manifest signature against the workflow identity with cosign verify-blob, and 8: checks each downloaded file against the manifest with sha256sum --check." width="760" height="480" loading="lazy" />
+  <img class="fig-d" src="/diagrams/open_source_repos-dark.svg" alt="" aria-hidden="true" width="760" height="480" loading="lazy" />
+  <figcaption>Each red card is a signature anyone can check: the contributor's commit, the maintainer's tag and the release manifest. A change reaches main only through the ruleset gate, and a user trusts a download only after the manifest signature verifies.</figcaption>
+</figure>
 
 ## Choose and Apply a License
 

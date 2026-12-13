@@ -3,7 +3,7 @@ title: "Backstage Field Manual"
 description: "Stand up Backstage's software catalog, scaffold a service with a template, render its docs, sign users in, and deploy, upgrade and back it up in production."
 sidebar:
   label: "Backstage"
-  order: 75
+  order: 80
 ---
 
 Download the [Backstage PDF](/field-manuals/backstage.pdf) for offline use, the [EPUB](/field-manuals/epub/backstage.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#backstage-field-manual).
@@ -26,7 +26,13 @@ Three other features build on the catalog, and each has its own section below:
 - **TechDocs** turns Markdown files stored in a service's repository into pages inside Backstage, so docs change with the code instead of going stale in a separate wiki.
 - **Plugins** are how Backstage is built and extended. The catalog, TechDocs and the scaffolder are plugins, and you add more to show CI status, Kubernetes workloads, or anything else a team wants next to its service.
 
-Backstage is a framework, not an application you download and run. The project publishes no ready-to-use container image for production. Instead, the `@backstage/create-app` tool generates an application into your own repository, and you build, configure and deploy it as your own code. The generated app has two parts: a **frontend**, a React web application that runs in the browser, and a **backend**, a Node.js server that listens on port 7007, stores the catalog in a database, and serves the frontend in production.
+Backstage is a framework, not an application you download and run. The project publishes no ready-to-use container image for production. Instead, the `@backstage/create-app` tool generates an application into your own repository, and you build, configure and deploy it as your own code. The generated app has two parts: a **frontend**, a React web application that runs in the browser, and a **backend**, a Node.js server that listens on port 7007, stores the catalog in a database, and serves the frontend in production. The figure shows how these parts connect once the app runs.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/backstage-light.svg" alt="Backstage as a site plan in three strips. Your browser loads the React frontend from the Backstage backend on port 7007 and calls its API over HTTPS. The backend stores the catalog of entities in PostgreSQL on port 5432. The backend also dials the Git host: a discovery provider scans every repository on a schedule and reads each catalog-info.yaml file into the catalog, and a Software Template pushes a new repository and then registers its catalog-info.yaml the same way. The Git files are the source of truth; the catalog is a copy the backend refreshes." width="760" height="472" loading="lazy" />
+  <img class="fig-d" src="/diagrams/backstage-dark.svg" alt="" aria-hidden="true" width="760" height="472" loading="lazy" />
+  <figcaption>Every arrow starts at the backend except your browser's: Backstage pulls catalog-info.yaml files from Git into its PostgreSQL catalog, so the repositories stay the source of truth and the catalog is a copy it refreshes.</figcaption>
+</figure>
 
 ## Deploy Backstage
 

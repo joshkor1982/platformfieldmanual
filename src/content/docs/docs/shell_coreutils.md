@@ -3,7 +3,7 @@ title: "Shell and Coreutils Field Manual"
 description: "Bash and the GNU text tools: exit codes, pipes, quoting, find, grep, sed, awk, xargs, and the one-liners you type every day."
 sidebar:
   label: "Shell and Coreutils"
-  order: 110
+  order: 116
 ---
 
 Download the [Shell and Coreutils PDF](/field-manuals/shell_coreutils.pdf) for offline use, the [EPUB](/field-manuals/epub/shell_coreutils.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#shell-and-coreutils-field-manual).
@@ -24,7 +24,13 @@ The tools you run from the shell follow one model. Each process gets three strea
 $ cut -d: -f7 /etc/passwd | sort | uniq -c | sort -rn
 ```
 
-That pipeline pulls the login-shell field from every account, sorts the shells, counts each one, and lists the most common first. Every section that follows teaches one piece of a line like that.
+That pipeline pulls the login-shell field from every account, sorts the shells, counts each one, and lists the most common first. Every section that follows teaches one piece of a line like that. The figure shows how the shell wires the four stages together and where each stream ends up.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/shell_coreutils-light.svg" alt="The pipeline cut -d: -f7 /etc/passwd | sort | uniq -c | sort -rn. cut reads the file named as its argument and writes the login-shell field of each line to its stdout. Each pipe connects one stage's stdout to the next stage's stdin: cut feeds sort, sort feeds uniq -c, and uniq -c feeds sort -rn. Only the last stage's stdout reaches the terminal, as the counted shells, most common first. Each stage's stderr does not enter the pipe; it goes straight to the terminal. All four stages run at the same time, and $? holds the exit status of the last stage, sort -rn." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/shell_coreutils-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Each pipe carries only stdout into the next stage's stdin, so error messages from any stage skip the pipe and land on your terminal. Only the last stage's output and exit status come back to you.</figcaption>
+</figure>
 
 The tools come in two families with the same names. **GNU coreutils**, grep, sed, gawk, and findutils are what every mainstream Linux distribution ships. macOS and the BSDs ship their own versions, whose flags differ in small ways that break scripts. This manual describes GNU behavior and notes the BSD difference where it changes the result. On macOS, Homebrew's `coreutils`, `gnu-sed`, `grep`, `gawk`, and `findutils` packages install the GNU versions with a `g` prefix (`gsed`, `gfind`).
 

@@ -3,7 +3,7 @@ title: "CI/CD Pipelines Field Manual"
 description: "How CI/CD pipelines work in any system, then GitHub Actions and Tekton in depth: triggers, jobs, runners, caching, secrets and OIDC, and debugging failed runs."
 sidebar:
   label: "CI/CD Pipelines"
-  order: 71
+  order: 76
 ---
 
 Download the [CI/CD Pipelines PDF](/field-manuals/pipelines.pdf) for offline use, the [EPUB](/field-manuals/epub/pipelines.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cicd-pipelines-field-manual).
@@ -31,7 +31,13 @@ Every CI/CD system uses the same few ideas, under different names:
 | Cache | Files reused between runs to save time, allowed to miss | `actions/cache` | `cache:` | A persistent volume you manage |
 | Secret | A credential injected at run time, kept out of Git | `secrets` context | Masked and protected variables | Kubernetes Secret |
 
-A concrete example: a developer pushes a branch. The trigger fires, a runner checks out the commit, a `build` job compiles the program and saves the binary as an artifact, and a `test` job downloads that binary and runs the test suite. If both pass on the default branch, a `release` job builds a container image, pushes it to a registry and updates a deployment manifest. A GitOps controller then applies that manifest to the cluster.
+A concrete example: a developer pushes a branch. The trigger fires, a runner checks out the commit, a `build` job compiles the program and saves the binary as an artifact, and a `test` job downloads that binary and runs the test suite. If both pass on the default branch, a `release` job builds a container image, pushes it to a registry and updates a deployment manifest. A GitOps controller then applies that manifest to the cluster. The figure shows this path, numbered in order.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pipelines-light.svg" alt="One push through a CI/CD pipeline. 1: a git push to the repository triggers a run. 2: the build job, on its own runner, compiles the program and uploads the binary to the artifact store. 3: the test job, on a separate runner, downloads that same binary and runs the tests. 4: if the tests pass on the default branch, the release job runs. 5: it builds a container image and pushes it to the registry, and 6: it writes the image digest into the deployment manifest in Git. 7: a GitOps controller in the cluster pulls the manifest from Git and 8: applies it, so the workloads run the new image. The pipeline never connects to the cluster." width="760" height="495" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pipelines-dark.svg" alt="" aria-hidden="true" width="760" height="495" loading="lazy" />
+  <figcaption>The build and test jobs run on separate runners, so the binary passes between them through the artifact store, not the cache. The pipeline only writes to the registry and to Git; the GitOps controller in the cluster pulls the change.</figcaption>
+</figure>
 
 ### Rules That Hold in Every System
 

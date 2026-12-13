@@ -3,7 +3,7 @@ title: "Bash Field Manual"
 description: "Write Bash scripts that fail safely: strict mode and its traps, quoting, parameter expansion, arrays, functions, trap, getopts, ShellCheck, bats-core tests, and running a script as a Kubernetes Job, a CronJob or a Compose service."
 sidebar:
   label: "Bash"
-  order: 101
+  order: 107
 ---
 
 Download the [Bash PDF](/field-manuals/bash.pdf) for offline use, the [EPUB](/field-manuals/epub/bash.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#bash-field-manual).
@@ -24,7 +24,13 @@ Bash is a shell: a program that reads commands, expands them, and runs them. A *
 
 `/usr/bin/env bash` runs the first `bash` on `PATH`, which matters on macOS, where `/bin/bash` is the old 3.2 and a current Bash from Homebrew lives elsewhere. A script that starts with `#!/bin/sh` runs under whatever `/bin/sh` is on that machine. On Debian and Ubuntu that is dash, a small shell that follows POSIX (the standard that defines a portable `sh`) and has none of Bash's extra features, so Bash features in such a script break there.
 
-One idea explains most Bash bugs: **expansion happens before the command runs**. Bash substitutes variables and command output, splits the result into words, expands wildcards against file names, and only then runs the command. If `$dir` holds `my files`, then `rm -r $dir` runs `rm` with two arguments, `my` and `files`. The command never sees your variable, only what expansion produced.
+One idea explains most Bash bugs: **expansion happens before the command runs**. Bash substitutes variables and command output, splits the result into words, expands wildcards against file names, and only then runs the command. If `$dir` holds `my files`, then `rm -r $dir` runs `rm` with two arguments, `my` and `files`. The command never sees your variable, only what expansion produced. The figure shows the same line expanded with and without quotes.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/bash-light.svg" alt="How Bash turns the script line rm -r $dir into arguments, where dir holds the text my files. 1: Bash substitutes the variable, giving rm -r my files. 2: because $dir was not quoted, Bash splits the result into words on the characters in IFS. 3: it matches any wildcard in the words against file names. 4: only then does rm run, and it receives two path arguments, my and files, so it tries to delete two wrong paths. If the line quotes the variable as &quot;$dir&quot;, Bash skips splitting and matching, and rm receives one path, my files." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/bash-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Splitting and glob matching happen after substitution, so an unquoted variable can become several arguments before the command starts. Quoting the variable skips both steps.</figcaption>
+</figure>
 
 Use Bash to connect commands: run them in order, pass the output of one to the next, and act on whether each one succeeded. Once a script needs real data structures, JSON handling beyond a `jq` call ([the jq and yq manual](/docs/jq_yq/)), or more than a few hundred lines, move it to Python or Go.
 

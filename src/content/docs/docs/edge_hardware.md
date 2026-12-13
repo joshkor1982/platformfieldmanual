@@ -3,7 +3,7 @@ title: "Edge Hardware Field Manual"
 description: "Choose, image, power, secure, network and recover small edge computers, from single-board computers to rugged servers, and join them to a K3s cluster that schedules work onto them on purpose."
 sidebar:
   label: "Edge Hardware"
-  order: 33
+  order: 38
 ---
 
 Download the [Edge Hardware PDF](/field-manuals/edge_hardware.pdf) for offline use, the [EPUB](/field-manuals/epub/edge_hardware.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#edge-hardware-field-manual).
@@ -33,7 +33,13 @@ Three ideas run through the rest of this manual:
 2. **Every write and every power event is a risk.** Flash wears out, and a power cut mid-write can corrupt a filesystem. The device must survive losing power at any instant.
 3. **The recovery path cannot depend on the thing that broke.** If SSH over the primary link is the only way in, one bad network change leaves the box unreachable until someone visits.
 
-A concrete example: a remote site runs a short-depth server as the K3s server, two Jetson-class boards running video inference, and a Raspberry Pi bridging a serial sensor to MQTT, all in one cluster. Labels and taints keep inference pods on the GPU boards and general workloads off the Pi. Each device boots a signed image and rolls back by itself if an update fails to come up healthy.
+A concrete example: a remote site runs a short-depth server as the K3s server, two Jetson-class boards running video inference, and a Raspberry Pi bridging a serial sensor to MQTT, all in one cluster. Labels and taints keep inference pods on the GPU boards and general workloads off the Pi. Each device boots a signed image and rolls back by itself if an update fails to come up healthy. The figure shows this site, including the second way in that keeps working when the primary link fails.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/edge_hardware-light.svg" alt="One remote site drawn as three areas: edge nodes, the site rack and a remote hub. In the edge area, a Raspberry Pi bridges a serial sensor to MQTT and two Jetson-class boards carry a GPU taint so only inference pods land on them. The Pi and both Jetson boards run the K3s agent, and each one dials the K3s server in the site rack on TCP 6443. The K3s server reads a UPS over USB through NUT. The site's primary link to the remote hub is down, so a cellular modem carries a second path: the site dials out over WireGuard to a hub you control, which needs no inbound rule at the site, and you reach the site through that hub." width="760" height="442" loading="lazy" />
+  <img class="fig-d" src="/diagrams/edge_hardware-dark.svg" alt="" aria-hidden="true" width="760" height="442" loading="lazy" />
+  <figcaption>Each agent dials the K3s server inside the site, and the site dials out to the hub, so no inbound rule is open to the outside. When the primary link fails, the cellular WireGuard path still reaches the hub.</figcaption>
+</figure>
 
 ## Choose the Hardware
 

@@ -3,7 +3,7 @@ title: "mTLS and X.509 Field Manual"
 description: "Mutual TLS from design to rotation: a private CA hierarchy, separate client and server identities, enforcement at the proxy and in code, and trust rotation without an outage."
 sidebar:
   label: "mTLS and X.509"
-  order: 53
+  order: 58
 ---
 
 Download the [mTLS and X.509 PDF](/field-manuals/mtls_x509.pdf) for offline use, the [EPUB](/field-manuals/epub/mtls_x509.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#mtls-and-x509-field-manual).
@@ -27,6 +27,14 @@ A valid client certificate proves identity, not permission. Keep three checks se
 - **Authorization:** may that identity perform this operation on this resource?
 
 The TLS layer answers the first two. Your application or proxy policy must answer the third. Write the authorization rule next to the identity rule: the gateway in the example may submit measurements for site 3, but it may not administer every site. A common and costly mTLS design mistake is to treat "presented a certificate from our CA" as "may do anything".
+
+The figure shows one common arrangement: the proxy runs the chain and identity checks, and the application behind it runs authorization.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/mtls_x509-light.svg" alt="A two-tier private CA and one mutual TLS connection, as a site plan in three strips. The offline root CA signs two intermediates: a client issuer and a server issuer, each limited by pathlen:0. The client issuer issues the sensor gateway a leaf with the clientAuth purpose; the server issuer issues the proxy a leaf with the serverAuth purpose. The gateway dials the proxy over mTLS on port 443 and presents its leaf and its issuer. The proxy holds only the root as trust material. It runs check 1, chain validation, and check 2, identity validation against the SAN, then passes the verified identity to the ingest API. The API runs check 3, authorization: may this identity perform this operation on this resource." width="760" height="514" loading="lazy" />
+  <img class="fig-d" src="/diagrams/mtls_x509-dark.svg" alt="" aria-hidden="true" width="760" height="514" loading="lazy" />
+  <figcaption>The offline root signs separate client and server intermediates, and each issues leaves for one purpose only. Notice that the proxy here stops at checks 1 and 2: a certificate that passes both still needs the ingest API to authorize the request.</figcaption>
+</figure>
 
 Issue client certificates from a private CA. Public CAs are removing the client authentication purpose from the certificates they issue. Let's Encrypt removed it from its default profile on 2026-02-11 and retired its last client profile on 2026-07-08. The [TLS and Certificates Field Manual](/docs/tls_certificates/) has the details.
 

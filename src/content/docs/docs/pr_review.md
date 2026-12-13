@@ -3,7 +3,7 @@ title: "Reviewing Pull Requests Field Manual"
 description: "Review a pull request by checking its claims yourself: triage a backlog, find work that already landed, test main plus the change, and size the blast radius before you approve."
 sidebar:
   label: "PR Review"
-  order: 112
+  order: 118
 ---
 
 Download the [PR Review PDF](/field-manuals/pr_review.pdf) for offline use, the [EPUB](/field-manuals/epub/pr_review.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#reviewing-pull-requests-field-manual).
@@ -23,6 +23,14 @@ A review answers one question: is this change still needed, and is it safe to me
 Here is a typical case. A pull request titled "fix: reject an empty config file" has green checks and one approval. Since it was opened, `main` has gained 40 commits, one of which fixed the same bug another way, and the author pushed a new commit after the approval. None of that shows on the pull request page; each fact takes one command to find. This manual gives you those commands and the order to run them in.
 
 Three terms come up throughout. The **merge base** is the newest commit that `main` and the pull request branch share; the pull request's own changes are everything after it. The **merged tree** is what `main` will contain after the merge: today's `main` plus the change, which is not the same as the branch the checks ran on. The **blast radius** is everything outside the diff that changes when the pull request merges and deploys: services that restart, data that migrates, other teams that call the changed code.
+
+The figure shows the typical case above as commits: the approval and the green checks each point at a commit on the branch, and neither points at the merged tree.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pr_review-light.svg" alt="Where a pull request's claims come from and what actually lands. The pull request branch starts at the merge base, the newest commit it shares with main. A reviewer approved an early commit on the branch; the author then pushed again, and the CI checks ran on that newer head commit. Meanwhile main gained 40 commits of its own. Merging combines main today with the pull request's changes into the merged tree, which no check and no reviewer has seen yet, so that merged tree is what you build and test." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pr_review-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>The approval and the CI checks each describe an older commit on the branch. Only the merged tree, main today plus the change, is what lands, so that is what you build and test.</figcaption>
+</figure>
 
 ## The Review Loop
 

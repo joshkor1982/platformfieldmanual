@@ -3,7 +3,7 @@ title: "Lula Field Manual"
 description: "Keep compliance controls as YAML in Git and flag pull requests that touch compliance-relevant code with the current Lula, and check OSCAL component definitions against real systems with Lula 1, gating CI on the evaluate step that catches drift."
 sidebar:
   label: "Lula"
-  order: 66
+  order: 71
 ---
 
 Download the [Lula PDF](/field-manuals/lula.pdf) for offline use, the [EPUB](/field-manuals/epub/lula.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#lula-field-manual).
@@ -41,7 +41,13 @@ Lula 1's README says it is not receiving active updates or new features. Lula 1 
 
 Here is a concrete example. A component definition claims SC-8 for a service. Its linked validation reads the service's `config.yaml` (file domain) and runs a Rego rule that requires `transport.tls.enabled: true` (OPA provider). If someone turns TLS off, the next run marks SC-8 `not-satisfied`, and `lula evaluate` fails the pipeline.
 
-Lula 1 does not block changes. An **admission controller**, such as Kyverno or [Pepr](/docs/pepr/) (a TypeScript framework for Kubernetes admission control and operators), rejects a bad object when someone tries to create it. Lula 1 instead reports, after the change, whether the whole system still meets the control.
+Lula 1 does not block changes. An **admission controller**, such as Kyverno or [Pepr](/docs/pepr/) (a TypeScript framework for Kubernetes admission control and operators), rejects a bad object when someone tries to create it. Lula 1 instead reports, after the change, whether the whole system still meets the control. The figure shows both tools side by side.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/lula-light.svg" alt="How the two Lulas check a control. Current Lula: a pull request edits code wrapped in @lulaStart and @lulaEnd comments; lula2 crawl compares each annotated block at the base and head commits and posts a GitHub review that requests changes, so a person judges the change. Lula 1: a component definition claims control sc-8 and links to a validation; lula validate runs the validation&#39;s file domain and OPA provider and appends a satisfied or not-satisfied result to assessment-results.yaml, exiting 0 either way; lula evaluate compares the newest result with the threshold result and exits 1 when the control got worse, which fails CI." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/lula-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>The current Lula hands the decision to a person through a pull request review. Lula 1 only fails a build at lula evaluate, when the newest result is worse than the threshold.</figcaption>
+</figure>
 
 ## Deploy Lula
 

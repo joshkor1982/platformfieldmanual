@@ -3,7 +3,7 @@ title: "Caddy Field Manual"
 description: "Run Caddy as a web server and reverse proxy with automatic HTTPS: write a Caddyfile, get certificates from ACME or a local CA, balance and health-check backends, deploy with Docker Compose or Kubernetes, run it disconnected, and fix the failures you meet most."
 sidebar:
   label: "Caddy"
-  order: 28
+  order: 33
 ---
 
 Download the [Caddy PDF](/field-manuals/caddy.pdf) for offline use, the [EPUB](/field-manuals/epub/caddy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#caddy-field-manual).
@@ -32,6 +32,14 @@ When Caddy starts with this file, it does four things:
 2. It asks a public certificate authority (CA), Let's Encrypt by default, for a certificate through ACME (Automatic Certificate Management Environment, RFC 8555), the protocol public CAs use to issue certificates to software.
 3. It listens on port 443 for HTTPS, and on port 80, where it answers plain HTTP with a `308 Permanent Redirect` to HTTPS.
 4. It forwards each request to `127.0.0.1:8080` and adds `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers, so the application knows the original client, scheme and host.
+
+The figure shows who connects to whom on that host, including the data directory and the admin API described in the table below.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/caddy-light.svg" alt="Caddy serving app.example.com on one host. A client connects to Caddy on port 443 for HTTPS; on port 80 Caddy answers with a 308 redirect to HTTPS. Caddy forwards each request to the application at 127.0.0.1:8080. To get the certificate, Caddy places an ACME order with a public CA, Let's Encrypt by default, and the CA connects back to Caddy on port 80 or 443 to check the challenge. Caddy keeps certificates, private keys and ACME account keys in its data directory, /data in the official image. The admin API listens on localhost:2019 and only local processes, such as caddy reload, reach it." width="760" height="548" loading="lazy" />
+  <img class="fig-d" src="/diagrams/caddy-dark.svg" alt="" aria-hidden="true" width="760" height="548" loading="lazy" />
+  <figcaption>Notice that the CA dials back into Caddy to check the challenge, so ports 80 and 443 must be reachable from the internet. Certificates live in the data directory, and only local processes reach the admin API.</figcaption>
+</figure>
 
 The rest of this manual depends on six ideas:
 

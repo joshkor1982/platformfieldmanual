@@ -3,7 +3,7 @@ title: "Aster Field Manual"
 description: "Evaluate Aster, an offline-first data mesh, in a lab: build it from source, run two nodes that publish while disconnected and catch up on contact, understand its identity and protection model, and read the failures you will meet."
 sidebar:
   label: "Aster"
-  order: 92
+  order: 97
 ---
 
 Download the [Aster PDF](/field-manuals/aster.pdf) for offline use, the [EPUB](/field-manuals/epub/aster.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#aster-field-manual).
@@ -20,7 +20,13 @@ Some networks cannot be trusted to stay up: a vehicle drives out of radio range,
 
 Aster is an open-source **offline-first data mesh** for those conditions. An application writes data to a **node** running beside it on the same machine. The node commits the write to its own disk and returns success without asking anyone else. Later, whenever two nodes reach each other (directly, through a relay, or across several hops over hours or days), they authenticate, work out which items the other is missing, and transfer only those. Central servers and relays can help delivery, but the data stays correct without them.
 
-Here is a concrete example. Two laptops, A and B, each run an Aster node. While they are apart, the operator on A writes a note; A's node stores it and reports "committed locally". An hour later the laptops share a network. The nodes prove their identities, compare what they hold, and A sends the note. Neither side needed a server, and neither lost the note. The lab later in this manual runs this same sequence.
+Here is a concrete example. Two laptops, A and B, each run an Aster node. While they are apart, the operator on A writes a note; A's node stores it and reports "committed locally". An hour later the laptops share a network. The nodes prove their identities, compare what they hold, and A sends the note. Neither side needed a server, and neither lost the note. The lab later in this manual runs this same sequence. The figure shows the parts on each laptop and the two ways a contact can reach the other node.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/aster-light.svg" alt="Two laptops, A and B, as a site plan, with an optional relay above the path between them. On laptop A, an application publishes to the Aster node beside it, and the node commits the item to its own store, mesh.redb, and returns success with no network. Laptop B has the same parts. When the two nodes can reach each other, they open a contact over Iroh on UDP: they authenticate, compare what they hold, and send only the missing items. The contact can be direct, or the item can wait on a payload-blind relay node that holds only a route grant, so it stores and forwards bytes it cannot decrypt. No central server sits in the path." width="760" height="400" loading="lazy" />
+  <img class="fig-d" src="/diagrams/aster-dark.svg" alt="" aria-hidden="true" width="760" height="400" loading="lazy" />
+  <figcaption>Publish stops at the local node and its mesh.redb store, so it succeeds with no network. Delivery happens later, when the nodes meet directly or through a relay that forwards items it cannot read.</figcaption>
+</figure>
 
 The rest of the manual depends on a few terms, all from the project's [core concepts](https://github.com/defenseunicorns/aster/blob/main/docs/concepts.md):
 

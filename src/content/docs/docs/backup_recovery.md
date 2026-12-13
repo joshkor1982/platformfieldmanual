@@ -3,7 +3,7 @@ title: "Backup and Recovery Field Manual"
 description: "The rules that make backups real (3-2-1, RPO and RTO, restore drills), with restic, PostgreSQL dumps and WAL archiving, and LVM and ZFS snapshots worked end to end."
 sidebar:
   label: "Backup and Recovery"
-  order: 83
+  order: 88
 ---
 
 Download the [Backup and Recovery PDF](/field-manuals/backup_recovery.pdf) for offline use, the [EPUB](/field-manuals/epub/backup_recovery.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#backup-and-recovery-field-manual).
@@ -28,9 +28,15 @@ These rules apply to every tool in the series. Settle them before you choose sof
 
 Keep three copies of the data, on two different kinds of storage, with one copy offsite (in a different building or region from the original). Each part of the rule covers a different failure: one copy goes bad, one storage system fails, or one site is lost.
 
-For example, a production database lives on the server's disks (copy one). A nightly restic backup goes to a storage server in the same building (copy two, a different kind of storage). A second restic repository sits in an object storage bucket in another region (copy three, offsite).
+For example, a production database lives on the server's disks (copy one). A nightly restic backup goes to a storage server in the same building (copy two, a different kind of storage). A second restic repository sits in an object storage bucket in another region (copy three, offsite). The figure below shows this layout, with the restore drill that proves it.
 
 Ransomware (malware that encrypts or deletes data and demands payment) added one more requirement: keep at least one copy offline or immutable. Immutable means no credential in normal daily use can change or delete the copy before a retention date passes. S3 Object Lock is one way to get this; [Immutable Backup Will Not Delete](#immutable-backup-will-not-delete) explains its two modes. Backup vendors write the full version as 3-2-1-1-0: three copies, two media types, one offsite, one offline or immutable, and zero errors when you test a restore. You earn the zero by running the drills in [Testing Restores on a Schedule](#testing-restores-on-a-schedule).
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/backup_recovery-light.svg" alt="The 3-2-1 rule as a site plan in three areas. In the main site, the production server holds the live data on its own disks, copy one. restic on that server backs up to a storage server in the same building, copy two on a different kind of storage, and to a second restic repository in an S3 bucket in another region, copy three, offsite and protected by S3 Object Lock so no credential in daily use can delete it. In the restore drill area, a clean host that has never held the live credentials restores from the offsite bucket, using only the repository password taken from offline key escrow. The backups count only once that restore is timed and the data is verified." width="760" height="413" loading="lazy" />
+  <img class="fig-d" src="/diagrams/backup_recovery-dark.svg" alt="" aria-hidden="true" width="760" height="413" loading="lazy" />
+  <figcaption>Each copy sits on a different system, and the offsite copy is locked against deletion. The drill restores from the offsite copy onto a clean host with only the escrowed password, which is what proves the other copies are worth keeping.</figcaption>
+</figure>
 
 ### Backup Versus Replication Versus Snapshot
 

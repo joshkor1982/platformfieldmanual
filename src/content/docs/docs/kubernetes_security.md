@@ -3,7 +3,7 @@ title: "Kubernetes RBAC and Pod Security Field Manual"
 description: "Who may do what, and what a pod may do: authentication, RBAC, service accounts, Pod Security Admission, NetworkPolicy, audit logging and control plane hardening, by command."
 sidebar:
   label: "Kubernetes Security"
-  order: 4
+  order: 8
 ---
 
 Download the [Kubernetes Security PDF](/field-manuals/kubernetes_security.pdf) for offline use, the [EPUB](/field-manuals/epub/kubernetes_security.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubernetes-rbac-and-pod-security-field-manual).
@@ -41,6 +41,14 @@ Every API request passes three gates in order: authentication, authorization, ad
 | Authentication | Who are you? | `401 Unauthorized` |
 | Authorization | May this identity do this verb on this resource? | `403 Forbidden` |
 | Admission | Is the object acceptable, and should it be changed first? | `403 Forbidden` or a validation error from a named plugin |
+
+The figure shows the gates in order, what enforces the rules once a pod runs, and the one path that skips every gate.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kubernetes_security-light.svg" alt="How a write request passes the API server. 1: kubectl or a pod sends the request with a certificate, OIDC token or service account token, and authentication turns that credential into a user and groups, or fails with 401 Unauthorized. 2: authorization, usually the Node and RBAC authorizers, decides whether that identity may use this verb on this resource, or fails with 403 Forbidden. 3: admission plugins such as Pod Security, ResourceQuota and webhooks change or reject the object. 4: only then does the API server store it in etcd. Reads skip admission. The kubelet on each node is also a caller: it watches the API server for its pods, then enforces securityContext through the container runtime, while the CNI plugin enforces NetworkPolicy. Anyone with direct etcd access skips every gate." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kubernetes_security-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Each gate has its own error, so a 401 points at authentication and a 403 at authorization or admission. Direct access to etcd goes around all three gates, which is why the control plane hardening section matters.</figcaption>
+</figure>
 
 For example, when you run `kubectl apply` on a Deployment, authentication turns your credential into a username. Authorization checks that this username may `patch` (or `create`) `deployments` in the namespace. Admission then checks the Deployment itself, for example against the namespace's quota, before the API server stores it.
 

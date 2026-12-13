@@ -3,7 +3,7 @@ title: "Harbor Field Manual"
 description: "Install, secure, replicate, scan, sign, back up, and repair a private Harbor registry, on Kubernetes or a single disconnected host."
 sidebar:
   label: "Harbor"
-  order: 42
+  order: 47
 ---
 
 Download the [Harbor PDF](/field-manuals/harbor.pdf) for offline use, the [EPUB](/field-manuals/epub/harbor.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#harbor-field-manual).
@@ -30,6 +30,14 @@ Harbor is a set of cooperating containers, not one binary:
 | cache | Valkey, a Redis-compatible key-value store (Redis itself before v2.15.2): sessions and job queues |
 | trivy-adapter | The default vulnerability scanner, optional |
 | nginx | The front proxy on a single-host install |
+
+The figure shows how the components connect and which of them hold state.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/harbor-light.svg" alt="Harbor as a site plan in four strips. A Docker or Podman client connects over HTTPS to the front proxy, which is Harbor's nginx on a single host or an ingress on Kubernetes. The proxy sends the web interface to the portal and every API, token, and registry request to core. Core issues the client's token, checks policy, and passes pushes and pulls through to the registry, which writes blobs and manifests to registry storage. Core keeps projects, users, policies, and the map of tags to digests in PostgreSQL, and sessions in the Valkey cache. Core hands background work to jobservice, which queues it in Valkey and sends scans to the optional Trivy adapter. The state to back up is PostgreSQL and registry storage; the cache can be lost." width="760" height="655" loading="lazy" />
+  <img class="fig-d" src="/diagrams/harbor-dark.svg" alt="" aria-hidden="true" width="760" height="655" loading="lazy" />
+  <figcaption>Every push and pull passes through core, which issues the token and checks policy before the registry touches storage. Back up PostgreSQL and registry storage together; the Valkey cache can be lost.</figcaption>
+</figure>
 
 Everything you store follows one model. A **project** holds **repositories**; a repository holds **artifacts**; an artifact is identified by its **digest** (the SHA-256 of its manifest), and **tags** are movable names that point at digests. So `registry.example.test/team/app:1.4.2` is project `team`, repository `app`, tag `1.4.2`. Every policy (membership, quota, retention, immutability, scanning, signing, replication) attaches to the project.
 

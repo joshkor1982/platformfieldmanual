@@ -3,7 +3,7 @@ title: "Object Storage Field Manual"
 description: "The S3 object model, the aws and mc command sets against any S3-compatible store, access policies, versioning, lifecycle, presigned URLs, replication, and the state of self-hosted S3."
 sidebar:
   label: "Object Storage"
-  order: 82
+  order: 87
 ---
 
 Download the [Object Storage PDF](/field-manuals/object_storage.pdf) for offline use, the [EPUB](/field-manuals/epub/object_storage.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#object-storage-field-manual).
@@ -21,6 +21,12 @@ Object storage keeps data as whole objects in a flat namespace and serves them o
 A concrete example: a nightly job writes `backup-2026-12-09.tar.zst` to the bucket `example-bucket` under the key `backups/site1/backup-2026-12-09.tar.zst`. Any authorized host can later fetch that exact object by name, list everything under `backups/site1/`, or let a lifecycle rule delete it after 90 days.
 
 Amazon S3 (Simple Storage Service) defined the API. "S3-compatible" now describes the many servers and clients that speak the same API. In a platform, object storage holds backups ([restic](/docs/backup_recovery/), [Velero](/docs/velero/), [pgBackRest](/docs/databases/)), container registry layers ([Harbor](/docs/harbor/)), logs, build artifacts and large message payloads. The rest of this manual assumes this model.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/object_storage-light.svg" alt="Object storage in three lanes. In the clients lane, the AWS CLI or the MinIO client mc, and a backup tool such as restic or Velero, each send HTTPS requests to one S3 endpoint: PUT, GET, LIST and DELETE. The endpoint is Amazon S3 or a self-hosted server such as RustFS; a client reaches either one by changing only the endpoint URL. The endpoint stores whole objects in the bucket example-bucket, each one bytes plus metadata under a key such as backups/site1/a.tar. The bucket is flat: the slashes in a key are part of its name, not folders, and a shared beginning such as backups/site1/ is a prefix that commands and rules select by. The highlighted path follows one PUT that writes the object backups/site1/b.tar." width="760" height="400" loading="lazy" />
+  <img class="fig-d" src="/diagrams/object_storage-dark.svg" alt="" aria-hidden="true" width="760" height="400" loading="lazy" />
+  <figcaption>Every client speaks the same HTTPS API to one endpoint, whether that is AWS S3 or a self-hosted server. The bucket behind it holds whole objects under flat keys, so backups/site1/ is a shared prefix, not a folder.</figcaption>
+</figure>
 
 ## How S3 Stores Data
 

@@ -3,7 +3,7 @@ title: "Google Cloud Field Manual"
 description: "Google Cloud in plain words: how projects, the resource hierarchy and IAM fit together, the services you meet every week, gcloud, the bills that surprise you, and the same service on AWS and Azure."
 sidebar:
   label: "Google Cloud"
-  order: 79
+  order: 84
 ---
 
 Download the [Google Cloud PDF](/field-manuals/gcp.pdf) for offline use, the [EPUB](/field-manuals/epub/gcp.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#google-cloud-field-manual).
@@ -19,6 +19,14 @@ It was checked against Google Cloud documentation, release notes and the product
 Google Cloud is Google's public cloud. You rent computing, storage, databases, networking and data analytics from Google, pay for what you use, and never touch the hardware. Every action, whether a click in the Google Cloud console, a `gcloud` command or a Terraform apply, becomes an authenticated call to a service API (application programming interface) such as `compute.googleapis.com`.
 
 The rest of this manual depends on three ideas. A **project** is the container that owns resources, turns on APIs and collects charges. A **region** and its **zones** are where those resources run. **IAM** (Identity and Access Management) decides which **principal** (a person, a group or a workload identity) may do what on which resource. For example, "create a virtual machine" means: in project `checkout-prod`, in zone `europe-west4-a`, a principal holding a role that includes the permission `compute.instances.create` calls the Compute Engine API, which must already be enabled in that project.
+
+The figure follows that call through the three checks it must pass before the VM exists.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/gcp-light.svg" alt="One Google Cloud API call that creates a virtual machine in project checkout-prod. 1: gcloud or Terraform signs the call with its credentials (the CLI sign-in or Application Default Credentials) and sends it over HTTPS to the Compute Engine API, compute.googleapis.com. 2: the call fails with SERVICE_DISABLED unless the Compute Engine API is enabled in the project. 3: IAM checks that the principal holds a role with the permission compute.instances.create. Grants made on the organization or a folder inherit down to the project, and an IAM deny policy blocks the permission whatever is granted; a failure returns PERMISSION_DENIED. 4: Organization Policy constraints, such as allowed regions, refuse a configuration even when IAM allows the action. 5: if every check passes, Compute Engine creates the VM in zone europe-west4-a." width="760" height="452" loading="lazy" />
+  <img class="fig-d" src="/diagrams/gcp-dark.svg" alt="" aria-hidden="true" width="760" height="452" loading="lazy" />
+  <figcaption>The call must pass three separate checks: the API must be enabled in the project, IAM must grant the permission, and organization policy must allow the configuration. Each check fails with its own error, so the error tells you which one to fix.</figcaption>
+</figure>
 
 If you know AWS or Azure, the project plays the role of an AWS account or an Azure subscription. The [AWS manual](/docs/aws/) and the [Azure manual](/docs/azure/) cover those platforms, and [The Same Service on Each Cloud](#the-same-service-on-each-cloud) lines up all three.
 

@@ -3,7 +3,7 @@ title: "Event-Driven Architecture Field Manual"
 description: "Queues, pub/sub, logs and key-value watches; delivery guarantees and idempotent consumers; event contracts; the outbox, CDC, event sourcing and saga patterns; choosing a transport; and running brokers on Kubernetes or a single node."
 sidebar:
   label: "Event-Driven Architecture"
-  order: 90
+  order: 95
 ---
 
 Download the [Event-Driven Architecture PDF](/field-manuals/event_driven.pdf) for offline use, the [EPUB](/field-manuals/epub/event_driven.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#event-driven-architecture-field-manual).
@@ -18,7 +18,13 @@ This is a concept manual with no single version. The transport comparison and th
 
 An **event** is a record that something happened: an order was placed, a sensor crossed a threshold, a file finished uploading. In an event-driven system, the service where it happened (the **producer**) publishes the event, and every service that cares (each a **consumer**) receives it and decides what to do. A **broker** is the server in between. It accepts events from producers and delivers them to consumers. Producers and consumers name a **topic** (also called a subject, key or channel) instead of naming each other.
 
-A concrete example: an order service publishes `order.placed`. Billing charges the card, shipping books a courier and analytics updates a dashboard, each from its own subscription. To add a fraud check later, you add a consumer. You do not change the order service.
+A concrete example: an order service publishes `order.placed`. Billing charges the card, shipping books a courier and analytics updates a dashboard, each from its own subscription. To add a fraud check later, you add a consumer. You do not change the order service. The figure shows this example.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/event_driven-light.svg" alt="One event in an event-driven system. 1: the order service, the producer, publishes the event order.placed to the broker. The broker stores it under the topic order.placed. 2: the broker delivers a copy to every subscription on that topic: billing charges the card, shipping books a courier and analytics updates a dashboard. A fraud check is added later by subscribing to the same topic. The order service names only the topic. It never calls a consumer and does not know which consumers exist, so adding the fraud check changes nothing in the order service." width="760" height="439" loading="lazy" />
+  <img class="fig-d" src="/diagrams/event_driven-dark.svg" alt="" aria-hidden="true" width="760" height="439" loading="lazy" />
+  <figcaption>The order service publishes once and has no line to any consumer. Each consumer gets its own copy from the broker, so the fraud check joins without a change to the producer.</figcaption>
+</figure>
 
 This design gives you three benefits. Producers and consumers do not depend on each other (decoupling). One event reaches many consumers (fan-out). A slow or stopped consumer does not stop the producer. It also has three costs: a stateful broker to operate, a message ordering problem, and a failure where nothing reports an error and nothing arrives.
 

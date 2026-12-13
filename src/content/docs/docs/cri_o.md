@@ -3,7 +3,7 @@ title: "CRI-O Field Manual"
 description: "Install and configure CRI-O as a kubeadm node's container runtime, read it with crictl, manage images and registry mirrors, and align upgrades with the Kubernetes minor version."
 sidebar:
   label: "CRI-O"
-  order: 18
+  order: 22
 ---
 
 Download the [CRI-O PDF](/field-manuals/cri_o.pdf) for offline use, the [EPUB](/field-manuals/epub/cri_o.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cri-o-field-manual).
@@ -31,7 +31,13 @@ A CRI-O installation has a few parts you meet in every diagnosis:
 | An OCI runtime | The low-level program that creates a container from an OCI bundle (a directory with the container's root filesystem and its `config.json`). CRI-O calls one for every container, most often `crun` or `runc`. |
 | `crictl` | A command-line client from the separate `cri-tools` project. It speaks the CRI directly, so you use it to read and debug the state that the kubelet manages. |
 
-Every pod starts as a **pod sandbox**: an infrastructure container that runs a minimal **pause image** and holds the network namespace that all containers in the pod share. CRI-O creates the sandbox first, then the pod's real containers inside it. A pod sandbox also needs a network, which a **CNI** (Container Network Interface) plugin provides. So a pullable pause image and a working CNI plugin are both required before any pod can leave `ContainerCreating`.
+Every pod starts as a **pod sandbox**: an infrastructure container that runs a minimal **pause image** and holds the network namespace that all containers in the pod share. CRI-O creates the sandbox first, then the pod's real containers inside it. A pod sandbox also needs a network, which a **CNI** (Container Network Interface) plugin provides. So a pullable pause image and a working CNI plugin are both required before any pod can leave `ContainerCreating`. The figure shows those parts working together as one pod starts.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cri_o-light.svg" alt="How CRI-O starts one pod on a node. 1: the kubelet, or crictl when you debug, calls the crio daemon over the CRI on its socket, /var/run/crio/crio.sock; nothing else drives it. 2: crio pulls the pause image and the app image from a registry and keeps the layers in its image store, which uses the overlay driver. 3: crio runs a CNI plugin, configured in /etc/cni/net.d, which gives the pause container, the pod sandbox, its network namespace. 4: crio starts one conmon process per container. conmon calls the OCI runtime, crun by default, which creates the nginx container, and the nginx container joins the sandbox's network namespace. conmon, not crio, holds each container, so restarting crio leaves containers running." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cri_o-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Only CRI clients drive crio. Notice that conmon, not crio, holds each container, and that the pod needs both a pulled pause image and the CNI plugin's network before its app container can join the sandbox.</figcaption>
+</figure>
 
 ## Deploy CRI-O
 

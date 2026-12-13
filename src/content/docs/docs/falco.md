@@ -3,7 +3,7 @@ title: "Falco Field Manual"
 description: "Install, tune, route, and troubleshoot runtime detection on hosts and clusters."
 sidebar:
   label: "Falco"
-  order: 57
+  order: 62
 ---
 
 Download the [Falco PDF](/field-manuals/falco.pdf) for offline use, the [EPUB](/field-manuals/epub/falco.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#falco-field-manual).
@@ -28,7 +28,13 @@ Every Falco job has the same three steps:
 2. Load rules that describe behavior you do not expect.
 3. Send the alerts somewhere a person or an automation reads them.
 
-The rest of this manual gives the detail for one of those steps at a time.
+The figure follows one event through all three steps. The rest of this manual gives the detail for one of those steps at a time.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/falco-light.svg" alt="The path of one event through Falco. 1: a process in a workload makes a system call such as execve or connect. 2: the kernel driver, the modern eBPF probe or the kernel module, copies the call into a ring buffer shared with Falco; the call itself is never blocked. 3: Falco reads the event from the buffer in userspace and evaluates it against its rules, with plugins adding container and Kubernetes fields. 4: a matching rule fires and Falco writes one alert to its outputs. 5: the HTTP output posts the alert as JSON to Falcosidekick on port 2801. 6: Falcosidekick forwards it to destinations such as Slack, a webhook or Falco Talon." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/falco-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The kernel driver only copies each system call into the ring buffer, so nothing is blocked; the rules run in userspace, and an alert reaches people only through an output you configure.</figcaption>
+</figure>
 
 ### What Falco Sees
 

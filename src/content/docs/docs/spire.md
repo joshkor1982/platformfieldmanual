@@ -3,7 +3,7 @@ title: "SPIFFE and SPIRE Field Manual"
 description: "Give every workload a short-lived, attested identity: run SPIRE servers and agents, register workloads, rotate SVIDs, and federate trust domains."
 sidebar:
   label: "SPIRE"
-  order: 50
+  order: 55
 ---
 
 Download the [SPIRE PDF](/field-manuals/spire.pdf) for offline use, the [EPUB](/field-manuals/epub/spire.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#spiffe-and-spire-field-manual).
@@ -59,7 +59,13 @@ The **Workload API** is a local gRPC service, on a Unix domain socket, from whic
 
 ## How SPIRE Fits Together
 
-SPIRE is two binaries. `spire-server` runs once per trust domain; for availability, run several replicas against one shared database. It owns the CA keys, the datastore of registration entries and the record of attested agents. `spire-agent` runs on every node. It attests the node to the server, caches the SVIDs for the workloads registered on that node, and serves the Workload API socket.
+SPIRE is two binaries. `spire-server` runs once per trust domain; for availability, run several replicas against one shared database. It owns the CA keys, the datastore of registration entries and the record of attested agents. `spire-agent` runs on every node. It attests the node to the server, caches the SVIDs for the workloads registered on that node, and serves the Workload API socket. The figure shows which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/spire-light.svg" alt="SPIRE in one trust domain, example.org, as a site plan. You run the spire-server CLI on the server host to write registration entries. The SPIRE server holds the CA keys and keeps registration entries and attested agents in its datastore. On each of two nodes a SPIRE agent dials the server on port 8081 to attest the node and sync the entries it may issue, and caches their SVIDs. A workload on that node calls its local agent's Workload API over a Unix socket, presents no secret, and receives its SVID and trust bundle once the agent attests it. Workloads never talk to the server." width="760" height="417" loading="lazy" />
+  <img class="fig-d" src="/diagrams/spire-dark.svg" alt="" aria-hidden="true" width="760" height="417" loading="lazy" />
+  <figcaption>Every arrow points from the side that dials: agents dial the server on port 8081, and workloads dial only the agent on their own node. State lives in two places, the server's CA keys and its datastore of entries and agents.</figcaption>
+</figure>
 
 The flow for a new workload:
 

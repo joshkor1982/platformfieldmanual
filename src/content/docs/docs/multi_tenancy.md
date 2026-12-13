@@ -3,7 +3,7 @@ title: "Kubernetes Multi-Tenancy Field Manual"
 description: "Share one Kubernetes cluster between teams or customers: build a tenant boundary from namespaces, RBAC, quotas, network policy and Pod Security, add Capsule or vCluster when namespaces are not enough, and prove that one tenant cannot see, change or starve another."
 sidebar:
   label: "Multi-Tenancy"
-  order: 5
+  order: 9
 ---
 
 Download the [Kubernetes Multi-Tenancy PDF](/field-manuals/multi_tenancy.pdf) for offline use, the [EPUB](/field-manuals/epub/multi_tenancy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubernetes-multi-tenancy-field-manual).
@@ -54,6 +54,14 @@ The list includes Nodes, PersistentVolumes, StorageClasses, PriorityClasses, Cus
 - Two tenants cannot install different versions of the same CRD, because there is one definition per cluster.
 - A tenant with rights to create a cluster-scoped object can affect every other tenant.
 - A tenant cannot create its own namespaces unless you grant a cluster-wide right, or use a tool that grants it safely.
+
+The figure shows the line a namespace draws: everything above it belongs to one tenant, and everything in the bottom row is shared unless you split it yourself.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/multi_tenancy-light.svg" alt="Two tenants on one cluster. Each tenant's group gets the edit role through a RoleBinding in its own namespace only, so team-a cannot read or change team-b's objects. Each namespace carries a ResourceQuota and the restricted Pod Security profile, and a default deny NetworkPolicy blocks traffic from team-a's pods to team-b's pods. Below the namespaces sit the parts no namespace covers: cluster-scoped objects such as CRDs, StorageClasses and PriorityClasses, one copy shared by every tenant, and the nodes. team-a's pods run on shared nodes with one Linux kernel; team-b's pods can be kept on their own node pool with a taint, a toleration and a nodeSelector." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/multi_tenancy-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>RBAC, quota, Pod Security and default deny all stop at the namespace. Nodes and cluster-scoped objects sit below that line, so you must split them on purpose, for example with a tainted node pool.</figcaption>
+</figure>
 
 ### The Tenancy Models
 

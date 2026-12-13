@@ -3,7 +3,7 @@ title: "Pepr Field Manual"
 description: "Scaffold, build, and deploy Pepr modules that mutate, validate, and reconcile Kubernetes resources in TypeScript, choose their failure policy deliberately, and debug the webhook when admission misbehaves."
 sidebar:
   label: "Pepr"
-  order: 63
+  order: 68
 ---
 
 Download the [Pepr PDF](/field-manuals/pepr.pdf) for offline use, the [EPUB](/field-manuals/epub/pepr.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#pepr-field-manual).
@@ -29,7 +29,13 @@ Pepr connects to two points in an object's life. Almost every operational questi
 - **The admission path.** `Mutate` and `Validate` actions run synchronously inside the API server's write request, before the object is stored in etcd (the Kubernetes datastore). They are in the critical path: if the webhook is slow or down, every matching write waits on it, and the webhook's failure policy decides what happens next.
 - **The watch path.** `Watch`, `Reconcile`, and `Finalize` actions run in a separate watcher process. The watcher subscribes to the cluster's event stream and reacts after objects are stored. These actions are off the critical path and eventually consistent: they take effect some time after the write, not during it. A stalled watcher does not block writes; it stops reacting.
 
-Both roles run from one container image. A deployed module becomes an admission Deployment (two replicas by default) in the `pepr-system` namespace. If the module has watch-path actions, it also gets a separate watcher Deployment with one active instance. An environment variable set at build time, `PEPR_WATCH_MODE`, tells each pod which role it plays.
+Both roles run from one container image. A deployed module becomes an admission Deployment (two replicas by default) in the `pepr-system` namespace. If the module has watch-path actions, it also gets a separate watcher Deployment with one active instance. An environment variable set at build time, `PEPR_WATCH_MODE`, tells each pod which role it plays. The figure shows both Deployments and which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pepr-light.svg" alt="A deployed Pepr module as a site plan in three strips. You send a write, such as kubectl apply, to the API server. On the admission path, before the object is stored, the API server calls the module's admission Deployment, two replicas in the pepr-system namespace, over HTTPS on port 3000 at /mutate and /validate. The Mutate and Validate actions answer with a patch or an allow or deny verdict, and only then does the API server store the object in etcd. On the watch path, the module's separate watcher Deployment, one active instance, opens a watch on the API server, receives events after objects are stored, and runs Watch, Reconcile and Finalize actions, writing any changes back through the API server. A slow admission webhook delays every matching write; a stalled watcher only stops reacting." width="760" height="419" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pepr-dark.svg" alt="" aria-hidden="true" width="760" height="419" loading="lazy" />
+  <figcaption>The API server calls the admission pods in the middle of your write, so step 3 waits on them. The watcher dials the API server itself and only sees objects after they are stored.</figcaption>
+</figure>
 
 ### Modules, Capabilities, Bindings, and Actions
 

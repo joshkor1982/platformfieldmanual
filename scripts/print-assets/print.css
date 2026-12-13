@@ -231,3 +231,7 @@ div.danger {
 
 /* The cover page inserted after printing carries its own art; nothing here
    needs a title page rule, since Chrome prints only the manual body. */
+
+/* Figures: one light diagram per figure, full column width, caption below. */
+img { display: block; max-width: 100%; height: auto; margin: 10pt auto 4pt; page-break-inside: avoid; }
+img + em, p > img + em { display: block; text-align: center; font-size: 8.5pt; }

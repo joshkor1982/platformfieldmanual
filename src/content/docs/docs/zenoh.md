@@ -3,7 +3,7 @@ title: "Zenoh Field Manual"
 description: "Install a Zenoh router, design key expressions, lock it down with mTLS and access control, add storage where replay matters, and diagnose the failures that report success."
 sidebar:
   label: "Zenoh"
-  order: 89
+  order: 94
 ---
 
 Download the [Zenoh PDF](/field-manuals/zenoh.pdf) for offline use, the [EPUB](/field-manuals/epub/zenoh.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#zenoh-field-manual).
@@ -41,7 +41,13 @@ Every Zenoh process runs in one of three modes, set by `mode` in its configurati
 | `peer` | Talks directly to other peers and to routers; finds them by scouting or explicit endpoints | Processes on one LAN segment that want direct, low-latency paths |
 | `client` | Holds one session to one router or peer and does no routing | Small devices, anything behind NAT, anything you want to account for individually |
 
-The common topology is one router per site, peers or clients on the site LAN, and routers connected to each other across the WAN over TLS. Clients are the simplest mode to operate: each has one session, visible at the router and subject to its access control.
+The common topology is one router per site, peers or clients on the site LAN, and routers connected to each other across the WAN over TLS. Clients are the simplest mode to operate: each has one session, visible at the router and subject to its access control. The figure shows that topology across two sites.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/zenoh-light.svg" alt="A Zenoh fabric across two sites, drawn as a site plan. At site A, the client sensor-1 holds one mTLS session to router-01 on port 7447 and puts readings on site-a/sensor-1/readings. Two peers on the same LAN talk to each other directly and also connect to router-01. The storage plugin in router-01 keeps the latest value for each key under site-a/*/readings, so a late consumer can query the current values. Across the WAN, router-02 at site B dials router-01 over TLS on port 7447. At site B, a dashboard client holds one session to router-02 and subscribes to site-a/*/readings. Arrows point from the side that opens the connection, which is not always the way data moves: readings travel from sensor-1 through router-01 and router-02 to the dashboard." width="760" height="445" loading="lazy" />
+  <img class="fig-d" src="/diagrams/zenoh-dark.svg" alt="" aria-hidden="true" width="760" height="445" loading="lazy" />
+  <figcaption>Each client holds one session to its site router, the two peers talk directly, and the routers carry readings across the WAN. Arrows show who opens each connection, so the dashboard receives readings from sensor-1 even though both of them dial out.</figcaption>
+</figure>
 
 **Scouting** is how Zenoh nodes discover each other without configured addresses. Multicast scouting sends discovery messages to `224.0.0.224:7446` with a time-to-live of 1, so it stays on the local segment and does not cross routers, VPNs or most overlay networks. On a shared segment it also finds nodes you did not intend to talk to. Disable multicast scouting on routers and on anything attached to a shared network, and list the addresses to dial in `connect.endpoints` instead.
 

@@ -3,7 +3,7 @@ title: "Azure Field Manual"
 description: "Microsoft Azure in plain words: how tenants, subscriptions, resource groups and RBAC fit together, the services you meet every week, the az CLI, the bills that surprise you, and the same service on AWS and Google Cloud."
 sidebar:
   label: "Azure"
-  order: 80
+  order: 85
 ---
 
 Download the [Azure PDF](/field-manuals/azure.pdf) for offline use, the [EPUB](/field-manuals/epub/azure.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#azure-field-manual).
@@ -18,7 +18,13 @@ It was checked against Microsoft Learn documentation, Azure Updates and the Azur
 
 Azure is Microsoft's public cloud: you rent computing, storage, databases and networking from Microsoft through an API, pay for what you use, and never touch the hardware. Every action becomes an authenticated call to **Azure Resource Manager (ARM)**, the single control-plane API (the API that creates, changes and deletes resources) at `management.azure.com` that every service sits behind. A click in the Azure portal, an `az` command and a Terraform apply all end up as the same kind of call.
 
-Three ideas carry the rest of this manual. A **subscription** is the container that collects charges and quotas. A **region** is where resources run. **Azure RBAC** (role-based access control) decides which identity may do what, and the identities themselves live in **Microsoft Entra ID**, Microsoft's directory service. For example, "create a virtual machine" means: in subscription "prod-payments", in resource group `rg-payments` (a folder for related resources, explained in the next section), in region `westeurope`, a user holding the Virtual Machine Contributor role asks Resource Manager for a `Microsoft.Compute/virtualMachines` resource.
+Three ideas carry the rest of this manual. A **subscription** is the container that collects charges and quotas. A **region** is where resources run. **Azure RBAC** (role-based access control) decides which identity may do what, and the identities themselves live in **Microsoft Entra ID**, Microsoft's directory service. For example, "create a virtual machine" means: in subscription "prod-payments", in resource group `rg-payments` (a folder for related resources, explained in the next section), in region `westeurope`, a user holding the Virtual Machine Contributor role asks Resource Manager for a `Microsoft.Compute/virtualMachines` resource. The figure follows that request through Resource Manager.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/azure-light.svg" alt="One request to create a virtual machine on Azure. 1: the portal, the az CLI or Terraform signs in to Microsoft Entra ID and gets a token. 2: it sends the request with that token to Azure Resource Manager at management.azure.com. 3: Resource Manager checks Azure RBAC for a role that allows the action at this scope or a scope above it. 4: it checks Azure Policy and resource locks, which can deny the request whatever the role. 5: it passes the request to the Microsoft.Compute resource provider. 6: the provider creates the VM in its resource group, subscription and region. A missing role, a policy denial or a lock refuses the request with an error that names the cause." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/azure-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Every request, from any tool, passes the same checks in Resource Manager before a resource provider builds anything. A role grants the action, but a policy denial or a lock still refuses it.</figcaption>
+</figure>
 
 If you know AWS or Google Cloud, the subscription plays the role of an AWS account or a Google Cloud project. The [AWS manual](/docs/aws/) and the [Google Cloud manual](/docs/gcp/) cover those platforms, and the service map near the end of this manual lines up all three.
 

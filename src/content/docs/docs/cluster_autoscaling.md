@@ -3,7 +3,7 @@ title: "Cluster Autoscaling Field Manual"
 description: "Add and remove Kubernetes nodes automatically with Cluster Autoscaler, Karpenter or a managed cloud autoscaler, keep the right pods safe during scale-down, and find out why a node was or was not added."
 sidebar:
   label: "Cluster Autoscaling"
-  order: 11
+  order: 15
 ---
 
 Download the [Cluster Autoscaling PDF](/field-manuals/cluster_autoscaling.pdf) for offline use, the [EPUB](/field-manuals/epub/cluster_autoscaling.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cluster-autoscaling-field-manual).
@@ -42,7 +42,13 @@ Here is a concrete example. A web shop runs a Deployment of 4 pods, each request
 4. The instances boot, join the cluster and report `Ready`. The scheduler places the waiting pods.
 5. The sale ends. The HPA scales back to 4 pods. After a waiting period, the node autoscaler sees that 2 nodes are nearly empty, moves their pods, and deletes the nodes.
 
-Steps 1 and 2 take seconds. Step 4 takes minutes, because the instance must boot, join the cluster and pull images. Much of this manual is about that gap.
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cluster_autoscaling-light.svg" alt="A burst moving through the autoscaling layers, numbered like the steps in the text. 1: the HorizontalPodAutoscaler raises a Deployment from 4 to 10 replicas. 2: the scheduler places 2 new pods on the existing nodes and marks the other 4 Pending with Insufficient cpu. 3: the node autoscaler sees the pending pods, simulates them on a template node and asks the infrastructure, such as a cloud API, for 2 more instances. 4: the instances boot, join the cluster and report Ready, which takes minutes, and the scheduler places the waiting pods. Steps 1 and 2 take seconds. Pod autoscalers only ask for pods; only the node autoscaler adds capacity." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cluster_autoscaling-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The HPA only asks for pods. Nothing gets a new machine until a pod sits in Pending and the node autoscaler turns that signal into a request to the infrastructure.</figcaption>
+</figure>
+
+The figure shows steps 1 to 4 with the same numbers. Steps 1 and 2 take seconds. Step 4 takes minutes, because the instance must boot, join the cluster and pull images. Much of this manual is about that gap.
 
 ### Ideas Every Node Autoscaler Depends On
 

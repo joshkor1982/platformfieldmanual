@@ -3,7 +3,7 @@ title: "Kubescape Field Manual"
 description: "Scan clusters, manifests, and images for misconfiguration and vulnerabilities, score them against named compliance frameworks, and run the scanner continuously with the Kubescape Operator."
 sidebar:
   label: "Kubescape"
-  order: 62
+  order: 67
 ---
 
 Download the [Kubescape PDF](/field-manuals/kubescape.pdf) for offline use, the [EPUB](/field-manuals/epub/kubescape.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubescape-field-manual).
@@ -31,6 +31,14 @@ You can run Kubescape in two ways, and you can use both on the same cluster:
 
 - The **CLI** (`kubescape`) is a single binary that you run by hand or in CI pipelines. You give it a target, and it prints a report and exits.
 - The **Kubescape Operator** is a set of Deployments and a DaemonSet that run inside the cluster. They scan on a schedule and when objects change, and they store results as Kubernetes objects that you read with `kubectl`. [Deploy Kubescape](#deploy-kubescape) installs it.
+
+The figure shows how the operator's parts connect, and how the CLI differs.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kubescape-light.svg" alt="The Kubescape Operator inside a cluster, with the CLI beside it. In the kubescape namespace, the operator component watches the Kubernetes API server. When an object changes, or on a schedule, it tells the kubescape component to run a configuration scan and the kubevuln component to run an image scan. Both components, and the node-agent Pod on every node, write their results back through the API server. The API server forwards requests for result objects to the storage component, an aggregated API server that holds them. You read the results with kubectl through the same API server. The kubescape CLI runs outside the cluster, reads objects through the API server with your kubeconfig, prints a report, and exits without storing anything in the cluster." width="760" height="422" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kubescape-dark.svg" alt="" aria-hidden="true" width="760" height="422" loading="lazy" />
+  <figcaption>Every scanner writes its results through the API server, which hands them to the storage component, so you read them with kubectl like any other object. The CLI talks to the same API server but keeps nothing in the cluster.</figcaption>
+</figure>
 
 Kubescape reports problems. It does not block anything, apart from one optional admission webhook (a check that the API server calls before it stores a new or changed object). Two other tools on this shelf answer different questions:
 

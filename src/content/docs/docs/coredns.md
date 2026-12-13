@@ -3,7 +3,7 @@ title: "CoreDNS Field Manual"
 description: "Corefile anatomy, the plugins that matter, Kubernetes service discovery, forwarding, and debugging a resolver with dig and the log plugin."
 sidebar:
   label: "CoreDNS"
-  order: 24
+  order: 29
 ---
 
 Download the [CoreDNS PDF](/field-manuals/coredns.pdf) for offline use, the [EPUB](/field-manuals/epub/coredns.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#coredns-field-manual).
@@ -36,7 +36,13 @@ CoreDNS does almost nothing on its own: every feature (answering from a file, fo
 3. Each plugin either writes an answer and stops, or passes the query to the next plugin.
 4. If the last plugin passes the query on and nothing answered, CoreDNS returns `SERVFAIL` (the "server failure" response code) and logs `no next plugin found`.
 
-Plugins that only observe (`log`, `errors`, `prometheus`) always pass the query on. Plugins that answer (`hosts`, `file`, `kubernetes`, `forward`) stop the chain. The `fallthrough` option changes that: with it, a plugin passes on any name it does not recognize, so the next plugin can try.
+Plugins that only observe (`log`, `errors`, `prometheus`) always pass the query on. Plugins that answer (`hosts`, `file`, `kubernetes`, `forward`) stop the chain. The `fallthrough` option changes that: with it, a plugin passes on any name it does not recognize, so the next plugin can try. The figure follows one query through the [first Corefile](#a-first-corefile) below.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/coredns-light.svg" alt="One query through the first Corefile in this manual. The plugins run in the order compiled into the binary, not the order written in the Corefile. 1: a client asks for app.example.test on port 53. 2: the listener picks the server block whose zone best matches the name, here .:53, and hands the query to errors and log, which only observe. 3: they pass it to cache, which answers if it holds the name. 4: on a miss the query reaches hosts, which answers names listed in its file. 5: with fallthrough, any other name passes to forward. 6: forward sends it to the upstream resolver at 192.0.2.1. Any plugin that answers stops the chain and the reply goes back to the client. If forward reaches no upstream, the client gets SERVFAIL." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/coredns-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The query visits plugins in compiled order, so cache runs before hosts even though the Corefile lists it later. The first plugin that answers ends the chain; only names nothing else knows reach the upstream resolver.</figcaption>
+</figure>
 
 Three response codes appear throughout this manual. `NOERROR` means the server answered. `NXDOMAIN` means the name does not exist. `SERVFAIL` means the server could not produce an answer. Every answer also carries a TTL (time to live): the number of seconds a client or cache may keep it.
 

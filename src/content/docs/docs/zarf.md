@@ -3,7 +3,7 @@ title: "Zarf Field Manual"
 description: "Package Kubernetes software on a connected network, carry one file across an air gap, and deploy, sign, verify, and upgrade it on the far side."
 sidebar:
   label: "Zarf"
-  order: 43
+  order: 48
 ---
 
 Download the [Zarf PDF](/field-manuals/zarf.pdf) for offline use, the [EPUB](/field-manuals/epub/zarf.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#zarf-field-manual).
@@ -28,7 +28,13 @@ The rest of the manual depends on five ideas:
 - **Zarf Agent**: a Kubernetes mutating admission webhook (a hook that edits objects as the API server accepts them). It rewrites every pod's image reference from `ghcr.io/...` to the in-cluster registry, so unmodified charts work offline.
 - **Package values**: structured configuration you set at deploy time, such as a domain name or a replica count, without rebuilding the package.
 
-A concrete example: a team packages a web application chart and its two images on a laptop at the office. They copy the 400 MB package to a USB drive, plug it into a jump host inside the isolated site, and run one deploy command. The cluster there pulls every image from its own registry and never contacts `ghcr.io`.
+A concrete example: a team packages a web application chart and its two images on a laptop at the office. They copy the 400 MB package to a USB drive, plug it into a jump host inside the isolated site, and run one deploy command. The cluster there pulls every image from its own registry and never contacts `ghcr.io`. The figure shows that path end to end.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/zarf-light.svg" alt="Zarf in three lanes: the connected side, the air gap, and the far side. On the connected side, zarf package create on a build machine pulls the images, Helm charts, and Git repositories that zarf.yaml names from the internet and writes them into one package file, a .tar.zst. That file is the only thing that crosses the air gap, carried by hand to a jump host on the far side. There, zarf package deploy pushes the images into the in-cluster registry that zarf init set up, and installs the charts through the Kubernetes API server. As each pod is created, the API server calls the Zarf Agent, a mutating webhook that rewrites the pod's image references to the in-cluster registry. The kubelet then pulls every image from that registry, and nothing on the far side contacts the internet." width="760" height="416" loading="lazy" />
+  <img class="fig-d" src="/diagrams/zarf-dark.svg" alt="" aria-hidden="true" width="760" height="416" loading="lazy" />
+  <figcaption>Every internet pull happens on the connected side, at build time, and only the package file crosses the gap. On the far side, deploy pushes the images into the in-cluster registry, the Zarf Agent points each new pod at it, and the kubelet pulls from there.</figcaption>
+</figure>
 
 Zarf handles packaging and delivery. When the far side needs a long-lived, multi-team registry with replication, scanning, quotas, and access control, run [Harbor](/docs/harbor/) there and point `zarf init` at it as an external registry. When you deliver a whole platform as several packages, [the UDS manual](/docs/uds/) covers bundles, which group Zarf packages into one deployable unit. For signing concepts beyond Zarf's own commands, see [the Cosign manual](/docs/cosign/). For scanning the SBOMs and images a package carries, see [the Trivy manual](/docs/trivy/).
 

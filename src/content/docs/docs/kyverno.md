@@ -3,7 +3,7 @@ title: "Kyverno Field Manual"
 description: "Validate, mutate, generate, and verify images at admission, then prove it with reports."
 sidebar:
   label: "Kyverno"
-  order: 56
+  order: 61
 ---
 
 Download the [Kyverno PDF](/field-manuals/kyverno.pdf) for offline use, the [EPUB](/field-manuals/epub/kyverno.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kyverno-field-manual).
@@ -44,6 +44,14 @@ Four controllers do the work. An `UpdateRequest` in the table is a queue object 
 A validating policy has two moments to act. At admission it can deny, warn, or record. In the background the reports controller re-evaluates existing resources every hour by default and writes the result into a report; background scans never block or delete anything, whatever the policy's action says.
 
 Two webhook settings decide what happens when Kyverno itself is slow or down. `failurePolicy: Fail` (the default) makes the API server reject the request when the webhook does not answer. This is called fail closed. `Ignore` lets the request through, which is called fail open. `timeoutSeconds` (default 10, range 1 to 30) is how long the API server waits. A fail-closed webhook with no healthy endpoints blocks every matching request in the cluster; [Webhook Timeout Breaks All Deploys](#webhook-timeout-breaks-all-deploys) covers the recovery.
+
+The figure shows the five steps of one write request and the work Kyverno does after it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kyverno-light.svg" alt="Where Kyverno sits in a write request. 1: the API server authenticates and authorizes the request and applies defaults. 2: it calls the mutating webhooks one at a time; Kyverno's admission controller evaluates the matching MutatingPolicy resources and returns a patch. 3: the API server then calls the validating webhooks in parallel. 4: Kyverno evaluates the matching ValidatingPolicy and ImageValidatingPolicy resources and answers allow, deny or warn. 5: only when every webhook allows does the API server store the object in etcd. If Kyverno does not answer within the timeout, the default failurePolicy Fail rejects the request and Ignore lets it through. After admission, Audit results go to the reports controller, which also rescans every existing resource every hour and writes PolicyReport objects. Work that must happen later, such as creating a generated resource, is queued as an UpdateRequest that the background controller reconciles." width="760" height="498" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kyverno-dark.svg" alt="" aria-hidden="true" width="760" height="498" loading="lazy" />
+  <figcaption>The API server calls Kyverno twice, first to mutate and then to validate, and stores the object only after every webhook allows it. Reports and generated resources come later, from the other controllers.</figcaption>
+</figure>
 
 List the webhooks Kyverno currently has registered:
 

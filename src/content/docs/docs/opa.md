@@ -3,7 +3,7 @@ title: "Open Policy Agent Field Manual"
 description: "Write and test Rego policy with Open Policy Agent, run OPA as a standalone decision service, and enforce ConstraintTemplates and Constraints on Kubernetes with Gatekeeper."
 sidebar:
   label: "OPA"
-  order: 61
+  order: 66
 ---
 
 Download the [Open Policy Agent PDF](/field-manuals/opa.pdf) for offline use, the [EPUB](/field-manuals/epub/opa.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#open-policy-agent-field-manual).
@@ -44,7 +44,13 @@ Evaluate the policy against the input:
 $ opa eval -d authz.rego -i input.json -f pretty 'data.authz.allow'
 ```
 
-`-d` loads the policy file, `-i` loads the input file, and `-f pretty` prints the result in a readable form. The last argument is the query: the value you want OPA to compute. This command prints `true`. Change the method in `input.json` to `"POST"` and the same command prints `false`, because no rule makes `allow` true and the `default` value applies. Every use of OPA has this shape: a request goes in, a decision comes out. The rest of the manual shows how to connect that shape to a real system.
+`-d` loads the policy file, `-i` loads the input file, and `-f pretty` prints the result in a readable form. The last argument is the query: the value you want OPA to compute. This command prints `true`. Change the method in `input.json` to `"POST"` and the same command prints `false`, because no rule makes `allow` true and the `default` value applies. Every use of OPA has this shape: a request goes in, a decision comes out. The rest of the manual shows how to connect that shape to a real system. The figure shows the two ways it does so: a standalone OPA server that your services call over HTTP, and Gatekeeper, which the Kubernetes API server calls during admission.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/opa-light.svg" alt="Two ways to run the same OPA engine, as a site plan in two strips. In the standalone strip, your service sends a POST to /v1/data on the OPA server at port 8181 with a JSON input and gets a JSON decision back. OPA itself dials the bundle server every 60 to 120 seconds to download the latest policy bundle. In the Kubernetes strip, you send kubectl apply to the API server. The API server calls the Gatekeeper admission webhook with the object under review, and Gatekeeper answers allow or deny from its Constraints. Separately, the Gatekeeper audit controller lists existing objects from the API server every 60 seconds and writes violations to each Constraint's status." width="760" height="494" loading="lazy" />
+  <img class="fig-d" src="/diagrams/opa-dark.svg" alt="" aria-hidden="true" width="760" height="494" loading="lazy" />
+  <figcaption>The red parts run the same engine. Notice who dials whom: your service and the API server ask for decisions, while OPA itself polls the bundle server for new policy.</figcaption>
+</figure>
 
 These terms appear in every later section:
 

@@ -3,7 +3,7 @@ title: "SSH Field Manual"
 description: "OpenSSH from first connection to fleet access: keys, host verification, client config, the agent, jump hosts, tunnels, server settings, certificates and debugging."
 sidebar:
   label: "SSH"
-  order: 21
+  order: 26
 ---
 
 Download the [SSH PDF](/field-manuals/ssh.pdf) for offline use, the [EPUB](/field-manuals/epub/ssh.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#ssh-field-manual).
@@ -35,6 +35,14 @@ Here is what happens when you run `ssh deploy@db.example.org`:
 2. The server proves its identity with its host key. The client checks the key against `known_hosts`, or asks you to confirm its fingerprint on a first connection.
 3. You prove your identity, usually by signing a challenge with your private key. The server checks the signature against `authorized_keys`.
 4. The encrypted session carries your shell, commands, file transfers or tunnels.
+
+The figure shows the four steps and where each half of each key lives.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/ssh-light.svg" alt="What happens when you run ssh deploy@db.example.org. 1: the ssh client on your machine opens TCP port 22 to sshd on the server, and both sides agree on algorithms. 2: the server proves its identity with its private host key from /etc/ssh, and the client checks that key against ~/.ssh/known_hosts on your machine. 3: you prove your identity by signing a challenge with your private key, ~/.ssh/id_ed25519, and the server checks the signature against ~/.ssh/authorized_keys in the account you log in to. 4: the encrypted session then carries your shell, commands, file copies and tunnels. Each key pair keeps its private half on one side and the copy that checks it on the other side." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/ssh-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The two key pairs cross over. The server keeps its private host key and your known_hosts file checks it; you keep your private key and the server's authorized_keys file checks it.</figcaption>
+</figure>
 
 An **agent** (`ssh-agent`) is a background program that holds your unlocked private keys in memory. With an agent, you type a passphrase once per login session, not once per connection.
 

@@ -3,7 +3,7 @@ title: "etcd Field Manual"
 description: "Run, inspect, compact, back up and restore etcd with etcdctl and etcdutl, standalone or under kubeadm and k3s, and keep quorum through failures."
 sidebar:
   label: "etcd"
-  order: 8
+  order: 12
 ---
 
 Download the [etcd PDF](/field-manuals/etcd.pdf) for offline use, the [EPUB](/field-manuals/epub/etcd.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#etcd-field-manual).
@@ -16,7 +16,13 @@ It was written against **etcd v3.7.4**, released 2026-11-18, with notes on the v
 
 ## What It Is
 
-etcd is a distributed, strongly consistent key-value store. Strongly consistent means that every read returns the latest committed write, no matter which member answers it. A cluster has several members, usually three or five, and they replicate every write with the Raft consensus protocol. The members elect one leader. The leader appends each write to its write-ahead log (WAL), a file on disk that records every change before etcd applies it. The write counts as committed only after a majority of members have stored it on disk. The cluster keeps working as long as more than half its members are up.
+etcd is a distributed, strongly consistent key-value store. Strongly consistent means that every read returns the latest committed write, no matter which member answers it. A cluster has several members, usually three or five, and they replicate every write with the Raft consensus protocol. The members elect one leader. The leader appends each write to its write-ahead log (WAL), a file on disk that records every change before etcd applies it. The write counts as committed only after a majority of members have stored it on disk. The cluster keeps working as long as more than half its members are up. The figure shows one write in a three-member cluster with one member down.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/etcd-light.svg" alt="One write through a three-member etcd cluster. 1: the client, here the Kubernetes API server, sends a put to the leader on the client port, 2379. The leader, member 1, appends the write to its write-ahead log (WAL) on disk. If the client reaches a follower instead, the follower forwards the write to the leader. 2: the leader replicates the write to the followers on the peer port, 2380. 3: member 2 appends it to its own WAL and acknowledges. The leader and member 2 now hold the write on disk, which is 2 of 3 members, a majority, so the leader commits it and applies it to the keyspace as a new revision. 4: the client gets its answer with that revision. Member 3 is slow or down and the write does not wait for it; it catches up from the leader later." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/etcd-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The leader answers the client as soon as 2 of the 3 members have the write in their WAL. Member 3 can be slow or down without blocking writes, but losing a second member would stop them.</figcaption>
+</figure>
 
 etcd does one job. It stores keys and values. It has no query language beyond exact keys, key ranges and prefixes. It keeps a revision history of every change so that clients can watch keys and receive each update. It is not a general-purpose database.
 

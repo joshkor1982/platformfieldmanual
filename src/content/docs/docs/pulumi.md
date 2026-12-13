@@ -3,7 +3,7 @@ title: "Pulumi Field Manual"
 description: "Provision infrastructure from real code with Pulumi: projects and stacks, state backends for disconnected work, config and secrets, previews and updates, import, policy as code, and testing."
 sidebar:
   label: "Pulumi"
-  order: 44
+  order: 49
 ---
 
 Download the [Pulumi PDF](/field-manuals/pulumi.pdf) for offline use, the [EPUB](/field-manuals/epub/pulumi.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#pulumi-field-manual).
@@ -40,6 +40,14 @@ The rest of this manual depends on these ideas:
 - **State**: Pulumi's record of every resource a stack manages and the last known values of its properties. It does the same job as Terraform's state file. A backend stores it.
 - **Input and Output**: the arguments you pass to a resource are `Input<T>` values, and the properties a resource gives back are `Output<T>` values. An output may not have a value until the resource exists. [The Resource Model and Outputs](#the-resource-model-and-outputs) shows how this changes the way you write code.
 - **Preview and update**: `pulumi preview` computes and shows the changes; `pulumi up` makes them. This is the same two-step cycle as Terraform's plan and apply.
+
+The figure shows how these pieces work together during one `pulumi up`.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pulumi-light.svg" alt="What happens during one pulumi up. Your program, for example index.ts running in Node.js, runs on your machine. 1: as it runs, it declares each resource to the Pulumi engine inside the CLI. 2: the engine reads the stack's last state from the backend, which is a local file:// path, an s3:// bucket or Pulumi Cloud, and diffs the program against it. 3: for each difference the engine asks a provider plugin, such as pulumi-resource-aws, to create, update or delete the resource. 4: the provider calls the platform API with the credentials on your machine. 5: the engine writes the new state back to the backend. The real IDs the platform assigns return to the program as Output values." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pulumi-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Your program does not create resources itself: it declares them, and the engine decides what to change by comparing them with the stack's state. The provider plugin makes the API calls, so your credentials stay on the machine that runs the CLI.</figcaption>
+</figure>
 
 ## Deploy Pulumi
 

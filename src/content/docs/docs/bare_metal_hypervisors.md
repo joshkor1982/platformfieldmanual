@@ -3,7 +3,7 @@ title: "Bare Metal and Hypervisors Field Manual"
 description: "Choose how Kubernetes runs on servers you own, pick a hypervisor, node operating system and distribution, describe clusters as data with Cluster API and OpenTofu, and fix nodes that will not boot, join or migrate."
 sidebar:
   label: "Bare Metal and Hypervisors"
-  order: 39
+  order: 44
 ---
 
 Download the [Bare Metal and Hypervisors PDF](/field-manuals/bare_metal_hypervisors.pdf) for offline use, the [EPUB](/field-manuals/epub/bare_metal_hypervisors.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#bare-metal-and-hypervisors-field-manual).
@@ -50,7 +50,13 @@ This decision sets your operations work for years, so make it first, before you 
 
 Pick bare metal when you run one or two large clusters, need direct hardware access, or want the fewest layers. Pick a hypervisor when you need several clusters on few servers, fast node replacement, or VMs beside Kubernetes. Pick a hyperconverged platform when one team must run VMs, storage and clusters with the least integration work and accepts one vendor's choices.
 
-Two rules apply whichever you pick. First, spread failure scope: never place two control-plane nodes of one cluster on the same physical server. Second, count quorum (the majority of members that must agree before a change is accepted) at every layer: the hypervisor cluster, Ceph and etcd each need a majority of their members alive. Three servers is the smallest size where each layer survives the loss of one server.
+Two rules apply whichever you pick. First, spread failure scope: never place two control-plane nodes of one cluster on the same physical server. Second, count quorum (the majority of members that must agree before a change is accepted) at every layer: the hypervisor cluster, Ceph and etcd each need a majority of their members alive. Three servers is the smallest size where each layer survives the loss of one server. The figure shows both rules on three servers that run Proxmox VE.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/bare_metal_hypervisors-light.svg" alt="Kubernetes in VMs on three physical servers that run Proxmox VE. A management cluster runs Cluster API with the Proxmox provider and calls the Proxmox VE API on port 8006 to clone node VMs. Each server holds one control-plane VM of the production cluster, a VM of a second, staging cluster, and a Ceph disk. The three production control-plane VMs keep etcd in step with each other on port 2380, and Ceph copies each VM disk to the other servers. If one server fails, production loses one of three control-plane members and keeps quorum, and Ceph still holds two copies of every disk." width="760" height="521" loading="lazy" />
+  <img class="fig-d" src="/diagrams/bare_metal_hypervisors-dark.svg" alt="" aria-hidden="true" width="760" height="521" loading="lazy" />
+  <figcaption>Each server holds one production control-plane VM and one copy of every Ceph disk, so losing any one server leaves etcd and Ceph with two of three members. The staging VMs show that one server's failure scope can reach several clusters.</figcaption>
+</figure>
 
 ## Pick a Hypervisor or Virtualization Platform
 

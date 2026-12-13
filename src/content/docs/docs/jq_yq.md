@@ -3,7 +3,7 @@ title: "jq and yq Field Manual"
 description: "Query and reshape JSON with jq and edit YAML in place with yq: the filter language, output modes, twenty expressions for kubectl output, and safe multi-document manifest edits."
 sidebar:
   label: "jq and yq"
-  order: 108
+  order: 114
 ---
 
 Download the [jq and yq PDF](/field-manuals/jq_yq.pdf) for offline use, the [EPUB](/field-manuals/epub/jq_yq.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#jq-and-yq-field-manual).
@@ -32,6 +32,14 @@ The few ideas the rest of the manual depends on:
 - `.["app.kubernetes.io/name"]` reads a field whose key holds dots, hyphens or slashes. jq reads those characters as operators in the short `.name` form, so such keys need the quoted form.
 - `.items[]` **iterates**: it outputs every element of the array as a separate value, and the next filter in the pipe runs once per element.
 - `[ ... ]` collects every output of the filter inside it back into one array, and `{name: .metadata.name}` builds a new object.
+
+The figure shows those ideas working together on `kubectl` output: one value goes in, `.items[]` splits it, the next filter runs once per pod, and the brackets gather the results.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/jq_yq-light.svg" alt="How jq runs the filter [.items[] | .metadata.name] on kubectl get pods -o json. 1: one JSON value comes in, an object whose items array holds three pods. 2: .items[] iterates, sending each pod on as a separate value, so the filter after the pipe, .metadata.name, runs three times, once per pod, and outputs web-a, web-b and web-c. 3: the square brackets around the whole filter collect those three outputs back into one array, [&quot;web-a&quot;,&quot;web-b&quot;,&quot;web-c&quot;]. Without the brackets jq prints the three names as three separate values." width="760" height="373" loading="lazy" />
+  <img class="fig-d" src="/diagrams/jq_yq-dark.svg" alt="" aria-hidden="true" width="760" height="373" loading="lazy" />
+  <figcaption>One input value becomes three after .items[], and every filter after the pipe runs once for each of them. The outer brackets turn the three outputs back into a single array.</figcaption>
+</figure>
 
 yq applies the same filter language to YAML, the indentation-based format of Kubernetes manifests, Helm values files ([the Helm manual](/docs/helm/)) and continuous integration (CI) pipeline definitions. It keeps comments and formatting when it edits a file, which matters when a person maintains that file.
 

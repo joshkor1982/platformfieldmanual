@@ -3,7 +3,7 @@ title: "OpenTelemetry Field Manual"
 description: "Instrument services, run the Collector, and prove what happens to telemetry when the backend is unreachable."
 sidebar:
   label: "OpenTelemetry"
-  order: 94
+  order: 99
 ---
 
 Download the [OpenTelemetry PDF](/field-manuals/opentelemetry.pdf) for offline use, the [EPUB](/field-manuals/epub/opentelemetry.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#opentelemetry-field-manual).
@@ -47,6 +47,14 @@ Before you configure anything, look at the path data takes. Every hop has its ow
 3. Collector **processors** transform, filter, sample or protect it, in the order listed in the pipeline.
 4. A Collector **exporter** queues the data and sends it to the backend, retrying on temporary failures.
 5. The backend stores and indexes it, and a query interface such as [Grafana](/docs/grafana/) reads it.
+
+The figure shows the same five steps and marks the one place data can wait on disk.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/opentelemetry-light.svg" alt="One span's path through an OpenTelemetry pipeline. 1: the application's SDK holds the span in a memory buffer and exports it in batches over OTLP, on port 4317 for gRPC or 4318 for HTTP. 2: the Collector's otlp receiver accepts it and passes it to the processors, such as memory_limiter, sampling and filtering, in pipeline order. 3: the processors hand it to the exporter. 4: the exporter's sending queue holds it and sends it to the backend, retrying on temporary failures. 5: a query interface such as Grafana reads it from the backend. The sending queue lives in memory by default; with the file_storage extension it lives on disk and survives a Collector restart. Data still in the SDK buffer or a processor is lost if its process dies." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/opentelemetry-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Follow the red path from the SDK to the backend. Only the exporter's persistent queue, when you configure file_storage, keeps data through a restart; every other hop before the backend holds it only in memory.</figcaption>
+</figure>
 
 Each step can report success while a later step fails. An HTTP 200 from the receiver does not mean the backend has indexed the span, and a healthy Collector process does not mean its exporter can reach the destination. When you test a pipeline, check three separate facts: the receiver accepted the data, the exporter forwarded it, and the backend can return it in a query.
 

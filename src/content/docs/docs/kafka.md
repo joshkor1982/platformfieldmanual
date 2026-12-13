@@ -3,7 +3,7 @@ title: "Kafka Field Manual"
 description: "Run Apache Kafka 4.4 in KRaft mode: a working broker, topic and partition design, consumer lag, access control, quotas, and the failures you hit most often."
 sidebar:
   label: "Kafka"
-  order: 86
+  order: 91
 ---
 
 Download the [Kafka PDF](/field-manuals/kafka.pdf) for offline use, the [EPUB](/field-manuals/epub/kafka.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kafka-field-manual).
@@ -22,7 +22,13 @@ A concrete example: several sensors send readings into a topic (a named log) cal
 
 That replay is why teams choose Kafka over a plain message queue, which deletes a message once a consumer takes it. The cost is that you operate a stateful cluster, with disks to size and partitions to manage. Kafka sits in the middle of a platform, between the systems that produce events and the systems that consume them; [the Event-Driven Architecture manual](/docs/event_driven/) explains where a log fits among the other messaging models.
 
-Two kinds of server process make up a cluster. A **broker** stores partitions and serves producers and consumers. A **controller** keeps the cluster's metadata (which topics exist, which broker leads each partition). In **KRaft mode** (Kafka Raft), the controllers form a quorum using the Raft consensus protocol and elect one active controller among themselves. A single process can run both roles, which is what the quick start below does.
+Two kinds of server process make up a cluster. A **broker** stores partitions and serves producers and consumers. A **controller** keeps the cluster's metadata (which topics exist, which broker leads each partition). In **KRaft mode** (Kafka Raft), the controllers form a quorum using the Raft consensus protocol and elect one active controller among themselves. A single process can run both roles, which is what the quick start below does. The figure shows a three-broker cluster and who connects to whom for one partition.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kafka-light.svg" alt="A three-broker Kafka cluster in KRaft mode, following one partition, P0, of the topic site-a.readings. The sensors, the producers, append records to broker 2, the leader of P0, on port 9092; the record key, the sensor ID, picks the partition. Brokers 1 and 3 hold follower copies of P0 and fetch new records from the leader. Every broker connects to the controllers, a KRaft quorum, on port 9093 for cluster metadata, such as which broker leads each partition. Two consumer groups, archive and dashboard, fetch from the same leader on port 9092. Each group keeps its own committed offset, archive at 1,200 and dashboard at 1,500, so they read the same records at their own pace and reading deletes nothing." width="760" height="546" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kafka-dark.svg" alt="" aria-hidden="true" width="760" height="546" loading="lazy" />
+  <figcaption>The producer and both consumer groups connect to the leader of partition P0, broker 2, and the two followers copy from it. Each group keeps its own offset, so the dashboard and the archive read the same records independently.</figcaption>
+</figure>
 
 ## The Five Ideas Behind Every Kafka Design
 

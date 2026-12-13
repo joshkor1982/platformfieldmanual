@@ -3,7 +3,7 @@ title: "Python Field Manual"
 description: "Python for platform tooling: environments with uv, the idioms reviewers expect, type hints, threads and asyncio, testing with pytest, two hands-on tools, and deploying a Python service."
 sidebar:
   label: "Python"
-  order: 102
+  order: 108
 ---
 
 Download the [Python PDF](/field-manuals/python.pdf) for offline use, the [EPUB](/field-manuals/epub/python.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#python-field-manual).
@@ -30,7 +30,13 @@ If you know Go, the trade-off is this: Python gives up compile-time checks and r
 
 ## Set Up a Project Environment
 
-Before you write code, you decide which interpreter runs it and where its packages go. This section sets up an isolated environment for each project, so one project's packages never break another project or the host.
+Before you write code, you decide which interpreter runs it and where its packages go. This section sets up an isolated environment for each project, so one project's packages never break another project or the host. The figure shows where each piece lives and what `uv sync` does with it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/python-light.svg" alt="How a Python project gets its own environment. 1: uv sync reads the dependencies declared in pyproject.toml. 2: it writes the exact resolved versions to uv.lock, which you commit. 3: it installs those versions into the project's .venv directory, which has its own site-packages folder and links to a base interpreter instead of copying it. The system Python belongs to the operating system and gets no project packages. Command-line tools such as ruff and mypy run through pipx or uvx, each in its own separate environment." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/python-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Project packages go only into .venv, built from pyproject.toml and pinned by uv.lock. The system Python and the tool environments never receive them.</figcaption>
+</figure>
 
 ### Use a Virtual Environment, Not the System Python
 

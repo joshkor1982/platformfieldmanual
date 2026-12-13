@@ -3,7 +3,7 @@ title: "Crossplane Field Manual"
 description: "Turn a Kubernetes cluster into a control plane with Crossplane: install providers, manage cloud resources, build custom APIs with composite resources and composition functions, and offer them as claims."
 sidebar:
   label: "Crossplane"
-  order: 45
+  order: 50
 ---
 
 Download the [Crossplane PDF](/field-manuals/crossplane.pdf) for offline use, the [EPUB](/field-manuals/epub/crossplane.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#crossplane-field-manual).
@@ -25,7 +25,13 @@ Four ideas carry the rest of this manual:
 - **Composite resource (XR)**: an object kind that you define, which creates one or more managed resources (or other XRs) behind it. You define the kind with a **CompositeResourceDefinition (XRD)**.
 - **Composition and composition function**: a Composition is the template that turns the fields of one XR into the managed resources behind it. A composition function is a small plugin that does the templating. A Composition runs one or more functions in order, as a pipeline.
 
-Here is a concrete example. A platform team wants application teams to request "a database" without choosing a cloud provider, a disk size or a backup policy. The platform team defines an `XDatabase` kind with two fields, `size` (`small` or `large`) and `region`. It writes a Composition that turns those fields into a real cloud database resource, and it installs the provider for that cloud. An application team creates one `XDatabase` object in its own namespace. Crossplane creates the managed resource, watches it, and keeps it matching the Composition for as long as the `XDatabase` object exists. The application team never writes a provider-specific field. The platform team owns that translation in one place.
+Here is a concrete example. A platform team wants application teams to request "a database" without choosing a cloud provider, a disk size or a backup policy. The platform team defines an `XDatabase` kind with two fields, `size` (`small` or `large`) and `region`. It writes a Composition that turns those fields into a real cloud database resource, and it installs the provider for that cloud. An application team creates one `XDatabase` object in its own namespace. Crossplane creates the managed resource, watches it, and keeps it matching the Composition for as long as the `XDatabase` object exists. The application team never writes a provider-specific field. The platform team owns that translation in one place. The figure shows the same path with a bucket in place of the database, the example the later sections build.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/crossplane-light.svg" alt="How Crossplane turns one composite resource into a real cloud resource. The XDatabase kind exists because the platform team applied an XRD. 1: an application team creates an XDatabase composite resource (XR) in its namespace, with a size and a region, and Crossplane selects the Composition whose compositeTypeRef names XDatabase. 2: the Composition runs its function pipeline, here function-patch-and-transform, which copies the XR's region onto a Bucket template. 3: Crossplane creates the Bucket managed resource (MR) from the desired state the pipeline returns. 4: the provider-aws-s3 controller watches the managed resource. 5: the provider calls the AWS API to create or update the real S3 bucket. The provider checks the bucket again on an interval and changes it back if someone edits it by hand. Synced and Ready conditions flow back up to the managed resource and the XR." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/crossplane-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Follow the red arrows from the XR you create to the real S3 bucket. The provider is the only part that talks to the cloud, and it keeps checking, which is how drift gets corrected.</figcaption>
+</figure>
 
 ### How Crossplane Differs From Terraform
 

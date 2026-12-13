@@ -3,7 +3,7 @@ title: "Go Field Manual"
 description: "Interfaces, error values, goroutines and channels, the runtime and profiler, through a hands-on HTTP service, to writing Go a reviewer approves and deploying it."
 sidebar:
   label: "Go"
-  order: 103
+  order: 109
 ---
 
 Download the [Go PDF](/field-manuals/go.pdf) for offline use, the [EPUB](/field-manuals/epub/go.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#go-field-manual).
@@ -253,7 +253,13 @@ The runtime runs goroutines (G) on operating system threads (M) through logical 
 
 Since Go 1.25, the default `GOMAXPROCS` respects the Linux cgroup CPU limit (the limit a container runtime sets on a container's CPU use). This matters in Kubernetes. A pod with a limit of 2 CPUs on a 64-core node now gets `GOMAXPROCS=2` instead of 64. With 64, the program uses its CPU quota early in each period, and the CFS (Completely Fair Scheduler, the Linux CPU scheduler) throttles it until the next period, which shows up as latency spikes. The runtime reads the CPU limit, not the CPU request. The new default applies only when the main module's `go` directive is 1.25 or later.
 
-When a goroutine blocks on a channel, a mutex, or a network read, the scheduler parks it and runs another. Network I/O goes through the netpoller (the part of the runtime that waits on many network connections at once), which uses the operating system's event notification (epoll on Linux). As a result, 10,000 idle connections cost 10,000 small goroutine stacks, not 10,000 threads.
+When a goroutine blocks on a channel, a mutex, or a network read, the scheduler parks it and runs another. Network I/O goes through the netpoller (the part of the runtime that waits on many network connections at once), which uses the operating system's event notification (epoll on Linux). As a result, 10,000 idle connections cost 10,000 small goroutine stacks, not 10,000 threads. The figure shows one goroutine leaving its P for the netpoller and coming back.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/go-light.svg" alt="The Go scheduler in a container with a 2 CPU limit, so GOMAXPROCS is 2 and there are two logical processors, P0 and P1. Each P takes ready goroutines from its run queue and runs one at a time on an operating system thread: P0 runs G1 on thread M0 and P1 runs G2 on thread M1. 1: G2 blocks on a network read, so the scheduler parks it in the netpoller, which waits on many connections at once with epoll. 2: P1 takes the next goroutine from its run queue and keeps the thread busy. 3: when data arrives, the netpoller puts G2 back on a run queue. A parked goroutine costs a small stack, not a thread." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/go-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Only two goroutines run Go code at once because GOMAXPROCS is 2. When G2 blocks on a read it waits in the netpoller, not on a thread, so P1 and its thread go straight on to the next goroutine.</figcaption>
+</figure>
 
 ### Garbage Collection and Memory Limits
 

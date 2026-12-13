@@ -3,7 +3,7 @@ title: "Cilium Field Manual"
 description: "Install Cilium in a lab cluster, prove pod connectivity, enforce and observe network policy with Hubble, and find where packets stop."
 sidebar:
   label: "Cilium"
-  order: 29
+  order: 34
 ---
 
 Download the [Cilium PDF](/field-manuals/cilium.pdf) for offline use, the [EPUB](/field-manuals/epub/cilium.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#cilium-field-manual).
@@ -30,6 +30,14 @@ A Cilium installation has four parts. You meet each of them in every diagnosis:
 | Operator | A Deployment (`cilium-operator`) that does cluster-wide work such as address allocation and garbage collection. |
 | Hubble | The observability layer. Each agent records flows; Hubble Relay gathers them from every node for the `hubble` CLI and UI. |
 | cilium CLI | A tool on your workstation for install, status and tests. Inside an agent pod the debug tool is `cilium-dbg`. |
+
+The figure shows where each part runs and which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cilium-light.svg" alt="A Cilium installation as a site plan. In the cluster, the Kubernetes API server sits beside two Cilium Deployments: cilium-operator, which handles cluster-wide work such as address allocation, and Hubble Relay. Node 1 and node 2 each run a Cilium agent, which watches the API server and loads eBPF programs into that node's kernel. The operator also talks to the API server. A request from a client pod on node 1 to a server pod on node 2 is forwarded and checked by those eBPF programs, and in tunnel mode it crosses between the nodes inside VXLAN on UDP 8472. Hubble Relay connects to the Hubble server in every agent on TCP 4244, and you read Relay with the hubble CLI on TCP 4245 through a port-forward." width="760" height="529" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cilium-dark.svg" alt="" aria-hidden="true" width="760" height="529" loading="lazy" />
+  <figcaption>Every node runs its own agent, and pod traffic between nodes passes through the eBPF programs each agent loads. Hubble Relay dials every agent on TCP 4244, so a blocked 4244 on one node hides that node's flows.</figcaption>
+</figure>
 
 Policy in Cilium is built on identity, not addresses. Cilium groups pods that share the same security-relevant labels into a numeric security identity, and it writes policy decisions against that identity. For example, every pod labeled `app=client` in namespace `shop` shares one identity, so a rule that allows `app=client` follows those pods to any node. The result: when you change a pod's labels, you can change what it may reach, even when its address stays the same. Treat deployment labels as part of your security rules.
 

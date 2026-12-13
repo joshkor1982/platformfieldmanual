@@ -3,7 +3,7 @@ title: "Compliance Field Manual"
 description: "Take a system through the Risk Management Framework to an Authority to Operate: categorize it, tailor NIST SP 800-53 controls, harden and scan against STIGs, prove FIPS-validated cryptography, inherit controls from a FedRAMP-certified cloud, support a contractor's NIST SP 800-171 and CMMC assessment, and keep the evidence current as OSCAL data."
 sidebar:
   label: "Compliance"
-  order: 64
+  order: 69
 ---
 
 Download the [Compliance PDF](/field-manuals/compliance.pdf) for offline use, the [EPUB](/field-manuals/epub/compliance.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#compliance-field-manual).
@@ -26,7 +26,13 @@ Three kinds of artifact carry that evidence, and the rest of this manual connect
 - **Configuration rules** say how to make it true on a specific product. A DISA STIG for RHEL 9 or Kubernetes says which setting, how to check it and how to fix it.
 - **Evidence** says it is true right now: scanner results, configuration files, certificate numbers for cryptographic modules, and a plan for whatever is still open.
 
-The engineer's job is to keep those three linked, so that a scanner failure on one host lands on the right control in the package and gets a fix date, and so that a control in the package can be traced down to the command that proves it.
+The engineer's job is to keep those three linked, so that a scanner failure on one host lands on the right control in the package and gets a fix date, and so that a control in the package can be traced down to the command that proves it. The figure traces one real Kubernetes STIG finding through those links.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/compliance-light.svg" alt="One STIG finding traced up to the ATO decision. 1: a STIG check, run with oscap or a checklist, reads the Kubernetes controller manager settings on the cluster. 2: rule V-242376 comes back Open, CAT II, because --tls-min-version is not set. 3: the rule cites CCI-000068. 4: the CCI links the finding to the NIST SP 800-53 control AC-17(2). 5: the finding is recorded against that control in eMASS as a POA&amp;M line with a planned fix and a milestone date. 6: the Authorizing Official reads the package and decides ATO, IATT or DATO. After the signature, continuous monitoring reruns the checks on the cluster on a schedule." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/compliance-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Follow the numbers: a failed check on the cluster becomes a control finding only through the CCI the STIG rule cites, and the open finding reaches the Authorizing Official as a dated POA&amp;M line. Monitoring then reruns the same check after the ATO.</figcaption>
+</figure>
 
 The same controls apply when the government does not run the system: commercial clouds are certified through FedRAMP, and contractors protect sensitive contract data under NIST SP 800-171 and CMMC. [Cloud Services: FedRAMP and DoD Impact Levels](#cloud-services-fedramp-and-dod-impact-levels) and [Contractor Systems: NIST SP 800-171 and CMMC](#contractor-systems-nist-sp-800-171-and-cmmc) cover them.
 

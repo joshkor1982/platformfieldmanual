@@ -3,7 +3,7 @@ title: "Kubernetes Field Manual"
 description: "The core Kubernetes objects and kubectl: install, contexts, reading and changing objects, rollouts, debugging pods and nodes, and cluster triage by symptom."
 sidebar:
   label: "Kubernetes"
-  order: 3
+  order: 7
 ---
 
 Download the [Kubernetes PDF](/field-manuals/kubernetes.pdf) for offline use, the [EPUB](/field-manuals/epub/kubernetes.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kubernetes-field-manual).
@@ -22,6 +22,14 @@ A cluster has two halves:
 
 - **The control plane** decides what should run. The **kube-apiserver** is the single entry point: every read and every change, from you or from inside the cluster, is an HTTPS request to it, by default on port 6443. **etcd** stores the cluster's state. The **kube-scheduler** picks a node for each new pod. The **kube-controller-manager** runs the controllers that do the reconciling.
 - **Nodes** run the work. On each node the **kubelet** starts and watches containers through a **container runtime** such as [containerd](/docs/containerd/), and **kube-proxy** (or a networking plugin that replaces it) routes Service traffic to the right pods.
+
+The figure shows who connects to whom: every arrow ends at the API server, except the API server's own connection to etcd.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kubernetes-light.svg" alt="A Kubernetes cluster as a site plan in three strips. You send kubectl requests over HTTPS to the API server in the control plane. The API server is the only component that reads and writes etcd. The scheduler and the controller manager watch the API server and write their decisions back to it. On each worker node the kubelet watches the API server for pods assigned to its node and starts them through the container runtime." width="760" height="468" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kubernetes-dark.svg" alt="" aria-hidden="true" width="760" height="468" loading="lazy" />
+  <figcaption>Nothing talks to etcd except the API server, and nothing on a worker node takes orders from the scheduler directly. Every component, including you, reads and writes cluster state through the API server on port 6443.</figcaption>
+</figure>
 
 You never start a container directly. You create **objects**, records in the API that describe what you want, and controllers act on them. Every object has a kind, a name, usually a **namespace** (a named group of objects, used to separate teams or apps), **labels** (key-value tags used to select groups of objects), a `spec` that you write and a `status` that Kubernetes writes.
 

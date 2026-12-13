@@ -3,7 +3,7 @@ title: "Helm Field Manual"
 description: "Install, upgrade, render, roll back, and debug Helm charts and releases with the Helm 4 CLI."
 sidebar:
   label: "Helm"
-  order: 6
+  order: 10
 ---
 
 Download the [Helm PDF](/field-manuals/helm.pdf) for offline use, the [EPUB](/field-manuals/epub/helm.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#helm-field-manual).
@@ -30,7 +30,13 @@ For example, `helm upgrade --install web <repo>/nginx -n web` creates release `w
 
 Charts can also contain **hooks**: templates with a `helm.sh/hook` annotation that Helm runs at a fixed point in the release, such as before an upgrade or after an install. A database migration Job that must finish before new Pods start is a typical hook. Chart tests are hooks too; `helm test` runs them.
 
-Helm runs entirely on your machine. It talks to the Kubernetes API server through your kubeconfig (the file, usually `~/.kube/config`, that holds cluster addresses and credentials), the same way `kubectl` does. There is no Helm component inside the cluster. GitOps controllers (programs in the cluster that apply whatever is committed to a Git repository) such as [Argo CD](/docs/argocd/) and [Flux](/docs/flux/) also consume Helm charts. When one of them owns a release, change the release through Git, not with `helm upgrade`. The controller can undo a manual change on its next sync.
+Helm runs entirely on your machine. It talks to the Kubernetes API server through your kubeconfig (the file, usually `~/.kube/config`, that holds cluster addresses and credentials), the same way `kubectl` does. There is no Helm component inside the cluster. The figure below shows the path of one install. GitOps controllers (programs in the cluster that apply whatever is committed to a Git repository) such as [Argo CD](/docs/argocd/) and [Flux](/docs/flux/) also consume Helm charts. When one of them owns a release, change the release through Git, not with `helm upgrade`. The controller can undo a manual change on its next sync.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/helm-light.svg" alt="Helm as a site plan in three strips. The helm CLI runs on your machine. It pulls the chart from a repository, either an HTTP server with an index.yaml or an OCI registry, and renders the chart's templates with your values files and --set flags. It then sends the rendered objects over HTTPS to the Kubernetes API server, using the address and credentials in your kubeconfig. The API server creates the workload objects in the release namespace and stores each revision of the release as a Secret named sh.helm.release.v1.web.v1, v2, v3 in that same namespace. No Helm component runs in the cluster: the release history is those Secrets." width="760" height="421" loading="lazy" />
+  <img class="fig-d" src="/diagrams/helm-dark.svg" alt="" aria-hidden="true" width="760" height="421" loading="lazy" />
+  <figcaption>Everything Helm does starts from the CLI on your machine; nothing of Helm runs in the cluster. The release history it uses for upgrades and rollbacks is just the Secrets it writes into the release namespace.</figcaption>
+</figure>
 
 ## Install Helm
 

@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 120 field manuals on one page, grouped by category."
+description: "All 126 field manuals on one page, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,13 +9,17 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 120 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
+All 126 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
 
 ## Contents
 
 **Start Here**
 
 - [Platform Engineering Field Manual](#platform-engineering-field-manual)
+- [Do You Need Kubernetes? Field Manual](#do-you-need-kubernetes-field-manual)
+- [Platform Patterns and Anti-Patterns Field Manual](#platform-patterns-and-anti-patterns-field-manual)
+- [Architecture Decisions: ADRs and Design Docs Field Manual](#architecture-decisions-adrs-and-design-docs-field-manual)
+- [Systems Engineering for Platform Engineers Field Manual](#systems-engineering-for-platform-engineers-field-manual)
 
 **Orchestration and Management**
 
@@ -43,6 +47,7 @@ All 120 field manuals on one page, grouped the same way the library is organized
 **Networking**
 
 - [Networking Field Manual](#networking-field-manual)
+- [How DNS Works Field Manual](#how-dns-works-field-manual)
 - [SSH Field Manual](#ssh-field-manual)
 - [WireGuard Field Manual](#wireguard-field-manual)
 - [NetBird Field Manual](#netbird-field-manual)
@@ -148,6 +153,7 @@ All 120 field manuals on one page, grouped the same way the library is organized
 - [Grafana Field Manual](#grafana-field-manual)
 - [Platform Triage Field Manual](#platform-triage-field-manual)
 - [Incidents, Root Cause Analysis and Postmortems Field Manual](#incidents-root-cause-analysis-and-postmortems-field-manual)
+- [Site Reliability Engineering Field Manual](#site-reliability-engineering-field-manual)
 - [Jaeger Field Manual](#jaeger-field-manual)
 - [Fluent Bit Field Manual](#fluent-bit-field-manual)
 
@@ -204,7 +210,13 @@ A platform is a set of capabilities, offered through stable interfaces, that let
 
 **Without understanding the substrate** means the platform takes complexity off the user. A platform that requires every user to understand admission control, certificate rotation and storage classes has not removed any complexity; it has moved the complexity into a different repository.
 
-The white paper lists seven attributes of a good platform: it is run as a product, it has a good user experience, it is documented with a real onboarding path, it is self-service, it reduces users' cognitive load (the amount of the system a person must hold in their head to get work done), its parts are optional and composable, and it is secure by default. The rest of this manual shows how to reach those attributes.
+The white paper lists seven attributes of a good platform: it is run as a product, it has a good user experience, it is documented with a real onboarding path, it is self-service, it reduces users' cognitive load (the amount of the system a person must hold in their head to get work done), its parts are optional and composable, and it is secure by default. The rest of this manual shows how to reach those attributes. The figure shows a small delivery platform where one change follows the golden path from request to running service.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/platform_engineering-light.svg" alt="A platform in four layers. At the top are its two kinds of users: an application team that wants speed and an auditor who wants evidence. 1: the application team asks the golden path, the platform's one self-service interface of templates, an API and a command-line tool, and never calls the tools behind it. 2: the golden path configures the shared pipeline. 3: the pipeline builds and signs the artifact and pushes it to the registry. 4: the pipeline deploys it to the cluster, which runs on cloud or bare metal. 5: the cluster sends its logs to observability, which also keeps a record of each deploy, and the auditor reads that evidence there without asking the team. A dashed card marks the team's own tooling: an unsupported exit that stays open and tells the platform team where the golden path falls short." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/platform_engineering-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The application team only ever calls the golden path, the platform's supported, ready-made route; the pipeline, registry and cluster behind it can change without changing anything the team wrote. The same path that gives the team speed leaves the evidence the auditor needs, and the exit to the team's own tooling stays open.</figcaption>
+</figure>
 
 ##### What a Platform Is Not
 
@@ -1094,6 +1106,3060 @@ Run this before you call a capability done, and again on a schedule once it is l
 - [Team Topologies key concepts](https://teamtopologies.com/key-concepts): the thinnest viable platform and platform teams.
 
 
+### Do You Need Kubernetes? Field Manual
+
+:::tip
+**Decide in five minutes.** Answer each question yes or no, then count the yes answers. A service is a program you build, deploy and version on its own schedule.
+
+1. Do you run more than about ten services?
+2. Do two or more teams deploy to the same machines?
+3. At one site, does the work need more than three or four machines?
+4. Do at least two people have time set aside to run, upgrade and restore a cluster?
+5. Would each cluster sit inside one site, on a reliable local network?
+6. Must capacity grow and shrink with load without a person acting?
+7. Do you need rolling deploys, and work that restarts on another machine when one fails?
+8. Must several teams or customers share machines and stay isolated from each other?
+9. Does your team already run Kubernetes, or can you hire people who do?
+10. Can you name a problem Kubernetes solves for you this year, beyond a wish to use it?
+
+**Score.** 0 to 3 yes: probably not; use one host with Compose or Podman, or a few hosts managed with Ansible. 4 to 6 yes: maybe; look at K3s, a managed Kubernetes service or Nomad. 7 to 10 yes: Kubernetes fits.
+
+**Three answers override the count.** If a customer or program requires Kubernetes, the answer is yes. If question 4 is no, do not run your own control plane. If question 5 is no, do not stretch one cluster across sites; give each site its own setup.
+:::
+
+#### About This Manual
+
+This manual covers what a Kubernetes cluster costs to own, five alternatives, when Kubernetes is the right answer, how to keep a later move cheap, and how to record the decision. It does not teach Kubernetes; [the Kubernetes manual](/docs/kubernetes/) does that, and [the Platform Engineering manual](/docs/platform_engineering/) covers platform strategy. There is nothing to deploy here. To set up what you choose, use the deploy sections of [the Docker](/docs/docker/#deploy-docker), [Podman](/docs/podman/#deploy-podman), [Kubernetes](/docs/kubernetes/#deploy-a-workload) and [Bare Metal and Hypervisors](/docs/bare_metal_hypervisors/#deploy-cluster-api) manuals. If you must answer today, use the checklist above, then read [What Kubernetes Really Costs](#what-kubernetes-really-costs). If an earlier choice is causing pain now, start at [When It Breaks](#when-it-breaks).
+
+It was written against **Kubernetes 1.37** (newest patch 1.37.4, released 2026-12-08), **K3s v1.37.3+k3s1**, **Nomad 2.1.1** (released 2026-10-29), **Podman 6.2.1** and **Kompose 1.39.0** (released 2026-11-24). Release dates, support windows, licenses and defaults were checked against the official project pages on 2026-12-13. Support dates move with every release, so check the release pages before you act on one.
+
+#### Why This Exists
+
+Most manuals in this library assume Kubernetes. They do not ask whether a system should run on it at all. Two failures are common. A small team adopts Kubernetes for a handful of services and spends more time on the cluster than on the product. Another team keeps everything on one hand-built server, and one disk failure stops the business. Neither is a failure of the tool. Both are decisions made without counting the cost, or without a point at which to decide again.
+
+#### What Kubernetes Really Costs
+
+Kubernetes runs containers across a group of machines called a cluster. The control plane stores the desired state and acts on it: the API server, the scheduler that places work on machines, the controllers that repair drift, and etcd, the database that holds all cluster state. The nodes are the machines that run your containers. Kubernetes is free open source software. Its cost is the work to keep a cluster current, secure and recoverable, and that work is about the same for three services as for three hundred.
+
+##### Upgrades Never Stop
+
+Kubernetes ships a new minor version (1.36, 1.37 and so on) about three times a year. The project maintains the three newest minor versions. Each gets about 14 months of patch support: 12 months of normal support, then 2 months of maintenance mode for security and critical fixes. Patches arrive about once a month. On 2026-12-13 the supported lines were:
+
+| Minor Version | Newest Patch | End of Life |
+| --- | --- | --- |
+| 1.37 | 1.37.4 | 2027-10-28 |
+| 1.36 | 1.36.8 | 2027-06-28 |
+| 1.35 | 1.35.12 | 2027-02-28 |
+
+The arithmetic matters. Three minor versions arrive each year, and a kubeadm cluster cannot skip one: 1.35 goes to 1.36, then to 1.37. To stay supported, you move about three minor versions a year, one step at a time. Each step can remove an API your manifests still use; [the Kubernetes manual](/docs/kubernetes/#deprecations-to-handle-before-you-upgrade) shows how to find them. A managed service such as Amazon EKS, Google Kubernetes Engine or Azure Kubernetes Service upgrades the control plane for you. You still upgrade nodes and add-ons, and each provider retires old versions on its own calendar.
+
+##### Certificates and Cluster State Need Care
+
+Cluster components prove their identity with TLS certificates. Client certificates that kubeadm creates expire after one year, and kubeadm renews them during each control plane upgrade. A cluster nobody upgrades for a year can lock its administrators out. etcd holds every object in the cluster. It needs snapshots, a tested restore, space management and a healthy majority of members; [the etcd manual](/docs/etcd/#back-up-and-restore-with-snapshots) covers that work. Lose etcd without a backup and you lose the cluster's state.
+
+##### A Real Cluster Needs Add-Ons
+
+A fresh cluster runs pods and little else. A cluster that serves users needs add-ons, and each one has its own releases, upgrade notes and security fixes:
+
+| Job | Manuals in This Library |
+| --- | --- |
+| Pod networking (CNI, the Container Network Interface plugin) | [Cilium](/docs/cilium/) |
+| Routing outside traffic in (Ingress or Gateway API) | [Traefik](/docs/traefik/), [Envoy](/docs/envoy/) |
+| Issuing TLS certificates | [cert-manager](/docs/cert_manager/) |
+| Volumes that survive restarts | [Longhorn](/docs/longhorn/), [Rook](/docs/rook/) |
+| Metrics, logs and traces | [Prometheus](/docs/prometheus/), [Grafana](/docs/grafana/), [Fluent Bit](/docs/fluent_bit/) |
+| Blocking unsafe configuration | [Kyverno](/docs/kyverno/), [OPA](/docs/opa/) |
+| Backup outside the cluster | [Velero](/docs/velero/) |
+| Applying changes from Git | [Argo CD](/docs/argocd/), [Flux](/docs/flux/) |
+
+Add-ons also end. Ingress NGINX, a widely used ingress controller, was retired in March 2026. It gets no more releases or security fixes, and teams that used it had to plan and test a migration. Count each add-on as a small product you own.
+
+##### People and Skills
+
+A cluster needs people who can upgrade it, restore etcd, and debug a network plugin while users wait. Plan for at least two, so the cluster does not depend on one person. If nobody has these skills yet, count training time or a managed service as part of the cost. Kubernetes skills are common and transfer between employers, which helps when you hire.
+
+##### Sites, Network Splits and Quorum
+
+etcd accepts a change only when more than half of its members agree. That majority is quorum: 2 of 3 members, or 3 of 5. [The etcd manual](/docs/etcd/#quorum-how-many-members-must-agree) explains the math. Quorum makes a stretched cluster fragile. A stretched cluster has control plane members at different sites, joined by a wide-area link.
+
+A concrete case: three control plane members, one at each of sites A, B and C. The figure shows this case. The link to site C drops. Sites A and B hold 2 of 3 votes and keep working. Site C holds 1 of 3, so nothing there can change: no deploys and no rescheduling. Containers already running at site C keep running. After 5 minutes, by default, the control plane treats site C's pods as lost and starts replacements at A and B if they have room. Now put two members at a main site and one at a remote site. If the main site loses power, the remote member holds 1 of 3 votes, and the cluster stops accepting changes everywhere.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/need_kubernetes-light.svg" alt="One Kubernetes cluster stretched across three sites, A, B and C, drawn as three strips with one control plane member and its etcd vote at each site. The members keep etcd in step over the wide-area link. The link to site C drops. Sites A and B still hold 2 of 3 votes, a majority, so they keep working and accept changes. Site C holds 1 of 3 votes, so its member is frozen: no deploys and no rescheduling. The workers at site C keep running their pods. After 5 minutes, by default, the control plane at A and B treats site C's pods as lost and starts replacement pods at sites A and B if they have room." width="760" height="460" loading="lazy" />
+  <img class="fig-d" src="/diagrams/need_kubernetes-dark.svg" alt="" aria-hidden="true" width="760" height="460" loading="lazy" />
+  <figcaption>The two sites that can still reach each other hold the majority and keep working. Site C keeps its running pods but can change nothing until the link returns.</figcaption>
+</figure>
+
+The rule: keep each cluster inside one site with a reliable local network. Sites that lose their links get their own independent setup, one host or one small cluster each. [The Edge Hardware manual](/docs/edge_hardware/) covers the hardware at those sites.
+
+#### The Alternatives and When Each One Wins
+
+With the cost of a cluster counted, compare what else can run your containers.
+
+##### One Host With Docker Compose or Podman
+
+Docker Compose describes a group of containers in one YAML file. A restart policy such as `unless-stopped` restarts a container when it exits and when Docker starts at boot. Podman runs containers without a background daemon. Its Quadlet feature turns a short `.container` file into a systemd service, so systemd, the Linux service manager, starts the container at boot and restarts it on failure. See [the Docker manual](/docs/docker/#with-docker-compose), [the Podman manual](/docs/podman/#run-containers-at-boot-with-quadlet) and [the Linux and systemd manual](/docs/linux_systemd/).
+
+- **Pick it when** one machine holds the load with room to spare ([the Capacity Math manual](/docs/capacity_math/) shows how to check), when hours of downtime after a hardware failure are survivable, or when a site is disconnected for long periods. One host has no quorum to lose.
+- **Outgrow it when** the load no longer fits one machine, when a host outage is no longer acceptable, or when you copy the same files to many hosts by hand.
+
+The host is a single point of failure, so keep its files in Git and test a rebuild from Git and backup.
+
+##### A Few Hosts Managed With Ansible
+
+Several virtual machines or servers each run containers or packages under systemd. Ansible playbooks describe the state each host should have and apply it over SSH. A load balancer in front spreads traffic and skips a host that fails its health check. See [the Ansible manual](/docs/ansible/), [the Choosing Your Automation Layer manual](/docs/automation_layer/) and [the HAProxy manual](/docs/haproxy/).
+
+- **Pick it when** you need redundancy across two to about ten hosts, each service has a fixed home, and the team knows Linux well.
+- **Outgrow it when** your playbooks start to decide which host runs what (you are writing a scheduler), when a rolling deploy has become a long script, or when moving work off a failed host takes too long by hand.
+
+##### HashiCorp Nomad
+
+Nomad is a workload scheduler: it places work on a group of machines and moves it when a machine fails. It runs as a single binary. Its task drivers run containers, plain binaries, Java applications and virtual machines. Each region runs three or five servers that agree through Raft, a protocol in which a majority must agree before a change is accepted. So the servers need quorum in the same way etcd does. Regions share no state, so a failure in one region stays there. The `disconnect` block in a job, available since Nomad 1.8, sets how long work on a client that lost its servers keeps running before Nomad replaces it. This library has no Nomad manual; use the [Nomad documentation](https://developer.hashicorp.com/nomad/docs).
+
+Check the license first. Since version 1.7.0, Nomad uses the Business Source License 1.1, and the licensor is IBM. Production use is allowed, except offering Nomad to third parties as a hosted or embedded product that competes with the licensor's paid versions. Each release becomes Mozilla Public License 2.0 four years after publication. Ask your legal team whether the terms fit.
+
+- **Pick it when** you run containers and non-container work and want one scheduler for both, or want scheduling across machines with fewer parts than Kubernetes.
+- **Rule it out when** you need tools that exist only for Kubernetes, such as [Helm](/docs/helm/) charts and operators (controllers that install and run software such as databases), when you cannot hire for it, or when the license does not fit your product.
+
+##### A Managed Platform or Serverless Service
+
+A cloud provider can run the machines for you. AWS Fargate, Google Cloud Run and Azure Container Apps run containers with no nodes for you to manage. Function services such as AWS Lambda run code in response to events. Cloud Run and Lambda scale to zero when idle. The [AWS](/docs/aws/#the-same-service-on-each-cloud), [Google Cloud](/docs/gcp/#the-same-service-on-each-cloud) and [Azure](/docs/azure/#the-same-service-on-each-cloud) manuals map matching services across the three clouds.
+
+- **Pick it when** the system already lives in that cloud and always has a link to it, the team would rather pay for operations than staff them, or traffic comes in bursts.
+- **Outgrow it when** steady high load makes per-use billing cost more than your own machines, when the system must run disconnected or on your own hardware, or when provider limits block a feature.
+
+##### K3s or Another Small Distribution
+
+K3s is a certified Kubernetes distribution in one binary under 100 MB. A single K3s server stores its state in SQLite by default, so a one-node cluster has no etcd quorum to manage. For high availability, K3s runs embedded etcd on an odd number of servers, at least three. K3s is a CNCF (Cloud Native Computing Foundation) sandbox project. [The Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/#pick-a-kubernetes-distribution) compares it with k0s, MicroK8s and others.
+
+K3s is still Kubernetes, with the same release cadence and upgrade arithmetic. What shrinks is the install and the number of parts. Manifests, Helm charts and skills work unchanged.
+
+- **Pick it when** you need the Kubernetes API (a mandate, a chart, an operator) on small hardware, or each edge site gets its own one-node or three-node cluster ([the Edge Hardware manual](/docs/edge_hardware/#join-an-edge-node-with-k3s) shows how to join nodes).
+- **Outgrow it when** you need vendor support, a feature K3s leaves out, or a managed control plane. The move is a change of distribution, not a rewrite.
+
+##### Compare the Options
+
+"Survives a network split" means work keeps running and can still be changed on each side of a broken link.
+
+| Option | Typical Size | Moves Work When a Machine Fails | Survives a Network Split | Upgrade Work |
+| --- | --- | --- | --- | --- |
+| One host, Compose or Podman | 1 machine | No, restarts on the same host | Yes, nothing to split | OS, container engine |
+| Hosts with Ansible | 2 to about 10 | No, by hand or script | Yes, hosts are independent | OS, engine, playbooks |
+| Nomad | Many | Yes | Clients keep running; servers need quorum in a region | Servers and clients |
+| Managed or serverless | Provider's | Yes | No, needs the provider | Mostly the provider's |
+| K3s per site | 1 to a few per site | Yes, with 3 or more nodes | Yes, one cluster per site | Kubernetes cadence |
+| Full Kubernetes | Many | Yes | Only inside one site | Cluster and every add-on |
+
+#### When Kubernetes Is the Right Answer
+
+This manual is not an argument against Kubernetes. For many systems it is the best choice, and its costs are worth paying. Kubernetes is the right answer when several of these are true:
+
+- **Many services and many teams.** Every team gets the same deploy API, health checks and rollback.
+- **A platform team exists.** People whose job is the cluster absorb the upgrade and add-on work, so product teams do not.
+- **Many machines.** The scheduler packs work onto machines and moves it when one fails. By hand, that work grows with every machine.
+- **Standard tooling and hiring.** Kubernetes is a vendor-neutral standard. Documentation, training and skills carry over between teams and employers.
+- **The ecosystem matters.** Operators, GitOps tools (which apply the state stored in Git to the cluster) such as [Argo CD](/docs/argocd/), and [node autoscaling](/docs/cluster_autoscaling/) exist for Kubernetes first.
+- **Tenants share machines.** Namespaces, quotas and policy give each team or customer a boundary; [the Multi-Tenancy manual](/docs/multi_tenancy/) shows how far it goes.
+- **A customer, program or platform requires it.** The decision is made. Spend your effort on running it cheaply: a managed control plane where you have a link, only the add-ons you need, and upgrades on a fixed schedule.
+
+#### Signs You Have Outgrown the Simple Option
+
+A simple setup that works is not a problem. Watch for these signs that it has stopped working:
+
+- You write scripts that decide which host runs which service.
+- A deploy needs a maintenance window because you cannot replace containers one at a time.
+- A host failure causes hours of outage and a manual recovery.
+- The load is larger than the largest machine you can use.
+- Several teams wait in line to edit one Compose file or playbook.
+- Hosts that should be identical slowly differ from each other.
+
+Two or more of these signs mean it is time to run the checklist again.
+
+#### Move Later Without a Rewrite
+
+These habits cost little on one host, and they make a later move to Nomad or Kubernetes a change of packaging, not of code.
+
+- **Ship containers from the first day.** Every option in this manual runs container images.
+- **Put configuration in environment variables**, and secrets in files or a secret store. Every option passes both.
+- **Give each service a health endpoint**, such as `/health`. Compose health checks, Quadlet `HealthCmd` and Kubernetes probes all call it.
+- **Keep services stateless.** Store state in a database or object storage, so a service can run on any machine.
+- **Exit cleanly on SIGTERM.** SIGTERM is the signal that asks a process to stop. Docker, systemd and Kubernetes all send it first, then send SIGKILL, which ends the process at once, after a grace period.
+- **Retry connections at startup.** Kubernetes has no start-order setting like Compose's `depends_on`.
+- **Write logs to standard output**, so every platform can collect them.
+
+##### Map a Compose File to Kubernetes
+
+A Compose file written with these habits is a fair starting point for Kubernetes manifests. This one runs a web service and a database, with a health check, restart policies, a secret and a named volume:
+
+```yaml
+services:
+  web:
+    image: registry.example.test/shop/web:1.4.0
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: postgres://db:5432/shop
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  db:
+    image: docker.io/library/postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+volumes:
+  db-data:
+secrets:
+  db_password:
+    file: ./db_password.txt
+```
+
+Check the file. The command prints nothing when the file is valid:
+
+```console
+$ docker compose config --quiet
+```
+
+Each Compose key has a Kubernetes counterpart:
+
+| Compose | Kubernetes |
+| --- | --- |
+| A service such as `web` | A Deployment for the pods, plus a Service for a stable name |
+| `ports` | A Service, plus an Ingress or Gateway API route for outside traffic |
+| `environment` | `env` in the container spec, or a ConfigMap |
+| `secrets` | A Secret mounted as a file |
+| `healthcheck` | A readiness probe and a liveness probe |
+| `restart: unless-stopped` | The Deployment default; pods restart when they exit |
+| Named volume `db-data` | A PersistentVolumeClaim, usually with a StatefulSet |
+
+Kompose, a Kubernetes project tool, converts a Compose file into manifests. Its documentation says the result is not always one-to-one, so read and test what it writes:
+
+```console
+$ kompose convert -f compose.yaml
+```
+
+Podman can also write running containers out as Kubernetes YAML; see [the Podman manual](/docs/podman/#run-kubernetes-yaml-without-a-cluster).
+
+#### Write the Decision Down
+
+A decision that lives only in memory gets argued again in every meeting. An architecture decision record (ADR) is a short file in the repository that records one decision: the situation, the choice, what it costs, and when you will look again. That last part is the one teams forget. A revisit trigger turns "we chose simple" into "we chose simple until this happens". Where a trigger is measurable, such as the number of services, [the Executable Standards manual](/docs/executable_standards/) shows how to turn it into a check that runs on every change.
+
+The template:
+
+```markdown
+# ADR <number>: <decision in a few words>
+Status: <proposed | accepted | replaced by ADR <number>>  Date: <YYYY-MM-DD>
+
+## Context
+<The system, its size, the team, the sites and the constraints.>
+## Decision
+<What you chose, in one or two sentences.>
+## Consequences
+<What gets easier, what gets harder, what you now must do.>
+## When We Will Revisit
+<Measurable triggers, and a review date even if no trigger fires.>
+```
+
+Filled in for a generic example:
+
+```markdown
+# ADR 0001: Run each site on Podman with systemd, not Kubernetes
+Status: accepted  Date: 2026-12-13
+
+## Context
+A team of four runs five services at six remote sites, one server each.
+Site links drop often, sometimes for days. Nobody on the team has run a
+Kubernetes cluster, and no customer requires one.
+## Decision
+Each site runs its services as Podman containers defined in Quadlet files,
+so systemd starts them at boot and restarts them on failure. Ansible pushes
+files and images to a site whenever its link is up.
+## Consequences
+- A site keeps working through any link outage; it depends on nothing remote.
+- No failover inside a site. A server failure stops that site until a spare
+  is in place. Keep one spare per two sites; rehearse a rebuild quarterly.
+- Upgrade work is the operating system and Podman. No Kubernetes skills needed.
+## When We Will Revisit
+- A site needs more than one server, or we run more than ten services.
+- A second team deploys, or a customer requires Kubernetes.
+- Otherwise at the review on 2027-12-13.
+If a trigger fires, the next step is a single-node K3s cluster per site.
+```
+
+#### When It Breaks
+
+Each entry gives the likely cause, how to tell causes apart, and the fix.
+
+##### We Adopted Kubernetes and Spend All Our Time on the Platform
+
+Likely causes, in order: a self-run control plane for a small system, more add-ons than the system needs, and upgrades that fell behind. Track for one month the hours spent on the platform against the hours spent on the product. List every add-on with its version and the newest supported version. Compare the cluster's version with the supported lines on the Kubernetes releases page:
+
+```console
+$ kubectl version
+```
+
+Fix: move the control plane to a managed service where you have a link, remove add-ons that no checklist answer needs, and upgrade on a fixed schedule. If the checklist now scores 0 to 3, move small, stable services to a simpler option and record that in an ADR.
+
+##### Our Single Host Fell Over and Took Everything With It
+
+The cause is a single point of failure with no tested way back. Ask two questions. Is every Compose file, Quadlet file and setting in Git? When did someone last restore the data to a different machine, and how long did it take? A "no" or a "never" is the cause.
+
+Fix: keep configuration in Git, back up the data, and rehearse a timed rebuild on spare hardware; [the Backup and Recovery manual](/docs/backup_recovery/) covers restore tests. If the rebuild is still slower than users accept, add a second host behind a load balancer, or move to a scheduler.
+
+##### A Network Split Took Down Every Site
+
+Likely causes: a cluster stretched across sites, so the cut-off side lost quorum, or a central service that every site needs, such as an image registry, DNS or sign-in. Find where the control plane members run. If they sit at more than one site, the cluster is stretched:
+
+```console
+$ kubectl get nodes -l node-role.kubernetes.io/control-plane -o wide
+```
+
+If the control plane sits at one site, list what each remote site pulls from the main site to start: images, DNS answers, sign-in tokens.
+
+Fix: give each site its own setup, with images, configuration and name resolution kept at the site. Let the main site collect data and push updates when links are up, but never sit in the path that keeps a site running.
+
+##### We Cannot Hire Anyone Who Knows Our Homegrown Setup
+
+The cause is a private platform built from custom scripts, with no public documentation and no hiring pool. To tell it apart from a training gap, give a new engineer one week and the written documentation, and ask them to ship a small change. List every part with no documentation outside your team.
+
+Fix: replace custom parts with standard tools (Compose, Quadlet, Ansible, Nomad or Kubernetes), and write runbooks and ADRs for what remains. This is a real reason to adopt Kubernetes: its skills are common in the hiring market, and a custom scheduler's skills are not.
+
+#### Quick Reference
+
+The checklist in short form. Each yes points toward Kubernetes: (1) more than about ten services; (2) two or more teams on the same machines; (3) more than three or four machines at a site; (4) two people with time to run and upgrade a cluster; (5) each cluster inside one site; (6) capacity must follow load automatically; (7) rolling deploys and failover between machines; (8) isolated tenants share machines; (9) Kubernetes skills on hand or in reach; (10) a named problem Kubernetes solves this year.
+
+| Result | Meaning |
+| --- | --- |
+| 0 to 3 yes | Probably not: one host with Compose or Podman, or hosts with Ansible |
+| 4 to 6 yes | Maybe: K3s, a managed Kubernetes service, or Nomad |
+| 7 to 10 yes | Yes: Kubernetes |
+| Required by a customer or program | Yes, whatever the count |
+| No to question 4 | No self-run control plane |
+| No to question 5 | One independent setup per site |
+
+| Fact (checked 2026-12-13) | Value |
+| --- | --- |
+| Kubernetes minor releases | About three a year; newest three supported |
+| Patch support per minor version | About 14 months (12 normal, 2 maintenance) |
+| Skipping a minor version with kubeadm | Not supported |
+| kubeadm client certificates | 1 year, renewed on control plane upgrade |
+| etcd quorum | More than half: 2 of 3, 3 of 5 |
+| Pods on an unreachable node | Replaced after 300 seconds by default |
+| K3s high-availability servers | Odd number, at least three |
+| Nomad servers per region; license | Three or five; Business Source License 1.1 |
+
+#### Sources
+
+- [Kubernetes Releases](https://kubernetes.io/releases/): supported minor versions, newest patches and end-of-life dates.
+- [Kubernetes Patch Releases](https://kubernetes.io/releases/patch-releases/): about 14 months of support and the monthly patch cadence.
+- [Kubernetes Release Cycle](https://kubernetes.io/releases/release/): about three releases a year.
+- [Upgrading kubeadm Clusters](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/): skipping minor versions is not supported.
+- [Certificate Management with kubeadm](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/): one-year client certificates and renewal on upgrade.
+- [Taints and Tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/): the default 300-second toleration for unreachable nodes.
+- [Ingress NGINX Retirement](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/): retirement in March 2026.
+- [etcd FAQ](https://etcd.io/docs/v3.6/faq/): quorum, odd member counts, partitions and members spread across data centers.
+- [Podman Quadlet reference](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html): Quadlet files, `[Container]` keys and boot start.
+- [Compose services reference](https://docs.docker.com/reference/compose-file/services/): restart policies and `depends_on`.
+- [What Is Nomad](https://developer.hashicorp.com/nomad/docs/what-is-nomad) and [Nomad Architecture](https://developer.hashicorp.com/nomad/docs/architecture): workloads, servers per region, Raft and independent regions.
+- [Nomad disconnect block](https://developer.hashicorp.com/nomad/docs/job-specification/disconnect): work on a client that loses its servers.
+- [Nomad LICENSE](https://github.com/hashicorp/nomad/blob/main/LICENSE) and [releases](https://github.com/hashicorp/nomad/releases): Business Source License 1.1 terms and version 2.1.1.
+- [K3s documentation](https://docs.k3s.io/) and [K3s embedded etcd](https://docs.k3s.io/datastore/ha-embedded): binary size, SQLite default, odd server count.
+- [K3s on the CNCF site](https://www.cncf.io/projects/k3s/): sandbox maturity level.
+- [Kompose](https://kompose.io/) and [Kompose releases](https://github.com/kubernetes/kompose/releases): the convert command, its one-to-one warning, and version 1.39.0.
+
+
+### Platform Patterns and Anti-Patterns Field Manual
+
+#### About This Manual
+
+This manual is a quick-reference catalog. Each card names one platform pattern (a practice that works) or one anti-pattern (a common practice that causes harm), says how to recognize it, and links to the manual section that teaches it in depth. It does not re-teach those ideas: [the Platform Engineering manual](/docs/platform_engineering/) owns the principles, and the tool manuals own the commands. There is nothing to deploy here. To build what a card recommends, use the deploy sections of [the Golden Path](/docs/golden_path/#deploy-the-golden-path), [Executable Standards](/docs/executable_standards/#deploy-executable-standards-in-a-repository), [Automation Layer](/docs/automation_layer/#deploy-the-automation-layers), [Argo CD](/docs/argocd/#deploy-argo-cd), [Flux](/docs/flux/#deploy-flux), [Observability](/docs/observability/#deploy-the-observability-stack) and [Secrets](/docs/secrets/#deploy-external-secrets-operator) manuals.
+
+It is for engineers who design, review or repair a shared platform. If something hurts now, scan the anti-pattern cards for the symptom you see, then follow the link to the pattern. If you are reviewing a design, go to [Use This Catalog in a Design Review](#use-this-catalog-in-a-design-review). The cards cite the CNCF Platforms White Paper v1.0 and the CNCF Platform Engineering Maturity Model v1.0 (CNCF is the Cloud Native Computing Foundation), OpenGitOps v1.0.0, and SLSA v1.2 (Supply-chain Levels for Software Artifacts). Every source was checked against its published page on 2026-12-13.
+
+#### Why This Exists
+
+Most platform failures are not new. The same mistakes appear in many organizations, and each one starts with a good intention: a team wants control, speed, safety or a modern tool. The principles that prevent them are spread across many manuals in this library. This catalog puts them in one place, in one shape, so you can match what you see today to a known name and a known fix in a few minutes.
+
+#### What Patterns and Anti-Patterns Are
+
+A pattern is a proven answer to a problem that keeps coming back. An anti-pattern is an answer that looks reasonable and makes the problem worse. For example, "promote the same image digest from test to production" is a pattern; "rebuild the image for each environment" is the anti-pattern it replaces.
+
+Every pattern card has five parts: **Problem**, **Pattern** (what to do), **Why it works**, **When not to use it**, and **Learn more**. Every anti-pattern card has four: **Symptoms you will notice**, **Why it happens**, **The fix**, and **The pattern to use instead**. Cards are grouped into eight categories: Product and Team, Delivery, Architecture and Layering, Configuration, Operations and Reliability, Security, Data and State, and Choosing Technology.
+
+The figure follows one symptom through both kinds of card, from the anti-pattern it reveals to the pattern that replaces it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/platform_patterns-light.svg" alt="How to use the catalog, with one worked example. You notice a symptom: staging and production show different image digests for the same commit. 1: the symptom matches the anti-pattern card Rebuilding per Environment, which explains why it happens. 2: the card gives the fix: build once, record the digest and promote it. 3: the card names the pattern that replaces it, Build Once, Promote the Same Digest. 4: you check that pattern card's When not to use it line against your own situation. 5: its Learn more link takes you to the manual section that teaches you to build it." width="760" height="272" loading="lazy" />
+  <img class="fig-d" src="/diagrams/platform_patterns-dark.svg" alt="" aria-hidden="true" width="760" height="272" loading="lazy" />
+  <figcaption>You enter the catalog through a symptom, not a card name. Before you adopt the pattern, read its When not to use it line.</figcaption>
+</figure>
+
+#### Index of Every Card
+
+Find a card by name or category. Each name links to its card.
+
+**Patterns**
+
+| Card | In one line | Category |
+| --- | --- | --- |
+| [Thinnest Viable Platform](#thinnest-viable-platform) | Start small; grow by reported problems | Product and Team |
+| [Platform as a Product](#platform-as-a-product) | Users have a choice; earn it | Product and Team |
+| [Shared Responsibility Boundary](#shared-responsibility-boundary) | Write down who owns what | Product and Team |
+| [Two People Can Maintain Every Part](#two-people-can-maintain-every-part) | No part depends on one expert | Product and Team |
+| [Ask Senior Engineers to Break the Design](#ask-senior-engineers-to-break-the-design) | Attack the design before you build | Product and Team |
+| [Golden Path With an Escape Hatch](#golden-path-with-an-escape-hatch) | Easiest route, documented way out | Delivery |
+| [Build Once, Promote the Same Digest](#build-once-promote-the-same-digest) | Ship exactly what you tested | Delivery |
+| [GitOps Pull With No Cluster Credentials in CI](#gitops-pull-with-no-cluster-credentials-in-ci) | The cluster pulls; CI holds no keys | Delivery |
+| [Disposable Environment Before Production](#disposable-environment-before-production) | One command builds a test copy | Delivery |
+| [Signed Packages for Disconnected Sites](#signed-packages-for-disconnected-sites) | Local Git and registry; signed updates | Delivery |
+| [Expand and Contract](#expand-and-contract) | Add new, move users, remove old | Architecture and Layering |
+| [Mechanism Separate From Policy](#mechanism-separate-from-policy) | Code says how; data says what | Architecture and Layering |
+| [Operators Only Where Needed](#operators-only-where-needed) | Controllers only for stateful operations | Architecture and Layering |
+| [Design From Who Dials Whom](#design-from-who-dials-whom) | Map real connections first | Architecture and Layering |
+| [Sites That Keep Working Alone](#sites-that-keep-working-alone) | A link failure degrades, not stops | Architecture and Layering |
+| [Compatibility Contract Between Client and Service](#compatibility-contract-between-client-and-service) | State which versions work together | Architecture and Layering |
+| [Small, Versioned Values](#small-versioned-values) | Few, validated settings per environment | Configuration |
+| [Config in Git, Delivered at Deploy Time](#config-in-git-delivered-at-deploy-time) | Config apart from code, reviewed | Configuration |
+| [One Owner per Resource](#one-owner-per-resource) | One tool writes each resource | Configuration |
+| [Declarative Convergence](#declarative-convergence) | Declare the end state; a loop keeps it | Configuration |
+| [Guided Setup With a Doctor Command](#guided-setup-with-a-doctor-command) | Choose from a list; check yourself | Configuration |
+| [Generated Files Checked in CI](#generated-files-checked-in-ci) | Hand edits to output fail the build | Configuration |
+| [Cattle, Not Pets: Immutable Nodes](#cattle-not-pets-immutable-nodes) | Replace machines; never hand-repair | Operations and Reliability |
+| [Error Budgets Set Priorities](#error-budgets-set-priorities) | The budget decides features or reliability | Operations and Reliability |
+| [SLOs From User Journeys](#slos-from-user-journeys) | Measure what users try to do | Operations and Reliability |
+| [Least Privilege and Short-Lived Credentials](#least-privilege-and-short-lived-credentials) | Narrow access that expires | Security |
+| [One Identity Source Decides Access](#one-identity-source-decides-access) | One authoritative user store | Security |
+| [Two-Person Rule for Security Releases](#two-person-rule-for-security-releases) | Authors cannot approve alone | Security |
+| [One Writer per Data Store](#one-writer-per-data-store) | One writer per table, file or topic | Data and State |
+| [Tested Restores](#tested-restores) | Proof is a timed restore | Data and State |
+| [Choose by Evidence and Write It Down](#choose-by-evidence-and-write-it-down) | Name the problem; record the choice | Choosing Technology |
+| [Boring Technology](#boring-technology) | Prefer known failure modes | Choosing Technology |
+
+**Anti-patterns**
+
+| Card | In one line | Category |
+| --- | --- | --- |
+| [The Platform Nobody Asked For](#the-platform-nobody-asked-for) | Built before anyone needed it | Product and Team |
+| [Built for Its Operators](#built-for-its-operators) | Easy to run, hard to use | Product and Team |
+| [The Platform Team Owns Everyone's Application](#the-platform-team-owns-everyones-application) | Platform takes over app decisions | Product and Team |
+| [The System Only One Engineer Understands](#the-system-only-one-engineer-understands) | One departure stops the system | Product and Team |
+| [The Golden Cage](#the-golden-cage) | A golden path nobody may leave | Delivery |
+| [Platform as a Service Ticket](#platform-as-a-service-ticket) | Every change waits in a queue | Delivery |
+| [Rebuilding per Environment](#rebuilding-per-environment) | Production runs an untested build | Delivery |
+| [Mutable Tags Like `latest`](#mutable-tags-like-latest) | One name, different images | Delivery |
+| [CI With Cluster-Admin](#ci-with-cluster-admin) | The pipeline can change anything | Delivery |
+| [Only a Production Environment](#only-a-production-environment) | Every test touches real users | Delivery |
+| [The Big-Bang Migration](#the-big-bang-migration) | Everything moves on one date | Architecture and Layering |
+| [Moving Logic Before the Callers Move](#moving-logic-before-the-callers-move) | Old clients call a retired path | Architecture and Layering |
+| [An Operator for Everything](#an-operator-for-everything) | Controllers where a manifest works | Architecture and Layering |
+| [Version Skew With No Contract](#version-skew-with-no-contract) | Client and service drift apart | Architecture and Layering |
+| [One Cluster Stretched Across Sites](#one-cluster-stretched-across-sites) | A link drop stops healthy sites | Architecture and Layering |
+| [Helm Values Sprawl](#helm-values-sprawl) | Values files nobody can review | Configuration |
+| [Two Tools Fighting Over a Resource](#two-tools-fighting-over-a-resource) | A setting flips on every run | Configuration |
+| [One-Shot Scripts](#one-shot-scripts) | Steps that cannot be rerun | Configuration |
+| [Config Edited by Hand in Production](#config-edited-by-hand-in-production) | Live config matches no file | Configuration |
+| [Snowflake Servers and Clusters](#snowflake-servers-and-clusters) | Hand-built, impossible to rebuild | Operations and Reliability |
+| [Alerts With No Action](#alerts-with-no-action) | Pages people learn to ignore | Operations and Reliability |
+| [Measuring What Is Easy](#measuring-what-is-easy) | Green dashboards, angry users | Operations and Reliability |
+| [Long-Lived Shared Secrets](#long-lived-shared-secrets) | One password, many systems, years | Security |
+| [Several Identity Stores With No Sync](#several-identity-stores-with-no-sync) | Nobody knows which store decides | Security |
+| [Two Writers to One Store](#two-writers-to-one-store) | Hidden coupling through shared data | Data and State |
+| [Backups Nobody Has Restored](#backups-nobody-has-restored) | Backup succeeds, restore fails | Data and State |
+| [Resume-Driven Development](#resume-driven-development) | A tool chosen because it is new | Choosing Technology |
+| [Kubernetes Everywhere](#kubernetes-everywhere) | One answer for every size | Choosing Technology |
+| [A New Tool per Team](#a-new-tool-per-team) | Five tools for one job | Choosing Technology |
+
+#### Patterns: Product and Team
+
+These patterns decide what the platform is for and whom it serves. Get them wrong and good engineering elsewhere still produces a platform nobody uses.
+
+##### Thinnest Viable Platform
+
+**Problem.** Teams need help to deliver, and nobody knows yet which help matters most.
+
+**Pattern.** Build the smallest set of capabilities that measurably speeds up users, sometimes only a wiki page and a pipeline template. Grow by reported problems, not planned features.
+
+**Why it works.** Every capability costs attention to run and upgrade. A small platform costs little and shows what users need.
+
+**When not to use it.** When a regulation requires a capability from day one, build it even if no team asked.
+
+**Learn more.** [Start With the Thinnest Viable Platform](/docs/platform_engineering/#start-with-the-thinnest-viable-platform).
+
+##### Platform as a Product
+
+**Problem.** The platform team ships capabilities, and nobody can tell whether they help.
+
+**Pattern.** Treat users as customers with a choice. Map and time their journeys, measure adoption, and fix the slowest step first.
+
+**Why it works.** A platform's value is the cost it removes from other teams. Product habits measure that value instead of assuming it.
+
+**When not to use it.** When the platform team and its users are the same few people.
+
+**Learn more.** [Platform as a Product](/docs/platform_engineering/#platform-as-a-product).
+
+##### Shared Responsibility Boundary
+
+**Problem.** Each side assumes the other handles the work in between, and outages start there.
+
+**Pattern.** Write down what the platform guarantees (patched nodes, renewed certificates, signed artifacts) and what application teams own (correctness, data schema, dependencies, and their SLO target, the service level objective users feel).
+
+**Why it works.** "I thought you did that" becomes a document you can check before the incident.
+
+**When not to use it.** Never leave it unwritten. Keep it short.
+
+**Learn more.** [The Shared Responsibility Boundary](/docs/platform_engineering/#the-shared-responsibility-boundary).
+
+##### Two People Can Maintain Every Part
+
+**Problem.** Part of the system exists only in one engineer's head.
+
+**Pattern.** Split the system into modules along clear interfaces. Pair on each module until a second person can change, deploy and restore it, and have someone other than the author test each runbook.
+
+**Why it works.** A narrow interface limits what a new maintainer must learn. Pairing transfers what no document holds.
+
+**When not to use it.** A throwaway prototype with a written end date.
+
+**Learn more.** [Exit Cost and the Maintenance Tail](/docs/platform_engineering/#exit-cost-and-the-maintenance-tail) and [How to Pair Day to Day](/docs/software_teams/#how-to-pair-day-to-day).
+
+##### Ask Senior Engineers to Break the Design
+
+**Problem.** A design looks complete to its authors, and its gaps appear in production.
+
+**Pattern.** Before you build, ask experienced engineers to break the written design: a link drops, a disk fills, a key leaks, load doubles. Record each attack and its answer in the design.
+
+**Why it works.** Authors test the cases they thought of. Attackers find the rest while a fix is still an edit.
+
+**When not to use it.** Small changes that are easy to reverse.
+
+**Learn more.** [Write the Decision Down](/docs/need_kubernetes/#write-the-decision-down).
+
+#### Patterns: Delivery
+
+These patterns cover how a change travels from a commit to running software, at connected and disconnected sites.
+
+##### Golden Path With an Escape Hatch
+
+**Problem.** Every team builds its own pipeline, or every team waits for the platform team.
+
+**Pattern.** Offer a supported route (the golden path) for common jobs, with security checks built in. Give templates a few declarative options and an escape hatch: a documented way to add custom steps that never skips a required check.
+
+**Why it works.** Teams choose the fastest route, and each exit shows you a gap.
+
+**When not to use it.** With one or two delivering teams, a shared template is enough.
+
+**Learn more.** [Golden Paths, Not Mandates](/docs/platform_engineering/#golden-paths-not-mandates) and [the Golden Path manual](/docs/golden_path/).
+
+##### Build Once, Promote the Same Digest
+
+**Problem.** The software in production is not the software that was tested.
+
+**Pattern.** Build each commit once, deploy by image digest (the content hash, `sha256:...`), and promote that digest through every environment. Keep environment differences in configuration.
+
+**Why it works.** The content behind a digest cannot change. Signatures and build provenance (a signed record of how the artifact was built) attach to it.
+
+**When not to use it.** Do not skip it for any deployable artifact.
+
+**Learn more.** [Stage 2: Build Once](/docs/golden_path/#stage-2-build-once) and [Stage 8: Promote the Same Digest to Staging and Production](/docs/golden_path/#stage-8-promote-the-same-digest-to-staging-and-production).
+
+##### GitOps Pull With No Cluster Credentials in CI
+
+**Problem.** The pipeline holds a credential that can change anything in the cluster.
+
+**Pattern.** CI (continuous integration, the system that builds and tests each change) builds and publishes, then commits the new digest to an environment repository. An agent in the cluster, such as Argo CD or Flux, pulls and applies it.
+
+**Why it works.** The credential never leaves the cluster, Git records every change, and the agent repairs drift. This meets the four OpenGitOps principles: declarative, versioned and immutable, pulled automatically, continuously reconciled.
+
+**When not to use it.** A single host with no cluster.
+
+**Learn more.** [Stage 7: Deploy to Dev Through GitOps](/docs/golden_path/#stage-7-deploy-to-dev-through-gitops).
+
+##### Disposable Environment Before Production
+
+**Problem.** There is nowhere safe to try a change.
+
+**Pattern.** Build a development environment from the same declarations as production, with synthetic data, that one command creates and another destroys.
+
+**Why it works.** A broken disposable environment costs a rebuild, and frequent rebuilds prove the declarations are complete.
+
+**When not to use it.** Never skip it. If full scale costs too much, make it smaller, not different.
+
+**Learn more.** [Keep Environments From Drifting](/docs/golden_path/#keep-environments-from-drifting).
+
+##### Signed Packages for Disconnected Sites
+
+**Problem.** A site with no reliable link cannot pull updates when it needs them.
+
+**Pattern.** Run a Git server and registry at each site, so the site can deploy with no outside link (island mode). Carry updates in as signed packages and verify them at the site against a trust root (the keys you trust) delivered in advance. Push local changes upstream when the link returns.
+
+**Why it works.** The site never waits for the network, and the signature proves origin offline.
+
+**When not to use it.** Sites with a reliable link; use a local cache instead.
+
+**Learn more.** [Carry the Path Across an Air Gap](/docs/golden_path/#carry-the-path-across-an-air-gap) and [Sign and Verify Packages](/docs/zarf/#sign-and-verify-packages).
+
+#### Patterns: Architecture and Layering
+
+These patterns decide how parts depend on each other, and so how far a fault or a change can spread.
+
+##### Expand and Contract
+
+**Problem.** You must replace a system, interface or schema that others depend on.
+
+**Pattern.** Expand: add the new path beside the old. Migrate: move users one at a time and count who still uses the old path. Contract: remove it at zero. For whole systems this is the strangler fig pattern, named after a plant that grows around a tree until it replaces it.
+
+**Why it works.** Every step is small and reversible.
+
+**When not to use it.** When old and new cannot run together, plan a cutover with a tested rollback.
+
+**Learn more.** [Consolidate Existing Tools by Expand and Contract](/docs/platform_engineering/#consolidate-existing-tools-by-expand-and-contract) and [Start Simple and Grow by Adding](/docs/platform_engineering/#start-simple-and-grow-by-adding).
+
+##### Mechanism Separate From Policy
+
+**Problem.** Every rule change needs a code change.
+
+**Pattern.** Keep mechanism (how: an admission controller, a deploy role) apart from policy (what: the rules, inventory, per-site values). Review policy as data.
+
+**Why it works.** You test the mechanism once and reuse it for many policies.
+
+**When not to use it.** A one-off task with one fixed rule.
+
+**Learn more.** [Separate Mechanism From Policy](/docs/platform_engineering/#separate-mechanism-from-policy).
+
+##### Operators Only Where Needed
+
+**Problem.** A stateful system needs backups, failover and upgrades that manifests cannot express.
+
+**Pattern.** Use an operator (a controller plus a custom resource that encodes how to run one application) for that system, preferably one the project maintains. Use charts or manifests for the rest.
+
+**Why it works.** The operator runs the steps a skilled human would, the same way every time.
+
+**When not to use it.** Stateless services; a Deployment already describes them.
+
+**Learn more.** [An Operator Made Day 1 Easy and Day 2 Hard](/docs/cncf_landscape/#an-operator-made-day-1-easy-and-day-2-hard).
+
+##### Design From Who Dials Whom
+
+**Problem.** A design assumes connections the network does not allow.
+
+**Pattern.** Before designing an integration, list every real connection: which side opens it, the port, the protocol, and each firewall it crosses. Prefer connections that a protected site opens outbound, and send data out the same way it comes in.
+
+**Why it works.** Firewalls and NAT (network address translation) decide who can start a connection. A design built on the real list needs no inbound opening at a site you cannot reach.
+
+**When not to use it.** Never skip it; on a flat lab network it takes minutes.
+
+**Learn more.** [Sockets and Listeners](/docs/networking/#sockets-and-listeners) and [Firewalls](/docs/networking/#firewalls).
+
+##### Sites That Keep Working Alone
+
+**Problem.** A link failure between sites stops work at healthy sites.
+
+**Pattern.** Give each site a self-contained stack that needs no quorum (majority vote) across sites. Cross-site features pause during a split and catch up afterward.
+
+**Why it works.** The wide-area link is a failure domain. A site that does not depend on it runs on its last known good state.
+
+**When not to use it.** Data that must be strongly consistent across sites at every moment. Keep that data small.
+
+**Learn more.** [Sites, Network Splits and Quorum](/docs/need_kubernetes/#sites-network-splits-and-quorum) and [The Dependency Direction Rule](/docs/platform_engineering/#the-dependency-direction-rule).
+
+##### Compatibility Contract Between Client and Service
+
+**Problem.** A client tool and its service upgrade on different days.
+
+**Pattern.** Publish a skew policy: which client versions work with which service versions. The client checks the service version at start and stops with a clear message outside the policy. For example, `kubectl` is supported within one minor version of the Kubernetes API server.
+
+**Why it works.** A mismatch shows up as one clear error, not as wrong results.
+
+**When not to use it.** Client and service that always ship as one artifact.
+
+**Learn more.** [Clean Interfaces](/docs/platform_engineering/#clean-interfaces) and [Contract Tests Check That Your Mocks Match the Real Service](/docs/testing/#contract-tests-check-that-your-mocks-match-the-real-service).
+
+#### Patterns: Configuration
+
+These patterns keep configuration readable, reviewed and owned, so the running system matches the files.
+
+##### Small, Versioned Values
+
+**Problem.** Per-environment settings grow until nobody can review them.
+
+**Pattern.** Keep per-environment values to what really differs: replicas, resources, hostnames, the digest. Put the rest in chart defaults, validate with a schema, and version chart and values together.
+
+**Why it works.** A short diff is reviewable, and a schema rejects a misspelled key.
+
+**When not to use it.** None. A chart that needs many settings per environment needs splitting.
+
+**Learn more.** [Validate Values With a JSON Schema](/docs/helm/#validate-values-with-a-json-schema).
+
+##### Config in Git, Delivered at Deploy Time
+
+**Problem.** One build must run in several environments, and config changes need review.
+
+**Pattern.** Keep configuration apart from code, as the Twelve-Factor App describes. Store non-secret config in Git and deliver it at deploy time as environment variables or mounted files. Keep secrets in a secret store, delivered as mounted files where possible.
+
+**Why it works.** One build serves every environment, and Git records every change.
+
+**When not to use it.** Values a system generates for itself, such as a node's own keys.
+
+**Learn more.** [Choose a Delivery Pattern](/docs/secrets/#choose-a-delivery-pattern).
+
+##### One Owner per Resource
+
+**Problem.** Several tools touch the same infrastructure.
+
+**Pattern.** Give each resource exactly one owning tool; others only read it. Hand-offs pass data, never ownership. When a controller owns one field, such as replicas set by an autoscaler, drop that field from your declaration.
+
+**Why it works.** One writer means no fight, and Kubernetes server-side apply reports a conflict instead of a silent revert.
+
+**When not to use it.** None.
+
+**Learn more.** [One Owner per Resource](/docs/automation_layer/#one-owner-per-resource).
+
+##### Declarative Convergence
+
+**Problem.** Systems drift, and the scripts that changed them cannot be rerun safely.
+
+**Pattern.** Declare the end state in one place and let a reconcile loop observe, compare and act. Make each action idempotent (twice equals once). The loop repairs runtime faults; a human approves declaration changes after reading the diff.
+
+**Why it works.** A rerun is the recovery, and a scheduled dry run detects drift.
+
+**When not to use it.** One-time data migrations and side effects; write those as resumable, recorded steps.
+
+**Learn more.** [Declarative Convergence](/docs/platform_engineering/#declarative-convergence) and [Drift: Detect, Then Decide Who Acts](/docs/platform_engineering/#drift-detect-then-decide-who-acts).
+
+##### Guided Setup With a Doctor Command
+
+**Problem.** Operators at a site must edit config files they do not understand.
+
+**Pattern.** Ship a setup command that discovers what is on the network, offers choices from a list with safe defaults, and writes the config an expert would. Ship a doctor command that checks the result and names the next command for each problem.
+
+**Why it works.** People choose from what exists instead of typing from memory.
+
+**When not to use it.** Engineers who manage many sites from Git; give them the declarations.
+
+**Learn more.** [Six Habits Every Platform Engineer Needs](/docs/platform_engineering/#six-habits-every-platform-engineer-needs).
+
+##### Generated Files Checked in CI
+
+**Problem.** Generated files drift when someone edits the output by hand.
+
+**Pattern.** Give the generator a check mode that regenerates in memory and fails on any difference from the committed files. Make it a required CI check.
+
+**Why it works.** "Regenerate after you change the source" enforces itself.
+
+**When not to use it.** Output you never commit.
+
+**Learn more.** [Step 1: Make the Wrong Thing Impossible](/docs/executable_standards/#step-1-make-the-wrong-thing-impossible).
+
+#### Patterns: Operations and Reliability
+
+These patterns decide how the platform runs day to day and how the team chooses between new work and reliability. [The SRE (site reliability engineering) manual](/docs/sre/) owns the reliability vocabulary and math.
+
+##### Cattle, Not Pets: Immutable Nodes
+
+**Problem.** Machines change by hand until nobody can rebuild them.
+
+**Pattern.** Treat machines as cattle, not pets: interchangeable units you replace, not individual machines you repair one by one. Build every node from a versioned image, change it by replacing it, and keep data on storage that outlives the node.
+
+**Why it works.** Every node matches its source, so a bad node is a replacement, not an investigation.
+
+**When not to use it.** A single stateful host with no spare capacity; add capacity first.
+
+**Learn more.** [Stateful Services Need an Availability Mechanism](/docs/platform_engineering/#stateful-services-need-an-availability-mechanism) and [Leave Room to Recover From a Node Failure](/docs/capacity_math/#leave-room-to-recover-from-a-node-failure).
+
+##### Error Budgets Set Priorities
+
+**Problem.** Feature work and reliability work compete, and the person who argues hardest decides.
+
+**Pattern.** Set an SLO (service level objective, such as 99.9 percent of requests succeed). The gap to 100 percent is the error budget. While budget remains, ship; when it is spent, shift to reliability. Write this policy before you need it.
+
+**Why it works.** A number agreed in advance makes the decision.
+
+**When not to use it.** Services with too little traffic for the number to mean anything.
+
+**Learn more.** [Start From an SLO Target](/docs/platform_engineering/#start-from-an-slo-target).
+
+##### SLOs From User Journeys
+
+**Problem.** The team measures what the system exposes, not what users experience.
+
+**Pattern.** List user journeys, such as "sign in" or "upload a file," and measure their success and speed as close to the user as you can.
+
+**Why it works.** The measure turns red when users are hurt, and only then.
+
+**When not to use it.** A first SLO may start from existing metrics; move it closer to the user later.
+
+**Learn more.** [Define SLIs and SLOs](/docs/observability/#define-slis-and-slos).
+
+#### Patterns: Security
+
+These patterns limit what one stolen credential, one forgotten account or one rushed release can do.
+
+##### Least Privilege and Short-Lived Credentials
+
+**Problem.** A leaked credential can do everything, for years.
+
+**Pattern.** Give each workload and person its own identity with only the permissions it needs. Prefer credentials that expire in minutes or hours, such as workload tokens and OIDC (OpenID Connect) logins from CI. Rotate the rest, and at once on suspected compromise.
+
+**Why it works.** A stolen short-lived credential expires before it is useful.
+
+**When not to use it.** Break-glass access (the locked, audited emergency path); store it offline and audit each use.
+
+**Learn more.** [Give Each Workload a Minimal Service Account](/docs/kubernetes_security/#give-each-workload-a-minimal-service-account) and [Rotate a Credential Without an Outage](/docs/secrets/#rotate-a-credential-without-an-outage).
+
+##### One Identity Source Decides Access
+
+**Problem.** Users live in several stores, and removal in one leaves access in another.
+
+**Pattern.** Choose one authoritative identity provider. Other systems trust it through federation (OIDC, or SAML, the Security Assertion Markup Language) or a one-way copy. Grant access to groups, not individuals.
+
+**Why it works.** One removal ends access everywhere.
+
+**When not to use it.** Break-glass accounts that must work when the provider is down; keep them few and audited.
+
+**Learn more.** [Log In Through an Identity Provider With OIDC](/docs/kubernetes_security/#log-in-through-an-identity-provider-with-oidc).
+
+##### Two-Person Rule for Security Releases
+
+**Problem.** One person can change and release security-sensitive code alone.
+
+**Pattern.** Require a second trusted person to approve changes to security-sensitive paths and every security release. Enforce it in the repository host with required code owner review. SLSA asks for the same two-party review at its highest source level.
+
+**Why it works.** A mistake or a stolen account must get past two people.
+
+**When not to use it.** A team of one; use a delay and a public notice instead.
+
+**Learn more.** [Protect the Rules With CODEOWNERS](/docs/executable_standards/#protect-the-rules-with-codeowners).
+
+#### Patterns: Data and State
+
+These patterns protect the part of the platform you cannot rebuild from Git: the data.
+
+##### One Writer per Data Store
+
+**Problem.** Two components write the same table, file or topic, and a change in one breaks the other.
+
+**Pattern.** Give every store exactly one writer. Others read, or ask the writer through its interface.
+
+**Why it works.** The writer owns the schema and can change it by expand and contract.
+
+**When not to use it.** Event streams with many producers still need one schema owner.
+
+**Learn more.** [Clean Interfaces](/docs/platform_engineering/#clean-interfaces).
+
+##### Tested Restores
+
+**Problem.** You have backups and no proof they restore.
+
+**Pattern.** Restore on a schedule into an isolated instance, start the service, use it, and record the time and data loss. Back up the whole recovery unit, including keys.
+
+**Why it works.** A completed backup proves only that bytes were written.
+
+**When not to use it.** None.
+
+**Learn more.** [A Backup Counts Only After a Restore](/docs/backup_recovery/#a-backup-counts-only-after-a-restore).
+
+#### Patterns: Choosing Technology
+
+These patterns decide what enters the platform at all. Every tool you add, you upgrade, secure and debug for years.
+
+##### Choose by Evidence and Write It Down
+
+**Problem.** Technology choices are argued from preference, again and again.
+
+**Pattern.** Name the problem in one sentence. Score build, buy and adopt on the same criteria, including operating and exit cost. Record the decision in an architecture decision record (ADR, a short file in the repository) with a "revisit when" condition.
+
+**Why it works.** Evidence ends the argument; the condition says when to reopen it.
+
+**When not to use it.** Choices that are cheap to reverse.
+
+**Learn more.** [Build, Buy, or Adopt](/docs/platform_engineering/#build-buy-or-adopt) and [Write the Decision Down](/docs/need_kubernetes/#write-the-decision-down).
+
+##### Boring Technology
+
+**Problem.** Each new tool brings failures nobody on the team has seen.
+
+**Pattern.** Prefer technology whose failure modes are well known. Spend your few "innovation tokens" (Dan McKinley's term for the new technologies an organization can absorb) only on what makes your platform different.
+
+**Why it works.** Known failures have known fixes.
+
+**When not to use it.** When the boring option cannot solve a problem you can name.
+
+**Learn more.** [Prefer Boring Technology](/docs/platform_engineering/#prefer-boring-technology).
+
+#### Anti-Patterns: Product and Team
+
+Each anti-pattern began as a reasonable decision. The cards describe that decision fairly, so you can recognize it without blame.
+
+##### The Platform Nobody Asked For
+
+**Symptoms you will notice.** A portal, catalog and custom API exist, and adoption is near zero months after launch.
+
+**Why it happens.** The team wanted to build the complete version once.
+
+**The fix.** Time one real user journey. Keep the parts on it; retire the rest.
+
+**The pattern to use instead.** [Thinnest Viable Platform](#thinnest-viable-platform).
+
+##### Built for Its Operators
+
+**Symptoms you will notice.** The platform is easy to upgrade and hard to use. Its documentation explains internals, not jobs.
+
+**Why it happens.** Platform teams often grow from infrastructure teams and improve their own work first.
+
+**The fix.** For recent design decisions, ask whose time each one saved. Rebuild the roadmap from user journeys.
+
+**The pattern to use instead.** [Platform as a Product](#platform-as-a-product).
+
+##### The Platform Team Owns Everyone's Application
+
+**Symptoms you will notice.** Application teams wait on the platform team for schema changes or SLO targets. The platform team is paged for application bugs.
+
+**Why it happens.** The platform team wanted to help and accepted every task.
+
+**The fix.** Write the boundary and hand application decisions back with a date.
+
+**The pattern to use instead.** [Shared Responsibility Boundary](#shared-responsibility-boundary).
+
+##### The System Only One Engineer Understands
+
+**Symptoms you will notice.** Changes wait for one person's return. That person is on call every week.
+
+**Why it happens.** The builder was fast and reliable, so all the work went to them.
+
+**The fix.** Split along clear interfaces, then pair on one module at a time.
+
+**The pattern to use instead.** [Two People Can Maintain Every Part](#two-people-can-maintain-every-part).
+
+#### Anti-Patterns: Delivery
+
+These anti-patterns make the path from commit to production slow, unsafe or impossible to trace.
+
+##### The Golden Cage
+
+**Symptoms you will notice.** Teams may not leave the golden path. Exits happen in secret, and the platform team hears no complaints.
+
+**Why it happens.** Leaders wanted consistency, and a mandate looked faster than earning adoption.
+
+**The fix.** Offer the path instead of requiring it, add an escape hatch that keeps required checks, and treat exits as feedback.
+
+**The pattern to use instead.** [Golden Path With an Escape Hatch](#golden-path-with-an-escape-hatch).
+
+##### Platform as a Service Ticket
+
+**Symptoms you will notice.** Adding a test stage needs a ticket. The platform team grows with every adopting team.
+
+**Why it happens.** The central team kept every configuration to protect quality.
+
+**The fix.** Sort last quarter's tickets and turn the common ones into template options teams set themselves.
+
+**The pattern to use instead.** [Golden Path With an Escape Hatch](#golden-path-with-an-escape-hatch).
+
+##### Rebuilding per Environment
+
+**Symptoms you will notice.** Staging and production show different digests for the same commit.
+
+**Why it happens.** Each environment had its own pipeline, and a rebuild looked harmless.
+
+**The fix.** Build once, record the digest and promote it.
+
+**The pattern to use instead.** [Build Once, Promote the Same Digest](#build-once-promote-the-same-digest).
+
+##### Mutable Tags Like `latest`
+
+**Symptoms you will notice.** Nodes run different code under one tag, and nobody can say which build is running.
+
+**Why it happens.** A tag meaning "newest" was convenient in development.
+
+**The fix.** Tag by commit, deploy by digest, and reject `latest` with an admission policy (a check the cluster runs before it accepts an object).
+
+**The pattern to use instead.** [Build Once, Promote the Same Digest](#build-once-promote-the-same-digest).
+
+##### CI With Cluster-Admin
+
+**Symptoms you will notice.** A pipeline secret holds a kubeconfig (a cluster credential file) and runs `kubectl apply` or `helm upgrade`. Anyone who can edit a workflow can change production.
+
+**Why it happens.** Pushing from CI was the quickest way to the first deploy.
+
+**The fix.** Move deploys to an agent in the cluster, then delete the credential from CI. [The Deploy Job Needs Cluster Admin Credentials](/docs/golden_path/#the-deploy-job-needs-cluster-admin-credentials) shows how to find it.
+
+**The pattern to use instead.** [GitOps Pull With No Cluster Credentials in CI](#gitops-pull-with-no-cluster-credentials-in-ci).
+
+##### Only a Production Environment
+
+**Symptoms you will notice.** Every test touches real users, and people are afraid to upgrade.
+
+**Why it happens.** A second environment looked like a cost to add later.
+
+**The fix.** Build a disposable environment from the same declarations before the next feature.
+
+**The pattern to use instead.** [Disposable Environment Before Production](#disposable-environment-before-production).
+
+#### Anti-Patterns: Architecture and Layering
+
+These anti-patterns let a change or a fault spread further than it should.
+
+##### The Big-Bang Migration
+
+**Symptoms you will notice.** One cutover date for everything, a rollback plan that says "restore from backup," and a date that keeps moving.
+
+**Why it happens.** Running two systems side by side looked expensive.
+
+**The fix.** Run old and new together, move one route or team at a time, and retire the old system at zero use.
+
+**The pattern to use instead.** [Expand and Contract](#expand-and-contract).
+
+##### Moving Logic Before the Callers Move
+
+**Symptoms you will notice.** A responsibility, such as enrolling new users, moved to a new component while old clients still call the old one. Results depend on the client version.
+
+**Why it happens.** The new design was better, and the team wanted to delete the old code.
+
+**The fix.** Make the old entry point work again, for example by forwarding to the new one. Remove it when its call count stays at zero.
+
+**The pattern to use instead.** [Expand and Contract](#expand-and-contract).
+
+##### An Operator for Everything
+
+**Symptoms you will notice.** Custom controllers manage stateless services, each with its own upgrade cycle and bugs.
+
+**Why it happens.** Writing an operator feels like the native Kubernetes approach.
+
+**The fix.** Replace operators for stateless workloads with charts or manifests.
+
+**The pattern to use instead.** [Operators Only Where Needed](#operators-only-where-needed).
+
+##### Version Skew With No Contract
+
+**Symptoms you will notice.** A client works for one person and fails for another. Support asks "which version?" first.
+
+**Why it happens.** Client and service began as one project, and a version check never seemed necessary.
+
+**The fix.** Publish a skew policy and make the client stop with a clear message outside it.
+
+**The pattern to use instead.** [Compatibility Contract Between Client and Service](#compatibility-contract-between-client-and-service).
+
+##### One Cluster Stretched Across Sites
+
+**Symptoms you will notice.** A wide-area link drops, and a site with healthy machines cannot deploy anything.
+
+**Why it happens.** One cluster looked easier to manage than several.
+
+**The fix.** Give each site its own setup and replicate between sites above that layer. See [A Network Split Took Down Every Site](/docs/need_kubernetes/#a-network-split-took-down-every-site).
+
+**The pattern to use instead.** [Sites That Keep Working Alone](#sites-that-keep-working-alone).
+
+#### Anti-Patterns: Configuration
+
+These anti-patterns leave the running system different from what the files say.
+
+##### Helm Values Sprawl
+
+**Symptoms you will notice.** Values files run to hundreds of lines per environment, mostly copies of defaults. A typo deploys without error.
+
+**Why it happens.** Copying the whole file was quicker than finding the one setting.
+
+**The fix.** Delete values that equal the defaults, move shared settings into the chart, and add a schema.
+
+**The pattern to use instead.** [Small, Versioned Values](#small-versioned-values).
+
+##### Two Tools Fighting Over a Resource
+
+**Symptoms you will notice.** A setting flips back and forth on every run, and both tools report success.
+
+**Why it happens.** A second tool was added for one gap, and nobody removed the resource from the first.
+
+**The fix.** Find the second writer, choose one owner, and drop the resource from the other. [Two Tools Keep Changing the Same Setting Back and Forth](/docs/automation_layer/#two-tools-keep-changing-the-same-setting-back-and-forth) shows the commands.
+
+**The pattern to use instead.** [One Owner per Resource](#one-owner-per-resource).
+
+##### One-Shot Scripts
+
+**Symptoms you will notice.** A script fails halfway, and nobody knows whether a rerun is safe.
+
+**Why it happens.** A script was the fastest way to do the task once, and then it was reused.
+
+**The fix.** Move the work to a convergence tool, or make the script check before each action.
+
+**The pattern to use instead.** [Declarative Convergence](#declarative-convergence).
+
+##### Config Edited by Hand in Production
+
+**Symptoms you will notice.** A fix disappears after the next run, or a rebuilt node behaves differently.
+
+**Why it happens.** An incident needed a fast change.
+
+**The fix.** Commit the change, let the loop apply it, and schedule a drift check. Give site operators guided setup instead of files to edit, and check generated files in CI.
+
+**The pattern to use instead.** [Config in Git, Delivered at Deploy Time](#config-in-git-delivered-at-deploy-time), with [Guided Setup With a Doctor Command](#guided-setup-with-a-doctor-command) and [Generated Files Checked in CI](#generated-files-checked-in-ci).
+
+#### Anti-Patterns: Operations and Reliability
+
+These anti-patterns keep the team busy without making the platform more reliable.
+
+##### Snowflake Servers and Clusters
+
+**Symptoms you will notice.** A machine nobody can rebuild, with upgrades postponed for years.
+
+**Why it happens.** Each hand fix solved a real problem and was never written back into a declaration.
+
+**The fix.** Capture its state in code, build a replacement, move the work, retire the original.
+
+**The pattern to use instead.** [Cattle, Not Pets: Immutable Nodes](#cattle-not-pets-immutable-nodes).
+
+##### Alerts With No Action
+
+**Symptoms you will notice.** Pages fire nightly and people acknowledge them without acting. A real outage is missed.
+
+**Why it happens.** Each alert was added after an incident so the problem would never be missed again.
+
+**The fix.** Page only when a human must act, and page on error budget burn. Make the rest tickets or dashboards. See [Design Alerts People Can Act On](/docs/observability/#design-alerts-people-can-act-on).
+
+**The pattern to use instead.** [Error Budgets Set Priorities](#error-budgets-set-priorities).
+
+##### Measuring What Is Easy
+
+**Symptoms you will notice.** CPU, memory and uptime are green while users report failures.
+
+**Why it happens.** Those metrics came free and filled the first dashboard.
+
+**The fix.** Measure the top user journeys from the outside. See [The SLO Looks Healthy While Users Complain](/docs/observability/#the-slo-looks-healthy-while-users-complain).
+
+**The pattern to use instead.** [SLOs From User Journeys](#slos-from-user-journeys).
+
+#### Anti-Patterns: Security
+
+These anti-patterns let one leaked credential or one forgotten account reach too far.
+
+##### Long-Lived Shared Secrets
+
+**Symptoms you will notice.** One token serves several services for years, and rotation is avoided because something might break.
+
+**Why it happens.** Sharing one credential connected the first two systems fastest.
+
+**The fix.** Give each consumer its own credential, move to short-lived ones, then retire the shared one.
+
+**The pattern to use instead.** [Least Privilege and Short-Lived Credentials](#least-privilege-and-short-lived-credentials).
+
+##### Several Identity Stores With No Sync
+
+**Symptoms you will notice.** A person who left still has access somewhere. Access reviews need several exports that disagree.
+
+**Why it happens.** Each tool arrived with its own user database.
+
+**The fix.** Pick the authoritative store, federate the others to it, and remove local accounts except break-glass.
+
+**The pattern to use instead.** [One Identity Source Decides Access](#one-identity-source-decides-access).
+
+#### Anti-Patterns: Data and State
+
+These anti-patterns hide risk to data until a restore or a schema change exposes it.
+
+##### Two Writers to One Store
+
+**Symptoms you will notice.** A schema change in one service breaks another.
+
+**Why it happens.** Writing to the shared table was faster than asking for an interface.
+
+**The fix.** List writers from database grants or producer IDs, keep one, and move the others behind its interface.
+
+**The pattern to use instead.** [One Writer per Data Store](#one-writer-per-data-store).
+
+##### Backups Nobody Has Restored
+
+**Symptoms you will notice.** Backup jobs succeed, nobody knows the restore time, and the keys are not in the backup.
+
+**Why it happens.** A green job looks like proof.
+
+**The fix.** Restore the latest backup into an isolated instance this week, time it, and schedule it.
+
+**The pattern to use instead.** [Tested Restores](#tested-restores).
+
+#### Anti-Patterns: Choosing Technology
+
+These anti-patterns add tools faster than the team can run them.
+
+##### Resume-Driven Development
+
+**Symptoms you will notice.** A new tool appears in the design before the problem does.
+
+**Why it happens.** Engineers want to learn and grow, a fair goal, and a project looks like the place to do it.
+
+**The fix.** Ask for the problem in one sentence and a scored comparison. Give learning its own time in a lab.
+
+**The pattern to use instead.** [Choose by Evidence and Write It Down](#choose-by-evidence-and-write-it-down).
+
+##### Kubernetes Everywhere
+
+**Symptoms you will notice.** A small team spends more time on the cluster than the product.
+
+**Why it happens.** Kubernetes is the industry default, and one platform everywhere looks consistent.
+
+**The fix.** Score each workload against the alternatives in [the Do You Need Kubernetes? manual](/docs/need_kubernetes/), and record when to choose again.
+
+**The pattern to use instead.** [Choose by Evidence and Write It Down](#choose-by-evidence-and-write-it-down).
+
+##### A New Tool per Team
+
+**Symptoms you will notice.** Several tools do one job, each with one expert.
+
+**Why it happens.** Each team chose freely, and each choice was reasonable alone.
+
+**The fix.** Pick one default per job, support it well, and move the others by expand and contract.
+
+**The pattern to use instead.** [Boring Technology](#boring-technology).
+
+#### When It Breaks
+
+Applying a catalog can fail too. Each entry gives the cause, the check and the fix.
+
+##### A Pattern Made Things Worse
+
+**Cause.** It was used where its "When not to use it" line says not to.
+
+**Check.** Read that line against your situation.
+
+**Fix.** Roll back, build the prerequisite the card names, then try again.
+
+##### Everyone Agrees on the Anti-Pattern and Nothing Changes
+
+**Cause.** The fix has no owner or date.
+
+**Check.** Look for the fix in a backlog with an owner and a date.
+
+**Fix.** Write it as an action item someone can finish. See [Prefer Fixes That Remove a Class of Failure](/docs/incidents_postmortems/#prefer-fixes-that-remove-a-class-of-failure).
+
+##### Reviews Turn Into Arguments About Card Names
+
+**Cause.** The review checks labels, not evidence.
+
+**Check.** Ask which symptom on the card you can show.
+
+**Fix.** Discuss only symptoms you can show. A card name is a link, not a verdict.
+
+#### Use This Catalog in a Design Review
+
+Ask these questions of a design before anyone builds it. Each points to the card that answers it.
+
+1. Which team asked for it, and which journey does it speed up? ([Thinnest Viable Platform](#thinnest-viable-platform))
+2. Is the platform and application boundary written down? ([Shared Responsibility Boundary](#shared-responsibility-boundary))
+3. Can two people maintain every part? ([Two People Can Maintain Every Part](#two-people-can-maintain-every-part))
+4. Can a team leave the golden path without skipping a required check? ([Golden Path With an Escape Hatch](#golden-path-with-an-escape-hatch))
+5. Is one digest tested and shipped, with no cluster credential in CI? ([Build Once, Promote the Same Digest](#build-once-promote-the-same-digest), [GitOps Pull With No Cluster Credentials in CI](#gitops-pull-with-no-cluster-credentials-in-ci))
+6. Is there a disposable environment? ([Disposable Environment Before Production](#disposable-environment-before-production))
+7. Is there a list of who dials whom, and does each site work alone? ([Design From Who Dials Whom](#design-from-who-dials-whom), [Sites That Keep Working Alone](#sites-that-keep-working-alone))
+8. Does every resource and data store have one owner? ([One Owner per Resource](#one-owner-per-resource), [One Writer per Data Store](#one-writer-per-data-store))
+9. Does each migration run old and new together, counting old callers? ([Expand and Contract](#expand-and-contract))
+10. Is there a skew policy between clients and services? ([Compatibility Contract Between Client and Service](#compatibility-contract-between-client-and-service))
+11. Which user journey does each SLO measure, and does every page need a human? ([SLOs From User Journeys](#slos-from-user-journeys), [Error Budgets Set Priorities](#error-budgets-set-priorities))
+12. Which credentials are long-lived, and which store decides access? ([Least Privilege and Short-Lived Credentials](#least-privilege-and-short-lived-credentials), [One Identity Source Decides Access](#one-identity-source-decides-access))
+13. When was a restore last run and timed? ([Tested Restores](#tested-restores))
+14. What does each new tool solve that a current one cannot, and where is that recorded? ([Choose by Evidence and Write It Down](#choose-by-evidence-and-write-it-down))
+15. Have senior engineers tried to break it? ([Ask Senior Engineers to Break the Design](#ask-senior-engineers-to-break-the-design))
+
+#### Quick Reference
+
+Each pattern and the anti-patterns it replaces.
+
+| Pattern | Replaces |
+| --- | --- |
+| [Thinnest Viable Platform](#thinnest-viable-platform) | [The Platform Nobody Asked For](#the-platform-nobody-asked-for) |
+| [Platform as a Product](#platform-as-a-product) | [Built for Its Operators](#built-for-its-operators) |
+| [Shared Responsibility Boundary](#shared-responsibility-boundary) | [The Platform Team Owns Everyone's Application](#the-platform-team-owns-everyones-application) |
+| [Two People Can Maintain Every Part](#two-people-can-maintain-every-part) | [The System Only One Engineer Understands](#the-system-only-one-engineer-understands) |
+| [Golden Path With an Escape Hatch](#golden-path-with-an-escape-hatch) | [The Golden Cage](#the-golden-cage), [Platform as a Service Ticket](#platform-as-a-service-ticket) |
+| [Build Once, Promote the Same Digest](#build-once-promote-the-same-digest) | [Rebuilding per Environment](#rebuilding-per-environment), [Mutable Tags Like `latest`](#mutable-tags-like-latest) |
+| [GitOps Pull With No Cluster Credentials in CI](#gitops-pull-with-no-cluster-credentials-in-ci) | [CI With Cluster-Admin](#ci-with-cluster-admin) |
+| [Disposable Environment Before Production](#disposable-environment-before-production) | [Only a Production Environment](#only-a-production-environment) |
+| [Expand and Contract](#expand-and-contract) | [The Big-Bang Migration](#the-big-bang-migration), [Moving Logic Before the Callers Move](#moving-logic-before-the-callers-move) |
+| [Operators Only Where Needed](#operators-only-where-needed) | [An Operator for Everything](#an-operator-for-everything) |
+| [Sites That Keep Working Alone](#sites-that-keep-working-alone) | [One Cluster Stretched Across Sites](#one-cluster-stretched-across-sites) |
+| [Compatibility Contract Between Client and Service](#compatibility-contract-between-client-and-service) | [Version Skew With No Contract](#version-skew-with-no-contract) |
+| [Small, Versioned Values](#small-versioned-values) | [Helm Values Sprawl](#helm-values-sprawl) |
+| [One Owner per Resource](#one-owner-per-resource) | [Two Tools Fighting Over a Resource](#two-tools-fighting-over-a-resource) |
+| [Declarative Convergence](#declarative-convergence) | [One-Shot Scripts](#one-shot-scripts) |
+| [Config in Git, Delivered at Deploy Time](#config-in-git-delivered-at-deploy-time) | [Config Edited by Hand in Production](#config-edited-by-hand-in-production) |
+| [Cattle, Not Pets: Immutable Nodes](#cattle-not-pets-immutable-nodes) | [Snowflake Servers and Clusters](#snowflake-servers-and-clusters) |
+| [Error Budgets Set Priorities](#error-budgets-set-priorities) | [Alerts With No Action](#alerts-with-no-action) |
+| [SLOs From User Journeys](#slos-from-user-journeys) | [Measuring What Is Easy](#measuring-what-is-easy) |
+| [Least Privilege and Short-Lived Credentials](#least-privilege-and-short-lived-credentials) | [Long-Lived Shared Secrets](#long-lived-shared-secrets) |
+| [One Identity Source Decides Access](#one-identity-source-decides-access) | [Several Identity Stores With No Sync](#several-identity-stores-with-no-sync) |
+| [One Writer per Data Store](#one-writer-per-data-store) | [Two Writers to One Store](#two-writers-to-one-store) |
+| [Tested Restores](#tested-restores) | [Backups Nobody Has Restored](#backups-nobody-has-restored) |
+| [Choose by Evidence and Write It Down](#choose-by-evidence-and-write-it-down) | [Resume-Driven Development](#resume-driven-development), [Kubernetes Everywhere](#kubernetes-everywhere) |
+| [Boring Technology](#boring-technology) | [A New Tool per Team](#a-new-tool-per-team) |
+
+The other patterns prevent problems that have no single named anti-pattern: [Ask Senior Engineers to Break the Design](#ask-senior-engineers-to-break-the-design), [Signed Packages for Disconnected Sites](#signed-packages-for-disconnected-sites), [Mechanism Separate From Policy](#mechanism-separate-from-policy), [Design From Who Dials Whom](#design-from-who-dials-whom), [Guided Setup With a Doctor Command](#guided-setup-with-a-doctor-command), [Generated Files Checked in CI](#generated-files-checked-in-ci) and [Two-Person Rule for Security Releases](#two-person-rule-for-security-releases).
+
+#### Sources
+
+- [CNCF Platforms White Paper](https://tag-app-delivery.cncf.io/whitepapers/platforms/): the definition of a platform, its desired attributes, golden path templates and the thinnest viable platform layer.
+- [CNCF Platform Engineering Maturity Model](https://tag-app-delivery.cncf.io/whitepapers/platform-eng-maturity-model/): five aspects, four levels, investment "as product" and feature removal.
+- [Team Topologies key concepts](https://teamtopologies.com/key-concepts): the thinnest viable platform, platform teams and cognitive load.
+- [Google SRE book, "Embracing Risk"](https://sre.google/sre-book/embracing-risk/): error budgets as the control between release speed and reliability.
+- [Google SRE book, "Monitoring Distributed Systems"](https://sre.google/sre-book/monitoring-distributed-systems/): every page should be actionable; symptoms versus causes.
+- [Google SRE workbook, "Implementing SLOs"](https://sre.google/workbook/implementing-slos/): critical user journeys as the basis for SLIs.
+- [Martin Fowler, "Strangler Fig"](https://martinfowler.com/bliki/StranglerFigApplication.html): gradual replacement of a legacy system.
+- [Danilo Sato, "Parallel Change"](https://martinfowler.com/bliki/ParallelChange.html): expand, migrate and contract for interface changes.
+- [Martin Fowler, "Snowflake Server"](https://martinfowler.com/bliki/SnowflakeServer.html): hand-configured servers and the cattle-not-pets comparison.
+- [Kief Morris, "Immutable Server"](https://martinfowler.com/bliki/ImmutableServer.html): replacing servers from a tested image.
+- [The Twelve-Factor App, "III. Config"](https://12factor.net/config): strict separation of configuration from code.
+- [The Twelve-Factor App, "V. Build, release, run"](https://12factor.net/build-release-run): separate build and release stages; immutable releases.
+- [Dan McKinley, "Choose Boring Technology"](https://mcfunley.com/choose-boring-technology): innovation tokens and the cost of each added technology.
+- [OpenGitOps principles](https://opengitops.dev/): the four GitOps principles.
+- [SLSA v1.2, build provenance](https://slsa.dev/spec/v1.2/build-provenance): provenance identifies an artifact by digest and records how it was built.
+- [SLSA v1.2, source track requirements](https://slsa.dev/spec/v1.2/source-requirements): two-party review at Source Level 4.
+- [Kubernetes documentation, operator pattern](https://kubernetes.io/docs/concepts/extend-kubernetes/operator/): what an operator is and what it suits.
+- [Kubernetes documentation, Server-Side Apply](https://kubernetes.io/docs/reference/using-api/server-side-apply/): field managers and conflicts.
+- [Kubernetes version skew policy](https://kubernetes.io/releases/version-skew-policy/): `kubectl` within one minor version of the API server.
+- [OWASP Secrets Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html): least privilege, short-lived secrets and rotation on compromise.
+
+
+### Architecture Decisions: ADRs and Design Docs Field Manual
+
+:::tip
+**Write an ADR when** a decision is significant, hard to reverse, affects more than one team, or is likely to be questioned later. Skip it when one pull request can undo the choice.
+
+**The five-line minimum.** A title, a status, the context, the decision and its consequences:
+
+```markdown
+# 0004. Store every timestamp in UTC
+Status: Accepted (2026-12-13)
+Context: Services in three time zones write local times, and reports disagree.
+Decision: Every service stores and sends timestamps in UTC, in RFC 3339 form.
+Consequences: Reports agree. User interfaces convert to local time for display.
+```
+
+**Where it lives.** In the same repository as the code, one file per decision, at `docs/adr/NNNN-title-with-dashes.md`, reviewed in a pull request and listed in a generated `docs/adr/README.md`.
+:::
+
+#### About This Manual
+
+This manual shows you how to record technical decisions in architecture decision records (ADRs) and design docs, compare options, reach a decision as a team, and keep the records true. It ends with a template, a check script and a GitHub Actions job. It leaves out reviewing a pull request against ADRs ([the PR Review manual](/docs/pr_review/#check-the-decision-records)), turning a decision into an enforced check ([the Executable Standards manual](/docs/executable_standards/)), the build, buy or adopt choice ([the Platform Engineering manual](/docs/platform_engineering/#build-buy-or-adopt)), and team practice in general ([the Software Teams manual](/docs/software_teams/)). You need everyday Git ([the Git manual](/docs/git/)). For a template, go to [Write an ADR](#write-an-adr); for the CI check, [Deploy ADRs in a Repository](#deploy-adrs-in-a-repository); if the same argument keeps coming back, [When It Breaks](#when-it-breaks).
+
+It was written against Michael Nygard's original ADR format (2011), **MADR 4.0.0** (released 2024-09-17), **adr-tools 3.0.0** (released 2018-07-25), **actionlint 1.7.12** and the GitHub Action **actions/checkout v7.0.1**. The check script needs only Python 3. Formats, licenses, tool status and the guidance cited here were checked against official sources on 2026-12-13.
+
+#### What an ADR Is and Why Teams Need One
+
+An architecture decision record is a short text file that records one technical decision: the situation, the choice, and what follows from it. It lives in the repository next to the code it explains. A system's ADRs together form its decision log.
+
+Decisions without records cost a team in three ways:
+
+- **People leave.** The engineer who knew why the registry uses SQLite moves to another team, and the reason leaves with them.
+- **The same debate repeats.** Every new team member asks "why not Postgres?", and the team spends another meeting on a settled question.
+- **Nobody knows whether a constraint still holds.** Code often looks strange because of a constraint, such as "each site must work with no network link". Written down, the constraint can be checked later. Unwritten, it leads people to keep a workaround nobody needs, or remove one that still matters.
+
+For example, a deploy manifest pins an image by its digest (`@sha256:...`) instead of a readable tag. A new engineer opens a pull request to switch to tags. A comment in the manifest points to `ADR-0003`, which explains that production must run exactly the bytes that passed tests, and that tags can be moved. The engineer reads two pages instead of repeating a week of discussion.
+
+#### Decide Whether a Decision Needs an ADR
+
+Too few records and the team forgets; too many and nobody reads them. Write an ADR when at least one of these is true:
+
+- **Significant.** It shapes the system's structure, a quality such as security or availability, or a public interface.
+- **Hard to reverse.** Undoing it means a migration, a rewrite or a contract change. A database or a message format counts; a variable name does not.
+- **Cross-team.** Other teams must build on it. Which tool owns each platform layer is a typical case ([the Choosing Your Automation Layer manual](/docs/automation_layer/#one-owner-per-resource)).
+- **Likely to be questioned.** It goes against common practice, a new hire would challenge it, or an auditor will ask why.
+
+Skip the ADR when one pull request can reverse the choice, a coding standard already answers it, or no reasonable alternative exists. A formatter setting needs a good commit message, not an ADR.
+
+##### Record a Deliberate No
+
+A decision not to adopt something is the one most often questioned. Record it the same way, with the trigger that would reopen it. For example: "Do not adopt a cluster scheduler at remote sites, because each site must keep working during a network split. Revisit if a site needs more than one server." [The Do You Need Kubernetes? manual](/docs/need_kubernetes/#write-the-decision-down) shows a full ADR of this kind.
+
+#### Write an ADR
+
+An ADR is short because people must read it; Nygard's original post says one or two pages.
+
+##### Nygard's Five Parts
+
+Michael Nygard proposed the format in 2011:
+
+| Part | What It Holds |
+| --- | --- |
+| Title | The ADR number and a short noun phrase |
+| Status | Proposed, accepted, deprecated or superseded |
+| Context | The forces at play: technical, organizational and project facts, in neutral wording |
+| Decision | The response to those forces, in full sentences and active voice |
+| Consequences | Everything that follows, good, bad and neutral |
+
+##### MADR Adds Options and Drivers
+
+MADR (Markdown Architectural Decision Records) is a richer template from the ADR GitHub organization. Version 4.0.0 adds **Decision Drivers** (the requirements that decide the outcome), **Considered Options**, a **Decision Outcome** that says why each other option lost, **Confirmation** (how you will check that code follows the decision), and **Pros and Cons of the Options**, with metadata in front matter. Use Nygard's format for most decisions, and MADR when several options were close.
+
+##### Write in the Document's Voice
+
+Write the context as facts and the decision as a rule, not as the story of a meeting. "Every service image is built once and deployed by digest" can be checked against code; "the team felt digests might be better" cannot. Leave out who said what ([Record Dissent Without Blame](#record-dissent-without-blame) shows how to record an objection).
+
+##### Template: Nygard ADR
+
+This house template adds an optional `Revisit When` section to Nygard's five parts. Save it as `docs/adr/templates/template.md`. `NUMBER`, `TITLE` and `DATE` are placeholders, which [adr-tools](#create-adrs-with-adr-tools) fills in for you.
+
+```markdown
+# NUMBER. TITLE
+
+Date: DATE
+
+## Status
+
+Proposed
+
+## Context
+
+<The problem and the forces on it: requirements, constraints and facts.
+Neutral wording. Two to five short paragraphs.>
+
+## Decision
+
+<The decision in full sentences and active voice, stated as a rule:
+"Every service image is built once and deployed by digest.">
+
+## Consequences
+
+<Everything that follows, good and bad: what gets easier, what gets
+harder, and what someone must now do.>
+
+## Revisit When
+
+<Measurable triggers that reopen the decision, and a review date.>
+```
+
+##### Template: MADR-Style ADR
+
+This keeps MADR 4.0.0's section names, shortened. The upstream full, minimal and bare templates are in the MADR repository.
+
+```markdown
+---
+status: proposed
+date: <YYYY-MM-DD>
+decision-makers: <roles who decide>
+consulted: <roles asked for input>
+informed: <teams told of the outcome>
+---
+
+# NNNN. <Short title: the problem and the chosen solution>
+
+## Context and Problem Statement
+
+<Two or three sentences. State the problem as a question if you can.>
+
+## Decision Drivers
+
+* <A requirement, constraint or quality that decides the outcome>
+
+## Considered Options
+
+* <Option 1>
+* <Option 2>
+
+## Decision Outcome
+
+Chosen option: "<Option 1>", because <reason tied to the drivers>.
+Rejected "<Option 2>", because <reason>.
+
+### Consequences
+
+* Good, because <result>
+* Bad, because <result, and what reduces it>
+
+### Confirmation
+
+<The check, test or review step that shows the code follows the decision.>
+
+## Pros and Cons of the Options
+
+### <Option 1>
+
+* Good, because <argument>
+* Bad, because <argument>
+
+## More Information
+
+<Links to the design doc and evidence. Revisit when: <triggers>.>
+```
+
+#### Track Status and Supersede, Never Rewrite
+
+A decision changes over time, but the record of it does not. The status line carries the change.
+
+| Status | Meaning |
+| --- | --- |
+| Proposed | Under review, not yet in force |
+| Accepted | In force; code and reviews follow it |
+| Rejected | Declined. Keep it with the reason, so the proposal does not return without new facts |
+| Deprecated | No longer in force and nothing replaces it, for example because its component was removed |
+| Superseded | Replaced by a later ADR, named in the status: `Superseded by ADR-0011` |
+
+Nygard named four statuses; MADR and the AWS guidance add rejected. The figure shows how an ADR moves between them, starting from the design doc that produced it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/adrs_design_docs-light.svg" alt="How a decision record moves through its statuses. A design doc explores bigger work; when one of its questions is settled, the team records it as an ADR with status Proposed and lists it in the doc's Decisions section. Review ends in one of two statuses: Rejected, kept with the reason so the proposal does not return without new facts, or Accepted, which puts the decision in force so code and reviews follow it. The decision text of an accepted ADR never changes; only its status line does. If it no longer applies and nothing replaces it, it becomes Deprecated. If a later ADR replaces it, it becomes Superseded, and its status line names the newer ADR, here ADR-0011, which is now the one in force." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/adrs_design_docs-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>After Accepted, each change touches only the status line, never the decision text. To find the decision in force, follow Superseded to the ADR it names.</figcaption>
+</figure>
+
+##### Why You Supersede Instead of Editing
+
+Once an ADR is accepted, do not change its context, decision or consequences. Write a new ADR that supersedes it, and change only the old one's status line. In Nygard's words: "It's still relevant to know that it was the decision, but is no longer the decision." AWS calls accepted ADRs immutable; Microsoft calls the log append-only.
+
+The reason is practical: code written last year followed the old decision. Rewrite the old ADR and that code contradicts its own documentation. Typo fixes and the status line are the only edits an accepted ADR takes.
+
+##### Follow a Superseding Chain
+
+A decision can change more than once: ADR-0002 is superseded by ADR-0003, later superseded by ADR-0011. Follow the status lines to the accepted one. The generated index shows every status, and the check script fails when a status points at a missing ADR. When a new ADR changes only part of an old one, keep the old one accepted and link both ways with "Amends" and "Amended by" (adr-tools does this with `adr link`).
+
+#### Number, Store, Link and Index ADRs
+
+ADRs only help if people find them, so keep them in the repository and review them like code.
+
+##### Name and Number the Files
+
+Use one folder and one file per decision, named with a four-digit number and the title in lowercase words joined by hyphens: `docs/adr/0007-use-postgres-for-the-registry.md`. Number in order and never reuse a number. MADR defaults to `docs/decisions/` and adr-tools to `doc/adr/`; any one folder works if the whole team uses it. Decisions that span repositories go in one shared repository.
+
+##### Link ADRs From Code and Pull Requests
+
+Put the ADR number where a reader meets the decision:
+
+- **In code and configuration**, a one-line comment above the surprising line: `# Pinned by digest, not tag. See ADR-0003.`
+- **In pull requests**, one line that names the ADR. Keep the reasoning in the ADR, where it outlives the pull request.
+- **In review**, cite the ADR when a change conflicts with it, and check that it is still accepted ([the PR Review manual](/docs/pr_review/#check-the-decision-records) has the command).
+
+Use one fixed form, such as `ADR-0003`, so one search finds every reference. This command lists each line that cites ADR-0003:
+
+```console
+$ git grep -n "ADR-0003"
+```
+
+##### Keep a Generated Index
+
+Keep `docs/adr/README.md` as an index of every ADR, its title and its status. Generate it from the files and check it in CI, so it cannot drift. The script in [Deploy ADRs in a Repository](#deploy-adrs-in-a-repository) does both.
+
+#### Write a Design Doc for Bigger Work
+
+Some work is too large for one ADR: a new service, a migration, a change that touches many teams. A design doc is a written proposal for that work. Reviewers read it to find problems while changes are still cheap.
+
+##### What Goes in a Design Doc
+
+Malte Ubl's description of Google's design doc practice lists context and scope, goals and non-goals, the design, alternatives considered, and cross-cutting concerns such as security, privacy and observability. Add open questions and the list of decisions the design produced:
+
+- **Non-goals** are things that could reasonably be goals but are explicitly not. "Non-goal: per-tenant encryption keys" tells a reviewer not to block on it.
+- **Alternatives considered** names each rejected option and why it lost. The source calls it one of the most important sections: it shows the author looked past the first idea.
+
+Length follows the work. The same source puts larger projects at about 10 to 20 pages, suggests a one-to-three-page mini design doc for smaller changes, and says to skip the doc when the solution is not in doubt.
+
+##### How a Design Doc Relates to Its ADRs
+
+A design doc explores; an ADR decides. When a question in the doc is settled, record it as an ADR and list it in the doc's Decisions section. After the work ships, the design doc drifts out of date, while the ADRs stay current, because each change of mind gets a new ADR. Read the ADRs for what holds now, and the design doc for how the team got there.
+
+##### Template: Design Doc Skeleton
+
+Save design docs in `docs/design/`, named for the work, such as `docs/design/image-promotion.md`.
+
+```markdown
+# Design: <name of the work>
+
+Author: <role>  Reviewers: <roles>  Last updated: <YYYY-MM-DD>
+Status: draft | in review | approved | implemented | abandoned
+
+## Context and Scope
+<What exists today, what is being built, and why now. Facts only.>
+
+## Goals
+- <An outcome the design must achieve, measurable where possible>
+
+## Non-Goals
+- <Something a reader could expect that this design does not do>
+
+## Design
+<Overview first: one paragraph and one diagram. Then interfaces, data
+and flows, enough to review the trade-offs.>
+
+## Alternatives Considered
+### <Rejected option>
+<What it is, why it is reasonable, and why it lost.>
+
+## Cross-Cutting Concerns
+- Security: <threats, secrets, access>
+- Privacy and data: <what is stored, where, for how long>
+- Operations: <deploy, rollback, monitoring, on-call effect>
+
+## Open Questions
+- <Question, owner, date it must be answered by>
+
+## Decisions
+- <ADR-NNNN: title, status>
+```
+
+#### Compare Options in a Trade-Off Table
+
+When two or three options are close, a weighted table makes the reasoning visible, so people argue with one row instead of with the conclusion. [The Platform Engineering manual](/docs/platform_engineering/#score-the-options-in-a-weighted-table) gives a build, buy or adopt scorecard; for large systems, a formal trade study follows the same steps with more rigor ([the Systems Engineering manual](/docs/systems_engineering/)). The method:
+
+1. Agree on criteria and weights before anyone scores. Weights set after scoring tend to favor the option someone already prefers.
+2. Score each option from 1 (poor) to 5 (good) on each criterion.
+3. Multiply each score by its weight and add each column.
+4. Check whether a plausible change in one weight changes the winner.
+
+##### Worked Example: How to Move an Image to Production
+
+A team deploys each service to test, staging and production and compares three ways to move a container image between them: rebuild per environment and deploy by tag (A), build once and retag (B), or build once and deploy by digest, the content hash that names one exact image (C).
+
+| Criterion | Weight | A: Rebuild | B: Retag | C: Digest |
+| --- | --- | --- | --- | --- |
+| Production runs the tested bytes | 5 | 1 | 3 | 5 |
+| Trace a running container to its build | 3 | 2 | 3 | 5 |
+| Release time | 2 | 2 | 5 | 5 |
+| Effort to adopt | 2 | 5 | 4 | 3 |
+| Manifests easy to read | 1 | 5 | 5 | 2 |
+| **Weighted total (65 possible)** | | **30** | **47** | **58** |
+
+Column C is 5x5 + 3x5 + 2x5 + 2x3 + 1x2 = 58. Now test it: B wins only if "manifests easy to read" weighs 5, as much as running the tested bytes (B 67, C 66). Nobody argued for that, so C holds. Write that test into the ADR; if a plausible weight change flips the winner, say so and name the evidence that would settle it.
+
+#### A Worked ADR: Build Once and Promote by Digest
+
+This is the decision from the table in the MADR style. It supersedes an earlier ADR, records an objection, and records a claim that an [adversarial review](#run-a-short-adversarial-review) removed. [The Golden Path manual](/docs/golden_path/#stage-8-promote-the-same-digest-to-staging-and-production) builds the pipeline that follows from it, and [the Open Source Repos manual](/docs/open_source_repos/#pin-by-digest-never-by-a-moving-tag) explains why tags can move.
+
+```markdown
+---
+status: accepted
+date: 2026-12-13
+decision-makers: platform team lead
+consulted: service owners, security engineer, release engineer
+informed: all service teams
+---
+
+# 0003. Build each image once and promote it by digest
+
+## Context and Problem Statement
+
+Each service deploys to test, staging and production. The pipeline builds
+a new image per environment from the same commit and deploys it by tag
+(ADR-0002). Two builds of one commit can differ, because a base image or a
+dependency can change between builds, and a tag can be moved. Nobody can
+prove that production runs the bytes that passed tests.
+
+How does an image reach production so that production runs exactly what
+was tested?
+
+## Decision Drivers
+
+* Production runs the same bytes that passed tests in staging.
+* An auditor can trace a running container to its build and test results.
+* The current registry and deploy tools keep working.
+
+## Considered Options
+
+* Rebuild per environment, deploy by tag (current)
+* Build once, promote by retagging
+* Build once, promote by digest
+
+## Decision Outcome
+
+Chosen option: "Build once, promote by digest", because it is the only
+option where the deployed reference cannot later point at other bytes. It
+scored 58 of 65 in the design doc's weighted table; the runner-up wins only
+if manifest readability weighs as much as running tested bytes.
+
+* The pipeline builds each image once per commit.
+* Every deploy manifest references `name@sha256:<digest>`.
+* Promotion copies the digest from the previous environment. It never
+  rebuilds.
+
+Rejected "Promote by retagging", because a tag can be moved after testing.
+This ADR supersedes ADR-0002.
+
+### Consequences
+
+* Good, because production runs the bytes that passed staging, and the
+  digest proves it. Rollback is a change back to the previous digest.
+* Bad, because a digest is hard to read. The pipeline writes the version
+  in a comment beside each digest.
+
+### Confirmation
+
+A CI check rejects a deploy manifest whose image has no `@sha256:` digest.
+
+## More Information
+
+* Design doc: docs/design/image-promotion.md
+* Adversarial review dropped the claim "the digest proves where the image
+  came from". A digest proves which bytes run, not which source built
+  them. Build provenance is a separate decision: ADR-0005, proposed.
+* Objection recorded: one service compiles environment flags into its
+  binary, so per-environment builds suit it. Accepted cost: that service
+  moves the flags to runtime configuration before it adopts promotion.
+* Revisit when: a service must ship different bytes per environment for a
+  legal reason, or the registry cannot keep images for the rollback window.
+```
+
+#### Deploy ADRs in a Repository
+
+ADRs are files in a repository, not a running service, so there is no software to deploy, and Kubernetes with Helm, Kubernetes with manifests and Docker Compose do not apply. You set up a folder, a template, a generated index, and a check that fails a pull request when an ADR is not numbered, has no status, or is superseded by a missing ADR. You need Git and Python 3, and for CI, actionlint and a GitHub repository.
+
+##### Lay Out the Repository
+
+| Path | Job |
+| --- | --- |
+| `docs/adr/NNNN-title.md` | One decision per file |
+| `docs/adr/templates/template.md` | The template; adr-tools also reads it from this path |
+| `docs/adr/README.md` | The generated index |
+| `docs/design/` | Design docs |
+| `scripts/check_adrs.py` | The check, for people and CI |
+| `.github/workflows/adr.yml` | The CI job |
+
+Create a scratch repository and the folders:
+
+```console
+$ git init -b main adr-demo && cd adr-demo && mkdir -p docs/adr/templates docs/design scripts .github/workflows
+```
+
+Save the [Nygard template](#template-nygard-adr) as `docs/adr/templates/template.md`. The first ADR records the decision to keep ADRs. Save it as `docs/adr/0001-record-architecture-decisions.md`:
+
+```markdown
+# 0001. Record architecture decisions
+
+Date: 2026-12-13
+
+## Status
+
+Accepted
+
+## Context
+
+Design decisions live in chat threads and meetings. New team members
+cannot find why the system is built the way it is, and settled
+questions come back.
+
+## Decision
+
+Significant decisions are recorded as architecture decision records in
+docs/adr, one decision per file, from docs/adr/templates/template.md.
+
+## Consequences
+
+Each significant change needs a short record. Reviewers check changes
+against accepted records.
+```
+
+##### Add the Check Script
+
+The script reads every Markdown file directly in `docs/adr/` except `README.md`. It finds the status in MADR front matter, a `## Status` section or a `Status:` line, so every format in this manual passes, and it accepts adr-tools' spelling "Superceded". Save it as `scripts/check_adrs.py`:
+
+```python
+#!/usr/bin/env python3
+"""Check the ADR folder: numbered names, a known status, live links, a current index."""
+import pathlib
+import re
+import sys
+
+ADR_DIR = pathlib.Path("docs/adr")
+SKIP = {"README.md"}
+NAME = re.compile(r"^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
+STATUSES = ("proposed", "accepted", "rejected", "deprecated", "superseded", "superceded")
+REF = re.compile(r"ADR[- ]?(\d{4})|\((\d{4})-[^)]*\.md\)")
+
+
+def status_of(text):
+    """Return the status from front matter, a '## Status' section or a 'Status:' line."""
+    if text.startswith("---\n"):
+        front = text.split("\n---", 1)[0]
+        m = re.search(r"^status:\s*\"?([^\"\n]+)", front, re.M)
+        if m:
+            return m.group(1).strip()
+    m = re.search(r"^## Status\s*\n+\s*(\S[^\n]*)", text, re.M)
+    if not m:
+        m = re.search(r"^Status:\s*(\S[^\n]*)", text, re.M)
+    return m.group(1).strip() if m else None
+
+
+def title_of(text):
+    m = re.search(r"^# (.+)$", text, re.M)
+    if not m:
+        return None
+    return re.sub(r"^(ADR[- ]?)?\d+[.:]\s*", "", m.group(1)).strip()
+
+
+def load():
+    adrs, errors = {}, []
+    for path in sorted(ADR_DIR.glob("*.md")):
+        if path.name in SKIP:
+            continue
+        m = NAME.match(path.name)
+        if not m:
+            errors.append(f"{path}: name is not NNNN-lowercase-title.md")
+            continue
+        num = m.group(1)
+        if num in adrs:
+            errors.append(f"{path}: number {num} is also used by {adrs[num]['path'].name}")
+            continue
+        text = path.read_text(encoding="utf-8")
+        adrs[num] = {"path": path, "title": title_of(text), "status": status_of(text)}
+    for num, adr in adrs.items():
+        path, status = adr["path"], adr["status"]
+        if not adr["title"]:
+            errors.append(f"{path}: missing a '# Title' line")
+        if not status:
+            errors.append(f"{path}: missing a Status")
+        elif status.split()[0].lower().rstrip(".,:") not in STATUSES:
+            errors.append(f"{path}: unknown status '{status}'")
+        elif status.lower().startswith(("superseded", "superceded")):
+            refs = {a or b for a, b in REF.findall(status)} - {num}
+            if not refs:
+                errors.append(f"{path}: superseded, but names no replacing ADR")
+            for ref in sorted(refs - adrs.keys()):
+                errors.append(f"{path}: superseded by ADR-{ref}, which does not exist")
+    return adrs, errors
+
+
+def index(adrs):
+    lines = [
+        "# Architecture Decision Records",
+        "",
+        "Generated by `python3 scripts/check_adrs.py --print-index`. Do not edit by hand.",
+        "",
+        "| ADR | Title | Status |",
+        "| --- | --- | --- |",
+    ]
+    for num in sorted(adrs):
+        a = adrs[num]
+        status = a["status"] or "MISSING"
+        status = status[:1].upper() + status[1:]
+        lines.append(f"| [{num}]({a['path'].name}) | {a['title']} | {status} |")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    adrs, errors = load()
+    if "--print-index" in sys.argv:
+        sys.stdout.write(index(adrs))
+        return 1 if errors else 0
+    readme = ADR_DIR / "README.md"
+    if not readme.exists() or readme.read_text(encoding="utf-8") != index(adrs):
+        errors.append(f"{readme}: index is out of date; run: "
+                      "python3 scripts/check_adrs.py --print-index > docs/adr/README.md")
+    for e in errors:
+        print(f"error: {e}")
+    if errors:
+        return 1
+    print(f"ok: {len(adrs)} ADR file(s) checked")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+##### Run the Check Against Good and Bad Files
+
+Run the check:
+
+```console
+$ python3 scripts/check_adrs.py
+```
+
+It fails with exit status 1, because the index does not exist yet:
+
+```text
+error: docs/adr/README.md: index is out of date; run: python3 scripts/check_adrs.py --print-index > docs/adr/README.md
+```
+
+Generate the index:
+
+```console
+$ python3 scripts/check_adrs.py --print-index > docs/adr/README.md
+```
+
+Run the check again. It prints `ok: 1 ADR file(s) checked` and exits with status 0. Commit the setup, so that the broken files you add next are the only untracked files:
+
+```console
+$ git add -A && git commit -m "Record architecture decisions"
+```
+
+To see the check fail, save this script as `make_broken_adrs.py`. It writes four broken files: one with no number, one with no status, one that reuses number 0001, and one superseded by an ADR that does not exist:
+
+```python
+from pathlib import Path
+
+d = Path("docs/adr")
+(d / "use-redis-for-sessions.md").write_text("# Use Redis for sessions\n\nStatus: Proposed\n")
+(d / "0002-cache-sessions-in-redis.md").write_text("# 0002. Cache sessions in Redis\n\n## Context\n\nSession lookups are slow.\n")
+(d / "0001-store-sessions-in-postgres.md").write_text("# 0001. Store sessions in Postgres\n\nStatus: Proposed\n")
+(d / "0003-drop-the-session-cache.md").write_text("# 0003. Drop the session cache\n\nStatus: Superseded by ADR-0009\n")
+```
+
+Run it:
+
+```console
+$ python3 make_broken_adrs.py
+```
+
+Run the check again. It names every problem and exits with status 1:
+
+```text
+error: docs/adr/0001-store-sessions-in-postgres.md: number 0001 is also used by 0001-record-architecture-decisions.md
+error: docs/adr/use-redis-for-sessions.md: name is not NNNN-lowercase-title.md
+error: docs/adr/0002-cache-sessions-in-redis.md: missing a Status
+error: docs/adr/0003-drop-the-session-cache.md: superseded by ADR-0009, which does not exist
+error: docs/adr/README.md: index is out of date; run: python3 scripts/check_adrs.py --print-index > docs/adr/README.md
+```
+
+This command deletes every untracked file under `docs/adr/`, which removes the four broken files:
+
+```console
+$ git clean -f docs/adr
+```
+
+##### Run the Check in CI
+
+The job runs on every pull request, merge queue entry and push to `main`. It pins the checkout action by commit SHA and gives the job read-only access. The `ubuntu-24.04` runner image includes Python 3. Save it as `.github/workflows/adr.yml`:
+
+```yaml
+name: adr
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  adr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check ADR names, statuses and index
+        run: python3 scripts/check_adrs.py
+```
+
+The workflow has no `paths:` filter on purpose: when a path filter skips a required check, GitHub leaves it pending and blocks the merge.
+
+Lint the workflow. No output and exit status 0 mean no findings:
+
+```console
+$ actionlint .github/workflows/adr.yml
+```
+
+To make the job block merges and protect the script with code owners, follow [the Executable Standards manual](/docs/executable_standards/#make-the-gate-required-on-github). In a real repository, also add an "ADR:" line to the pull request template.
+
+##### Create ADRs With `adr-tools`
+
+adr-tools is a set of shell scripts by Nat Pryce that creates numbered ADRs in Nygard's format and updates status lines when one ADR supersedes another. It is licensed GPL-3.0 and packaged in Homebrew. Its newest release is 3.0.0 from 2018 and its newest commit is from March 2020: the commands below work, but nobody is fixing bugs.
+
+Tell adr-tools which folder to use. `adr init` also writes this file, but it creates its own ADR 0001 as well:
+
+```console
+$ echo docs/adr > .adr-dir
+```
+
+Create an ADR. adr-tools picks the next number, fills in `docs/adr/templates/template.md`, opens your editor, and prints the new file name, here `docs/adr/0002-use-postgres-for-the-registry.md`:
+
+```console
+$ adr new Use Postgres for the registry
+```
+
+Create an ADR that supersedes ADR 2. The new file gets a "Supercedes" link and ADR 2 gets a "Superceded by" link:
+
+```console
+$ adr new -s 2 Use SQLite for the registry
+```
+
+Two behaviors to know: its built-in template marks every new ADR `Accepted` (the house template writes `Proposed`), and `-s` removes only an `Accepted` status from the old ADR ([When It Breaks](#an-old-adr-still-says-proposed-after-adr-new--s)).
+
+The MADR project ships templates, not a command-line tool. Copy them from the MADR repository; it is dual-licensed `MIT OR CC0-1.0`, so they fit any repository, and it ships a markdownlint configuration for linting Markdown style in CI.
+
+#### Run Decisions as a Team
+
+A template does not make decisions; people do, and the process must be light enough that they use it.
+
+##### Who Writes, Who Reviews, Who Decides
+
+- **The author** is the person closest to the problem. They write the ADR as `Proposed` and own it until it is decided. AWS calls this person the ADR owner.
+- **Reviewers** are the people the decision affects, plus one person per constraint it touches, such as security. Review happens in the ADR's pull request.
+- **The decider** is one named role, written in the ADR: usually the tech lead within a team, or the owner of the shared system across teams. "The team" is not a decider; when everyone decides, no one does.
+
+Fill MADR's `decision-makers`, `consulted` and `informed` fields with roles, not names, so the ADR still reads correctly after people move.
+
+##### Set a Timebox
+
+An ADR without a deadline stays `Proposed` for months. State the decision date in the pull request, for example five working days later; if nobody objects by then, the decider accepts it. This is lazy consensus ([the Open Source Repos manual](/docs/open_source_repos/#make-decisions-in-public)). For a contested decision, AWS suggests a meeting that opens with 10 to 15 minutes of silent reading, so comments come from the document.
+
+##### Disagree and Commit
+
+"Disagree and commit" is a working rule from Amazon's leadership principles. While a decision is open, anyone who disagrees says so clearly and gives reasons. Once the decider decides, everyone carries out the decision fully, including the people who argued against it. Nobody slows it down or works around it. Reopening it takes new information, and the path is a new ADR, not a hallway conversation.
+
+##### Record Dissent Without Blame
+
+Record each objection in the ADR without a name: what it is, what cost the decision accepts, and what evidence would prove it right. An objection with a condition becomes a revisit trigger; a name beside it becomes a scorecard, and people stop objecting in writing. [The Incidents and Postmortems manual](/docs/incidents_postmortems/#keep-the-culture-blameless-and-accountable) applies the same blameless rule to incident reviews.
+
+##### Run a Short Adversarial Review
+
+For an important design, ask one to three reviewers to spend an hour trying to break it: "Under what conditions does this fail, and which claim in it is false?" Record in the ADR what changed, including any claim you dropped, so nobody relies on it later, as the worked ADR does.
+
+#### Keep ADRs Alive
+
+An accepted ADR that nobody revisits will one day describe a system that no longer exists.
+
+Every ADR's `Revisit When` section names events that reopen it. Good triggers are things someone will notice: a number crosses a line (a second site, more than ten services), a dependency reaches end of life or changes its license, an incident review names the decision as a cause, teams keep asking for exceptions, or a review date arrives. Where a trigger is measurable, turn it into a check ([the Executable Standards manual](/docs/executable_standards/)).
+
+When a trigger fires, the owner rereads the ADR against current facts. There are three outcomes:
+
+- **It still holds.** Add a dated "Reviewed, still holds" line under the status. No decision text changes.
+- **Something replaces it.** Write a new ADR that supersedes it.
+- **It no longer applies.** Mark it `Deprecated` with one line on why.
+
+Once a year, read the index top to bottom. For each accepted ADR, search for its number and spot-check that the code still follows it. An accepted ADR the code ignores is either wrong or not enforced: supersede it, or enforce it.
+
+#### Avoid These Anti-Patterns
+
+- **ADRs written after the fact to justify a choice.** The options are weak on purpose and the context fits the answer. Write the ADR while the decision is open. Recording an existing system's past decisions is still useful, as plain history.
+- **A decision made in a hallway and never recorded.** It exists only in the memories of the people who were there. Rule: a decision is not made until its ADR is merged.
+- **ADRs that are never superseded.** The log says one thing and the code does another, so people stop reading the log. Supersede in the same pull request as the code change where you can.
+- **Documents so long nobody reads them.** An ADR is one or two pages. Microsoft's guidance agrees: the decision must stand alone, with longer material linked.
+- **Design docs used as a gate on every change.** Teams stop proposing changes or hide them in other work. Require a design doc only for work that is hard to reverse or crosses teams, and timebox its review.
+
+#### When It Breaks
+
+Each entry gives the likely cause, how to tell causes apart, and the fix.
+
+##### The Same Debate Comes Back Every Few Months
+
+Likely causes, in order: the decision was never recorded; it was recorded where nobody looks, such as a chat thread; or it was recorded without the rejected options, so the debate looks new. Search the ADR folder for the topic:
+
+```console
+$ git grep -il '<topic>' -- docs/adr/
+```
+
+No result: write the ADR now from what the team remembers, and link it the next time the topic comes up. A result with no rejected options: supersede it with an ADR that names them and why they lost.
+
+##### Nobody Knows Whether an Old ADR Still Applies
+
+The ADR has no revisit trigger and nobody has reviewed it. Find when the file last changed:
+
+```console
+$ git log -1 --format=%cs -- docs/adr/<file>.md
+```
+
+Then search the code for its number. Fix: the owner revisits it as in [Keep ADRs Alive](#keep-adrs-alive), and the result gets a `Revisit When` section.
+
+##### Two ADRs Have the Same Number
+
+Two pull requests each took the next free number. Each passed the check alone, and the check on `main` fails after the second merge; a merge queue catches this before the merge. List the duplicated numbers:
+
+```console
+$ ls docs/adr | cut -c1-4 | sort | uniq -d
+```
+
+Fix: the ADR that merged first keeps the number. Rename the other to the next free number with `git mv`, update its title line and the links to it, and regenerate the index.
+
+##### CI Says the Index Is Out of Date
+
+An ADR was added, renamed or changed status, and nobody regenerated `docs/adr/README.md`. Regenerate it and commit the result:
+
+```console
+$ python3 scripts/check_adrs.py --print-index > docs/adr/README.md
+```
+
+If the error returns with no ADR change, someone edited the index by hand. Change the ADR files instead.
+
+##### An Old ADR Still Says Proposed After `adr new -s`
+
+adr-tools removes only the word `Accepted` from the superseded ADR. If that ADR was still `Proposed`, its first status line still says so, and the check and the index read it as proposed. Show the status section:
+
+```console
+$ grep -n -A4 '^## Status' docs/adr/<file>.md
+```
+
+Fix: delete the `Proposed` line so the `Superceded by` line comes first, then regenerate the index.
+
+##### A Merged Change Contradicts an Accepted ADR
+
+Likely causes: the reviewer did not know the ADR existed, the ADR is out of date, or the author skipped the process. If the ADR is out of date, supersede it. If it holds, fix the change and cite the ADR in a comment at that line. If it keeps happening, the decision needs a check ([the Executable Standards manual](/docs/executable_standards/)).
+
+#### Quick Reference
+
+| Question | Answer |
+| --- | --- |
+| Write an ADR when | Significant, hard to reverse, cross-team, or likely to be questioned |
+| Minimum content | Title, status, context, decision, consequences; one or two pages at most |
+| File name | `docs/adr/NNNN-title-with-dashes.md`; never reuse a number |
+| Statuses | Proposed, accepted, rejected, deprecated, superseded |
+| Change an accepted ADR | Write a new ADR that supersedes it; edit only the old status line |
+| Design doc sections | Context and scope, goals and non-goals, design, alternatives, cross-cutting concerns, open questions, decisions |
+| Weighted table | Weights first, score 1 to 5, multiply and add, test whether the winner holds |
+
+| Task | Command |
+| --- | --- |
+| Check the ADR folder | `python3 scripts/check_adrs.py` |
+| Regenerate the index | `python3 scripts/check_adrs.py --print-index > docs/adr/README.md` |
+| Find ADRs on a topic | `git grep -il '<topic>' -- docs/adr/` |
+| Find code citing an ADR | `git grep -n "ADR-0003"` |
+| Find duplicate numbers | `ls docs/adr \| cut -c1-4 \| sort \| uniq -d` |
+| Lint the workflow | `actionlint .github/workflows/adr.yml` |
+| New ADR, or one that supersedes ADR 2 | `adr new <title>`, `adr new -s 2 <title>` |
+
+#### Sources
+
+- [Documenting Architecture Decisions](https://www.cognitect.com/blog/2011/11/15/documenting-architecture-decisions): Michael Nygard's 2011 post; the five parts, statuses, sequential numbers never reused, one or two pages, and keeping superseded records.
+- [MADR](https://adr.github.io/madr/): version 4.0.0 and its date, section names, `docs/decisions` and `NNNN-title-with-dashes.md` naming, statuses including rejected, the `MIT OR CC0-1.0` license, markdownlint support.
+- [MADR repository](https://github.com/adr/madr): the full, minimal and bare templates and their front matter fields.
+- [ADR GitHub organization](https://adr.github.io/): definitions of architectural decision, ADR and decision log; lists of templates and tools.
+- [adr-tools](https://github.com/npryce/adr-tools): `adr new`, `-s`, `adr link`, the `.adr-dir` file and `templates/template.md` path, the GPL-3.0 license, release 3.0.0 and the last commit date.
+- [Design Docs at Google](https://www.industrialempathy.com/posts/design-docs-at-google/): Malte Ubl's description of Google's design doc sections, length guidance, review styles, and when not to write one.
+- [AWS Prescriptive Guidance: ADR process](https://docs.aws.amazon.com/prescriptive-guidance/latest/architectural-decision-records/adr-process.html): ADR owners, the review meeting with silent reading, rejected ADRs, immutability after acceptance, ADRs in code review.
+- [Microsoft Azure Well-Architected Framework: Maintain an ADR](https://learn.microsoft.com/en-us/azure/well-architected/architect-role/architecture-decision-record): the append-only log, superseding instead of editing, recording past decisions, short records with longer material linked.
+- [Amazon Leadership Principles](https://www.aboutamazon.com/about-us/leadership-principles): "Have Backbone; Disagree and Commit".
+- [actionlint](https://github.com/rhysd/actionlint) and [actions/checkout releases](https://github.com/actions/checkout/releases): actionlint 1.7.12 and the v7.0.1 commit SHA pinned in the workflow.
+- [GitHub Actions: skipped required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks): a required check skipped by a path filter stays pending and blocks the merge.
+- [Ubuntu 24.04 runner image](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md): Python 3 preinstalled on `ubuntu-24.04` runners.
+
+
+### Systems Engineering for Platform Engineers Field Manual
+
+:::tip[Fast answers]
+- **Requirement**: one statement of what the system must do or how well, with "shall", a number, and a named way to check it. See [Write a Testable Requirement](#write-a-testable-requirement).
+- **Quality attribute**: a "how well" requirement, such as availability, performance, security, operability or maintainability. Also called a non-functional requirement.
+- **Interface**: any place where two components or two teams exchange something: an API (application programming interface), a message, a file, a network port, shared storage. See [Define Interfaces and Contracts](#define-interfaces-and-contracts).
+- **Trade study**: a recorded comparison of options against weighted criteria taken from the requirements. See [Choose Between Options With a Trade Study](#choose-between-options-with-a-trade-study).
+- **FMEA** (failure mode and effects analysis): a table of how each part can fail, what happens then, and how likely and how visible each failure is. See [Find Failures Early With FMEA](#find-failures-early-with-fmea).
+- **Verification**: proof that you built it right: the system meets each requirement.
+- **Validation**: proof that you built the right thing: the system does the job its users need.
+- **Baseline**: an approved, versioned snapshot of requirements, design or the built product that changes only through a recorded decision. See [Control Configuration With Baselines](#control-configuration-with-baselines).
+- **Design review**: a scheduled check, by people outside the design team, that the design meets the requirements before work moves on. See [Run Design Reviews](#run-design-reviews).
+- **Start with one practice**: write each requirement so a test can prove it, and keep a file that maps every requirement to its test. The [traceability check](#run-the-traceability-check) does this in 75 lines of Python.
+:::
+
+#### About This Manual
+
+This manual teaches the systems engineering practices that pay off on a platform: requirements, interfaces, trade studies, failure analysis, verification and validation, baselines, design reviews and risk tracking, and where each one turns into documents nobody reads. It links the manuals that own neighboring topics: [Platform Engineering](/docs/platform_engineering/) for layering and failure domains, [Testing](/docs/testing/) for test design, [Compliance](/docs/compliance/) for security controls and the Risk Management Framework, [Site Reliability Engineering](/docs/sre/) for reliability targets, and [ADRs and Design Docs](/docs/adrs_design_docs/) for decision records. It is for platform engineers who never studied systems engineering, including those on defense and government programs that use this vocabulary. If a requirement cannot be tested, start at [Write Requirements You Can Test](#write-requirements-you-can-test). To pick between options this week, start at [Choose Between Options With a Trade Study](#choose-between-options-with-a-trade-study). To set up the files and checks, go to [Deploy the Systems Engineering Kit in a Repository](#deploy-the-systems-engineering-kit-in-a-repository).
+
+Systems engineering is a practice, not one tool. Terms and processes follow the **INCOSE Systems Engineering Handbook, 5th edition** (2023) from the International Council on Systems Engineering, **ISO/IEC/IEEE 15288:2023**, the **NASA Systems Engineering Handbook** (NASA/SP-2016-6105 Rev2), the Systems Engineering Body of Knowledge (**SEBoK v2.15**), the US Department of Defense **Systems Engineering Guidebook** (2022) and **IEC 60812:2018** for FMEA, all checked on 2026-12-13. The scripts use only the Python standard library and were run with **Python 3.14.7**; every number in a worked example comes from running them.
+
+#### What Systems Engineering Is
+
+Systems engineering is the discipline of making a whole system work, across its whole life, when many parts and many people build it. A component engineer asks "does my service work?" A systems engineer asks "do all the services, teams, networks and procedures together do the job, and will they still do it in three years?"
+
+An example: a platform runs a message store at three sites and a central hub. Each team tests its own part and every test passes. On the first day of integration, the site store cannot reach the hub: the hub team expected the hub to connect to the sites, and the site firewalls allow only outbound connections. No component was wrong. The system was wrong, because nobody wrote down who connects to whom. Systems engineering is the set of habits that finds that problem in a design document in week one instead of in the lab in month six.
+
+##### The Life of a System
+
+Every system passes through the same activities, whether a team names them or not: **concept** (what problem, what kinds of solution), **requirements** (what it must do and how well), **design** (components, connections, and which component meets which requirement), **build**, **integrate** (join the components and make the interfaces work), **verify** (prove each requirement is met), **validate** (prove it does the job for real users), **operate** (run, upgrade and change it) and **retire** (move users and data off and shut it down). ISO/IEC/IEEE 15288, the international standard for system life cycle processes, groups these into stages (concept, development, production, utilization, support and retirement), lets the processes repeat and overlap, and does not require one model or method.
+
+##### The V-Model
+
+The V-model draws the same activities as a V. You go down the left side defining the system and splitting it into smaller parts. You go up the right side building, joining and checking them. Each level on the left defines how the level across from it on the right is checked.
+
+Read it across: system requirements are checked by system verification, and interfaces are checked by integration tests. The rule the V teaches: write the check when you write the definition, not after the build.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/systems_engineering-light.svg" alt="The V-model in five levels. Down the left side the team defines the system, from stakeholder needs to system requirements, then architecture and interfaces, then component design. At the bottom the team builds the code, configuration and images. Up the right side the team checks the result, from component tests to integration tests, then system verification, then validation. Each level on the left defines the check across from it on the right: component design defines the component tests, architecture and interfaces define the integration tests, system requirements define system verification, and stakeholder needs define validation, which real users perform in the real setting." width="760" height="495" loading="lazy" />
+  <img class="fig-d" src="/diagrams/systems_engineering-dark.svg" alt="" aria-hidden="true" width="760" height="495" loading="lazy" />
+  <figcaption>Each red arrow pairs a definition with the check that proves it, written at the same time. Validation answers to stakeholder needs, not to the requirements.</figcaption>
+</figure>
+
+##### Small V's in Iterative Delivery
+
+The V does not mean one long pass with testing at the end. Iterative and agile teams run a small V for every change. A user story with acceptance criteria is a requirement with its verification attached, and the pipeline that builds, tests and deploys the change climbs the right side of the V in minutes. The large V remains for what changes slowly: interfaces between teams, quality attributes such as availability, and decisions that are expensive to reverse.
+
+##### Why Platforms Need It
+
+A platform is the kind of system this discipline was made for. Many teams build on it, so it has many interfaces. It lives for years, so the reasons for its design must survive the people who made them. It carries other teams' availability and security, so a failure in one part spreads. A team building one service can skip most of this manual. A platform team serving twenty teams across several sites cannot.
+
+#### Write Requirements You Can Test
+
+Requirements come first because every later practice depends on them: a trade study scores options against them, a test verifies them, and a design review checks the design against them. When requirements are vague, every later step argues about opinions instead of facts.
+
+##### Functional Requirements and Quality Attributes
+
+A **functional requirement** says what the system does: "The site store shall deliver messages between clients at the same site." A **quality attribute** says how well, under what conditions. Quality attributes usually drive the architecture more than functions do, because many designs can perform a function but few can meet a hard availability or recovery target.
+
+| Quality Attribute | What It Asks | Example Requirement |
+| --- | --- | --- |
+| Availability | Does it keep working when parts fail? | The site store shall accept writes with any one of its three nodes stopped. |
+| Performance | How fast, at what load? | The site store shall deliver 95 percent of messages within 500 ms at 2000 messages per second. |
+| Security | What is allowed and what is refused? | The site cluster shall refuse to start an image with no valid signature from the release key. |
+| Operability | Can operators run and repair it? | The node replacement procedure shall restore full redundancy within 60 minutes. |
+| Maintainability | Can it be changed safely? | A minor version upgrade shall complete with no message loss and no manual steps. |
+
+##### Write a Testable Requirement
+
+A testable requirement uses **"shall"**, so readers can tell it from goals and comments. It is **measurable**, with a number, a unit and the condition under which it applies. It holds **one idea**, so it passes or fails as a unit. It states what is needed, not how to build it, and it carries a short rationale. The NASA handbook uses "shall" for a requirement, "will" for a statement of fact and "should" for a goal. ISO/IEC/IEEE 29148, the requirements engineering standard, lists similar characteristics, including necessary, unambiguous, singular, feasible and verifiable.
+
+| Bad Requirement | Problem | Testable Version |
+| --- | --- | --- |
+| The platform should be highly available. | A goal with no number | The API gateway shall answer 99.9 percent of valid requests successfully in each 30-day window. |
+| The system shall be fast and secure. | Two ideas, no measure | Split into a latency requirement with a percentile and a load, and a separate security requirement. |
+| Logs shall be retained as needed. | "As needed" cannot fail | Audit logs shall be retained for 400 days. |
+| The system shall use Kafka. | States a solution, not a need | The site store shall keep messages for 7 days and replay them in order to a consumer that reconnects. |
+| The operator shall check backups daily. | An activity, not a system property | The backup job shall raise an alert when the newest restorable backup is older than 26 hours. |
+
+When you do not know a number yet, do not leave a blank "to be determined". The NASA handbook recommends a best estimate marked TBR (to be resolved), with who resolves it and by when.
+
+##### Turn Stakeholder Needs Into Requirements
+
+A **stakeholder** is anyone who uses, pays for, runs, secures or depends on the system. A **need** is what a stakeholder wants, in their words: "my team must keep working when the link to the hub is down." Ask each stakeholder group what they do with the system, what happens to them when it fails, and what would make them stop using it. Give each need an ID (`NEED-1`) and a source. One need often produces several requirements: the need above produces local delivery during an outage, how long an outage the site survives, and how fast the backlog drains afterward.
+
+##### Let a Quality Attribute Shape the Design
+
+Some quality attributes decide the architecture before anyone compares products. Take the need "each site keeps working during a long network split." A database or message cluster stretched across sites needs a **quorum**, a majority of its members, to accept writes. During a split, the sites on the minority side lose quorum and stop accepting writes. So the requirement rules out a stretched cluster, and the design becomes one independent cluster per site that replicates to the hub.
+
+Record that decision with its reason and a **reopen trigger**, the condition that makes the team look at it again: "reopen if sites get two independent links with an agreed outage limit under 5 minutes."
+
+##### Trace Needs to Tests
+
+**Traceability** is the chain from each need to its requirements, to the design element that meets each requirement, to the test or other evidence that proves it. Trace up to answer "why does this component exist?" Trace down to answer "what breaks if this requirement changes?"
+
+| Need | Requirement | Design Element | Verification |
+| --- | --- | --- | --- |
+| NEED-1: sites work during a link outage | REQ-001: local delivery while the hub link is down | Independent store cluster per site | `test_local_delivery_during_partition` |
+| NEED-1 | REQ-004: forward the queued backlog within 2 hours after a 24-hour outage | Store-and-forward queue to the hub | `test_backlog_drain_after_outage` |
+| NEED-2: operators repair without the vendor | REQ-008: full redundancy within 60 minutes | Node replacement runbook | Demonstration record |
+| NEED-3: only approved software runs | REQ-005: refuse unsigned images | Admission policy | `test_unsigned_image_rejected` |
+
+Keep this table as a file in the repository and check it with a script in continuous integration (CI), the automated build and test run on every change. The [deploy section](#deploy-the-systems-engineering-kit-in-a-repository) builds both.
+
+##### Manage Changes to Requirements
+
+Requirements change, and that is normal; the danger is a change nobody traces. Change a requirement in a pull request that also updates the tests it traces to. The traceability check fails if a requirement points to a test that no longer exists. When the change alters a quality attribute or an interface another team depends on, record the decision and tell those teams before you merge.
+
+#### Define Interfaces and Contracts
+
+Most integration failures happen at interfaces, because each side tests only its own half. This section shows how to find every interface, write it down, and keep it compatible. [Platform Engineering](/docs/platform_engineering/#clean-interfaces) covers what makes an interface clean.
+
+##### Find Every Interface
+
+An interface is anything two components or two teams must agree on:
+
+| Kind | Examples | What Both Sides Must Agree On |
+| --- | --- | --- |
+| API | REST, gRPC, a command-line tool another tool calls | Operations, fields, errors, authentication, version |
+| Message format | Events on a topic, a queue payload | Schema, encoding, ordering, delivery guarantee |
+| File | A config file one team writes and another reads | Path, format, who writes, when it is complete |
+| Network | A port and protocol between hosts or sites | Who connects to whom, port, direction, encryption |
+| Shared storage | A bucket, a database table, a volume | Who writes, who reads, layout, retention |
+
+Interfaces between teams matter most, because a team can fix a mismatch inside its own code in an afternoon.
+
+##### List Connections as Who Dials Whom
+
+For network interfaces, write one row per connection: which side opens it, the protocol and port, and the direction across each firewall. That list is the start of the interface control document and the source of the firewall rules, so both come from one record.
+
+| From (Opens the Connection) | To | Protocol and Port | Crosses | Purpose |
+| --- | --- | --- | --- | --- |
+| Site store | Hub store | TLS (Transport Layer Security) over TCP 443 | Site firewall, outbound | Forward messages |
+| Site agent | Hub metrics endpoint | HTTPS 443 | Site firewall, outbound | Push health and metrics |
+| Hub deploy service | Site cluster API | None | Not allowed | Sites pull configuration instead |
+| Site cluster | Site registry mirror | HTTPS 443 | Inside the site | Pull images |
+
+Writing "not allowed" makes a design rule visible: sites accept no inbound connections, so every exchange starts at the site.
+
+##### Write an Interface Control Document
+
+An **interface control document** (ICD) is the written agreement for one interface, owned by one team and approved by the teams on both sides. On a platform it can be a short Markdown file in the provider's repository:
+
+```markdown
+# ICD-003: Site store to hub store
+
+Owner: hub team. Consumers: every site team.
+Status: approved, version 2.1, tag icd-003-v2.1
+
+## Purpose
+Sites forward messages to the hub for central consumers.
+
+## Connection
+Site store opens TLS over TCP 443 to hub.example.test. Mutual TLS;
+the site certificate is issued by the platform CA.
+
+## Data
+Message schema: schemas/message.v2.json. Encoding: JSON, UTF-8.
+Ordering: per site, per topic. Delivery: at least once; the hub
+removes duplicates by message ID for 24 hours.
+
+## Behavior Under Failure
+The site queues up to 24 hours of messages when the hub is unreachable.
+The hub answers 429 when full; the site retries with backoff.
+
+## Versioning
+Minor versions add optional fields only. A major version runs beside
+the old one for at least 90 days.
+
+## Verification
+Contract tests: tests/contract/test_site_hub.py (run in both pipelines).
+```
+
+The verification line ties the ICD to the V: the interface on the left is checked by contract tests on the right. [Testing](/docs/testing/#contract-tests-check-that-your-mocks-match-the-real-service) shows how to write them.
+
+##### Version Interfaces and Keep Them Compatible
+
+Agree on the compatibility rules before anyone proposes a change:
+
+- **Additive changes** (a new optional field or operation) raise the minor version and must not break existing consumers.
+- **Breaking changes** (removing or renaming a field, changing a meaning or a default) raise the major version, and the old version keeps running beside the new one for a stated period.
+- **Consumers ignore fields they do not know**, so the provider can add fields safely.
+- **The provider runs every consumer's contract tests** before it releases.
+
+##### Split a System Along Its Interfaces
+
+Many platforms start as one engineer's system, held together by one person's knowledge of the whole design. More engineers cannot work on it in parallel until the parts are separated. List the components, list every interface between them with the tables above, write an ICD for each interface that will cross a team boundary, and only then split ownership along those interfaces. Splitting first produces teams that change each other's behavior without knowing it.
+
+#### Choose Between Options With a Trade Study
+
+A trade study records why you chose one option, so the reasoning survives the meeting. It turns requirements into weighted criteria, scores each option, and checks whether the winner holds when the weights change. [Platform Engineering](/docs/platform_engineering/#score-the-options-in-a-weighted-table) shows the weighted table for build, buy or adopt decisions; this section adds screening, criteria from requirements, and the sensitivity check.
+
+##### Screen Options Against Hard Requirements First
+
+Some requirements are pass or fail. An option that fails one is out, however well it scores elsewhere, so screen first and score only what passes. In the message store example, five options were proposed: a cluster stretched across all sites, a hosted service in a central region, and three ways to run an independent store at each site. The network split requirement removes the stretched cluster (it loses quorum) and the central service (sites cannot reach it during a split). Three options remain: A, a three-node cluster per site; B, one node plus a warm standby (a second node kept up to date that takes over when the first fails); and C, two nodes plus a witness (a small third member that only votes, so the pair keeps quorum when one node stops).
+
+##### Define and Weight the Criteria
+
+Take criteria from the quality attributes and constraints. Agree on the weights, and commit them, before anyone scores, so nobody can adjust weights to favor an option. Weights in points that sum to 100 are easy to read.
+
+| Criterion | Weight | Comes From |
+| --- | --- | --- |
+| Availability | 30 | REQ-002: writes continue with one node stopped |
+| Operating effort | 25 | A team of four supports all sites |
+| Hardware cost | 20 | Fixed hardware budget per site |
+| Recovery time | 15 | REQ-008: full redundancy within 60 minutes |
+| Upgrade effort | 10 | Upgrades with no manual steps |
+
+##### Score the Options: A Worked Example
+
+Score each option from 1 (poor) to 5 (best) on each criterion, with one sentence of evidence per score. Formula: `total = sum(weight x score)` and `normalized = total / sum(weights)`, which keeps the result on the 1 to 5 scale.
+
+| Criterion (Weight) | A: Three-Node Cluster | B: One Node and a Warm Standby | C: Two Nodes and a Witness |
+| --- | --- | --- | --- |
+| Availability (30) | 5 | 3 | 4 |
+| Operating effort (25) | 3 | 4 | 3 |
+| Hardware cost (20) | 2 | 4 | 3 |
+| Recovery time (15) | 5 | 2 | 4 |
+| Upgrade effort (10) | 4 | 3 | 3 |
+| **Total** | **380** | **330** | **345** |
+| **Normalized** | **3.80** | **3.30** | **3.45** |
+
+- A: 30 x 5 + 25 x 3 + 20 x 2 + 15 x 5 + 10 x 4 = 150 + 75 + 40 + 75 + 40 = 380
+- B: 30 x 3 + 25 x 4 + 20 x 4 + 15 x 2 + 10 x 3 = 90 + 100 + 80 + 30 + 30 = 330
+- C: 30 x 4 + 25 x 3 + 20 x 3 + 15 x 4 + 10 x 3 = 120 + 75 + 60 + 60 + 30 = 345
+
+Option A wins with 380.
+
+##### Check Whether the Winner Holds When Weights Change
+
+A **sensitivity check** asks how far a weight must move before another option ties or wins. If a small change flips the result, the decision is close: say so and collect better evidence. Change one weight at a time and keep the others fixed. For hardware cost, A scores 2 and B scores 4, so each extra point of weight x adds 2 to A and 4 to B. B ties when 380 + 2x = 330 + 4x, which gives x = 50 / 2 = 25: at a weight of 45, both totals are 430. The [trade study calculator](#run-the-trade-study-calculator) runs the same check for every criterion. B ties or wins only if availability falls from 30 to 5, operating effort rises from 25 to 75, or hardware cost rises from 20 to 45. No weight for recovery time or upgrade effort from 0 to 100 changes the winner. Every flip needs a change of 25 points or more, so the choice of A holds.
+
+##### Record the Result as a Decision
+
+Write an architecture decision record (ADR) with the decision, the options screened out and why, the weighted table, the sensitivity result and the reopen trigger: "Reopen if hardware cost per site becomes the main constraint, or if sites get links that make a stretched cluster safe." Keep the trade study input file next to the ADR so anyone can rerun it. [ADRs and Design Docs](/docs/adrs_design_docs/) covers the record format.
+
+#### Find Failures Early With FMEA
+
+Failure mode and effects analysis (FMEA) asks, for each part of a design, "how can this fail, what happens then, and would anyone notice?" A postmortem explains one failure after it happened; an FMEA lists many possible failures before any of them happen. IEC 60812 is the international standard for the method.
+
+##### The Worksheet Columns
+
+Each row is one failure mode of one item:
+
+| Column | Meaning |
+| --- | --- |
+| Item | The component or step analyzed |
+| Failure mode | How it fails: does not run, gives wrong output, runs too slowly |
+| Effect | What users or the system experience |
+| Cause | Why it would happen |
+| Detection | What would tell you today: an alert, a check, a person |
+| Severity (S) | How bad the effect is: 1 (none) to 10 (data loss or harm to people) |
+| Occurrence (O) | How likely the cause is: 1 (almost never) to 10 (expected often) |
+| Detection rating (D) | How likely the failure goes unnoticed: 1 (caught at once) to 10 (no way to notice) |
+| Risk priority number (RPN) | S x O x D, from 1 to 1000 |
+
+A high detection rating is bad, because it means nobody would notice. Write a short scale for each rating before the session, so two people rate the same failure the same way.
+
+##### A Worked FMEA for a Backup Job
+
+The item is a nightly job that dumps a platform database, encrypts the archive and uploads it to object storage. [Backup and Recovery](/docs/backup_recovery/) covers backup design; the FMEA asks how this one job fails. The full worksheet with effects and detection is in the [deploy section](#compute-fmea-risk-priority-numbers); the ratings are:
+
+| ID | Failure Mode | Cause | S | O | D | RPN |
+| --- | --- | --- | --- | --- | --- | --- |
+| F-1 | Job does not run | Schedule not restored after a host rebuild; no alert on backup age | 8 | 4 | 7 | 224 |
+| F-2 | Archive empty or cut short | Staging volume full; archive never read back | 9 | 3 | 8 | 216 |
+| F-5 | Backup key lost with the host | Key stored only on the backed-up host | 10 | 2 | 9 | 180 |
+| F-4 | Restore slower than the recovery time objective | Archive grew; restore never timed | 7 | 4 | 6 | 168 |
+| F-3 | Upload fails | Storage credentials expired (job fails loudly) | 8 | 5 | 3 | 120 |
+| F-7 | Old backups pruned too early | Retention set lower than policy | 6 | 3 | 4 | 72 |
+| F-8 | Dump slows the database at peak | Job runs in business hours | 4 | 6 | 3 | 72 |
+| F-6 | Bucket emptied by a wrong lifecycle rule | Rule change not reviewed | 10 | 1 | 5 | 50 |
+
+Each RPN is S x O x D. For F-1: 8 x 4 x 7 = 224. For F-6: 10 x 1 x 5 = 50.
+
+Act on the top rows, then rate them again. An alert on the age of the newest backup lowers F-1's detection rating from 7 to 2: 8 x 4 x 2 = 64. Reading every archive back plus a weekly test restore lowers F-2's from 8 to 2: 9 x 3 x 2 = 54. A copy of the key in a separate secret store lowers F-5's occurrence from 2 to 1: 10 x 1 x 9 = 90. Each new rating is a claim, so prove it: the alert fires in a test, and the test restore has a record.
+
+##### The Limits of the Risk Priority Number
+
+The RPN is convenient and flawed. Bowles (2003) showed that the three ratings are ranks, not measurements, so their product has no real meaning; that most numbers from 1 to 1000 cannot occur; and that very different failures share one RPN. IEC 60812:2018 added alternative RPN calculations and a criticality matrix method. The AIAG and VDA FMEA Handbook (2019), published jointly by the Automotive Industry Action Group (AIAG) and the German Association of the Automotive Industry (VDA), replaced the RPN with an **action priority** table that ranks severity first, then occurrence, then detection. The worked example shows each problem:
+
+- Only 120 of the values from 1 to 1000 can occur as an RPN, and 24 different combinations give 72 (computed by the [FMEA script](#compute-fmea-risk-priority-numbers)).
+- F-7 and F-8 both score 72, but F-7 loses backups (severity 6) and F-8 slows responses (severity 4).
+- F-6 deletes every backup (severity 10) and ranks last.
+
+Use RPN to sort the list, never to decide what to ignore. Every row with severity 9 or 10 needs an action or a written acceptance, whatever its RPN.
+
+##### FMEA and Fault Trees
+
+FMEA works bottom up: start with a part and ask what its failure causes. A **fault tree** works top down: start with one bad outcome, such as "backups unrecoverable," and ask which combinations of failures produce it. Use FMEA during design to find failure modes nobody listed, and a fault tree for one outcome you must prevent. [Incidents and Postmortems](/docs/incidents_postmortems/#draw-a-fault-tree-to-test-what-had-to-be-true) shows how to draw one.
+
+#### Verify and Validate the System
+
+Verification and validation are the right side of the V. They ask different questions, and a system can pass one and fail the other.
+
+##### Verification: Did You Build It Right
+
+**Verification** proves the system meets each stated requirement. The NASA and Department of Defense handbooks name four methods:
+
+| Method | What It Is | Platform Example |
+| --- | --- | --- |
+| Test | Run the system under set conditions and measure the result | A test stops a node and checks that writes continue (REQ-002) |
+| Analysis | Prove it by calculation, model or simulation | Disk sizing for 7 days of messages (REQ-006); see [Capacity Math](/docs/capacity_math/) |
+| Inspection | Examine the product, its code or its documents | A reviewer confirms the runbook has the node replacement procedure (REQ-007) |
+| Demonstration | Operate the system and show it works, with less measurement than a test | An operator replaces a node from the runbook while the team times it (REQ-008) |
+
+Choose the method when you write the requirement. Prefer test, because a test runs again on every change. Use analysis when a test is too expensive or risky, inspection for what only a person can judge, and demonstration for procedures people perform.
+
+##### Validation: Did You Build the Right Thing
+
+**Validation** proves the system meets the stakeholders' needs in the real setting. It goes back to the needs at the top left of the V, not to the requirements. A platform can pass every requirement and fail validation: every test passes, but site teams cannot find the logs they need, because no requirement said who reads logs. Validate with real users doing real tasks, such as a site team running its workload for a week, or an operator who did not build the system recovering it from the runbook alone.
+
+##### Let Pipelines Carry Verification
+
+Map each requirement verified by test to an automated test that runs in CI on every change. Verification then runs all the time instead of once before release, and a change that breaks a requirement fails its pull request. [Testing](/docs/testing/) covers the tests, [the Golden Path to Production](/docs/golden_path/) the pipeline stages that run them, and [Executable Standards](/docs/executable_standards/) how to make the gate required.
+
+##### Use an Acceptance Table as the Verification Baseline
+
+For a platform deployed in several places, keep a fixed **acceptance table**: numbered checks that every environment must pass, each traced to a requirement. A new site, a rebuilt site and an alternative deployment of the same platform all pass the same rows. When an environment cannot meet a row (a one-node lab cannot pass the three-node availability row), do not edit the row. Record the difference in a **deviations file** with the row ID, the reason, who approved it and when it expires.
+
+#### Control Configuration With Baselines
+
+Configuration management records which requirements, which design and which exact versions are approved, and how they change. A **baseline** is one approved snapshot. It differs from a control baseline in [Compliance](/docs/compliance/#controls-baselines-and-inheritance), which is a standard set of security controls.
+
+##### Functional, Allocated and Product Baselines
+
+| Baseline | What It Holds | Set At (Defense Practice) | Platform Equivalent |
+| --- | --- | --- | --- |
+| Functional | System requirements and how each is verified | System functional review | `requirements.csv` and the acceptance table at a Git tag |
+| Allocated | Requirements and interfaces assigned to each component | Preliminary design review | ADRs, ICDs and component requirements at a tag |
+| Product | The built system, down to exact versions | Initial at critical design review | A signed release: image digests, chart versions, lock files and an SBOM (software bill of materials) |
+
+NASA adds an as-deployed baseline, what is actually running. On a platform, that is the GitOps repository (the Git repository a controller applies to the running system) and its drift detection.
+
+##### Implement Baselines With Git Tags, Signed Releases and Pinned Versions
+
+A **signed Git tag** marks an approved version of the requirements, ICDs and decision records ([Git](/docs/git/#tag-releases) shows how). A **signed release** with images pinned by digest (the content hash of one exact image) is the product baseline; [Cosign](/docs/cosign/) signs and verifies images. A **reproducible build**, where the same source always produces the same output, lets anyone confirm the release matches its source. Pinned versions in lock files, Helm values and GitOps manifests keep the running system equal to the approved one.
+
+##### Prove an Alternative Deployment Conforms by Pinning
+
+When a second team deploys the same platform another way (other hardware, another installer, a disconnected copy), it pins the reference system's exact image digests, taken at a recorded commit, in a lock file. A CI job compares that file with the reference and fails on any difference, so the copy cannot drift unnoticed. The copy then passes the same acceptance table, with its differences in its deviations file.
+
+##### Change Control Without Bureaucracy
+
+Change control means every change to a baseline is proposed, reviewed, approved and recorded. Large programs use a change control board. A pull request with required reviewers does the same job: the description is the proposal, code owners for requirements, ICDs and lock files do the review ([Executable Standards](/docs/executable_standards/#protect-the-rules-with-codeowners) shows how), the merge is the approval, and the Git history and the next signed tag are the record. Hold meetings only for changes that cross team boundaries.
+
+#### Run Design Reviews
+
+A design review is a scheduled check, by people outside the design team, that the design meets the requirements before work moves on. A mismatch found in a review costs far less than one found in integration.
+
+##### The Classic Review Gates
+
+The US Department of Defense Systems Engineering Guidebook calls these reviews event-driven: each happens when its entry criteria are met, not on a calendar date.
+
+| Review | Question It Answers | Output |
+| --- | --- | --- |
+| System requirements review (SRR) | Do the developers understand the requirements and are they ready to start the design? | Agreed requirements; the functional baseline follows at the system functional review |
+| Preliminary design review (PDR) | Is the architecture complete, are the trade studies sound, and are risks known and planned for? | The allocated baseline |
+| Critical design review (CDR) | Is the detailed design complete and ready to build? | The initial product baseline |
+| Test readiness review (TRR) | Are the test article, facility, people and procedures ready for formal testing? | Approval to run the verification tests |
+
+##### Entry and Exit Criteria
+
+**Entry criteria** say what must exist before a review starts; without them, reviewers read the design for the first time in the meeting. **Exit criteria** say what must be true to pass; without them, the meeting ends with opinions and no decision.
+
+| Review | Entry Criteria | Exit Criteria |
+| --- | --- | --- |
+| Requirements | Each requirement has an ID, "shall", a number and a method; the traceability check passes | No open "cannot test" items; stakeholders agree their needs are covered |
+| Design | ADRs for key decisions, ICDs for cross-team interfaces, FMEA for stateful parts, risk register | Every requirement assigned to a component; top risks have owners |
+| Test readiness | Acceptance table final; test environment matches the product baseline | Approval to start, with known deviations listed |
+
+##### A One-Hour Design Review
+
+Most platform work needs one review before building anything that crosses team boundaries, adds state, or is expensive to reverse:
+
+1. **Two working days before**: the author shares a short design doc with the requirements, interfaces, any trade study, and FMEA rows for stateful parts.
+2. **Minutes 0 to 5**: the author states the problem and the decision asked for.
+3. **Minutes 5 to 40**: reviewers work through the checklist and raise issues.
+4. **Minutes 40 to 55**: sort each issue: fix before build, fix during build, or accepted risk.
+5. **Minutes 55 to 60**: approve, approve with conditions, or review again. Name an owner for each condition.
+
+The checklist: Does each requirement in scope have a verification method? Is every cross-team interface written down, versioned and owned? What happens when each dependency is slow or down? Where is the state, and has a restore been tested? How is it upgraded and rolled back? What does the operator see when it fails?
+
+##### Invite Reviewers Who Try to Break the Design
+
+A review where everyone agrees has found nothing. Give one or two reviewers the explicit job of breaking the design: one looks for failures (this node, link or certificate is gone; now what?), another for security and operations problems. Record each issue and what changed in the design because of it. That record shows the review did work and tells the next engineer why the design looks the way it does. [PR Review](/docs/pr_review/) applies the same habit to code.
+
+#### Track Risks in a Short Register
+
+A **risk** is something that has not happened yet and would hurt the project or the system if it did. FMEA covers how the system fails; a risk register also covers schedule, staffing, suppliers and dependencies. Write each risk as "if this happens, then this results," rate likelihood (L) and impact (I) from 1 to 5, and multiply.
+
+| ID | Risk | L | I | Score | Mitigation | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| R-2 | If only one engineer knows the upgrade procedure, upgrades stop when that person is away | 4 | 4 | 16 | Pair on two upgrades; the second engineer runs the third | Platform lead |
+| R-4 | If the hub link is slower than planned, the backlog does not drain within 2 hours (REQ-004) | 3 | 5 | 15 | Measure the link; test the drain at the measured rate | Network owner |
+| R-1 | If hardware for the third site arrives late, its acceptance slips | 3 | 4 | 12 | Accept on lab hardware with a recorded deviation | Project lead |
+| R-3 | If the store's project ends support for the pinned release, security fixes stop | 2 | 3 | 6 | Track support dates; plan the upgrade a quarter ahead | Store owner |
+
+Scores are L x I: 4 x 4 = 16, 3 x 5 = 15, 3 x 4 = 12, 2 x 3 = 6. Keep ten risks or fewer, review them every planning cycle, and close the ones that no longer apply. A register that only grows is not in use.
+
+#### Where It Pays Off and Where It Becomes Paperwork
+
+Every practice here costs time. Use this table to decide what to adopt, and to notice when a practice has turned into documents nobody uses.
+
+| Practice | Earns Its Cost When | Warning Sign of Overuse |
+| --- | --- | --- |
+| Testable requirements | Several teams or a customer must agree on "done" | Hundreds of rows for a small service; rows nobody will test |
+| Traceability | Requirements change, or an assessor asks for evidence | A matrix kept by hand and updated only before audits |
+| Interface control documents | An interface crosses a team or organization boundary | An ICD for a function call inside one team's code |
+| Trade studies | The decision is expensive to reverse | A weighted table for a library you can swap next week |
+| FMEA | A stateful or critical component, before it is built | A 200-row worksheet nobody reads after the session |
+| Baselines and change control | Many sites must run the same approved system | Approval meetings for changes a pull request covers |
+| Formal design reviews | Contract milestones or large shared designs | Reviews of every small change, or reviews held on a date when nothing is ready |
+| Risk register | Schedule, staffing or suppliers can stop delivery | Fifty risks with no owners and no changes |
+
+##### Tailor It for a Small Team
+
+A team of three to eight people keeps most of the value with a few files and habits: one requirements file for quality attributes and cross-team functions, checked in CI; an ICD only for interfaces other teams depend on, plus the who-dials-whom table; a trade study and ADR only for decisions that are expensive to reverse; a one-hour FMEA for each new stateful component; signed tags and pinned versions as baselines, with pull requests as change control; a one-hour design review before cross-team work; and a risk register of ten rows or fewer.
+
+#### Deploy the Systems Engineering Kit in a Repository
+
+Systems engineering is a practice, not software, so Helm, Kubernetes manifests and Docker Compose do not apply. What you deploy is a set of files and three scripts in the repository where the platform code lives, so a change to a requirement is reviewed like a change to code. You need Git and Python 3; the scripts use only the standard library.
+
+##### Lay Out the Files
+
+| Path | Job |
+| --- | --- |
+| `systems/requirements.csv` | Requirements with need, method and evidence: the functional baseline |
+| `systems/test_inventory.txt` | The tests that exist, collected from the test runner |
+| `systems/trade_site_store.json` | Criteria, weights and scores for one trade study |
+| `systems/fmea_backup.csv` | The FMEA worksheet for the backup job |
+| `scripts/check_trace.py` | Fails when a requirement is untestable or traces to nothing |
+| `scripts/trade_study.py` | Weighted totals and the sensitivity check |
+| `scripts/fmea.py` | Sorted RPNs with high-severity rows flagged |
+
+Create the directories from the repository root:
+
+```console
+$ mkdir -p systems scripts
+```
+
+##### Write the Requirements File
+
+Each row is one requirement. `method` holds one of the four verification methods. `evidence` holds test names for the test method, or a document path for the other three; separate several entries with semicolons, and quote a field that contains a comma. Save this as `systems/requirements.csv`:
+
+```text
+id,need,text,method,evidence
+REQ-001,NEED-1,The site store shall deliver messages between clients at the same site while the link to the hub is down.,test,test_local_delivery_during_partition
+REQ-002,NEED-1,The site store shall accept writes with any one of its three nodes stopped.,test,test_writes_with_one_node_down
+REQ-003,NEED-1,The site store shall deliver 95 percent of messages to a site client within 500 ms at 2000 messages per second.,test,test_delivery_latency_p95
+REQ-004,NEED-1,The site store shall forward all messages queued during a link outage of up to 24 hours within 2 hours after the link returns.,test,test_backlog_drain_after_outage
+REQ-005,NEED-3,The site cluster shall refuse to start a container image that has no valid signature from the release key.,test,test_unsigned_image_rejected
+REQ-006,NEED-2,The site store disks shall hold 7 days of messages at the planned peak write rate with 25 percent of capacity free.,analysis,docs/analysis/disk_sizing.md
+REQ-007,NEED-2,The operations runbook shall contain a procedure to replace a failed store node.,inspection,docs/reviews/runbook_inspection.md
+REQ-008,NEED-2,The node replacement procedure shall restore a three-node site store to full redundancy within 60 minutes.,demonstration,docs/evidence/node_replacement_demo.md
+```
+
+The test inventory lists the tests that exist; with pytest, `pytest --collect-only -q` prints one test ID per line. Save this example as `systems/test_inventory.txt`:
+
+```text
+tests/test_partition.py::test_local_delivery_during_partition
+tests/test_partition.py::test_backlog_drain_after_outage
+tests/test_availability.py::test_writes_with_one_node_down
+tests/test_performance.py::test_delivery_latency_p95
+tests/test_admission.py::test_unsigned_image_rejected
+```
+
+##### Write the Traceability Check
+
+The check fails on a duplicate ID, a missing need, a missing "shall", a vague word, an unknown method, and missing or broken evidence. It warns about tests that trace to no requirement. Save this as `scripts/check_trace.py`:
+
+```python
+#!/usr/bin/env python3
+"""Check that every requirement is testable and traces to evidence.
+
+Usage: check_trace.py REQUIREMENTS_CSV TEST_INVENTORY
+
+REQUIREMENTS_CSV columns: id, need, text, method, evidence.
+TEST_INVENTORY holds one collected test per line, for example the
+output of `pytest --collect-only -q`. Exit status 1 means errors.
+"""
+import csv
+import re
+import sys
+
+METHODS = {"test", "analysis", "inspection", "demonstration"}
+VAGUE = re.compile(
+    r"\b(fast|quick|quickly|easy|user-friendly|adequate|appropriate"
+    r"|as needed|flexible|etc|and/or)\b",
+    re.IGNORECASE,
+)
+
+
+def load_inventory(path):
+    """Return test names; 'tests/x.py::test_a' becomes 'test_a'."""
+    with open(path, encoding="utf-8") as handle:
+        lines = [line.strip() for line in handle]
+    return {line.split("::")[-1] for line in lines
+            if line and not line.startswith("#") and "::" in line}
+
+
+def main(req_path, inv_path):
+    tests = load_inventory(inv_path)
+    errors, traced, seen = [], set(), set()
+    with open(req_path, newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    for row in rows:
+        rid = row["id"].strip()
+        text = row["text"].strip()
+        method = row["method"].strip().lower()
+        evidence = [e.strip() for e in row["evidence"].split(";")
+                    if e.strip()]
+        if rid in seen:
+            errors.append(f"{rid}: duplicate requirement ID")
+        seen.add(rid)
+        if not row["need"].strip():
+            errors.append(f"{rid}: no stakeholder need")
+        if " shall " not in f" {text} ":
+            errors.append(f"{rid}: no 'shall' in the requirement text")
+        for word in sorted({m.lower() for m in VAGUE.findall(text)}):
+            errors.append(f"{rid}: vague word '{word}' cannot be tested")
+        if method not in METHODS:
+            errors.append(f"{rid}: method '{method}' is not one of "
+                          + ", ".join(sorted(METHODS)))
+        if not evidence:
+            errors.append(f"{rid}: no verification evidence")
+        if method == "test":
+            for name in evidence:
+                if name in tests:
+                    traced.add(name)
+                else:
+                    errors.append(f"{rid}: test '{name}' is not in "
+                                  "the test inventory")
+    orphans = sorted(tests - traced)
+    for err in errors:
+        print(f"ERROR   {err}")
+    for name in orphans:
+        print(f"WARNING test '{name}' traces to no requirement")
+    print(f"{len(rows)} requirements, {len(tests)} tests, "
+          f"{len(errors)} errors, {len(orphans)} warnings")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    sys.exit(main(sys.argv[1], sys.argv[2]))
+```
+
+##### Run the Traceability Check
+
+Run the check against the good example. It exits 0:
+
+```console
+$ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory.txt
+8 requirements, 5 tests, 0 errors, 0 warnings
+```
+
+To see what it catches, copy both files to a `bad/` directory and make four common mistakes: rewrite REQ-003 as "The site store shall be fast under load.", point REQ-005 at a renamed test, `test_unsigned_image_blocked`, set REQ-007's method to `review`, and empty REQ-008's evidence. Add an untraced test to the inventory, `tests/test_metrics.py::test_dashboard_loads`. Run the check on the copy:
+
+```console
+$ python3 scripts/check_trace.py bad/requirements.csv bad/test_inventory.txt
+ERROR   REQ-003: vague word 'fast' cannot be tested
+ERROR   REQ-005: test 'test_unsigned_image_blocked' is not in the test inventory
+ERROR   REQ-007: method 'review' is not one of analysis, demonstration, inspection, test
+ERROR   REQ-008: no verification evidence
+WARNING test 'test_dashboard_loads' traces to no requirement
+WARNING test 'test_unsigned_image_rejected' traces to no requirement
+8 requirements, 6 tests, 4 errors, 2 warnings
+```
+
+It exits 1, so a CI job that runs it fails. The last warning shows a common pattern: when a requirement points to a renamed test, the real test also shows up as untraced.
+
+##### Run the Trade Study Calculator
+
+The calculator prints weighted and normalized totals, then moves one weight at a time from 0 to 100 to find where another option ties or wins. Save this as `scripts/trade_study.py`:
+
+```python
+#!/usr/bin/env python3
+"""Score a trade study and check how sensitive the winner is to weights.
+
+Usage: trade_study.py TRADE_JSON
+
+TRADE_JSON holds "criteria" (name: weight in points) and "options"
+(name: {criterion: score from 1 to 5}). The weighted total of an option
+is the sum of weight x score. The normalized score divides that total
+by the sum of the weights, so it stays on the 1 to 5 scale.
+"""
+import json
+import sys
+
+
+def label(name):
+    """Return the short label before the colon, such as 'A'."""
+    return name.split(":")[0]
+
+
+def totals(weights, options):
+    return {name: sum(weights[c] * s[c] for c in weights)
+            for name, s in options.items()}
+
+
+def winner(weights, options):
+    scores = totals(weights, options)
+    return max(scores, key=scores.get)
+
+
+def challenger(weights, options, best):
+    """Return an option that ties or beats best, or None."""
+    scores = totals(weights, options)
+    rivals = [n for n in scores if n != best and scores[n] >= scores[best]]
+    return max(rivals, key=scores.get) if rivals else None
+
+
+def main(path):
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    weights, options = data["criteria"], data["options"]
+    for name, scores in options.items():
+        if set(scores) != set(weights):
+            sys.exit(f"{name}: scores do not match the criteria")
+        if any(not 1 <= s <= 5 for s in scores.values()):
+            sys.exit(f"{name}: every score must be from 1 to 5")
+    weight_sum = sum(weights.values())
+    scores = totals(weights, options)
+    best = winner(weights, options)
+    print(f"Weights sum to {weight_sum} points.")
+    for name in sorted(scores, key=scores.get, reverse=True):
+        print(f"{scores[name]:5d}  {scores[name] / weight_sum:.2f}  {name}")
+    print(f"Winner: {best}")
+    print("Sensitivity: one weight changes, the others stay fixed.")
+    for crit in weights:
+        flips = {}
+        for new in range(0, 101):
+            trial = dict(weights, **{crit: new})
+            rival = challenger(trial, options, best)
+            if rival:
+                flips[new] = rival
+        now = weights[crit]
+        if not flips:
+            print(f"  {crit} (now {now}): {label(best)} stays ahead from 0 to 100")
+            continue
+        lower = [w for w in flips if w < now]
+        upper = [w for w in flips if w > now]
+        if lower:
+            w = max(lower)
+            print(f"  {crit} (now {now}): {label(flips[w])} ties or wins at {w} or below")
+        if upper:
+            w = min(upper)
+            print(f"  {crit} (now {now}): {label(flips[w])} ties or wins at {w} or above")
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    sys.exit(main(sys.argv[1]))
+```
+
+Save the worked example as `systems/trade_site_store.json`:
+
+```json
+{
+  "decision": "How to run the message store at each site",
+  "criteria": {
+    "availability": 30,
+    "operating_effort": 25,
+    "hardware_cost": 20,
+    "recovery_time": 15,
+    "upgrade_effort": 10
+  },
+  "options": {
+    "A: three-node cluster per site": {
+      "availability": 5, "operating_effort": 3, "hardware_cost": 2,
+      "recovery_time": 5, "upgrade_effort": 4
+    },
+    "B: one node and a warm standby per site": {
+      "availability": 3, "operating_effort": 4, "hardware_cost": 4,
+      "recovery_time": 2, "upgrade_effort": 3
+    },
+    "C: two nodes and a witness per site": {
+      "availability": 4, "operating_effort": 3, "hardware_cost": 3,
+      "recovery_time": 4, "upgrade_effort": 3
+    }
+  }
+}
+```
+
+Run the calculator:
+
+```console
+$ python3 scripts/trade_study.py systems/trade_site_store.json
+Weights sum to 100 points.
+  380  3.80  A: three-node cluster per site
+  345  3.45  C: two nodes and a witness per site
+  330  3.30  B: one node and a warm standby per site
+Winner: A: three-node cluster per site
+Sensitivity: one weight changes, the others stay fixed.
+  availability (now 30): B ties or wins at 5 or below
+  operating_effort (now 25): B ties or wins at 75 or above
+  hardware_cost (now 20): B ties or wins at 45 or above
+  recovery_time (now 15): A stays ahead from 0 to 100
+  upgrade_effort (now 10): A stays ahead from 0 to 100
+```
+
+The columns are the weighted total, the normalized score and the option. The sensitivity lines match the results in [Check Whether the Winner Holds When Weights Change](#check-whether-the-winner-holds-when-weights-change).
+
+##### Compute FMEA Risk Priority Numbers
+
+The script computes S x O x D for each row, sorts by RPN, flags severity 9 or 10, reports rows that share an RPN with different severities, and counts the RPN values that can occur. Save this as `scripts/fmea.py`:
+
+```python
+#!/usr/bin/env python3
+"""Compute risk priority numbers for an FMEA worksheet.
+
+Usage: fmea.py FMEA_CSV
+
+FMEA_CSV columns: id, item, failure_mode, effect, cause, detection,
+severity, occurrence, detection_rating. Ratings run from 1 to 10.
+RPN = severity x occurrence x detection_rating. Rows are listed by RPN,
+and every row with severity 9 or 10 is flagged whatever its RPN.
+"""
+import csv
+import sys
+from collections import defaultdict
+
+HIGH_SEVERITY = 9
+
+
+def main(path):
+    with open(path, newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    for row in rows:
+        for key in ("severity", "occurrence", "detection_rating"):
+            value = int(row[key])
+            if not 1 <= value <= 10:
+                sys.exit(f"{row['id']}: {key} must be from 1 to 10")
+            row[key] = value
+        row["rpn"] = row["severity"] * row["occurrence"] * row["detection_rating"]
+    rows.sort(key=lambda r: r["rpn"], reverse=True)
+    print(" ID     S  O  D  RPN  FAILURE MODE")
+    for row in rows:
+        flag = "  <- severity" if row["severity"] >= HIGH_SEVERITY else ""
+        print(f" {row['id']:<5} {row['severity']:2d} {row['occurrence']:2d}"
+              f" {row['detection_rating']:2d} {row['rpn']:4d}  "
+              f"{row['failure_mode']}{flag}")
+    by_rpn = defaultdict(list)
+    for row in rows:
+        by_rpn[row["rpn"]].append(row)
+    for rpn, same in sorted(by_rpn.items(), reverse=True):
+        if len({r["severity"] for r in same}) > 1:
+            ids = ", ".join(f"{r['id']} (S={r['severity']})" for r in same)
+            print(f"Same RPN {rpn}, different severity: {ids}")
+    possible = {s * o * d for s in range(1, 11) for o in range(1, 11)
+                for d in range(1, 11)}
+    print(f"Distinct RPN values possible on 1 to 10 scales: {len(possible)} of 1000")
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    sys.exit(main(sys.argv[1]))
+```
+
+Save the full worksheet as `systems/fmea_backup.csv`:
+
+```text
+id,item,failure_mode,effect,cause,detection,severity,occurrence,detection_rating
+F-1,backup job,Job does not run,No new backup; data loss window grows,Schedule not restored after a host rebuild,None; no alert on backup age,8,4,7
+F-2,backup job,Archive written but empty or cut short,Restore fails when needed,Staging volume full during the dump,Exit code only; archive not read back,9,3,8
+F-3,upload,Upload to object storage fails,No off-host copy,Storage credentials expired,Job fails and alert fires,8,5,3
+F-4,restore,Restore takes longer than the recovery time objective,Outage lasts longer than agreed,Archive grew; restore never timed,Annual restore exercise,7,4,6
+F-5,encryption,Backup key lost with the host,Every backup unreadable,Key stored only on the backed-up host,None,10,2,9
+F-6,object storage,Bucket emptied by a wrong lifecycle rule,All backups deleted,Rule change not reviewed,Daily object count check,10,1,5
+F-7,retention,Old backups pruned too early,Cannot restore to an older point,Retention count set lower than policy,Monthly retention audit,6,3,4
+F-8,backup job,Dump slows the database at peak,Slow responses for users,Job scheduled in business hours,Latency alert,4,6,3
+```
+
+Run the script:
+
+```console
+$ python3 scripts/fmea.py systems/fmea_backup.csv
+ ID     S  O  D  RPN  FAILURE MODE
+ F-1    8  4  7  224  Job does not run
+ F-2    9  3  8  216  Archive written but empty or cut short  <- severity
+ F-5   10  2  9  180  Backup key lost with the host  <- severity
+ F-4    7  4  6  168  Restore takes longer than the recovery time objective
+ F-3    8  5  3  120  Upload to object storage fails
+ F-7    6  3  4   72  Old backups pruned too early
+ F-8    4  6  3   72  Dump slows the database at peak
+ F-6   10  1  5   50  Bucket emptied by a wrong lifecycle rule  <- severity
+Same RPN 72, different severity: F-7 (S=6), F-8 (S=4)
+Distinct RPN values possible on 1 to 10 scales: 120 of 1000
+```
+
+F-6 ranks last by RPN and is flagged by severity, which is why the flag exists.
+
+##### Run the Checks in CI
+
+Run the traceability check in the pipeline that runs your tests. First write the inventory in the job:
+
+```console
+$ pytest --collect-only -q > systems/test_inventory.txt
+```
+
+Then run the check, which exits 1 on any error:
+
+```console
+$ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory.txt
+```
+
+pytest ends the inventory with a summary line; the check ignores every line without `::`. [Executable Standards](/docs/executable_standards/#run-the-same-checks-as-a-required-ci-gate) shows how to make the check a required gate. Rerun the trade study and FMEA scripts when their inputs change, and commit the output with the ADR or design doc that uses it. As the platform grows, add a column for the component each requirement is assigned to.
+
+#### When It Breaks
+
+Each entry names the symptom, the likely causes, how to tell them apart, and the fix.
+
+##### Nobody Can Say How to Test a Requirement
+
+**Cause**: the requirement has no number, holds two ideas, or describes an activity or a solution. Less often, only analysis or demonstration can verify it and nobody chose a method.
+
+**Tell them apart**: run the traceability check. A vague word or a missing "shall" points to the wording; a missing or unknown method points to the method.
+
+```console
+$ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory.txt
+```
+
+**Fix**: rewrite it with a number, a unit and a condition, one idea per row ([Write a Testable Requirement](#write-a-testable-requirement)). If no test is practical, choose analysis, inspection or demonstration and name the evidence. If nobody can say what counts as passing, take it back to the stakeholder as a need.
+
+##### Integration Fails at the End Because Interfaces Were Never Written Down
+
+**Cause**: each team built its side of an interface on its own assumptions: a connection in the wrong direction, a field with a different meaning, different retry behavior. Each side's tests pass because each tests only its half.
+
+**Tell them apart**: write every connection as who dials whom and compare it with the firewall rules and both sides' configuration. A mismatch in direction or port is a network problem. If the connection works but the data is wrong, compare the schema each side uses.
+
+**Fix**: write the who-dials-whom table and an ICD for each cross-team interface, with a version and contract tests in both teams' pipelines. Start this with the next piece of work, not only for the broken interface.
+
+##### The Trade Study Confirmed a Choice Made Before It Started
+
+**Cause**: weights were set or changed after someone saw the scores, criteria were written to describe one option, or strong options were never included.
+
+**Tell them apart**: read the history of the input file. Weights that changed after the scores were added mean the result was tuned.
+
+```console
+$ git log --follow -p -- systems/trade_site_store.json
+```
+
+**Fix**: commit criteria and weights in a reviewed change before scoring, derive each criterion from a named requirement, include at least one option the team does not prefer, and run the sensitivity check. If a few points flip the result, say the decision is close and what evidence would settle it.
+
+##### The FMEA Was Done Once and Filed Away
+
+**Cause**: the FMEA was produced for a review instead of used as a list of actions, and the design changed after the session.
+
+**Tell them apart**: compare the last change to the worksheet with the last change to the component it covers.
+
+```console
+$ git log -1 --format='%cs %s' -- systems/fmea_backup.csv
+```
+
+**Fix**: give every top row an action and an owner, rerate a row when its action is done and proven, and update the worksheet in the same pull request as any design change to that component. After each incident, check whether the failure was a row; if not, add it, and if so, ask why the rating was wrong.
+
+##### Design Reviews Approve Everything or Block Everything
+
+**Cause**: with no entry criteria, reviewers meet the design in the meeting and either approve to save time or block because they cannot judge it. With no exit criteria, every opinion becomes a condition.
+
+**Tell them apart**: read the last few review records. If none recorded a design change, reviews approve without checking. If most ended with "review again" and no conditions, they block without deciding.
+
+**Fix**: send the design two working days ahead, use the checklist in [A One-Hour Design Review](#a-one-hour-design-review), sort issues into fix before build, fix during build or accepted risk, assign reviewers whose job is to break the design, and record what changed.
+
+##### The Documents No Longer Match the System
+
+**Cause**: requirements, ICDs and design documents live in a wiki or shared drive, so code changes never touch them.
+
+**Tell them apart**: compare recent changes to the code with recent changes to the documents that describe it. Many commits under `src/` and none under `docs/icd/` mean the documents have drifted.
+
+```console
+$ git log --since="90 days ago" --oneline -- src/ docs/icd/
+```
+
+**Fix**: move the documents into the repository next to the code, in plain text, add them to the code owners file, and require a document change in the same pull request as an interface or requirement change. Make the traceability check a required CI gate so at least the requirements cannot drift from the tests.
+
+#### Quick Reference
+
+| Quantity | Formula | Example From This Manual |
+| --- | --- | --- |
+| Weighted total | sum(weight x score) | Option A: 380 |
+| Normalized score | total / sum(weights) | 380 / 100 = 3.80 |
+| Flip point for one weight | Solve total_A + a x d = total_B + b x d for the weight change d, where a and b are the two options' scores on that criterion | Hardware cost: 380 + 2d = 330 + 4d, d = 25, so B ties at 45 |
+| Risk priority number | S x O x D, each rated 1 to 10 | F-1: 8 x 4 x 7 = 224 |
+| Risk score | likelihood x impact, each rated 1 to 5 | R-2: 4 x 4 = 16 |
+
+| Item | Remember |
+| --- | --- |
+| Requirement wording | "shall" = requirement, "will" = fact, "should" = goal; one idea, a number, a condition |
+| Verification methods | Test, analysis, inspection, demonstration |
+| Baselines | Functional (requirements), allocated (per component), product (exact built versions) |
+| Review gates | SRR, PDR, CDR, TRR, each with entry and exit criteria |
+| RPN rule | Sort by RPN; act on every severity 9 or 10 whatever its RPN |
+
+Check that every requirement traces to evidence:
+
+```console
+$ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory.txt
+```
+
+Write the test inventory from pytest:
+
+```console
+$ pytest --collect-only -q > systems/test_inventory.txt
+```
+
+Score a trade study and check its sensitivity:
+
+```console
+$ python3 scripts/trade_study.py systems/trade_site_store.json
+```
+
+Compute and sort FMEA risk priority numbers:
+
+```console
+$ python3 scripts/fmea.py systems/fmea_backup.csv
+```
+
+#### Sources
+
+- [INCOSE Systems Engineering Handbook, 5th edition (Wiley)](https://www.wiley.com/en-us/INCOSE+Systems+Engineering+Handbook%2C+5th+Edition-p-9781119814290): published July 2023, aligned with ISO/IEC/IEEE 15288:2023; life cycle processes and practices.
+- [NASA Systems Engineering Handbook, NASA/SP-2016-6105 Rev2 (PDF)](https://www.nasa.gov/wp-content/uploads/2018/09/nasa_systems_engineering_handbook_0.pdf): verification versus validation, the four verification methods, the functional, allocated, product and as-deployed baselines, the test readiness review, and Appendix C on writing a good requirement ("shall", "will", "should", TBR).
+- [Guide to the Systems Engineering Body of Knowledge (SEBoK)](https://sebokwiki.org/): version 2.15 of 30 November 2026, stewarded by INCOSE, the IEEE Systems Council and Stevens Institute of Technology; life cycle models including the V-model.
+- [US Department of Defense Systems Engineering Guidebook (PDF)](https://www.cto.mil/wp-content/uploads/2023/06/SE-Guidebook-2022.pdf): event-driven technical reviews, the purpose of the SRR, PDR and CDR, and where each baseline is set.
+- [Defense Acquisition University: Adaptive Acquisition Framework technical reviews](https://aaf.dau.edu/aaf/mca/tech-reviews/): the DAU summary of system-level technical reviews; the address now redirects to waru.edu, the site of the Warfighting Acquisition University, the university's new name.
+- [ISO/IEC/IEEE 15288:2023, System life cycle processes](https://www.iso.org/standard/81702.html): life cycle stages and processes; the standard prescribes no life cycle model or method.
+- [ISO/IEC/IEEE 29148:2018, Requirements engineering (IEC webstore)](https://webstore.iec.ch/en/publication/64315): requirements engineering and the characteristics of individual requirements.
+- [IEC 60812:2018, Failure modes and effects analysis (FMEA and FMECA)](https://webstore.iec.ch/en/publication/26359): edition 3.0 of the FMEA standard, which added alternative RPN calculations and a criticality matrix method.
+- [Bowles, An Assessment of RPN Prioritization in a Failure Modes Effects and Criticality Analysis (RAMS 2003)](https://doi.org/10.1109/RAMS.2003.1182019): ordinal ratings, values that cannot occur, and duplicate RPNs for different failures.
+- [VDA QMC white paper on the AIAG and VDA FMEA Handbook (PDF)](https://vda-qmc.de/wp-content/uploads/2023/06/VDA-QMC-White-Paper-FMEA-Englisch.pdf): the joint automotive FMEA handbook, in which action priority replaces the RPN.
+
+
 ## Orchestration and Management
 
 ### Kubernetes Field Manual
@@ -1112,6 +4178,14 @@ A cluster has two halves:
 
 - **The control plane** decides what should run. The **kube-apiserver** is the single entry point: every read and every change, from you or from inside the cluster, is an HTTPS request to it, by default on port 6443. **etcd** stores the cluster's state. The **kube-scheduler** picks a node for each new pod. The **kube-controller-manager** runs the controllers that do the reconciling.
 - **Nodes** run the work. On each node the **kubelet** starts and watches containers through a **container runtime** such as [containerd](/docs/containerd/), and **kube-proxy** (or a networking plugin that replaces it) routes Service traffic to the right pods.
+
+The figure shows who connects to whom: every arrow ends at the API server, except the API server's own connection to etcd.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kubernetes-light.svg" alt="A Kubernetes cluster as a site plan in three strips. You send kubectl requests over HTTPS to the API server in the control plane. The API server is the only component that reads and writes etcd. The scheduler and the controller manager watch the API server and write their decisions back to it. On each worker node the kubelet watches the API server for pods assigned to its node and starts them through the container runtime." width="760" height="468" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kubernetes-dark.svg" alt="" aria-hidden="true" width="760" height="468" loading="lazy" />
+  <figcaption>Nothing talks to etcd except the API server, and nothing on a worker node takes orders from the scheduler directly. Every component, including you, reads and writes cluster state through the API server on port 6443.</figcaption>
+</figure>
 
 You never start a container directly. You create **objects**, records in the API that describe what you want, and controllers act on them. Every object has a kind, a name, usually a **namespace** (a named group of objects, used to separate teams or apps), **labels** (key-value tags used to select groups of objects), a `spec` that you write and a `status` that Kubernetes writes.
 
@@ -2477,6 +5551,14 @@ Every API request passes three gates in order: authentication, authorization, ad
 | Authentication | Who are you? | `401 Unauthorized` |
 | Authorization | May this identity do this verb on this resource? | `403 Forbidden` |
 | Admission | Is the object acceptable, and should it be changed first? | `403 Forbidden` or a validation error from a named plugin |
+
+The figure shows the gates in order, what enforces the rules once a pod runs, and the one path that skips every gate.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kubernetes_security-light.svg" alt="How a write request passes the API server. 1: kubectl or a pod sends the request with a certificate, OIDC token or service account token, and authentication turns that credential into a user and groups, or fails with 401 Unauthorized. 2: authorization, usually the Node and RBAC authorizers, decides whether that identity may use this verb on this resource, or fails with 403 Forbidden. 3: admission plugins such as Pod Security, ResourceQuota and webhooks change or reject the object. 4: only then does the API server store it in etcd. Reads skip admission. The kubelet on each node is also a caller: it watches the API server for its pods, then enforces securityContext through the container runtime, while the CNI plugin enforces NetworkPolicy. Anyone with direct etcd access skips every gate." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kubernetes_security-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Each gate has its own error, so a 401 points at authentication and a 403 at authorization or admission. Direct access to etcd goes around all three gates, which is why the control plane hardening section matters.</figcaption>
+</figure>
 
 For example, when you run `kubectl apply` on a Deployment, authentication turns your credential into a username. Authorization checks that this username may `patch` (or `create`) `deployments` in the namespace. Admission then checks the Deployment itself, for example against the namespace's quota, before the API server stores it.
 
@@ -3985,6 +7067,14 @@ The list includes Nodes, PersistentVolumes, StorageClasses, PriorityClasses, Cus
 - A tenant with rights to create a cluster-scoped object can affect every other tenant.
 - A tenant cannot create its own namespaces unless you grant a cluster-wide right, or use a tool that grants it safely.
 
+The figure shows the line a namespace draws: everything above it belongs to one tenant, and everything in the bottom row is shared unless you split it yourself.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/multi_tenancy-light.svg" alt="Two tenants on one cluster. Each tenant's group gets the edit role through a RoleBinding in its own namespace only, so team-a cannot read or change team-b's objects. Each namespace carries a ResourceQuota and the restricted Pod Security profile, and a default deny NetworkPolicy blocks traffic from team-a's pods to team-b's pods. Below the namespaces sit the parts no namespace covers: cluster-scoped objects such as CRDs, StorageClasses and PriorityClasses, one copy shared by every tenant, and the nodes. team-a's pods run on shared nodes with one Linux kernel; team-b's pods can be kept on their own node pool with a taint, a toleration and a nodeSelector." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/multi_tenancy-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>RBAC, quota, Pod Security and default deny all stop at the namespace. Nodes and cluster-scoped objects sit below that line, so you must split them on purpose, for example with a tainted node pool.</figcaption>
+</figure>
+
 ##### The Tenancy Models
 
 Tenancy tools form a ladder. Each step isolates more and costs more:
@@ -5367,7 +8457,13 @@ For example, `helm upgrade --install web <repo>/nginx -n web` creates release `w
 
 Charts can also contain **hooks**: templates with a `helm.sh/hook` annotation that Helm runs at a fixed point in the release, such as before an upgrade or after an install. A database migration Job that must finish before new Pods start is a typical hook. Chart tests are hooks too; `helm test` runs them.
 
-Helm runs entirely on your machine. It talks to the Kubernetes API server through your kubeconfig (the file, usually `~/.kube/config`, that holds cluster addresses and credentials), the same way `kubectl` does. There is no Helm component inside the cluster. GitOps controllers (programs in the cluster that apply whatever is committed to a Git repository) such as [Argo CD](/docs/argocd/) and [Flux](/docs/flux/) also consume Helm charts. When one of them owns a release, change the release through Git, not with `helm upgrade`. The controller can undo a manual change on its next sync.
+Helm runs entirely on your machine. It talks to the Kubernetes API server through your kubeconfig (the file, usually `~/.kube/config`, that holds cluster addresses and credentials), the same way `kubectl` does. There is no Helm component inside the cluster. The figure below shows the path of one install. GitOps controllers (programs in the cluster that apply whatever is committed to a Git repository) such as [Argo CD](/docs/argocd/) and [Flux](/docs/flux/) also consume Helm charts. When one of them owns a release, change the release through Git, not with `helm upgrade`. The controller can undo a manual change on its next sync.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/helm-light.svg" alt="Helm as a site plan in three strips. The helm CLI runs on your machine. It pulls the chart from a repository, either an HTTP server with an index.yaml or an OCI registry, and renders the chart's templates with your values files and --set flags. It then sends the rendered objects over HTTPS to the Kubernetes API server, using the address and credentials in your kubeconfig. The API server creates the workload objects in the release namespace and stores each revision of the release as a Secret named sh.helm.release.v1.web.v1, v2, v3 in that same namespace. No Helm component runs in the cluster: the release history is those Secrets." width="760" height="421" loading="lazy" />
+  <img class="fig-d" src="/diagrams/helm-dark.svg" alt="" aria-hidden="true" width="760" height="421" loading="lazy" />
+  <figcaption>Everything Helm does starts from the CLI on your machine; nothing of Helm runs in the cluster. The release history it uses for upgrades and rollbacks is just the Secrets it writes into the release namespace.</figcaption>
+</figure>
 
 #### Install Helm
 
@@ -6457,6 +9553,14 @@ Istio has a control plane and a data plane:
 | Sidecar mode | Istio injects an Envoy container (`istio-proxy`) into every pod. Each pod's proxy handles its L4 and L7 traffic. |
 | Ambient mode | No proxy inside the pod. A per-node proxy called ztunnel (zero-trust tunnel) handles L4 traffic and mTLS; an optional Envoy-based waypoint proxy handles L7 for a namespace or service. Ambient mode has been generally available since Istio 1.24. |
 | HBONE | HTTP-Based Overlay Network Environment: the mTLS tunnel, on port 15008, that ambient proxies use to carry traffic between nodes. |
+
+The figure shows both modes side by side, with every proxy fetching its configuration and certificate from istiod.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/istio-light.svg" alt="An Istio mesh as a site plan in three strips. In the middle strip, istiod turns mesh resources into proxy configuration and acts as the certificate authority. Every proxy dials istiod on port 15012 to fetch its configuration over xDS and its workload certificate. In the sidecar strip at the back, pod A and pod B each carry an istio-proxy Envoy container, and pod A's proxy calls pod B's proxy over mTLS. In the ambient strip at the front, the pods carry no proxy. Pod A's traffic goes to the ztunnel on its node, which carries it in an HBONE mTLS tunnel on port 15008 to the ztunnel on pod B's node, which hands it to pod B." width="760" height="381" loading="lazy" />
+  <img class="fig-d" src="/diagrams/istio-dark.svg" alt="" aria-hidden="true" width="760" height="381" loading="lazy" />
+  <figcaption>Every proxy dials istiod on port 15012 for configuration and certificates. In sidecar mode the proxy rides inside each pod; in ambient mode the pods carry no proxy and a ztunnel on each node carries the call over HBONE.</figcaption>
+</figure>
 
 Every workload's identity is a SPIFFE ID (SPIFFE, the Secure Production Identity Framework for Everyone, is a standard format for workload identities) derived from its Kubernetes service account, for example `spiffe://cluster.local/ns/shop/sa/frontend`. Policies name callers by that identity, written without the scheme as `cluster.local/ns/shop/sa/frontend`. The [SPIRE Field Manual](/docs/spire/) covers SPIFFE and using SPIRE as Istio's identity source.
 
@@ -7575,7 +10679,13 @@ It was written against **etcd v3.7.4**, released 2026-11-18, with notes on the v
 
 #### What It Is
 
-etcd is a distributed, strongly consistent key-value store. Strongly consistent means that every read returns the latest committed write, no matter which member answers it. A cluster has several members, usually three or five, and they replicate every write with the Raft consensus protocol. The members elect one leader. The leader appends each write to its write-ahead log (WAL), a file on disk that records every change before etcd applies it. The write counts as committed only after a majority of members have stored it on disk. The cluster keeps working as long as more than half its members are up.
+etcd is a distributed, strongly consistent key-value store. Strongly consistent means that every read returns the latest committed write, no matter which member answers it. A cluster has several members, usually three or five, and they replicate every write with the Raft consensus protocol. The members elect one leader. The leader appends each write to its write-ahead log (WAL), a file on disk that records every change before etcd applies it. The write counts as committed only after a majority of members have stored it on disk. The cluster keeps working as long as more than half its members are up. The figure shows one write in a three-member cluster with one member down.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/etcd-light.svg" alt="One write through a three-member etcd cluster. 1: the client, here the Kubernetes API server, sends a put to the leader on the client port, 2379. The leader, member 1, appends the write to its write-ahead log (WAL) on disk. If the client reaches a follower instead, the follower forwards the write to the leader. 2: the leader replicates the write to the followers on the peer port, 2380. 3: member 2 appends it to its own WAL and acknowledges. The leader and member 2 now hold the write on disk, which is 2 of 3 members, a majority, so the leader commits it and applies it to the keyspace as a new revision. 4: the client gets its answer with that revision. Member 3 is slow or down and the write does not wait for it; it catches up from the leader later." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/etcd-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The leader answers the client as soon as 2 of the 3 members have the write in their WAL. Member 3 can be slow or down without blocking writes, but losing a second member would stop them.</figcaption>
+</figure>
 
 etcd does one job. It stores keys and values. It has no query language beyond exact keys, key ranges and prefixes. It keeps a revision history of every change so that clients can watch keys and receive each update. It is not a general-purpose database.
 
@@ -8522,6 +11632,12 @@ Linkerd does not use Envoy, the general-purpose proxy that Istio uses. Linkerd's
 
 Here is a concrete example. You add the annotation `linkerd.io/inject: enabled` to a namespace and restart a Deployment in it. The proxy-injector adds a `linkerd-proxy` container to each new pod. From then on, every call into or out of the pod passes through the proxy. The proxy gets a short-lived certificate from `linkerd-identity`, encrypts each connection to another meshed pod with mutual TLS (mTLS, where both ends prove their identity with a certificate), and records each request's latency and result. The application code does not change. This is Linkerd's central idea: encryption and metrics are on by default, with nothing to configure.
 
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/linkerd-light.svg" alt="A Linkerd mesh as a site plan in three strips. In the control plane strip, the Kubernetes API server calls linkerd-proxy-injector, a mutating admission webhook, each time it creates a pod, and the injector adds the linkerd-proxy sidecar. linkerd-destination watches the API server. In the meshed namespace, the web pod and the api pod each hold an app container and a linkerd-proxy. Every proxy dials linkerd-identity for a 24 hour workload certificate tied to its ServiceAccount, and dials linkerd-destination for service discovery, routes and authorization policy. A call from the web app goes to its own proxy, which carries it over mutual TLS to the api pod's proxy, which hands it to the api app. An unmeshed client can still reach the api proxy in plaintext until a Server and AuthorizationPolicy forbid it." width="760" height="581" loading="lazy" />
+  <img class="fig-d" src="/diagrams/linkerd-dark.svg" alt="" aria-hidden="true" width="760" height="581" loading="lazy" />
+  <figcaption>The red path is one call: the web app talks plaintext to its own proxy, and only the two proxies speak mTLS. Every proxy dials linkerd-identity for its certificate and linkerd-destination for routes and policy, and an unmeshed client still gets through in plaintext until a Server forbids it.</figcaption>
+</figure>
+
 Three objects appear in the rest of the manual:
 
 - A **ServiceAccount** is the Kubernetes identity that Linkerd ties a workload certificate to. Two pods with the same ServiceAccount share one mesh identity.
@@ -9212,6 +12328,14 @@ KEDA adds its own resource types to Kubernetes through custom resource definitio
 - A **`ScaledJob`** connects triggers to a Job template. No HPA is involved. KEDA creates one Job per unit of work and lets each Job run to completion.
 - A **`TriggerAuthentication`** holds the credentials a trigger needs, such as a broker password, read from a Kubernetes Secret. A `ScaledObject` or `ScaledJob` refers to it, so the secret never appears in the trigger's own fields.
 - A **`ClusterTriggerAuthentication`** is the cluster-wide version of `TriggerAuthentication`, usable from any namespace.
+
+The figure shows how the operator, the metrics server and the HPA share the scaling work for one `ScaledObject`.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/keda-light.svg" alt="How KEDA scales one Deployment that reads orders from a Kafka topic. You apply a ScaledObject, and the KEDA operator watches it. The operator reads the consumer lag from Kafka on every polling interval. When work appears, the operator itself scales the Deployment from zero to one replica, and when the work is gone it scales it back to zero. Between one replica and the maximum, the HPA that KEDA created decides: it asks the KEDA metrics server for the lag through the Kubernetes API aggregation layer, the metrics server gets the value from the operator, and the HPA sets the Deployment's replica count." width="760" height="387" loading="lazy" />
+  <img class="fig-d" src="/diagrams/keda-dark.svg" alt="" aria-hidden="true" width="760" height="387" loading="lazy" />
+  <figcaption>Two parts set the replica count. The operator alone moves the Deployment between zero and one replica, and the HPA it created moves it between one and the maximum, using the lag the metrics server reports.</figcaption>
+</figure>
 
 #### Deploy KEDA
 
@@ -9980,7 +13104,13 @@ Here is a concrete example. A web shop runs a Deployment of 4 pods, each request
 4. The instances boot, join the cluster and report `Ready`. The scheduler places the waiting pods.
 5. The sale ends. The HPA scales back to 4 pods. After a waiting period, the node autoscaler sees that 2 nodes are nearly empty, moves their pods, and deletes the nodes.
 
-Steps 1 and 2 take seconds. Step 4 takes minutes, because the instance must boot, join the cluster and pull images. Much of this manual is about that gap.
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cluster_autoscaling-light.svg" alt="A burst moving through the autoscaling layers, numbered like the steps in the text. 1: the HorizontalPodAutoscaler raises a Deployment from 4 to 10 replicas. 2: the scheduler places 2 new pods on the existing nodes and marks the other 4 Pending with Insufficient cpu. 3: the node autoscaler sees the pending pods, simulates them on a template node and asks the infrastructure, such as a cloud API, for 2 more instances. 4: the instances boot, join the cluster and report Ready, which takes minutes, and the scheduler places the waiting pods. Steps 1 and 2 take seconds. Pod autoscalers only ask for pods; only the node autoscaler adds capacity." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cluster_autoscaling-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The HPA only asks for pods. Nothing gets a new machine until a pod sits in Pending and the node autoscaler turns that signal into a request to the infrastructure.</figcaption>
+</figure>
+
+The figure shows steps 1 to 4 with the same numbers. Steps 1 and 2 take seconds. Step 4 takes minutes, because the instance must boot, join the cluster and pull images. Much of this manual is about that gap.
 
 ##### Ideas Every Node Autoscaler Depends On
 
@@ -10936,6 +14066,14 @@ A KubeVirt installation adds these components. You meet them in every diagnosis:
 
 A VM's disk is ordinary Kubernetes storage, a PersistentVolumeClaim (PVC). A new PVC is empty, so something must copy a disk image into it before the VM can boot. **CDI** (the Containerized Data Importer, a separate project in the KubeVirt organization on GitHub) does that copy. It fills a PVC from an HTTP server, a container registry, or a file you upload. CDI's **DataVolume** object describes one such copy: "create a PVC of this size and fill it from this source." When you put a DataVolume inside a `VirtualMachine`, creating the VM also creates the disk and sets up its import, so you do not run the import as a separate step.
 
+The figure shows how these parts work together when you start a VM.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kubevirt-light.svg" alt="What happens when you start a KubeVirt virtual machine. 1: you run virtctl start, which reaches the Kubernetes API server and virt-api. 2: virt-controller sees the change, creates a VirtualMachineInstance (VMI), and creates a virt-launcher pod for it. 3: the normal Kubernetes scheduler picks a node for that pod. 4: the kubelet on that node starts the pod. 5: virt-handler, which runs on every node, sees the VMI on its node and tells libvirt inside the virt-launcher pod to boot the VM, so QEMU runs as a process in the pod and uses KVM. The VM boots from a PersistentVolumeClaim (PVC) that a CDI importer filled beforehand from an HTTP server or container registry." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kubevirt-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Starting a VM ends in an ordinary pod: virt-controller creates the virt-launcher pod, the normal scheduler and kubelet place and start it, and virt-handler on that node boots QEMU inside it. The disk is a PVC that CDI filled before the VM started.</figcaption>
+</figure>
+
 #### Deploy KubeVirt
 
 This section installs KubeVirt with the project's own operator manifests. Of the three deployment methods this series covers, only manifests on Kubernetes apply here:
@@ -11622,6 +14760,14 @@ Docker is several programs that pass work to each other. When you type `docker r
 3. containerd hands the container to **runc**, the low-level OCI runtime that makes the kernel calls to create the namespaces and cgroups, and then starts your process.
 
 You rarely touch containerd or runc directly on a Docker host. They become visible on Kubernetes nodes, where the kubelet (the Kubernetes node agent) talks to containerd without Docker; the [containerd Field Manual](/docs/containerd/) covers that view.
+
+The figure shows the same `docker run` path on one host, and where the image and your data end up.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/docker-light.svg" alt="What happens on one Linux host when you type docker run nginx:1.27, in three lanes: the inputs, the Docker Engine, and what lands on the host. 1, the docker CLI sends the request to the Docker daemon, dockerd, over the socket /var/run/docker.sock. 2, dockerd asks containerd to pull the image if it is missing and to create the container; containerd pulls the image layers from the registry into the image store. 3, containerd hands the container to runc, the OCI runtime. 4, runc asks the kernel for namespaces and cgroups and starts the process. The container runs on the read-only image layers plus one thin writable layer that is deleted with the container. Data that must survive goes in a volume, which the container mounts." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/docker-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Follow the red path: the CLI only talks to dockerd, and runc is what actually starts your process. Image layers are read-only and the writable layer is deleted with the container, so keep data that must survive in a volume.</figcaption>
+</figure>
 
 ##### Image Names, Tags and Digests
 
@@ -12829,6 +15975,12 @@ Three consequences shape the rest of this manual:
 - **systemd supervises long-lived containers.** With no daemon to restart them, Podman hands services to systemd through **Quadlet**, a tool that turns short unit files into ordinary systemd services.
 - **Pods are built in.** A **pod** is a group of containers that share one network namespace, the same idea as a Kubernetes pod. Podman reads and writes Kubernetes YAML.
 
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/podman-light.svg" alt="How rootless Podman starts one container, with no daemon. 1: you type podman run, or at boot systemd starts a service that Quadlet generated from a .container file, and that service runs podman. podman runs as your user. It pulls the image from a registry if it is missing and keeps the layers in your own storage under ~/.local/share/containers. 2: podman starts one conmon process for the container and then exits. 3: conmon calls the OCI runtime, crun, which 4: creates the container in your user namespace, where root inside the container is your own UID on the host. conmon stays running to watch the container and collect its exit code." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/podman-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Follow the red path: podman does its work as your user and exits, and only conmon stays behind with the container. Nothing in the path is a root-owned daemon, which is why systemd, not Podman, restarts services.</figcaption>
+</figure>
+
 Two related tools share Podman's storage and configuration. **Buildah** builds images; `podman build` uses it. **Skopeo** copies images between registries and archives.
 
 Image references and registries work as in Docker with one difference: Podman does not assume Docker Hub. A **short name** is an image name with no registry in it, such as `nginx`. Podman looks it up through the `unqualified-search-registries` list in `/etc/containers/registries.conf`. Depending on the `short-name-mode` setting, Podman asks you to choose a registry, tries each registry in turn, or refuses. Use fully qualified names such as `docker.io/library/nginx:1.27` in scripts and unit files, so the result never depends on a host's configuration or on a prompt.
@@ -13940,7 +17092,13 @@ For a new install, start at [Prepare the Nodes](#prepare-the-nodes). For a volum
 
 Longhorn is distributed block storage for Kubernetes, built from the local disks of your own nodes. It is a Cloud Native Computing Foundation (CNCF) project. Kubernetes asks for storage with a PersistentVolumeClaim (PVC), a StorageClass picks the provisioner, and the Container Storage Interface (CSI) driver `driver.longhorn.io` turns that request into a Longhorn volume. CSI is the standard plug-in interface that lets Kubernetes use a storage system without code for that system in Kubernetes itself.
 
-Each volume has one **engine** and several **replicas**. The engine is the process that presents the volume to the pod as a block device; it runs on the node where the pod runs. A replica is a full copy of the volume's data on one node. Every write goes to every replica before the engine reports it complete (synchronous replication), and each replica lives on a different node. For example, a 10 GiB PVC with three replicas runs one engine next to the pod and keeps three 10 GiB replica directories on three nodes under `/var/lib/longhorn`. If one node fails, the volume keeps serving from the other two, then rebuilds a third replica on another node.
+Each volume has one **engine** and several **replicas**. The engine is the process that presents the volume to the pod as a block device; it runs on the node where the pod runs. A replica is a full copy of the volume's data on one node. Every write goes to every replica before the engine reports it complete (synchronous replication), and each replica lives on a different node. For example, a 10 GiB PVC with three replicas runs one engine next to the pod and keeps three 10 GiB replica directories on three nodes under `/var/lib/longhorn`. If one node fails, the volume keeps serving from the other two, then rebuilds a third replica on another node. The figure shows this volume and where its backups go.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/longhorn-light.svg" alt="One Longhorn V1 volume with three replicas, as a site plan of three cluster nodes and a backup target outside the cluster. On node 1 the application pod mounts its PersistentVolumeClaim as a block device served over iSCSI by the volume's engine, which runs on the same node as the pod. The engine writes every block to all three replicas, one on each node under /var/lib/longhorn, and reports the write complete only after every replica has it. Separately, a backup copies a snapshot from a replica to the backup target, an S3-compatible, NFS, SMB or Azure Blob store outside the cluster, which is the only copy that survives losing the cluster." width="760" height="406" loading="lazy" />
+  <img class="fig-d" src="/diagrams/longhorn-dark.svg" alt="" aria-hidden="true" width="760" height="406" loading="lazy" />
+  <figcaption>The engine runs on the pod's node and sends every write to all three replicas, one per node, before the write counts as done. Only the backup leaves the cluster, so only the backup survives losing it.</figcaption>
+</figure>
 
 Longhorn runs as several workloads in the `longhorn-system` namespace:
 
@@ -14930,7 +18088,13 @@ Velero does not back up:
 - Resources labeled `velero.io/exclude-from-backup=true`, even when a selector would otherwise match them.
 - Volume data, unless a snapshot path or file system backup applies to that volume. A backup in phase `Completed` can still hold no volume data.
 
-The bucket is the source of truth. Every minute by default, the server reads the backups it finds in the bucket and creates matching Backup resources in the cluster. It also removes `Completed` Backup resources whose files are gone from the bucket. This sync is what makes a restore into a new, empty cluster possible.
+The bucket is the source of truth. Every minute by default, the server reads the backups it finds in the bucket and creates matching Backup resources in the cluster. It also removes `Completed` Backup resources whose files are gone from the bucket. This sync is what makes a restore into a new, empty cluster possible. The figure shows both copy paths and the sync that carries a backup into a second cluster.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/velero-light.svg" alt="How a Velero backup travels from one cluster to another through a shared S3-compatible bucket. 1: in the source cluster, the Velero server, a Deployment in the velero namespace, reads the selected API objects from the API server. 2: it writes them to the bucket as one tarball per backup under backups/&lt;name&gt;/. Separately, the node agent, a DaemonSet with one pod per node, reads volume data and uploads it with Kopia into a repository in the same bucket. 3: in the target cluster, the Velero server reads the bucket every minute and creates a matching Backup resource for each backup it finds. 4: a restore writes the objects back through the target API server, while the target node agent downloads the volume data from the Kopia repository into the new volumes. The bucket is the source of truth that both clusters share." width="760" height="362" loading="lazy" />
+  <img class="fig-d" src="/diagrams/velero-dark.svg" alt="" aria-hidden="true" width="760" height="362" loading="lazy" />
+  <figcaption>API objects and volume data reach the bucket by separate paths: the Velero server writes the tarball, and the node agent uploads volume data with Kopia. The target cluster needs nothing from the source cluster, only the same bucket.</figcaption>
+</figure>
 
 Before you trust a finished backup, confirm what it contains:
 
@@ -16680,6 +19844,12 @@ Several clients drive the same daemon over one socket, `/run/containerd/containe
 
 A **namespace** in this table is containerd's own partition, not a Linux kernel namespace. Each client sees only the images and containers in its namespace. For example, Docker's containers and Kubernetes' pods can share one containerd daemon, and neither sees the other's containers. The kubelet has talked to containerd directly since Kubernetes 1.24 removed **dockershim**, the adapter that let it drive Docker.
 
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/containerd-light.svg" alt="containerd on one Linux node, in three lanes. In the Clients lane, the kubelet talks to containerd over the CRI in the k8s.io namespace, and dockerd, nerdctl and ctr use the native API in the moby and default namespaces. All of them reach the same daemon on containerd.sock. A pod start then runs in order: 1, the kubelet asks containerd over the CRI; 2, containerd pulls the image layers into its content store under /var/lib/containerd; 3, the overlayfs snapshotter unpacks them into a filesystem; 4, containerd starts a shim, containerd-shim-runc-v2. The shim calls runc, the OCI runtime, which creates the container inside the pod, where a pause container holds the pod's network namespace. The shim, not containerd, is the container's parent, so containers keep running when containerd restarts." width="760" height="462" loading="lazy" />
+  <img class="fig-d" src="/diagrams/containerd-dark.svg" alt="" aria-hidden="true" width="760" height="462" loading="lazy" />
+  <figcaption>Every client reaches the same daemon through containerd.sock, each in its own namespace. The red path is a pod start in order; the shim, not containerd, stays the container's parent.</figcaption>
+</figure>
+
 #### Install containerd and Check It Runs
 
 Before you use any client, confirm that containerd is installed, running, and serving the plugins you need. Two packagings are common, and they differ in one setting that matters for Kubernetes:
@@ -17400,7 +20570,13 @@ A CRI-O installation has a few parts you meet in every diagnosis:
 | An OCI runtime | The low-level program that creates a container from an OCI bundle (a directory with the container's root filesystem and its `config.json`). CRI-O calls one for every container, most often `crun` or `runc`. |
 | `crictl` | A command-line client from the separate `cri-tools` project. It speaks the CRI directly, so you use it to read and debug the state that the kubelet manages. |
 
-Every pod starts as a **pod sandbox**: an infrastructure container that runs a minimal **pause image** and holds the network namespace that all containers in the pod share. CRI-O creates the sandbox first, then the pod's real containers inside it. A pod sandbox also needs a network, which a **CNI** (Container Network Interface) plugin provides. So a pullable pause image and a working CNI plugin are both required before any pod can leave `ContainerCreating`.
+Every pod starts as a **pod sandbox**: an infrastructure container that runs a minimal **pause image** and holds the network namespace that all containers in the pod share. CRI-O creates the sandbox first, then the pod's real containers inside it. A pod sandbox also needs a network, which a **CNI** (Container Network Interface) plugin provides. So a pullable pause image and a working CNI plugin are both required before any pod can leave `ContainerCreating`. The figure shows those parts working together as one pod starts.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cri_o-light.svg" alt="How CRI-O starts one pod on a node. 1: the kubelet, or crictl when you debug, calls the crio daemon over the CRI on its socket, /var/run/crio/crio.sock; nothing else drives it. 2: crio pulls the pause image and the app image from a registry and keeps the layers in its image store, which uses the overlay driver. 3: crio runs a CNI plugin, configured in /etc/cni/net.d, which gives the pause container, the pod sandbox, its network namespace. 4: crio starts one conmon process per container. conmon calls the OCI runtime, crun by default, which creates the nginx container, and the nginx container joins the sandbox's network namespace. conmon, not crio, holds each container, so restarting crio leaves containers running." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cri_o-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Only CRI clients drive crio. Notice that conmon, not crio, holds each container, and that the pod needs both a pulled pause image and the CNI plugin's network before its app container can join the sandbox.</figcaption>
+</figure>
 
 #### Deploy CRI-O
 
@@ -18029,7 +21205,13 @@ A fifth daemon, RGW (RADOS Gateway), runs only when you create a CephObjectStore
 
 Two more pieces sit between Ceph and your pods. The **CSI drivers** (Container Storage Interface) create volumes in Ceph when a PersistentVolumeClaim (PVC) asks for one, and mount them on the node where the pod runs. Since Rook v1.20, a separate component, the **ceph-csi-operator**, runs those drivers, so a working install has the Rook operator, the ceph-csi-operator, and the drivers.
 
-Here is a concrete example. A CephCluster asks for three mons and for the disks that match a device filter on three nodes. Rook starts three mon pods that form a quorum, finds the matching disks, and starts one OSD pod per disk. A CephBlockPool named `ceph-blockpool` with `replicated.size: 3` and `failureDomain: host` spans those OSDs. Rook connects it to a StorageClass named `ceph-block`. Any PVC that names that StorageClass gets a block volume with three copies on three different hosts, so the volume survives the loss of any one host.
+Here is a concrete example. A CephCluster asks for three mons and for the disks that match a device filter on three nodes. Rook starts three mon pods that form a quorum, finds the matching disks, and starts one OSD pod per disk. A CephBlockPool named `ceph-blockpool` with `replicated.size: 3` and `failureDomain: host` spans those OSDs. Rook connects it to a StorageClass named `ceph-block`. Any PVC that names that StorageClass gets a block volume with three copies on three different hosts, so the volume survives the loss of any one host. The figure shows this example on three nodes.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/rook-light.svg" alt="A Rook cluster as a site plan: a Kubernetes strip behind three storage nodes. You install the charts with Helm, which writes the CephCluster and CephBlockPool custom resources to the API server. The Rook operator watches the API server for those resources, starts one mon on each node and one OSD per matching disk, and runs Ceph commands against the mons to create the pool. The three mons hold the cluster map, and two of the three must agree for the cluster to accept changes. When a PVC names the ceph-block StorageClass, the RBD CSI driver asks Ceph for a new volume and maps it on the node where the app pod runs. The pod writes to an OSD, which copies the data to OSDs on the other two hosts, so the volume keeps three copies on three different hosts." width="760" height="484" loading="lazy" />
+  <img class="fig-d" src="/diagrams/rook-dark.svg" alt="" aria-hidden="true" width="760" height="484" loading="lazy" />
+  <figcaption>The operator only watches the API and talks to the mons; your data never passes through it. One write from the pod lands on an OSD, which copies it to OSDs on the other two nodes.</figcaption>
+</figure>
 
 #### Deploy Rook
 
@@ -18869,6 +22051,14 @@ Follow one request. A laptop has the address `10.0.0.5` on the subnet `10.0.0.0/
 4. **Transport.** TCP (Transmission Control Protocol) opens a connection to **port** 443 on `10.20.30.40` with a three-step handshake: SYN, SYN-ACK, ACK. The port number picks which program on the server receives the data.
 5. **Filtering and translation.** Firewalls along the path accept or drop the packet. A NAT (Network Address Translation) device may rewrite the laptop's private source address to a public one, and remember the mapping so replies return to the laptop.
 6. **Application.** TLS (Transport Layer Security) encrypts the session, and HTTP carries the request. See [the TLS Certificates manual](/docs/tls_certificates/) for the certificate side.
+
+The figure shows the same trip, with each numbered step at the place where it happens.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/networking-light.svg" alt="One request, curl https://portal.example.org/, as a site plan. The upper slab is the LAN 10.0.0.0/24 with the laptop at 10.0.0.5, a DNS resolver the laptop learned from DHCP, and the default gateway at 10.0.0.1. The lower slab is the remote network with the server portal.example.org at 10.20.30.40. 1: the laptop asks the DNS resolver on port 53 for the name and gets 10.20.30.40. 2: the kernel's route lookup finds that address is not on the local subnet, so the packet goes to the gateway. 3: ARP finds the gateway's MAC address, and the laptop sends it the packet in a frame. 4: TCP opens a connection to port 443 on the server through the gateway. 5: where the packet leaves the subnet, a firewall accepts or drops it and NAT may rewrite the private source address, remembering the mapping so replies return to the laptop. 6: TLS, then HTTP, run inside the TCP connection." width="760" height="503" loading="lazy" />
+  <img class="fig-d" src="/diagrams/networking-dark.svg" alt="" aria-hidden="true" width="760" height="503" loading="lazy" />
+  <figcaption>The DNS question goes to a resolver on the LAN, but the request itself leaves the subnet only through the gateway. Every step that can fail sits at one place on this path, which is why troubleshooting walks it in order.</figcaption>
+</figure>
 
 Each step belongs to a layer. To troubleshoot, you find the first layer that fails:
 
@@ -20037,6 +23227,619 @@ Subnet sizes to remember:
 - [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html) and [RFC 3927](https://www.rfc-editor.org/rfc/rfc3927.html): /31 point-to-point links and IPv4 link-local addresses.
 
 
+### How DNS Works Field Manual
+
+:::tip[Fast answers]
+- `dig <name>`: what your configured resolver answers, with the response code and how many seconds each record may still be cached.
+- `dig @<server> <name>`: what one specific DNS server answers. Ask two servers and compare.
+- `dig +trace <name>`: walks from the root servers down to the servers that own the name, without your resolver's cache. Shows where a delegation breaks.
+- `resolvectl query <name>` on Linux with systemd-resolved (the local resolver service on many systemd distributions), `getent hosts <name>` on any Linux, `dscacheutil -q host -a name <name>` on macOS: what applications on this host get, including the hosts file.
+- `kubectl exec -n <namespace> <pod> -- nslookup <name>`: what a pod gets. Needs a cluster, and `nslookup` in the container image.
+- **Propagation is caching.** A change is live on the authoritative servers at once. Everyone else sees it when their cached copy expires, after at most the record's old TTL (time to live).
+:::
+
+#### About This Manual
+
+This quick guide explains what happens when a program looks up a name: the servers involved, the records they return, the caches between them, DNS inside Kubernetes, private and secure DNS, and the failures you meet most. Running a DNS server belongs to [the CoreDNS manual](/docs/coredns/), and the host resolver commands to [Name Resolution in the Networking manual](/docs/networking/#name-resolution) and [the Linux and systemd manual](/docs/linux_systemd/#check-addresses-ports-and-dns). You need a shell with `dig`, and Docker for the lab. If a name fails right now, go to [When It Breaks](#when-it-breaks). To learn the path, read [What Happens When a Program Looks Up a Name](#what-happens-when-a-program-looks-up-a-name), then run [the lab](#deploy-a-dns-lab).
+
+The protocol facts were checked against RFC 1034, 1035, 2308, 4033, 7858, 8484 and 8659, the IANA root servers page, and the Kubernetes v1.37 and CoreDNS documentation on 2026-12-13. The lab and the trace were run that day with **CoreDNS 1.15.0** (released 2026-10-21) and **dig 9.20.30** on Alpine 3.25.0.
+
+#### Why This Exists
+
+Almost every connection starts with a name lookup, so a DNS fault looks like many other faults: a timeout, "host not found", a slow first request, or traffic that goes to an old server. DNS is a short chain of questions and caches. When you know each link, two or three commands tell you which one failed.
+
+#### What Happens When a Program Looks Up a Name
+
+DNS (the Domain Name System) turns a name such as `www.example.org` into data a program needs, most often an IP address. No single server knows every name. Each part of the name belongs to a different set of servers, and a lookup asks them in turn, from the right end of the name to the left.
+
+A browser opens `https://www.example.org/`. Here is the lookup:
+
+1. **The application asks the operating system.** The browser calls the system resolver library, for example `getaddrinfo()`. It does not speak DNS itself.
+2. **The stub resolver checks local sources.** The library and any local resolver service form the **stub resolver**, a small client that cannot find names on its own. It checks the hosts file (`/etc/hosts`) and its cache. If either has the answer, the lookup ends here.
+3. **The stub asks a recursive resolver.** It sends one question to the server in its configuration, such as the office DNS server or a cloud provider's resolver. A **recursive resolver** does the remaining work and returns a final answer.
+4. **The recursive resolver asks a root server.** The root does not know `www.example.org`. It returns a **referral**: the servers for `org`, the top-level domain (TLD).
+5. **It asks a TLD server, then the domain's servers.** A `.org` server refers it to the servers for `example.org`. Those servers are **authoritative**: they hold the real records. One answers: `www.example.org` is `192.0.2.10`, and you may keep this answer for 300 seconds.
+6. **The answer returns and is cached at each level.** The recursive resolver caches the answer and the referrals; the stub and the browser may cache it too. Each cache keeps it until its **TTL** (time to live, in seconds) runs out.
+
+The next lookup for `www.example.org` from any client of that resolver stops at step 3. A lookup for `mail.example.org` skips the root and `.org`, because the resolver already knows the `example.org` servers.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/how_dns_works-light.svg" alt="One DNS lookup for www.example.org. 1: the application asks the stub resolver on the same machine. 2: the stub resolver asks a recursive resolver. 3: the recursive resolver asks a root server, which refers it to the .org servers. 4: the .org servers refer it to the example.org name servers. 5: the authoritative server answers with the address and a TTL. The answer travels back the same way and is cached at the recursive resolver and the stub resolver until its TTL runs out." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/how_dns_works-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Only the recursive resolver walks the hierarchy. Root and .org servers answer with referrals, not addresses; the domain's own servers give the final answer, and caches keep it for its TTL.</figcaption>
+</figure>
+
+##### See the Path With `dig +trace`
+
+`dig +trace` makes `dig` walk the path itself, from the root down, following every referral. It uses your configured resolver mainly to get the list of root servers. The `+nodnssec` option hides signature records. Trace a real public name:
+
+```console
+$ dig +trace +nodnssec www.example.org
+```
+
+The output, trimmed. Server lists are shortened, and addresses appear as `<address>` because they change:
+
+```text
+.			511964	IN	NS	a.root-servers.net.
+.			511964	IN	NS	m.root-servers.net.
+;; Received 239 bytes from <address>#53(<address>) in 45 ms
+
+org.			172800	IN	NS	v2n1.pir-ns.org.
+;; Received 429 bytes from <address>#53(l.root-servers.net) in 58 ms
+
+example.org.		3600	IN	NS	katelyn.ns.cloudflare.com.
+;; Received 103 bytes from <address>#53(v2n1.pir-ns.org) in 30 ms
+
+www.example.org.	300	IN	A	<address>
+;; Received 76 bytes from <address>#53(katelyn.ns.cloudflare.com) in 28 ms
+```
+
+Read it in four blocks: your resolver listed the 13 root servers, `a` to `m`; a root server referred `dig` to the `.org` servers; a `.org` server referred it to the `example.org` servers; one of those answered. The second column is the TTL. If the trace stops after the first block, your local resolver did not return the root list, as some VPN (virtual private network) and container resolvers do not. Name one that does: `dig +trace @<resolver> <name>`.
+
+#### Who Answers: Recursive and Authoritative Servers
+
+The lookup used two kinds of server, and much confusion comes from mixing them up. A **recursive resolver** answers any question for its clients by asking other servers and caching what it learns. An **authoritative server** answers only for the zones it holds, from its own data. In `dig` output, the `aa` (authoritative answer) flag means the server answered from its own data, and `ra` (recursion available) means it offers recursion.
+
+##### Zones and Delegation
+
+A **zone** is a part of the name tree managed by one set of authoritative servers, such as `example.org` and the names under it. Its top, `example.org` itself, is the **zone apex**. A **delegation** hands a subtree to other servers with NS (name server) records in the parent zone. To give `lab.example.org` to another team, the `example.org` owner adds:
+
+```text
+lab.example.org.      3600  IN  NS  ns1.lab.example.org.
+```
+
+Now the `example.org` servers answer questions about `app.lab.example.org` with a referral to `ns1.lab.example.org`. The root delegates `org` the same way, and `org` delegates `example.org`.
+
+##### Glue Records
+
+Here the server's name sits inside the zone it serves: to reach `ns1.lab.example.org`, a resolver needs an address that lives in `lab.example.org`. The parent solves this with a **glue record**, a copy of the server's address kept next to the NS record:
+
+```text
+ns1.lab.example.org.  3600  IN  A   192.0.2.53
+```
+
+The parent returns the glue in the additional section of the referral. Missing or wrong glue makes the child zone unreachable, and lookups fail with `SERVFAIL`, the response code for "the resolver could not get an answer".
+
+##### The SOA Record
+
+Every zone has one **SOA** (start of authority) record at its apex. It describes the zone, not a host:
+
+```text
+example.org. 3600 IN SOA ns1.example.org. hostmaster.example.org. 2026121301 3600 600 86400 300
+```
+
+| Field | Example | Meaning |
+| --- | --- | --- |
+| Primary server | `ns1.example.org.` | Where the zone is edited |
+| Contact | `hostmaster.example.org.` | An email address; the first `.` stands for `@` |
+| Serial | `2026121301` | Zone version. Secondary servers copy the zone when it goes up |
+| Refresh, retry, expire | `3600 600 86400` | Seconds that control how secondary servers copy the zone |
+| Minimum | `300` | Upper limit on how long resolvers cache "this name does not exist" |
+
+The last field matters most in operations; [Negative Caching](#negative-caching) explains why.
+
+#### Record Types and When to Use Each
+
+Each record has a name, a TTL, a type and data. These are the types you meet in platform work:
+
+| Type | Holds | Use It For |
+| --- | --- | --- |
+| `A` | An IPv4 address | Pointing a name at a server |
+| `AAAA` | An IPv6 address | The same for IPv6. Publish it only if the service answers on IPv6 |
+| `CNAME` | Another name (an alias) | Pointing a name at a name someone else manages, such as a load balancer |
+| `MX` | Priority and mail server name | Where other mail servers deliver mail for the domain |
+| `TXT` | Free text | SPF (Sender Policy Framework, the servers allowed to send mail for the domain), and proof of domain control for certificate authorities and cloud services |
+| `NS` | A name server name | Delegating a zone, and listing a zone's own servers |
+| `SOA` | Zone settings | One per zone, at the apex |
+| `SRV` | Priority, weight, port and target | Finding a service and its port, such as `_ldap._tcp.example.org`. Kubernetes publishes these for named Service ports |
+| `PTR` | A name | Reverse lookups. `192.0.2.10` is looked up as `10.2.0.192.in-addr.arpa`, a zone the owner of the address block controls |
+| `CAA` | Certificate authority names | Which certificate authorities may issue certificates for the domain |
+
+A **CAA** (Certification Authority Authorization) record such as `example.org. IN CAA 0 issue "letsencrypt.org"` lets only that authority issue. Public certificate authorities must check CAA first, so a forgotten CAA record often explains a failed automated certificate request. The ACME (Automatic Certificate Management Environment) DNS-01 challenge, which proves control of a name with a TXT record at `_acme-challenge.<name>`, also depends on DNS. See [Using the DNS-01 Challenge](/docs/cert_manager/#using-the-dns-01-challenge), [How Caddy Proves It Controls a Name](/docs/caddy/#how-caddy-proves-it-controls-a-name), and [the TLS Certificates manual](/docs/tls_certificates/) for the certificates themselves.
+
+##### The CNAME Rules
+
+A CNAME says "this name is another name; ask about that one". Three rules follow:
+
+- **A CNAME cannot sit beside other records at the same name** (RFC 1034). If `shop.example.org` is a CNAME, it cannot also have an A, MX or TXT record.
+- **A CNAME cannot sit at the zone apex**, because the apex always has SOA and NS records. To point a bare domain at a provider's name, use your DNS provider's ALIAS record or CNAME flattening. These are provider features, not standard types: the provider resolves the target and publishes plain A and AAAA records.
+- **MX and NS records must point at names with address records, not at a CNAME** (RFC 2181).
+
+#### Caching, TTLs and Propagation
+
+Caching makes DNS fast and makes changes slow to appear. Each cache counts a record's TTL down and must ask again at zero. When people say a change is "propagating", nothing is being pushed. The authoritative servers serve the new record at once; resolvers that cached the old one keep it until their copy expires. `dig` shows the remaining seconds in the second column, and [the lab](#watch-a-cached-answer-count-down) shows it counting down.
+
+##### Negative Caching
+
+Resolvers also cache "no". For a name that does not exist, the authoritative server returns `NXDOMAIN` (the response code for "no such name") with the zone's SOA record in the authority section. RFC 2308 says resolvers cache that answer for the smaller of the SOA record's TTL and its minimum field. The same applies to `NODATA`: the name exists, but has no record of the type asked for.
+
+The trap: someone asks for `new.example.org` before you create it, and the SOA minimum is 3600. You add the record a minute later, and those resolvers keep answering "does not exist" for up to an hour. Where you add names often, keep the minimum short, such as 300 seconds. Keep the SOA record's own TTL no higher than its minimum too, because not every server applies the "smaller of the two" rule: CoreDNS 1.15.0 serves and caches the SOA with its own TTL even when the minimum is smaller. [The Negative-Cache Trap](/docs/coredns/#the-negative-cache-trap) shows how to clear a cached denial from CoreDNS.
+
+##### Plan a Migration With TTLs
+
+When you move a service to a new address, the TTL decides how long clients keep using the old one:
+
+1. At least one old TTL before the move, lower the TTL to 300 or 60 seconds, so every cache picks up the short value.
+2. Make the change. Clients move within the short TTL.
+3. Keep the old address serving for a while, because some clients ignore TTLs.
+4. When the new address is stable, raise the TTL again, for example to 3600. Short TTLs mean more queries and more waiting on lookups.
+
+##### Caches That Do Not Follow the TTL
+
+Some caches keep records longer or shorter than the TTL:
+
+- **Resolvers with limits.** Many cap TTLs. CoreDNS's `cache` plugin caps positive answers at 3600 seconds and negative answers at 1800 by default.
+- **Application caches.** The Java runtime caches lookups for the time in its `networkaddress.cache.ttl` security property; `-1` means forever.
+- **Open connections.** A program keeps using an existing connection, and connection pools can keep connections open for hours. DNS is asked again only for a new connection.
+- **Hosts files.** An `/etc/hosts` entry wins over DNS on most systems and never expires.
+
+#### DNS Inside Kubernetes
+
+Pods use the same chain, with the cluster DNS server, usually CoreDNS, as their recursive resolver. Two settings make pods different: a list of search domains, and `ndots`, which decides when the list is used.
+
+##### What a Pod's `resolv.conf` Says
+
+The kubelet, the agent on each node, writes `/etc/resolv.conf` into each pod. With the default DNS policy, `ClusterFirst`, a pod in the `prod` namespace gets something like:
+
+```text
+nameserver 10.96.0.10
+search prod.svc.cluster.local svc.cluster.local cluster.local
+options ndots:5
+```
+
+`nameserver` is the address of the `kube-dns` Service in front of CoreDNS. `search` lists the **search domains**, suffixes the stub resolver tries adding to a name. `ndots:5` means a name with fewer than five dots is tried with each search domain first and only then as written. The default in glibc, the C library behind most Linux resolvers, is `ndots:1`.
+
+A Service `web` in namespace `prod` has the full name `web.prod.svc.cluster.local`, and CoreDNS answers it from the Kubernetes API. A pod in `prod` can ask for `web`, because the first search domain completes it. A pod in another namespace asks for `web.prod`. [Kubernetes Service Discovery](/docs/coredns/#kubernetes-service-discovery) lists every cluster record, and the [Kubernetes manual](/docs/kubernetes/#names-do-not-resolve-inside-pods) has the in-cluster checks.
+
+##### Why `ndots:5` Multiplies Lookups
+
+`www.example.org` has two dots, fewer than five, so a pod in `prod` tries every search domain first. One lookup becomes four queries, and twice that when the pod asks for both A and AAAA records:
+
+```text
+www.example.org.prod.svc.cluster.local.   NXDOMAIN
+www.example.org.svc.cluster.local.        NXDOMAIN
+www.example.org.cluster.local.            NXDOMAIN
+www.example.org.                          NOERROR
+```
+
+Search domains inherited from the node add more. The fixes, smallest first:
+
+- **Write external names with a trailing dot**, such as `www.example.org.`, so the search list is skipped. Some HTTP and TLS libraries reject a trailing dot, so test your client.
+- **Lower `ndots` for the workload** with `dnsConfig`. With `ndots:2`, `www.example.org` is tried as written first, and short names such as `web` still work:
+
+```yaml
+spec:
+  dnsConfig:
+    options:
+      - name: ndots
+        value: "2"
+```
+
+- **Run NodeLocal DNSCache**, a cache on every node. It answers the extra queries locally, which removes most of the delay and the connection tracking drops behind lookup timeouts. See [Scaling and NodeLocal DNSCache](/docs/coredns/#scaling-and-nodelocal-dnscache).
+
+#### Private Names, Split DNS and Secure DNS
+
+Internal networks often need different answers from the public internet, and protection for the answers. The linked CoreDNS sections show the configuration for each idea here.
+
+##### Private and Split DNS
+
+A **private zone** holds names only internal clients can resolve, such as `db.internal.example.org`. **Split DNS** (split horizon) gives the same name different answers by client: `portal.example.org` is `10.0.0.20` on the office network and `192.0.2.20` for everyone else. It works only if every client asks the right server. A laptop on a VPN, or a container that bypasses the host resolver, gets the wrong view: a wrong address or `NXDOMAIN` for a name that works for others. See [Split-Horizon by Listen Address](/docs/coredns/#split-horizon-by-listen-address), [Serve Private Names Without Leaking Misses](/docs/coredns/#serve-private-names-without-leaking-misses) and [Route One Zone From `systemd-resolved`](/docs/coredns/#route-one-zone-from-systemd-resolved).
+
+##### DNSSEC: What It Proves and What It Does Not
+
+DNSSEC (DNS Security Extensions, RFC 4033) adds signatures to records. The zone owner signs its records, and the parent zone publishes a fingerprint of the child's key, so a **validating resolver** can check a chain of signatures from the root down. If the check passes, it sets the `ad` (authenticated data) flag; if it fails, it returns `SERVFAIL`.
+
+DNSSEC proves that an answer came from the zone owner unchanged, and it can prove that a name does not exist. It does not encrypt, so anyone on the path sees the names you ask for. It does not prove the data is correct: a wrong address is signed like a right one. It does not protect the hop from a validating resolver to a stub that does not validate. The common failure is a broken chain after a key change or a move to a new DNS provider: every validating resolver then returns `SERVFAIL` for the whole zone, as [SERVFAIL for a Name That Should Work](#servfail-for-a-name-that-should-work) shows.
+
+##### Encrypted DNS: DoT and DoH
+
+Classic DNS is plain text over UDP or TCP port 53. **DNS over TLS** (DoT, RFC 7858) carries it inside TLS (Transport Layer Security) on port 853. **DNS over HTTPS** (DoH, RFC 8484) carries it inside HTTPS, normally on port 443. Both hide queries from the network between client and resolver, and authenticate the resolver with a certificate; neither hides them from the resolver. An application with its own DoH setting, such as some browsers, may skip the system resolver, so private names fail in that application only. See [Forward Over DNS over TLS](/docs/coredns/#forward-over-dns-over-tls) and [Names Resolve With `dig` but Not in the Browser](/docs/coredns/#names-resolve-with-dig-but-not-in-the-browser).
+
+#### Deploy a DNS Lab
+
+DNS servers are deployed with Helm, plain manifests or Docker Compose in [Deploy CoreDNS](/docs/coredns/#deploy-coredns). This guide has no software of its own, so this section builds a small lab instead, to show delegation, caching and negative answers on your machine:
+
+| Container | Address | Role |
+| --- | --- | --- |
+| `dnsguide-parent` | `10.53.0.10` | Authoritative for `example.org`; delegates `lab.example.org` |
+| `dnsguide-child` | `10.53.0.11` | Authoritative for `lab.example.org` |
+| `dnsguide-resolver` | `10.53.0.12` | Caching forwarder that clients ask |
+
+You need Docker and a free `10.53.0.0/24` network. Nothing touches a cluster, and only the image pulls reach the internet.
+
+##### Build the Lab
+
+Make an empty working directory with subdirectories `parent`, `child` and `resolver`. Save this as `parent/Corefile`; it serves one zone file and logs each query:
+
+```text
+example.org:53 {
+    file /etc/coredns/db.example.org
+    log
+    errors
+}
+```
+
+Save the parent zone as `parent/db.example.org`. The `lab` NS record is the delegation, and the `ns1.lab` A record is its glue. The SOA's own TTL equals its minimum, 30 seconds:
+
+```text
+$ORIGIN example.org.
+$TTL 60
+@        30 IN SOA ns1.example.org. hostmaster.example.org. 2026121301 3600 600 86400 30
+@           IN NS  ns1.example.org.
+ns1         IN A   10.53.0.10
+www         IN A   192.0.2.10
+lab         IN NS  ns1.lab.example.org.
+ns1.lab     IN A   10.53.0.11
+```
+
+Save `child/Corefile`:
+
+```text
+lab.example.org:53 {
+    file /etc/coredns/db.lab.example.org
+    log
+    errors
+}
+```
+
+Save the child zone as `child/db.lab.example.org`:
+
+```text
+$ORIGIN lab.example.org.
+$TTL 60
+@        30 IN SOA ns1.lab.example.org. hostmaster.example.org. 2026121301 3600 600 86400 30
+@           IN NS  ns1.lab.example.org.
+ns1         IN A   10.53.0.11
+app         IN A   192.0.2.20
+```
+
+Save `resolver/Corefile`. It forwards every question to the parent and caches answers for at most 300 seconds:
+
+```text
+.:53 {
+    forward . 10.53.0.10
+    cache 300
+    log
+    errors
+}
+```
+
+Write a Dockerfile for a client image with `dig`:
+
+```console
+$ printf 'FROM alpine:3.25.0\nRUN apk add -q --no-cache bind-tools\n' > Dockerfile.dig
+```
+
+Build it:
+
+```console
+$ docker build -q -t dnsguide-dig:local -f Dockerfile.dig .
+```
+
+Create the lab network:
+
+```console
+$ docker network create --subnet 10.53.0.0/24 dnsguide
+```
+
+Start the parent server:
+
+```console
+$ docker run -d --name dnsguide-parent --network dnsguide --ip 10.53.0.10 -v "$PWD/parent:/etc/coredns:ro" coredns/coredns:1.15.0 -conf /etc/coredns/Corefile
+```
+
+Start the child server:
+
+```console
+$ docker run -d --name dnsguide-child --network dnsguide --ip 10.53.0.11 -v "$PWD/child:/etc/coredns:ro" coredns/coredns:1.15.0 -conf /etc/coredns/Corefile
+```
+
+Start the resolver:
+
+```console
+$ docker run -d --name dnsguide-resolver --network dnsguide --ip 10.53.0.12 -v "$PWD/resolver:/etc/coredns:ro" coredns/coredns:1.15.0 -conf /etc/coredns/Corefile
+```
+
+Check that all three run. If one is missing, `docker logs <container>` names the zone file line it rejected:
+
+```console
+$ docker ps --filter name=dnsguide --format '{{.Names}}\t{{.Status}}'
+```
+
+##### Follow a Delegation by Hand
+
+Ask the parent about a name in the child zone, the way a recursive resolver walks the tree. The `+norec` option asks the server not to recurse:
+
+```console
+$ docker run --rm --network dnsguide dnsguide-dig:local dig +norec @10.53.0.10 app.lab.example.org
+```
+
+The output, trimmed:
+
+```text
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 47131
+;; flags: qr; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 2
+
+;; AUTHORITY SECTION:
+lab.example.org.	60	IN	NS	ns1.lab.example.org.
+
+;; ADDITIONAL SECTION:
+ns1.lab.example.org.	60	IN	A	10.53.0.11
+```
+
+That is a referral: no answer and no `aa` flag, the child's NS record in the authority section, and the glue in the additional section. Follow it to the child, which answers as the owner:
+
+```console
+$ docker run --rm --network dnsguide dnsguide-dig:local dig +noall +answer @10.53.0.11 app.lab.example.org
+```
+
+```text
+app.lab.example.org.	60	IN	A	192.0.2.20
+```
+
+##### Watch a Cached Answer Count Down
+
+Ask the resolver, the way a client does:
+
+```console
+$ docker run --rm --network dnsguide dnsguide-dig:local dig +noall +answer @10.53.0.12 www.example.org
+```
+
+```text
+www.example.org.	60	IN	A	192.0.2.10
+```
+
+Wait 15 seconds and run the same command again:
+
+```text
+www.example.org.	45	IN	A	192.0.2.10
+```
+
+The resolver answered from its cache, and the TTL shows how long its copy stays valid. The parent's log shows a single query from the resolver at `10.53.0.12`:
+
+```console
+$ docker logs dnsguide-parent 2>&1 | grep www
+```
+
+```text
+[INFO] 10.53.0.12:41659 - 39745 "A IN www.example.org. udp 44 false 1232" NOERROR qr,aa,rd 104 0.00005325s
+```
+
+If you changed `www` in the parent zone now, the resolver's clients would see the old address for up to 45 more seconds. That is propagation.
+
+##### See a Negative Answer and Its SOA
+
+Ask the resolver for a name that does not exist:
+
+```console
+$ docker run --rm --network dnsguide dnsguide-dig:local dig @10.53.0.12 nosuch.example.org
+```
+
+The output, trimmed:
+
+```text
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 56905
+
+;; AUTHORITY SECTION:
+example.org.		30	IN	SOA	ns1.example.org. hostmaster.example.org. 2026121301 3600 600 86400 30
+```
+
+The SOA names the zone that said no, `example.org`, and its TTL is how long the "no" is cached. Ask again 10 seconds later, printing only the authority section:
+
+```console
+$ docker run --rm --network dnsguide dnsguide-dig:local dig +noall +authority @10.53.0.12 nosuch.example.org
+```
+
+```text
+example.org.		20	IN	SOA	ns1.example.org. hostmaster.example.org. 2026121301 3600 600 86400 30
+```
+
+If you added `nosuch` to the zone now, the resolver would keep answering `NXDOMAIN` for up to 20 more seconds.
+
+##### Remove the Lab
+
+This deletes the three lab containers and their logs:
+
+```console
+$ docker rm -f dnsguide-parent dnsguide-child dnsguide-resolver
+```
+
+Remove the network:
+
+```console
+$ docker network rm dnsguide
+```
+
+Remove the client image:
+
+```console
+$ docker image rm dnsguide-dig:local
+```
+
+The lab teaches; it is not a production design. A production DNS service needs at least two servers per zone, monitoring and a change process, as [the CoreDNS manual](/docs/coredns/) describes.
+
+#### When It Breaks
+
+Find which link fails before you change anything: the application, the stub resolver, the recursive resolver or the authoritative servers. The `dig` status is the first clue. `NXDOMAIN` means a server says the name does not exist, `SERVFAIL` means the resolver could not get an answer, and a timeout means no server replied. [Split Name Resolution Into Two Tests](/docs/platform_triage/#split-name-resolution-into-two-tests) places these checks in a wider incident.
+
+##### Works by IP but Not by Name
+
+`curl http://192.0.2.10/` works and `curl http://www.example.org/` fails with "could not resolve host". The network is fine; name resolution is not. Resolve the name the way applications do:
+
+```console
+$ getent hosts www.example.org
+```
+
+Ask the configured DNS server directly, without the host's cache and search list:
+
+```console
+$ dig @<resolver> www.example.org
+```
+
+If `dig` answers and `getent` fails, the fault is on the host; see the next section. If `dig` fails too, read its status and use the sections below. [Works by IP, Fails by Name](/docs/networking/#works-by-ip-fails-by-name) has the systemd-resolved checks.
+
+##### Works With `dig` but Not in the Application
+
+`dig` talks straight to a DNS server. Applications use the system library, which also reads the hosts file, the search list and the name service switch (`/etc/nsswitch.conf`, the order of sources such as `files` and `dns`). Likely causes, in order: an old `/etc/hosts` entry; a search domain that changes a short name; an application cache, as in [Caches That Do Not Follow the TTL](#caches-that-do-not-follow-the-ttl); or the application runs in a container or uses its own DoH resolver.
+
+Look for the name in the hosts file:
+
+```console
+$ grep -n 'www.example.org' /etc/hosts
+```
+
+Read the source order:
+
+```console
+$ grep '^hosts' /etc/nsswitch.conf
+```
+
+Read the nameservers, search list and options:
+
+```console
+$ cat /etc/resolv.conf
+```
+
+Fix or remove a stale hosts entry, use the full name with a trailing dot where the application allows, and restart an application that holds a cached answer. For a container, read the `resolv.conf` inside it, not the host's.
+
+##### Lookups Are Slow
+
+The first request takes seconds and later ones are fast. Likely causes, in order: the first `nameserver` is unreachable, so each lookup waits for the glibc timeout (5 seconds by default) before trying the next; `ndots` and the search list add failed queries; or AAAA (IPv6) queries get no reply while A queries work. Time a lookup through the system library:
+
+```console
+$ time getent ahosts www.example.org
+```
+
+Query the resolver for the AAAA record. A fast A query and a slow AAAA query points at IPv6:
+
+```console
+$ dig AAAA @<resolver> www.example.org
+```
+
+Remove or repair the unreachable resolver, and reduce search list queries as in [Why `ndots:5` Multiplies Lookups](#why-ndots5-multiplies-lookups). For AAAA timeouts, fix the firewall or device that drops them; as a stopgap on glibc hosts, `options single-request-reopen` in `resolv.conf` sends the A and AAAA queries one after the other.
+
+##### SERVFAIL for a Name That Should Work
+
+The resolver tried and could not answer. Likely causes, in order: its upstream or the path to it is down; the delegation is broken, with parent NS or glue records that point at servers that do not answer for the zone; or DNSSEC validation failed. The `+cd` (checking disabled) option makes a validating resolver return the answer even if signatures fail:
+
+```console
+$ dig +cd @<resolver> www.example.org
+```
+
+If `+cd` returns an answer and a normal query returns `SERVFAIL`, the DNSSEC chain is broken. Newer `dig` versions also print an `EDE` line (Extended DNS Error, RFC 8914), such as `EDE: 9 (DNSKEY Missing)`. Only the zone owner can fix the signatures or the parent's fingerprint record. If `+cd` fails too, follow the delegation without a cache:
+
+```console
+$ dig +trace www.example.org
+```
+
+The trace stops at the broken step. Servers that time out, or answer without the `aa` flag, mean a broken delegation: correct the NS and glue records at the parent, usually through the domain registrar. If the trace works but your resolver fails, the resolver or its upstream is at fault; for CoreDNS, see [Every Outside Name Returns SERVFAIL](/docs/coredns/#every-outside-name-returns-servfail).
+
+##### The Old Address Will Not Go Away
+
+You changed a record and some clients still use the old address. Likely causes, in order: resolvers hold the old record until its TTL runs out; a negative answer was cached before you created the name; or a client, application or hosts file keeps its own copy. Find the zone's authoritative servers:
+
+```console
+$ dig +short NS example.org
+```
+
+Confirm that one of them serves the new data:
+
+```console
+$ dig +noall +answer @<authoritative-server> www.example.org
+```
+
+Ask the clients' resolver. The TTL column is how many seconds its old copy has left:
+
+```console
+$ dig +noall +answer @<resolver> www.example.org
+```
+
+If the authoritative answer is old, fix the zone and check that the SOA serial went up. If only the resolver is old, wait out the TTL or flush that resolver. On a client with systemd-resolved, flush the local cache:
+
+```console
+$ sudo resolvectl flush-caches
+```
+
+On macOS, run `sudo dscacheutil -flushcache` and then `sudo killall -HUP mDNSResponder`. Restart applications that cache lookups, and next time follow [Plan a Migration With TTLs](#plan-a-migration-with-ttls).
+
+##### NXDOMAIN for a Name That Exists
+
+The record is in your DNS provider or zone file, and clients get `NXDOMAIN`. Likely causes, in order: a negative answer cached before the record existed; the record is in a different zone from the one clients reach, such as a zone at an old provider or a private zone with the same name; a search domain changed the name; or split DNS sends this client to a server without the name. Read which zone denied it, from the SOA in the authority section:
+
+```console
+$ dig @<resolver> www.example.org | grep -E 'status|SOA'
+```
+
+If the SOA names a primary server that differs from what `dig +short NS example.org` lists, the client asks the wrong servers: fix the delegation or the client's split DNS routing. If it is the right zone, the denial is cached for the SOA's TTL; wait or flush as in the previous section. To rule out a search domain, retry with the full name and a trailing dot. In Kubernetes, also see [Pods Cannot Resolve Service Names](/docs/coredns/#pods-cannot-resolve-service-names).
+
+#### Quick Reference
+
+| Command | What It Tells You or Does |
+| --- | --- |
+| `dig <name>` | The resolver's answer, status and remaining TTL |
+| `dig @<server> <name>` | One specific server's answer |
+| `dig +noall +answer <name>` | Answer records with TTLs only |
+| `dig +trace <name>` | Each referral from the root down, without your resolver's cache |
+| `dig +norec @<server> <name>` | What a server knows itself; shows referrals |
+| `dig +cd @<resolver> <name>` | The answer with DNSSEC validation off |
+| `dig +short NS <zone>` | A zone's authoritative servers |
+| `dig -x <address>` | Reverse lookup (PTR) |
+| `getent hosts <name>` | What Linux applications get, including `/etc/hosts` |
+| `resolvectl query <name>` | What systemd-resolved returns |
+| `dscacheutil -q host -a name <name>` | What macOS applications get |
+| `kubectl exec -n <namespace> <pod> -- cat /etc/resolv.conf` | A pod's nameserver, search list and `ndots` |
+| `sudo resolvectl flush-caches` | Empty the systemd-resolved cache |
+| `sudo dscacheutil -flushcache` then `sudo killall -HUP mDNSResponder` | Empty the macOS caches |
+
+| Item | Value |
+| --- | --- |
+| Ports | DNS 53 (UDP and TCP), DNS over TLS 853, DNS over HTTPS 443 |
+| Kubernetes pod default | `ndots:5`, search `<namespace>.svc.cluster.local svc.cluster.local cluster.local` |
+| glibc default | `ndots:1`, 5 second timeout |
+| Negative cache time | Smaller of the SOA record's TTL and the SOA minimum field |
+| Migration | Lower the TTL to 300 or 60 one old TTL ahead; raise it afterward |
+
+#### Sources
+
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034): zones, delegation, glue, resolvers and the CNAME rule.
+- [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035): record formats, SOA fields and the zone file format.
+- [RFC 2181](https://www.rfc-editor.org/rfc/rfc2181): MX and NS records must not point at an alias.
+- [RFC 2308](https://www.rfc-editor.org/rfc/rfc2308): negative caching and the SOA in the authority section.
+- [RFC 4033](https://www.rfc-editor.org/rfc/rfc4033): what DNSSEC authenticates, and that it gives no confidentiality.
+- [RFC 7858](https://www.rfc-editor.org/rfc/rfc7858): DNS over TLS on port 853.
+- [RFC 8484](https://www.rfc-editor.org/rfc/rfc8484): DNS over HTTPS.
+- [RFC 8659](https://www.rfc-editor.org/rfc/rfc8659): CAA records and the certificate authority's duty to check them.
+- [RFC 8914](https://www.rfc-editor.org/rfc/rfc8914): Extended DNS Errors, the `EDE` codes `dig` prints.
+- [IANA root servers](https://www.iana.org/domains/root/servers): the 13 named root server authorities.
+- [Kubernetes: DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/): Service names, the pod `resolv.conf`, DNS policies and `dnsConfig`.
+- [Kubernetes: Using NodeLocal DNSCache](https://kubernetes.io/docs/tasks/administer-cluster/nodelocaldns/): the per-node cache and its conntrack motivation.
+- [CoreDNS `file` plugin](https://coredns.io/plugins/file/) and [`cache` plugin](https://coredns.io/plugins/cache/): the zone server and the cache defaults used in the lab.
+- [CoreDNS manual](https://coredns.io/manual/toc/): Corefile syntax and server blocks.
+- [resolv.conf(5)](https://man7.org/linux/man-pages/man5/resolv.conf.5.html): `ndots`, `timeout` and `single-request-reopen` in the glibc stub resolver.
+- [resolvectl(1)](https://www.freedesktop.org/software/systemd/man/latest/resolvectl.html): `query` and `flush-caches` in systemd-resolved.
+- [Java `InetAddress`](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/InetAddress.html): the `networkaddress.cache.ttl` property.
+
+
 ### SSH Field Manual
 
 #### About This Manual
@@ -20066,6 +23869,14 @@ Here is what happens when you run `ssh deploy@db.example.org`:
 2. The server proves its identity with its host key. The client checks the key against `known_hosts`, or asks you to confirm its fingerprint on a first connection.
 3. You prove your identity, usually by signing a challenge with your private key. The server checks the signature against `authorized_keys`.
 4. The encrypted session carries your shell, commands, file transfers or tunnels.
+
+The figure shows the four steps and where each half of each key lives.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/ssh-light.svg" alt="What happens when you run ssh deploy@db.example.org. 1: the ssh client on your machine opens TCP port 22 to sshd on the server, and both sides agree on algorithms. 2: the server proves its identity with its private host key from /etc/ssh, and the client checks that key against ~/.ssh/known_hosts on your machine. 3: you prove your identity by signing a challenge with your private key, ~/.ssh/id_ed25519, and the server checks the signature against ~/.ssh/authorized_keys in the account you log in to. 4: the encrypted session then carries your shell, commands, file copies and tunnels. Each key pair keeps its private half on one side and the copy that checks it on the other side." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/ssh-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The two key pairs cross over. The server keeps its private host key and your known_hosts file checks it; you keep your private key and the server's authorized_keys file checks it.</figcaption>
+</figure>
 
 An **agent** (`ssh-agent`) is a background program that holds your unlocked private keys in memory. With an agent, you type a passphrase once per login session, not once per connection.
 
@@ -20988,7 +24799,13 @@ Example: a laptop at `100.64.20.2` and a server at `100.64.20.1` share a tunnel.
 runs `ssh 100.64.20.1`. The kernel routes the packet into `wg0`. WireGuard encrypts it with
 the session key for the server and sends it in UDP to the server's public address on port
 51820. The server decrypts it, checks that the laptop is allowed to use source address
-`100.64.20.2`, and delivers it to `sshd`.
+`100.64.20.2`, and delivers it to `sshd`. The figure follows that packet.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/wireguard-light.svg" alt="One packet from a laptop at overlay address 100.64.20.2 to a server at 100.64.20.1. 1: the laptop runs ssh 100.64.20.1, the kernel routes the packet into wg0, and WireGuard picks the peer whose AllowedIPs contains 100.64.20.1, using AllowedIPs as a routing table. 2: it encrypts the packet with the session key for that peer. 3: it sends the result in a UDP datagram across the underlay to the server's public address, 198.51.100.20, on port 51820. 4: the server's wg0 decrypts it with the session key for the laptop. 5: the server checks that the source address 100.64.20.2 falls inside the laptop's AllowedIPs, using AllowedIPs as an access list. 6: it delivers the packet to sshd. The underlay sees only UDP traffic to port 51820. An arriving packet that fails to decrypt or fails the source check is dropped, and the sender gets no reply." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/wireguard-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>AllowedIPs does two jobs. On the way out it picks which peer gets the packet; on the way in it decides whether the packet's source address is allowed.</figcaption>
+</figure>
 
 Placeholders appear in angle brackets. Underlay addresses use the documentation ranges
 `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. Overlay addresses use
@@ -21989,6 +25806,15 @@ no direct path works. The NAT traversal section of
 [the WireGuard manual](/docs/wireguard/#nat-traversal-and-relays-in-plain-terms) explains
 hole punching and relays in more depth.
 
+The figure shows who dials whom: both peers call out to the NetBird services, and the
+traffic itself takes the direct tunnel between them.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/netbird-light.svg" alt="A NetBird mesh as a site plan. A laptop at overlay address 100.64.0.10 sits on the left and a database server at 100.64.0.20 on the right. In front of them is the control plane: management and signal. Each peer dials out to management on TCP 443 for its keys, addresses, policy and network map, and to signal on TCP 443 to exchange connection offers. The laptop then reaches the database server through a direct WireGuard tunnel over UDP that passes through no central service. Behind them sits the relay with its STUN service. Only when no direct path works do both peers dial the relay, which carries the still encrypted WireGuard traffic between them." width="760" height="456" loading="lazy" />
+  <img class="fig-d" src="/diagrams/netbird-dark.svg" alt="" aria-hidden="true" width="760" height="456" loading="lazy" />
+  <figcaption>Every arrow to a NetBird service starts at a peer, so no peer needs an inbound port. The red tunnel carries the application traffic; management and signal only coordinate, and the relay is used only when the direct path fails.</figcaption>
+</figure>
+
 Four more terms appear throughout:
 
 - **Group:** a label on peers. Policies, DNS settings and networks apply to groups, not to
@@ -22988,7 +26814,13 @@ CoreDNS does almost nothing on its own: every feature (answering from a file, fo
 3. Each plugin either writes an answer and stops, or passes the query to the next plugin.
 4. If the last plugin passes the query on and nothing answered, CoreDNS returns `SERVFAIL` (the "server failure" response code) and logs `no next plugin found`.
 
-Plugins that only observe (`log`, `errors`, `prometheus`) always pass the query on. Plugins that answer (`hosts`, `file`, `kubernetes`, `forward`) stop the chain. The `fallthrough` option changes that: with it, a plugin passes on any name it does not recognize, so the next plugin can try.
+Plugins that only observe (`log`, `errors`, `prometheus`) always pass the query on. Plugins that answer (`hosts`, `file`, `kubernetes`, `forward`) stop the chain. The `fallthrough` option changes that: with it, a plugin passes on any name it does not recognize, so the next plugin can try. The figure follows one query through the [first Corefile](#a-first-corefile) below.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/coredns-light.svg" alt="One query through the first Corefile in this manual. The plugins run in the order compiled into the binary, not the order written in the Corefile. 1: a client asks for app.example.test on port 53. 2: the listener picks the server block whose zone best matches the name, here .:53, and hands the query to errors and log, which only observe. 3: they pass it to cache, which answers if it holds the name. 4: on a miss the query reaches hosts, which answers names listed in its file. 5: with fallthrough, any other name passes to forward. 6: forward sends it to the upstream resolver at 192.0.2.1. Any plugin that answers stops the chain and the reply goes back to the client. If forward reaches no upstream, the client gets SERVFAIL." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/coredns-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The query visits plugins in compiled order, so cache runs before hosts even though the Corefile lists it later. The first plugin that answers ends the chain; only names nothing else knows reach the upstream resolver.</figcaption>
+</figure>
 
 Three response codes appear throughout this manual. `NOERROR` means the server answered. `NXDOMAIN` means the name does not exist. `SERVFAIL` means the server could not produce an answer. Every answer also carries a TTL (time to live): the number of seconds a client or cache may keep it.
 
@@ -24406,6 +28238,14 @@ Here is what happens when a browser requests `https://app.example.internal/api/o
 4. The location says `proxy_pass http://field_app`, so nginx opens or reuses a connection to a server in the `field_app` upstream group and forwards the request.
 5. The response flows back through nginx, which logs the request with its status and timings.
 
+The figure shows those five steps and the two choices, server then location, that nginx makes inside the worker.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/nginx-light.svg" alt="One request for https://app.example.internal/api/orders through nginx. 1: the browser connects to an nginx worker on port 443, which completes TLS with the certificate for that name. 2: nginx picks a server block by listening address, then by the Host header. 3: inside that server it picks a location block by matching the URI /api/orders. 4: the proxy_pass in that location forwards the request to a server in the field_app upstream group, here 127.0.0.1:9000. 5: the response returns through nginx to the browser, and nginx logs it with its status and timings. Most failures come from nginx picking a different server or location than expected." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/nginx-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>nginx finishes TLS, then picks a server block and a location block, before any backend sees the request. The response returns through nginx, which logs it on the way out.</figcaption>
+</figure>
+
 Every section below configures one of those steps. Most failures come from nginx picking a different server or location than you expected.
 
 #### Install and Choose a Release Line
@@ -25211,6 +29051,14 @@ The configuration names its parts after the path a connection takes. A **fronten
 3. The backend uses its balancing algorithm to pick a server that passed its recent health checks.
 4. HAProxy forwards the request, waits for the response within its timeouts and sends the response to the client.
 5. It writes one log line with the time spent in each phase and a code that says how the request ended.
+
+The figure shows the same five steps, and the runtime socket that changes server state in the running process.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/haproxy-light.svg" alt="One request for app.example.internal/api/orders through HAProxy. 1: a client connects to the field_web frontend on port 8080. 2: the frontend's rules match the host app.example.internal and the path prefix /api/, and select the field_api_pool backend; any other request falls through to the default backend, field_apps. 3: the backend's balancing algorithm picks a server that passes its health checks, here api1 at 192.0.2.21 port 8080. 4: HAProxy forwards the request and returns the response within its timeouts. 5: it writes one log line with the time spent in each phase and a termination code. Separately, the admin runtime socket changes server state in the running process, for example draining app1 in field_apps, without a reload." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/haproxy-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The frontend only decides which backend gets the request; the backend picks the server. Requests that match no rule go to the default backend, and the runtime socket can drain a server there without a reload.</figcaption>
+</figure>
 
 #### Install and Choose a Branch
 
@@ -26164,6 +30012,14 @@ Here is what happens when a client requests `https://app.example.internal/api/or
 4. The router's service picks a healthy server and forwards the request.
 5. The response returns to the client, and Traefik writes an access log record that names the router and service.
 
+The figure shows the same request, and where the routers, middlewares and services it passes through come from.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/traefik-light.svg" alt="One request for https://app.example.internal/api/orders through Traefik. Providers, such as a directory of files, the Docker API or the Kubernetes API, supply the routers, middlewares and services, and Traefik updates them without a restart. 1: the client connects to the websecure entry point on port 443, which completes TLS. 2: Traefik compares the request with the routers on that entry point, and the router with the rule Host app.example.internal and PathPrefix /api/ matches; if no router matches, Traefik answers 404 itself. 3: the router's middlewares run in order, here stripping /api from the path. 4: the router hands the request to its service. 5: the service picks a healthy backend server and forwards the request. The response returns to the client and Traefik writes an access log record that names the router and the service." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/traefik-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The request crosses four objects in a fixed order, but the routes themselves come from providers and change while Traefik runs. A request that matches no router never reaches a backend: Traefik answers 404 itself.</figcaption>
+</figure>
+
 Objects carry their provider's name after an `@`: `field-app@file` and `field-app@docker` are different routers. Use the qualified name when one provider refers to an object from another.
 
 #### Install and Choose a Version
@@ -27078,6 +30934,14 @@ When Caddy starts with this file, it does four things:
 2. It asks a public certificate authority (CA), Let's Encrypt by default, for a certificate through ACME (Automatic Certificate Management Environment, RFC 8555), the protocol public CAs use to issue certificates to software.
 3. It listens on port 443 for HTTPS, and on port 80, where it answers plain HTTP with a `308 Permanent Redirect` to HTTPS.
 4. It forwards each request to `127.0.0.1:8080` and adds `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers, so the application knows the original client, scheme and host.
+
+The figure shows who connects to whom on that host, including the data directory and the admin API described in the table below.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/caddy-light.svg" alt="Caddy serving app.example.com on one host. A client connects to Caddy on port 443 for HTTPS; on port 80 Caddy answers with a 308 redirect to HTTPS. Caddy forwards each request to the application at 127.0.0.1:8080. To get the certificate, Caddy places an ACME order with a public CA, Let's Encrypt by default, and the CA connects back to Caddy on port 80 or 443 to check the challenge. Caddy keeps certificates, private keys and ACME account keys in its data directory, /data in the official image. The admin API listens on localhost:2019 and only local processes, such as caddy reload, reach it." width="760" height="548" loading="lazy" />
+  <img class="fig-d" src="/diagrams/caddy-dark.svg" alt="" aria-hidden="true" width="760" height="548" loading="lazy" />
+  <figcaption>Notice that the CA dials back into Caddy to check the challenge, so ports 80 and 443 must be reachable from the internet. Certificates live in the data directory, and only local processes reach the admin API.</figcaption>
+</figure>
 
 The rest of this manual depends on six ideas:
 
@@ -28129,6 +31993,14 @@ A Cilium installation has four parts. You meet each of them in every diagnosis:
 | Hubble | The observability layer. Each agent records flows; Hubble Relay gathers them from every node for the `hubble` CLI and UI. |
 | cilium CLI | A tool on your workstation for install, status and tests. Inside an agent pod the debug tool is `cilium-dbg`. |
 
+The figure shows where each part runs and which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cilium-light.svg" alt="A Cilium installation as a site plan. In the cluster, the Kubernetes API server sits beside two Cilium Deployments: cilium-operator, which handles cluster-wide work such as address allocation, and Hubble Relay. Node 1 and node 2 each run a Cilium agent, which watches the API server and loads eBPF programs into that node's kernel. The operator also talks to the API server. A request from a client pod on node 1 to a server pod on node 2 is forwarded and checked by those eBPF programs, and in tunnel mode it crosses between the nodes inside VXLAN on UDP 8472. Hubble Relay connects to the Hubble server in every agent on TCP 4244, and you read Relay with the hubble CLI on TCP 4245 through a port-forward." width="760" height="529" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cilium-dark.svg" alt="" aria-hidden="true" width="760" height="529" loading="lazy" />
+  <figcaption>Every node runs its own agent, and pod traffic between nodes passes through the eBPF programs each agent loads. Hubble Relay dials every agent on TCP 4244, so a blocked 4244 on one node hides that node's flows.</figcaption>
+</figure>
+
 Policy in Cilium is built on identity, not addresses. Cilium groups pods that share the same security-relevant labels into a numeric security identity, and it writes policy decisions against that identity. For example, every pod labeled `app=client` in namespace `shop` shares one identity, so a rule that allows `app=client` follows those pods to any node. The result: when you change a pod's labels, you can change what it may reach, even when its address stays the same. Treat deployment labels as part of your security rules.
 
 Network rules are described by the layer of the network they read. L3 (layer 3) is the IP address. L4 (layer 4) is the protocol and port, such as TCP 8080. L7 (layer 7) is the application request, such as an HTTP `GET /` on a path. Cilium and a service mesh overlap at these layers:
@@ -29072,7 +32944,13 @@ You meet these four things in every task in this manual:
 - **The network-status annotation.** After the pod starts, Multus writes `k8s.v1.cni.cncf.io/network-status` on the pod. It lists every interface with its addresses. This is the first thing to read when an interface is missing.
 - **IPAM.** IP Address Management: the part of a CNI configuration that chooses the address for the interface. You choose an IPAM plugin per NAD.
 
-Multus itself runs as a DaemonSet on every node. It writes its own configuration, `00-multus.conf`, into `/etc/cni/net.d/`. Because the runtime uses the first file in alphabetical order, the runtime now calls Multus, and Multus calls the primary CNI's file (for example `10-calico.conflist`) for `eth0`.
+Multus itself runs as a DaemonSet on every node. It writes its own configuration, `00-multus.conf`, into `/etc/cni/net.d/`. Because the runtime uses the first file in alphabetical order, the runtime now calls Multus, and Multus calls the primary CNI's file (for example `10-calico.conflist`) for `eth0`. The figure shows the whole chain for the `track-reader` pod, in call order.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/multus_sriov-light.svg" alt="How Multus builds the pod track-reader with two interfaces. 1: the container runtime runs the first file in /etc/cni/net.d, 00-multus.conf, so it calls Multus. 2: Multus reads the pod's networks annotation and the NetworkAttachmentDefinition sensor-net from the Kubernetes API. 3: Multus calls the primary CNI, which creates eth0 on the cluster network with address 10.244.1.5. 4: Multus calls the macvlan plugin named in the NAD, which creates net1 on VLAN 100 through the parent eth0.100 with address 198.51.100.101. 5: Multus writes the network-status annotation on the pod through the API, listing both interfaces." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/multus_sriov-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Multus builds no network itself. It calls the primary CNI for eth0 exactly as before, then calls one more plugin per NAD the pod asks for, so a missing net1 points at the NAD or that second plugin.</figcaption>
+</figure>
 
 ##### What SR-IOV Adds
 
@@ -30172,6 +34050,12 @@ A concrete example: a request arrives on a **listener** bound to port 10000. The
 | Route | A match (path, headers, authority) inside the HTTP connection manager's route configuration, naming which cluster handles a match. |
 | Cluster | A named upstream group: its endpoints, load balancing policy, health checking and, for HTTPS upstreams, its TLS settings. |
 
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/envoy-light.svg" alt="One HTTP request through Envoy. 1: a client connects to the listener on port 10000. 2: the listener runs the connection through its filter chain, where the HTTP connection manager parses the request. 3: the connection manager matches the request against the route table, top to bottom, and the first match wins. 4: the matching route names a cluster, here backend. 5: the cluster's round robin load balancer picks one healthy endpoint and Envoy forwards the request to it on port 8080. The other endpoint gets a later request. Separately, the admin interface listens on 127.0.0.1 port 9901 and serves stats, the running configuration and readiness, with no authentication." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/envoy-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Every request takes the same red path: listener, filter chain, route, cluster, then one endpoint the cluster picks. The admin interface is a separate port on loopback and never carries client traffic.</figcaption>
+</figure>
+
 Configuration reaches Envoy in one of two ways:
 
 - **Static configuration** is a YAML (or JSON) file that Envoy reads once at startup. This manual uses static configuration everywhere.
@@ -30811,9 +34695,15 @@ gRPC is a remote procedure call (RPC) framework. An RPC lets a program call a fu
 
 The `.proto` file uses **Protocol Buffers** (protobuf), a binary serialization format and an interface definition language, both from Google. A `.proto` file declares **messages** (records with typed, numbered fields) and **services** (methods that take one message and return another). The `protoc` compiler reads the file and, with a plugin for each language, generates the message types, a server interface you implement, and a client stub. Every field has a number, and the number, not the name, identifies the field on the wire. Because of this, a server can add a field or a method and older clients keep working: they skip fields they do not know. This matters most between services that different teams own and release on different schedules.
 
-A small example runs through this whole manual: a `Greeter` service with a method `SayHello` that takes a name and returns a greeting. The `.proto` file is the contract. The generated Go, Python, or Java code on each side lets your program call that contract like a normal function. Later sections add the other three call types, TLS, health checks, and deployment to the same example.
+A small example runs through this whole manual: a `Greeter` service with a method `SayHello` that takes a name and returns a greeting. The `.proto` file is the contract. The generated Go, Python, or Java code on each side lets your program call that contract like a normal function. Later sections add the other three call types, TLS, health checks, and deployment to the same example. The figure shows both halves: the build step that generates code from the contract, and the path one call takes at run time.
 
 gRPC runs over HTTP/2, the second major version of HTTP. HTTP/2 carries many requests at the same time on one TCP connection. gRPC fits a platform as the call convention between your own services, most often inside a cluster where you or another team in your organization control both the caller and the server. It is a poor fit for a public API that browsers and arbitrary web clients call, because those clients expect plain HTTP and JSON. gRPC-Web and gRPC-Gateway translate between the two, and this manual does not cover them.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/grpc-light.svg" alt="How one gRPC call works. The greeter.proto file is the contract. The protoc compiler and its language plugins read it and generate a client stub for the caller and a server interface that your handler implements. At run time, 1: your code calls SayHello on the stub like a local function. 2: the stub encodes the request as protobuf and hands it to the channel. 3: the channel sends it over a long-lived HTTP/2 connection to the gRPC server on port 50051. 4: the server decodes the request and calls your handler. The reply travels back the same way." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/grpc-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>One .proto file generates the client stub and the server interface, so both sides agree on the contract. At run time your code calls the stub like a local function, and the call crosses the network on a reused HTTP/2 channel.</figcaption>
+</figure>
 
 #### Define a Service With Protocol Buffers
 
@@ -31639,7 +35529,13 @@ Three ideas run through the rest of this manual:
 2. **Every write and every power event is a risk.** Flash wears out, and a power cut mid-write can corrupt a filesystem. The device must survive losing power at any instant.
 3. **The recovery path cannot depend on the thing that broke.** If SSH over the primary link is the only way in, one bad network change leaves the box unreachable until someone visits.
 
-A concrete example: a remote site runs a short-depth server as the K3s server, two Jetson-class boards running video inference, and a Raspberry Pi bridging a serial sensor to MQTT, all in one cluster. Labels and taints keep inference pods on the GPU boards and general workloads off the Pi. Each device boots a signed image and rolls back by itself if an update fails to come up healthy.
+A concrete example: a remote site runs a short-depth server as the K3s server, two Jetson-class boards running video inference, and a Raspberry Pi bridging a serial sensor to MQTT, all in one cluster. Labels and taints keep inference pods on the GPU boards and general workloads off the Pi. Each device boots a signed image and rolls back by itself if an update fails to come up healthy. The figure shows this site, including the second way in that keeps working when the primary link fails.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/edge_hardware-light.svg" alt="One remote site drawn as three areas: edge nodes, the site rack and a remote hub. In the edge area, a Raspberry Pi bridges a serial sensor to MQTT and two Jetson-class boards carry a GPU taint so only inference pods land on them. The Pi and both Jetson boards run the K3s agent, and each one dials the K3s server in the site rack on TCP 6443. The K3s server reads a UPS over USB through NUT. The site's primary link to the remote hub is down, so a cellular modem carries a second path: the site dials out over WireGuard to a hub you control, which needs no inbound rule at the site, and you reach the site through that hub." width="760" height="442" loading="lazy" />
+  <img class="fig-d" src="/diagrams/edge_hardware-dark.svg" alt="" aria-hidden="true" width="760" height="442" loading="lazy" />
+  <figcaption>Each agent dials the K3s server inside the site, and the site dials out to the hub, so no inbound rule is open to the outside. When the primary link fails, the cellular WireGuard path still reaches the hub.</figcaption>
+</figure>
 
 #### Choose the Hardware
 
@@ -32673,6 +36569,14 @@ When a host hangs, SSH is gone, but the BMC still answers. Through it you can:
 The BMC usually has a dedicated management port. Some servers can also share a host NIC port with it (often called shared LOM, LAN on motherboard). A dedicated port on a separate management network is the safer default, because whoever reaches the BMC controls the server below the operating system; [Secure the BMC](#secure-the-bmc) explains why.
 
 Two protocols talk to a BMC. IPMI (Intelligent Platform Management Interface) is the older one: a binary protocol over UDP port 623 that nearly every server BMC still speaks. Redfish, published by the DMTF (Distributed Management Task Force), is the modern one: a REST API returning JSON over HTTPS on port 443. The companies that wrote IPMI have stated that no further updates to its specification are planned, and Intel's IPMI page points to Redfish. You will meet both for years.
+
+The figure shows one server and everything that reaches it: the host on the production network, the BMC on its own management network, and the paths you and your monitoring use to get to the BMC.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/servers_oob-light.svg" alt="A rack server drawn as two computers in one chassis, the BMC and the host, with the two networks it straddles below it. The host runs your operating system on the production network, where clients reach it over SSH and application traffic. The BMC has its own port on the management network, runs on standby power even when the host is off or hung, and drives the host's power and console. A dashed line marks that there is no route between the two networks. You reach the BMC only through a jump host or management VPN, then call Redfish over HTTPS on port 443. An IPMI exporter on the management network reads each BMC over IPMI on UDP port 623." width="760" height="406" loading="lazy" />
+  <img class="fig-d" src="/diagrams/servers_oob-dark.svg" alt="" aria-hidden="true" width="760" height="406" loading="lazy" />
+  <figcaption>The host and the BMC share a chassis but not a network. When the host hangs and SSH from the production side stops, the red path through the jump host to the BMC still works, because the BMC is a separate computer that keeps running on standby power.</figcaption>
+</figure>
 
 A concrete case: a new server arrives. You change its BMC password, and through Redfish set UEFI boot mode, Secure Boot and a one-time PXE boot (a boot from the network), then reset it. It installs over the network. From then on, an exporter reads its sensors through the BMC, and an alert fires when a fan fails.
 
@@ -34635,6 +38539,14 @@ The layout:
 | Uplinks | A routed link from each ToR to the core, or an MLAG port-channel to an upstream pair. |
 | MTU and STP | As in the earlier sections: jumbo end to end or 1500 everywhere; the pair as root with BPDU guard on edge ports. |
 
+The figure shows how the pieces connect: every node bonds to both switches, and the switches back each other up over the peer link.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/network_switches-light.svg" alt="A top-of-rack pair for a small Kubernetes cluster as a site plan in three strips. Two switches, tor-a and tor-b, form an MLAG pair: they share MAC and LACP state over a peer link and check each other with a keepalive over the management network. Each node has two data links, one to each switch, bundled into one LACP bond that carries VLAN 20 for nodes and the Kubernetes API and VLAN 30 for storage. Each switch has its own uplink to the core, so the rack survives losing any one cable, port or switch." width="760" height="727" loading="lazy" />
+  <img class="fig-d" src="/diagrams/network_switches-dark.svg" alt="" aria-hidden="true" width="760" height="727" loading="lazy" />
+  <figcaption>Each node's bond has one leg on each switch, so losing a cable, a port or a whole switch leaves the other leg carrying traffic. The keepalive runs over the management network, not the peer link, so each switch can tell a dead peer from a dead peer link.</figcaption>
+</figure>
+
 On each node, a netplan file builds the bond, its tagged VLANs and jumbo frames:
 
 ```yaml
@@ -35261,6 +39173,14 @@ When mains fails, the UPS reports `OB` (on battery). When it reports `LB` (low b
 5. The UPS cuts power to everything it feeds. When mains returns, it waits `ondelay` seconds and restores power, and every host starts as if it had been unplugged.
 
 Cutting power in step 5 is deliberate: a host that shut itself down cleanly otherwise waits for its power button.
+
+The figure shows these parts on a small site, laid out in the order they stop.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/power-light.svg" alt="One UPS and the hosts it feeds, drawn as three areas read left to right in shutdown order. On the left, a workload host and a storage host each run upsmon as NUT secondaries. Both connect through the network switch to upsd on the NUT primary, on TCP port 3493. The switch is on the UPS too, because a secondary that loses contact while on battery shuts down. On the right, the NUT primary is cabled to the UPS over USB: its driver reads the UPS status, OB for on battery and LB for low battery. The workload host stops first, after a timer on battery; the storage host stops when the UPS goes critical; the primary stops last and, at the end of its shutdown, tells the UPS to cut power to everything it feeds." width="760" height="379" loading="lazy" />
+  <img class="fig-d" src="/diagrams/power-dark.svg" alt="" aria-hidden="true" width="760" height="379" loading="lazy" />
+  <figcaption>Every secondary reaches upsd on the primary through the switch, so the switch must stay on the UPS. Only the primary talks to the UPS, and it stops last.</figcaption>
+</figure>
 
 ##### Order the Shutdown: Workloads, Storage, Network
 
@@ -36126,7 +40046,13 @@ The whole manual rests on three ideas:
 | Rate times time | Most storage and network questions are a rate (GB per day, Mbps) multiplied or divided by a time. Make the units agree first. |
 | Headroom | The gap you keep on purpose: for spikes, for a failed node's work, for a rebuild, and for the weeks it takes to buy more. |
 
-A concrete example: a team plans "30 days of logs at 100 GB a day, so a 3 TB disk." The disk holds 2.73 TiB as the operating system counts it, the storage keeps three replicas, the filesystem reserves space, and the storage refuses new replicas well before full. The real requirement is over four times the first answer. The sections below show where each factor comes from.
+A concrete example: a team plans "30 days of logs at 100 GB a day, so a 3 TB disk." The disk holds 2.73 TiB as the operating system counts it, the storage keeps three replicas, the filesystem reserves space, and the storage refuses new replicas well before full. The real requirement is over four times the first answer. The figure follows the example one factor at a time, assuming Longhorn on ext4; the sections below show where each factor comes from.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/capacity_math-light.svg" alt="How a demand becomes a raw disk order, using 30 days of logs at 100 GB a day. 1: 100 GB a day kept for 30 days is 3 TB of data. 2: three replicas make it 9 TB. 3: ext4 reserves 5 percent for root, so divide by 0.95 for about 9.5 TB. 4: Longhorn stops placing replicas below 25 percent free, so divide by 0.75. 5: the raw disk to buy is about 12.6 TB, over four times the data. The first guess, a 3 TB disk, holds about 7 days of these logs, not 30." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/capacity_math-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Each factor multiplies or divides the running total, so 3 TB of logs becomes a 12.6 TB raw disk order. Skip the factors and the 3 TB disk fills in about a week.</figcaption>
+</figure>
 
 #### Fast Answers
 
@@ -36982,7 +40908,13 @@ The OpenTofu and Ansible runs are one-shot, so the site also runs scheduled drif
 
 ##### Where the Tools Hand Off
 
-Each arrow in the platform is a hand-off of data, and you can name the format of each one. If you cannot name the format, two tools are probably sharing a resource instead.
+Each arrow in the platform is a hand-off of data, and you can name the format of each one. If you cannot name the format, two tools are probably sharing a resource instead. The figure shows the six hand-offs of this site, and the table after it names the format of each one.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/automation_layer-light.svg" alt="The worked example site, one tool per layer, joined by hand-offs of data. On the hosts, the provisioning system hands the server names to Ansible as a static inventory file. On the hypervisor, OpenTofu hands its outputs to Ansible as an inventory and to Cluster API as a variables file. image-builder hands Cluster API the VM template name. Cluster API stores each new cluster's kubeconfig in a Secret, which a bootstrap job reads once to install Flux. Flux then deploys platform services and applications from Git commits only. Ansible and OpenTofu run one-shot, with weekly and nightly drift checks; Cluster API and Flux reconcile continuously." width="760" height="480" loading="lazy" />
+  <img class="fig-d" src="/diagrams/automation_layer-dark.svg" alt="" aria-hidden="true" width="760" height="480" loading="lazy" />
+  <figcaption>Every arrow carries data, such as an inventory file, a variables file, a template name or a Secret, and each layer has exactly one owning tool. The one-shot tools get scheduled drift checks; Cluster API and Flux correct drift on their own.</figcaption>
+</figure>
 
 | From | To | What Passes | How |
 | --- | --- | --- | --- |
@@ -37432,7 +41364,13 @@ This decision sets your operations work for years, so make it first, before you 
 
 Pick bare metal when you run one or two large clusters, need direct hardware access, or want the fewest layers. Pick a hypervisor when you need several clusters on few servers, fast node replacement, or VMs beside Kubernetes. Pick a hyperconverged platform when one team must run VMs, storage and clusters with the least integration work and accepts one vendor's choices.
 
-Two rules apply whichever you pick. First, spread failure scope: never place two control-plane nodes of one cluster on the same physical server. Second, count quorum (the majority of members that must agree before a change is accepted) at every layer: the hypervisor cluster, Ceph and etcd each need a majority of their members alive. Three servers is the smallest size where each layer survives the loss of one server.
+Two rules apply whichever you pick. First, spread failure scope: never place two control-plane nodes of one cluster on the same physical server. Second, count quorum (the majority of members that must agree before a change is accepted) at every layer: the hypervisor cluster, Ceph and etcd each need a majority of their members alive. Three servers is the smallest size where each layer survives the loss of one server. The figure shows both rules on three servers that run Proxmox VE.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/bare_metal_hypervisors-light.svg" alt="Kubernetes in VMs on three physical servers that run Proxmox VE. A management cluster runs Cluster API with the Proxmox provider and calls the Proxmox VE API on port 8006 to clone node VMs. Each server holds one control-plane VM of the production cluster, a VM of a second, staging cluster, and a Ceph disk. The three production control-plane VMs keep etcd in step with each other on port 2380, and Ceph copies each VM disk to the other servers. If one server fails, production loses one of three control-plane members and keeps quorum, and Ceph still holds two copies of every disk." width="760" height="521" loading="lazy" />
+  <img class="fig-d" src="/diagrams/bare_metal_hypervisors-dark.svg" alt="" aria-hidden="true" width="760" height="521" loading="lazy" />
+  <figcaption>Each server holds one production control-plane VM and one copy of every Ceph disk, so losing any one server leaves etcd and Ceph with two of three members. The staging VMs show that one server's failure scope can reach several clusters.</figcaption>
+</figure>
 
 #### Pick a Hypervisor or Virtualization Platform
 
@@ -38343,6 +42281,14 @@ The rest of this manual uses these terms:
 - **Backend**: where the state file lives. The default is a local file. Teams keep it in shared storage with locking, so two people cannot write it at once.
 - **Plan and apply**: plan computes and shows the changes; apply makes them.
 - **Module**: a directory of `.tf` files that other configurations call, like a function.
+
+The figure shows how these parts meet in one plan and apply.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/terraform-light.svg" alt="What one terraform plan and apply does. Terraform core runs on your machine. 1: it reads the configuration, the .tf files that describe the end state you want. 2: it takes the state lock in the backend and reads the state, the file that maps each resource address to a real object ID. 3: it refreshes, asking each provider plugin, such as hashicorp/aws, to read the real objects through the platform API. 4: it compares configuration, state and the real objects and shows the plan for you to review. 5: on apply, the provider calls the API to create, update or delete objects. 6: Terraform writes the new state back to the backend and releases the lock." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/terraform-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Terraform core never touches the platform itself: providers make every API call. State sits between runs as the record of what Terraform made, and the lock keeps a second run from writing it at the same time.</figcaption>
+</figure>
 
 ##### Where It Sits: Terraform Provisions, Ansible Configures
 
@@ -39555,7 +43501,13 @@ It was written against **ansible-core 2.22** (2.22.1, released 2026-11-30), the 
 
 #### What It Is
 
-Ansible is an agentless automation tool: it needs no program of its own running on the machines it manages. From one machine, the **control node**, it connects to each **managed node** over SSH, copies a small program (a **module**) to it, runs the module, collects the JSON result and removes the program. Nothing is installed or left running on the managed nodes beyond Python and an SSH server.
+Ansible is an agentless automation tool: it needs no program of its own running on the machines it manages. From one machine, the **control node**, it connects to each **managed node** over SSH, copies a small program (a **module**) to it, runs the module, collects the JSON result and removes the program. Nothing is installed or left running on the managed nodes beyond Python and an SSH server. The figure shows the connections one playbook run makes.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/ansible-light.svg" alt="Ansible as a site plan in two strips. On the control node you run ansible-playbook, which reads the inventory, the list of managed nodes in groups, and the playbook, the list of tasks. For each task the control node opens an SSH connection on port 22 to every managed node in the play, copies a small module program across, runs it, collects the JSON result and deletes the module. The managed nodes run no Ansible agent; they need only an SSH server and Python. Every connection starts at the control node." width="760" height="468" loading="lazy" />
+  <img class="fig-d" src="/diagrams/ansible-dark.svg" alt="" aria-hidden="true" width="760" height="468" loading="lazy" />
+  <figcaption>Every arrow starts at the control node: it reads the inventory and playbook locally, then reaches out over SSH to each managed node. The managed nodes never call back and run nothing of Ansible's between runs.</figcaption>
+</figure>
 
 A small example. This playbook makes sure the chrony time service is installed and running on every host in the `web` group:
 
@@ -40685,6 +44637,14 @@ Harbor is a set of cooperating containers, not one binary:
 | cache | Valkey, a Redis-compatible key-value store (Redis itself before v2.15.2): sessions and job queues |
 | trivy-adapter | The default vulnerability scanner, optional |
 | nginx | The front proxy on a single-host install |
+
+The figure shows how the components connect and which of them hold state.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/harbor-light.svg" alt="Harbor as a site plan in four strips. A Docker or Podman client connects over HTTPS to the front proxy, which is Harbor's nginx on a single host or an ingress on Kubernetes. The proxy sends the web interface to the portal and every API, token, and registry request to core. Core issues the client's token, checks policy, and passes pushes and pulls through to the registry, which writes blobs and manifests to registry storage. Core keeps projects, users, policies, and the map of tags to digests in PostgreSQL, and sessions in the Valkey cache. Core hands background work to jobservice, which queues it in Valkey and sends scans to the optional Trivy adapter. The state to back up is PostgreSQL and registry storage; the cache can be lost." width="760" height="655" loading="lazy" />
+  <img class="fig-d" src="/diagrams/harbor-dark.svg" alt="" aria-hidden="true" width="760" height="655" loading="lazy" />
+  <figcaption>Every push and pull passes through core, which issues the token and checks policy before the registry touches storage. Back up PostgreSQL and registry storage together; the Valkey cache can be lost.</figcaption>
+</figure>
 
 Everything you store follows one model. A **project** holds **repositories**; a repository holds **artifacts**; an artifact is identified by its **digest** (the SHA-256 of its manifest), and **tags** are movable names that point at digests. So `registry.example.test/team/app:1.4.2` is project `team`, repository `app`, tag `1.4.2`. Every policy (membership, quota, retention, immutability, scanning, signing, replication) attaches to the project.
 
@@ -41844,7 +45804,13 @@ The rest of the manual depends on five ideas:
 - **Zarf Agent**: a Kubernetes mutating admission webhook (a hook that edits objects as the API server accepts them). It rewrites every pod's image reference from `ghcr.io/...` to the in-cluster registry, so unmodified charts work offline.
 - **Package values**: structured configuration you set at deploy time, such as a domain name or a replica count, without rebuilding the package.
 
-A concrete example: a team packages a web application chart and its two images on a laptop at the office. They copy the 400 MB package to a USB drive, plug it into a jump host inside the isolated site, and run one deploy command. The cluster there pulls every image from its own registry and never contacts `ghcr.io`.
+A concrete example: a team packages a web application chart and its two images on a laptop at the office. They copy the 400 MB package to a USB drive, plug it into a jump host inside the isolated site, and run one deploy command. The cluster there pulls every image from its own registry and never contacts `ghcr.io`. The figure shows that path end to end.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/zarf-light.svg" alt="Zarf in three lanes: the connected side, the air gap, and the far side. On the connected side, zarf package create on a build machine pulls the images, Helm charts, and Git repositories that zarf.yaml names from the internet and writes them into one package file, a .tar.zst. That file is the only thing that crosses the air gap, carried by hand to a jump host on the far side. There, zarf package deploy pushes the images into the in-cluster registry that zarf init set up, and installs the charts through the Kubernetes API server. As each pod is created, the API server calls the Zarf Agent, a mutating webhook that rewrites the pod's image references to the in-cluster registry. The kubelet then pulls every image from that registry, and nothing on the far side contacts the internet." width="760" height="416" loading="lazy" />
+  <img class="fig-d" src="/diagrams/zarf-dark.svg" alt="" aria-hidden="true" width="760" height="416" loading="lazy" />
+  <figcaption>Every internet pull happens on the connected side, at build time, and only the package file crosses the gap. On the far side, deploy pushes the images into the in-cluster registry, the Zarf Agent points each new pod at it, and the kubelet pulls from there.</figcaption>
+</figure>
 
 Zarf handles packaging and delivery. When the far side needs a long-lived, multi-team registry with replication, scanning, quotas, and access control, run [Harbor](/docs/harbor/) there and point `zarf init` at it as an external registry. When you deliver a whole platform as several packages, [the UDS manual](/docs/uds/) covers bundles, which group Zarf packages into one deployable unit. For signing concepts beyond Zarf's own commands, see [the Cosign manual](/docs/cosign/). For scanning the SBOMs and images a package carries, see [the Trivy manual](/docs/trivy/).
 
@@ -42893,6 +46859,14 @@ The rest of this manual depends on these ideas:
 - **Input and Output**: the arguments you pass to a resource are `Input<T>` values, and the properties a resource gives back are `Output<T>` values. An output may not have a value until the resource exists. [The Resource Model and Outputs](#the-resource-model-and-outputs) shows how this changes the way you write code.
 - **Preview and update**: `pulumi preview` computes and shows the changes; `pulumi up` makes them. This is the same two-step cycle as Terraform's plan and apply.
 
+The figure shows how these pieces work together during one `pulumi up`.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pulumi-light.svg" alt="What happens during one pulumi up. Your program, for example index.ts running in Node.js, runs on your machine. 1: as it runs, it declares each resource to the Pulumi engine inside the CLI. 2: the engine reads the stack's last state from the backend, which is a local file:// path, an s3:// bucket or Pulumi Cloud, and diffs the program against it. 3: for each difference the engine asks a provider plugin, such as pulumi-resource-aws, to create, update or delete the resource. 4: the provider calls the platform API with the credentials on your machine. 5: the engine writes the new state back to the backend. The real IDs the platform assigns return to the program as Output values." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pulumi-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Your program does not create resources itself: it declares them, and the engine decides what to change by comparing them with the stack's state. The provider plugin makes the API calls, so your credentials stay on the machine that runs the CLI.</figcaption>
+</figure>
+
 #### Deploy Pulumi
 
 Pulumi is a command line tool plus a language runtime. It does not run as a service in a cluster, so there is no Helm chart, manifest or Compose file for Pulumi itself, and no `pulumi-system` namespace. Deploying Pulumi means installing the CLI on a workstation, or running it from a container in a CI (continuous integration) job. To deploy workloads to Kubernetes with Pulumi, see [Deploy to Kubernetes With the Pulumi Kubernetes Provider](#deploy-to-kubernetes-with-the-pulumi-kubernetes-provider) after you know the basics.
@@ -43585,7 +47559,13 @@ Four ideas carry the rest of this manual:
 - **Composite resource (XR)**: an object kind that you define, which creates one or more managed resources (or other XRs) behind it. You define the kind with a **CompositeResourceDefinition (XRD)**.
 - **Composition and composition function**: a Composition is the template that turns the fields of one XR into the managed resources behind it. A composition function is a small plugin that does the templating. A Composition runs one or more functions in order, as a pipeline.
 
-Here is a concrete example. A platform team wants application teams to request "a database" without choosing a cloud provider, a disk size or a backup policy. The platform team defines an `XDatabase` kind with two fields, `size` (`small` or `large`) and `region`. It writes a Composition that turns those fields into a real cloud database resource, and it installs the provider for that cloud. An application team creates one `XDatabase` object in its own namespace. Crossplane creates the managed resource, watches it, and keeps it matching the Composition for as long as the `XDatabase` object exists. The application team never writes a provider-specific field. The platform team owns that translation in one place.
+Here is a concrete example. A platform team wants application teams to request "a database" without choosing a cloud provider, a disk size or a backup policy. The platform team defines an `XDatabase` kind with two fields, `size` (`small` or `large`) and `region`. It writes a Composition that turns those fields into a real cloud database resource, and it installs the provider for that cloud. An application team creates one `XDatabase` object in its own namespace. Crossplane creates the managed resource, watches it, and keeps it matching the Composition for as long as the `XDatabase` object exists. The application team never writes a provider-specific field. The platform team owns that translation in one place. The figure shows the same path with a bucket in place of the database, the example the later sections build.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/crossplane-light.svg" alt="How Crossplane turns one composite resource into a real cloud resource. The XDatabase kind exists because the platform team applied an XRD. 1: an application team creates an XDatabase composite resource (XR) in its namespace, with a size and a region, and Crossplane selects the Composition whose compositeTypeRef names XDatabase. 2: the Composition runs its function pipeline, here function-patch-and-transform, which copies the XR's region onto a Bucket template. 3: Crossplane creates the Bucket managed resource (MR) from the desired state the pipeline returns. 4: the provider-aws-s3 controller watches the managed resource. 5: the provider calls the AWS API to create or update the real S3 bucket. The provider checks the bucket again on an interval and changes it back if someone edits it by hand. Synced and Ready conditions flow back up to the managed resource and the XR." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/crossplane-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Follow the red arrows from the XR you create to the real S3 bucket. The provider is the only part that talks to the cloud, and it keeps checking, which is how drift gets corrected.</figcaption>
+</figure>
 
 ##### How Crossplane Differs From Terraform
 
@@ -44582,7 +48562,13 @@ A concrete example: a site needs Zarf's in-cluster registry, UDS Core, and two a
 - **`Package` resource**: a custom resource (`uds.dev/v1alpha1`, kind `Package`) that an application ships to declare what it needs from the platform: which service to expose, which traffic to allow, which single sign-on (SSO, one login for many applications) client to create, and which endpoints to scrape. It is not a Zarf package; a Zarf package usually *contains* one.
 - **Flavor**: which images a UDS Core build uses. Since 1.19.0 there are two: `upstream` (public images from each open source project) and `unicorn` (curated images with cryptography validated under FIPS 140, the US government standard for cryptographic modules, distributed through a support agreement).
 
-The rule to remember: **Zarf installs software, and the UDS Operator wires it together.** Zarf gets Keycloak running; the operator creates the Keycloak client your application needs. Zarf gets Istio running; the operator writes the routing that exposes your application through it. The two fail independently, so you debug them separately.
+The rule to remember: **Zarf installs software, and the UDS Operator wires it together.** Zarf gets Keycloak running; the operator creates the Keycloak client your application needs. Zarf gets Istio running; the operator writes the routing that exposes your application through it. The two fail independently, so you debug them separately. The figure follows one application through both halves.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/uds-light.svg" alt="How UDS delivers an application, in three lanes. On your workstation, uds create turns uds-bundle.yaml into one bundle that holds Zarf packages pinned by digest. uds deploy reads the bundle and uds-config.yaml and has Zarf install the packages one at a time in list order: Zarf init with its in-cluster registry, then UDS Core with Istio, Keycloak and Pepr, then your application package, which carries a Package resource. In the cluster, the UDS Operator, part of UDS Core, reconciles that Package resource and writes the wiring: Istio routing and NetworkPolicy, a Keycloak client, and Prometheus monitors. Zarf installing and the operator wiring fail independently, so you debug them separately." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/uds-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Zarf only installs packages, one at a time in the bundle's list order. The routes, login client, and monitors come later, when the UDS Operator reads your app's Package resource.</figcaption>
+</figure>
 
 ##### Two Bundle Formats
 
@@ -45535,7 +49521,13 @@ A flow (OAuth calls it a grant) is the sequence a client follows to get tokens. 
 | Implicit | Old single-page apps | Do not use. |
 | Resource owner password credentials | Apps that collect the user's password themselves | Must not be used. Keycloak calls it "direct access grants"; keep it off except for test clients. |
 
-In the authorization code flow, the client redirects the browser to the issuer with its client ID, redirect URI, scopes, a random `state` value and a PKCE challenge. After login, the issuer redirects back with a one-time code. The client sends the code, its PKCE verifier and, if confidential, its secret to the token endpoint and receives tokens. RFC 9700 also requires the issuer to compare redirect URIs by exact string match, which is why most redirect failures are a single character.
+In the authorization code flow, the client redirects the browser to the issuer with its client ID, redirect URI, scopes, a random `state` value and a PKCE challenge. After login, the issuer redirects back with a one-time code. The client sends the code, its PKCE verifier and, if confidential, its secret to the token endpoint and receives tokens. RFC 9700 also requires the issuer to compare redirect URIs by exact string match, which is why most redirect failures are a single character. The figure follows one login against Keycloak, from the first redirect to the API call.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/keycloak-light.svg" alt="The authorization code flow with PKCE against Keycloak. 1: the webapp creates a random state value and a PKCE challenge and redirects the browser to the Keycloak login page at the realm's auth endpoint. 2: after the password and one-time code, Keycloak redirects the browser back to the webapp's registered redirect URI with a one-time code and the state. 3: the webapp sends the code and its PKCE verifier, plus its secret if it is a confidential client, straight to the Keycloak token endpoint. 4: Keycloak returns an access token, an ID token and a refresh token; the ID token stays with the webapp. 5: the webapp calls the API with the access token. 6: the API checks the token's signature against the public keys it fetches and caches from the realm's JWKS URL, then checks iss, aud and exp." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/keycloak-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The browser carries only redirects and the one-time code; the tokens come back on a direct call from the webapp to Keycloak. The API never sees the login, it only needs the realm's public keys to check a token.</figcaption>
+</figure>
 
 #### Install and Run the Server
 
@@ -46482,7 +50474,13 @@ For example, a document-sharing product might use Kratos for sign-up, login and 
 | Oathkeeper | Identity and access proxy: authenticates and authorizes requests before they reach a backend | 4455 (proxy) | 4456 (API) |
 | Login and consent app | Your application: shows login and consent screens and connects Hydra to Kratos or another user store | You choose | None |
 
-Hydra has no user database and no login screen of its own. When a client asks Hydra for tokens, Hydra redirects the browser to your login and consent app. That app authenticates the user (often through Kratos) and tells Hydra's admin API whom to issue tokens for. Ory also sells a hosted service, Ory Network, and enterprise builds. Their documentation shares a site with the open source projects, so check the deployment-model banner on a page before you copy an example.
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/ory-light.svg" alt="The Ory stack as a site plan in three strips. The middle strip holds the four Ory services, each with a public port and an admin port: Keto on 4466 and 4467, Oathkeeper on 4455 and 4456, Kratos on 4433 and 4434, and Hydra on 4444 and 4445. In the front strip, the browser sends app requests to Oathkeeper, which checks the session with Kratos, asks Keto whether the request is allowed, and only then forwards it to your backend in the back strip. A partner app, an OAuth client, asks Hydra for tokens on its public port. Your login and consent app, also in the back strip, is the only caller of an admin port: it accepts the login on Hydra admin port 4445." width="760" height="470" loading="lazy" />
+  <img class="fig-d" src="/diagrams/ory-dark.svg" alt="" aria-hidden="true" width="760" height="470" loading="lazy" />
+  <figcaption>Browsers and partner apps reach only public ports, and every request to the backend first passes Oathkeeper, which checks the session with Kratos and the permission with Keto. The one dashed admin call comes from your own server-side login and consent app.</figcaption>
+</figure>
+
+Hydra has no user database and no login screen of its own. When a client asks Hydra for tokens, Hydra redirects the browser to your login and consent app. That app authenticates the user (often through Kratos) and tells Hydra's admin API whom to issue tokens for. The figure shows this path: the login and consent app is the caller of Hydra admin port 4445. Ory also sells a hosted service, Ory Network, and enterprise builds. Their documentation shares a site with the open source projects, so check the deployment-model banner on a page before you copy an example.
 
 #### Keep Admin APIs Off the Public Network
 
@@ -47331,6 +51329,14 @@ Every path under `/oauth2/` belongs to the proxy, not the application. `--proxy-
 4. It applies the allow rules: email domain, allowed groups, allowed emails. A failure here is a `403`.
 5. It writes the session cookie and redirects to `/page`. From then on, each request carries the cookie and passes without a login.
 
+The figure shows the same login as three passes through the proxy, numbered in order.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/oauth2_proxy-light.svg" alt="One login through oauth2-proxy, in three passes. With no session: 1, the browser asks for /page; 2, oauth2-proxy sets a CSRF cookie and redirects the browser to the IdP sign-in page. On the callback: 3, after sign-in the IdP redirects the browser to /oauth2/callback with a code and a state value, and the proxy checks the state against the CSRF cookie; 4, the proxy redeems the code at the IdP token endpoint; 5, it verifies the ID token and applies its allow rules, answering 403 if a rule fails; 6, it sets the _oauth2_proxy session cookie and redirects the browser back to /page. Signed in: 7, the browser sends /page with the cookie; 8, the proxy finds a valid session and forwards the request to the upstream app with X-Forwarded-User and X-Forwarded-Email headers. The app never sees a password or a token." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/oauth2_proxy-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The browser carries only redirects, the one-time code and the session cookie; the proxy redeems the code with the IdP directly. The app sees only the signed-in request, with the user's identity in X-Forwarded headers.</figcaption>
+</figure>
+
 #### Choose a Deployment Mode
 
 Before you write any configuration, decide how oauth2-proxy sits in front of the application. There are two ways, and the choice decides which headers the application may trust later.
@@ -48121,7 +52127,13 @@ The **Workload API** is a local gRPC service, on a Unix domain socket, from whic
 
 #### How SPIRE Fits Together
 
-SPIRE is two binaries. `spire-server` runs once per trust domain; for availability, run several replicas against one shared database. It owns the CA keys, the datastore of registration entries and the record of attested agents. `spire-agent` runs on every node. It attests the node to the server, caches the SVIDs for the workloads registered on that node, and serves the Workload API socket.
+SPIRE is two binaries. `spire-server` runs once per trust domain; for availability, run several replicas against one shared database. It owns the CA keys, the datastore of registration entries and the record of attested agents. `spire-agent` runs on every node. It attests the node to the server, caches the SVIDs for the workloads registered on that node, and serves the Workload API socket. The figure shows which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/spire-light.svg" alt="SPIRE in one trust domain, example.org, as a site plan. You run the spire-server CLI on the server host to write registration entries. The SPIRE server holds the CA keys and keeps registration entries and attested agents in its datastore. On each of two nodes a SPIRE agent dials the server on port 8081 to attest the node and sync the entries it may issue, and caches their SVIDs. A workload on that node calls its local agent's Workload API over a Unix socket, presents no secret, and receives its SVID and trust bundle once the agent attests it. Workloads never talk to the server." width="760" height="417" loading="lazy" />
+  <img class="fig-d" src="/diagrams/spire-dark.svg" alt="" aria-hidden="true" width="760" height="417" loading="lazy" />
+  <figcaption>Every arrow points from the side that dials: agents dial the server on port 8081, and workloads dial only the agent on their own node. State lives in two places, the server's CA keys and its datastore of entries and agents.</figcaption>
+</figure>
 
 The flow for a new workload:
 
@@ -49623,7 +53635,13 @@ Five resource types carry the work, and a failure always sits in one of them:
 | CertificateRequest | One signing request for one issuance, created by cert-manager from a Certificate. |
 | Order and Challenge | ACME only. An Order is one request to the ACME server; a Challenge is one proof of control of one name. |
 
-The output is a Secret of type `kubernetes.io/tls` with three keys: `tls.crt` (the leaf followed by intermediates), `tls.key` (the private key) and, for most issuers, `ca.crt` (the issuing CA).
+The output is a Secret of type `kubernetes.io/tls` with three keys: `tls.crt` (the leaf followed by intermediates), `tls.key` (the private key) and, for most issuers, `ca.crt` (the issuing CA). The figure shows how one issuance walks from the Certificate to that Secret.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cert_manager-light.svg" alt="How cert-manager issues one certificate. You apply a Certificate and an Issuer or ClusterIssuer. 1: the controller creates a CertificateRequest from the Certificate. 2: the CertificateRequest is signed through the issuer it names: a private CA, an ACME server such as Let's Encrypt, or Vault. For ACME only, the request also creates an Order, and the Order creates one Challenge per name, which the ACME server checks before it signs. 3: the controller writes the private key and the signed certificate into a Secret with the keys tls.crt, tls.key and ca.crt. 4: an Ingress, Gateway or pod mounts that Secret. At two-thirds of the lifetime the controller repeats the chain. A stuck certificate is traced in the same order, stopping at the first resource that reports a problem." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cert_manager-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Every issuance passes through the red cards in order, and ACME issuers add an Order and Challenges. When a certificate is stuck, walk the same order and stop at the first resource that reports a problem.</figcaption>
+</figure>
 
 cert-manager runs three components in its namespace: the **controller**, which does the work; the **webhook**, which validates cert-manager objects when you apply them; and the **cainjector**, which copies CA bundles into webhook and API service configurations.
 
@@ -50389,7 +54407,13 @@ Here is what happens when you open `https://portal.example.test`:
 4. The client walks the chain from the server's certificate (the **leaf**) up to a **root** CA certificate in its **trust store**, the local list of roots it trusts. It checks every signature. It checks that today falls inside each certificate's validity dates. It checks that `portal.example.test` appears in the leaf's **Subject Alternative Name (SAN)** list.
 5. If every check passes, both sides derive session keys and the encrypted conversation begins.
 
-Every failure in this manual is one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match.
+Every failure in this manual is one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match. The figure shows where each of those checks sits.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/tls_certificates-light.svg" alt="How a client decides to trust a server certificate. 1: the client hello names the host it wants, portal.example.test, through SNI, and the server picks the leaf certificate for that name. The server sends the leaf and the intermediate CA certificate; it keeps the private key, which never leaves the server and must match the public key in the leaf. 2: the client checks that the name is in the leaf's SAN list and that today is inside its validity dates, then follows the leaf's issuer to the intermediate and checks its signature. 3: it follows the intermediate's issuer to a root CA certificate that is already in the client's trust store. If any link is missing, untrusted, expired or for the wrong name, the connection fails." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/tls_certificates-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The server sends the leaf and the intermediate but never the private key, and the client follows each issuer up to a root it already holds. A missing intermediate or a root absent from the trust store breaks the walk.</figcaption>
+</figure>
 
 Use TLS 1.3 wherever both ends support it, and TLS 1.2 only for peers that cannot. TLS 1.0 and 1.1 are formally deprecated (RFC 8996), and RFC 9852 (July 2026) requires new protocols built on TLS to require TLS 1.3.
 
@@ -51074,6 +55098,14 @@ A valid client certificate proves identity, not permission. Keep three checks se
 - **Authorization:** may that identity perform this operation on this resource?
 
 The TLS layer answers the first two. Your application or proxy policy must answer the third. Write the authorization rule next to the identity rule: the gateway in the example may submit measurements for site 3, but it may not administer every site. A common and costly mTLS design mistake is to treat "presented a certificate from our CA" as "may do anything".
+
+The figure shows one common arrangement: the proxy runs the chain and identity checks, and the application behind it runs authorization.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/mtls_x509-light.svg" alt="A two-tier private CA and one mutual TLS connection, as a site plan in three strips. The offline root CA signs two intermediates: a client issuer and a server issuer, each limited by pathlen:0. The client issuer issues the sensor gateway a leaf with the clientAuth purpose; the server issuer issues the proxy a leaf with the serverAuth purpose. The gateway dials the proxy over mTLS on port 443 and presents its leaf and its issuer. The proxy holds only the root as trust material. It runs check 1, chain validation, and check 2, identity validation against the SAN, then passes the verified identity to the ingest API. The API runs check 3, authorization: may this identity perform this operation on this resource." width="760" height="514" loading="lazy" />
+  <img class="fig-d" src="/diagrams/mtls_x509-dark.svg" alt="" aria-hidden="true" width="760" height="514" loading="lazy" />
+  <figcaption>The offline root signs separate client and server intermediates, and each issues leaves for one purpose only. Notice that the proxy here stops at checks 1 and 2: a certificate that passes both still needs the ingest API to authorize the request.</figcaption>
+</figure>
 
 Issue client certificates from a private CA. Public CAs are removing the client authentication purpose from the certificates they issue. Let's Encrypt removed it from its default profile on 2026-02-11 and retired its last client profile on 2026-07-08. The [TLS and Certificates Field Manual](/docs/tls_certificates/) has the details.
 
@@ -52032,7 +56064,13 @@ Grant `get` on named Secrets through a Role with `resourceNames`. Do not grant `
 
 #### Choose a Delivery Pattern
 
-Kubernetes Secrets alone leave two gaps: the value must come from somewhere, and it must not sit in git as plain text. Every secrets setup for Kubernetes closes those gaps in one of three ways. Choose by where the plaintext may live and by what the application can read.
+Kubernetes Secrets alone leave two gaps: the value must come from somewhere, and it must not sit in git as plain text. Every secrets setup for Kubernetes closes those gaps in one of three ways. Choose by where the plaintext may live and by what the application can read. The figure shows the path the value takes in each pattern.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/secrets-light.svg" alt="The three ways a secret reaches a Pod on Kubernetes. Encrypt in git: git holds only ciphertext, a SealedSecret or a SOPS file; GitOps applies it and a controller (Sealed Secrets or Flux with SOPS) decrypts it into a Kubernetes Secret, so the plaintext sits in etcd. Pull from a store: the value lives in a store such as OpenBao or a cloud secrets manager; External Secrets Operator reads it on a refresh interval and writes a Kubernetes Secret, so the plaintext sits in the store and in etcd. Inject at runtime: the Secrets Store CSI Driver or a Vault or OpenBao agent fetches the value when the Pod starts and writes it as files on a memory-backed volume inside the Pod, so it never reaches etcd unless syncing is turned on." width="760" height="422" loading="lazy" />
+  <img class="fig-d" src="/diagrams/secrets-dark.svg" alt="" aria-hidden="true" width="760" height="422" loading="lazy" />
+  <figcaption>Only inject at runtime keeps the readable value out of etcd. The other two patterns both end in an ordinary Kubernetes Secret, so the access rules on Secrets still decide who can read it.</figcaption>
+</figure>
 
 | Pattern | Tools | Plaintext Lives In |
 | --- | --- | --- |
@@ -53479,7 +57517,13 @@ A plain hash needs no key, and an HMAC needs one shared secret. The rest of the 
 
 **Symmetric** cryptography uses one secret key for both directions: encrypt and decrypt, or tag and check. It is fast, and it carries your data: every TLS session, VPN tunnel and encrypted disk uses a symmetric cipher for the bulk data.
 
-**Asymmetric** (public key) cryptography gives each party a key pair: a private key that never leaves its owner, and a public key anyone can have. You never encrypt bulk data directly with a public key, because public-key operations are far slower than a symmetric cipher and their outputs are large. Instead you use the public key to agree on or wrap a fresh symmetric key, then encrypt the data with that symmetric key. This pattern is **hybrid encryption**, and TLS, SSH, age and PGP all work this way.
+**Asymmetric** (public key) cryptography gives each party a key pair: a private key that never leaves its owner, and a public key anyone can have. You never encrypt bulk data directly with a public key, because public-key operations are far slower than a symmetric cipher and their outputs are large. Instead you use the public key to agree on or wrap a fresh symmetric key, then encrypt the data with that symmetric key. This pattern is **hybrid encryption**, and TLS, SSH, age and PGP all work this way. The figure follows one file through age.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cryptography-light.svg" alt="Hybrid encryption of one file, the way age does it. The sender generates a fresh random 32-byte file key. 1: the sender encrypts the file with that key using ChaCha20-Poly1305, an AEAD cipher, which produces ciphertext with an authentication tag. 2: the sender wraps the file key to the recipient&#39;s public key. 3: two things cross the wire: the wrapped file key in the file header, and the ciphertext with its tag in the file body. The file key itself never travels. 4: the recipient unwraps the file key with their private key. 5: with the same file key, the recipient decrypts the body and checks the tag; a changed file fails the check and is rejected." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cryptography-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>The public key only wraps a 32-byte file key; the fast symmetric cipher carries the data. Only the wrapped key and the ciphertext cross the wire, and a changed file fails the tag check.</figcaption>
+</figure>
 
 The table uses three more terms. FIPS 140 is the US federal standard for validated cryptographic modules; a "FIPS system" may use only approved algorithms (the [Compliance Field Manual](/docs/compliance/) covers it). An **HSM** (hardware security module) is a device that stores keys and signs with them without ever releasing them. The **public web PKI** (public key infrastructure) is the set of public certificate authorities that browsers trust.
 
@@ -54099,6 +58143,14 @@ Four controllers do the work. An `UpdateRequest` in the table is a queue object 
 A validating policy has two moments to act. At admission it can deny, warn, or record. In the background the reports controller re-evaluates existing resources every hour by default and writes the result into a report; background scans never block or delete anything, whatever the policy's action says.
 
 Two webhook settings decide what happens when Kyverno itself is slow or down. `failurePolicy: Fail` (the default) makes the API server reject the request when the webhook does not answer. This is called fail closed. `Ignore` lets the request through, which is called fail open. `timeoutSeconds` (default 10, range 1 to 30) is how long the API server waits. A fail-closed webhook with no healthy endpoints blocks every matching request in the cluster; [Webhook Timeout Breaks All Deploys](#webhook-timeout-breaks-all-deploys) covers the recovery.
+
+The figure shows the five steps of one write request and the work Kyverno does after it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kyverno-light.svg" alt="Where Kyverno sits in a write request. 1: the API server authenticates and authorizes the request and applies defaults. 2: it calls the mutating webhooks one at a time; Kyverno's admission controller evaluates the matching MutatingPolicy resources and returns a patch. 3: the API server then calls the validating webhooks in parallel. 4: Kyverno evaluates the matching ValidatingPolicy and ImageValidatingPolicy resources and answers allow, deny or warn. 5: only when every webhook allows does the API server store the object in etcd. If Kyverno does not answer within the timeout, the default failurePolicy Fail rejects the request and Ignore lets it through. After admission, Audit results go to the reports controller, which also rescans every existing resource every hour and writes PolicyReport objects. Work that must happen later, such as creating a generated resource, is queued as an UpdateRequest that the background controller reconciles." width="760" height="498" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kyverno-dark.svg" alt="" aria-hidden="true" width="760" height="498" loading="lazy" />
+  <figcaption>The API server calls Kyverno twice, first to mutate and then to validate, and stores the object only after every webhook allows it. Reports and generated resources come later, from the other controllers.</figcaption>
+</figure>
 
 List the webhooks Kyverno currently has registered:
 
@@ -55376,7 +59428,13 @@ Every Falco job has the same three steps:
 2. Load rules that describe behavior you do not expect.
 3. Send the alerts somewhere a person or an automation reads them.
 
-The rest of this manual gives the detail for one of those steps at a time.
+The figure follows one event through all three steps. The rest of this manual gives the detail for one of those steps at a time.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/falco-light.svg" alt="The path of one event through Falco. 1: a process in a workload makes a system call such as execve or connect. 2: the kernel driver, the modern eBPF probe or the kernel module, copies the call into a ring buffer shared with Falco; the call itself is never blocked. 3: Falco reads the event from the buffer in userspace and evaluates it against its rules, with plugins adding container and Kubernetes fields. 4: a matching rule fires and Falco writes one alert to its outputs. 5: the HTTP output posts the alert as JSON to Falcosidekick on port 2801. 6: Falcosidekick forwards it to destinations such as Slack, a webhook or Falco Talon." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/falco-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The kernel driver only copies each system call into the ring buffer, so nothing is blocked; the rules run in userspace, and an alert reaches people only through an output you configure.</figcaption>
+</figure>
 
 ##### What Falco Sees
 
@@ -56549,6 +60607,14 @@ Every Trivy job has the same shape:
 - Pick the scanners: `vuln` (known vulnerabilities), `misconfig` (checks on infrastructure as code, the files that describe servers, clusters, and cloud resources), `secret` (credentials in files), `license`, and the experimental `crypto` scanner (added in v0.75) that lists the certificates and keys in an image.
 - Filter the findings down to what you act on.
 - Write a report or return an exit code.
+
+The figure shows that shape for one scan job, with the databases Trivy reads along the way.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/trivy-light.svg" alt="One Trivy scan job. Trivy pulls its databases from a registry, mirror.gcr.io first and ghcr.io as a fallback, into the local cache whenever the cached copy is stale. 1: Trivy takes the target, such as an image, a directory, an SBOM, or a cluster, and lists the packages and files inside. 2: the scanners, such as vuln, misconfig, secret, and license, check that list against the cached databases and checks. 3: filters such as --severity and .trivyignore cut the findings down to what you act on. 4: Trivy writes a report. 5: Trivy returns an exit code, which is 0 unless you set --exit-code, and that code is what fails the pipeline." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/trivy-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The databases arrive from a registry before the scan, so findings are only as fresh as the cache. The report and the exit code come out of the same filter, but only the exit code can stop a pipeline.</figcaption>
+</figure>
 
 The sections below follow that order: install, the databases, each target and scanner, filtering, reports, and gates. The long-running forms of Trivy (the Operator and a shared server) come after that.
 
@@ -58063,7 +62129,13 @@ Cosign is the client for Sigstore, an open source project that runs signing infr
 
 You can sign in two ways. With a **key pair** you hold a private key and give verifiers the public key. It works fully offline, and you must protect the private key yourself. With **keyless** signing, cosign creates a temporary key, Fulcio certifies it for your identity, and verifiers check the identity instead of a key.
 
-For example, a release workflow in GitHub Actions builds `app@sha256:...` and signs it keylessly. The certificate names the workflow file and the branch it ran on. The cluster admits the image only when the signature names that workflow, and nobody stores a private key anywhere.
+For example, a release workflow in GitHub Actions builds `app@sha256:...` and signs it keylessly. The certificate names the workflow file and the branch it ran on. The cluster admits the image only when the signature names that workflow, and nobody stores a private key anywhere. The figure shows each call in that path.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cosign-light.svg" alt="Keyless signing and verification as a site plan of four zones. In the CI zone, cosign sign makes a temporary key pair. 1: it gets an OIDC token from the CI provider. 2: it sends the token and public key to Fulcio, which returns a 10-minute certificate. 3: it records the signature and certificate in the Rekor transparency log. 4: it pushes a bundle, attached to the image digest, to the registry, and discards the private key. In the cluster zone, a verifier such as policy-controller pulls the bundle from the registry and checks it against the trust root it gets from the Sigstore TUF repository and against the identity it expects. The bundle carries the proofs, so verification needs no call to Fulcio or Rekor." width="760" height="392" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cosign-dark.svg" alt="" aria-hidden="true" width="760" height="392" loading="lazy" />
+  <figcaption>Every red arrow starts at cosign sign: it fetches a token, gets a short-lived certificate, logs the signature and pushes the bundle next to the image. The verifier talks only to the registry and the TUF repository, because the bundle already carries the certificate and the log proof.</figcaption>
+</figure>
 
 Cosign v3 changed defaults that v2 users rely on. It writes the bundle format, attaches signatures to images as OCI 1.1 *referrers*, and fetches service URLs and the trust root from the public TUF repository. OCI (Open Container Initiative) publishes the image and registry specifications; a referrer is a manifest that points at an image and that the registry can list for that image. The v2 flags that expressed those choices are deprecated: they still work in every v3.x release, and the project plans to remove them in v4. This manual shows the v3 form and names the v2 form where you meet it in older scripts and pipelines.
 
@@ -59302,7 +63374,13 @@ $ cat /etc/os-release
 
 Hardening a host means three things: removing ways in, shrinking what an intruder can do after getting in, and keeping evidence of what happened. A default server install does none of the three well. Password logins are allowed, every port a package opens is reachable, an administrator's mistake goes unrecorded, and logs live only on the machine an attacker would want to clean up.
 
-A concrete example shows how the layers work together. An attacker steals a developer's laptop and finds an SSH key. On a hardened host the key alone gets nowhere from outside the management network, because the firewall drops SSH from other addresses. From inside that network, the account has no `sudo` rule that grants every command, so the attacker cannot reach root. If they find another way, mandatory access control confines the compromised service, the audit log records each privileged command, and those records have already been shipped to a collector the attacker cannot reach.
+A concrete example shows how the layers work together. An attacker steals a developer's laptop and finds an SSH key. On a hardened host the key alone gets nowhere from outside the management network, because the firewall drops SSH from other addresses. From inside that network, the account has no `sudo` rule that grants every command, so the attacker cannot reach root. If they find another way, mandatory access control confines the compromised service, the audit log records each privileged command, and those records have already been shipped to a collector the attacker cannot reach. The figure shows these layers on one host.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/linux_hardening-light.svg" alt="One hardened container host as a site plan. Every inbound connection meets the nftables firewall on the host first, and its policy is drop. An attacker on the internet with a stolen key is dropped on port 22. An admin in the management range, 192.0.2.0/24, passes the firewall on port 22 and reaches sshd, which accepts keys only, for members of the AllowGroups group. The container runtime is confined by AppArmor or SELinux. auditd records each privileged command with the login user ID (auid) and hands the records to rsyslog, which forwards them over TLS on port 6514 to a log collector on another machine." width="760" height="485" loading="lazy" />
+  <img class="fig-d" src="/diagrams/linux_hardening-dark.svg" alt="" aria-hidden="true" width="760" height="485" loading="lazy" />
+  <figcaption>The same SSH port is dropped for the attacker and open for the admin, because the firewall decides by source address before sshd sees the connection. The evidence path runs the other way: audit records leave the host over TLS as they are written.</figcaption>
+</figure>
 
 A few terms recur. **Least privilege** means each account and process gets only the access its job needs. **Mandatory access control** (MAC) is a kernel policy, AppArmor on Ubuntu and SELinux on RHEL, that confines programs even when they run as root. The **audit subsystem** (`auditd`) records security-relevant system calls. A **CIS Benchmark** is a published hardening baseline from the Center for Internet Security that scanners check a host against. A **container runtime** (Docker, containerd, Podman) is the service that starts and stops containers on the host.
 
@@ -60596,7 +64674,13 @@ Evaluate the policy against the input:
 $ opa eval -d authz.rego -i input.json -f pretty 'data.authz.allow'
 ```
 
-`-d` loads the policy file, `-i` loads the input file, and `-f pretty` prints the result in a readable form. The last argument is the query: the value you want OPA to compute. This command prints `true`. Change the method in `input.json` to `"POST"` and the same command prints `false`, because no rule makes `allow` true and the `default` value applies. Every use of OPA has this shape: a request goes in, a decision comes out. The rest of the manual shows how to connect that shape to a real system.
+`-d` loads the policy file, `-i` loads the input file, and `-f pretty` prints the result in a readable form. The last argument is the query: the value you want OPA to compute. This command prints `true`. Change the method in `input.json` to `"POST"` and the same command prints `false`, because no rule makes `allow` true and the `default` value applies. Every use of OPA has this shape: a request goes in, a decision comes out. The rest of the manual shows how to connect that shape to a real system. The figure shows the two ways it does so: a standalone OPA server that your services call over HTTP, and Gatekeeper, which the Kubernetes API server calls during admission.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/opa-light.svg" alt="Two ways to run the same OPA engine, as a site plan in two strips. In the standalone strip, your service sends a POST to /v1/data on the OPA server at port 8181 with a JSON input and gets a JSON decision back. OPA itself dials the bundle server every 60 to 120 seconds to download the latest policy bundle. In the Kubernetes strip, you send kubectl apply to the API server. The API server calls the Gatekeeper admission webhook with the object under review, and Gatekeeper answers allow or deny from its Constraints. Separately, the Gatekeeper audit controller lists existing objects from the API server every 60 seconds and writes violations to each Constraint's status." width="760" height="494" loading="lazy" />
+  <img class="fig-d" src="/diagrams/opa-dark.svg" alt="" aria-hidden="true" width="760" height="494" loading="lazy" />
+  <figcaption>The red parts run the same engine. Notice who dials whom: your service and the API server ask for decisions, while OPA itself polls the bundle server for new policy.</figcaption>
+</figure>
 
 These terms appear in every later section:
 
@@ -61347,6 +65431,14 @@ You can run Kubescape in two ways, and you can use both on the same cluster:
 
 - The **CLI** (`kubescape`) is a single binary that you run by hand or in CI pipelines. You give it a target, and it prints a report and exits.
 - The **Kubescape Operator** is a set of Deployments and a DaemonSet that run inside the cluster. They scan on a schedule and when objects change, and they store results as Kubernetes objects that you read with `kubectl`. [Deploy Kubescape](#deploy-kubescape) installs it.
+
+The figure shows how the operator's parts connect, and how the CLI differs.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kubescape-light.svg" alt="The Kubescape Operator inside a cluster, with the CLI beside it. In the kubescape namespace, the operator component watches the Kubernetes API server. When an object changes, or on a schedule, it tells the kubescape component to run a configuration scan and the kubevuln component to run an image scan. Both components, and the node-agent Pod on every node, write their results back through the API server. The API server forwards requests for result objects to the storage component, an aggregated API server that holds them. You read the results with kubectl through the same API server. The kubescape CLI runs outside the cluster, reads objects through the API server with your kubeconfig, prints a report, and exits without storing anything in the cluster." width="760" height="422" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kubescape-dark.svg" alt="" aria-hidden="true" width="760" height="422" loading="lazy" />
+  <figcaption>Every scanner writes its results through the API server, which hands them to the storage component, so you read them with kubectl like any other object. The CLI talks to the same API server but keeps nothing in the cluster.</figcaption>
+</figure>
 
 Kubescape reports problems. It does not block anything, apart from one optional admission webhook (a check that the API server calls before it stores a new or changed object). Two other tools on this shelf answer different questions:
 
@@ -62117,7 +66209,13 @@ Pepr connects to two points in an object's life. Almost every operational questi
 - **The admission path.** `Mutate` and `Validate` actions run synchronously inside the API server's write request, before the object is stored in etcd (the Kubernetes datastore). They are in the critical path: if the webhook is slow or down, every matching write waits on it, and the webhook's failure policy decides what happens next.
 - **The watch path.** `Watch`, `Reconcile`, and `Finalize` actions run in a separate watcher process. The watcher subscribes to the cluster's event stream and reacts after objects are stored. These actions are off the critical path and eventually consistent: they take effect some time after the write, not during it. A stalled watcher does not block writes; it stops reacting.
 
-Both roles run from one container image. A deployed module becomes an admission Deployment (two replicas by default) in the `pepr-system` namespace. If the module has watch-path actions, it also gets a separate watcher Deployment with one active instance. An environment variable set at build time, `PEPR_WATCH_MODE`, tells each pod which role it plays.
+Both roles run from one container image. A deployed module becomes an admission Deployment (two replicas by default) in the `pepr-system` namespace. If the module has watch-path actions, it also gets a separate watcher Deployment with one active instance. An environment variable set at build time, `PEPR_WATCH_MODE`, tells each pod which role it plays. The figure shows both Deployments and which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pepr-light.svg" alt="A deployed Pepr module as a site plan in three strips. You send a write, such as kubectl apply, to the API server. On the admission path, before the object is stored, the API server calls the module's admission Deployment, two replicas in the pepr-system namespace, over HTTPS on port 3000 at /mutate and /validate. The Mutate and Validate actions answer with a patch or an allow or deny verdict, and only then does the API server store the object in etcd. On the watch path, the module's separate watcher Deployment, one active instance, opens a watch on the API server, receives events after objects are stored, and runs Watch, Reconcile and Finalize actions, writing any changes back through the API server. A slow admission webhook delays every matching write; a stalled watcher only stops reacting." width="760" height="419" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pepr-dark.svg" alt="" aria-hidden="true" width="760" height="419" loading="lazy" />
+  <figcaption>The API server calls the admission pods in the middle of your write, so step 3 waits on them. The watcher dials the API server itself and only sees objects after they are stored.</figcaption>
+</figure>
 
 ##### Modules, Capabilities, Bindings, and Actions
 
@@ -62862,7 +66960,13 @@ Three kinds of artifact carry that evidence, and the rest of this manual connect
 - **Configuration rules** say how to make it true on a specific product. A DISA STIG for RHEL 9 or Kubernetes says which setting, how to check it and how to fix it.
 - **Evidence** says it is true right now: scanner results, configuration files, certificate numbers for cryptographic modules, and a plan for whatever is still open.
 
-The engineer's job is to keep those three linked, so that a scanner failure on one host lands on the right control in the package and gets a fix date, and so that a control in the package can be traced down to the command that proves it.
+The engineer's job is to keep those three linked, so that a scanner failure on one host lands on the right control in the package and gets a fix date, and so that a control in the package can be traced down to the command that proves it. The figure traces one real Kubernetes STIG finding through those links.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/compliance-light.svg" alt="One STIG finding traced up to the ATO decision. 1: a STIG check, run with oscap or a checklist, reads the Kubernetes controller manager settings on the cluster. 2: rule V-242376 comes back Open, CAT II, because --tls-min-version is not set. 3: the rule cites CCI-000068. 4: the CCI links the finding to the NIST SP 800-53 control AC-17(2). 5: the finding is recorded against that control in eMASS as a POA&amp;M line with a planned fix and a milestone date. 6: the Authorizing Official reads the package and decides ATO, IATT or DATO. After the signature, continuous monitoring reruns the checks on the cluster on a schedule." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/compliance-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Follow the numbers: a failed check on the cluster becomes a control finding only through the CCI the STIG rule cites, and the open finding reaches the Authorizing Official as a dated POA&amp;M line. Monitoring then reruns the same check after the ATO.</figcaption>
+</figure>
 
 The same controls apply when the government does not run the system: commercial clouds are certified through FedRAMP, and contractors protect sensitive contract data under NIST SP 800-171 and CMMC. [Cloud Services: FedRAMP and DoD Impact Levels](#cloud-services-fedramp-and-dod-impact-levels) and [Contractor Systems: NIST SP 800-171 and CMMC](#contractor-systems-nist-sp-800-171-and-cmmc) cover them.
 
@@ -63761,7 +67865,13 @@ Each rule also carries a chain of identifiers that ends at a NIST SP 800-53 cont
 
 The Rule ID's revision suffix matters more in daily work than any other field: scanners and checklists match on it, and a mismatch is the most common reason results fail to import. [The Compliance manual](/docs/compliance/#map-stig-rules-to-controls) shows how to follow CCIs to controls across a whole STIG.
 
-STIG work follows one loop, and this manual follows it in order: get the STIG and the scanner content, scan, record each rule's status in a checklist, fix what you can, document what you cannot, and scan again so that fixed findings stay fixed.
+STIG work follows one loop, and this manual follows it in order: get the STIG and the scanner content, scan, record each rule's status in a checklist, fix what you can, document what you cannot, and scan again so that fixed findings stay fixed. The figure shows that loop for one asset.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/stigs-light.svg" alt="The STIG loop for one asset. Two downloads start it: SCAP content, such as the SCAP Security Guide data stream ssg-rhel9-ds.xml, which the scanner runs, and the DISA STIG zip, whose manual XCCDF file becomes a new STIG Viewer checklist with every rule Not Reviewed. 1: OpenSCAP (oscap xccdf eval with the stig profile) reads the target, a host, an image or a node, through a read-only mount. 2: it writes results, the ARF evidence file and the --stig-viewer file. 3: STIG Viewer imports the --stig-viewer file into the checklist, matching each result on Rule ID and revision. 4: for failed rules, oscap generates a fix, such as an Ansible playbook, from the ARF. 5: the fix is applied to the target, and the target is scanned again. 6: open findings that cannot be fixed become exceptions in the checklist: Not Applicable with proof, or Open with a POA&amp;M entry." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/stigs-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The scanner and the checklist start from two different downloads, so a scan result only lands in the checklist when its Rule ID and revision match. Failed rules loop back through a fix and a rescan; the ones you cannot fix leave the loop as written exceptions.</figcaption>
+</figure>
 
 #### The STIGs You Will Meet
 
@@ -64726,7 +68836,13 @@ Lula 1's README says it is not receiving active updates or new features. Lula 1 
 
 Here is a concrete example. A component definition claims SC-8 for a service. Its linked validation reads the service's `config.yaml` (file domain) and runs a Rego rule that requires `transport.tls.enabled: true` (OPA provider). If someone turns TLS off, the next run marks SC-8 `not-satisfied`, and `lula evaluate` fails the pipeline.
 
-Lula 1 does not block changes. An **admission controller**, such as Kyverno or [Pepr](/docs/pepr/) (a TypeScript framework for Kubernetes admission control and operators), rejects a bad object when someone tries to create it. Lula 1 instead reports, after the change, whether the whole system still meets the control.
+Lula 1 does not block changes. An **admission controller**, such as Kyverno or [Pepr](/docs/pepr/) (a TypeScript framework for Kubernetes admission control and operators), rejects a bad object when someone tries to create it. Lula 1 instead reports, after the change, whether the whole system still meets the control. The figure shows both tools side by side.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/lula-light.svg" alt="How the two Lulas check a control. Current Lula: a pull request edits code wrapped in @lulaStart and @lulaEnd comments; lula2 crawl compares each annotated block at the base and head commits and posts a GitHub review that requests changes, so a person judges the change. Lula 1: a component definition claims control sc-8 and links to a validation; lula validate runs the validation&#39;s file domain and OPA provider and appends a satisfied or not-satisfied result to assessment-results.yaml, exiting 0 either way; lula evaluate compares the newest result with the threshold result and exits 1 when the control got worse, which fails CI." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/lula-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>The current Lula hands the decision to a person through a pull request review. Lula 1 only fails a build at lula evaluate, when the newest result is worse than the threshold.</figcaption>
+</figure>
 
 #### Deploy Lula
 
@@ -65562,6 +69678,14 @@ A hardened base protects you only if your own build keeps it that way. Most fail
 This section puts the rules above into practice on one service. You build a small Go service on a hardened base, generate an SBOM, scan it, sign it, and deploy it to Kubernetes. It runs non-root on a read-only filesystem, behind admission policies (rules the Kubernetes API server checks before it accepts a pod) that refuse unsigned images and images from any other registry.
 
 The work runs in three steps. Docker Compose drives the local build-and-scan loop, and comes first because the image must exist before Kubernetes can run it. Next you push and sign the image. Plain manifests then deploy it. Helm does not apply here: the workload is one Deployment and one Service with nothing to template, and a chart adds a layer to review without removing any. The admission engine itself installs from its own chart, as [the Kyverno manual](/docs/kyverno/#deploy-kyverno) shows.
+
+The figure shows the whole path: the image and its evidence meet in your registry, and admission reads them back before any pod runs.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/container_security-light.svg" alt="One service image from source to a running pod, in three lanes. In the build lane, a multi-stage build on a hardened base pinned by digest produces a non-root image with no shell. 1: Syft writes its SBOM and Trivy or Grype scans it, failing only on fixable findings. 2: the image is pushed to your own registry, and cosign signs its digest with the release key and attaches the SBOM as a signed attestation. 3: the registry stores the image, signature and SBOM together under that digest. A patch cadence rebuilds the image on a new base, on a schedule or on a new CVE. In the cluster lane, 4: a Deployment that names the image by digest goes to the API server. 5: Kyverno admission reads the signature from the registry and denies any image from another registry or not signed with the release key, and Pod Security rejects risky settings. 6: only an admitted pod runs, as a non-root user on a read-only root filesystem." width="760" height="387" loading="lazy" />
+  <img class="fig-d" src="/diagrams/container_security-dark.svg" alt="" aria-hidden="true" width="760" height="387" loading="lazy" />
+  <figcaption>The registry is the meeting point: CI writes the image, its signature and its SBOM there by digest, and admission verifies them there before a pod can run. A rebuild loop keeps the base current, so the scan stays clean as packages age.</figcaption>
+</figure>
 
 ##### With Docker Compose
 
@@ -66461,7 +70585,13 @@ Hardening one host is a checklist you run by hand. Hardening a fleet is a system
 
 **Nodes nobody can touch.** Edge nodes, nodes in a locked cage and nodes on a disconnected network have no person nearby to type a disk passphrase or read a console. They must boot, decrypt, patch and report on their own. The [Edge Hardware Field Manual](/docs/edge_hardware/) covers the devices themselves.
 
-A concrete example: a cluster has 40 workers. During an incident an engineer sets worker 17's kubelet to `authorization.mode: AlwaysAllow` to debug a probe, and forgets to revert it. A one-host checklist never catches this, because nobody reruns it on worker 17. In a fleet model, the nightly scan flags worker 17 as the only node with the wrong mode, and the fix is not to log in and edit it back: you drain worker 17 and replace it with a fresh node from the current image, which cannot carry the change.
+A concrete example: a cluster has 40 workers. During an incident an engineer sets worker 17's kubelet to `authorization.mode: AlwaysAllow` to debug a probe, and forgets to revert it. A one-host checklist never catches this, because nobody reruns it on worker 17. In a fleet model, the nightly scan flags worker 17 as the only node with the wrong mode, and the fix is not to log in and edit it back: you drain worker 17 and replace it with a fresh node from the current image, which cannot carry the change. The figure shows that loop.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/node_hardening-light.svg" alt="The fleet hardening loop. 1: the baseline, a CIS or STIG profile with a tailoring file of documented exceptions, lives in git. 2: Packer builds a node image with the baseline baked in. 3: the pipeline signs the image with cosign, and every node boots from that signed version. A node then drifts when someone changes it by hand, such as a kubelet set to AlwaysAllow. 4: a nightly OpenSCAP scan from a systemd timer fails on that node and raises an alert. 5: you drain and delete the drifted node. 6: a fresh node from the current image takes its place, so it cannot carry the change. A change that should last goes back into the code, never onto a node by hand." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/node_hardening-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Notice that no arrow returns from the drifted node to the fleet: a node that fails the nightly scan is drained and replaced from the signed image, never repaired by hand.</figcaption>
+</figure>
 
 The manual builds that model in order: pick an operating system, bake the baseline into a versioned image, enforce and measure it at runtime, harden the kubelet, run the in-cluster checks, patch and reboot without outages, protect the disk and boot chain, restrict what may execute, and close the VM-specific gaps.
 
@@ -67539,7 +71669,13 @@ A small set of ideas explains every command in this manual:
 - A **remote** is a named URL for another copy of the repository, usually called `origin`. A **remote-tracking branch** such as `origin/main` is your local record of where that remote's branch was at your last fetch.
 - A branch's **upstream** is the remote-tracking branch it pushes to and pulls from by default. For example, your local `main` usually has `origin/main` as its upstream.
 
-A concrete example: you edit `app.conf`, run `git add app.conf` to copy that change into the index, run `git commit` to record a snapshot, and run `git push` to send the new commit to `origin`. Until the push, the commit exists only on your machine.
+A concrete example: you edit `app.conf`, run `git add app.conf` to copy that change into the index, run `git commit` to record a snapshot, and run `git push` to send the new commit to `origin`. Until the push, the commit exists only on your machine. The figure shows those steps and the two that bring in other people's work.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/git-light.svg" alt="The four places a change lives in Git, top to bottom: the working tree, the index, the repository in .git/ and a remote. 1: git add copies a change from the working tree into the index. 2: git commit records the index as a new commit on the local branch main. 3: git push sends the new commits to the remote origin. 4: git fetch copies the remote's new commits into the remote-tracking branch origin/main. 5: git merge or git rebase brings those commits into main. Steps 1, 2 and 5 work offline; only push and fetch use the network. git pull is fetch followed by merge or rebase." width="760" height="462" loading="lazy" />
+  <img class="fig-d" src="/diagrams/git-dark.svg" alt="" aria-hidden="true" width="760" height="462" loading="lazy" />
+  <figcaption>Add, commit, merge and rebase all happen inside your own clone; only push and fetch talk to the remote. origin/main is your local record of the remote, so it changes only when you fetch or push.</figcaption>
+</figure>
 
 In a platform, Git holds the source of truth: application code, infrastructure definitions and, with GitOps, the desired state of clusters. GitOps is a deployment model in which a controller keeps a cluster matching what a Git repository declares. [The Argo CD manual](/docs/argocd/) and [the Flux manual](/docs/flux/) show controllers that deploy straight from a Git repository.
 
@@ -68918,7 +73054,13 @@ CI/CD in GitLab has three parts:
 - The **GitLab server** reads that file on every push, merge request or schedule, and creates a **pipeline**: the set of jobs that apply to that event, grouped into ordered **stages**.
 - **GitLab Runner** is a separate program, installed wherever you want jobs to run. It asks the server for work, runs each job with an **executor** (for example, in a fresh Docker container), and sends back the log and any files the job saves.
 
-A concrete example: you push a branch and open a merge request. GitLab reads `.gitlab-ci.yml`, creates a pipeline with `build`, `test` and `deploy` jobs, and queues them. A runner whose tags match picks up `build`, runs `make build` in a container, and uploads `dist/` as an **artifact**, a set of files saved to GitLab for later jobs. `test` then runs with that artifact. `deploy` waits for someone to click it.
+A concrete example: you push a branch and open a merge request. GitLab reads `.gitlab-ci.yml`, creates a pipeline with `build`, `test` and `deploy` jobs, and queues them. A runner whose tags match picks up `build`, runs `make build` in a container, and uploads `dist/` as an **artifact**, a set of files saved to GitLab for later jobs. `test` then runs with that artifact. `deploy` waits for someone to click it. The figure shows which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/gitlab-light.svg" alt="GitLab CI/CD as a site plan in three strips. You push commits over HTTPS or SSH to the GitLab server. The server reads .gitlab-ci.yml, creates a pipeline and keeps its state in PostgreSQL, uses Redis for caching and background work, and keeps artifacts in object storage. On a separate runner host, GitLab Runner dials the server over HTTPS to ask for jobs whose tags it matches; the server never connects to the runner. The runner starts each job in a fresh container through its Docker executor, then sends the job log and any artifacts back to the server." width="760" height="485" loading="lazy" />
+  <img class="fig-d" src="/diagrams/gitlab-dark.svg" alt="" aria-hidden="true" width="760" height="485" loading="lazy" />
+  <figcaption>The runner opens the connection and asks the server for work, so a runner works behind a firewall that allows only outbound HTTPS. The server never reaches into the runner host.</figcaption>
+</figure>
 
 `glab` is GitLab's official command-line tool. It does from the terminal what the web interface does: merge requests, pipelines, job logs and configuration checks.
 
@@ -69970,7 +74112,13 @@ Every CI/CD system uses the same few ideas, under different names:
 | Cache | Files reused between runs to save time, allowed to miss | `actions/cache` | `cache:` | A persistent volume you manage |
 | Secret | A credential injected at run time, kept out of Git | `secrets` context | Masked and protected variables | Kubernetes Secret |
 
-A concrete example: a developer pushes a branch. The trigger fires, a runner checks out the commit, a `build` job compiles the program and saves the binary as an artifact, and a `test` job downloads that binary and runs the test suite. If both pass on the default branch, a `release` job builds a container image, pushes it to a registry and updates a deployment manifest. A GitOps controller then applies that manifest to the cluster.
+A concrete example: a developer pushes a branch. The trigger fires, a runner checks out the commit, a `build` job compiles the program and saves the binary as an artifact, and a `test` job downloads that binary and runs the test suite. If both pass on the default branch, a `release` job builds a container image, pushes it to a registry and updates a deployment manifest. A GitOps controller then applies that manifest to the cluster. The figure shows this path, numbered in order.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pipelines-light.svg" alt="One push through a CI/CD pipeline. 1: a git push to the repository triggers a run. 2: the build job, on its own runner, compiles the program and uploads the binary to the artifact store. 3: the test job, on a separate runner, downloads that same binary and runs the tests. 4: if the tests pass on the default branch, the release job runs. 5: it builds a container image and pushes it to the registry, and 6: it writes the image digest into the deployment manifest in Git. 7: a GitOps controller in the cluster pulls the manifest from Git and 8: applies it, so the workloads run the new image. The pipeline never connects to the cluster." width="760" height="495" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pipelines-dark.svg" alt="" aria-hidden="true" width="760" height="495" loading="lazy" />
+  <figcaption>The build and test jobs run on separate runners, so the binary passes between them through the artifact store, not the cache. The pipeline only writes to the registry and to Git; the GitOps controller in the cluster pulls the change.</figcaption>
+</figure>
 
 ##### Rules That Hold in Every System
 
@@ -70965,6 +75113,14 @@ Three rules hold across all ten stages:
 - **Build once, promote the digest.** The image that reaches production is the image that passed the tests, identified by its digest. No stage rebuilds it.
 - **The pipeline never holds cluster credentials.** CI writes to Git. A GitOps controller inside each cluster pulls from Git and applies the change.
 - **Git is the record.** Every deploy, promotion and rollback is a commit, so `git log` answers "what ran where, and who approved it."
+
+The figure shows the three rules at work for the `hello` service: CI writes only to the registry and to Git, and each cluster pulls its own overlay.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/golden_path-light.svg" alt="The golden path in three lanes. In GitHub, the golden-path.yml template builds the image once, 1: pushes it to ghcr.io and signs it, and 2: commits its digest into the envs/dev overlay of the hello-deploy environment repository. 3: Argo CD in the dev cluster pulls envs/dev and deploys it. The promote.yml workflow, which waits for approval before prod, 4: copies the same digest into envs/staging and 5: into envs/prod, where Argo CD in the staging and production clusters pulls it. Each cluster pulls the image itself from ghcr.io by digest. CI only writes to the registry and to Git, so it never holds cluster credentials, and every deploy and promotion is a Git commit." width="760" height="397" loading="lazy" />
+  <img class="fig-d" src="/diagrams/golden_path-dark.svg" alt="" aria-hidden="true" width="760" height="397" loading="lazy" />
+  <figcaption>The red arrows are the only writes CI makes, and none of them reaches a cluster. The same digest moves from envs/dev to envs/prod without a rebuild, and every cluster arrow points up because the cluster pulls.</figcaption>
+</figure>
 
 #### Deploy the Golden Path
 
@@ -72376,6 +76532,14 @@ Argo CD runs as a few components in the `argocd` namespace:
 - The ApplicationSet controller generates Applications from templates.
 - The notifications controller sends alerts about Application events.
 
+The figure shows how the repo server, the application controller and the API server connect to Git, to you and to the clusters, and which side opens each connection.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/argocd-light.svg" alt="Argo CD as a site plan. Git and you sit outside the clusters. Inside the cluster where Argo CD runs, the repo server clones the repository from Git and renders the manifests. The application controller asks the repo server for those rendered manifests, compares them with the live objects, and applies the difference: to the cluster it runs in, called in-cluster at kubernetes.default.svc, and to each registered other cluster through that cluster's argocd-manager ServiceAccount. You run the argocd CLI, which calls the API server over HTTPS. Every red arrow starts inside Argo CD: it pulls from Git and applies to the clusters, and nothing in Git pushes into a cluster." width="760" height="400" loading="lazy" />
+  <img class="fig-d" src="/diagrams/argocd-dark.svg" alt="" aria-hidden="true" width="760" height="400" loading="lazy" />
+  <figcaption>Every red arrow starts inside Argo CD: the repo server pulls from Git, and the application controller applies to its own cluster and to each registered cluster. Nothing in Git pushes into a cluster.</figcaption>
+</figure>
+
 Access is controlled by role-based access control (RBAC): rules that say which user or group may do which action on which object.
 
 [Flux](/docs/flux/) implements the same GitOps principles. Pick Argo CD when teams want a web UI, SSO-backed RBAC and one control plane that deploys to many clusters. Pick Flux when you want lightweight per-cluster controllers configured only through Kubernetes objects, with no UI or API server to run.
@@ -73420,7 +77584,13 @@ The objects the rest of this manual uses:
 - **Alerts** and **Providers** send events to chat and incident tools, and **Receivers** accept webhooks that trigger an immediate reconcile. The notification-controller runs them.
 - **Reconcile** is one pass of a controller: fetch, build, apply, check health, record status.
 
-A concrete example: a `GitRepository` named `fleet` tracks `main` every minute, and a Kustomization named `apps` applies `./apps/production` from it every ten minutes. You merge a change to `main`. Within a minute the source has the new commit. The Kustomization applies it on its next pass, or at once if you run `flux reconcile`.
+A concrete example: a `GitRepository` named `fleet` tracks `main` every minute, and a Kustomization named `apps` applies `./apps/production` from it every ten minutes. You merge a change to `main`. Within a minute the source has the new commit. The Kustomization applies it on its next pass, or at once if you run `flux reconcile`. The figure shows that path, one controller per step.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/flux-light.svg" alt="How a change in Git reaches the cluster under Flux. 1: the source-controller in the flux-system namespace fetches the Git repository, or a Helm or OCI registry or a bucket, on an interval and stores the content as an artifact inside the cluster. 2: the kustomize-controller downloads that artifact for each Kustomization, and the helm-controller downloads chart artifacts for each HelmRelease. 3: each applies the result through the Kubernetes API server, which holds the live objects. The notification-controller sends events to a chat tool. Every step is a pull started inside the cluster; nothing outside pushes changes in." width="760" height="462" loading="lazy" />
+  <img class="fig-d" src="/diagrams/flux-dark.svg" alt="" aria-hidden="true" width="760" height="462" loading="lazy" />
+  <figcaption>Each controller does one step: the source-controller fetches and stores an artifact, then the kustomize-controller and helm-controller apply it. Flux pulls the change from inside the cluster, so nothing outside pushes it in.</figcaption>
+</figure>
 
 [Argo CD](/docs/argocd/) implements the same GitOps principles. Pick Flux when you want lightweight per-cluster controllers configured only through Kubernetes objects, with no UI or API server to run. Pick Argo CD when teams want a web UI, SSO-backed RBAC and one control plane that deploys to many clusters.
 
@@ -74444,7 +78614,13 @@ Three other features build on the catalog, and each has its own section below:
 - **TechDocs** turns Markdown files stored in a service's repository into pages inside Backstage, so docs change with the code instead of going stale in a separate wiki.
 - **Plugins** are how Backstage is built and extended. The catalog, TechDocs and the scaffolder are plugins, and you add more to show CI status, Kubernetes workloads, or anything else a team wants next to its service.
 
-Backstage is a framework, not an application you download and run. The project publishes no ready-to-use container image for production. Instead, the `@backstage/create-app` tool generates an application into your own repository, and you build, configure and deploy it as your own code. The generated app has two parts: a **frontend**, a React web application that runs in the browser, and a **backend**, a Node.js server that listens on port 7007, stores the catalog in a database, and serves the frontend in production.
+Backstage is a framework, not an application you download and run. The project publishes no ready-to-use container image for production. Instead, the `@backstage/create-app` tool generates an application into your own repository, and you build, configure and deploy it as your own code. The generated app has two parts: a **frontend**, a React web application that runs in the browser, and a **backend**, a Node.js server that listens on port 7007, stores the catalog in a database, and serves the frontend in production. The figure shows how these parts connect once the app runs.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/backstage-light.svg" alt="Backstage as a site plan in three strips. Your browser loads the React frontend from the Backstage backend on port 7007 and calls its API over HTTPS. The backend stores the catalog of entities in PostgreSQL on port 5432. The backend also dials the Git host: a discovery provider scans every repository on a schedule and reads each catalog-info.yaml file into the catalog, and a Software Template pushes a new repository and then registers its catalog-info.yaml the same way. The Git files are the source of truth; the catalog is a copy the backend refreshes." width="760" height="472" loading="lazy" />
+  <img class="fig-d" src="/diagrams/backstage-dark.svg" alt="" aria-hidden="true" width="760" height="472" loading="lazy" />
+  <figcaption>Every arrow starts at the backend except your browser's: Backstage pulls catalog-info.yaml files from Git into its PostgreSQL catalog, so the repositories stay the source of truth and the catalog is a copy it refreshes.</figcaption>
+</figure>
 
 #### Deploy Backstage
 
@@ -75463,6 +79639,14 @@ In Eventing, a **Source** is an object that reads or receives events from someth
 
 Here is how the two components work together. A Service runs a container image and sits at zero pods most of the day. An event arrives at a Broker, and a Trigger forwards it to the Service. Knative's autoscaler starts a pod to handle it, so that first event waits for a cold start. You do not have to use both components. Most platforms start with Serving alone for scale to zero and add Eventing when one event must reach more than one consumer.
 
+The figure shows that cold start path, numbered in order, for a plain HTTP request and for an event.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/knative-light.svg" alt="How Knative serves the first request for a Revision that has zero pods. A client sends an HTTP request to the Kourier gateway, the networking layer. Events take the same path: a PingSource sends a CloudEvent to a Broker, and a Trigger on the Broker POSTs each matching event to the gateway. 1: because the Revision has zero pods, the gateway sends the request to the activator, which holds it. 2: the activator asks the autoscaler for a pod. 3: the autoscaler, which reads load from the queue-proxy sidecar in each Revision pod, starts one pod. 4: when the pod is ready, the activator forwards the held request to it. The autoscaler adds more pods as load grows and scales back to zero after a full stable window with no traffic." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/knative-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>A request or an event reaches the Kourier gateway the same way. When the Revision has zero pods, the activator holds the request until the autoscaler starts a pod, and that wait is the cold start.</figcaption>
+</figure>
+
 Knative is a graduated project of the Cloud Native Computing Foundation (CNCF), the open source foundation that also hosts Kubernetes. CNCF announced the graduation in October 2025.
 
 #### Deploy Knative
@@ -76379,6 +80563,14 @@ Dapr runs in two modes. The mode decides where the sidecar comes from:
 - **Self-hosted mode.** You start one `daprd` process or container per application instance, next to it on the same machine or in the same Compose project. Dapr needs no control plane for the building blocks in this manual.
 - **Kubernetes mode.** You install a **control plane** once per cluster: a set of services that manage the sidecars. It has five parts: the **operator**, which watches `Component` and other Dapr custom resources; the **sidecar injector**, which adds a `daprd` container to each pod you annotate; **Sentry**, the certificate authority; the **placement** service, which tracks where actors run (actors are a building block this manual does not cover); and the **scheduler** service, which stores scheduled jobs. You do not write the sidecar into the pod spec. The injector adds it.
 
+The figure shows the order and inventory example in Kubernetes mode, with a Redis state store added.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/dapr-light.svg" alt="Dapr in Kubernetes mode as a site plan. Two pods, order and inventory, each hold an application container and a daprd sidecar. 1: the order app calls its own sidecar on localhost port 3500. 2: the order sidecar finds the inventory service by app ID and calls the inventory sidecar over gRPC with mutual TLS. 3: the inventory sidecar forwards the call to the inventory app on its app port. Separately, the order sidecar reads and writes state in Redis through the statestore component, so the app holds no Redis client. Both sidecars get certificates from Sentry and Component definitions from the operator, in the dapr-system control plane, which is not on the call path." width="760" height="449" loading="lazy" />
+  <img class="fig-d" src="/diagrams/dapr-dark.svg" alt="" aria-hidden="true" width="760" height="449" loading="lazy" />
+  <figcaption>Each app talks only to its own sidecar, and the sidecars carry the call between pods over mTLS. The control plane hands out certificates and Component definitions but sits off the call path.</figcaption>
+</figure>
+
 #### Deploy Dapr
 
 This section installs Dapr and runs one application with a sidecar, first on Kubernetes and then with Docker Compose. The control plane exists only in Kubernetes mode. In self-hosted mode there is only `daprd`.
@@ -77111,7 +81303,13 @@ It was checked against AWS documentation, the AWS products page and AWS What's N
 
 AWS is a public cloud: you rent computing, storage, databases and networking from Amazon through an API, pay for what you use, and never touch the hardware. Every action, whether a click in the web console, a CLI command or a Terraform apply, becomes an authenticated API call to a service endpoint such as `ec2.us-east-1.amazonaws.com`.
 
-Three ideas carry the rest of this manual. An **account** is the container that owns resources and receives the bill. A **Region** is the geographic location where those resources run. **IAM** (Identity and Access Management) decides which identity may call which API on which resource. For example, "create a virtual machine" means: in account 111122223333, in Region `eu-west-1`, an IAM role that is allowed `ec2:RunInstances` calls the EC2 API.
+Three ideas carry the rest of this manual. An **account** is the container that owns resources and receives the bill. A **Region** is the geographic location where those resources run. **IAM** (Identity and Access Management) decides which identity may call which API on which resource. For example, "create a virtual machine" means: in account 111122223333, in Region `eu-west-1`, an IAM role that is allowed `ec2:RunInstances` calls the EC2 API. The figure follows that call from your terminal to a running instance.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/aws-light.svg" alt="One AWS API call that creates a virtual machine in account 111122223333. 1: the AWS CLI on your machine asks the regional AWS STS endpoint to assume a role and gets temporary credentials. 2: the CLI signs a RunInstances call with those credentials and sends it over HTTPS to the regional EC2 endpoint in eu-west-1. 3: the endpoint asks IAM, a global service, whether the role's policies and any SCP allow the call. 4: if they do, EC2 launches the instance in one Availability Zone, eu-west-1a. A second zone, eu-west-1b, is a separate data center in the same Region where you can run a copy to survive the loss of the first." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/aws-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Notice that the CLI never sends a password: it trades its sign-in for temporary credentials from STS, and the regional EC2 endpoint checks those against IAM before it creates anything. Global services such as IAM serve every Region, while the instance lives in a single Availability Zone.</figcaption>
+</figure>
 
 If you know Google Cloud or Azure, the account plays the role of a Google Cloud project or an Azure subscription. The [Google Cloud manual](/docs/gcp/) and the [Azure manual](/docs/azure/) cover those platforms, and the service map near the end of this manual lines up all three.
 
@@ -77882,6 +82080,14 @@ Google Cloud is Google's public cloud. You rent computing, storage, databases, n
 
 The rest of this manual depends on three ideas. A **project** is the container that owns resources, turns on APIs and collects charges. A **region** and its **zones** are where those resources run. **IAM** (Identity and Access Management) decides which **principal** (a person, a group or a workload identity) may do what on which resource. For example, "create a virtual machine" means: in project `checkout-prod`, in zone `europe-west4-a`, a principal holding a role that includes the permission `compute.instances.create` calls the Compute Engine API, which must already be enabled in that project.
 
+The figure follows that call through the three checks it must pass before the VM exists.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/gcp-light.svg" alt="One Google Cloud API call that creates a virtual machine in project checkout-prod. 1: gcloud or Terraform signs the call with its credentials (the CLI sign-in or Application Default Credentials) and sends it over HTTPS to the Compute Engine API, compute.googleapis.com. 2: the call fails with SERVICE_DISABLED unless the Compute Engine API is enabled in the project. 3: IAM checks that the principal holds a role with the permission compute.instances.create. Grants made on the organization or a folder inherit down to the project, and an IAM deny policy blocks the permission whatever is granted; a failure returns PERMISSION_DENIED. 4: Organization Policy constraints, such as allowed regions, refuse a configuration even when IAM allows the action. 5: if every check passes, Compute Engine creates the VM in zone europe-west4-a." width="760" height="452" loading="lazy" />
+  <img class="fig-d" src="/diagrams/gcp-dark.svg" alt="" aria-hidden="true" width="760" height="452" loading="lazy" />
+  <figcaption>The call must pass three separate checks: the API must be enabled in the project, IAM must grant the permission, and organization policy must allow the configuration. Each check fails with its own error, so the error tells you which one to fix.</figcaption>
+</figure>
+
 If you know AWS or Azure, the project plays the role of an AWS account or an Azure subscription. The [AWS manual](/docs/aws/) and the [Azure manual](/docs/azure/) cover those platforms, and [The Same Service on Each Cloud](#the-same-service-on-each-cloud) lines up all three.
 
 #### How Google Cloud Is Organized
@@ -78616,7 +82822,13 @@ It was checked against Microsoft Learn documentation, Azure Updates and the Azur
 
 Azure is Microsoft's public cloud: you rent computing, storage, databases and networking from Microsoft through an API, pay for what you use, and never touch the hardware. Every action becomes an authenticated call to **Azure Resource Manager (ARM)**, the single control-plane API (the API that creates, changes and deletes resources) at `management.azure.com` that every service sits behind. A click in the Azure portal, an `az` command and a Terraform apply all end up as the same kind of call.
 
-Three ideas carry the rest of this manual. A **subscription** is the container that collects charges and quotas. A **region** is where resources run. **Azure RBAC** (role-based access control) decides which identity may do what, and the identities themselves live in **Microsoft Entra ID**, Microsoft's directory service. For example, "create a virtual machine" means: in subscription "prod-payments", in resource group `rg-payments` (a folder for related resources, explained in the next section), in region `westeurope`, a user holding the Virtual Machine Contributor role asks Resource Manager for a `Microsoft.Compute/virtualMachines` resource.
+Three ideas carry the rest of this manual. A **subscription** is the container that collects charges and quotas. A **region** is where resources run. **Azure RBAC** (role-based access control) decides which identity may do what, and the identities themselves live in **Microsoft Entra ID**, Microsoft's directory service. For example, "create a virtual machine" means: in subscription "prod-payments", in resource group `rg-payments` (a folder for related resources, explained in the next section), in region `westeurope`, a user holding the Virtual Machine Contributor role asks Resource Manager for a `Microsoft.Compute/virtualMachines` resource. The figure follows that request through Resource Manager.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/azure-light.svg" alt="One request to create a virtual machine on Azure. 1: the portal, the az CLI or Terraform signs in to Microsoft Entra ID and gets a token. 2: it sends the request with that token to Azure Resource Manager at management.azure.com. 3: Resource Manager checks Azure RBAC for a role that allows the action at this scope or a scope above it. 4: it checks Azure Policy and resource locks, which can deny the request whatever the role. 5: it passes the request to the Microsoft.Compute resource provider. 6: the provider creates the VM in its resource group, subscription and region. A missing role, a policy denial or a lock refuses the request with an error that names the cause." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/azure-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Every request, from any tool, passes the same checks in Resource Manager before a resource provider builds anything. A role grants the action, but a policy denial or a lock still refuses it.</figcaption>
+</figure>
 
 If you know AWS or Google Cloud, the subscription plays the role of an AWS account or a Google Cloud project. The [AWS manual](/docs/aws/) and the [Google Cloud manual](/docs/gcp/) cover those platforms, and the service map near the end of this manual lines up all three.
 
@@ -79269,7 +83481,13 @@ Versions, defaults and commands were checked against each project's official doc
 
 A database is the system of record for state that must survive a crash: orders, accounts, configuration, anything an application cannot recompute. It gives you three guarantees a plain file does not. A **transaction** groups several changes so they all happen or none do; moving money between two accounts never leaves one debited and the other not credited. **Durability** means a committed change survives a power cut. **Concurrency control** means two users editing the same row at once get a defined result instead of a corrupt one.
 
-PostgreSQL delivers durability with a **write-ahead log (WAL)**: every change is written to a sequential log and flushed to disk before the data files change, so after a crash the server replays the log to a consistent state. The same log feeds two other features in this manual. **Streaming replication** ships WAL to **standby** servers that follow the **primary** (the one server that accepts writes). **Point-in-time recovery (PITR)** replays archived WAL on top of a backup to reach any chosen moment.
+PostgreSQL delivers durability with a **write-ahead log (WAL)**: every change is written to a sequential log and flushed to disk before the data files change, so after a crash the server replays the log to a consistent state. The same log feeds two other features in this manual. **Streaming replication** ships WAL to **standby** servers that follow the **primary** (the one server that accepts writes). **Point-in-time recovery (PITR)** replays archived WAL on top of a backup to reach any chosen moment. The figure shows the one log feeding all three.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/databases-light.svg" alt="How one write-ahead log does three jobs in PostgreSQL. 1: an application sends a COMMIT and the primary flushes the change to the write-ahead log (WAL) in pg_wal before the commit returns. 2: the primary writes the change into the data files later, at a checkpoint, so after a crash it replays the WAL to reach a consistent state. The same WAL streams to a standby server, which replays it to stay a copy of the primary, and archive_command pushes each finished WAL segment to a pgBackRest repository that also holds full and incremental backups. To recover, a restore takes a backup from the repository and replays archived WAL on top of it up to any chosen moment: point-in-time recovery." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/databases-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Every change reaches the WAL before the data files, and the standby and the backup repository both copy that same log. Notice that the standby replays every change, mistakes included, while the archived WAL lets a restore stop at any moment you choose.</figcaption>
+</figure>
 
 Two ideas from the backup manual apply throughout. The **recovery point objective (RPO)** is how much recent data you can afford to lose, and the **recovery time objective (RTO)** is how long the restore may take. Replication and backups answer different questions: replication keeps you running when a machine dies, and a backup brings data back after someone deletes it. [The Backup and Recovery manual](/docs/backup_recovery/) explains both in full.
 
@@ -80154,6 +84372,12 @@ A concrete example: a nightly job writes `backup-2026-12-09.tar.zst` to the buck
 
 Amazon S3 (Simple Storage Service) defined the API. "S3-compatible" now describes the many servers and clients that speak the same API. In a platform, object storage holds backups ([restic](/docs/backup_recovery/), [Velero](/docs/velero/), [pgBackRest](/docs/databases/)), container registry layers ([Harbor](/docs/harbor/)), logs, build artifacts and large message payloads. The rest of this manual assumes this model.
 
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/object_storage-light.svg" alt="Object storage in three lanes. In the clients lane, the AWS CLI or the MinIO client mc, and a backup tool such as restic or Velero, each send HTTPS requests to one S3 endpoint: PUT, GET, LIST and DELETE. The endpoint is Amazon S3 or a self-hosted server such as RustFS; a client reaches either one by changing only the endpoint URL. The endpoint stores whole objects in the bucket example-bucket, each one bytes plus metadata under a key such as backups/site1/a.tar. The bucket is flat: the slashes in a key are part of its name, not folders, and a shared beginning such as backups/site1/ is a prefix that commands and rules select by. The highlighted path follows one PUT that writes the object backups/site1/b.tar." width="760" height="400" loading="lazy" />
+  <img class="fig-d" src="/diagrams/object_storage-dark.svg" alt="" aria-hidden="true" width="760" height="400" loading="lazy" />
+  <figcaption>Every client speaks the same HTTPS API to one endpoint, whether that is AWS S3 or a self-hosted server. The bucket behind it holds whole objects under flat keys, so backups/site1/ is a shared prefix, not a folder.</figcaption>
+</figure>
+
 #### How S3 Stores Data
 
 Four ideas explain almost every S3 behavior, including the ones that surprise new users.
@@ -80900,9 +85124,15 @@ These rules apply to every tool in the series. Settle them before you choose sof
 
 Keep three copies of the data, on two different kinds of storage, with one copy offsite (in a different building or region from the original). Each part of the rule covers a different failure: one copy goes bad, one storage system fails, or one site is lost.
 
-For example, a production database lives on the server's disks (copy one). A nightly restic backup goes to a storage server in the same building (copy two, a different kind of storage). A second restic repository sits in an object storage bucket in another region (copy three, offsite).
+For example, a production database lives on the server's disks (copy one). A nightly restic backup goes to a storage server in the same building (copy two, a different kind of storage). A second restic repository sits in an object storage bucket in another region (copy three, offsite). The figure below shows this layout, with the restore drill that proves it.
 
 Ransomware (malware that encrypts or deletes data and demands payment) added one more requirement: keep at least one copy offline or immutable. Immutable means no credential in normal daily use can change or delete the copy before a retention date passes. S3 Object Lock is one way to get this; [Immutable Backup Will Not Delete](#immutable-backup-will-not-delete) explains its two modes. Backup vendors write the full version as 3-2-1-1-0: three copies, two media types, one offsite, one offline or immutable, and zero errors when you test a restore. You earn the zero by running the drills in [Testing Restores on a Schedule](#testing-restores-on-a-schedule).
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/backup_recovery-light.svg" alt="The 3-2-1 rule as a site plan in three areas. In the main site, the production server holds the live data on its own disks, copy one. restic on that server backs up to a storage server in the same building, copy two on a different kind of storage, and to a second restic repository in an S3 bucket in another region, copy three, offsite and protected by S3 Object Lock so no credential in daily use can delete it. In the restore drill area, a clean host that has never held the live credentials restores from the offsite bucket, using only the repository password taken from offline key escrow. The backups count only once that restore is timed and the data is verified." width="760" height="413" loading="lazy" />
+  <img class="fig-d" src="/diagrams/backup_recovery-dark.svg" alt="" aria-hidden="true" width="760" height="413" loading="lazy" />
+  <figcaption>Each copy sits on a different system, and the offsite copy is locked against deletion. The drill restores from the offsite copy onto a clean host with only the escrowed password, which is what proves the other copies are worth keeping.</figcaption>
+</figure>
 
 ##### Backup Versus Replication Versus Snapshot
 
@@ -81600,7 +85830,13 @@ rsync is the default tool for moving a directory tree between two systems. It do
 
 ##### How rsync Sends Only What Changed
 
-Over a network, rsync does not resend a changed file whole. It uses the **delta transfer** algorithm instead. The receiver splits its existing copy into blocks and sends a checksum of each block. The sender slides a rolling checksum (one that is cheap to update one byte at a time) through the new version to find which of those blocks it already contains. Only the data the receiver does not have crosses the link.
+Over a network, rsync does not resend a changed file whole. It uses the **delta transfer** algorithm instead. The receiver splits its existing copy into blocks and sends a checksum of each block. The sender slides a rolling checksum (one that is cheap to update one byte at a time) through the new version to find which of those blocks it already contains. Only the data the receiver does not have crosses the link. The figure shows the order of those steps for a file with one changed block.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/moving_data-light.svg" alt="rsync delta transfer of one changed file. The receiver already holds an old copy made of blocks A, B, C and D; the sender has a new version A, B, X, D. 1: the receiver splits its old copy into blocks and computes a checksum of each block. 2: those block checksums cross the link to the sender. 3: the sender slides a rolling checksum through the new version, byte by byte, and finds blocks A, B and D, which the receiver already has. 4: only a short delta crosses the link: copy A, B and D from the old copy, plus the literal bytes of X. 5: the receiver builds the new copy from its own old blocks and those new bytes, then checks a whole-file checksum." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/moving_data-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Only the block checksums and a short delta cross the link. The receiver rebuilds the new file mostly from blocks it already holds, so one changed block costs little more than that block plus the checksums.</figcaption>
+</figure>
 
 For example, if you change one line of a large log file, rsync sends kilobytes instead of gigabytes. Between two paths on the same machine, rsync skips the delta transfer and copies whole files, because on a fast local disk the delta costs more than it saves.
 
@@ -82316,6 +86552,14 @@ Two more processes manage the whole cluster instead of individual queries:
 
 The cluster's metadata lives in the **topology service**: which keyspaces and shards exist, which tablet is the current primary, and the VSchema itself. The topology service is a distributed key-value store and lock service. Vitess can use etcd, ZooKeeper or Consul for it. [The etcd manual](/docs/etcd/) explains the quorum and watch mechanics of etcd, the most common choice. On Kubernetes, the vitess-operator creates and runs this etcd cluster for you.
 
+The figure shows the path a query takes through a keyspace split into two shards.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/vitess-light.svg" alt="The path of a query through a Vitess keyspace split into two shards, -80 and 80-. 1: the application connects to vtgate over the MySQL protocol on port 3306, as it would to one MySQL server. 2: vtgate reads the VSchema and the tablet locations from the topology service, an etcd cluster. 3: vtgate sends the query over gRPC to the primary tablet of the shard whose keyspace ID range holds the row. A tablet is a vttablet beside one mysqld. Each shard also has a replica tablet, which copies the binary log from its primary." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/vitess-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>A query follows the red path: the application connects to vtgate, and vtgate sends it to the primary tablet of the one shard that holds the row, using the map it reads from the topology service. Each replica copies its primary's binary log.</figcaption>
+</figure>
+
 #### Deploy Vitess
 
 The officially maintained way to run Vitess on Kubernetes is the **vitess-operator**, a Kubernetes operator maintained by PlanetScale. You describe the whole cluster in one `VitessCluster` custom resource, and the operator creates the pods, services and topology service for it.
@@ -82991,7 +87235,13 @@ A concrete example: several sensors send readings into a topic (a named log) cal
 
 That replay is why teams choose Kafka over a plain message queue, which deletes a message once a consumer takes it. The cost is that you operate a stateful cluster, with disks to size and partitions to manage. Kafka sits in the middle of a platform, between the systems that produce events and the systems that consume them; [the Event-Driven Architecture manual](/docs/event_driven/) explains where a log fits among the other messaging models.
 
-Two kinds of server process make up a cluster. A **broker** stores partitions and serves producers and consumers. A **controller** keeps the cluster's metadata (which topics exist, which broker leads each partition). In **KRaft mode** (Kafka Raft), the controllers form a quorum using the Raft consensus protocol and elect one active controller among themselves. A single process can run both roles, which is what the quick start below does.
+Two kinds of server process make up a cluster. A **broker** stores partitions and serves producers and consumers. A **controller** keeps the cluster's metadata (which topics exist, which broker leads each partition). In **KRaft mode** (Kafka Raft), the controllers form a quorum using the Raft consensus protocol and elect one active controller among themselves. A single process can run both roles, which is what the quick start below does. The figure shows a three-broker cluster and who connects to whom for one partition.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/kafka-light.svg" alt="A three-broker Kafka cluster in KRaft mode, following one partition, P0, of the topic site-a.readings. The sensors, the producers, append records to broker 2, the leader of P0, on port 9092; the record key, the sensor ID, picks the partition. Brokers 1 and 3 hold follower copies of P0 and fetch new records from the leader. Every broker connects to the controllers, a KRaft quorum, on port 9093 for cluster metadata, such as which broker leads each partition. Two consumer groups, archive and dashboard, fetch from the same leader on port 9092. Each group keeps its own committed offset, archive at 1,200 and dashboard at 1,500, so they read the same records at their own pace and reading deletes nothing." width="760" height="546" loading="lazy" />
+  <img class="fig-d" src="/diagrams/kafka-dark.svg" alt="" aria-hidden="true" width="760" height="546" loading="lazy" />
+  <figcaption>The producer and both consumer groups connect to the leader of partition P0, broker 2, and the two followers copy from it. Each group keeps its own offset, so the dashboard and the archive read the same records independently.</figcaption>
+</figure>
 
 #### The Five Ideas Behind Every Kafka Design
 
@@ -83808,7 +88058,13 @@ NATS is a messaging system built around one small server binary. Clients connect
 
 That plain routing is **Core NATS**, and it stores nothing. If no subscriber is listening when a message is published, the message is gone. **JetStream** is the persistence layer built into the same server. A **stream** captures messages on chosen subjects and stores them on disk or in memory. A **consumer** is a server-side record of how one reader is progressing through a stream. An **acknowledgement** (ack) is a reply that confirms one specific step happened.
 
-A concrete example: sensors publish readings on `site-a.*.readings`. A live dashboard subscribes with Core NATS and shows whatever arrives; if it misses a reading, a new one replaces it seconds later. An archiver needs every reading, so a stream captures `site-a.*.readings` and the archiver reads through a durable consumer. If the archiver restarts, it resumes where it stopped.
+A concrete example: sensors publish readings on `site-a.*.readings`. A live dashboard subscribes with Core NATS and shows whatever arrives; if it misses a reading, a new one replaces it seconds later. An archiver needs every reading, so a stream captures `site-a.*.readings` and the archiver reads through a durable consumer. If the archiver restarts, it resumes where it stopped. The figure follows one reading through both paths in the same server.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/nats-light.svg" alt="One NATS server handling one publish two ways. 1: sensor-1 publishes a reading on the subject site-a.sensor-1.readings. 2: Core NATS routing matches the subject and forwards a copy to the live dashboard, which subscribes to site-a.*.readings. Core NATS stores nothing, so a subscriber that is not connected now misses the message. 3: in the same server, the JetStream stream READINGS captures site-a.*.readings and stores the message on disk. 4: the stream returns a publish acknowledgement, PubAck, to sensor-1 to confirm it is stored. 5: the durable consumer, the server's record of one reader's progress, takes the next stored message. 6: it delivers the message to the archiver, and the archiver acknowledges it. The consumer records that position, so an archiver that restarts resumes where it stopped." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/nats-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Core NATS hands the reading only to subscribers connected right now and keeps nothing. JetStream stores it, confirms storage with a PubAck, and the consumer remembers how far the archiver got.</figcaption>
+</figure>
 
 NATS fits a platform as the message layer between services and sites. The same server also offers request and reply, a key-value store and an object store; this manual covers Core NATS and JetStream streams. [The Event-Driven Architecture manual](/docs/event_driven/) compares NATS with [Kafka](/docs/kafka/), [MQTT](/docs/mqtt/) and [Zenoh](/docs/zenoh/).
 
@@ -84721,7 +88977,13 @@ This manual covers MQTT from the broker operator's side: installing Mosquitto on
 
 MQTT is a small publish/subscribe protocol for unreliable networks and constrained devices, such as sensors and other IoT (Internet of Things) equipment. The OASIS standards body publishes it as versions 3.1.1 and 5.0. Every **client** holds one long-lived TCP connection to a **broker**, the server in the middle. The connection can be wrapped in TLS (Transport Layer Security, the same encryption HTTPS uses). Clients **publish** messages to named **topics** and **subscribe** to the topics they want. The broker matches each published message against the subscriptions and forwards a copy to every match. Publishers and subscribers never connect to each other.
 
-Here is a concrete example. A temperature sensor publishes `21.5` to `site-a/sensor-1/readings` every ten seconds. A logger subscribed to `site-a/+/readings` receives the readings of every sensor at site A. A dashboard subscribed to `site-a/sensor-1/status` sees only that sensor's online state. To add a second logger, you add a subscription; the sensor does not change.
+Here is a concrete example. A temperature sensor publishes `21.5` to `site-a/sensor-1/readings` every ten seconds. A logger subscribed to `site-a/+/readings` receives the readings of every sensor at site A. A dashboard subscribed to `site-a/sensor-1/status` sees only that sensor's online state. To add a second logger, you add a subscription; the sensor does not change. The figure shows this example as a message path.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/mqtt-light.svg" alt="MQTT publish and subscribe through one broker. Every client keeps one TCP or TLS connection to the Mosquitto broker on port 8883, and clients never connect to each other. 1: sensor-1 publishes to site-a/sensor-1/readings and site-a/sensor-1/status, and sensor-2 publishes to site-a/sensor-2/readings. 2: the broker matches each message against the subscriptions and forwards a copy to every match. A logger subscribed to site-a/+/readings receives the readings of both sensors. A dashboard subscribed to site-a/sensor-1/status receives only that one topic." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/mqtt-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>The sensors never address the logger or the dashboard. The broker decides who gets each message by matching its topic against the subscriptions, so the wildcard subscription collects both sensors' readings.</figcaption>
+</figure>
 
 Many industrial and IoT devices speak only MQTT, so you often run an MQTT broker because the devices require one. This manual teaches you to run that broker well. Two other brokers you will meet are **EMQX**, a clustered broker with a management interface, and **HiveMQ**, a commercial broker with enterprise clustering. Both suit a site that needs more than one broker node.
 
@@ -85743,7 +90005,13 @@ Every Zenoh process runs in one of three modes, set by `mode` in its configurati
 | `peer` | Talks directly to other peers and to routers; finds them by scouting or explicit endpoints | Processes on one LAN segment that want direct, low-latency paths |
 | `client` | Holds one session to one router or peer and does no routing | Small devices, anything behind NAT, anything you want to account for individually |
 
-The common topology is one router per site, peers or clients on the site LAN, and routers connected to each other across the WAN over TLS. Clients are the simplest mode to operate: each has one session, visible at the router and subject to its access control.
+The common topology is one router per site, peers or clients on the site LAN, and routers connected to each other across the WAN over TLS. Clients are the simplest mode to operate: each has one session, visible at the router and subject to its access control. The figure shows that topology across two sites.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/zenoh-light.svg" alt="A Zenoh fabric across two sites, drawn as a site plan. At site A, the client sensor-1 holds one mTLS session to router-01 on port 7447 and puts readings on site-a/sensor-1/readings. Two peers on the same LAN talk to each other directly and also connect to router-01. The storage plugin in router-01 keeps the latest value for each key under site-a/*/readings, so a late consumer can query the current values. Across the WAN, router-02 at site B dials router-01 over TLS on port 7447. At site B, a dashboard client holds one session to router-02 and subscribes to site-a/*/readings. Arrows point from the side that opens the connection, which is not always the way data moves: readings travel from sensor-1 through router-01 and router-02 to the dashboard." width="760" height="445" loading="lazy" />
+  <img class="fig-d" src="/diagrams/zenoh-dark.svg" alt="" aria-hidden="true" width="760" height="445" loading="lazy" />
+  <figcaption>Each client holds one session to its site router, the two peers talk directly, and the routers carry readings across the WAN. Arrows show who opens each connection, so the dashboard receives readings from sensor-1 even though both of them dial out.</figcaption>
+</figure>
 
 **Scouting** is how Zenoh nodes discover each other without configured addresses. Multicast scouting sends discovery messages to `224.0.0.224:7446` with a time-to-live of 1, so it stays on the local segment and does not cross routers, VPNs or most overlay networks. On a shared segment it also finds nodes you did not intend to talk to. Disable multicast scouting on routers and on anything attached to a shared network, and list the addresses to dial in `connect.endpoints` instead.
 
@@ -86680,7 +90948,13 @@ This is a concept manual with no single version. The transport comparison and th
 
 An **event** is a record that something happened: an order was placed, a sensor crossed a threshold, a file finished uploading. In an event-driven system, the service where it happened (the **producer**) publishes the event, and every service that cares (each a **consumer**) receives it and decides what to do. A **broker** is the server in between. It accepts events from producers and delivers them to consumers. Producers and consumers name a **topic** (also called a subject, key or channel) instead of naming each other.
 
-A concrete example: an order service publishes `order.placed`. Billing charges the card, shipping books a courier and analytics updates a dashboard, each from its own subscription. To add a fraud check later, you add a consumer. You do not change the order service.
+A concrete example: an order service publishes `order.placed`. Billing charges the card, shipping books a courier and analytics updates a dashboard, each from its own subscription. To add a fraud check later, you add a consumer. You do not change the order service. The figure shows this example.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/event_driven-light.svg" alt="One event in an event-driven system. 1: the order service, the producer, publishes the event order.placed to the broker. The broker stores it under the topic order.placed. 2: the broker delivers a copy to every subscription on that topic: billing charges the card, shipping books a courier and analytics updates a dashboard. A fraud check is added later by subscribing to the same topic. The order service names only the topic. It never calls a consumer and does not know which consumers exist, so adding the fraud check changes nothing in the order service." width="760" height="439" loading="lazy" />
+  <img class="fig-d" src="/diagrams/event_driven-dark.svg" alt="" aria-hidden="true" width="760" height="439" loading="lazy" />
+  <figcaption>The order service publishes once and has no line to any consumer. Each consumer gets its own copy from the broker, so the fraud check joins without a change to the producer.</figcaption>
+</figure>
 
 This design gives you three benefits. Producers and consumers do not depend on each other (decoupling). One event reaches many consumers (fan-out). A slow or stopped consumer does not stop the producer. It also has three costs: a stateful broker to operate, a message ordering problem, and a failure where nothing reports an error and nothing arrives.
 
@@ -87483,6 +91757,14 @@ A receiver reads the `Content-Type` header and applies one rule:
 - A value that starts with `application/cloudevents` means structured mode.
 - Any other value means binary mode.
 
+The figure follows one event through both modes to the receiver's check.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cloudevents-light.svg" alt="One CloudEvent, with the attributes id, source and type plus a data payload, leaves the producer in one of two content modes. In binary mode the attributes become headers, ce-id over HTTP and ce_id over Kafka, and the message body is the data exactly as it is. In structured mode the whole event, attributes and data together, is one JSON document in the body. The receiver reads the Content-Type header. A value that starts with application/cloudevents means structured mode, so it parses the body; any other value is the type of the data, so it reads the attributes from the headers." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cloudevents-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The same event reaches the receiver in either mode, and only the Content-Type prefix tells it where the attributes are. A consumer that skips this check looks in the wrong place and finds nothing.</figcaption>
+</figure>
+
 ##### Choose a Mode
 
 Binary mode leaves `data` untouched. A producer that already has a JSON, Protobuf or raw byte payload sends it as-is, and a proxy that routes on `type` or `source` reads those from headers without parsing the body. Structured mode keeps the whole event in one body, which you can log, store, queue or forward as one unit. It also avoids header size limits, because no attribute travels in a header. Choose structured mode when an event carries many extension attributes or long attribute values.
@@ -87982,7 +92264,13 @@ Some networks cannot be trusted to stay up: a vehicle drives out of radio range,
 
 Aster is an open-source **offline-first data mesh** for those conditions. An application writes data to a **node** running beside it on the same machine. The node commits the write to its own disk and returns success without asking anyone else. Later, whenever two nodes reach each other (directly, through a relay, or across several hops over hours or days), they authenticate, work out which items the other is missing, and transfer only those. Central servers and relays can help delivery, but the data stays correct without them.
 
-Here is a concrete example. Two laptops, A and B, each run an Aster node. While they are apart, the operator on A writes a note; A's node stores it and reports "committed locally". An hour later the laptops share a network. The nodes prove their identities, compare what they hold, and A sends the note. Neither side needed a server, and neither lost the note. The lab later in this manual runs this same sequence.
+Here is a concrete example. Two laptops, A and B, each run an Aster node. While they are apart, the operator on A writes a note; A's node stores it and reports "committed locally". An hour later the laptops share a network. The nodes prove their identities, compare what they hold, and A sends the note. Neither side needed a server, and neither lost the note. The lab later in this manual runs this same sequence. The figure shows the parts on each laptop and the two ways a contact can reach the other node.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/aster-light.svg" alt="Two laptops, A and B, as a site plan, with an optional relay above the path between them. On laptop A, an application publishes to the Aster node beside it, and the node commits the item to its own store, mesh.redb, and returns success with no network. Laptop B has the same parts. When the two nodes can reach each other, they open a contact over Iroh on UDP: they authenticate, compare what they hold, and send only the missing items. The contact can be direct, or the item can wait on a payload-blind relay node that holds only a route grant, so it stores and forwards bytes it cannot decrypt. No central server sits in the path." width="760" height="400" loading="lazy" />
+  <img class="fig-d" src="/diagrams/aster-dark.svg" alt="" aria-hidden="true" width="760" height="400" loading="lazy" />
+  <figcaption>Publish stops at the local node and its mesh.redb store, so it succeeds with no network. Delivery happens later, when the nodes meet directly or through a relay that forwards items it cannot read.</figcaption>
+</figure>
 
 The rest of the manual depends on a few terms, all from the project's [core concepts](https://github.com/defenseunicorns/aster/blob/main/docs/concepts.md):
 
@@ -88658,6 +92946,14 @@ Telemetry comes in four signals:
 | Profiles | Where code spends CPU and memory | Which function is slow | Sampling rate | Not covered |
 
 Two terms appear throughout this manual. A **label** is a key-value pair attached to a metric series, such as `job="checkout"`. **Cardinality** is the number of distinct label combinations a metric has. Every combination is its own series, stored and queried separately. A label that holds user IDs creates one series per user, so storage grows with your user count. Keep the values of every label to a small, fixed set.
+
+The figure shows how the pieces in this manual connect: who opens each connection, which path turns a metric into a page, and how logs and the dead man's switch travel beside it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/observability-light.svg" alt="The observability stack as a site plan. In the service zone, the checkout service reports its own metrics on /metrics and a Fluent Bit agent reads its log files. In the monitoring zone, Prometheus pulls: it scrapes the service and scrapes blackbox_exporter on port 9115, and blackbox_exporter in turn probes the service over HTTPS the way a user reaches it. Fluent Bit pushes logs to Loki on port 3100. Prometheus evaluates the SLO burn-rate rules and sends firing alerts to Alertmanager on port 9093, which pages the on-call engineer. Alertmanager also sends an always-firing Watchdog alert to a watcher outside the cluster, a dead man's switch that pages if that alert stops arriving." width="760" height="507" loading="lazy" />
+  <img class="fig-d" src="/diagrams/observability-dark.svg" alt="" aria-hidden="true" width="760" height="507" loading="lazy" />
+  <figcaption>Prometheus pulls: it scrapes the service and the blackbox probe, and only its rules decide when Alertmanager pages a person. Logs take a separate path, pushed by an agent into Loki, and the Watchdog heartbeat goes to a watcher outside the cluster so a dead pipeline still pages.</figcaption>
+</figure>
 
 The next section installs the parts of the stack this manual owns. If they already run, skip to [Choose What to Measure](#choose-what-to-measure).
 
@@ -89682,6 +93978,14 @@ Before you configure anything, look at the path data takes. Every hop has its ow
 4. A Collector **exporter** queues the data and sends it to the backend, retrying on temporary failures.
 5. The backend stores and indexes it, and a query interface such as [Grafana](/docs/grafana/) reads it.
 
+The figure shows the same five steps and marks the one place data can wait on disk.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/opentelemetry-light.svg" alt="One span's path through an OpenTelemetry pipeline. 1: the application's SDK holds the span in a memory buffer and exports it in batches over OTLP, on port 4317 for gRPC or 4318 for HTTP. 2: the Collector's otlp receiver accepts it and passes it to the processors, such as memory_limiter, sampling and filtering, in pipeline order. 3: the processors hand it to the exporter. 4: the exporter's sending queue holds it and sends it to the backend, retrying on temporary failures. 5: a query interface such as Grafana reads it from the backend. The sending queue lives in memory by default; with the file_storage extension it lives on disk and survives a Collector restart. Data still in the SDK buffer or a processor is lost if its process dies." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/opentelemetry-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Follow the red path from the SDK to the backend. Only the exporter's persistent queue, when you configure file_storage, keeps data through a restart; every other hop before the backend holds it only in memory.</figcaption>
+</figure>
+
 Each step can report success while a later step fails. An HTTP 200 from the receiver does not mean the backend has indexed the span, and a healthy Collector process does not mean its exporter can reach the destination. When you test a pipeline, check three separate facts: the receiver accepted the data, the exporter forwarded it, and the backend can return it in a query.
 
 Not every service needs a large Collector topology. A small system can send OTLP straight to its backend, or through one Collector per host. Add a Collector tier only when it solves a specific problem: buffering, sampling, credential isolation or routing.
@@ -90566,7 +94870,13 @@ It was written against **Prometheus 3.16.0** (released 2026-11-05) and the **Pro
 
 Prometheus is a monitoring server. It collects numeric measurements from your systems, stores them on local disk as time series, and lets you query them and alert on them. It is a Cloud Native Computing Foundation (CNCF) graduated project and the default metrics system in most Kubernetes platforms.
 
-Prometheus pulls data. Each application or agent that you want to watch serves a plain-text page, usually at `/metrics` over HTTP, that lists its current values. An **exporter** is a small program that serves that page for a system that cannot do it natively. For example, `node_exporter` serves the CPU, memory and disk values of a Linux host. Prometheus fetches (**scrapes**) every configured page on a fixed interval. It stores the values in its own time series database (the **TSDB**) and evaluates rules against the stored data. When an alerting rule fires, Prometheus sends the alert to **Alertmanager**, a separate program that groups, silences and delivers notifications. Grafana or the built-in web UI draws the graphs.
+Prometheus pulls data. Each application or agent that you want to watch serves a plain-text page, usually at `/metrics` over HTTP, that lists its current values. An **exporter** is a small program that serves that page for a system that cannot do it natively. For example, `node_exporter` serves the CPU, memory and disk values of a Linux host. Prometheus fetches (**scrapes**) every configured page on a fixed interval. It stores the values in its own time series database (the **TSDB**) and evaluates rules against the stored data. When an alerting rule fires, Prometheus sends the alert to **Alertmanager**, a separate program that groups, silences and delivers notifications. Grafana or the built-in web UI draws the graphs. The figure shows who connects to whom.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/prometheus-light.svg" alt="Prometheus as a site plan in three strips. In the targets strip, an application serves its own values on /metrics at port 8080 and node_exporter serves host values on port 9100. In the monitoring strip, Prometheus on port 9090 pulls: it connects out to each target and scrapes it on a fixed interval, every 15 seconds in this manual. It writes the samples to its TSDB on local disk, kept 15 days by default, evaluates its rules, and sends firing alerts to Alertmanager on port 9093. In the consumers strip, Alertmanager delivers notifications to a receiver such as Slack or email, Grafana or the web UI sends PromQL queries to Prometheus, and an optional long-term store receives a copy of every sample through remote write." width="760" height="475" loading="lazy" />
+  <img class="fig-d" src="/diagrams/prometheus-dark.svg" alt="" aria-hidden="true" width="760" height="475" loading="lazy" />
+  <figcaption>Every scrape arrow starts at Prometheus: a target only serves a page and never sends data on its own. The samples stay on the server's local disk unless you add remote write.</figcaption>
+</figure>
 
 Here is a concrete example. `node_exporter` on a host at 192.0.2.11 serves a line like `node_filesystem_avail_bytes{mountpoint="/"} 4.2e+10` (42 GB free). Prometheus scrapes it every 15 seconds. You can then ask "how fast is free space on `/` going down?" and page someone before it reaches zero.
 
@@ -91803,7 +96113,13 @@ Grafana is a web application that queries other systems and draws the answers as
 
 A concrete example: a "Node Health" dashboard has a panel whose query is the PromQL (Prometheus query language) expression `1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))`. When you open the dashboard, Grafana sends that query to the Prometheus data source for the selected time range and draws one line per host.
 
-Grafana's own state (users, teams, folders, dashboards saved in the UI, service accounts, alert rules and their state, annotations) lives in a small backing database: SQLite by default, or MySQL or PostgreSQL in production. That database is separate from, and unrelated to, the data the dashboards display. Losing it loses your Grafana setup, not your metrics.
+Grafana's own state (users, teams, folders, dashboards saved in the UI, service accounts, alert rules and their state, annotations) lives in a small backing database: SQLite by default, or MySQL or PostgreSQL in production. That database is separate from, and unrelated to, the data the dashboards display. Losing it loses your Grafana setup, not your metrics. The figure shows which side opens each connection: your browser talks only to Grafana, and Grafana does all the querying.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/grafana-light.svg" alt="Grafana as a site plan in three strips. Your browser talks only to the Grafana server on port 3000. In proxy mode the Grafana server, not the browser, sends each panel query to the data sources: Prometheus on port 9090, Loki on port 3100 and PostgreSQL on port 5432. Those systems hold the metrics, logs and rows; Grafana stores none of them. Grafana keeps its own state (users, dashboards saved in the UI, alert rules) in a backing database, SQLite by default or PostgreSQL in production, and reads provisioning YAML files at startup. Firing alerts go out to a contact point such as a Slack webhook." width="760" height="530" loading="lazy" />
+  <img class="fig-d" src="/diagrams/grafana-dark.svg" alt="" aria-hidden="true" width="760" height="530" loading="lazy" />
+  <figcaption>Notice that every arrow to a data source starts at the Grafana server, not the browser. The backing database holds only Grafana's own setup; the metrics, logs and rows stay in the data sources.</figcaption>
+</figure>
 
 Grafana does not collect data either. Collection is the job of Prometheus, the OpenTelemetry Collector (see [the OpenTelemetry manual](/docs/opentelemetry/)), or Grafana Alloy, the distribution of the OpenTelemetry Collector from Grafana Labs, the company that develops Grafana. Alloy replaces Grafana Agent, which reached end of life on 2025-11-01 and no longer receives fixes. If you still run Agent, migrate to Alloy.
 
@@ -92625,7 +96941,13 @@ Commands were checked on 2026-12-09 against the Kubernetes 1.37 documentation, t
 
 **Triage** is deciding where to look, and in what order, before you change anything. During an outage you feel pressure to act: restart the pod, roll back the release, scale up. Each of those actions changes the system you are trying to understand, and some destroy the evidence that would show the cause.
 
-The method rests on one fact: a request crosses many layers, and a failure in one layer shows up as a symptom in another. For example, a user sees `503 Service Unavailable` from the load balancer. The load balancer works; it has no healthy backend. The backend pods restart again and again (Kubernetes reports this as `CrashLoopBackOff`) because they cannot reach the database. The database refuses connections because its disk is full. The symptom the user sees is three layers away from the cause.
+The method rests on one fact: a request crosses many layers, and a failure in one layer shows up as a symptom in another. For example, a user sees `503 Service Unavailable` from the load balancer. The load balancer works; it has no healthy backend. The backend pods restart again and again (Kubernetes reports this as `CrashLoopBackOff`) because they cannot reach the database. The database refuses connections because its disk is full. The symptom the user sees is three layers away from the cause. The figure shows that chain and the first check at each layer.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/platform_triage-light.svg" alt="A user request fails with 503 Service Unavailable. The load balancer returned it because it has no healthy backend. 1: the backend pods are in CrashLoopBackOff. 2: they crash because the database refuses their connections. 3: the database refuses connections because its disk is full. The user sees the symptom at the entry proxy, three layers above the cause. Beside each layer is its first check: which proxy returned the error, the previous container log, the database connection count, and disk usage and claim events." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/platform_triage-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>The 503 at the load balancer is a symptom, not the cause. Follow the first failing dependency down one layer at a time, running each layer's first check, until you reach the full disk.</figcaption>
+</figure>
 
 The rest of the manual uses five ideas:
 
@@ -93323,6 +97645,14 @@ Every incident passes through the same stages:
 | Resolve | The incident is closed and the system is stable | [Close the Incident](#close-the-incident) |
 | Review | The team writes and discusses the postmortem | [Write the Postmortem](#write-the-postmortem) |
 | Follow up | Action items are done and checked | [Make Action Items Get Done](#make-action-items-get-done) |
+
+The figure shows the same stages as one path, with the timeline running beside the response and feeding the postmortem.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/incidents_postmortems-light.svg" alt="The path of one incident. 1: an alert or a user report is detected and someone declares an incident, naming one incident commander and a severity. 2: the response mitigates first, stopping the harm before the cause is known. 3: the incident is closed once the system is stable and the final update is out. 4: the team writes a blameless postmortem. 5: the postmortem produces action items, each with one owner, a due date and proof that it works. From detection on, the scribe records every event in a UTC timeline, and that timeline is the main input to the postmortem." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/incidents_postmortems-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Mitigation comes before the cause is known, and the work is not over at close: the postmortem reads the timeline and ends in action items that someone owns and proves.</figcaption>
+</figure>
 
 A few terms appear throughout:
 
@@ -94428,6 +98758,498 @@ Summary, Impact, Timeline, Contributing Factors, Detection and Response, What We
 - [GitHub CLI manual: gh label create](https://cli.github.com/manual/gh_label_create) and [gh issue list](https://cli.github.com/manual/gh_issue_list): the label and issue listing commands, including the `no:assignee` and `sort:created-asc` search qualifiers.
 
 
+### Site Reliability Engineering Field Manual
+
+:::tip[Fast answers]
+- **SLI** (service level indicator): what you measure, such as the share of requests that succeed.
+- **SLO** (service level objective): the target you set for yourself, such as 99.9 percent over 30 days.
+- **SLA** (service level agreement): a promise in a contract, with a penalty. Looser than the SLO.
+- **Error budget**: 1 minus the SLO. At 99.9 percent: 0.1 percent of requests, or 43.2 minutes of full outage in 30 days.
+- **Availability**: good events divided by valid events, or uptime divided by total time.
+- **MTTF** (mean time to failure): average running time until a part fails.
+- **MTBF** (mean time between failures): average running time between failures of something you repair.
+- **MTTR** (mean time to repair, recover, restore or respond): average time back to normal. Say which one.
+- **MTTD** (mean time to detect): average time from failure until someone knows.
+- **MTTA** (mean time to acknowledge): average time from alert until a person accepts it.
+- **Downtime for a target**: see [The Nines Table](#the-nines-table).
+:::
+
+#### About This Manual
+
+This quick guide covers the vocabulary and arithmetic of site reliability engineering (SRE): SLIs, SLOs, SLAs, error budgets, burn rates, the nines, composite availability and the failure and repair metrics. It summarizes the practices those numbers drive and links the manuals that own them, starting with [Observability](/docs/observability/#define-slis-and-slos) for SLI queries and alerts and [Platform Engineering](/docs/platform_engineering/#reliability-basics) for reliability design. For a number now, use the box above and [Uptime Math](#uptime-math). For a first SLO, start at [The Reliability Vocabulary](#the-reliability-vocabulary).
+
+SRE is a practice, not one tool. Definitions and guidelines were checked against the Google SRE book and workbook on 2026-12-13. The deploy section was run with **Sloth v0.16.0** and **promtool** from **Prometheus v3.17.0**, the current releases that day. Every number in a worked example was computed with Python 3.
+
+#### Why This Exists
+
+Many platform engineers also carry SRE work: they are on call, own the dashboards, and get asked "how reliable is it?" The words in that answer sound alike and mean different things. Teams that mix them up promise 99.99 percent while measuring something else. This guide gives you definitions and math you can defend.
+
+#### What Site Reliability Engineering Is
+
+Site reliability engineering is running production systems with software engineering methods. Its central idea: 100 percent reliability is the wrong target. Users cannot tell the difference above some level, and each extra step costs more and slows change. So you pick a target below 100 percent and spend the gap on change.
+
+For example, a checkout service targets 99.9 percent successful requests. Last month it achieved 99.97 percent, so the team ships features at full speed. This month a bad release drops it to 99.85 percent, so the team pauses features and fixes reliability. The numbers make the decision. The figure shows the chain from one measurement to that decision.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/sre-light.svg" alt="How the reliability numbers drive a decision for a checkout service. 1: the load balancer counts checkout requests. 2: the SLI is good events divided by valid events, and it is compared with the SLO, 99.9 percent over 30 days. The SLA in the contract is set looser, at 99.5 percent, so the team acts before it owes credits. 3: the error budget is 1 minus the SLO, 0.1 percent, or 43.2 minutes of full outage in 30 days. 4: bad events spend the budget; a burn rate of 14.4 over one hour pages the on-call engineer. With budget left, as at an SLI of 99.97 percent, the team ships features. With the budget spent, as at 99.85 percent, the team stops feature releases and fixes reliability." width="760" height="452" loading="lazy" />
+  <img class="fig-d" src="/diagrams/sre-dark.svg" alt="" aria-hidden="true" width="760" height="452" loading="lazy" />
+  <figcaption>Notice that the SLO, not the SLA, sets the error budget, and that what is left of the budget decides whether the team ships or fixes. The SLA sits looser so the team reacts long before it owes credits.</figcaption>
+</figure>
+
+#### The Reliability Vocabulary
+
+Three terms form a chain: you measure an SLI, set an SLO on it, and may promise an SLA based on it.
+
+| Term | What It Is | Who Sets It | What Happens on a Miss |
+| --- | --- | --- | --- |
+| SLI | A measurement of what users feel, usually good events / valid events | The team, with product owners | Nothing; it is a measurement |
+| SLO | A target for an SLI over a time window | The team that runs the service | The team changes its priorities ([error budget policy](#write-an-error-budget-policy)) |
+| SLA | A contract with users that includes consequences | The business, with legal and sales | Money or credits go back to the customer |
+
+##### SLI, SLO and SLA for One Service
+
+All three for one checkout API:
+
+- **SLI:** the share of checkout requests, measured at the load balancer, that return without a server error (HTTP 5xx) in under 2 seconds.
+- **SLO:** 99.9 percent of those requests are good, over a rolling 30 days.
+- **SLA:** below 99.5 percent in a calendar month, the customer gets a 10 percent service credit.
+
+The SLA is looser on purpose. The SRE book says a tighter internal SLO "gives you room to respond to chronic problems before they become visible externally." With a 99.9 percent SLO and a 99.5 percent SLA, you act long before you owe money.
+
+##### Measure Availability by Requests, Not Only by Time
+
+**Time-based** availability counts minutes up or down. **Request-based** availability counts events. A **valid event** is a request you are responsible for; health checks and synthetic test traffic are usually excluded.
+
+```text
+time-based availability    = uptime / (uptime + downtime)
+request-based availability = good events / valid events
+```
+
+Request-based is usually better, because it weights each failure by the users it hurt. Take a service averaging 200 requests per second, or 200 x 30 x 86,400 = 518,400,000 requests in 30 days:
+
+| Failure | Time-Based | Request-Based |
+| --- | --- | --- |
+| Full outage for 20 minutes at night, at 20 requests per second | 1 - 20 / 43,200 = 99.9537% | 20 x 1,200 = 24,000 failed, 99.9954% |
+| 2 percent errors for 10 hours at 400 requests per second, health check green | 100% ("up" the whole time) | 0.02 x 400 x 36,000 = 288,000 failed, 99.9444% |
+
+The second failure spent 288,000 / 518,400 = 56 percent of a 99.9 percent budget while time-based availability showed nothing wrong. Use time-based availability only where you cannot count requests.
+
+#### Uptime Math
+
+All the numbers follow from a few formulas. This section computes downtime, the error budget, burn rate and the availability of systems built from several parts.
+
+##### The Nines Table
+
+"Three nines" is 99.9 percent; "four nines" is 99.99 percent.
+
+```text
+allowed downtime = (1 - SLO) x minutes in the period
+```
+
+A year is 525,600 minutes (365 days), 30 days is 43,200, a week 10,080 and a day 1,440. For 99.9 percent over 30 days, (1 - 0.999) x 43,200 = 43.2 minutes. Every row was computed the same way:
+
+| SLO | Error Budget | Per Year | Per 30 Days | Per Week | Per Day |
+| --- | --- | --- | --- | --- | --- |
+| 99% | 1% | 3.65 days | 7.2 hours | 1.68 hours | 14.4 minutes |
+| 99.5% | 0.5% | 1.83 days | 3.6 hours | 50.4 minutes | 7.2 minutes |
+| 99.9% | 0.1% | 8.76 hours | 43.2 minutes | 10.08 minutes | 1.44 minutes |
+| 99.95% | 0.05% | 4.38 hours | 21.6 minutes | 5.04 minutes | 43.2 seconds |
+| 99.99% | 0.01% | 52.56 minutes | 4.32 minutes | 1.01 minutes | 8.64 seconds |
+| 99.999% | 0.001% | 5.26 minutes | 25.92 seconds | 6.05 seconds | 0.86 seconds |
+
+Use it as a reality check. At four nines the month allows 4.32 minutes, so one five-minute manual rollback misses the SLO. At five nines only automation reacts in time.
+
+##### Error Budget in Minutes and in Requests
+
+The **error budget** is 1 minus the SLO: the failure you may spend in the window. Express it as outage minutes (the table) and as failed requests:
+
+```text
+error budget (requests) = (1 - SLO) x requests per second x seconds in the window
+```
+
+Worked example, 99.9 percent over 30 days at an average of 200 requests per second:
+
+| Quantity | Formula | Result |
+| --- | --- | --- |
+| Error budget | 1 - 0.999 | 0.001 (0.1 percent) |
+| Requests in 30 days | 200 x 30 x 86,400 | 518,400,000 |
+| Failed requests allowed | 0.001 x 518,400,000 | 518,400 |
+| Full outage allowed | 0.001 x 43,200 minutes | 43.2 minutes |
+
+[Run the Error Budget Calculator](#run-the-error-budget-calculator) prints these for any SLO and traffic level.
+
+##### Burn Rate
+
+**Burn rate** is how fast you spend the budget compared with spending it evenly. At 1, the budget runs out exactly at the end of the window; at 2, halfway through.
+
+```text
+burn rate       = observed error ratio / (1 - SLO)
+budget consumed = burn rate x time elapsed / window
+time to exhaust = window / burn rate
+```
+
+Worked example: a 99.9 percent SLO over 30 days (720 hours), with 1.44 percent errors over the last hour. The burn rate is 0.0144 / 0.001 = 14.4. Check the budget consumed in that hour:
+
+```console
+$ python3 -c 'print(f"{14.4 * 1 / 720:.3f} of the budget")'
+```
+
+```text
+0.020 of the budget
+```
+
+Two percent of the month's budget is gone in one hour, and all of it in 720 / 14.4 = 50 hours. This is the first paging threshold in the Google SRE workbook chapter "Alerting on SLOs": page when the burn rate exceeds 14.4 over both the last hour and the last 5 minutes. Its other thresholds follow from the same formula: 6 x 6 / 720 = 5 percent (page) and 1 x 72 / 720 = 10 percent (ticket).
+
+A slow burn matters too. A steady 0.5 percent error ratio is a burn rate of 0.005 / 0.001 = 5, so the budget lasts 30 / 5 = 6 days. [Alert on Burn Rate](/docs/observability/#alert-on-burn-rate) gives the Prometheus queries and explains the two windows.
+
+##### Composite Availability: Series and Parallel
+
+How parts connect decides the availability of the whole.
+
+**In series**, a request needs every part (load balancer, then API, then database). Multiply availabilities:
+
+```text
+series:   A = A1 x A2 x ... x An
+parallel: A = 1 - (1 - A1) x (1 - A2) x ... x (1 - An)
+```
+
+Two parts at 99.9 percent: 0.999 x 0.999 = 0.998001, about 99.8 percent. Five parts at 99.9 percent: 0.999^5 = 0.99501, about 215.6 minutes of downtime in 30 days, nearly five times the 43.2 minutes of any one part.
+
+**In parallel**, redundant copies serve the same request, which fails only if every copy fails at once. Two replicas at 99 percent:
+
+```console
+$ python3 -c 'print(f"{1 - (1 - 0.99) ** 2:.4f}")'
+```
+
+```text
+0.9999
+```
+
+Behind a 99.99 percent load balancer, the series rule applies again: 0.9999 x 0.9999 = 0.9998, or 99.98 percent.
+
+The parallel formula assumes independent failures. Replicas on one host, on one bad release, or sharing one database fail together, so count a copy as redundant only in a separate failure domain ([Failure Domains](/docs/platform_engineering/#failure-domains)).
+
+##### Your SLO Cannot Beat Your Dependencies
+
+The series rule sets a ceiling. Ten hard dependencies at 99.95 percent give 0.9995^10 = 99.50 percent before your own code fails once, so a 99.99 percent SLO on top cannot be met. Lower your SLO, ask the owners for stronger SLOs, or remove the hard dependency: cache results, degrade gracefully (serve the page without recommendations when that service is down), or make the call asynchronous.
+
+#### Failure and Repair Metrics
+
+SLOs describe what users feel over a window. The MTTx metrics describe individual failures: how often and how long. You meet them in contracts, hardware datasheets and incident reports.
+
+##### MTTF, MTBF, MTTR, MTTD and MTTA
+
+Each metric measures one stretch of the same sequence:
+
+1. The service runs. Operating time between failures averages to MTBF.
+2. A failure starts. Time until it is noticed averages to MTTD.
+3. An alert reaches a person. Time until they accept it averages to MTTA.
+4. Users are served normally again. Time from step 2 to here averages to MTTR, in its most common meaning.
+
+MTTF applies to parts you replace rather than repair, such as disks. MTTD measures your alerting, and MTTA measures your on-call rotation.
+
+##### MTTR Has Four Meanings
+
+| Meaning | Clock Stops When | Typical Use |
+| --- | --- | --- |
+| Mean time to **repair** | The broken part is fixed | Hardware maintenance |
+| Mean time to **recover** | The system works again | General operations |
+| Mean time to **restore** | Users are served normally | Incident reports, service contracts |
+| Mean time to **respond** | A person starts work | On-call and support contracts |
+
+For software services, teams usually mean **restore**: from the start of user impact until users are served normally, even if the fault is not repaired. A rollback restores service in minutes; repairing the bug may take a week. The International Electrotechnical Vocabulary (IEC 60050-192) uses "mean time to restoration." Write the definition beside every MTTR you report: when the clock starts, when it stops, which incidents count.
+
+##### Availability From MTBF and MTTR
+
+```text
+availability = MTBF / (MTBF + MTTR)
+```
+
+Here MTBF is operating time between failures, as IEC 60050-192 defines it. Some datasheets define MTBF as the whole cycle (MTTF + MTTR); then availability is MTTF / MTBF. Check which one you have.
+
+Worked example: a service fails on average every 30 days (MTBF = 720 hours) and takes 2 hours to restore:
+
+```console
+$ python3 -c 'print(f"{720 / (720 + 2):.5f}")'
+```
+
+```text
+0.99723
+```
+
+That is 99.72 percent, below a 99.9 percent SLO. Cut restore time to 30 minutes and you get 720 / 720.5 = 0.99931, or 99.93 percent, without preventing one failure. Restoring faster (rollback, failover, feature flags) is often cheaper than failing less.
+
+##### Means Hide the Tail
+
+Incident durations are skewed: many short incidents and a few long ones. Ten incidents lasting 10, 12, 15, 18, 20, 22, 25, 30, 35 and 600 minutes have a mean of 787 / 10 = 78.7 minutes, a median of 21 minutes and a worst case of 600. The mean describes no real incident. Report the median and the worst case beside it, and read long incidents one by one.
+
+Trends are worse. The Google report "Incident Metrics in SRE" (Stepan Davidovic, 2021) used Monte Carlo simulation (many random trials) to show that MTTR and similar statistics are poorly suited for decision making or trend analysis: durations vary so much, and teams have so few incidents, that neither mean nor median shows a real trend. If your incident count doubled with the same durations, reliability got worse while MTTR barely moved. Judge improvement with the error budget instead; [Read Incident Trends With Care](/docs/incidents_postmortems/#read-incident-trends-with-care) covers incident counts.
+
+DORA (DevOps Research and Assessment) measures two related numbers for deployments only: **failed deployment recovery time**, which replaced the older "time to restore service" (often quoted as MTTR), and **change fail rate**, the share of deployments that need immediate intervention. [The DORA Metrics](/docs/software_teams/#the-dora-metrics) owns their definitions.
+
+#### Deploy SLO Rules and a Calculator
+
+SRE has no single tool to install, so Helm, Kubernetes manifests and Docker Compose do not apply. You deploy two artifacts: an SLO written as code that generates Prometheus rules, and a calculator. You need Docker and Python 3. Nothing here touches a cluster.
+
+##### Generate Burn-Rate Rules With Sloth
+
+[Sloth](https://sloth.dev/) turns a short SLO specification into the multiwindow, multi-burn-rate rules from [Alert on Burn Rate](/docs/observability/#alert-on-burn-rate). Save this as `slo-checkout.sloth.yaml`:
+
+```yaml
+version: "prometheus/v1"
+service: "checkout"
+labels:
+  owner: "payments-team"
+slos:
+  # 99.9 percent of checkout requests succeed over the default 30-day window.
+  - name: "requests-availability"
+    objective: 99.9
+    description: "Checkout requests that do not fail with a server error."
+    sli:
+      events:
+        # Bad events: server errors. 4xx responses are the caller's fault, so they count as good.
+        error_query: sum(rate(http_requests_total{job="checkout",code=~"5.."}[{{.window}}]))
+        # Valid events: every request to the checkout job.
+        total_query: sum(rate(http_requests_total{job="checkout"}[{{.window}}]))
+    alerting:
+      name: CheckoutAvailability
+      annotations:
+        summary: "Checkout is spending its error budget too fast"
+        runbook_url: "https://runbooks.example.org/checkout/error-budget"
+      page_alert:
+        labels:
+          severity: page
+      ticket_alert:
+        labels:
+          severity: ticket
+```
+
+Generate the rules with the Sloth container, from the directory that holds the file:
+
+```console
+$ docker run --rm -v "$PWD":/work -w /work ghcr.io/slok/sloth:v0.16.0 \
+    generate -i slo-checkout.sloth.yaml -o checkout-rules.yaml
+```
+
+The output holds eight error-ratio recording rules, seven metadata rules (budget, burn rate, budget remaining) and two alerts. The page alert uses the workbook's 14.4 and 6 thresholds; the ticket alert fires at 3 times over 1 day or 1 time over 3 days. Change the specification and regenerate rather than editing the output.
+
+Check the result with `promtool` from the Prometheus image:
+
+```console
+$ docker run --rm -v "$PWD":/work -w /work --entrypoint promtool prom/prometheus:v3.17.0 check rules checkout-rules.yaml
+```
+
+```text
+Checking checkout-rules.yaml
+  SUCCESS: 17 rules found
+```
+
+Load the file through `rule_files` and unit-test it as [Test Rules With `promtool`](/docs/prometheus/#test-rules-with-promtool) shows. With the Prometheus Operator, Sloth reads a `PrometheusServiceLevel` resource and writes `PrometheusRule` objects. [OpenSLO](https://openslo.com/) is a vendor-neutral SLO format (stable version v1); Sloth reads only its older `v1alpha` form, without alerts.
+
+##### Run the Error Budget Calculator
+
+This script prints allowed downtime for any SLO and, given a request rate, the failed requests allowed in 30 days. Save it as `slo_calc.py`:
+
+```python
+#!/usr/bin/env python3
+"""Usage: python3 slo_calc.py <slo-percent> [requests-per-second]"""
+import sys
+
+PERIODS = {"year": 525_600, "30 days": 43_200, "week": 10_080, "day": 1_440}  # minutes
+
+if len(sys.argv) not in (2, 3):
+    sys.exit(__doc__)
+budget = 1 - float(sys.argv[1]) / 100
+if not 0 < budget < 1:
+    sys.exit("SLO must be between 0 and 100, exclusive")
+print(f"error budget: {budget:.4%}")
+for name, minutes in PERIODS.items():
+    print(f"downtime per {name}: {budget * minutes:.2f} min ({budget * minutes * 60:,.1f} s)")
+if len(sys.argv) == 3:
+    requests = float(sys.argv[2]) * 30 * 86_400
+    print(f"failed requests allowed in 30 days: {budget * requests:,.0f} of {requests:,.0f}")
+```
+
+Run it for 99.9 percent at 200 requests per second:
+
+```console
+$ python3 slo_calc.py 99.9 200
+```
+
+```text
+error budget: 0.1000%
+downtime per year: 525.60 min (31,536.0 s)
+downtime per 30 days: 43.20 min (2,592.0 s)
+downtime per week: 10.08 min (604.8 s)
+downtime per day: 1.44 min (86.4 s)
+failed requests allowed in 30 days: 518,400 of 518,400,000
+```
+
+Treat both as a lab starting point. In production, keep SLO specifications in the service's repository, generate and check rules in CI (continuous integration), and route `page` and `ticket` through Alertmanager as [Alertmanager Routing](/docs/prometheus/#alertmanager-routing) shows.
+
+#### Put SLOs to Work
+
+The numbers matter only when they change what the team does. Each practice gets a short summary and a link to the manual that owns it.
+
+##### Choose SLOs People Use
+
+- **Start from user journeys** ("sign in", "pay"), one to three SLIs each.
+- **Measure at the edge closest to users** ([Define SLIs and SLOs](/docs/observability/#define-slis-and-slos)).
+- **Set targets from history and need.** The SRE workbook says current performance "can be a good place to start," then asks whether users would notice the difference.
+- **Use a rolling window for alerting.** The workbook calls a four-week rolling window "a good general-purpose interval"; calendar windows fit business reporting and SLAs.
+- **Review monthly at first**, then quarterly.
+- **Price each extra nine.** The SRE book notes an increment of reliability "may cost 100x more than the previous increment," and a user on a 99 percent reliable phone cannot tell 99.99 from 99.999 percent.
+
+##### Write an Error Budget Policy
+
+An **error budget policy** says, in advance, what happens when the budget runs out. The SRE workbook's example halts "all changes and releases other than P0 issues or security fixes" (P0 is the highest priority) until the service is back within its SLO. A short template:
+
+```text
+Error budget policy: checkout
+SLO: 99.9 percent of requests succeed, rolling 30 days.
+Signed by: team lead, product owner, engineering manager.
+
+Budget remains: releases follow the normal process.
+Budget spent:   feature releases stop; security fixes and SLO fixes continue;
+                reliability work from postmortems goes first;
+                releases resume when the 30-day SLI is above 99.9 percent.
+One incident over 20 percent of budget: postmortem with a high-priority action item.
+Exceptions:     cause outside the team's control (provider outage, load test),
+                agreed by team lead and product owner.
+Disputes:       <named decision maker> decides within two working days.
+Review:         every quarter.
+```
+
+To keep it from becoming a fight, get product owners to sign it, show the budget on a dashboard both sides read ([Design Dashboards for Incidents](/docs/grafana/#design-dashboards-for-incidents)), and treat a spent budget as data, not blame.
+
+##### Cap Toil
+
+**Toil**, in the SRE book's words, is work that is "manual, repetitive, automatable, tactical, devoid of enduring value, and that scales linearly as a service grows." The book's goal keeps it "below 50% of each SRE's time." Log toil for two weeks (date, task, minutes, trigger, could a script do it), sort by total minutes, and automate from the top. [Toil and the Operations Ceiling](/docs/platform_engineering/#toil-and-the-operations-ceiling) has more. If other teams start sending all their operations work to SRE, the log is your evidence for handing it back.
+
+##### Keep On-Call Sustainable
+
+The SRE book's limits: at most 25 percent of an SRE's time on call, at most 2 incidents per 12-hour shift (each takes about 6 hours with follow-up), so at least eight engineers for one site or six per site for two. A two-site follow-the-sun rotation, where each site covers its daytime, removes night shifts.
+
+- Every page needs an action ([Design Alerts People Can Act On](/docs/observability/#design-alerts-people-can-act-on)).
+- Set a page budget, such as two per shift, and review any week over it.
+- Hand off in writing: open issues, silences, anything likely to page.
+- Review on-call health monthly: pages per shift, night pages, pages with no action.
+
+[Run an Incident](/docs/incidents_postmortems/#run-an-incident) owns what happens once a page becomes an incident.
+
+##### Pass a Production Readiness Review
+
+A **production readiness review** (PRR), from the SRE book, checks that a service can be operated before anyone accepts its pages. It passes when every item is true:
+
+- [ ] SLIs and SLOs are defined, with an owner who reviews them.
+- [ ] A dashboard shows the SLO, the remaining budget and the golden signals (latency, traffic, errors, saturation).
+- [ ] Paging alerts are tied to SLO burn rate, each with a runbook link.
+- [ ] Runbooks for known failures were tested by someone other than the author.
+- [ ] A capacity plan covers growth and losing one node or zone ([Growth and Headroom](/docs/capacity_math/#growth-and-headroom)), and autoscaling limits are known ([the Cluster Autoscaling manual](/docs/cluster_autoscaling/)).
+- [ ] A restore from backup was tested and timed ([Testing Restores on a Schedule](/docs/backup_recovery/#testing-restores-on-a-schedule)).
+- [ ] A rollback was run in staging.
+- [ ] Every dependency is listed with its SLO and failure behavior.
+- [ ] On-call engineers are trained and have access.
+
+##### Test Reliability on Purpose
+
+- **Load tests**, with a tool such as k6 from Grafana Labs, find the breaking point before users do.
+- **Chaos experiments** break part of a system on purpose: define the steady state (SLI above the SLO), state a hypothesis ("losing one replica does not move the SLI"), limit the blast area to one namespace, set abort conditions, and start in staging. Chaos Mesh and LitmusChaos are both incubating projects of the CNCF (Cloud Native Computing Foundation); [Observability and Chaos](/docs/cncf_landscape/#observability-and-chaos) compares them.
+- **Game days** rehearse a failure scenario and the incident process as a team.
+- **Disaster recovery drills** restore onto clean infrastructure and measure recovery against the RTO (recovery time objective); see [RPO and RTO](/docs/backup_recovery/#rpo-and-rto).
+
+##### Release Safely
+
+The SRE workbook's example policy attributes "roughly 70%" of outages to changes. A **canary** sends a change to a small share of traffic first. **Progressive delivery** widens it step by step while metrics stay healthy and rolls back when they do not. A **feature flag** turns a feature off without a deploy. [Stage 9: Verify in Production](/docs/golden_path/#stage-9-verify-in-production) and [Stage 10: Roll Back](/docs/golden_path/#stage-10-roll-back) show the mechanics; [Roll Out and Roll Back a Change](/docs/kubernetes/#roll-out-and-roll-back-a-change) covers the Kubernetes commands.
+
+##### Work With Product Teams
+
+The SRE book describes three engagement models: a PRR before SRE takes over a service, early engagement during design, and shared frameworks that make services production-ready by default; platform teams usually work through the third, the [golden path](/docs/golden_path/). Keep a reliability roadmap fed by postmortem action items and the toil log. Report SLO compliance and budget spent to leadership, not raw uptime: "met its SLO in 11 of 12 weeks, spent 40 percent of its budget, mostly on one release" leads to a decision.
+
+#### When It Breaks
+
+Each entry gives the cause, a check that tells causes apart, and the fix. For a live outage, use [the Platform Triage manual](/docs/platform_triage/).
+
+##### The Pager Never Stops
+
+Usual causes: alerts on causes (CPU, one pod restart) instead of user symptoms, thresholds with no `for` duration (the time a condition must hold before the alert fires), or several alerts per outage. List the alerts that fired most in 30 days:
+
+```text
+topk(10, sum by (alertname) (count_over_time(ALERTS{alertstate="firing"}[30d])))
+```
+
+Demote alerts that led to no action, and replace raw thresholds with burn-rate alerts. [Pages Nobody Acts On](/docs/observability/#pages-nobody-acts-on) has the procedure.
+
+##### SLA Penalties Hit While the SLO Was Green
+
+The SLA and the SLO measured different things: time against requests, a calendar month against a rolling window, or the customer's side against yours. Put the SLA wording beside the SLI query and compare window, event definition and measurement point. Add an SLI that matches the contract, and keep the internal SLO tighter.
+
+##### The 99.99 Target Is Missed Every Month
+
+The dependencies cannot support it. Multiply the availability of every hard dependency in the request path:
+
+```console
+$ python3 -c 'print(f"{0.9995 ** 10:.4%}")'
+```
+
+```text
+99.5011%
+```
+
+If the product is below your SLO, lower the SLO or remove hard dependencies ([Your SLO Cannot Beat Your Dependencies](#your-slo-cannot-beat-your-dependencies)).
+
+##### MTTR Improved but Users Are Angrier
+
+Many short incidents pulled the mean down while long ones hurt users, or the definition changed. Compare budget spent per period: if it rose, users had a worse period whatever MTTR says. Report budget spent, and write the MTTR definition beside the number ([Means Hide the Tail](#means-hide-the-tail)).
+
+##### The Error Budget Runs Out and Nothing Changes
+
+No signed policy exists, or the SLO is wrong. Check whether a written policy exists and who approved it, then compare the SLO with three months of the SLI. Write the policy with the product owner ([Write an Error Budget Policy](#write-an-error-budget-policy)), and either fix reliability or set an SLO the team will defend.
+
+#### Quick Reference
+
+The vocabulary is in the box at the top of this page. The formulas and the nines:
+
+```text
+allowed downtime        = (1 - SLO) x minutes in period
+error budget (requests) = (1 - SLO) x requests per second x seconds in window
+burn rate               = observed error ratio / (1 - SLO)
+budget consumed         = burn rate x time elapsed / window
+series availability     = A1 x A2 x ... x An
+parallel availability   = 1 - (1 - A1) x (1 - A2) x ... x (1 - An)
+availability            = MTBF / (MTBF + MTTR)
+page alerts (30 days)   = 14.4x over 1h and 5m; 6x over 6h and 30m
+ticket alert (30 days)  = 1x over 3d and 6h
+```
+
+| SLO | Per Year | Per 30 Days | Per Week | Per Day |
+| --- | --- | --- | --- | --- |
+| 99% | 3.65 days | 7.2 hours | 1.68 hours | 14.4 minutes |
+| 99.5% | 1.83 days | 3.6 hours | 50.4 minutes | 7.2 minutes |
+| 99.9% | 8.76 hours | 43.2 minutes | 10.08 minutes | 1.44 minutes |
+| 99.95% | 4.38 hours | 21.6 minutes | 5.04 minutes | 43.2 seconds |
+| 99.99% | 52.56 minutes | 4.32 minutes | 1.01 minutes | 8.64 seconds |
+| 99.999% | 5.26 minutes | 25.92 seconds | 6.05 seconds | 0.86 seconds |
+
+#### Sources
+
+- [Google SRE book, Service Level Objectives](https://sre.google/sre-book/service-level-objectives/): SLI, SLO and SLA definitions; the tighter internal SLO.
+- [Google SRE book, Embracing Risk](https://sre.google/sre-book/embracing-risk/): time and request availability, the cost of each nine, error budgets.
+- [Google SRE book, Eliminating Toil](https://sre.google/sre-book/eliminating-toil/): the toil definition and the 50 percent goal.
+- [Google SRE book, Being On-Call](https://sre.google/sre-book/being-on-call/): the 25 percent limit, 2 incidents per shift, rotation sizes, follow the sun.
+- [Google SRE book, The Evolving SRE Engagement Model](https://sre.google/sre-book/evolving-sre-engagement-model/): the production readiness review and the three engagement models.
+- [Google SRE workbook, Implementing SLOs](https://sre.google/workbook/implementing-slos/): good events over total events, rolling windows, starting from current performance, review cadence.
+- [Google SRE workbook, Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/): burn rate and the 14.4, 6 and 1 thresholds with 2, 5 and 10 percent of budget.
+- [Google SRE workbook, Example Error Budget Policy](https://sre.google/workbook/error-budget-policy/): the release halt, the 20 percent rule, and the share of outages from changes.
+- [Incident Metrics in SRE](https://sre.google/resources/practices-and-processes/incident-metrics-in-sre/) (Stepan Davidovic, O'Reilly, 2021): skewed incident durations and why MTTx statistics mislead.
+- [IEC 60050-192, International Electrotechnical Vocabulary: Dependability](https://electropedia.org/iev/iev.nsf/IEVref_xref/en:192-07-23): mean time to restoration, MTBF for repairable items, MTTF.
+- [DORA, Software delivery performance metrics](https://dora.dev/guides/dora-metrics/): failed deployment recovery time and change fail rate.
+- [Sloth documentation](https://sloth.dev/) and [Sloth v0.16.0 release](https://github.com/slok/sloth/releases/tag/v0.16.0): the spec, container image, default windows and OpenSLO limits.
+- [OpenSLO](https://openslo.com/): the vendor-neutral SLO specification, stable version v1.
+- [Prometheus v3.17.0 release](https://github.com/prometheus/prometheus/releases/tag/v3.17.0): the `promtool` that checked the generated rules.
+- [CNCF, Chaos Mesh](https://www.cncf.io/projects/chaosmesh/) and [CNCF, Litmus](https://www.cncf.io/projects/litmus/): both at the incubating maturity level.
+
+
 ### Jaeger Field Manual
 
 #### About This Manual
@@ -94457,7 +99279,13 @@ Jaeger version 2 is one binary, also named `jaeger`, built on the OpenTelemetry 
 - **Exporters** send data onward, for example to storage.
 - **Extensions** add capabilities outside the data path, such as health checks or the query UI.
 
-Jaeger adds three components to that framework. The `jaeger_storage` extension holds the storage backend drivers. The `jaeger_storage_exporter` writes spans from the pipeline to a backend that `jaeger_storage` defines. The `jaeger_query` extension serves the query API and the Jaeger UI from the same process. Because Jaeger v2 is a Collector distribution, it accepts OTLP directly. Jaeger spans and OpenTelemetry spans use the same data model, so there is no translation step.
+Jaeger adds three components to that framework. The `jaeger_storage` extension holds the storage backend drivers. The `jaeger_storage_exporter` writes spans from the pipeline to a backend that `jaeger_storage` defines. The `jaeger_query` extension serves the query API and the Jaeger UI from the same process. Because Jaeger v2 is a Collector distribution, it accepts OTLP directly. Jaeger spans and OpenTelemetry spans use the same data model, so there is no translation step. The figure shows how these parts connect inside one process.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/jaeger-light.svg" alt="How spans move through Jaeger 2. 1: an application instrumented with an OpenTelemetry SDK sends spans over OTLP, usually to an OpenTelemetry Collector in front of Jaeger. 2: the Collector forwards them to the otlp receiver in the jaeger process, on port 4317 for gRPC or 4318 for HTTP. 3: the traces pipeline hands the spans to the jaeger_storage_exporter. 4: the exporter writes them to the storage backend named primary_store, which the jaeger_storage extension defines. 5: you open the Jaeger UI in a browser on port 16686, served by the jaeger_query extension in the same process. 6: jaeger_query reads traces from the same primary_store backend. Only the storage backend keeps state." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/jaeger-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Spans enter through the otlp receiver and leave through the storage exporter, while the UI reads from the same named backend. Every red box runs in the one jaeger binary, and only the storage backend keeps state.</figcaption>
+</figure>
 
 The binary runs in different **roles**, chosen by its configuration:
 
@@ -94994,6 +99822,14 @@ The `tail` input (covered in [Read Container Logs With the Tail Input](#read-con
 ```
 
 An output then sends that record to a backend, the system that stores and indexes logs, such as Loki or Elasticsearch. There you can search by namespace or pod without opening a file on the node.
+
+The figure shows that path inside one Fluent Bit pod, and the two pieces of state it can keep on the node disk so it can restart without losing its place.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/fluent_bit-light.svg" alt="One Fluent Bit pod on a Kubernetes node, in three bands. 1: the tail input reads new lines from the container log files under /var/log/containers and saves each file's inode and byte offset in its position database, tail.db, on the node disk. 2: records tagged kube.* pass to the kubernetes filter. 3: the filter asks the API server on port 443 for the pod's metadata and caches it. 4: records whose tag matches the output's pattern pass to the loki output. Chunks the output has not delivered yet wait in storage.path on the node disk. 5: the output pushes records to Loki on port 3100 and retries from the buffer while Loki is down." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/fluent_bit-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Follow the red path from the tail input to Loki. The position database and the buffer chunks are what let a restarted pod resume reading and resend what Loki has not yet accepted.</figcaption>
+</figure>
 
 Fluentd is an older, Ruby based project from the same community. It has more plugins and uses more memory, and Fluentd and Fluent Bit can forward logs to each other. This manual does not teach Fluentd. Fluent Bit's documentation describes it as "a CNCF graduated project under the umbrella of Fluentd". The Cloud Native Computing Foundation (CNCF) graduated Fluentd in 2019, and Fluent Bit carries that status as part of the Fluentd project, not as a separate project with its own rating.
 
@@ -95832,7 +100668,13 @@ Bash is a shell: a program that reads commands, expands them, and runs them. A *
 
 `/usr/bin/env bash` runs the first `bash` on `PATH`, which matters on macOS, where `/bin/bash` is the old 3.2 and a current Bash from Homebrew lives elsewhere. A script that starts with `#!/bin/sh` runs under whatever `/bin/sh` is on that machine. On Debian and Ubuntu that is dash, a small shell that follows POSIX (the standard that defines a portable `sh`) and has none of Bash's extra features, so Bash features in such a script break there.
 
-One idea explains most Bash bugs: **expansion happens before the command runs**. Bash substitutes variables and command output, splits the result into words, expands wildcards against file names, and only then runs the command. If `$dir` holds `my files`, then `rm -r $dir` runs `rm` with two arguments, `my` and `files`. The command never sees your variable, only what expansion produced.
+One idea explains most Bash bugs: **expansion happens before the command runs**. Bash substitutes variables and command output, splits the result into words, expands wildcards against file names, and only then runs the command. If `$dir` holds `my files`, then `rm -r $dir` runs `rm` with two arguments, `my` and `files`. The command never sees your variable, only what expansion produced. The figure shows the same line expanded with and without quotes.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/bash-light.svg" alt="How Bash turns the script line rm -r $dir into arguments, where dir holds the text my files. 1: Bash substitutes the variable, giving rm -r my files. 2: because $dir was not quoted, Bash splits the result into words on the characters in IFS. 3: it matches any wildcard in the words against file names. 4: only then does rm run, and it receives two path arguments, my and files, so it tries to delete two wrong paths. If the line quotes the variable as &quot;$dir&quot;, Bash skips splitting and matching, and rm receives one path, my files." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/bash-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Splitting and glob matching happen after substitution, so an unquoted variable can become several arguments before the command starts. Quoting the variable skips both steps.</figcaption>
+</figure>
 
 Use Bash to connect commands: run them in order, pass the output of one to the next, and act on whether each one succeeded. Once a script needs real data structures, JSON handling beyond a `jq` call ([the jq and yq manual](/docs/jq_yq/)), or more than a few hundred lines, move it to Python or Go.
 
@@ -96871,7 +101713,13 @@ If you know Go, the trade-off is this: Python gives up compile-time checks and r
 
 #### Set Up a Project Environment
 
-Before you write code, you decide which interpreter runs it and where its packages go. This section sets up an isolated environment for each project, so one project's packages never break another project or the host.
+Before you write code, you decide which interpreter runs it and where its packages go. This section sets up an isolated environment for each project, so one project's packages never break another project or the host. The figure shows where each piece lives and what `uv sync` does with it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/python-light.svg" alt="How a Python project gets its own environment. 1: uv sync reads the dependencies declared in pyproject.toml. 2: it writes the exact resolved versions to uv.lock, which you commit. 3: it installs those versions into the project's .venv directory, which has its own site-packages folder and links to a base interpreter instead of copying it. The system Python belongs to the operating system and gets no project packages. Command-line tools such as ruff and mypy run through pipx or uvx, each in its own separate environment." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/python-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Project packages go only into .venv, built from pyproject.toml and pinned by uv.lock. The system Python and the tool environments never receive them.</figcaption>
+</figure>
 
 ##### Use a Virtual Environment, Not the System Python
 
@@ -98334,7 +103182,13 @@ The runtime runs goroutines (G) on operating system threads (M) through logical 
 
 Since Go 1.25, the default `GOMAXPROCS` respects the Linux cgroup CPU limit (the limit a container runtime sets on a container's CPU use). This matters in Kubernetes. A pod with a limit of 2 CPUs on a 64-core node now gets `GOMAXPROCS=2` instead of 64. With 64, the program uses its CPU quota early in each period, and the CFS (Completely Fair Scheduler, the Linux CPU scheduler) throttles it until the next period, which shows up as latency spikes. The runtime reads the CPU limit, not the CPU request. The new default applies only when the main module's `go` directive is 1.25 or later.
 
-When a goroutine blocks on a channel, a mutex, or a network read, the scheduler parks it and runs another. Network I/O goes through the netpoller (the part of the runtime that waits on many network connections at once), which uses the operating system's event notification (epoll on Linux). As a result, 10,000 idle connections cost 10,000 small goroutine stacks, not 10,000 threads.
+When a goroutine blocks on a channel, a mutex, or a network read, the scheduler parks it and runs another. Network I/O goes through the netpoller (the part of the runtime that waits on many network connections at once), which uses the operating system's event notification (epoll on Linux). As a result, 10,000 idle connections cost 10,000 small goroutine stacks, not 10,000 threads. The figure shows one goroutine leaving its P for the netpoller and coming back.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/go-light.svg" alt="The Go scheduler in a container with a 2 CPU limit, so GOMAXPROCS is 2 and there are two logical processors, P0 and P1. Each P takes ready goroutines from its run queue and runs one at a time on an operating system thread: P0 runs G1 on thread M0 and P1 runs G2 on thread M1. 1: G2 blocks on a network read, so the scheduler parks it in the netpoller, which waits on many connections at once with epoll. 2: P1 takes the next goroutine from its run queue and keeps the thread busy. 3: when data arrives, the netpoller puts G2 back on a run queue. A parked goroutine costs a small stack, not a thread." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/go-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Only two goroutines run Go code at once because GOMAXPROCS is 2. When G2 blocks on a read it waits in the netpoller, not on a thread, so P1 and its thread go straight on to the next goroutine.</figcaption>
+</figure>
 
 ##### Garbage Collection and Memory Limits
 
@@ -99951,7 +104805,13 @@ async fn store_task(mut rx: mpsc::Receiver<Track>) -> HashMap<String, Track> {
 
 The bounded channel of 1024 is the back-pressure boundary: when it fills, a flood of clients waits on `send().await` instead of growing memory without limit. The accept loop selects between a shutdown signal and a new connection, and Ctrl-C cancels the token and breaks the loop. Dropping the last original sender, `drop(tx)`, lets `store_task` finish once every connection has drained, because its receive loop ends only when every sender clone is gone. Because one task owns the map, no lock is needed.
 
-The design follows the Go pattern on purpose: one owner of the map, many producers over a bounded channel, and a cancellation token in place of `ctx`.
+The design follows the Go pattern on purpose: one owner of the map, many producers over a bounded channel, and a cancellation token in place of `ctx`. The figure shows how a track moves from a client to the store task, and how Ctrl-C winds the server down.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/rust-light.svg" alt="The Lab 3 Tokio server. 1: clients connect over TCP to port 7070. 2: the accept loop in the main task spawns one handle task per connection, each holding its own clone of the channel sender. 3: each handle task parses lines and sends good tracks into one bounded mpsc channel of 1024; a bad line is printed to stderr and never sent. 4: the store task is the only owner of the HashMap and receives tracks from the channel, so the map needs no lock. When the channel is full, senders wait instead of growing memory. Ctrl-C cancels a CancellationToken that stops every handle task; once every sender clone is dropped, the store task's receive loop ends and it returns the map." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/rust-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Every connection task holds its own sender, but only store_task touches the map, so no lock is needed. The bounded channel is where back-pressure happens, and the store finishes only after the last sender is dropped.</figcaption>
+</figure>
 
 ##### Lab 4: Check, Lint, and Test
 
@@ -100807,6 +105667,14 @@ A one-liner is a complete Perl program passed on the command line with `-e`. A f
 
 Single-letter flags combine into one bundle, such as `-lane`. Put the `e` last, because the program text follows it. Always wrap the program in single quotes so the shell does not expand `$_`, `$1` or other Perl variables before Perl sees them.
 
+The figure shows the loop that `-n` or `-p` builds around your program, and where `-l`, `-a`, `BEGIN` and `END` fit into it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/perl-light.svg" alt="What perl -lane or perl -lpe does with your program. A BEGIN block runs once before any input. Then, for every input line: Perl reads the line into $_, the -l flag strips the newline, the -a flag splits the line into the array @F, and your -e code runs. With -p, Perl then prints $_; with -n it prints nothing unless your code does. Perl then reads the next line. When there is no more input, the END block runs once, which is where totals and summaries print." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/perl-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Your -e code is only the middle of the loop: -n or -p supplies the read, -l and -a prepare the line, and -p adds the print. BEGIN and END sit outside the loop and run once each.</figcaption>
+</figure>
+
 Print the lines that match a pattern, the `grep` job:
 
 ```console
@@ -101649,7 +106517,13 @@ ports:
 
 It means the same as this JSON: `{"name": "web", "replicas": 3, "ports": [80, 443]}`. YAML 1.2 is designed so that every JSON document is also valid YAML, so you can paste JSON into a YAML file.
 
-One idea explains most YAML surprises: **the parser, not you, decides the type of an unquoted value**. `replicas: 3` is the number 3, `tag: 1.10` is the number 1.1, and in some tools `country: NO` is the boolean false. The rules for that decision changed between YAML 1.1 and YAML 1.2, and the tools you use do not all follow the same version. Most of this manual is about writing values so that every parser reads them the way you meant.
+One idea explains most YAML surprises: **the parser, not you, decides the type of an unquoted value**. `replicas: 3` is the number 3, `tag: 1.10` is the number 1.1, and in some tools `country: NO` is the boolean false. The rules for that decision changed between YAML 1.1 and YAML 1.2, and the tools you use do not all follow the same version. Most of this manual is about writing values so that every parser reads them the way you meant. The figure shows one plain value read by two parsers, and the quoted form that every parser reads alike.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/yaml-light.svg" alt="How a parser types the value yes. The plain line answer: yes goes to two kinds of parser. A YAML 1.1 parser, such as PyYAML, kubectl or Helm, matches yes against its boolean pattern and produces the boolean true, so a field that expects a string, such as a ConfigMap value, fails. A YAML 1.2 core schema parser, such as ruamel.yaml, has no such pattern and produces the string yes. The quoted line answer: &quot;yes&quot; skips the type patterns in every parser and always produces the string yes." width="760" height="356" loading="lazy" />
+  <img class="fig-d" src="/diagrams/yaml-dark.svg" alt="" aria-hidden="true" width="760" height="356" loading="lazy" />
+  <figcaption>The same plain yes becomes a boolean in a YAML 1.1 parser and a string in a YAML 1.2 parser. Quoting the value takes the decision away from the parser, so every tool reads a string.</figcaption>
+</figure>
 
 #### Write Mappings and Sequences
 
@@ -102502,7 +107376,13 @@ Most surprising regex behavior comes from one split in how engines work. Knowing
 
 A **backtracking engine** tries one path through the pattern at a time. At each choice point (alternation, or a quantifier that could match more or fewer times) it picks a branch, remembers the other options, and goes back to try them when the branch fails. Perl, PCRE2, Python, JavaScript, Java, Ruby, and .NET all work this way. The same mechanism gives them their extra features (backreferences, lookarounds, conditionals) and their risk: on some inputs the search time has no upper bound.
 
-An **automata engine** compiles the pattern into a finite state machine that reads the input once and tracks every possible match state at the same time. It never retries, so matching time grows in proportion to the input length for every pattern the engine accepts. The RE2-class engines (RE2, Go's `regexp`, and Rust's `regex` crate, which is the engine inside ripgrep) work this way. The cost is features: they have no backreferences and no lookarounds. This is a design decision, and no flag turns those features on.
+An **automata engine** compiles the pattern into a finite state machine that reads the input once and tracks every possible match state at the same time. It never retries, so matching time grows in proportion to the input length for every pattern the engine accepts. The RE2-class engines (RE2, Go's `regexp`, and Rust's `regex` crate, which is the engine inside ripgrep) work this way. The cost is features: they have no backreferences and no lookarounds. This is a design decision, and no flag turns those features on. The figure shows both families running the same pattern against a subject it cannot match.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/regex-light.svg" alt="How the two regex engine families run the same pattern, (a+)+$, against a run of a characters followed by !. A backtracking engine (PCRE2, Python, JavaScript, Java) tries one branch and saves the other choices; when the branch fails it backs up to the last saved choice and tries again. That retry loop is what gives it backreferences and lookarounds, and it is also why the time has no upper bound: this pattern has 2^(n-1) ways to split n characters, so every added character doubles the work. An automata engine (RE2, Go regexp, Rust regex, ripgrep) compiles the pattern once into a state machine and reads the input a single time, tracking every possible match state at once. It never retries, so time grows in step with input length, and it has no backreferences and no lookarounds." width="760" height="384" loading="lazy" />
+  <img class="fig-d" src="/diagrams/regex-dark.svg" alt="" aria-hidden="true" width="760" height="384" loading="lazy" />
+  <figcaption>The backtracking engine loops back to a saved choice every time a branch fails, and that loop is where both its extra features and its unbounded run time come from. The automata engine has no loop: it reads the input once, so its time grows only with input length.</figcaption>
+</figure>
 
 The families also differ in which match they report when several alternatives can match at the same position. A **leftmost-first** engine (every engine in this manual except the POSIX tools) reports the first alternative, in pattern order, that leads to a match. A **leftmost-longest** engine (POSIX `grep`, `sed` and `awk`) reports the longest match.
 
@@ -103445,6 +108325,14 @@ The few ideas the rest of the manual depends on:
 - `.items[]` **iterates**: it outputs every element of the array as a separate value, and the next filter in the pipe runs once per element.
 - `[ ... ]` collects every output of the filter inside it back into one array, and `{name: .metadata.name}` builds a new object.
 
+The figure shows those ideas working together on `kubectl` output: one value goes in, `.items[]` splits it, the next filter runs once per pod, and the brackets gather the results.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/jq_yq-light.svg" alt="How jq runs the filter [.items[] | .metadata.name] on kubectl get pods -o json. 1: one JSON value comes in, an object whose items array holds three pods. 2: .items[] iterates, sending each pod on as a separate value, so the filter after the pipe, .metadata.name, runs three times, once per pod, and outputs web-a, web-b and web-c. 3: the square brackets around the whole filter collect those three outputs back into one array, [&quot;web-a&quot;,&quot;web-b&quot;,&quot;web-c&quot;]. Without the brackets jq prints the three names as three separate values." width="760" height="373" loading="lazy" />
+  <img class="fig-d" src="/diagrams/jq_yq-dark.svg" alt="" aria-hidden="true" width="760" height="373" loading="lazy" />
+  <figcaption>One input value becomes three after .items[], and every filter after the pipe runs once for each of them. The outer brackets turn the three outputs back into a single array.</figcaption>
+</figure>
+
 yq applies the same filter language to YAML, the indentation-based format of Kubernetes manifests, Helm values files ([the Helm manual](/docs/helm/)) and continuous integration (CI) pipeline definitions. It keeps comments and formatting when it edits a file, which matters when a person maintains that file.
 
 "yq" names two different programs. This manual covers the Go program from `github.com/mikefarah/yq`, a single binary that reads YAML, JSON, XML, TOML and more. The other is a Python wrapper from `github.com/kislyuk/yq` that converts YAML to JSON and runs the real `jq` on it. Their flags differ, and scripts written for one fail on the other. [Install Both Tools](#install-both-tools) shows how to tell them apart.
@@ -104230,7 +109118,13 @@ Packages install unit files under `/usr/lib/systemd/system/` (or `/lib/systemd/s
 
 systemd starts each service inside its own **control group** (cgroup), a kernel grouping of processes. The control group lets systemd find every process a service started, stop all of them together, and limit the memory or CPU they use as a group.
 
-Two more systemd components appear throughout. **journald** collects log output from every unit and the kernel into one indexed store, which you read with `journalctl`. **systemctl** is the command that starts, stops, and inspects units. When a host misbehaves, start with the state checks in the next section; the cross-layer method for deciding where to look lives in [the Platform Triage manual](/docs/platform_triage/).
+Two more systemd components appear throughout. **journald** collects log output from every unit and the kernel into one indexed store, which you read with `journalctl`. **systemctl** is the command that starts, stops, and inspects units. The figure below shows how these parts work together when you start one service. When a host misbehaves, start with the state checks in the next section; the cross-layer method for deciding where to look lives in [the Platform Triage manual](/docs/platform_triage/).
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/linux_systemd-light.svg" alt="How systemd runs one service. 1: you run systemctl start, which asks systemd, PID 1, to start the unit. 2: systemd works from the unit file it loaded, where your files and drop-ins under /etc/systemd/system override the packaged ones under /usr/lib/systemd/system. 3: systemd starts the service's processes inside the service's own control group, and restarts them if the unit says so. 4: the service's standard output and standard error go to journald, which also collects kernel messages into one indexed store. 5: you read that store with journalctl. After you change a unit file by hand, run systemctl daemon-reload so systemd reads it again. Stopping the service ends every process in its control group." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/linux_systemd-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>You never start a service process yourself: systemctl asks systemd, systemd starts the process in its own control group, and the output lands in the journal you read with journalctl. Files under /etc override the packaged unit files.</figcaption>
+</figure>
 
 #### System State at a Glance
 
@@ -105395,7 +110289,13 @@ The tools you run from the shell follow one model. Each process gets three strea
 $ cut -d: -f7 /etc/passwd | sort | uniq -c | sort -rn
 ```
 
-That pipeline pulls the login-shell field from every account, sorts the shells, counts each one, and lists the most common first. Every section that follows teaches one piece of a line like that.
+That pipeline pulls the login-shell field from every account, sorts the shells, counts each one, and lists the most common first. Every section that follows teaches one piece of a line like that. The figure shows how the shell wires the four stages together and where each stream ends up.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/shell_coreutils-light.svg" alt="The pipeline cut -d: -f7 /etc/passwd | sort | uniq -c | sort -rn. cut reads the file named as its argument and writes the login-shell field of each line to its stdout. Each pipe connects one stage's stdout to the next stage's stdin: cut feeds sort, sort feeds uniq -c, and uniq -c feeds sort -rn. Only the last stage's stdout reaches the terminal, as the counted shells, most common first. Each stage's stderr does not enter the pipe; it goes straight to the terminal. All four stages run at the same time, and $? holds the exit status of the last stage, sort -rn." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/shell_coreutils-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Each pipe carries only stdout into the next stage's stdin, so error messages from any stage skip the pipe and land on your terminal. Only the last stage's output and exit status come back to you.</figcaption>
+</figure>
 
 The tools come in two families with the same names. **GNU coreutils**, grep, sed, gawk, and findutils are what every mainstream Linux distribution ships. macOS and the BSDs ship their own versions, whose flags differ in small ways that break scripts. This manual describes GNU behavior and notes the BSD difference where it changes the result. On macOS, Homebrew's `coreutils`, `gnu-sed`, `grep`, `gawk`, and `findutils` packages install the GNU versions with a `g` prefix (`gsed`, `gfind`).
 
@@ -106499,7 +111399,13 @@ The server holds four kinds of object, nested like this:
 - A **pane** is a rectangular split of a window. Each pane runs its own shell.
 - A **client** is a terminal attached to a session. Several clients can attach to one session at once.
 
-A concrete example: you SSH to a build host, run `tmux new -s build`, start a 40-minute build in the first window, and open a second window to watch logs. Your laptop sleeps and the SSH connection drops. You SSH in again, run `tmux attach -t build`, and both windows are where you left them, with the build still running.
+A concrete example: you SSH to a build host, run `tmux new -s build`, start a 40-minute build in the first window, and open a second window to watch logs. Your laptop sleeps and the SSH connection drops. You SSH in again, run `tmux attach -t build`, and both windows are where you left them, with the build still running. The figure shows which parts end with the link and which keep running.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/tmux-light.svg" alt="tmux over SSH as a site plan in three strips. Your terminal on the laptop connects over SSH to the SSH server on the remote host, which starts your login shell and the tmux client. The client connects through a Unix socket under /tmp/tmux-UID to the tmux server. The tmux server owns the session, its windows and panes, and the shells and jobs running in them. When the link drops, the SSH connection and the tmux client end, but the tmux server and the session keep running. On the next login a new client attaches through the same socket and finds the session where you left it." width="760" height="369" loading="lazy" />
+  <img class="fig-d" src="/diagrams/tmux-dark.svg" alt="" aria-hidden="true" width="760" height="369" loading="lazy" />
+  <figcaption>Only the SSH connection and the tmux client depend on the link. The tmux server owns the session and its shells, so when the link drops you lose the client, not the work, and the next tmux attach finds everything still running.</figcaption>
+</figure>
 
 You control tmux with a **prefix key** followed by a command key. The default prefix is `Ctrl-b`, written `C-b` in this manual and in the tmux manual page. `C-b d` means: press `Ctrl-b`, release both keys, then press `d`. The prefix tells tmux that the next key is for tmux and not for the program in the pane.
 
@@ -107247,6 +112153,14 @@ A review answers one question: is this change still needed, and is it safe to me
 Here is a typical case. A pull request titled "fix: reject an empty config file" has green checks and one approval. Since it was opened, `main` has gained 40 commits, one of which fixed the same bug another way, and the author pushed a new commit after the approval. None of that shows on the pull request page; each fact takes one command to find. This manual gives you those commands and the order to run them in.
 
 Three terms come up throughout. The **merge base** is the newest commit that `main` and the pull request branch share; the pull request's own changes are everything after it. The **merged tree** is what `main` will contain after the merge: today's `main` plus the change, which is not the same as the branch the checks ran on. The **blast radius** is everything outside the diff that changes when the pull request merges and deploys: services that restart, data that migrates, other teams that call the changed code.
+
+The figure shows the typical case above as commits: the approval and the green checks each point at a commit on the branch, and neither points at the merged tree.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pr_review-light.svg" alt="Where a pull request's claims come from and what actually lands. The pull request branch starts at the merge base, the newest commit it shares with main. A reviewer approved an early commit on the branch; the author then pushed again, and the CI checks ran on that newer head commit. Meanwhile main gained 40 commits of its own. Merging combines main today with the pull request's changes into the merged tree, which no check and no reviewer has seen yet, so that merged tree is what you build and test." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pr_review-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>The approval and the CI checks each describe an older commit on the branch. Only the merged tree, main today plus the change, is what lands, so that is what you build and test.</figcaption>
+</figure>
 
 #### The Review Loop
 
@@ -108943,7 +113857,7 @@ A semantic check that blocks good changes trains people to ignore or bypass it, 
 
 #### Where Each Check Runs
 
-A check has to run somewhere, and each place gives a different guarantee. Local hooks are fast but optional. CI is the gate. The repository host makes the gate unavoidable. The platform enforces rules that code in the repository cannot.
+A check has to run somewhere, and each place gives a different guarantee. Local hooks are fast but optional. CI is the gate. The repository host makes the gate unavoidable. The platform enforces rules that code in the repository cannot. The figure after the table follows one change through all four.
 
 | Layer | Examples | Guarantee | Can the author skip it? |
 | --- | --- | --- | --- |
@@ -108951,6 +113865,12 @@ A check has to run somewhere, and each place gives a different guarantee. Local 
 | CI | GitHub Actions, GitLab CI | Runs on every pull request, same environment every time | Only if the check is not required, or the author can edit it |
 | Repository host | Rulesets, protected branches, required checks, `CODEOWNERS`, signed commits, merge queues, push protection | A change cannot reach `main` without passing | Only accounts on a bypass list |
 | Platform | Least-privilege identities, network policy, admission control, image signature verification | The running system refuses what the rule forbids | No, not from inside the repository |
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/executable_standards-light.svg" alt="The path of one change through four layers of checks. 1: a person or coding agent commits, and pre-commit hooks give feedback in seconds, but git commit --no-verify skips them. 2: the push starts CI, which runs scripts/check_all.sh from the pull request branch. 3: CI then runs the base branch's copy of the test guard, which the pull request cannot edit. 4: the repository host's ruleset requires that check to pass and requires code owner review for changes to the rules and the gate. 5: only then does the change merge to main. 6: after deploy, platform controls such as admission control and least-privilege identities refuse what the rules forbid, even if a repository check was bypassed." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/executable_standards-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Each layer catches what the one before it lets through: hooks can be skipped, so CI runs the checks again, and CI runs the base branch's copy of the test guard so a pull request cannot edit its own judge. The ruleset makes that gate required before anything reaches main.</figcaption>
+</figure>
 
 ##### Local Hooks Give Fast Feedback
 
@@ -110527,7 +115447,13 @@ Test the image digest you are about to push, then scan the same digest, so the i
 
 #### Order Tests in CI by Cost and Speed
 
-The CI pipeline is where you decide which tests run on every change and which can wait. The [Pipelines manual](/docs/pipelines/) covers how to build one; this section covers what to put in each stage. Run the checks that are cheapest and most likely to fail first, so a developer learns about a typo in seconds instead of after a slow stage.
+The CI pipeline is where you decide which tests run on every change and which can wait. The [Pipelines manual](/docs/pipelines/) covers how to build one; this section covers what to put in each stage. Run the checks that are cheapest and most likely to fail first, so a developer learns about a typo in seconds instead of after a slow stage. The figure shows the path one change takes through these stages.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/testing-light.svg" alt="The order a change meets its tests, cheapest and fastest first. 1: before the push, pre-commit hooks run format and lint checks in seconds. 2: on the pull request, the fast stage builds, runs static analysis and unit tests in under 5 minutes. 3: the medium stage runs integration, contract and image tests in under 15 minutes. Both pull request stages block the merge. 4: after merge, the change deploys to a staging or ephemeral environment for smoke and end-to-end tests in under 30 minutes, which blocks promotion. 5: every deploy runs a smoke test and canary analysis, and a failure there triggers a rollback to the previous version. Separately, scheduled jobs run fuzzing, mutation testing, soak tests and chaos experiments for hours, and open an issue with an owner instead of blocking a merge." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/testing-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Each stage costs more time than the one before it, so a cheap failure stops the change early. Scheduled jobs run outside this path and open issues instead of blocking a merge.</figcaption>
+</figure>
 
 | Stage | Contents | Budget | Blocks Merge |
 | --- | --- | --- | --- |
@@ -110988,7 +115914,13 @@ Two rules matter most:
 
 #### Trunk-Based Development Versus Long-Lived Branches
 
-The board controls how work flows through the team; the branching model controls how code flows into the mainline. Both decide how big each batch of change is.
+The board controls how work flows through the team; the branching model controls how code flows into the mainline. Both decide how big each batch of change is. The figure follows one change from the board to users.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/software_teams-light.svg" alt="The path of one small change. 1: a developer pulls an item from the Ready column into In progress, where a WIP limit caps how many items are open. 2: the work becomes a small commit on a branch that lives for hours, not weeks. 3: it goes to review as ship, show or ask. 4: it merges into trunk, the one shared mainline, and the ten-minute CI build runs. If the build fails, the team fixes or reverts within minutes. 5: a green build deploys to production with the feature flag off. 6: switching the flag on releases the feature without deploying again. Change lead time runs from commit to deploy; cycle time runs from pull to release." width="760" height="366" loading="lazy" />
+  <img class="fig-d" src="/diagrams/software_teams-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
+  <figcaption>Notice that the change stays small at every step, and that deploying and releasing are separate: the code reaches production with its flag off, and switching the flag on releases it.</figcaption>
+</figure>
 
 **Trunk-based development** means everyone integrates their work into one shared mainline (the trunk) at least daily. They commit small changes directly, or use branches that live for hours, not weeks. The opposite approach is long-lived feature branches. GitFlow is the most elaborate form: separate develop, release and feature branches that live for weeks. [The Git manual](/docs/git/#branching-and-merging) covers the branch commands.
 
@@ -111361,7 +116293,13 @@ If any of the three still needs a private conversation with the current team, th
 
 One test settles most licensing and contribution questions: **inbound equals outbound**. The terms that contributions arrive under (inbound) match the terms your code ships under (outbound). For example, if you ship under Apache-2.0, contributions arrive under Apache-2.0. When the two match, the project can accept outside work without a lawyer reading every patch.
 
-The rest of the manual follows the order you set a repository up in: the license, how contributors confirm their rights, versions and releases, release signing, security reports, the standard project files, the rules on `main`, CI hardening, and governance.
+The rest of the manual follows the order you set a repository up in: the license, how contributors confirm their rights, versions and releases, release signing, security reports, the standard project files, the rules on `main`, CI hardening, and governance. The figure traces one change through the middle of that order, from a contributor's commit to a user's verified download.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/open_source_repos-light.svg" alt="The chain of proof from an outside contribution to a verified download, in four lanes. 1: a contributor writes a commit that is both signed (identity) and signed off under the DCO (consent to the license) and opens a pull request from a fork. 2: the repository ruleset on main holds the pull request until CI and the DCO check pass and a code owner approves. 3: only then does it merge into main, which accepts signed commits only and blocks force pushes. 4: a maintainer cuts a signed tag from main. 5: the release job, the only job with id-token: write, builds from the tag and 6: signs one SHA256SUMS manifest keyless through Sigstore, then publishes the release. 7: a user verifies the manifest signature against the workflow identity with cosign verify-blob, and 8: checks each downloaded file against the manifest with sha256sum --check." width="760" height="480" loading="lazy" />
+  <img class="fig-d" src="/diagrams/open_source_repos-dark.svg" alt="" aria-hidden="true" width="760" height="480" loading="lazy" />
+  <figcaption>Each red card is a signature anyone can check: the contributor's commit, the maintainer's tag and the release manifest. A change reaches main only through the ruleset gate, and a user trusts a download only after the manifest signature verifies.</figcaption>
+</figure>
 
 #### Choose and Apply a License
 
@@ -112103,6 +117041,14 @@ Each hosted project sits at one level. The criteria come from the TOC's incubati
 | Archived | The TOC has retired the project; the code stays readable, but the foundation no longer supports it | That the software stopped working, only that nobody is accountable for it |
 
 A graduated level is a signal about governance and adoption. It is not a product review. An incubating project with a narrow scope is often a better operational choice than a graduated platform of which you would use five percent. Projects are archived when their maintainers leave: rkt in 2019 and Open Service Mesh in 2023 are two examples.
+
+The figure shows the ladder as a path: two TOC votes move a project up, and the TOC can retire it from any level.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/cncf_landscape-light.svg" alt="The CNCF maturity ladder. A product on the landscape map got there because a vendor submitted its logo; nobody reviewed it and it has no level. A hosted project enters at Sandbox when the Technical Oversight Committee (TOC) accepts it. A TOC vote moves it to Incubating once it has at least three verified adopters, a security self-assessment and documented governance. A second TOC vote moves it to Graduated once it has verified production adopters, maintainers from at least two organizations and a third-party security review. From any level, the TOC can retire a project to Archived, usually when its maintainers leave; the code stays readable but nobody is accountable for it. This manual covers the incubating and graduated projects." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/cncf_landscape-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Only a TOC vote moves a project up the ladder, and a logo on the landscape map is not on the ladder at all. Archived projects keep their code but lose foundation support.</figcaption>
+</figure>
 
 ##### How to Read the Project Tables
 
@@ -113066,6 +118012,14 @@ A prompt shapes what a model says; tool use lets it act. Tool use, also called f
 3. Your code executes the call. This is the only deterministic step in the loop, and it is where every enforcement mechanism in this manual lives, because it is the only step that does not depend on the model's judgment.
 4. The result returns to the model as new context, and the model continues with more text or another call.
 
+The figure shows one pass of that loop, the two checks your code enforces, and where untrusted text enters it.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/llms_agents-light.svg" alt="One tool call in an agent loop. 1: the harness, your code, sends the context to the model: the prompt, the tool declarations and every earlier result. 2: the model replies with text that names a tool and its arguments; it runs nothing itself. 3: your code checks the call against deny rules and a scoped token, and only then runs the tool against a file, an API or a command. 4: the result returns to the context for the next call. A tool result can carry text planted in a web page or an issue, and the model cannot tell that text from your instructions. Actions that leave the machine, such as a merge, a send or a deploy, go through a human gate that also runs as code." width="760" height="380" loading="lazy" />
+  <img class="fig-d" src="/diagrams/llms_agents-dark.svg" alt="" aria-hidden="true" width="760" height="380" loading="lazy" />
+  <figcaption>The model only writes text; every action happens in your code, where the permission check and the human gate hold whatever the model was told. In an agent, untrusted content usually arrives as a tool result, so a planted instruction reaches the model as ordinary context.</figcaption>
+</figure>
+
 A tool declaration looks like this. The example uses the field names of Anthropic's Messages API (`input_schema`); OpenAI's APIs put the same JSON Schema under `parameters`:
 
 ```json
@@ -113423,7 +118377,13 @@ Every request has two phases whose names appear in metrics. **Prefill** reads th
 | Data | Weights, caches and vectors | OCI (Open Container Initiative) registry, PersistentVolumeClaims (PVCs), pgvector, Qdrant |
 | Operations | Metrics, supply chain, disconnected install | DCGM Exporter, Sigstore model signing, Zarf |
 
-A concrete example: a team wants a help-desk chat model. You install the GPU Operator once, so GPU nodes advertise `nvidia.com/gpu`. You deploy vLLM serving `Qwen/Qwen2.5-7B-Instruct` on one GPU with its weights cached on a volume. KEDA, the event-driven autoscaler, adds a replica when more than five requests wait. [Grafana](/docs/grafana/) shows TTFT beside GPU memory, and the team's namespace has a two-GPU quota. Each later section expands one part of that picture.
+A concrete example: a team wants a help-desk chat model. You install the GPU Operator once, so GPU nodes advertise `nvidia.com/gpu`. You deploy vLLM serving `Qwen/Qwen2.5-7B-Instruct` on one GPU with its weights cached on a volume. KEDA, the event-driven autoscaler, adds a replica when more than five requests wait. [Grafana](/docs/grafana/) shows TTFT beside GPU memory, and the team's namespace has a two-GPU quota. Each later section expands one part of that picture. The figure shows that picture with an inference gateway in front, the routing layer from the table.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/genai_kubernetes-light.svg" alt="A generative AI platform on Kubernetes as a site plan in three strips. A team's app sends an OpenAI-style request to the inference gateway. For each request the gateway asks the endpoint picker which model server should answer, and the picker reads each vLLM pod's queue depth and KV cache usage. The gateway then forwards the request to the chosen vLLM pod on port 8000. Each vLLM pod holds one GPU and loads the model weights from a cached volume. Prometheus scrapes every pod's metrics, and KEDA queries Prometheus for waiting requests and adds a replica when more than five wait." width="760" height="499" loading="lazy" />
+  <img class="fig-d" src="/diagrams/genai_kubernetes-dark.svg" alt="" aria-hidden="true" width="760" height="499" loading="lazy" />
+  <figcaption>The request path in red goes from the team app through the gateway to one vLLM pod, after the endpoint picker chooses the pod with the shortest queue and most free KV cache. Scaling runs on a separate loop: Prometheus reads each pod's queue, and KEDA adds a replica when requests start to wait.</figcaption>
+</figure>
 
 #### Deploy a GPU Inference Stack
 
@@ -115047,6 +120007,14 @@ MCP has three roles. Every diagnosis starts with knowing which one you are looki
 
 A concrete example: a developer asks an IDE assistant why the billing service is slow. The host sends the question and the available tools to the model, which answers with a request to call `get_status` with `{"service": "billing"}`. The host shows the call, the developer approves it, the client sends `tools/call` to the status server, and the result `{"state": "degraded", ...}` goes back to the model, which writes the answer. The model only asked. The host and the server acted, so every control in this manual lives in those two places.
 
+The figure shows the same roles as a site plan: which side dials which, and the two transports a client can use.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/mcp_agents-light.svg" alt="The three MCP roles as a site plan in three strips. You talk to the host, the AI application, and approve its tool calls. The host sends your question and the list of tools to the model provider over HTTPS; the model only answers with a request to call a tool and runs nothing itself. Inside the host there is one MCP client per server, so a server never sees the conversation or the other servers. The host launches a local status server as a child process, and client 1 speaks JSON-RPC to it over stdio. Client 2 sends JSON-RPC as HTTPS POST requests to a remote Git server at its /mcp endpoint. The host and the servers act, so approval, permissions and authorization live there." width="760" height="609" loading="lazy" />
+  <img class="fig-d" src="/diagrams/mcp_agents-dark.svg" alt="" aria-hidden="true" width="760" height="609" loading="lazy" />
+  <figcaption>The model never reaches a server; only the host and its clients do. Each server gets its own client, local over stdio or remote over HTTPS, so approval and permissions sit in the host and the server.</figcaption>
+</figure>
+
 A server offers three primitives, told apart by who decides to use them:
 
 | Primitive | Who Decides | What It Carries | Example |
@@ -116182,6 +121150,12 @@ A model call, one request to a large language model (LLM), is stateless: text go
 - **Harness**: everything around the loop that makes it usable: the tool registry, context management (what goes into each call), permissions, retries, state between sessions, and logging. A coding assistant in your terminal is a harness. So is an agent SDK, a library you build your own harness on.
 - **Graph orchestration**: the control flow is a graph you draw in code. Nodes are steps (a model call, a tool call, a human approval), edges say what runs next, and a shared state object travels between them. A state machine is the same idea with the states named explicitly.
 - **Durable execution**: a workflow engine records the result of every step in a persisted history, so a run that crashes resumes from its last completed step on another machine instead of starting over.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/agent_harnesses-light.svg" alt="The agent loop. The harness, your code, keeps the transcript of every message so far. 1: it sends the whole transcript to the model, which keeps nothing between calls. 2: the model replies. The harness checks the reply: if it asks for tools and no budget has run out, 3: the harness runs each requested tool, and 4: appends each result to the transcript, then sends it all again. 5: the run stops when a reply asks for no tools, or when a cap fires: the step cap, the token budget, the time budget, the repeat detector or the external kill switch." width="760" height="390" loading="lazy" />
+  <img class="fig-d" src="/diagrams/agent_harnesses-dark.svg" alt="" aria-hidden="true" width="760" height="390" loading="lazy" />
+  <figcaption>Every pass sends the whole transcript to the model, because the model keeps nothing between calls. Only your code decides to run a tool or to stop, so the caps live in the harness, not in the model.</figcaption>
+</figure>
 
 A concrete example makes the difference visible. Take the task "find out why last night's backup job failed and open a ticket". As a **loop**, the model decides to call `get_job_status`, reads the result, decides to call `get_pod_logs`, reads that, and writes a summary; you did not choose the order. As a **graph**, you wire four fixed nodes: fetch status, fetch logs, summarize with the model, and wait for a human before opening the ticket; the model only fills in one node. As a **durable workflow**, either shape runs inside an engine that remembers the logs were already fetched, so a pod eviction during the summary does not fetch them again or open a second ticket.
 

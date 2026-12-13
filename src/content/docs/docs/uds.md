@@ -3,7 +3,7 @@ title: "UDS Field Manual"
 description: "Install the uds CLI, bring up UDS Core in a lab, compose and deploy bundles of Zarf packages, plug applications into the platform with the Package resource, and fix the failures you meet."
 sidebar:
   label: "UDS"
-  order: 46
+  order: 51
 ---
 
 Download the [UDS PDF](/field-manuals/uds.pdf) for offline use, the [EPUB](/field-manuals/epub/uds.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#uds-field-manual).
@@ -33,7 +33,13 @@ A concrete example: a site needs Zarf's in-cluster registry, UDS Core, and two a
 - **`Package` resource**: a custom resource (`uds.dev/v1alpha1`, kind `Package`) that an application ships to declare what it needs from the platform: which service to expose, which traffic to allow, which single sign-on (SSO, one login for many applications) client to create, and which endpoints to scrape. It is not a Zarf package; a Zarf package usually *contains* one.
 - **Flavor**: which images a UDS Core build uses. Since 1.19.0 there are two: `upstream` (public images from each open source project) and `unicorn` (curated images with cryptography validated under FIPS 140, the US government standard for cryptographic modules, distributed through a support agreement).
 
-The rule to remember: **Zarf installs software, and the UDS Operator wires it together.** Zarf gets Keycloak running; the operator creates the Keycloak client your application needs. Zarf gets Istio running; the operator writes the routing that exposes your application through it. The two fail independently, so you debug them separately.
+The rule to remember: **Zarf installs software, and the UDS Operator wires it together.** Zarf gets Keycloak running; the operator creates the Keycloak client your application needs. Zarf gets Istio running; the operator writes the routing that exposes your application through it. The two fail independently, so you debug them separately. The figure follows one application through both halves.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/uds-light.svg" alt="How UDS delivers an application, in three lanes. On your workstation, uds create turns uds-bundle.yaml into one bundle that holds Zarf packages pinned by digest. uds deploy reads the bundle and uds-config.yaml and has Zarf install the packages one at a time in list order: Zarf init with its in-cluster registry, then UDS Core with Istio, Keycloak and Pepr, then your application package, which carries a Package resource. In the cluster, the UDS Operator, part of UDS Core, reconciles that Package resource and writes the wiring: Istio routing and NetworkPolicy, a Keycloak client, and Prometheus monitors. Zarf installing and the operator wiring fail independently, so you debug them separately." width="760" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/uds-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
+  <figcaption>Zarf only installs packages, one at a time in the bundle's list order. The routes, login client, and monitors come later, when the UDS Operator reads your app's Package resource.</figcaption>
+</figure>
 
 ### Two Bundle Formats
 
