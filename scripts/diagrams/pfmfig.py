@@ -758,7 +758,10 @@ class Flow(Figure):
                     for r, t in zip(B[3][:-1], B[3][1:]):
                         if not ({A[1], A[2]} & {B[1], B[2]}) and _seg_seg(p, q, r, t):
                             warn.append(f"arrows {A[0]} and {B[0]} cross")
-                        # two segments on the same line that overlap read as one arrow
+                        # two segments on the same line that overlap read as one arrow, unless both
+                        # leave the same card (a fan-out) or both enter the same card (a fan-in)
+                        if A[1] == B[1] or A[2] == B[2]:
+                            continue
                         if abs(p[0] - q[0]) < 1 and abs(r[0] - t[0]) < 1 and abs(p[0] - r[0]) < 3:
                             lo = max(min(p[1], q[1]), min(r[1], t[1])); hi = min(max(p[1], q[1]), max(r[1], t[1]))
                             if hi - lo > 6:
