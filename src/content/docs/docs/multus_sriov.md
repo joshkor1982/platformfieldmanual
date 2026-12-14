@@ -3,7 +3,7 @@ title: "Multus and SR-IOV Field Manual"
 description: "Give a Kubernetes pod a second network interface on a physical VLAN with Multus, or a hardware slice of a network card with SR-IOV, on RKE2, K3s or any cluster, and find the fault when the interface does not appear."
 sidebar:
   label: "Multus and SR-IOV"
-  order: 35
+  order: 36
 ---
 
 Download the [Multus and SR-IOV PDF](/field-manuals/multus_sriov.pdf) for offline use, the [EPUB](/field-manuals/epub/multus_sriov.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#multus-and-sr-iov-field-manual).

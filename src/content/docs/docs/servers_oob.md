@@ -3,7 +3,7 @@ title: "Servers and Out-of-Band Management Field Manual"
 description: "Run rack servers end to end through their BMCs: power, console, virtual media and sensors over IPMI and Redfish, the firmware, storage and NIC settings that matter, bare-metal provisioning, fleet firmware updates, and hardware monitoring in Prometheus."
 sidebar:
   label: "Servers and Out-of-Band"
-  order: 39
+  order: 40
 ---
 
 Download the [Servers and Out-of-Band Management PDF](/field-manuals/servers_oob.pdf) for offline use, the [EPUB](/field-manuals/epub/servers_oob.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#servers-and-out-of-band-management-field-manual).

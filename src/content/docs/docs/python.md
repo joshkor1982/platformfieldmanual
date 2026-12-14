@@ -3,7 +3,7 @@ title: "Python Field Manual"
 description: "Python for platform tooling: environments with uv, the idioms reviewers expect, type hints, threads and asyncio, testing with pytest, two hands-on tools, and deploying a Python service."
 sidebar:
   label: "Python"
-  order: 109
+  order: 110
 ---
 
 Download the [Python PDF](/field-manuals/python.pdf) for offline use, the [EPUB](/field-manuals/epub/python.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#python-field-manual).

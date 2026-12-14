@@ -3,7 +3,7 @@ title: "Falco Field Manual"
 description: "Install, tune, route, and troubleshoot runtime detection on hosts and clusters."
 sidebar:
   label: "Falco"
-  order: 62
+  order: 63
 ---
 
 Download the [Falco PDF](/field-manuals/falco.pdf) for offline use, the [EPUB](/field-manuals/epub/falco.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#falco-field-manual).

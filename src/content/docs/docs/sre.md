@@ -3,7 +3,7 @@ title: "Site Reliability Engineering Field Manual"
 description: "Read and compute the reliability numbers (SLIs, SLOs, SLAs, error budgets, burn rates, nines and MTTx) and use them to decide when to ship, when to fix, and what to page on."
 sidebar:
   label: "Site Reliability Engineering"
-  order: 104
+  order: 105
 ---
 
 Download the [Site Reliability Engineering PDF](/field-manuals/sre.pdf) for offline use, the [EPUB](/field-manuals/epub/sre.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#site-reliability-engineering-field-manual).

@@ -3,7 +3,7 @@ title: "Choosing Your Automation Layer Field Manual"
 description: "Decide which automation tool owns each layer of a platform, from firmware to applications, connect the tools at clean hand-off points, and stop two tools from fighting over the same resource."
 sidebar:
   label: "Choosing Your Automation Layer"
-  order: 43
+  order: 44
 ---
 
 Download the [Choosing Your Automation Layer PDF](/field-manuals/automation_layer.pdf) for offline use, the [EPUB](/field-manuals/epub/automation_layer.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#choosing-your-automation-layer-field-manual).
