@@ -3,7 +3,7 @@ title: "Executable Engineering Standards Field Manual"
 description: "Turn written engineering rules and coding-agent instructions into checks that block a bad change, and protect those checks so nobody can skip them quietly."
 sidebar:
   label: "Executable Standards"
-  order: 120
+  order: 121
 ---
 
 Download the [Executable Engineering Standards PDF](/field-manuals/executable_standards.pdf) for offline use, the [EPUB](/field-manuals/epub/executable_standards.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#executable-engineering-standards-field-manual).

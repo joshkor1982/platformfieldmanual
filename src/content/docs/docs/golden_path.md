@@ -3,7 +3,7 @@ title: "Golden Path to Production Field Manual"
 description: "Build one reusable path that takes every change from a commit to production the same safe way: build once, test, scan, sign, deploy by GitOps, promote the same digest, verify, and roll back."
 sidebar:
   label: "Golden Path to Production"
-  order: 77
+  order: 78
 ---
 
 Download the [Golden Path to Production PDF](/field-manuals/golden_path.pdf) for offline use, the [EPUB](/field-manuals/epub/golden_path.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#golden-path-to-production-field-manual).

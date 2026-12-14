@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 127 field manuals, one page per tool."
+description: "The online edition of all 128 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 127 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 128 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 127 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 128 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -53,6 +53,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | --- | --- | --- | --- | --- |
 | Networking | How a packet leaves a Linux host and why it fails: addressing, subnets, routing, DNS, the connectivity ladder, sockets, packet capture, firewalls and NAT | [Read](/docs/networking/) | [Download](/field-manuals/networking.pdf) | [Download](/field-manuals/epub/networking.epub) |
 | How DNS Works | Follow a name lookup from the application to the authoritative server and back, read what dig tells you, and find which part of the path failed when a name does not resolve | [Read](/docs/how_dns_works/) | [Download](/field-manuals/how_dns_works.pdf) | [Download](/field-manuals/epub/how_dns_works.epub) |
+| Unreliable Networks | Recognize the failures that appear when sites share data over slow, narrow or intermittent links, apply the fix for each, and prove it in a Docker lab that impairs a real link with tc netem | [Read](/docs/unreliable_networks/) |  |  |
 | SSH | OpenSSH from first connection to fleet access: keys, host verification, client config, the agent, jump hosts, tunnels, server settings, certificates and debugging | [Read](/docs/ssh/) | [Download](/field-manuals/ssh.pdf) | [Download](/field-manuals/epub/ssh.epub) |
 | WireGuard | Build and debug WireGuard tunnels by hand: keys, wg-quick, AllowedIPs, MTU and keepalive, a three-node mesh, and when to move to a coordinator such as Tailscale, Headscale, NetBird, Nebula or ZeroTier | [Read](/docs/wireguard/) | [Download](/field-manuals/wireguard.pdf) | [Download](/field-manuals/epub/wireguard.epub) |
 | NetBird | Enroll NetBird peers, write access policies, reach private networks through routing peers, run the self-hosted management plane, and tell direct, relayed and DNS failures apart | [Read](/docs/netbird/) | [Download](/field-manuals/netbird.pdf) | [Download](/field-manuals/epub/netbird.epub) |

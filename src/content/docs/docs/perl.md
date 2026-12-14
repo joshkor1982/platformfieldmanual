@@ -3,7 +3,7 @@ title: "Perl Field Manual"
 description: "Sigils and context, the regex engine, one-liners, and file processing, through hands-on log-munging labs, to writing Perl you can trust and deploying it."
 sidebar:
   label: "Perl"
-  order: 112
+  order: 113
 ---
 
 Download the [Perl PDF](/field-manuals/perl.pdf) for offline use, the [EPUB](/field-manuals/epub/perl.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#perl-field-manual).

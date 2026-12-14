@@ -26,7 +26,7 @@ export const CATEGORIES = [
     key: 'networking',
     title: 'Networking',
     blurb: 'The wire up: addressing, DNS, proxies, meshes and secure access, cloud and on premises.',
-    slugs: ['networking', 'how_dns_works', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'caddy', 'cilium', 'multus_sriov', 'envoy', 'grpc'],
+    slugs: ['networking', 'how_dns_works', 'unreliable_networks', 'ssh', 'wireguard', 'netbird', 'coredns', 'nginx', 'haproxy', 'traefik', 'caddy', 'cilium', 'multus_sriov', 'envoy', 'grpc'],
   },
   {
     key: 'hardware',

@@ -3,7 +3,7 @@ title: "Kyverno Field Manual"
 description: "Validate, mutate, generate, and verify images at admission, then prove it with reports."
 sidebar:
   label: "Kyverno"
-  order: 61
+  order: 62
 ---
 
 Download the [Kyverno PDF](/field-manuals/kyverno.pdf) for offline use, the [EPUB](/field-manuals/epub/kyverno.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#kyverno-field-manual).

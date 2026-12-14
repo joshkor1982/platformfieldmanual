@@ -3,7 +3,7 @@ title: "Tracing Across Brokers and Disconnected Sites Field Manual"
 description: "Carry trace context through Kafka, NATS, MQTT, AMQP and Zenoh messages, and run tracing at a site with a slow or broken link: sample at the site, keep payload at the site, and queue traces on disk until the link returns."
 sidebar:
   label: "Tracing at the Edge"
-  order: 106
+  order: 107
 ---
 
 Download the [Tracing Across Brokers and Disconnected Sites PDF](/field-manuals/tracing_edge.pdf) for offline use, the [EPUB](/field-manuals/epub/tracing_edge.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#tracing-across-brokers-and-disconnected-sites-field-manual).

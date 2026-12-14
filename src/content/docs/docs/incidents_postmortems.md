@@ -3,7 +3,7 @@ title: "Incidents, Root Cause Analysis and Postmortems Field Manual"
 description: "Run an incident with clear roles and steady updates, keep a timeline, find contributing factors without blame, write a postmortem, and turn its action items into fixes that stop the failure from coming back."
 sidebar:
   label: "Incidents and Postmortems"
-  order: 103
+  order: 104
 ---
 
 Download the [Incidents and Postmortems PDF](/field-manuals/incidents_postmortems.pdf) for offline use, the [EPUB](/field-manuals/epub/incidents_postmortems.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#incidents-root-cause-analysis-and-postmortems-field-manual).

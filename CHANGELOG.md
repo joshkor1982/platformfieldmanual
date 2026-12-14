@@ -12,6 +12,21 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.2.0] - 2026-12-14
+
+One new manual on the Networking shelf.
+
+### Added
+
+- Sharing Data Across Unreliable Networks: 24 gotcha cards for sites that
+  share data over slow, narrow or intermittent links, such as ships, mines,
+  research stations, field crews and rural clinics. Each card gives the
+  symptom, the cause, the fix and how to test for it. A lab with reusable
+  `tc netem` profiles (satellite, cellular, narrow radio and scheduled
+  outages) shows four of them failing and then fixed: reconnect storms,
+  timeouts tuned for a local network, outage queues that fill the disk, and
+  path MTU black holes.
+
 ## [1.1.0] - 2026-12-14
 
 One new manual on the Observability shelf, and corrections to three manuals

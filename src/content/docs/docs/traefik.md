@@ -3,7 +3,7 @@ title: "Traefik Field Manual"
 description: "Run Traefik Proxy v3: install and routing configuration, the file, Docker and Kubernetes providers, certificates and ACME, mutual TLS, backend TLS, upgrades and the failures you meet most."
 sidebar:
   label: "Traefik"
-  order: 32
+  order: 33
 ---
 
 Download the [Traefik PDF](/field-manuals/traefik.pdf) for offline use, the [EPUB](/field-manuals/epub/traefik.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#traefik-field-manual).

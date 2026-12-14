@@ -3,7 +3,7 @@ title: "NetBird Field Manual"
 description: "Enroll NetBird peers, write access policies, reach private networks through routing peers, run the self-hosted management plane, and tell direct, relayed and DNS failures apart."
 sidebar:
   label: "NetBird"
-  order: 28
+  order: 29
 ---
 
 Download the [NetBird PDF](/field-manuals/netbird.pdf) for offline use, the [EPUB](/field-manuals/epub/netbird.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#netbird-field-manual).

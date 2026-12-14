@@ -3,7 +3,7 @@ title: "Caddy Field Manual"
 description: "Run Caddy as a web server and reverse proxy with automatic HTTPS: write a Caddyfile, get certificates from ACME or a local CA, balance and health-check backends, deploy with Docker Compose or Kubernetes, run it disconnected, and fix the failures you meet most."
 sidebar:
   label: "Caddy"
-  order: 33
+  order: 34
 ---
 
 Download the [Caddy PDF](/field-manuals/caddy.pdf) for offline use, the [EPUB](/field-manuals/epub/caddy.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#caddy-field-manual).
