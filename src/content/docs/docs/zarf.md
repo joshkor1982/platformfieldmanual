@@ -12,7 +12,7 @@ Download the [Zarf PDF](/field-manuals/zarf.pdf) for offline use, the [EPUB](/fi
 
 This manual covers Zarf from install to upgrade: preparing a cluster with `zarf init`, writing and building a package, carrying it into a disconnected network, deploying and inspecting it, signing and verifying it, and repairing the failures people hit most. It leaves out custom init packages, published component imports, and the Go SDK. You need a working Kubernetes cluster and kubeconfig ([the Kubernetes manual](/docs/kubernetes/)) and a basic grasp of Helm charts ([the Helm manual](/docs/helm/)). If a deploy is failing now, go to [When It Breaks](#when-it-breaks). To ship your first package, read [What It Is](#what-it-is), then follow [Initialize a Cluster](#initialize-a-cluster), [Write a Package Definition](#write-a-package-definition), [Build Packages](#build-packages), and [Deploy Packages](#deploy-packages) in order.
 
-On 2026-12-12 its commands and flags were checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the CLI reference at the v1.1.0 tag. It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10).
+On 2026-12-12 its commands and flags were checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the CLI reference at the v1.1.0 tag. It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10). The proxy registry mode and default NodePort details were updated 2026-12-14 against the v1.1.0 source.
 
 ## What It Is
 
@@ -754,7 +754,7 @@ Place it in the directory you run `zarf init` from, or beside the `zarf` binary.
 
 Symptom: `zarf init` waits on the `zarf-seed-registry` component and then times out, and the registry pod in the `zarf` namespace cannot pull its image.
 
-Cause: by default the registry runs in NodePort mode, where each node's kubelet pulls images from the registry through a NodePort on `127.0.0.1`. Clusters that use NFTables (the newer Linux packet filter) for that traffic, IPv6-only clusters, and firewalls that block traffic between nodes stop that connection.
+Cause: by default the registry runs in NodePort mode, where each node's kubelet pulls images from the registry through a NodePort on `127.0.0.1`. The default NodePort is 31999; `--registry-port` sets a different one. Clusters that use NFTables (the newer Linux packet filter) for that traffic, IPv6-only clusters, and firewalls that block traffic between nodes stop that connection.
 
 List the pods in the `zarf` namespace:
 
@@ -768,10 +768,10 @@ Read the events of the registry pod. A pull error for an image on `127.0.0.1:<po
 $ zarf tools kubectl describe pod <registry-pod> -n zarf
 ```
 
-Fix: allow the node-to-node traffic your network plugin needs (for example, UDP for VXLAN tunnels) and run init again. If the cluster cannot reach localhost NodePorts at all, use proxy mode, which sends registry traffic through a proxy on each node over mutual TLS. Proxy mode is an alpha feature in v1.1.0:
+Fix: allow the node-to-node traffic your network plugin needs (for example, UDP for VXLAN tunnels) and run init again. If the cluster cannot reach localhost NodePorts at all, use proxy mode, which sends registry traffic through a proxy on each node over mutual TLS. Proxy mode is an alpha feature in v1.1.0. On the first init, it also needs `--injector-image`, or init stops with `--injector-image is required for proxy registry mode when no previous proxy injector image is saved in cluster state`. The injector runs as a DaemonSet, so name an image that every node already has cached or can pull without Zarf's registry, such as the node's pause image. Later inits reuse the image saved in cluster state. Initialize in proxy mode:
 
 ```console
-$ zarf init --registry-mode=proxy --confirm
+$ zarf init --registry-mode=proxy --injector-image=<image> --confirm
 ```
 
 ### Lint or Create Rejects `variables` or `required`
@@ -994,7 +994,7 @@ $ zarf package sign <package.tar.zst> --signing-key ./new-cosign.key --overwrite
 | Initialize a cluster | `zarf init --confirm` |
 | Initialize with init values | `zarf init --values init-values.yaml --confirm` |
 | Initialize against an external registry | `zarf init --registry-url <host> --registry-push-username <u> --registry-push-password <p> --confirm` |
-| Initialize in proxy registry mode | `zarf init --registry-mode=proxy --confirm` |
+| Initialize in proxy registry mode (first init) | `zarf init --registry-mode=proxy --injector-image=<image> --confirm` |
 | Print generated credentials | `zarf tools get-creds` |
 | Find images a definition needs | `zarf dev find-images .` |
 | Lint a definition | `zarf dev lint .` |

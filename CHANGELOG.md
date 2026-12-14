@@ -12,6 +12,29 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.1.0] - 2026-12-14
+
+One new manual on the Observability shelf, and corrections to three manuals
+found by reading the projects' source code.
+
+### Added
+
+- Tracing Across Brokers and Disconnected Sites: carrying trace context
+  through Kafka, NATS, MQTT, AMQP and Zenoh messages, and running tracing at a
+  site with a slow or broken link (tail sampling at the site, an attribute
+  allowlist so payload stays at the site, and a disk queue that survives link
+  outages), checked in a working lab.
+
+### Fixed
+
+- UDS: names the release that renamed UDS to the Unified Defense Stack; adds
+  the UDS Portal and the optional Envoy Gateway component; describes bundle
+  signing as the code does it (`uds create` signs the digest-pinned
+  `uds-bundle.yaml`).
+- Pepr: the Store sends batched writes every 4 seconds, not about every 5.
+- Zarf: a first init in proxy registry mode also needs `--injector-image`;
+  names the default registry NodePort, 31999.
+
 ## [1.0.0] - 2026-12-13
 
 The first numbered edition: 126 field manuals in 17 categories, each readable

@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 126 field manuals, one page per tool."
+description: "The online edition of all 127 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 126 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 127 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 126 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 127 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -52,7 +52,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
 | Networking | How a packet leaves a Linux host and why it fails: addressing, subnets, routing, DNS, the connectivity ladder, sockets, packet capture, firewalls and NAT | [Read](/docs/networking/) | [Download](/field-manuals/networking.pdf) | [Download](/field-manuals/epub/networking.epub) |
-| How DNS Works | Follow a name lookup from the application to the authoritative server and back, read what dig tells you, and find which part of the path failed when a name does not resolve | [Read](/docs/how_dns_works/) |  |  |
+| How DNS Works | Follow a name lookup from the application to the authoritative server and back, read what dig tells you, and find which part of the path failed when a name does not resolve | [Read](/docs/how_dns_works/) | [Download](/field-manuals/how_dns_works.pdf) | [Download](/field-manuals/epub/how_dns_works.epub) |
 | SSH | OpenSSH from first connection to fleet access: keys, host verification, client config, the agent, jump hosts, tunnels, server settings, certificates and debugging | [Read](/docs/ssh/) | [Download](/field-manuals/ssh.pdf) | [Download](/field-manuals/epub/ssh.epub) |
 | WireGuard | Build and debug WireGuard tunnels by hand: keys, wg-quick, AllowedIPs, MTU and keepalive, a three-node mesh, and when to move to a coordinator such as Tailscale, Headscale, NetBird, Nebula or ZeroTier | [Read](/docs/wireguard/) | [Download](/field-manuals/wireguard.pdf) | [Download](/field-manuals/epub/wireguard.epub) |
 | NetBird | Enroll NetBird peers, write access policies, reach private networks through routing peers, run the self-hosted management plane, and tell direct, relayed and DNS failures apart | [Read](/docs/netbird/) | [Download](/field-manuals/netbird.pdf) | [Download](/field-manuals/epub/netbird.epub) |
@@ -178,6 +178,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Incidents and Postmortems | Run an incident with clear roles and steady updates, keep a timeline, find contributing factors without blame, write a postmortem, and turn its action items into fixes that stop the failure from coming back | [Read](/docs/incidents_postmortems/) |  |  |
 | Site Reliability Engineering | Read and compute the reliability numbers (SLIs, SLOs, SLAs, error budgets, burn rates, nines and MTTx) and use them to decide when to ship, when to fix, and what to page on | [Read](/docs/sre/) |  |  |
 | Jaeger | Run Jaeger 2.x, the OpenTelemetry Collector based tracing backend, to store, search and read distributed traces, from a one container lab to a Helm deployment backed by Elasticsearch | [Read](/docs/jaeger/) |  |  |
+| Tracing at the Edge | Carry trace context through Kafka, NATS, MQTT, AMQP and Zenoh messages, and run tracing at a site with a slow or broken link: sample at the site, keep payload at the site, and queue traces on disk until the link returns | [Read](/docs/tracing_edge/) |  |  |
 | Fluent Bit | Deploy Fluent Bit as a Kubernetes DaemonSet or a standalone host agent, build an input-parser-filter-output pipeline that enriches logs with Kubernetes metadata, and keep it delivering when a backend goes down | [Read](/docs/fluent_bit/) |  |  |
 
 ## Languages and Scripting
