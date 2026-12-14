@@ -12,6 +12,22 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.5.0] - 2026-12-14
+
+A capstone pocket guide on the Start Here shelf.
+
+### Added
+
+- Software Factory Field Manual: the map of a standardized delivery platform.
+  What a software factory is (the plant) versus a golden path (one product moving
+  through it), the two planes (a build plane that makes a signed artifact, a run
+  plane that delivers and watches it) with the promote-by-digest hand-off, and a
+  table of every station with the technology that staffs it (source, CI, scan and
+  SBOM, sign, registry, GitOps delivery, packaging, runtime, observability, policy,
+  identity, compliance) linked to its own field manual. With a serpentine
+  two-plane architecture diagram naming a technology at each station, and a
+  build-it-one-station-at-a-time order.
+
 ## [1.4.0] - 2026-12-14
 
 Two new pocket guides, each with a flow diagram.

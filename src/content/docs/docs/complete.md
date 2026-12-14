@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 130 field manuals on one page, grouped by category."
+description: "All 131 field manuals on one page, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,13 +9,14 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 130 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
+All 131 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
 
 ## Contents
 
 **Start Here**
 
 - [Platform Engineering Field Manual](#platform-engineering-field-manual)
+- [Software Factory Field Manual](#software-factory-field-manual)
 - [Do You Need Kubernetes? Field Manual](#do-you-need-kubernetes-field-manual)
 - [Platform Patterns and Anti-Patterns Field Manual](#platform-patterns-and-anti-patterns-field-manual)
 - [Architecture Decisions: ADRs and Design Docs Field Manual](#architecture-decisions-adrs-and-design-docs-field-manual)
@@ -1108,6 +1109,106 @@ Run this before you call a capability done, and again on a schedule once it is l
 - [Dan McKinley, "Choose Boring Technology"](https://mcfunley.com/choose-boring-technology): innovation tokens.
 - [Bryan Finster and Justin Thomsen, "Platform as a Product," *The DevOps Enterprise Journal*, Spring 2023, IT Revolution](https://reader.itrevolution.com/library/platform-as-a-product): a platform's value as cost removed from other teams, the two failure modes of delivery tooling, opinionated templates with an escape hatch, staged rollout of new gates, delivery scores, documentation-first support, coaching teams and expand-and-contract migration.
 - [Team Topologies key concepts](https://teamtopologies.com/key-concepts): the thinnest viable platform and platform teams.
+
+
+### Software Factory Field Manual
+
+#### About This Manual
+
+A software factory is the standardized, automated system that turns a code change into a running, trusted workload, the same way every time. This manual is the map: what the factory is made of, which function each part performs, and the technology that staffs it. It does not re-teach each tool; it shows how they fit, and points you to the field manual for each.
+
+Read it when you are standing up delivery for an organization and need to see the whole shape before you pick tools, when you have a pile of tools and want to know what you are still missing, or when you want one picture that shows a leader how the parts connect. If you want the single pipeline that runs one change end to end through this factory, that is the [Golden Path to Production Field Manual](/docs/golden_path/); this manual is the factory the golden path runs inside.
+
+#### What a Software Factory Is
+
+Two ideas get confused, so separate them. The **golden path** is one product moving down one line: a commit becomes a signed artifact, gets deployed, and is verified. The **software factory** is the whole plant: the stations, the technology at each, and the rules that run across all of them. The golden path is what one change does; the factory is what makes that path repeatable for every team.
+
+A factory has two planes. The **build plane** makes a trustworthy artifact: it takes source, builds it, scans it, signs it, and stores it. The **run plane** delivers that exact artifact and watches it: it pulls the signed artifact, packages it for the target, runs it, and observes it. Between them is one hand-off that defines the whole factory: the run plane deploys the artifact the build plane signed, by its digest, and nothing else. Across both planes run two shared services, policy and identity, that every station obeys.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/software_factory-light.svg" alt="A software factory as a line that snakes through two planes. The build plane runs left to right across the top: Source with Git, CI build with Tekton, Scan and SBOM with Trivy, Sign with Cosign, and Registry with Harbor. The line drops down at the right, promoting the signed artifact by its digest. The run plane runs right to left across the bottom: Deliver with Argo CD, Package with Zarf, Runtime with Kubernetes, and Observe with Prometheus. A shared band runs beneath both: Policy with Kyverno and Identity with Keycloak." width="860" height="376" loading="lazy" />
+  <img class="fig-d" src="/diagrams/software_factory-dark.svg" alt="" aria-hidden="true" width="860" height="376" loading="lazy" />
+  <figcaption>The line snakes through two planes. The build plane makes a signed artifact, the run plane delivers and watches it, and the only hand-off is a promotion by digest. Policy and identity run across every station. Each box names one technology; the table below lists the alternatives.</figcaption>
+</figure>
+
+#### The Stations, and What Staffs Each
+
+Every factory needs these functions. The technology column gives common, open choices; the right column is the field manual that covers it. You do not need all of them on day one; see [Build It One Station at a Time](#build-it-one-station-at-a-time).
+
+| Function | What it does | Technology | Field manual |
+|---|---|---|---|
+| Source | Version control on a trunk, pull requests, reviews | Git, Gitea, GitLab | [git](/docs/git/), [gitlab](/docs/gitlab/) |
+| CI build | Build once, run tests, produce one artifact | GitHub Actions, Tekton, GitLab CI | [pipelines](/docs/pipelines/) |
+| Scan and SBOM | Find known vulnerabilities, list what is inside | Trivy, Grype, Syft | [trivy](/docs/trivy/) |
+| Sign and attest | Prove who built it and that it is unchanged | Cosign, Sigstore | [cosign](/docs/cosign/) |
+| Registry | Store immutable artifacts, addressable by digest | Harbor, GHCR, Zot | [harbor](/docs/harbor/) |
+| Deliver | Reconcile the cluster to Git, by digest | Argo CD, Flux | [argocd](/docs/argocd/), [flux](/docs/flux/) |
+| Package | Carry the artifact to a target, including air gaps | Zarf, UDS | [zarf](/docs/zarf/), [uds](/docs/uds/) |
+| Runtime | Schedule and run the workloads | Kubernetes, RKE2, k3s | [kubernetes](/docs/kubernetes/) |
+| Observe | Metrics, logs and traces, and alerts on them | Prometheus, Grafana, OpenTelemetry | [prometheus](/docs/prometheus/), [opentelemetry](/docs/opentelemetry/) |
+| Policy | Admit only what meets the rules, at the cluster | Kyverno, OPA Gatekeeper | [kyverno](/docs/kyverno/), [opa](/docs/opa/) |
+| Identity | Who and what is allowed, for people and workloads | Keycloak, SPIRE | [keycloak](/docs/keycloak/), [spire](/docs/spire/) |
+| Compliance | State controls as code and prove them | Lula, OSCAL | [lula](/docs/lula/), [compliance](/docs/compliance/) |
+
+#### The Build Plane Makes a Trustworthy Artifact
+
+The build plane's job is to turn source into one artifact you can trust, and to attach the evidence that proves it. In order: a change lands on the trunk through a pull request; CI builds it once and runs the tests; a scanner checks it for known vulnerabilities and a tool writes a software bill of materials, the list of everything inside; the artifact is signed and the scan and build facts are attached as attestations; and the signed artifact lands in the registry, named by its content digest, not a mutable tag.
+
+The output is not just a container. It is a container plus a signature plus a bill of materials plus a provenance statement, all addressable by one digest. That bundle is what the run plane is allowed to deploy, and nothing that lacks it gets through.
+
+#### The Run Plane Delivers and Watches It
+
+The run plane never builds. It pulls the exact signed artifact the build plane produced and gets it running. A GitOps controller reconciles the cluster to what Git says should be deployed, by digest. A packaging step carries the artifact and its dependencies to the target, which matters most when the target is disconnected and nothing can be pulled live. The runtime schedules the workload. Observability then watches it: metrics, logs and traces, with alerts tied to real user symptoms, so you learn a bad deploy from production and not from a dashboard nobody reads.
+
+The hand-off between the planes is the whole security story in one sentence: the run plane deploys the artifact the build plane signed, verified by digest at admission, or it deploys nothing.
+
+#### Policy and Identity Run Across Every Station
+
+Two services are not stations on the line; they run underneath all of it. **Policy** is the admission control that enforces the rules the factory promises: no unsigned image runs, no container runs as root, every workload has limits. It is the gate that makes the signature mean something, because a signature nobody checks is decoration. **Identity** answers who and what is allowed, for the humans pushing code and the workloads talking to each other, so that access is granted to a proven identity and not a shared secret. A factory without these two has stations that produce evidence nobody enforces.
+
+#### Build It One Station at a Time
+
+You do not stand up eleven tools in a quarter, and you should not try. Build the factory in the order that each station protects the next.
+
+1. **Source and CI build.** Trunk-based development and a pipeline that builds once and tests. Without this, nothing else has anything trustworthy to act on.
+2. **Registry and GitOps delivery.** Store the artifact by digest and deploy it by reconciling Git. Now you have a repeatable path to production.
+3. **Scan, SBOM, sign and attest.** Attach the evidence. Now the artifact carries proof, not just bytes.
+4. **Policy.** Enforce the evidence at admission. Now the proof is required, not optional. This is the step most factories skip, and skipping it makes every earlier step theater.
+5. **Observability.** See what the factory ships once it is running.
+6. **Packaging, identity and compliance** as your targets, your users and your auditors demand them.
+
+Each step is usable on its own, and each makes the next one worth more. A factory that stops after step 2 still delivers; it just delivers without proof.
+
+#### When It Breaks
+
+**The factory signs artifacts nobody verifies.** You have a build plane producing signatures and no policy enforcing them at admission. Add the admission gate ([kyverno](/docs/kyverno/)); until a cluster refuses an unsigned or unknown-identity image, the signing station is decoration.
+
+**Every team built a different factory.** The point of a factory is one standard path, not one per team. Offer it as a paved road teams want to use, not eleven tools they each wire up differently; the [Platform Engineering Field Manual](/docs/platform_engineering/) covers running it as a product.
+
+**It works in the data center and falls apart at the edge.** The run plane assumed it could pull live from the internet. Add the packaging station ([zarf](/docs/zarf/), [uds](/docs/uds/)) so the artifact and its dependencies travel as one unit into a disconnected target.
+
+**Compliance is a document, not a control.** The factory enforces nothing the auditor asked for. State the controls as code and let the policy station prove them ([lula](/docs/lula/), [compliance](/docs/compliance/)), so an audit reads the factory instead of a spreadsheet.
+
+#### Quick Reference
+
+| You need to | Station | Start with |
+|---|---|---|
+| Get changes integrated safely | Source + CI build | [pipelines](/docs/pipelines/) |
+| Make the artifact trustworthy | Scan, SBOM, sign | [trivy](/docs/trivy/), [cosign](/docs/cosign/) |
+| Store it so it cannot change | Registry | [harbor](/docs/harbor/) |
+| Deploy the same bytes everywhere | Deliver (GitOps) | [argocd](/docs/argocd/) |
+| Carry it into an air gap | Package | [zarf](/docs/zarf/), [uds](/docs/uds/) |
+| Run and watch it | Runtime + Observe | [kubernetes](/docs/kubernetes/), [prometheus](/docs/prometheus/) |
+| Make the proof mandatory | Policy | [kyverno](/docs/kyverno/) |
+| Control who and what is allowed | Identity | [keycloak](/docs/keycloak/), [spire](/docs/spire/) |
+| Run the whole thing as a product | The factory | [platform_engineering](/docs/platform_engineering/) |
+
+#### Sources
+
+- The [Golden Path to Production Field Manual](/docs/golden_path/) for the single pipeline that runs one change through this factory, and the [Platform Engineering Field Manual](/docs/platform_engineering/) for running the factory as a product.
+- The [DORA research program](https://dora.dev/) for the delivery and reliability outcomes a factory is built to improve.
+- The [SLSA framework](https://slsa.dev/) for the supply-chain evidence the build plane attaches, and [Sigstore](https://www.sigstore.dev/) for the signing underneath it.
+- Each station's own field manual, linked in the table above, for the technology that staffs it.
 
 
 ### Do You Need Kubernetes? Field Manual

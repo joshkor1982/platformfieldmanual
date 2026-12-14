@@ -1,20 +1,21 @@
 ---
 title: "Docs"
-description: "The online edition of all 130 field manuals, one page per tool."
+description: "The online edition of all 131 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 130 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 131 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 130 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 131 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
 | Platform Engineering | What an internal platform is, how to run it as a product, golden paths, layering, declarative convergence, day-2 operations, build versus buy, and how to tell whether the platform is working | [Read](/docs/platform_engineering/) | [Download](/field-manuals/platform_engineering.pdf) | [Download](/field-manuals/epub/platform_engineering.epub) |
+| Software Factory | What a software factory is, the stations every one needs, and the technology that staffs each function: source, CI, scan and SBOM, signing, registry, GitOps delivery, packaging, runtime, observability, policy and identity. Build it one station at a time, and know which field manual covers each | [Read](/docs/software_factory/) |  |  |
 | Do You Need Kubernetes? | Decide whether a system should run on Kubernetes, on something simpler, or on a small middle ground, and write the decision down with the point at which you will choose again | [Read](/docs/need_kubernetes/) |  |  |
 | Patterns and Anti-Patterns | Recognize the common platform anti-patterns by their symptoms, pick the pattern that replaces each one, and find the manual section that teaches it in depth | [Read](/docs/platform_patterns/) |  |  |
 | ADRs and Design Docs | Record a technical decision so the next engineer knows what was decided, why, and when to decide again: write ADRs and design docs, compare options in a weighted table, supersede old decisions, and check the ADR folder in CI | [Read](/docs/adrs_design_docs/) |  |  |
