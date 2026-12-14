@@ -1166,6 +1166,21 @@ The hand-off between the planes is the whole security story in one sentence: the
 
 Two services are not stations on the line; they run underneath all of it. **Policy** is the admission control that enforces the rules the factory promises: no unsigned image runs, no container runs as root, every workload has limits. It is the gate that makes the signature mean something, because a signature nobody checks is decoration. **Identity** answers who and what is allowed, for the humans pushing code and the workloads talking to each other, so that access is granted to a proven identity and not a shared secret. A factory without these two has stations that produce evidence nobody enforces.
 
+#### The People and the Culture
+
+A software factory is not a pile of tools; it is a product with a team that runs it and teams that use it, and the culture decides whether it works. The best toolchain fails if nobody adopts it, and a modest one succeeds if the organization is built to run it.
+
+Think of three kinds of team. A **platform team** builds and runs the factory as a product, with a roadmap, support, and users it treats as customers. **Stream-aligned teams** build the actual software and use the factory to ship it. **Enabling teams** help a stream-aligned team adopt the factory, then step away. The factory is the paved road the platform team offers; the stream-aligned teams are the traffic. The [Software Teams Field Manual](/docs/software_teams/) covers these shapes, and the [Platform Engineering Field Manual](/docs/platform_engineering/) covers running the platform as a product.
+
+Four cultural commitments make the factory real.
+
+- **The paved road is offered, not mandated.** You win adoption by making the standard path the easiest path, not by forcing it. The truest measure of a factory is not how advanced it is but how many teams choose it when they could route around it. A mandate with low adoption is a failed factory wearing a policy memo.
+- **Security is built in, not bolted on.** The scan, the signature and the policy gate live inside the line, not in a review board at the end. Security is a property every station carries, and a shared responsibility, not a team that says no after the work is done. A gate that only ever appears at the finish is theater, and people learn to route around it.
+- **Shared ownership, small batches, and trust.** Trunk-based development, daily integration and deploy-on-green only work when teams trust each other not to break the main line, and own what they ship into production. That trust is a cultural asset you build with blameless postmortems and small, reversible changes, not a tool you install.
+- **Guardrails buy autonomy.** Policy and compliance as code are not there to slow teams down; they are what lets you give a team freedom within a frame. When the rules are enforced automatically, a team can move fast without asking permission, because the factory already refuses the dangerous move. Autonomy and control stop being opposites.
+
+One law to keep in view: an organization ships software shaped like its own communication. If three disconnected groups own source, security and operations, the factory will have three disconnected planes and a hand-off problem at every seam. Design the teams on purpose, or the org chart will design the factory for you.
+
 #### Build It One Station at a Time
 
 You do not stand up eleven tools in a quarter, and you should not try. Build the factory in the order that each station protects the next.
@@ -1188,6 +1203,8 @@ Each step is usable on its own, and each makes the next one worth more. A factor
 **It works in the data center and falls apart at the edge.** The run plane assumed it could pull live from the internet. Add the packaging station ([zarf](/docs/zarf/), [uds](/docs/uds/)) so the artifact and its dependencies travel as one unit into a disconnected target.
 
 **Compliance is a document, not a control.** The factory enforces nothing the auditor asked for. State the controls as code and let the policy station prove them ([lula](/docs/lula/), [compliance](/docs/compliance/)), so an audit reads the factory instead of a spreadsheet.
+
+**The platform team became a ticket queue.** A factory run as a gatekeeper, where teams file requests and wait, is slower than the manual process it replaced and nobody chooses it. Run it as a product with self-service and support, not a service desk; a factory people route around is not a factory. See [The People and the Culture](#the-people-and-the-culture).
 
 #### Quick Reference
 
