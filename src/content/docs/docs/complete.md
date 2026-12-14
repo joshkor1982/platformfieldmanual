@@ -63039,7 +63039,7 @@ The commands you reach for most, in the order this manual presents them. Replace
 
 #### About This Manual
 
-This manual covers cosign, the Sigstore command-line tool, for signing container images, attestations and files, and for verifying them on a laptop, in a pipeline and at cluster admission. It also covers signing without the public Sigstore services, for private and disconnected networks. It assumes you know registries and image digests (see the [Docker Field Manual](/docs/docker/)) and can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)). Admission policy gets one section here; the [Kyverno Field Manual](/docs/kyverno/) owns it in depth. Storing and rotating the signing key itself belongs to the [Secrets Management Field Manual](/docs/secrets/). To sign your first image, read [What It Is](#what-it-is), then [Sign With a Key Pair](#sign-with-a-key-pair) or [Sign in CI](#sign-in-ci). If a verification fails now, go to [When It Breaks](#when-it-breaks).
+This manual covers cosign, the Sigstore command-line tool, for signing container images, attestations and files, and for verifying them on a laptop, in a pipeline and at cluster admission. It also covers signing without the public Sigstore services, for private and disconnected networks. It assumes you know registries and image digests (see the [Docker Field Manual](/docs/docker/)) and can read an X.509 certificate (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)). Admission policy gets one section here; the [Kyverno Field Manual](/docs/kyverno/) owns it in depth. Storing and rotating the signing key itself belongs to the [Secrets Management Field Manual](/docs/secrets/). To sign your first image, read [What It Is](#what-it-is), then [Sign With a Key Pair](#sign-with-a-key-pair) or [Sign in CI](#sign-in-ci). To run the whole keyless flow by hand, from an empty folder to a verified identity, work through [Lab: Keyless Sign and Verify in CI](#lab-keyless-sign-and-verify-in-ci). If a verification fails now, go to [When It Breaks](#when-it-breaks).
 
 It was written against **cosign v3.1.6**, released 2026-11-25, a security release that fixes four verification advisories; run at least this version. The project also supports the last v2 release, **v2.6.6** (2026-12-03). Commands and flags were checked against the generated CLI reference at the v3.1.6 tag and the Sigstore documentation on 2026-12-12. Policy-controller, the cluster-side piece this manual deploys, was checked against its chart, version 0.10.8 (app version 0.13.1), on the same date. The `$` is the shell prompt; do not type it.
 
@@ -63508,6 +63508,186 @@ $ cosign verify-attestation --type spdxjson --key cosign.pub registry.example.te
 :::note
 The older `cosign attach sbom`, which pushed an SBOM as a bare `.sbom` tag with no signature, is deprecated, and v3.1.1 deprecated the whole `attach` command family. Attest the SBOM instead, so a verifier can prove who produced it.
 :::
+
+#### Lab: Keyless Sign and Verify in CI
+
+This lab signs a real image with a CI identity and verifies it, end to end, with nothing but a GitHub account and cosign on your workstation. You build a throwaway image in GitHub Actions, sign it keylessly, attach provenance, and then verify both from your laptop against the workflow identity. It is the shortest path to seeing a Fulcio certificate, a Rekor entry and an identity check all work together. It was run on 2026-12-12 with cosign v3.1.6.
+
+Two warnings before you start. Keyless signing writes a permanent, public entry to the Rekor transparency log, tied to the workflow identity, which includes your account name. That is fine for a throwaway demo, but do not sign anything sensitive or named after a private system. And you commit only the three files below, never a key or a bundle, so the lab includes a `.gitignore` that blocks them.
+
+##### Create the Repository Files
+
+Make a new empty folder and move into it. Everything in the lab happens here.
+
+```console
+$ mkdir keyless-lab && cd keyless-lab
+```
+
+Write a tiny image definition. It does nothing; it exists only to be signed.
+
+```console
+$ printf 'FROM alpine:3.20\nLABEL org.opencontainers.image.title="keyless-lab"\n' > Dockerfile
+```
+
+Write a `.gitignore` so a wrong `git add` cannot commit a private key or a bundle.
+
+```console
+$ printf '*.key\n*.pem\ncosign.*\n*.tar.zst\n*.sigstore.json\n*.sig\n' > .gitignore
+```
+
+Create the workflow folder.
+
+```console
+$ mkdir -p .github/workflows
+```
+
+Write the workflow. It builds and pushes the image, signs the pushed digest with the job's own identity, then attaches SLSA provenance that records the source repository and commit:
+
+```yaml
+# .github/workflows/sign.yml
+name: build-sign-attest
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  packages: write
+  id-token: write                                          # <1>
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: "v3.1.6"
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          push: true
+          tags: ${{ env.IMAGE }}:latest
+      - name: Sign the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"        # <2>
+      - name: Write a provenance predicate
+        run: |
+          cat > predicate.json <<JSON
+          {
+            "buildType": "https://slsa.dev/container-based-build/v0.1",
+            "builder": { "id": "${{ github.server_url }}/${{ github.repository }}/.github/workflows/sign.yml@${{ github.ref }}" },
+            "invocation": { "configSource": {
+              "uri": "git+${{ github.server_url }}/${{ github.repository }}@${{ github.ref }}",
+              "digest": { "sha1": "${{ github.sha }}" }
+            } }
+          }
+          JSON
+      - name: Attest the provenance
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign attest --yes --type slsaprovenance --predicate predicate.json "${IMAGE}@${DIGEST}"   # <3>
+```
+
+- `<1>` `id-token: write` is the one permission people forget. Without it the job has no OIDC token to exchange at Fulcio, and the sign step fails with no ambient credential.
+- `<2>` Signing `${IMAGE}@${DIGEST}`, the digest the build step pushed, ties the signature to those exact bytes, not to the mutable `latest` tag.
+- `<3>` The same identity signs the attestation, so a verifier can check both that the image is signed and that it was built from the expected source.
+
+##### Push the Repository
+
+Make the folder a git repository and commit. Run this from inside `keyless-lab`, not a parent folder, so only the three files are staged.
+
+```console
+$ git init -b main && git add -A && git commit -m "keyless signing lab"
+```
+
+Confirm no key or bundle slipped in. This prints nothing when the commit is clean.
+
+```console
+$ git ls-files | grep -E '\.key$|\.tar\.zst$|cosign\.'
+```
+
+Create the repository on your account and push. The push to `main` starts the workflow.
+
+```console
+$ gh repo create keyless-lab --public --source=. --remote=origin --push
+```
+
+##### Grant the Workflow Permission to Push Packages
+
+A new repository gives its Actions token read-only access by default, so the first run fails at the registry push with `denied` even though the workflow asks for `packages: write`. Raise the repository default to read and write once.
+
+```console
+$ gh api -X PUT repos/$(gh api user --jq .login)/keyless-lab/actions/permissions/workflow -f default_workflow_permissions=write
+```
+
+Re-run the failed workflow.
+
+```console
+$ gh run rerun --repo "$(gh api user --jq .login)/keyless-lab" --failed
+```
+
+Watch it to the end. It should finish green in under a minute.
+
+```console
+$ gh run watch --repo "$(gh api user --jq .login)/keyless-lab"
+```
+
+##### Find the Signed Digest
+
+The registry lists the image, its signature and its attestation as separate versions. The image is the version tagged `latest`; the signature and attestation carry `.sig` and `.att` tags that point at it. Read the image digest from the `latest` tag.
+
+```console
+$ gh api user/packages/container/keyless-lab/versions --jq '.[] | select(.metadata.container.tags | index("latest")) | .name'
+```
+
+Keep that `sha256:...` value. The commands below write it as `<digest>`, and `<owner>` is your account name.
+
+##### Verify the Signature by Identity
+
+This is the check a consumer runs. It passes only when the image was signed by this repository's workflow, on `main`, through GitHub's OIDC issuer.
+
+```console
+$ cosign verify --certificate-identity "https://github.com/<owner>/keyless-lab/.github/workflows/sign.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/<owner>/keyless-lab@sha256:<digest>
+```
+
+It prints a verification block and exits 0. The certificate subject in the output is the workflow identity, and cosign checked it against Fulcio's root and the Rekor log, with no key anywhere.
+
+##### Verify the Provenance
+
+Check the attestation the same way, then read what it claims about the build.
+
+```console
+$ cosign verify-attestation --type slsaprovenance --certificate-identity "https://github.com/<owner>/keyless-lab/.github/workflows/sign.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/<owner>/keyless-lab@sha256:<digest> | tail -1 | python3 -c 'import sys,json,base64; p=json.loads(base64.b64decode(json.load(sys.stdin)["payload"])); c=p["predicate"]["invocation"]["configSource"]; print("source:", c["uri"]); print("commit:", c["digest"]["sha1"])'
+```
+
+The output names the source repository and the exact commit the image was built from. That is the provenance: a consumer can now require not just a valid signature, but a build from a source they trust.
+
+##### Prove the Identity Check Bites
+
+Run the same verify with an identity the image was not signed with. It must fail.
+
+```console
+$ cosign verify --certificate-identity "https://github.com/someone-else/evil/.github/workflows/x.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/<owner>/keyless-lab@sha256:<digest>
+```
+
+Cosign exits non-zero with `none of the expected identities matched what was in the certificate`, and it prints the identity that actually signed. This is the whole point of keyless verification: the trust anchor is the identity, and cosign refuses anything signed by a different one. If this command had passed, your verification would be worthless.
+
+##### Clean Up
+
+Delete the repository and its package when you are done, so the throwaway image does not linger.
+
+```console
+$ gh repo delete "$(gh api user --jq .login)/keyless-lab" --yes
+```
+
+The Rekor entries stay; a transparency log is append-only by design, and you cannot remove them. That permanence is why the opening warning said to sign only throwaway artifacts. The lab also only worked because your workstation and the CI runner could reach Fulcio and Rekor. Inside a disconnected network neither is reachable, which is why [Air-Gapped and Private Sigstore](#air-gapped-and-private-sigstore) exists: there you run your own Fulcio and Rekor, or you sign with a key and carry the public half across.
 
 #### Sign and Verify Files
 

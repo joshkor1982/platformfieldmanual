@@ -12,6 +12,23 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.3.0] - 2026-12-14
+
+A hands-on lab added to the Cosign and Sigstore manual.
+
+### Added
+
+- Cosign and Sigstore Field Manual, "Lab: Keyless Sign and Verify in CI": a
+  self-contained walkthrough that signs a real image with a CI identity and
+  verifies it end to end, with only a GitHub account and cosign. It builds a
+  throwaway image in GitHub Actions, signs the pushed digest keylessly, attaches
+  SLSA provenance, then verifies the signature and the provenance by identity
+  from a workstation, reads the source repository and commit out of the
+  attestation, and proves the identity check rejects a wrong signer. It also
+  shows the two snags people hit first: the missing `packages: write` default
+  and committing from the wrong folder, with a `.gitignore` that blocks keys and
+  bundles.
+
 ## [1.2.0] - 2026-12-14
 
 One new manual on the Networking shelf.
