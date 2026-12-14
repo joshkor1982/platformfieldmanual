@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 128 field manuals, one page per tool."
+description: "The online edition of all 130 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 128 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 130 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 128 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 130 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -130,6 +130,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Git | Commit, branch, rebase, search history, undo mistakes, sign your work and recover lost commits with Git 2.56, offline and from the command line | [Read](/docs/git/) | [Download](/field-manuals/git.pdf) | [Download](/field-manuals/epub/git.epub) |
 | GitLab | Write GitLab 19.6 pipelines, run and register runners, drive GitLab from glab and the REST API, and back up and upgrade a self-managed instance | [Read](/docs/gitlab/) | [Download](/field-manuals/gitlab.pdf) | [Download](/field-manuals/epub/gitlab.epub) |
 | CI/CD Pipelines | How CI/CD pipelines work in any system, then GitHub Actions and Tekton in depth: triggers, jobs, runners, caching, secrets and OIDC, and debugging failed runs | [Read](/docs/pipelines/) | [Download](/field-manuals/pipelines.pdf) | [Download](/field-manuals/epub/pipelines.epub) |
+| Delivery Discipline | The baseline below which you are not doing continuous delivery: trunk-based development, one pipeline as the only path to production, immutable artifacts, rollback on demand, and shipping each change with the test that would catch its failure. Plus how to keep the rules honest on regulated and disconnected systems | [Read](/docs/delivery_discipline/) |  |  |
 | Golden Path to Production | Build one reusable path that takes every change from a commit to production the same safe way: build once, test, scan, sign, deploy by GitOps, promote the same digest, verify, and roll back | [Read](/docs/golden_path/) |  |  |
 | Argo CD | Install Argo CD, then create, sync, diff, roll back, and debug GitOps Applications with the argocd CLI | [Read](/docs/argocd/) | [Download](/field-manuals/argocd.pdf) | [Download](/field-manuals/epub/argocd.epub) |
 | Flux | Bootstrap Flux, then reconcile, suspend, trace, upgrade, and debug GitOps delivery from the flux CLI | [Read](/docs/flux/) | [Download](/field-manuals/flux.pdf) | [Download](/field-manuals/epub/flux.epub) |
@@ -222,3 +223,4 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Generative AI on Kubernetes | Run generative AI as a platform service on Kubernetes: schedule and share GPUs, serve models with vLLM, KServe and llm-d, autoscale on queue depth, cache and sign model weights, and operate the stack on a disconnected network | [Read](/docs/genai_kubernetes/) |  |  |
 | MCP Agents | Build, test, deploy, authorize and secure Model Context Protocol servers so agents can use tools without handing them more reach than you can afford to lose | [Read](/docs/mcp_agents/) |  |  |
 | Harnesses, Graphs, and Loops | Build an agent loop from zero, decide when a harness SDK, a graph framework or a durable workflow engine earns its place, and run agents in production with budgets, checkpoints, evals and traces | [Read](/docs/agent_harnesses/) |  |  |
+| Coding Agent Teams | Run a coding agent as a gated delivery pipeline, not a clever prompt: staged artifacts with human approval, uncheatable review gates, effort-based model routing, honest evals, and the guardrails that keep an agent team under the same discipline it enforces on people | [Read](/docs/coding_agent_teams/) |  |  |

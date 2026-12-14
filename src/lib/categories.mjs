@@ -56,7 +56,7 @@ export const CATEGORIES = [
     key: 'delivery',
     title: 'App Definition and Delivery',
     blurb: 'Git to running software: pipelines, GitOps and releases.',
-    slugs: ['git', 'gitlab', 'pipelines', 'golden_path', 'argocd', 'flux', 'backstage', 'knative', 'dapr'],
+    slugs: ['git', 'gitlab', 'pipelines', 'delivery_discipline', 'golden_path', 'argocd', 'flux', 'backstage', 'knative', 'dapr'],
   },
   {
     key: 'cloud',
@@ -104,6 +104,6 @@ export const CATEGORIES = [
     key: 'ai',
     title: 'AI and Agents',
     blurb: 'Large language models and coding agents: what they are good for, and how to run them safely.',
-    slugs: ['llms_agents', 'genai_kubernetes', 'mcp_agents', 'agent_harnesses'],
+    slugs: ['llms_agents', 'genai_kubernetes', 'mcp_agents', 'agent_harnesses', 'coding_agent_teams'],
   },
 ];
