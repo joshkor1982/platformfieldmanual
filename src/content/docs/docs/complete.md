@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 128 field manuals on one page, grouped by category."
+description: "All 130 field manuals on one page, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,7 +9,7 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 128 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
+All 130 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
 
 ## Contents
 
@@ -115,6 +115,7 @@ All 128 field manuals on one page, grouped the same way the library is organized
 - [Git Field Manual](#git-field-manual)
 - [GitLab Field Manual](#gitlab-field-manual)
 - [CI/CD Pipelines Field Manual](#cicd-pipelines-field-manual)
+- [Delivery Discipline Field Manual](#delivery-discipline-field-manual)
 - [Golden Path to Production Field Manual](#golden-path-to-production-field-manual)
 - [Argo CD Field Manual](#argo-cd-field-manual)
 - [Flux Field Manual](#flux-field-manual)
@@ -191,6 +192,7 @@ All 128 field manuals on one page, grouped the same way the library is organized
 - [Generative AI on Kubernetes Field Manual](#generative-ai-on-kubernetes-field-manual)
 - [MCP Agents Field Manual](#mcp-agents-field-manual)
 - [Harnesses, Graphs, and Loops Field Manual](#harnesses-graphs-and-loops-field-manual)
+- [Coding Agent Teams Field Manual](#coding-agent-teams-field-manual)
 
 ## Start Here
 
@@ -76166,6 +76168,84 @@ $ kubectl get pods -l tekton.dev/pipelineRun=<run> -n <namespace>
 - [tkn command reference](https://github.com/tektoncd/cli/tree/main/docs/cmd) and [tkn releases](https://github.com/tektoncd/cli/releases): flags shown here and the 0.47.1 release.
 
 
+### Delivery Discipline Field Manual
+
+#### About This Manual
+
+This manual is about the discipline of continuous delivery, not the tools that run it. The [CI/CD Pipelines Field Manual](/docs/pipelines/) shows you how to write a pipeline in GitHub Actions or Tekton; this one tells you what that pipeline has to do before you can honestly say you deliver continuously. It is short on purpose. The whole point of a baseline is that you can check it: a practice is either in place or it is not.
+
+Read it when a team claims to "do CD" and you want to know whether that is true, when you are setting up delivery for a new platform, or when a delivery rule you inherited does not fit a regulated or disconnected system and you need to know which part of it is load-bearing.
+
+#### What It Is
+
+Two terms get blurred, so separate them first. **Continuous integration** is about getting work together safely and often. **Continuous delivery** is about getting that work to production safely and in one standard way. A team can do the first and not the second. Neither is a tool you install; both are a set of habits a pipeline enforces.
+
+The value of a named baseline is that it ends the argument. You do not debate whether a team "really" does CD. You check the list. Every item is true, or it is not, and the gap is the work.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/delivery_discipline-light.svg" alt="A change moving left to right through one path. A commit on the trunk carries its own test. A continuous-integration gate runs that test and a review; if it is red, all feature work stops until it is green. The one pipeline is the only route to every environment, and it decides releasability. It promotes a single immutable artifact, with configuration travelling beside it, into production. A rollback switch sits under production, available on demand, as long as the data contract allows the old version to read what the new one wrote." width="800" height="266" loading="lazy" />
+  <img class="fig-d" src="/diagrams/delivery_discipline-dark.svg" alt="" aria-hidden="true" width="800" height="266" loading="lazy" />
+  <figcaption>One path, left to right. The test travels in the commit, the CI gate stops the line when it is red, the pipeline is the only way to production, and rollback is a switch, not a rebuild. Nothing reaches an environment except through the pipeline.</figcaption>
+</figure>
+
+#### The Baseline
+
+Two short lists. If you cannot tick every line, name the gap and close it.
+
+**Continuous integration.** You practice trunk-based development. Work integrates to the trunk at least daily. Automated tests run on a change before it merges, and again against the rest of the work on merge. A red main build stops all feature work until it is green. New work does not break work already delivered.
+
+**Continuous delivery, on top of that.** The pipeline is the only way to deploy to any environment. The pipeline's verdict on releasability is final. Every artifact it produces meets your own definition of deployable. The artifact is immutable after commit, with no human edits downstream. Configuration deploys with the artifact rather than being applied by hand later. There is a production-like environment to test in. You can roll back on demand.
+
+Trunk-based development is the branching rule that makes the integration list possible. Every change lands on the trunk, and any branch you cut comes from the trunk, returns to it within a day or two, and is deleted on merge. The long-lived branch is the exact thing the rule exists to prevent, because it hides divergence until the merge, when it is most expensive to fix.
+
+#### The Change Ships With Its Proof
+
+One habit holds the baseline together: the test that would catch a change's failure ships in the same commit as the change, and is reviewed with it. Split them, and a later commit sails through a suite that no longer matches what the code is supposed to do, so a green run tells you only that nothing changed its mind, not that the behavior is correct. "We will add tests later" is usually "we will never add tests." Decide what proof a change needs before you write it, not after it breaks in production.
+
+Read this narrowly. It means the check for *this* change's failure mode, not every test in one commit. Load tests, broad end-to-end suites, and cross-team contract suites run on their own cadence by design, because gating every commit on them would destroy the fast feedback the whole thing is for.
+
+#### Translate the Rules, Do Not Just Recite Them
+
+The baseline is written for a connected, fast-moving team. On regulated and disconnected systems you keep the intent and adjust the letter. Three places need translation.
+
+**Daily integration versus slow required validation.** Where a change must clear a review board, a long qualification, or hardware in the loop, you cannot always merge daily. Keep small batches integrated as often as your slowest mandatory check allows, behind flags, instead of a branch that lives for a quarter. The rule is against hidden divergence, not magic about the number one.
+
+**One pipeline, with a break-glass.** "The pipeline is the only way to deploy" is right as a default and reckless as an absolute. A disconnected site will one day have no route back to the pipeline, and someone has to act. The rule you actually want is sharper: no undocumented, unlogged human deploys, ever, and the manual path for the bad day is itself written down, rehearsed, and audited. "A human can never touch it" and "a human can touch it only through a logged, rehearsed procedure" are different rules, and only the second survives contact with an island.
+
+**Rollback on demand is a data contract, not a checkbox.** You can roll back code in seconds only if the old version can still read what the new one wrote. A green "rollback on demand" next to an irreversible migration is a lie you will discover at the worst time. Expand the schema in one release and contract it in a later one, so a rollback never lands on data the running code cannot read.
+
+#### What Limits the Baseline
+
+The baseline prevents bad changes from reaching production, but no pipeline detects every class of failure. Some appear only under real load, against real data, or in the interaction of services you cannot fully stage. So pair prevention with fast detection and recovery: a canary, an alert tied to a real user symptom, and a rollback you can trigger in one step catch what no commit-time gate will. A team that drives down its change-failure rate but ignores how long it takes to restore service has built half a strategy. And a production-like environment is a spectrum, not a yes or no; for a fleet of edge sites the only truly production-like environment is a canary slice of production, so say what your test environment does and does not represent.
+
+#### When It Breaks
+
+**People merge on a red main.** The cultural teeth of the whole baseline, and the first rule dropped under a deadline. It is also the cheapest to audit: look at whether anyone merged on top of a red main this month. If they did, the "red stops work" rule is not in force, whatever the wiki says.
+
+**"Same version" behaves differently across environments.** You are rebuilding per environment instead of promoting one artifact. Build once, pin the digest, and promote that exact digest; if dev, staging, and production run the same `sha256:...`, you have proof they run the same thing, not hope. See the [Cosign and Sigstore Field Manual](/docs/cosign/) for signing those promotions.
+
+**A rollback made things worse.** The new version wrote data the old version cannot read. Separate code rollback from data recovery, and never ship an irreversible migration in the same release as the code that depends on it.
+
+**Config drift between environments.** Configuration is being applied by hand after deploy. Ship it with the artifact, from the environment, so the thing you tested is the thing you run.
+
+#### Quick Reference
+
+| Claim | How to check it is true |
+|---|---|
+| We do CI | Trunk-based, daily integration, tests before and on merge, red stops work |
+| We do CD | One pipeline is the only path, immutable artifact, config ships with it, rollback on demand |
+| Our tests mean something | The catching test ships in the change's own commit, reviewed with it |
+| We can roll back | The old version can read what the new one wrote (expand then contract) |
+| Our pipeline is the only path | No unlogged human deploys; the break-glass path is written and rehearsed |
+| Our test environment is realistic | You can state what it does and does not represent; a canary covers the rest |
+
+#### Sources
+
+- [MinimumCD](https://minimumcd.org/) for the baseline definition of continuous integration and continuous delivery.
+- The [DORA research program](https://dora.dev/) for why change-failure rate and time-to-restore are measured together, not one without the other.
+- The [CI/CD Pipelines Field Manual](/docs/pipelines/) for building the pipeline, the [Testing Field Manual](/docs/testing/) for the proof that ships with each change, and the [Cosign and Sigstore Field Manual](/docs/cosign/) for signing promoted artifacts.
+
+
 ### Golden Path to Production Field Manual
 
 #### About This Manual
@@ -124593,4 +124673,101 @@ The kill switch in [Wrap the Loop in a Service](#wrap-the-loop-in-a-service) ref
 - [Kubernetes ConfigMaps](https://kubernetes.io/docs/concepts/configuration/configmap/): how mounted ConfigMap updates propagate, and why `subPath` mounts do not update.
 - [kubectl logs reference](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/): the `--selector`, `--tail` (10 lines per pod by default with a selector), `--since` and `--prefix` flags.
 - [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility): the `/v1/chat/completions` endpoint with tool support used by the minimal loop.
+
+
+### Coding Agent Teams Field Manual
+
+#### About This Manual
+
+This manual is for a platform or DevSecOps team that wants a coding agent to ship real changes without shipping real damage. It is not about picking a model or writing a clever prompt. It is about the structure around the agent: the stages a change moves through, the gates that stop a bad change, and the measurements that tell you whether any of it works. It assumes you already run continuous integration and know what a pull request gate is (see the [CI/CD Pipelines Field Manual](/docs/pipelines/)), and that you know the basics of agents and harnesses (the [LLMs and Agents](/docs/llms_agents/) and [Harnesses, Graphs, and Loops](/docs/agent_harnesses/) field manuals). Admission-style enforcement in a cluster is covered by the [Kyverno Field Manual](/docs/kyverno/); signing the artifacts an agent produces is the [Cosign and Sigstore Field Manual](/docs/cosign/).
+
+The one idea to carry out of here: agent quality is a property of the gates around the agent, not of the words inside it. Everything below builds a gate.
+
+#### What It Is
+
+A coding agent left to its own judgment produces work you cannot check. "The agent was careful" is not a claim you can test. A coding agent team turns that unverifiable care into artifacts and gates that anyone, human or tool, can inspect. The pattern comes from open designs that wrap a general coding agent in a staged pipeline; the version here keeps their spine and hardens the parts that fail under real use.
+
+The shape is a pipeline of stages, each producing an artifact the next consumes, with a human decision between the early stages and automated gates throughout. The agent says what it intends before it writes code, a reviewer blocks the commit until the work is proven, and an evaluation harness tells you whether the reviewer itself is any good. If that sounds like continuous delivery applied to the agent, it is. The agent team earns the same trust a pipeline does, and in the same way: by refusing to let an unproven change through.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/coding_agent_teams-light.svg" alt="Two lanes. The top lane is the pipeline, four stages in order: Specify writes intent and acceptance criteria, Plan cuts the work into slices with tests first, Build works test-first, and Ship opens a pull request with the evidence. The bottom lane is the gates. A human approves the specification before any code is written. A review gate below Build blocks the commit until a review passes for the exact diff. An evaluation harness below Ship scores the reviewer against seeded defects. Each stage hands the next a concrete artifact." width="800" height="266" loading="lazy" />
+  <img class="fig-d" src="/diagrams/coding_agent_teams-dark.svg" alt="" aria-hidden="true" width="800" height="266" loading="lazy" />
+  <figcaption>The four stages run left to right; each gate sits under the stage it guards. A human approves the spec before code, the review gate lets a commit through only when it passes for that exact diff, and the eval harness scores the reviewer itself.</figcaption>
+</figure>
+
+#### The Four Stages
+
+Give the work four stages, and make each one hand the next a concrete artifact.
+
+- **Specify.** Capture intent and acceptance criteria in writing. A human approves this before any code exists. Approval here is the cheapest place to catch a wrong direction, and the most expensive place to skip.
+- **Plan.** Decompose the work into vertical slices, each with executable scenarios and a test-first order. The plan is reviewable on its own, before a line of code commits you to it.
+- **Build.** Work slice by slice, test first: a failing test, the code that passes it, then a cleanup, with review checkpoints inline rather than saved for the end.
+- **Ship.** Run the quality gates and open a pull request with the evidence attached.
+
+An orchestrator routes each stage to a specialist rather than letting one agent do everything, so the engineer is not grading its own work. The value is not the four names. It is that every transition leaves an artifact a human can read, so a wrong turn shows up at the stage that is cheapest to fix.
+
+#### Make the Gates Real
+
+The stages are theater without gates that actually block. Three gates matter, and each has a way to cheat that you must close.
+
+**A review gate that cannot go stale.** A commit should not land until a review has passed for exactly the code being committed. The naive version records a pass against a list of file names, which goes stale the moment someone restages. Key the gate to the content hash of the exact diff instead, so a passed review covers those bytes and no others. And make the bypass loud: when someone overrides the gate, record who did it, when, and why, so skipping review is a logged exception a lead can find, not a silent door.
+
+**An approval that is a decision, not a click.** Human approval on the specification is the backbone of the whole pipeline, and the first thing that rots into a rubber stamp as volume rises. Make the approval artifact force a decision: the reviewer writes what is explicitly out of scope and which risks are accepted. A gate that captures judgment survives a busy week; a gate that captures a yes does not.
+
+**A propose-dispose split between the model and the tools.** Decide every question you can with a deterministic tool, and ask the model only for the judgment a tool cannot make. Never ask the model to decide what a test, a schema, or a type can decide, and never accept a model judgment that no deterministic oracle can later recheck. The model proposes; a tool disposes. A judgment with no checkable oracle is an opinion wearing a gate's clothes.
+
+#### Route by Effort, Not Model Name
+
+When a pipeline has several agents, the obvious move is to write a model name into each one: this agent on the cheap model, that one on the strong model. It works until the vendor renames its lineup, adds a rung, or you move to an endpoint with a different set of models, and now every agent file is wrong and you edit all of them. The name you hard-coded was never what the agent needed. What it needed was an amount of reasoning effort, a property of the task that has nothing to do with the vendor's catalogue.
+
+Declare the effort, not the model. Give each agent a band, low, medium, or high, and keep one small table per environment that maps each band to whatever models that environment has. Change endpoints and you edit one table, not thirty agents. When the model a band asks for is unavailable, fall back to the model you are already running this session, not a fixed cascade and not a probe of the provider's catalogue that only works on one vendor's shape. And set the bands from your own evaluation: run the task at each band, find where the cheapest one stops passing, and pin it there. A band is a claim about difficulty, and a claim needs an instrument.
+
+#### Name the Eval Tier, and Bound the Filter
+
+An agent team that cannot measure its own reviewer is flying blind. Two eval failures are common enough to name.
+
+The first is the word "pass" meaning different things reported as one number. "Did the reviewer flag the right line in this fixture" is not the same test as "did the plan produce code whose project tests pass," which is not "did the agents hand off through the right phases." Grade them together and a green run tells you almost nothing, because you cannot say which question it answered. Name the tiers and keep them apart: unit, one component's output in isolation; integration, a whole plan turned into code that builds and passes its tests; and acceptance, the choreography of the hand-offs. State which tier a suite exercises, and never let a green on a lower tier stand in for a question only a higher tier answers.
+
+The second is a filter that removes review findings to cut noise, and quietly removes real ones. A reviewer with too many false positives invites a second step that tries to refute each finding and drop the ones it disproves. That step is useful and dangerous in equal measure, because a wrong refutation hides a real defect behind a green gate, and the refuter is another fallible model reading the same code. If you build one, bound it. A refutation counts only when it quotes a real line of code near the finding, not a comment it could have invented, so fabrication cannot clear a finding. A finding that flags text in the change trying to steer the reviewer is never eligible for automatic refutation, because the refuter reads the same steering text. A refutation that cannot meet the bar leaves the finding in place, marked unverified, not dropped. And you measure the filter against labeled true findings and keep it only while the share it wrongly refutes stays under a threshold you set in advance. An unmeasured false-positive filter is not a cleanup. It is a second, unaudited reviewer with the power to overrule the first.
+
+#### Kill Persona Theater
+
+It is tempting to add reviewer personas until the plan passes a design critic, a UX critic, a security critic and three more. Five critics that always agree are cost, not safety. Give each critic one falsifiable question and the duty to block with evidence or stay silent, and measure whether each persona ever changes an outcome. Retire the ones that never do, because an approval from a reviewer that cannot disapprove means nothing. The same test applies to the whole apparatus: a gate that has never blocked a change is not protecting you, it is decorating your pipeline.
+
+#### Hold the Team to Its Own Rules
+
+The last gate is cultural. An agent team enforces discipline on the humans around it: the pipeline is the only path, a red gate stops new work, batches stay small, commits are signed and reviewed. The team must obey the same rules it imposes. An agent that bypasses its own review gate to "just fix one thing," or deploys outside the pipeline because the automation was slow, is the first place the discipline rots, and it rots fastest because it looks productive. If a human may not do it, the agent may not do it, and the gate should refuse both the same way.
+
+#### When It Breaks
+
+**Every change passes review, and defects still ship.** The reviewer is not catching the failure class you care about. Seed your own past escaped defects into the eval harness and measure the catch rate. A reviewer that scores well on a public dataset but misses your bugs is tuned for the wrong corpus.
+
+**Reviewers cry wolf and humans click through.** Track the reviewer's false-positive rate, not only its catch rate. A noisy reviewer trains people to ignore it, so its real findings die in the noise. Tighten or split the checks until the false-positive rate is low enough that a finding means something.
+
+**The commit gate is bypassed constantly.** If overrides are frequent, the gate is either wrong or too slow. Read the logged bypass reasons (you are logging them). Either the check is catching the wrong thing, or the build is slow enough that people route around it; fix the cause, do not remove the gate.
+
+**The agent edited the wrong files or committed a secret.** Scope the agent's tools and run its automation from a dedicated working directory with an ignore file that blocks keys, bundles and caches, so a mistake cannot stage a credential. Least privilege for an agent is the same discipline as least privilege for a service account.
+
+**Model upgrade silently changes behavior.** A new model is a regression event. Re-run the eval suite on the new model before you route production work to it, and compare against the recorded baseline. Treat a model swap like any other dependency bump: gated, measured, reversible.
+
+#### Quick Reference
+
+| You want | Do this |
+|---|---|
+| Stop unprovable "the agent was careful" | Four staged artifacts with a human approval before any code |
+| A review gate that cannot go stale | Key the pass to the diff's content hash; log every bypass |
+| Approval that means something | Force a written out-of-scope and accepted-risks decision |
+| Model and tool in their lanes | Tool decides what a tool can; model only for irreducible judgment |
+| Routing that survives model churn | Effort bands per agent, one model table per environment |
+| A fallback that works anywhere | Fall back to the current session model, not a fixed cascade |
+| An honest green run | Name the eval tier; never let a low tier answer a high-tier question |
+| A safe false-positive filter | Quote-backed refutations, measured wrong-refute rate, unmet leaves the finding |
+| Critics that earn their cost | One falsifiable question each; retire personas that never change an outcome |
+| An agent that does not rot the pipeline | Same rules as humans: only path, red stops work, signed and reviewed |
+
+#### Sources
+
+- [Bryan Finster's agentic-dev-team plugins](https://github.com/bdfinst/agentic-dev-team) (MIT), which demonstrate the staged pipeline, the pre-commit review gate, the deterministic-detection and model-judgment split, and the eval harness that scores a reviewer against seeded defects. The hardening above (hash-keyed gates, approval-as-decision, measured false-positive filters, persona pruning) extends that work rather than reproducing it.
+- [MinimumCD](https://minimumcd.org/) for the delivery baseline the "only path, red stops work, small batches" discipline comes from, applied here to the agent itself.
+- The [Cosign and Sigstore Field Manual](/docs/cosign/) for signing the artifacts an agent produces, and the [DORA research](https://dora.dev/) for why change-failure rate and time-to-restore both belong in the measures.
 

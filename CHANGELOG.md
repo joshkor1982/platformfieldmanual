@@ -12,6 +12,25 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.4.0] - 2026-12-14
+
+Two new pocket guides, each with a flow diagram.
+
+### Added
+
+- Coding Agent Teams Field Manual (AI shelf): run a coding agent as a gated
+  delivery pipeline instead of a clever prompt. The four staged artifacts with
+  human approval, review gates that cannot go stale (hash-keyed, logged bypass),
+  the propose-dispose split between tools and the model, effort-based model
+  routing that survives vendor churn, naming eval tiers and bounding a
+  false-positive filter, pruning persona theater, and holding the agent team to
+  the delivery rules it enforces on people. With a two-lane pipeline diagram.
+- Delivery Discipline Field Manual (Delivery shelf): the baseline below which you
+  are not doing continuous delivery, as two checkable lists, plus shipping each
+  change with the test that catches its failure, and how to keep the rules honest
+  on regulated and disconnected systems (break-glass, rollback as a data
+  contract, production-like as a spectrum). With a one-path flow diagram.
+
 ## [1.3.0] - 2026-12-14
 
 A hands-on lab added to the Cosign and Sigstore manual.
