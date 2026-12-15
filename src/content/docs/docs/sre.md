@@ -11,8 +11,8 @@ Download the [Site Reliability Engineering PDF](/field-manuals/sre.pdf) for offl
 :::tip[Fast answers]
 - **SLI** (service level indicator): what you measure, such as the share of requests that succeed.
 - **SLO** (service level objective): the target you set for yourself, such as 99.9 percent over 30 days.
-- **SLA** (service level agreement): a promise in a contract, with a penalty. Looser than the SLO.
-- **Error budget**: 1 minus the SLO. At 99.9 percent: 0.1 percent of requests, or 43.2 minutes of full outage in 30 days.
+- **SLA** (service level agreement): an agreement with defined consequences for missed commitments. Teams usually set a stricter internal SLO.
+- **Error budget**: 1 minus the SLO. At 99.9 percent: failures on 0.1 percent of valid requests (request-based), or 43.2 unavailable minutes in 30 days (time-based).
 - **Availability**: good events divided by valid events, or uptime divided by total time.
 - **MTTF** (mean time to failure): average running time until a part fails.
 - **MTBF** (mean time between failures): average running time between failures of something you repair.
@@ -24,13 +24,9 @@ Download the [Site Reliability Engineering PDF](/field-manuals/sre.pdf) for offl
 
 ## About This Manual
 
-This quick guide covers the vocabulary and arithmetic of site reliability engineering (SRE): SLIs, SLOs, SLAs, error budgets, burn rates, the nines, composite availability and the failure and repair metrics. It summarizes the practices those numbers drive and links the manuals that own them, starting with [Observability](/docs/observability/#define-slis-and-slos) for SLI queries and alerts and [Platform Engineering](/docs/platform_engineering/#reliability-basics) for reliability design. For a number now, use the box above and [Uptime Math](#uptime-math). For a first SLO, start at [The Reliability Vocabulary](#the-reliability-vocabulary).
+This quick guide covers the vocabulary and arithmetic of site reliability engineering (SRE): SLIs, SLOs, SLAs, error budgets, burn rates, the nines, composite availability and the failure and repair metrics. It is for platform engineers who also carry SRE work, are on call, own the dashboards and get asked "how reliable is it?" The words in that answer sound alike and mean different things, so the guide gives you definitions and math you can defend. It summarizes the practices those numbers drive and links the manuals that own them, starting with [Observability](/docs/observability/#define-slis-and-slos) for SLI queries and alerts and [Platform Engineering](/docs/platform_engineering/#reliability-basics) for reliability design. For a number now, use the box above and [Uptime Math](#uptime-math). For a first SLO, start at [The Reliability Vocabulary](#the-reliability-vocabulary).
 
 SRE is a practice, not one tool. Definitions and guidelines were checked against the Google SRE book and workbook on 2026-12-13. The deploy section was run with **Sloth v0.16.0** and **promtool** from **Prometheus v3.17.0**, the current releases that day. Every number in a worked example was computed with Python 3.
-
-## Why This Exists
-
-Many platform engineers also carry SRE work: they are on call, own the dashboards, and get asked "how reliable is it?" The words in that answer sound alike and mean different things. Teams that mix them up promise 99.99 percent while measuring something else. This guide gives you definitions and math you can defend.
 
 ## What Site Reliability Engineering Is
 
@@ -39,9 +35,9 @@ Site reliability engineering is running production systems with software enginee
 For example, a checkout service targets 99.9 percent successful requests. Last month it achieved 99.97 percent, so the team ships features at full speed. This month a bad release drops it to 99.85 percent, so the team pauses features and fixes reliability. The numbers make the decision. The figure shows the chain from one measurement to that decision.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/sre-light.svg" alt="How the reliability numbers drive a decision for a checkout service. 1: the load balancer counts checkout requests. 2: the SLI is good events divided by valid events, and it is compared with the SLO, 99.9 percent over 30 days. The SLA in the contract is set looser, at 99.5 percent, so the team acts before it owes credits. 3: the error budget is 1 minus the SLO, 0.1 percent, or 43.2 minutes of full outage in 30 days. 4: bad events spend the budget; a burn rate of 14.4 over one hour pages the on-call engineer. With budget left, as at an SLI of 99.97 percent, the team ships features. With the budget spent, as at 99.85 percent, the team stops feature releases and fixes reliability." width="760" height="452" loading="lazy" />
+  <img class="fig-l" src="/diagrams/sre-light.svg" alt="How the reliability numbers drive a decision for a checkout service. 1: the load balancer counts checkout requests. 2: the SLI is good events divided by valid events, and it is compared with the SLO, 99.9 percent over 30 days. The SLA in the contract is set looser, at 99.5 percent, so the team acts before it owes credits. 3: the error budget is 1 minus the SLO, 0.1 percent of valid requests; under constant traffic that equals 43.2 minutes of complete outage in 30 days. 4: bad events spend the budget; a burn rate of 14.4 over one hour pages the on-call engineer. With budget left, as at an SLI of 99.97 percent, the team ships features. With the budget spent, as at 99.85 percent, the team stops feature releases and fixes reliability." width="760" height="452" loading="lazy" />
   <img class="fig-d" src="/diagrams/sre-dark.svg" alt="" aria-hidden="true" width="760" height="452" loading="lazy" />
-  <figcaption>Notice that the SLO, not the SLA, sets the error budget, and that what is left of the budget decides whether the team ships or fixes. The SLA sits looser so the team reacts long before it owes credits.</figcaption>
+  <figcaption>Notice that the SLO, not the SLA, sets the error budget, and that what is left of the budget decides whether the team ships or fixes. In this example the SLA is set looser so the team reacts long before it owes credits.</figcaption>
 </figure>
 
 ## The Reliability Vocabulary
@@ -52,7 +48,7 @@ Three terms form a chain: you measure an SLI, set an SLO on it, and may promise 
 | --- | --- | --- | --- |
 | SLI | A measurement of what users feel, usually good events / valid events | The team, with product owners | Nothing; it is a measurement |
 | SLO | A target for an SLI over a time window | The team that runs the service | The team changes its priorities ([error budget policy](#write-an-error-budget-policy)) |
-| SLA | A contract with users that includes consequences | The business, with legal and sales | Money or credits go back to the customer |
+| SLA | An agreement with users that includes defined consequences | The business, with legal and sales | The agreed consequence applies, often a service credit |
 
 ### SLI, SLO and SLA for One Service
 
@@ -62,7 +58,7 @@ All three for one checkout API:
 - **SLO:** 99.9 percent of those requests are good, over a rolling 30 days.
 - **SLA:** below 99.5 percent in a calendar month, the customer gets a 10 percent service credit.
 
-The SLA is looser on purpose. The SRE book says a tighter internal SLO "gives you room to respond to chronic problems before they become visible externally." With a 99.9 percent SLO and a 99.5 percent SLA, you act long before you owe money.
+The SLA is looser here by choice, a common one rather than part of the definition. The SRE book says a tighter internal SLO "gives you room to respond to chronic problems before they become visible externally." The 10 percent credit is this example's contract term. The margin between 99.9 and 99.5 percent is real only when both measure the same way, so compare the measurement point, exclusions and windows as well as the percentages (this SLO uses a rolling window, the SLA a calendar month).
 
 ### Measure Availability by Requests, Not Only by Time
 
@@ -88,10 +84,10 @@ All the numbers follow from a few formulas. This section computes downtime, the 
 
 ### The Nines Table
 
-"Three nines" is 99.9 percent; "four nines" is 99.99 percent.
+"Three nines" is 99.9 percent; "four nines" is 99.99 percent. The table counts time: it gives the unavailable minutes a time-based SLO allows.
 
 ```text
-allowed downtime = (1 - SLO) x minutes in the period
+allowed downtime (time-based) = (1 - SLO) x minutes in the period
 ```
 
 A year is 525,600 minutes (365 days), 30 days is 43,200, a week 10,080 and a day 1,440. For 99.9 percent over 30 days, (1 - 0.999) x 43,200 = 43.2 minutes. Every row was computed the same way:
@@ -109,10 +105,10 @@ Use it as a reality check. At four nines the month allows 4.32 minutes, so one f
 
 ### Error Budget in Minutes and in Requests
 
-The **error budget** is 1 minus the SLO: the failure you may spend in the window. Express it as outage minutes (the table) and as failed requests:
+The **error budget** is 1 minus the SLO: the failure you may spend in the window. A time-based SLO counts it in unavailable minutes (the table). A request-based SLO counts it in failed requests, out of the valid requests the window actually carries:
 
 ```text
-error budget (requests) = (1 - SLO) x requests per second x seconds in the window
+error budget (requests) = (1 - SLO) x valid requests in the window
 ```
 
 Worked example, 99.9 percent over 30 days at an average of 200 requests per second:
@@ -122,7 +118,9 @@ Worked example, 99.9 percent over 30 days at an average of 200 requests per seco
 | Error budget | 1 - 0.999 | 0.001 (0.1 percent) |
 | Requests in 30 days | 200 x 30 x 86,400 | 518,400,000 |
 | Failed requests allowed | 0.001 x 518,400,000 | 518,400 |
-| Full outage allowed | 0.001 x 43,200 minutes | 43.2 minutes |
+| Full outage allowed, at constant traffic | 0.001 x 43,200 minutes | 43.2 minutes |
+
+The last row holds only when traffic is steady. An outage at a busy hour spends more of a request budget per minute than one at night, as the 20-minute night outage in the previous section shows.
 
 [Run the Error Budget Calculator](#run-the-error-budget-calculator) prints these for any SLO and traffic level.
 
@@ -132,9 +130,11 @@ Worked example, 99.9 percent over 30 days at an average of 200 requests per seco
 
 ```text
 burn rate       = observed error ratio / (1 - SLO)
-budget consumed = burn rate x time elapsed / window
-time to exhaust = window / burn rate
+budget consumed = burn rate x time elapsed / window          (constant traffic)
+time to exhaust = window / burn rate                         (full budget, rate persists)
 ```
+
+The last two lines assume traffic is constant across the window. For actual request-budget accounting, use event counts: budget consumed = bad requests in the interval / ((1 - SLO) x valid requests in the SLO window). A 14.4 burn rate during an hour that carries 1 percent of the month's traffic consumes 14.4 percent of the budget, not 2 percent.
 
 Worked example: a 99.9 percent SLO over 30 days (720 hours), with 1.44 percent errors over the last hour. The burn rate is 0.0144 / 0.001 = 14.4. Check the budget consumed in that hour:
 
@@ -146,7 +146,7 @@ $ python3 -c 'print(f"{14.4 * 1 / 720:.3f} of the budget")'
 0.020 of the budget
 ```
 
-Two percent of the month's budget is gone in one hour, and all of it in 720 / 14.4 = 50 hours. This is the first paging threshold in the Google SRE workbook chapter "Alerting on SLOs": page when the burn rate exceeds 14.4 over both the last hour and the last 5 minutes. Its other thresholds follow from the same formula: 6 x 6 / 720 = 5 percent (page) and 1 x 72 / 720 = 10 percent (ticket).
+At constant traffic, two percent of the month's budget is gone in one hour. If the rate persists and the whole budget was still there, all of it goes in 720 / 14.4 = 50 hours; subtract budget already spent, and remember that old events leave a rolling window as new ones arrive. This is the first paging threshold in the Google SRE workbook chapter "Alerting on SLOs": page when the burn rate exceeds 14.4 over both the last hour and the last 5 minutes. Its other thresholds follow from the same formula and the same constant-traffic normalization: 6 x 6 / 720 = 5 percent (page) and 1 x 72 / 720 = 10 percent (ticket). They remain good starting thresholds for alerting.
 
 A slow burn matters too. A steady 0.5 percent error ratio is a burn rate of 0.005 / 0.001 = 5, so the budget lasts 30 / 5 = 6 days. [Alert on Burn Rate](/docs/observability/#alert-on-burn-rate) gives the Prometheus queries and explains the two windows.
 
@@ -154,11 +154,11 @@ A slow burn matters too. A steady 0.5 percent error ratio is a burn rate of 0.00
 
 How parts connect decides the availability of the whole.
 
-**In series**, a request needs every part (load balancer, then API, then database). Multiply availabilities:
+**In series**, a request needs every part (load balancer, then API, then database). When the parts fail independently, multiply their availabilities:
 
 ```text
-series:   A = A1 x A2 x ... x An
-parallel: A = 1 - (1 - A1) x (1 - A2) x ... x (1 - An)
+series (independent):   A = A1 x A2 x ... x An
+parallel (independent): A = 1 - (1 - A1) x (1 - A2) x ... x (1 - An)
 ```
 
 Two parts at 99.9 percent: 0.999 x 0.999 = 0.998001, about 99.8 percent. Five parts at 99.9 percent: 0.999^5 = 0.99501, about 215.6 minutes of downtime in 30 days, nearly five times the 43.2 minutes of any one part.
@@ -175,11 +175,11 @@ $ python3 -c 'print(f"{1 - (1 - 0.99) ** 2:.4f}")'
 
 Behind a 99.99 percent load balancer, the series rule applies again: 0.9999 x 0.9999 = 0.9998, or 99.98 percent.
 
-The parallel formula assumes independent failures. Replicas on one host, on one bad release, or sharing one database fail together, so count a copy as redundant only in a separate failure domain ([Failure Domains](/docs/platform_engineering/#failure-domains)).
+Both formulas assume independent failures. In series, correlation helps: two parts at 99.9 percent that are down in exactly the same minutes give 99.9 percent together, not 99.8 percent, so use joint failure data when parts fail together. In parallel, correlation hurts: replicas on one host, on one bad release, or sharing one database fail together, so count a copy as redundant only in a separate failure domain ([Failure Domains](/docs/platform_engineering/#failure-domains)).
 
 ### Your SLO Cannot Beat Your Dependencies
 
-The series rule sets a ceiling. Ten hard dependencies at 99.95 percent give 0.9995^10 = 99.50 percent before your own code fails once, so a 99.99 percent SLO on top cannot be met. Lower your SLO, ask the owners for stronger SLOs, or remove the hard dependency: cache results, degrade gracefully (serve the page without recommendations when that service is down), or make the call asynchronous.
+Hard dependencies limit the availability your service can observe. Ten independent hard dependencies at 99.95 percent give 0.9995^10 = 99.50 percent before your own code fails once, so a 99.99 percent SLO on top is out of reach. Multiplying dependency SLO targets is a planning model: targets are not measured availabilities, so the product is an estimate of the ceiling, not proof of it. Lower your SLO, ask the owners for stronger SLOs, or remove the hard dependency: cache results, degrade gracefully (serve the page without recommendations when that service is down), or make the call asynchronous.
 
 ## Failure and Repair Metrics
 
@@ -241,7 +241,7 @@ SRE has no single tool to install, so Helm, Kubernetes manifests and Docker Comp
 
 ### Generate Burn-Rate Rules With Sloth
 
-[Sloth](https://sloth.dev/) turns a short SLO specification into the multiwindow, multi-burn-rate rules from [Alert on Burn Rate](/docs/observability/#alert-on-burn-rate). Save this as `slo-checkout.sloth.yaml`:
+[Sloth](https://sloth.dev/) turns a short SLO specification into the multiwindow, multi-burn-rate rules from [Alert on Burn Rate](/docs/observability/#alert-on-burn-rate). This lab implements the availability half of the checkout SLI only: it counts status codes, not the 2-second latency limit. Cover latency with a second SLO built on the request duration histogram buckets. Save this as `slo-checkout.sloth.yaml`:
 
 ```yaml
 version: "prometheus/v1"
@@ -249,15 +249,20 @@ service: "checkout"
 labels:
   owner: "payments-team"
 slos:
-  # 99.9 percent of checkout requests succeed over the default 30-day window.
+  # Availability only: 99.9 percent of checkout requests succeed over the default 30-day window.
   - name: "requests-availability"
     objective: 99.9
-    description: "Checkout requests that do not fail with a server error."
+    description: "Checkout requests that do not fail with a server error or throttling."
     sli:
       events:
-        # Bad events: server errors. 4xx responses are the caller's fault, so they count as good.
-        error_query: sum(rate(http_requests_total{job="checkout",code=~"5.."}[{{.window}}]))
-        # Valid events: every request to the checkout job.
+        # Bad events: server errors (5xx) and throttling (429). Other 4xx codes count as good here;
+        # classify each code your service returns. The "or 0 *" branch reports zero errors while
+        # requests arrive but no error series exists yet; with no requests at all it stays empty.
+        error_query: |
+          sum(rate(http_requests_total{job="checkout",code=~"5..|429"}[{{.window}}]))
+          or
+          0 * sum(rate(http_requests_total{job="checkout"}[{{.window}}]))
+        # Valid events: every request to the checkout job, the same traffic as the error query.
         total_query: sum(rate(http_requests_total{job="checkout"}[{{.window}}]))
     alerting:
       name: CheckoutAvailability
@@ -279,6 +284,8 @@ $ docker run --rm -v "$PWD":/work -w /work ghcr.io/slok/sloth:v0.16.0 \
     generate -i slo-checkout.sloth.yaml -o checkout-rules.yaml
 ```
 
+Many clients create the error series only when the first error happens. Without the `or 0 *` branch, the error query returns nothing until then, and the division produces no SLI sample instead of a zero error ratio. The branch borrows its labels from the total-request query, so missing telemetry still shows up as a missing SLI rather than a healthy one. Unit-test four cases before you rely on the rules: successful traffic with no error series, real errors, zero traffic, and a failed scrape.
+
 The output holds eight error-ratio recording rules, seven metadata rules (budget, burn rate, budget remaining) and two alerts. The page alert uses the workbook's 14.4 and 6 thresholds; the ticket alert fires at 3 times over 1 day or 1 time over 3 days. Change the specification and regenerate rather than editing the output.
 
 Check the result with `promtool` from the Prometheus image:
@@ -296,25 +303,41 @@ Load the file through `rule_files` and unit-test it as [Test Rules With `promtoo
 
 ### Run the Error Budget Calculator
 
-This script prints allowed downtime for any SLO and, given a request rate, the failed requests allowed in 30 days. Save it as `slo_calc.py`:
+This script prints the time-based downtime allowed for any SLO and, given an average request rate, the failed requests allowed in 30 days. It rejects inputs that are not finite numbers, an SLO outside 0 to 100, and a request rate of zero or less: with no traffic there is nothing to measure a request-based SLO against. Save it as `slo_calc.py`:
 
 ```python
 #!/usr/bin/env python3
 """Usage: python3 slo_calc.py <slo-percent> [requests-per-second]"""
+import math
 import sys
 
 PERIODS = {"year": 525_600, "30 days": 43_200, "week": 10_080, "day": 1_440}  # minutes
 
+
+def number(text, name):
+    try:
+        value = float(text)
+    except ValueError:
+        sys.exit(f"{name} must be a number, got {text!r}")
+    if not math.isfinite(value):
+        sys.exit(f"{name} must be a finite number, got {text!r}")
+    return value
+
+
 if len(sys.argv) not in (2, 3):
     sys.exit(__doc__)
-budget = 1 - float(sys.argv[1]) / 100
-if not 0 < budget < 1:
+slo = number(sys.argv[1], "SLO")
+if not 0 < slo < 100:
     sys.exit("SLO must be between 0 and 100, exclusive")
+rps = number(sys.argv[2], "requests per second") if len(sys.argv) == 3 else None
+if rps is not None and rps <= 0:
+    sys.exit("requests per second must be above 0; with no traffic there is no request-based measurement")
+budget = 1 - slo / 100
 print(f"error budget: {budget:.4%}")
 for name, minutes in PERIODS.items():
-    print(f"downtime per {name}: {budget * minutes:.2f} min ({budget * minutes * 60:,.1f} s)")
-if len(sys.argv) == 3:
-    requests = float(sys.argv[2]) * 30 * 86_400
+    print(f"time-based downtime per {name}: {budget * minutes:.2f} min ({budget * minutes * 60:,.1f} s)")
+if rps is not None:
+    requests = rps * 30 * 86_400
     print(f"failed requests allowed in 30 days: {budget * requests:,.0f} of {requests:,.0f}")
 ```
 
@@ -326,10 +349,10 @@ $ python3 slo_calc.py 99.9 200
 
 ```text
 error budget: 0.1000%
-downtime per year: 525.60 min (31,536.0 s)
-downtime per 30 days: 43.20 min (2,592.0 s)
-downtime per week: 10.08 min (604.8 s)
-downtime per day: 1.44 min (86.4 s)
+time-based downtime per year: 525.60 min (31,536.0 s)
+time-based downtime per 30 days: 43.20 min (2,592.0 s)
+time-based downtime per week: 10.08 min (604.8 s)
+time-based downtime per day: 1.44 min (86.4 s)
 failed requests allowed in 30 days: 518,400 of 518,400,000
 ```
 
@@ -376,7 +399,7 @@ To keep it from becoming a fight, get product owners to sign it, show the budget
 
 ### Keep On-Call Sustainable
 
-The SRE book's limits: at most 25 percent of an SRE's time on call, at most 2 incidents per 12-hour shift (each takes about 6 hours with follow-up), so at least eight engineers for one site or six per site for two. A two-site follow-the-sun rotation, where each site covers its daytime, removes night shifts.
+The SRE book's limits: at most 25 percent of an SRE's time on call, and at most 2 incidents per 12-hour shift (each takes about 6 hours with follow-up). Its example rotation keeps a primary and a secondary on call at all times with week-long shifts, so one site needs at least eight engineers to hold each person's on-call share to 25 percent. For two sites it recommends at least six per site, which also keeps each team large enough to stay practiced. Model your own roles, shift coverage, leave, handovers and workload before adopting those numbers. A two-site follow-the-sun rotation, where each site covers its daytime, removes night shifts only when the sites' time zones and staffed hours together cover the whole day.
 
 - Every page needs an action ([Design Alerts People Can Act On](/docs/observability/#design-alerts-people-can-act-on)).
 - Set a page budget, such as two per shift, and review any week over it.
@@ -420,13 +443,13 @@ Each entry gives the cause, a check that tells causes apart, and the fix. For a 
 
 ### The Pager Never Stops
 
-Usual causes: alerts on causes (CPU, one pod restart) instead of user symptoms, thresholds with no `for` duration (the time a condition must hold before the alert fires), or several alerts per outage. List the alerts that fired most in 30 days:
+Usual causes: alerts on causes (CPU, one pod restart) instead of user symptoms, thresholds with no `for` duration (the time a condition must hold before the alert fires), or several alerts per outage. Find the alert names with the most firing samples over 30 days:
 
 ```text
 topk(10, sum by (alertname) (count_over_time(ALERTS{alertstate="firing"}[30d])))
 ```
 
-Demote alerts that led to no action, and replace raw thresholds with burn-rate alerts. [Pages Nobody Acts On](/docs/observability/#pages-nobody-acts-on) has the procedure.
+The query counts samples, so it favors long-lived alerts and alerts that fire on many instances; it does not count pages. To measure pager noise, count the notification or incident records in your paging tool, with an explicit rule for deduplication, and track duration separately. Demote alerts that led to no action, and replace raw thresholds with burn-rate alerts. [Pages Nobody Acts On](/docs/observability/#pages-nobody-acts-on) has the procedure.
 
 ### SLA Penalties Hit While the SLO Was Green
 
@@ -434,7 +457,7 @@ The SLA and the SLO measured different things: time against requests, a calendar
 
 ### The 99.99 Target Is Missed Every Month
 
-The dependencies cannot support it. Multiply the availability of every hard dependency in the request path:
+The dependencies cannot support it. Estimate the ceiling by multiplying the availability of every hard dependency in the request path, which assumes they fail independently:
 
 ```console
 $ python3 -c 'print(f"{0.9995 ** 10:.4%}")'
@@ -456,28 +479,20 @@ No signed policy exists, or the SLO is wrong. Check whether a written policy exi
 
 ## Quick Reference
 
-The vocabulary is in the box at the top of this page. The formulas and the nines:
+The vocabulary is in the box at the top of this page, and allowed downtime for common targets is in [The Nines Table](#the-nines-table). The formulas, with their assumptions:
 
 ```text
-allowed downtime        = (1 - SLO) x minutes in period
-error budget (requests) = (1 - SLO) x requests per second x seconds in window
-burn rate               = observed error ratio / (1 - SLO)
-budget consumed         = burn rate x time elapsed / window
-series availability     = A1 x A2 x ... x An
-parallel availability   = 1 - (1 - A1) x (1 - A2) x ... x (1 - An)
-availability            = MTBF / (MTBF + MTTR)
-page alerts (30 days)   = 14.4x over 1h and 5m; 6x over 6h and 30m
-ticket alert (30 days)  = 1x over 3d and 6h
+allowed downtime (time-based) = (1 - SLO) x minutes in period
+error budget (requests)       = (1 - SLO) x valid requests in window
+burn rate                     = observed error ratio / (1 - SLO)
+budget consumed               = burn rate x time elapsed / window   (constant traffic)
+budget consumed (counted)     = bad requests in interval / ((1 - SLO) x valid requests in window)
+series availability           = A1 x A2 x ... x An                     (independent failures)
+parallel availability         = 1 - (1 - A1) x ... x (1 - An)          (independent failures)
+availability                  = MTBF / (MTBF + MTTR)
+page alerts (30 days)         = 14.4x over 1h and 5m; 6x over 6h and 30m
+ticket alert (30 days)        = 1x over 3d and 6h
 ```
-
-| SLO | Per Year | Per 30 Days | Per Week | Per Day |
-| --- | --- | --- | --- | --- |
-| 99% | 3.65 days | 7.2 hours | 1.68 hours | 14.4 minutes |
-| 99.5% | 1.83 days | 3.6 hours | 50.4 minutes | 7.2 minutes |
-| 99.9% | 8.76 hours | 43.2 minutes | 10.08 minutes | 1.44 minutes |
-| 99.95% | 4.38 hours | 21.6 minutes | 5.04 minutes | 43.2 seconds |
-| 99.99% | 52.56 minutes | 4.32 minutes | 1.01 minutes | 8.64 seconds |
-| 99.999% | 5.26 minutes | 25.92 seconds | 6.05 seconds | 0.86 seconds |
 
 ## Sources
 
@@ -494,5 +509,7 @@ ticket alert (30 days)  = 1x over 3d and 6h
 - [DORA, Software delivery performance metrics](https://dora.dev/guides/dora-metrics/): failed deployment recovery time and change fail rate.
 - [Sloth documentation](https://sloth.dev/) and [Sloth v0.16.0 release](https://github.com/slok/sloth/releases/tag/v0.16.0): the spec, container image, default windows and OpenSLO limits.
 - [OpenSLO](https://openslo.com/): the vendor-neutral SLO specification, stable version v1.
+- [Prometheus, Operators](https://prometheus.io/docs/prometheus/latest/querying/operators/): the `or` operator and label matching behind the zero-error branch of the error query.
+- [Prometheus, Functions](https://prometheus.io/docs/prometheus/latest/querying/functions/): `count_over_time` counts samples in the interval.
 - [Prometheus v3.17.0 release](https://github.com/prometheus/prometheus/releases/tag/v3.17.0): the `promtool` that checked the generated rules.
 - [CNCF, Chaos Mesh](https://www.cncf.io/projects/chaosmesh/) and [CNCF, Litmus](https://www.cncf.io/projects/litmus/): both at the incubating maturity level.

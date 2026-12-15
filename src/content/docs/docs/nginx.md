@@ -22,18 +22,18 @@ One nginx installation runs a **master process**, which reads the configuration 
 
 Here is what happens when a browser requests `https://app.example.internal/api/orders`:
 
-1. A worker accepts the TCP connection on port 443 and completes the TLS handshake with the certificate configured for that name.
-2. nginx picks a `server` block (a virtual host, one site among several on the same nginx) by listening address, then by the `Host` header.
+1. A worker accepts the TCP connection on port 443. The connection starts in the default `server` block (a virtual host, one site among several on the same nginx) for that listening address.
+2. During the TLS handshake, the client sends the name it wants through SNI (Server Name Indication, a TLS extension). nginx can use it to select the `server` block, and that block's certificate is the one the client sees. After TLS, nginx reads the request line and the `Host` header and uses them to select the `server` block that handles the request.
 3. Inside that server, it picks a `location` block by matching the URI (the path part of the address, here `/api/orders`).
 4. The location says `proxy_pass http://field_app`, so nginx opens or reuses a connection to a server in the `field_app` upstream group and forwards the request.
 5. The response flows back through nginx, which logs the request with its status and timings.
 
-The figure shows those five steps and the two choices, server then location, that nginx makes inside the worker.
+The figure shows those five steps and the two choices, server then location, that nginx makes inside the worker. It shows server selection as one step; in practice SNI can choose the server and certificate during TLS, and the `Host` header confirms the server for the request afterward.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/nginx-light.svg" alt="One request for https://app.example.internal/api/orders through nginx. 1: the browser connects to an nginx worker on port 443, which completes TLS with the certificate for that name. 2: nginx picks a server block by listening address, then by the Host header. 3: inside that server it picks a location block by matching the URI /api/orders. 4: the proxy_pass in that location forwards the request to a server in the field_app upstream group, here 127.0.0.1:9000. 5: the response returns through nginx to the browser, and nginx logs it with its status and timings. Most failures come from nginx picking a different server or location than expected." width="760" height="376" loading="lazy" />
+  <img class="fig-l" src="/diagrams/nginx-light.svg" alt="One request for https://app.example.internal/api/orders through nginx. 1: the browser connects to an nginx worker on port 443, which completes TLS; the name the browser sends through SNI can select the server block and its certificate. 2: after TLS, nginx picks the server block for the request by listening address, then by the request line and Host header. 3: inside that server it picks a location block by matching the URI /api/orders. 4: the proxy_pass in that location forwards the request to a server in the field_app upstream group, here 127.0.0.1:9000. 5: the response returns through nginx to the browser, and nginx logs it with its status and timings. Most failures come from nginx picking a different server or location than expected." width="760" height="376" loading="lazy" />
   <img class="fig-d" src="/diagrams/nginx-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
-  <figcaption>nginx finishes TLS, then picks a server block and a location block, before any backend sees the request. The response returns through nginx, which logs it on the way out.</figcaption>
+  <figcaption>SNI can pick the server and certificate during TLS; the Host header then selects the server for the request, and nginx picks a location block, before any backend sees the request. The response returns through nginx, which logs it on the way out.</figcaption>
 </figure>
 
 Every section below configures one of those steps. Most failures come from nginx picking a different server or location than you expected.
@@ -91,10 +91,11 @@ With nginx installed, learn to read its configuration the way nginx does before 
 
 Packages split the configuration across files. The main file, usually `/etc/nginx/nginx.conf`, includes `conf.d/*.conf` or `sites-enabled/*` inside the `http` block. A file you drop there must therefore contain `server` blocks, not another `http` block.
 
-nginx chooses a `server` block in two steps:
+nginx chooses a `server` block in steps:
 
-1. It keeps the servers whose `listen` matches the address and port the connection arrived on.
-2. Among those, it matches the `Host` header against `server_name`: exact names first, then names with a leading wildcard (`*.example.internal`), then names with a trailing wildcard (`app.example.*`), then regular expressions in file order.
+1. It keeps the servers whose `listen` matches the address and port the connection arrived on, and starts in the default one among them.
+2. On a TLS listener, it can select a server by the SNI name during the handshake, which decides the certificate the client sees.
+3. After TLS, it matches the `Host` header against `server_name`: exact names first, then names with a leading wildcard (`*.example.internal`), then names with a trailing wildcard (`app.example.*`), then regular expressions in file order.
 
 If nothing matches, the server marked `default_server` on that listener answers, or the first one defined. For example, if one server lists `app.example.internal` and another lists `*.example.internal`, a request for `app.example.internal` reaches the first, and a request for `typo.example.internal` reaches the second. A request for `unknown.test` reaches the default server. That fallback is why an unknown host name often reaches the wrong site.
 
@@ -105,7 +106,7 @@ Within the server, nginx chooses a `location` for the URI:
 3. Otherwise regular-expression locations (`~` case-sensitive, `~*` case-insensitive) are tried in file order, and the first match wins.
 4. If no regular expression matches, the remembered longest prefix wins.
 
-Print the complete effective configuration, with every include expanded:
+Print the configuration currently on disk, with every include expanded. This shows what a successful reload would load, not necessarily what the running workers use:
 
 ```console
 $ sudo nginx -T
@@ -378,6 +379,16 @@ A 403 can also come from SELinux or AppArmor (Linux security modules that restri
 
 Static files are the exception; most nginx deployments forward requests to an application. Name the backend in an `upstream` block so the route and the backend address change independently. These blocks belong inside `http`, and the backend must already answer HTTP on loopback port 9000.
 
+Every proxying location in this manual sends the same three headers to the backend. Put them in one file so each location can include them. Save it as `/etc/nginx/proxy_headers.conf`; in a container, mount it at that path as you mount `conf.d/`:
+
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Forwarded-For $remote_addr;
+```
+
+Then define the upstream and the server:
+
 ```nginx
 upstream field_app {
     server 127.0.0.1:9000;
@@ -390,10 +401,8 @@ server {
     location / {
         proxy_pass http://field_app;
         proxy_http_version 1.1;
+        include /etc/nginx/proxy_headers.conf;
         proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_connect_timeout 3s;
         proxy_read_timeout 30s;
     }
@@ -401,6 +410,8 @@ server {
 ```
 
 Since 1.29.7, and therefore in all of 1.30, nginx speaks HTTP/1.1 to upstreams and keeps upstream connections open for reuse by default (32 idle connections per worker). The `proxy_http_version` and `Connection` lines are then redundant but harmless. Older builds, including many distribution packages, still need them for upstream keepalive. Without `proxy_set_header Host`, nginx sends the upstream group's name (`field_app`) as the `Host` header, which many applications reject.
+
+Locations do not inherit settings from sibling locations: a `location /api/` beside `location /` gets none of the headers set inside `location /`. A location inherits `proxy_set_header` directives from its parent `server` or `http` block only when it defines none of its own. Include `proxy_headers.conf` in every proxying location, including one that adds its own `proxy_set_header` lines, as the later examples do.
 
 This configuration sets `X-Forwarded-For` to the address nginx sees and discards any value the client sent. That is correct when nginx is the first proxy. When other proxies sit in front, set up trust as described in [Trust Forwarded Addresses Explicitly](#trust-forwarded-addresses-explicitly).
 
@@ -419,6 +430,7 @@ This location removes `/api/`, so `/api/orders` reaches the backend as `/orders`
 ```nginx
 location /api/ {
     proxy_pass http://field_app/;
+    include /etc/nginx/proxy_headers.conf;
 }
 ```
 
@@ -427,6 +439,7 @@ This location forwards `/api/orders` unchanged:
 ```nginx
 location /api/ {
     proxy_pass http://field_app;
+    include /etc/nginx/proxy_headers.conf;
 }
 ```
 
@@ -507,6 +520,7 @@ Server-sent events (SSE) are a one-way stream of text events from server to brow
 ```nginx
 location /events {
     proxy_pass http://field_app;
+    include /etc/nginx/proxy_headers.conf;
     proxy_buffering off;
     proxy_read_timeout 75s;
 }
@@ -529,6 +543,7 @@ Use it in the WebSocket location:
 location /socket {
     proxy_pass http://field_app;
     proxy_http_version 1.1;
+    include /etc/nginx/proxy_headers.conf;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $field_connection;
     proxy_read_timeout 75s;
@@ -549,13 +564,14 @@ proxy_cache_path /var/cache/nginx/field
     max_size=256m inactive=1h;
 ```
 
-`levels` sets the subdirectory layout on disk. `keys_zone` names a shared memory zone for cache keys; one megabyte holds about 8,000 keys. `max_size` caps the disk the cache uses, and `inactive` removes entries nobody requested for an hour.
+`levels` sets the subdirectory layout on disk. `keys_zone` names a shared memory zone for cache keys; one megabyte holds about 8,000 keys. `max_size` is the cache manager's eviction threshold, not a hard filesystem quota: the manager removes entries after the cache exceeds it. Leave headroom for temporary and newly written files, monitor free space, and use a filesystem limit when exceeding a disk budget must be impossible. `inactive` removes entries nobody requested for an hour.
 
 Apply it to the chosen route only:
 
 ```nginx
 location /public-assets/ {
     proxy_pass http://field_app;
+    include /etc/nginx/proxy_headers.conf;
     proxy_cache field_assets;
     proxy_cache_valid 200 5m;
     proxy_cache_bypass $http_authorization $http_cookie;
@@ -590,6 +606,7 @@ location /login {
     limit_req_status 429;
     limit_req_dry_run on;
     proxy_pass http://field_app;
+    include /etc/nginx/proxy_headers.conf;
 }
 ```
 
@@ -634,7 +651,7 @@ Show recent service messages:
 $ sudo journalctl -u nginx -n 100 --no-pager
 ```
 
-Most packages write access and error logs to files under `/var/log/nginx`, so an empty journal does not mean no errors. Check the effective `access_log` and `error_log` directives in `nginx -T`.
+Most packages write access and error logs to files under `/var/log/nginx`, so an empty journal does not mean no errors. Check the `access_log` and `error_log` directives in the output of `nginx -T`.
 
 Follow the error log while you reproduce a failure:
 
@@ -666,7 +683,7 @@ Then make a fresh TLS connection, a normal request and a request that must be re
 
 On a site without internet access, everything nginx needs at startup must already be there. Carry the exact package or image, its dependencies, the configuration, certificates, trust bundles and the rollback set, with their checksums.
 
-Remove dependencies on public DNS: nginx resolves upstream host names once at startup unless you configure a `resolver`, and a name that does not resolve stops it from starting. Certificates need a local renewal path, such as an internal CA, and expiry monitoring that alerts inside the site. Test a cold start (a full stop and start, not a reload) while disconnected. An instance that is already running can hide a startup dependency.
+Remove dependencies on public DNS. nginx resolves ordinary upstream host names when it loads the configuration, and a name that does not resolve stops it from starting. A `resolver` directive alone does not change this. Dynamic upstream DNS needs a shared-memory `zone` in the `upstream` block, the `resolve` parameter on its `server` lines, and a reachable `resolver`; a `proxy_pass` with variables resolves names through a different path. Test the exact mode your disconnected deployment uses. Certificates need a local renewal path, such as an internal CA, and expiry monitoring that alerts inside the site. Test a cold start (a full stop and start, not a reload) while disconnected. An instance that is already running can hide a startup dependency.
 
 ## When It Breaks
 
@@ -684,13 +701,13 @@ Stop or move the other process, or change the `listen` port. If the owner is an 
 
 ### A Changed Configuration Has No Effect
 
-The reload reported success but nginx still behaves the old way. Either the file you edited is not included, or the new configuration failed its check and nginx kept the old one. Search the effective configuration for your change:
+The reload reported success but nginx still behaves the old way. Either the file you edited is not included, or the new configuration failed its check and nginx kept the old one. Search the configuration on disk for your change; `nginx -T` reads the files, not the configuration the running workers use:
 
 ```console
 $ sudo nginx -T
 ```
 
-If your change is missing, fix the `include` path or move the file. If it is present, run `sudo nginx -t` and read the error log for the reload. On Kubernetes, restart the pods after you change the ConfigMap, as shown in [On Kubernetes With Manifests](#on-kubernetes-with-manifests).
+If your change is missing, fix the `include` path or move the file. If it is present, run `sudo nginx -t`, read the error log to confirm the reload succeeded, and then verify the request behavior. On Kubernetes, restart the pods after you change the ConfigMap, as shown in [On Kubernetes With Manifests](#on-kubernetes-with-manifests).
 
 ### Requests Reach the Wrong Site
 
@@ -777,7 +794,7 @@ In [Kubernetes](/docs/kubernetes/), the community `ingress-nginx` controller was
 | Start now and at boot | `sudo systemctl enable --now nginx` |
 | Version, build options and modules | `nginx -V` |
 | Test the configuration | `sudo nginx -t` |
-| Print the effective configuration | `sudo nginx -T` |
+| Print the configuration on disk, includes expanded | `sudo nginx -T` |
 | Reload gracefully | `sudo systemctl reload nginx` |
 | Service state | `systemctl status nginx --no-pager` |
 | Recent service messages | `sudo journalctl -u nginx -n 100 --no-pager` |

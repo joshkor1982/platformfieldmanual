@@ -65,6 +65,12 @@ Since chart v10.0.0 the chart no longer bundles PostgreSQL, Redis or MinIO (an S
 
 The chart reads passwords and storage settings from Kubernetes Secrets by name. You create four: one for the database password, one for the Redis password, one for the application's object storage, and one for the container registry, which configures its storage separately from the rest of the application.
 
+The Secrets live in the `gitlab` namespace, so create it first:
+
+```console
+$ kubectl create namespace gitlab
+```
+
 Create the database password Secret:
 
 ```console
@@ -153,7 +159,7 @@ gitlab-runner:
 Install the chart, pinned to the version that matches the GitLab release in this manual:
 
 ```console
-$ helm install gitlab gitlab/gitlab --version 10.6.4 --namespace gitlab --create-namespace -f values.yaml
+$ helm install gitlab gitlab/gitlab --version 10.6.4 --namespace gitlab -f values.yaml
 ```
 
 Confirm every component came up. A first install takes several minutes while database migrations run against the external database:
@@ -341,6 +347,9 @@ build:
   artifacts:                              # <4>
     paths: [dist/]
     expire_in: 1 week
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 test:
   stage: test
@@ -373,7 +382,7 @@ deploy:
 - `<4>` Artifacts upload to GitLab and pass to later jobs.
 - `<5>` `needs` starts the job as soon as the named jobs finish, without waiting for the whole previous stage.
 - `<6>` Cache is a best-effort speedup, keyed here on the lockfile's contents.
-- `<7>` The first matching rule decides; no match means the job is left out of the pipeline.
+- `<7>` The first matching rule decides; no match means the job is left out of the pipeline. `build` carries the same rules as `test`, because `test` needs its artifact in every pipeline where `test` runs.
 - `<8>` A manual gate: the pipeline waits for someone to start the job.
 
 Validate the pipeline file in the current repository before pushing (install `glab` first, as [The `glab` CLI](#the-glab-cli) shows):
@@ -382,9 +391,11 @@ Validate the pipeline file in the current repository before pushing (install `gl
 $ glab ci lint
 ```
 
+Lint checks the syntax only. Open a test merge request and confirm that `build` and `test` both appear in its pipeline.
+
 ## Rules That Decide Which Jobs Run
 
-The example above used `rules` to keep `test` out of some pipelines. `rules` decide whether a job is added to a pipeline. GitLab evaluates them top to bottom, and the first match wins. A job with `rules` but no matching rule is left out. A job with no `rules` at all runs in every pipeline.
+The example above used `rules` to keep `test` out of some pipelines. `rules` decide whether a job is added to a pipeline. GitLab evaluates them top to bottom, and the first match wins. A job with `rules` but no matching rule is left out. A job with no `rules` at all uses the default behavior, which leaves it out of merge request pipelines. Give jobs that depend on each other compatible rules, so a job never `needs` one that is missing from the pipeline.
 
 Run a job only in merge request pipelines, and only when specific paths change:
 
@@ -778,7 +789,7 @@ $ sudo gitlab-rake gitlab:doctor:secrets
 
 ### Back Up and Restore
 
-A backup archive holds the database, the Git repositories and uploaded files. Create a full backup. It lands in `/var/opt/gitlab/backups` unless `gitlab_rails['backup_path']` says otherwise:
+A backup archive holds GitLab's database, Git repositories and the data GitLab stores on the local filesystem, such as uploads. Blobs kept in external object storage, including registry data stored there, are not in the archive; if you configured object storage, back it up with your storage provider and record a restore point consistent with the archive. Create a backup. It lands in `/var/opt/gitlab/backups` unless `gitlab_rails['backup_path']` says otherwise:
 
 ```console
 $ sudo gitlab-backup create
@@ -791,14 +802,14 @@ $ sudo gitlab-backup create STRATEGY=copy
 ```
 
 :::caution
-The backup does not include `/etc/gitlab/gitlab-secrets.json` or `/etc/gitlab/gitlab.rb`. Without the secrets file, a restored database cannot decrypt its encrypted values. Back both up separately, to a different location than the archive.
+The backup does not include the configuration directory `/etc/gitlab`, which holds `gitlab-secrets.json` and `gitlab.rb`, or the TLS and SSH keys and certificates. Without the secrets file, a restored database cannot decrypt its encrypted values. Back these up separately, to a different location than the archive.
 :::
 
-On the Helm chart, backups run from the Toolbox pod with `kubectl exec <toolbox-pod> -it -- backup-utility`, and the Rails secrets are also left out of the archive and must be saved separately. The chart's backup and restore documentation, linked in [Sources](#sources), has the full procedure.
+On the Helm chart, backups run from the Toolbox pod with `kubectl exec <toolbox-pod> -it -- backup-utility`, and the Rails secrets are also left out of the archive and must be saved separately. The chart's backup and restore documentation, linked in [Sources](#sources), has the full procedure, including how the chart handles its object storage buckets.
 
 A restore needs a target running exactly the same GitLab version and edition (CE or EE) as the backup. The backup ID is the archive name without `_gitlab_backup.tar`.
 
-Copy the archive into the backups directory:
+If the instance uses external object storage, restore those buckets to the matching restore point before you restore the archive. Copy the archive into the backups directory:
 
 ```console
 $ sudo cp <backup-id>_gitlab_backup.tar /var/opt/gitlab/backups/
@@ -964,7 +975,7 @@ Let background migrations finish before the next upgrade step. Running reconfigu
 $ sudo gitlab-ctl reconfigure
 ```
 
-If you skipped a required upgrade stop, go back to the stop, as in [Upgrade Along the Supported Path](#upgrade-along-the-supported-path).
+If you skipped a required upgrade stop, stop further upgrades and check GitLab's recovery guidance for your current migration state. Do not install the older package against the newer database: its migrations may already have run. If you must roll back, restore the matching pre-upgrade backup and configuration onto the exact original version and edition, then follow the supported stops in [Upgrade Along the Supported Path](#upgrade-along-the-supported-path).
 
 ### Error 500 on CI/CD Settings After a Restore
 
@@ -1042,6 +1053,7 @@ Push fails with `You are not allowed to push code to protected branches on this 
 - [Install GitLab in a Docker container](https://docs.gitlab.com/install/docker/installation): the official Compose example, `GITLAB_OMNIBUS_CONFIG`, the image tag pattern and the initial root password file.
 - [GitLab health check endpoints](https://docs.gitlab.com/administration/monitoring/health_check/): `/-/readiness`, `/-/liveness` and `/-/health`.
 - [CI/CD YAML syntax reference](https://docs.gitlab.com/ci/yaml/): every `.gitlab-ci.yml` keyword in this manual.
+- [Specify when jobs run with rules](https://docs.gitlab.com/ci/jobs/job_rules/): jobs with no `rules` default to `except: merge_requests`.
 - [CI/CD pipelines](https://docs.gitlab.com/ci/pipelines/): skipping a pipeline with `[skip ci]` and the `ci.skip` push option.
 - [CI/CD variables](https://docs.gitlab.com/ci/variables/): precedence, protected, masked and hidden variables, file variables, and the minimum role for pipeline variables.
 - [Variables troubleshooting](https://docs.gitlab.com/ci/variables/variables_troubleshooting/): `CI_DEBUG_TRACE` and its exposure of secrets.
@@ -1053,5 +1065,6 @@ Push fails with `You are not allowed to push code to protected branches on this 
 - [CI/CD job token](https://docs.gitlab.com/ci/jobs/ci_job_token/): the job token allowlist and registry access.
 - [Reduce container registry storage](https://docs.gitlab.com/user/packages/container_registry/reduce_container_registry_storage/): cleanup policy attributes and allowed values.
 - [Back up GitLab](https://docs.gitlab.com/administration/backup_restore/backup_gitlab/) and [restore GitLab](https://docs.gitlab.com/administration/backup_restore/restore_gitlab/): `STRATEGY=copy`, what the backup omits, and the restore order.
+- [Roll back to an earlier GitLab version](https://docs.gitlab.com/update/package/downgrade/): rollback requires a backup made on the exact version and edition you return to.
 - [Upgrade paths](https://docs.gitlab.com/update/upgrade_paths/) and the [Upgrade Path tool](https://gitlab-com.gitlab.io/support/toolbox/upgrade-path/): required upgrade stops.
 - [Background migrations](https://docs.gitlab.com/update/background_migrations/): the `list` task and its older `status` name.

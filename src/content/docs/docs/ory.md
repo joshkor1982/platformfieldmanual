@@ -10,13 +10,15 @@ Download the [Ory PDF](/field-manuals/ory.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual shows you how to deploy and operate an identity system built from the self-hosted, open source Ory components: which service owns which decision, how to inspect a failed login, how to register OAuth clients and check permissions, and how to keep identities safe through migrations, backups and outages. It leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect (OIDC) terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, plus HTTP, TLS, SQL backup and reverse proxy basics (see the [nginx Field Manual](/docs/nginx/) and the [Backup and Recovery Field Manual](/docs/backup_recovery/)). To stand up a lab, go to [Deploy the Ory Stack](#deploy-the-ory-stack). To fix a failing login, token or permission check, go to [When It Breaks](#when-it-breaks). Before an upgrade, read [Run Database Migrations](#run-database-migrations).
+This manual shows you how to operate the self-hosted, open source Ory services for identity, token issuance, permissions and request enforcement. It covers deployment, diagnosis, migrations and recovery, and leaves out the hosted Ory Network and building a custom login UI. You need the OAuth 2.0 and OpenID Connect (OIDC) terms that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, and working knowledge of HTTP, TLS, reverse proxies ([the nginx Field Manual](/docs/nginx/)) and database backups ([the Backup and Recovery Field Manual](/docs/backup_recovery/)).
+
+To stand up a lab, go to [Deploy the Ory Stack](#deploy-the-ory-stack). To fix a failing login, token or permission check, go to [When It Breaks](#when-it-breaks). Before an upgrade, read [Run Database Migrations](#run-database-migrations).
 
 Every command, port and API path was checked on 2026-12-12 against the official Ory documentation and the source of the **v26.2.0** release of Kratos, Hydra, Keto and Oathkeeper (all four released 2026-03-20, still the current release on the check date). [Deploy the Ory Stack](#deploy-the-ory-stack) also pins the official Helm charts at `k8s.ory.sh/helm/charts`, chart version **0.65.0** with `appVersion` v26.2.0, matching the release this manual is written against. Examples use `https://identity.example.org` for Kratos and `https://login.example.org` as the Hydra issuer, with administrative ports on loopback. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders, and keep secret-bearing files and API responses private.
 
 ## What It Is
 
-Ory is a family of open source identity services written in Go. A single product such as [Keycloak](/docs/keycloak/) does login, OAuth, permissions and administration in one server. Ory splits those jobs into separate services that you deploy and combine as needed. Each one is a single binary with its own database schema, its own configuration and two listeners: a public API for browsers and applications, and an administrative API that must never face the internet.
+Ory is a family of open source identity services written in Go. A single product such as [Keycloak](/docs/keycloak/) does login, OAuth, permissions and administration in one server. Ory splits those jobs into separate services that you deploy and combine as needed. Each one is a single binary with its own configuration and two listeners: a public API for browsers and applications, and an administrative API that must never face the internet. Kratos, Hydra and Keto store their state in a database with a component-specific schema. Oathkeeper has no database: it loads its configuration and access rules from files.
 
 For example, a document-sharing product might use Kratos for sign-up, login and password recovery. It might use Hydra so that a partner's mobile app can get OAuth tokens to call the product's API, and Keto to answer "may alice edit document 42?" on every request. A web app that only needs its own users to log in can run Kratos alone.
 
@@ -58,11 +60,11 @@ The request must fail with a refused connection or a timeout. Repeat for 4445, 4
 
 ## Deploy the Ory Stack
 
-Each component is a stateless Go binary backed by its own database, so the same binary runs the same way on Kubernetes or in a container. Kubernetes gets an official Helm chart per component. Docker Compose has no single official file for the whole stack, but each component's image is official, so a lab can combine them directly.
+Each component is a stateless Go binary, backed by its own database for Kratos, Hydra and Keto and by configuration files alone for Oathkeeper, so the same binary runs the same way on Kubernetes or in a container. Kubernetes gets an official Helm chart per component. Docker Compose has no single official file for the whole stack, but each component's image is official, so a lab can combine them directly.
 
 Two terms appear in every deploy path:
 
-- The **DSN** (data source name) is the database connection string, for example `postgres://kratos:<password>@db.example.test:5432/kratos`. Kratos and Hydra read it from the `DSN` environment variable or the `dsn` configuration key. It contains a password, so treat it as a secret.
+- The **DSN** (data source name) is the database connection string, for example `postgres://kratos:<password>@db.example.test:5432/kratos`. Kratos, Hydra and Keto read it from the `DSN` environment variable or the `dsn` configuration key. It contains a password, so treat it as a secret.
 - The **identity schema** is a JSON Schema file that lists the fields Kratos stores for each user. Kratos refuses to start without one. [Define User Fields in the Identity Schema](#define-user-fields-in-the-identity-schema) explains how to design it.
 
 Save a minimal identity schema with a single `email` field as the login identifier. Both the Helm and the Compose paths below use this file as `identity.schema.json`:
@@ -170,7 +172,9 @@ Ory ships no plain Kubernetes manifests for any of the four components. The Helm
 
 Ory's own quickstart files cover one component at a time and use an embedded SQLite database, which does not show the production path. The `compose.yaml` below runs all four components against PostgreSQL, with the official images pinned to v26.2.0. Each service that needs a database gets a one-shot migration container first, matching the `migrate sql up` step in [Run Database Migrations](#run-database-migrations). Compose starts the long-running service only after its migration exits `0`.
 
-Save the database init script that creates one database per component on a single PostgreSQL instance:
+Know before you start which checks these containers support on their own. Health checks, the admin APIs, OAuth client registration, client-credentials tokens, introspection, Keto permission checks and Oathkeeper rules all work with this file alone. A browser login does not, because the file includes no login UI. Kratos browser flows redirect to the URL in `selfservice.flows.login.ui_url`, and Hydra redirects to `urls.login` and `urls.consent`, which this file sets to `http://127.0.0.1:3000/login` and `http://127.0.0.1:3000/consent`. For those exercises, run a login UI at those URLs, such as Ory's reference apps [`kratos-selfservice-ui-node`](https://github.com/ory/kratos-selfservice-ui-node) for Kratos and [`hydra-login-consent-node`](https://github.com/ory/hydra-login-consent-node) for Hydra, pinned to their `v26.2.0` tags.
+
+Save the database init script that creates one database for each database-backed component on a single PostgreSQL instance:
 
 ```sql
 -- init-multi-db.sql
@@ -179,7 +183,7 @@ CREATE DATABASE hydra;
 CREATE DATABASE keto;
 ```
 
-Keto does not read its database connection from a bare `DSN` environment variable, unlike Kratos and Hydra. It needs a config file, as the project's own Docker Compose example shows. A Keto namespace is a named type of object or subject, such as `User` or `Document`. Save the config with the namespaces that the examples in [Check Permissions With Keto](#check-permissions-with-keto) use:
+Keto reads its database connection from the `DSN` environment variable or the `dsn` configuration key, like Kratos and Hydra; this lab passes `DSN` to both Keto containers, so the password stays out of the config file. Keto's namespaces and listener settings go in `keto.yml`, as the project's own Docker Compose example shows. A Keto namespace is a named type of object or subject, such as `User` or `Document`. Save the config with the namespaces that the examples in [Check Permissions With Keto](#check-permissions-with-keto) use:
 
 ```yaml
 # keto.yml
@@ -198,8 +202,6 @@ serve:
   write:
     host: 0.0.0.0
     port: 4467
-
-dsn: postgres://ory:<password>@postgres:5432/keto?sslmode=disable
 ```
 
 Save the Oathkeeper access rule as `access-rules.json`. It sends every `GET` request on the proxy port to one backend, so the proxy has something to serve. In `match.url`, text inside `<` and `>` is a regular expression and everything else must match exactly, including the host and port the client uses. [Protect Backends With Oathkeeper](#protect-backends-with-oathkeeper) explains rules:
@@ -307,6 +309,8 @@ services:
 
   keto-migrate:
     image: oryd/keto:v26.2.0
+    environment:
+      DSN: postgres://ory:<password>@postgres:5432/keto?sslmode=disable
     volumes:
       - ./keto.yml:/home/ory/keto.yml:ro
     command: ["migrate", "up", "--yes"]
@@ -316,6 +320,8 @@ services:
 
   keto:
     image: oryd/keto:v26.2.0
+    environment:
+      DSN: postgres://ory:<password>@postgres:5432/keto?sslmode=disable
     volumes:
       - ./keto.yml:/home/ory/keto.yml:ro
     command: ["serve"]
@@ -358,7 +364,7 @@ volumes:
   ory-db:
 ```
 
-Three details in this file matter later. Every port binds to `127.0.0.1`, so nothing is reachable from another host. `serve --watch-courier` runs the courier, the part of Kratos that sends email, inside the Kratos process. Hydra's login and consent URLs point at `127.0.0.1:3000`, where your login and consent app must run; this file does not include one, so an OAuth login redirects to a closed port until you start it. Ory publishes a reference app, `hydra-login-consent-node`, that you can run there in a lab.
+Three details in this file matter later. Every port binds to `127.0.0.1`, so nothing is reachable from another host. `serve --watch-courier` runs the courier, the part of Kratos that sends email, inside the Kratos process. Hydra's login and consent URLs point at `127.0.0.1:3000`, so an OAuth login redirects to a closed port until you start the login and consent app described before the file.
 
 Bring the stack up:
 
@@ -419,7 +425,7 @@ When a login fails, you need to see what Kratos sent the browser. Kratos runs ea
 
 Use the flow type designed for the client. Never put a native session token into a browser app to avoid cookie handling.
 
-Inspect the start of a browser login flow without following redirects:
+The command below works without a login UI: it shows where Kratos would send the browser. Following a complete flow in a browser needs the login UI described in [With Docker Compose](#with-docker-compose). Inspect the start of a browser login flow without following redirects:
 
 ```console
 $ curl --silent --show-error --dump-header - --output /dev/null https://identity.example.org/self-service/login/browser
@@ -502,13 +508,23 @@ Once a client has a token, every API it calls must check that token. The [Keyclo
 - **Opaque tokens:** an API checks each token by calling introspection on the Hydra admin API. Revocation takes effect immediately, but every API call depends on Hydra being up.
 - **JWT tokens:** set `strategies.access_token` to `jwt`, and APIs validate tokens locally against the JWKS (JSON Web Key Set, the public signing keys Hydra publishes). APIs keep working when Hydra is down, but a revoked token stays valid until it expires.
 
-Introspect a token from the admin side:
+Introspect a token through the admin API. A token on the command line lands in process listings and shell history, so put it in a file only you can read first. This reads the token without echoing it and writes it with no trailing newline:
 
 ```console
-$ hydra introspect token --endpoint http://127.0.0.1:4445 <access-token>
+$ umask 077; read -rs TOKEN; printf '%s' "$TOKEN" > token.txt; unset TOKEN
 ```
 
-The output shows whether the token is active, its client, subject, scopes and expiry. An inactive token means expired, revoked or unknown.
+Post the file's contents as the `token` form field; curl reads and URL-encodes it:
+
+```console
+$ curl --fail --silent --show-error --data-urlencode token@token.txt http://127.0.0.1:4445/admin/oauth2/introspect
+```
+
+The output shows whether the token is active, its client, subject, scopes and expiry. An inactive token means expired, revoked or unknown. Delete the token file when you finish:
+
+```console
+$ rm token.txt
+```
 
 Inspect the published signing keys without handling any user's token:
 
@@ -615,7 +631,7 @@ Keep the matching configuration reference and CLI with an offline copy of each r
 
 ## Run Database Migrations
 
-Each Ory service creates and upgrades its own database schema with a migrate command, and most upgrades need one. Kratos and Hydra use `migrate sql`; Keto uses `migrate up`. Keep the DSN in a protected file or secret store and pass it through the `DSN` environment variable with `-e`, so the password never lands in shell history.
+Kratos, Hydra and Keto each create and upgrade their own database schema with a migrate command, and most upgrades need one. Kratos and Hydra use `migrate sql`; Keto uses `migrate up`. Oathkeeper has no database and no migrations; preserve its configuration, access rules and any signing material with each deployment instead. Keep the DSN in a protected file or secret store and pass it through the `DSN` environment variable with `-e`, so the password never lands in shell history.
 
 Show which Kratos migrations are applied and pending:
 
@@ -735,7 +751,7 @@ Authentication succeeds and the resource refuses the request. The identity is fi
 $ keto check User:alice view Document:readme --read-remote 127.0.0.1:4466 --insecure-disable-transport-security
 ```
 
-If Keto answers `Denied`, write the missing tuple with `keto relation-tuple create` through the write API, as an audited admin change. If it answers `Allowed`, the application, a cache or the Oathkeeper authorizer is making a different decision.
+If Keto answers `Denied`, compare the subject, object, relation and current tuples with the approved access policy. Add or repair a tuple with `keto relation-tuple create` through the write API, as an audited admin change, only when the intended grant is confirmed and the change is authorized. Otherwise the denial is correct; fix the caller's expectation or the resource it requests. If it answers `Allowed`, the application, a cache or the Oathkeeper authorizer is making a different decision.
 
 ### Oathkeeper Returns 404 or 500
 
@@ -801,7 +817,7 @@ Do not repair login by deleting and recreating identities: a new identity gets a
 | Register a client | `hydra create oauth2-client --endpoint http://127.0.0.1:4445 ...` |
 | Read a client | `hydra get oauth2-client <client-id> --endpoint http://127.0.0.1:4445` |
 | Get a machine token | `hydra perform client-credentials --endpoint http://127.0.0.1:4444 --scope <scope>` |
-| Introspect a token | `hydra introspect token --endpoint http://127.0.0.1:4445 <token>` |
+| Introspect a token | `curl --data-urlencode token@<file> http://127.0.0.1:4445/admin/oauth2/introspect` |
 | Grant a relation | `keto relation-tuple create <ns>:<subject> <relation> <ns>:<object> --write-remote 127.0.0.1:4467` |
 | Permission check | `keto check <ns>:<subject> <relation> <ns>:<object> --read-remote 127.0.0.1:4466` |
 

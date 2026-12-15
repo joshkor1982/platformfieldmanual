@@ -10,7 +10,7 @@ Download the [Docker PDF](/field-manuals/docker.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual explains what containers, images and registries are, then covers the Docker commands you use every day: writing a Dockerfile, building and running images, networks, volumes, Compose, registries, disk cleanup, security defaults, rootless mode, and the failures you meet most. It is also the series' introduction to container concepts: the [Podman Field Manual](/docs/podman/) and the [containerd Field Manual](/docs/containerd/) build on the ideas defined here. It leaves out Swarm (Docker's built-in clustering mode), Docker Desktop's graphical tools, and running containers under an orchestrator (see the [Kubernetes Field Manual](/docs/kubernetes/)). You need a Linux shell and `sudo`; the [Linux and systemd Field Manual](/docs/linux_systemd/) covers both. If a container is failing now, go to [When It Breaks](#when-it-breaks). To run an application with several containers, go to [Deploy Docker](#deploy-docker). For a command you already know, use [Quick Reference](#quick-reference).
+Build, run and diagnose containers with Docker Engine and Compose. This manual introduces images, registries, networks and persistent storage, then covers the commands you need to operate them. It is also the series' introduction to container concepts, which the [Podman Field Manual](/docs/podman/) and the [containerd Field Manual](/docs/containerd/) build on. It leaves out Swarm (Docker's built-in clustering mode), Docker Desktop's graphical tools, and orchestrators (see the [Kubernetes Field Manual](/docs/kubernetes/)). You need a Linux shell and `sudo` access; the [Linux and systemd Field Manual](/docs/linux_systemd/) covers both.
 
 It was written against **Docker Engine 29.10.2** (released 2026-12-10) and **Docker Compose 5.8.1** (released 2026-11-27), the `docker compose` plugin. Engine 29.0 changed several defaults, and those changes are flagged inline. Commands were checked against docs.docker.com and the Engine release notes on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets, and example registries use `registry.example.test`.
 
@@ -18,7 +18,7 @@ It was written against **Docker Engine 29.10.2** (released 2026-12-10) and **Doc
 
 A **container** is an ordinary Linux process that the kernel isolates: it gets its own view of the filesystem, process list, network and hostname (through kernel **namespaces**), and limits on CPU and memory (through **cgroups**, the kernel's control groups). It is not a virtual machine. It shares the host's kernel, starts in milliseconds and costs little more than the process itself.
 
-An **image** is the packaged filesystem and settings a container starts from: the binaries, libraries and files the program needs, plus defaults such as the command to run and the user to run it as. An image is built in read-only **layers**, one per build step, and a container adds one thin writable layer on top. When the container is removed, that writable layer goes with it. Anything that must survive goes in a volume.
+An **image** is the packaged filesystem and settings a container starts from: the binaries, libraries and files the program needs, plus defaults such as the command to run and the user to run it as. An image is built from read-only filesystem **layers** plus configuration metadata. Build steps that change files add a layer; steps that only set metadata, such as `ENV` or `CMD`, need not add one. A container adds one thin writable layer on top. When the container is removed, that writable layer goes with it. Anything that must survive goes in a volume.
 
 Both formats are open standards from the **Open Container Initiative (OCI)**, so an image built with Docker runs under Podman, containerd or Kubernetes unchanged.
 
@@ -51,11 +51,11 @@ An image reference has up to four parts. Take `registry.example.test/team/app:1.
 
 A **registry** is the server that stores and serves images over the OCI Distribution API: Docker Hub, GitHub Container Registry, a cloud provider's registry, or your own (the [Harbor Field Manual](/docs/harbor/) runs one). Pin production deployments by digest, or at least by an exact version tag. Never pin by `latest`, because `latest` can point at a different image tomorrow.
 
-Since Engine 29.0, fresh installs keep images in the **containerd image store**: image data lives under `/var/lib/containerd` rather than `/var/lib/docker`, and multi-platform images keep every architecture. Hosts upgraded from earlier releases keep the older storage driver until you switch.
+Since Engine 29.0, fresh installs keep images in the **containerd image store**: image data lives under `/var/lib/containerd` rather than `/var/lib/docker`, and the store can retain several platform variants of an image together with its image index. An ordinary pull still selects the host platform unless you request another with `--platform`. Before you export images for a disconnected target, check that the required platform's content is present. Hosts upgraded from earlier releases keep the older storage driver until you switch.
 
 ### Rootful and Rootless
 
-By default `dockerd` runs as root, and anyone who can reach its socket can start a container that mounts the host's root filesystem. That is why membership in the `docker` group is root-equivalent. **Rootless mode** runs the daemon and its containers as an ordinary user inside a **user namespace**: a kernel feature that maps user ID (UID) 0 inside the namespace to your own UID outside, and maps the other container UIDs onto a block of unused host IDs listed for your user in `/etc/subuid` and `/etc/subgid` (the **subordinate ID** ranges). If a process escapes from a rootless container, it has only your user's rights on the host, not root's. [Rootless Mode](#rootless-mode) below sets it up; Podman runs this way by default (see the [Podman Field Manual](/docs/podman/)).
+By default `dockerd` runs as root, and anyone who can reach its socket can start a container that mounts the host's root filesystem. That is why membership in the `docker` group is root-equivalent. **Rootless mode** runs the daemon and its containers as an ordinary user inside a **user namespace**: a kernel feature that maps user ID (UID) 0 inside the namespace to your own UID outside, and maps the other container UIDs onto a block of unused host IDs listed for your user in `/etc/subuid` and `/etc/subgid` (the **subordinate ID** ranges). Because the daemon and runtime run with unprivileged host identities, a compromise of either has less impact on the host. Rootless mode does not remove the shared-kernel attack surface or guarantee containment of every exploit. [Rootless Mode](#rootless-mode) below sets it up; Podman runs this way by default (see the [Podman Field Manual](/docs/podman/)).
 
 ## Install and Check the Engine
 
@@ -105,7 +105,7 @@ $ docker pull nginx@sha256:<digest>
 
 ### Write a Dockerfile
 
-A **Dockerfile** is a text file of instructions that `docker build` runs in order to produce an image. Each instruction produces one layer of the image. This example packages a small Python web application that listens on port 8000:
+A **Dockerfile** is a text file of instructions that `docker build` runs, top to bottom, to produce an image. Instructions that change files, such as `COPY` and `RUN`, add a filesystem layer; instructions that set metadata, such as `ENV` or `CMD`, need not add one. This example packages a small Python web application that listens on port 8000:
 
 ```dockerfile
 FROM python:3.12-slim
@@ -381,7 +381,7 @@ Watch daemon events, filtered to one container:
 $ docker events --filter container=<name>
 ```
 
-Replay the events of the last hour, such as kills and out-of-memory (OOM) kills, then exit:
+Show the retained events from the last hour, such as kills and out-of-memory (OOM) kills, then exit. The daemon returns only its last 256 events, so on a busy host earlier events in that hour may already be gone; collect events or logs continuously when you need a durable incident history:
 
 ```console
 $ docker events --since 1h --until "$(date +%s)"
@@ -521,14 +521,12 @@ Find a volume's path on the host:
 $ docker volume inspect <vol> --format '{{.Mountpoint}}'
 ```
 
-Back up a volume to a tar on the host by mounting it into a short-lived container:
+A file-copy backup is consistent only when nothing is writing to the volume, so first stop every container that writes to it. For a live database, use the database's own backup or dump tool instead; a tar of live database files is not a consistent backup (see the [Backup and Recovery Field Manual](/docs/backup_recovery/)). Then archive the volume to a tar on the host with a short-lived container:
 
 ```console
 $ docker run --rm -v <vol>:/data -v "$PWD":/backup alpine \
     tar czf /backup/<vol>.tar.gz -C /data .
 ```
-
-Stop the container that writes to the volume first, or use the database's own dump tool; a tar of live database files is not a consistent backup (see the [Backup and Recovery Field Manual](/docs/backup_recovery/)).
 
 :::caution
 Removing a volume deletes its data permanently. Check nothing references it first.
@@ -544,9 +542,9 @@ $ docker volume rm <vol>
 
 Running one container by hand does not describe a real application. Most services need their own network, a volume for anything that must survive a restart, and often a second container such as a database. **Compose** describes all of that in one YAML file, `compose.yaml`, and manages the whole stack as one unit.
 
-The series uses three deployment methods: Kubernetes with Helm, Kubernetes with plain manifests, and Docker Compose. Only Compose applies here. Docker runs containers on one host and has no Kubernetes integration of its own. Applications on a Kubernetes cluster run through the kubelet and containerd, not through Docker Engine (see the [containerd Field Manual](/docs/containerd/) and the [Kubernetes Field Manual](/docs/kubernetes/)).
+The series uses three deployment methods: Kubernetes with Helm, Kubernetes with plain manifests, and Docker Compose. Only Compose applies here, and this section uses it on one Docker host. Kubernetes talks to a Container Runtime Interface (CRI) runtime, commonly containerd or CRI-O; Docker Engine can also fill that role through the cri-dockerd adapter. Installing Docker alone does not give you a Kubernetes cluster (see the [containerd Field Manual](/docs/containerd/) and the [Kubernetes Field Manual](/docs/kubernetes/)).
 
-Compose 5 is the current major version. It skipped 3 and 4 to avoid confusion with the old `version: "3"` file formats, and the command is still `docker compose`. The standalone `docker-compose` (with a hyphen) is Compose v1, which is retired. The Compose Specification file has no top-level `version:` key; Compose accepts one for backward compatibility but ignores it with a warning.
+Compose 5 is the current major version. It skipped 3 and 4 to avoid confusion with the old `version: "3"` file formats, and the command is still `docker compose`. The old Python Compose v1 is retired, but a modern standalone binary can also be installed under the name `docker-compose` (with a hyphen), so check its version with `docker-compose version` rather than inferring it from the name. This manual uses the `docker compose` plugin. The Compose Specification file has no top-level `version:` key; Compose accepts one for backward compatibility but ignores it with a warning.
 
 ### With Docker Compose
 
@@ -649,7 +647,7 @@ This stack is a lab starting point. For production, put TLS (Transport Layer Sec
 
 ### Profiles
 
-A **profile** is a named group of optional services. A service with a `profiles:` key starts only when its profile is activated; use this for debug tools and one-time jobs that should not run with the normal stack.
+A **profile** is a named group of optional services. A service with a `profiles:` key stays out of an ordinary `docker compose up`; use this for debug tools and one-time jobs that should not run with the normal stack. You can enable a profile explicitly, or target the service directly, as in `docker compose run <service>`. Direct targeting starts that service and the services it depends on, not every service that shares the profile.
 
 Start the stack plus one profile's services:
 
@@ -673,7 +671,7 @@ Name the files for an environment explicitly instead:
 $ docker compose -f compose.yaml -f compose.prod.yaml up -d
 ```
 
-Later files win on conflicts. Check the merge result with `docker compose config` before you deploy it.
+A later file does not always replace the whole earlier setting. Compose merges mappings key by key, appends most lists, and merges `ports`, `volumes`, `secrets` and `configs` by their identity, so a production override that lists a different published port keeps the original port as well. Check the merge result with `docker compose config` before you deploy it, and use the `!reset` or `!override` YAML tags when you need to remove or fully replace an earlier value.
 
 ## Push Images to a Registry
 
@@ -756,7 +754,7 @@ List the space per image, container and volume:
 $ docker system df -v
 ```
 
-The prune commands, from least to most destructive:
+The table lists the prune commands and what each removes. Judge the risk by what the objects hold, not by the command: a stopped container can hold the only copy of some data, while build cache can be rebuilt.
 
 | Command | Removes |
 | --- | --- |
@@ -780,7 +778,7 @@ $ docker builder prune --filter until=48h
 ```
 
 :::caution
-`system prune -a --volumes` removes every unused image and every unused volume. On a host where a stack is temporarily down, that is the stack's images and data.
+`system prune -a --volumes` removes stopped containers, unused networks, every unused image, build cache and unused anonymous volumes. It does not prune unused named volumes, but data in stopped containers' writable layers and in anonymous volumes is lost. Inspect the affected objects before you accept the prompt.
 :::
 
 Reclaim everything not in use right now:
@@ -820,7 +818,7 @@ $ docker inspect --format '{{.LogPath}}' <name>
 
 ## Harden a Container
 
-A container is only as isolated as its flags allow. These settings break nothing for most services, and each one removes a way for a compromised process to reach the host. The [Container Security Field Manual](/docs/container_security/) covers images and runtime hardening in depth, and the [Linux Hardening Field Manual](/docs/linux_hardening/) covers the host side, including daemon-wide defaults.
+A container is only as isolated as its flags allow. Each setting below removes a way for a compromised process to reach the host. Use them as a hardening starting point: test startup, health checks, normal requests and required writes with the proposed user, capabilities and filesystem permissions, and add back only the access the application needs. The [Container Security Field Manual](/docs/container_security/) covers images and runtime hardening in depth, and the [Linux Hardening Field Manual](/docs/linux_hardening/) covers the host side, including daemon-wide defaults.
 
 Linux **capabilities** split root's power into separate privileges, such as `NET_BIND_SERVICE` for binding ports below 1024. Drop every capability and add back only what the process needs:
 
@@ -870,13 +868,31 @@ Install the rootless extras if the setup tool is missing (Debian and Ubuntu pack
 $ sudo apt-get install -y docker-ce-rootless-extras
 ```
 
-Run the setup tool as your own user; it creates a `docker.service` user unit:
+If you followed [Install and Check the Engine](#install-and-check-the-engine), a rootful daemon is already running, and the setup tool refuses to install while your user can write to that daemon's socket. Decide whether to stop it or to keep both daemons. To keep both, add `--force` to the setup command below.
+
+:::caution
+Disabling the rootful daemon stops every container it runs.
+:::
+
+Stop and disable the rootful daemon:
+
+```console
+$ sudo systemctl disable --now docker.service docker.socket
+```
+
+Run the setup tool as your own user. It creates a `docker.service` user unit, then creates a CLI context named `rootless` and makes it the current context:
 
 ```console
 $ dockerd-rootless-setuptool.sh install
 ```
 
-Point the CLI at your rootless daemon's socket:
+Check which context the CLI uses:
+
+```console
+$ docker context show
+```
+
+Some tools and integrations ignore CLI contexts. Set `DOCKER_HOST` only for those:
 
 ```console
 $ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
@@ -904,7 +920,7 @@ Each entry below is named for the error or symptom you see. Each gives the likel
 
 Symptom: `Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?` or `permission denied while trying to connect to the Docker daemon socket`.
 
-Likely causes, in order: the daemon is not running; your user is not in the `docker` group; on a rootless install, `DOCKER_HOST` is unset.
+Likely causes, in order: the daemon is not running; your user is not in the `docker` group; on a rootless install, the CLI points at the wrong daemon through its context or a `DOCKER_HOST` override.
 
 Check the service:
 
@@ -918,7 +934,25 @@ If it is not active, start it:
 $ sudo systemctl start docker
 ```
 
-If the daemon runs but you get `permission denied` on the socket, your user is not in the `docker` group. A rootless install shows the `Cannot connect` message when `DOCKER_HOST` is unset; export it as in [Rootless Mode](#rootless-mode).
+If the daemon runs but you get `permission denied` on the socket, your user is not in the `docker` group.
+
+On a rootless install, check the rootless daemon's user unit instead of the system service:
+
+```console
+$ systemctl --user status docker
+```
+
+Then check which daemon the CLI targets. The setup tool normally selects the `rootless` context, and a `DOCKER_HOST` variable overrides the context, so check for one before you diagnose socket access:
+
+```console
+$ docker context show
+```
+
+Inspect the selected context's endpoint:
+
+```console
+$ docker context inspect
+```
 
 :::caution
 Membership in the `docker` group is root-equivalent on that host. Grant it only to users who should have root.
@@ -1014,17 +1048,17 @@ Check the exit code and OOM flag:
 $ docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' <name>
 ```
 
-Read the exit code:
+Two different exit statuses are in play when you read an exit code. The `docker run` command returns its own status when Docker cannot start the container, and `.State.ExitCode` records the status of the container's main process:
 
-| Code | Meaning |
-| --- | --- |
-| 0 | The main process finished normally. |
-| 125 | Docker itself failed, for example a bad flag. |
-| 126 | The command exists but cannot be run, for example no execute permission. |
-| 127 | The command was not found in the image. |
-| 137 | Killed by SIGKILL; with `OOMKilled true`, the memory limit. Raise `--memory`. |
+| Code | Where you see it | Meaning |
+| --- | --- | --- |
+| 0 | `.State.ExitCode` | The main process finished normally. |
+| 125 | `docker run` status | Docker itself failed, for example a bad flag. |
+| 126 | `docker run` status | The command exists but cannot be run, for example no execute permission. |
+| 127 | `docker run` status | The command was not found in the image. |
+| 137 | `.State.ExitCode` | Commonly SIGKILL; with `OOMKilled true`, the memory limit. |
 
-A code above 128 means a signal ended the process; subtract 128 to get the signal number (137 is signal 9, SIGKILL).
+A code above 128 commonly means a signal ended the process; subtract 128 to get the signal number (137 is signal 9, SIGKILL). An application can also return such a number explicitly, so confirm the cause with `.State.Error`, `.State.OOMKilled`, `docker events` and the kernel log before you raise `--memory`.
 
 Bypass the entrypoint and look around:
 
@@ -1120,14 +1154,22 @@ Find the largest container logs; the files under `/var/lib/docker` are readable 
 $ sudo du -h $(docker inspect --format '{{.LogPath}}' $(docker ps -q)) | sort -h | tail -5
 ```
 
-:::caution
-Truncating a log loses its history. Cap sizes with `log-opts` afterward so it does not grow back.
-:::
-
-Truncate the largest one in place:
+Check which logging driver the affected container uses:
 
 ```console
-$ sudo truncate -s 0 <log-path>
+$ docker inspect --format '{{.HostConfig.LogConfig.Type}}' <name>
+```
+
+Docker manages these log files itself, and editing or truncating them from outside can interfere with its logging. Instead, save the log lines you need as incident evidence to a disk with free space:
+
+```console
+$ docker logs <name> 2>&1 | gzip > <evidence-dir>/<name>.log.gz
+```
+
+Then add the `log-opts` size caps to the container's definition and recreate the container through its normal deployment procedure, keeping its data in volumes. Removing a container removes its log file. For a Compose service:
+
+```console
+$ docker compose up -d --force-recreate <service>
 ```
 
 [Reclaim Disk Space](#reclaim-disk-space) lists the other prune commands and the log caps.
@@ -1142,10 +1184,16 @@ Check who the container runs as:
 $ docker exec <name> id
 ```
 
-The container's UID must have access to the host path. Fix ownership on the host:
+The host UID that needs access depends on how the daemon maps user IDs. On a rootful daemon without user-namespace remapping, the container UID is the host UID. In rootless mode, container root maps to your own UID and container UID `n` maps into your subordinate range (the range start plus `n` minus 1); with `userns-remap`, container UID `n` maps to the remap user's range start plus `n`. Check for `rootless` or `userns` under Security Options:
 
 ```console
-$ sudo chown -R 1000:1000 /srv/appdata
+$ docker info --format '{{.SecurityOptions}}'
+```
+
+Work out the host UID and GID that the container user maps to, then give them only the access the application needs on its own directory:
+
+```console
+$ sudo chown -R <host-uid>:<host-gid> /srv/appdata
 ```
 
 On hosts that enforce SELinux (Security-Enhanced Linux), such as Fedora and RHEL, relabel the path by adding `:z` (shared between containers) or `:Z` (private to one container) to the mount; never use either on system directories such as `/home` or `/etc`:

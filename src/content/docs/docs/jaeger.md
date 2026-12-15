@@ -58,13 +58,13 @@ Jaeger v1 is no longer maintained. According to the CNCF article on the project'
 
 Before you deploy anything, run the all-in-one container once to see Jaeger work end to end. You need only Docker.
 
-Start the all-in-one container, publishing the UI port and the receiver ports:
+Start the all-in-one container, publishing the UI port and the receiver ports. None of these ports require authentication, so each mapping binds to the host's loopback address; without a host address, Docker publishes on every host interface:
 
 ```console
-$ docker run --rm --name jaeger -p 16686:16686 -p 4317:4317 -p 4318:4318 -p 5778:5778 -p 9411:9411 cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+$ docker run --rm --name jaeger -p 127.0.0.1:16686:16686 -p 127.0.0.1:4317:4317 -p 127.0.0.1:4318:4318 -p 127.0.0.1:5778:5778 -p 127.0.0.1:9411:9411 cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
 ```
 
-The ports are the UI and query API (16686), OTLP over gRPC (4317), OTLP over HTTP (4318), the remote sampling API (5778) and a Zipkin-compatible receiver (9411). The container also listens on 8888 for its own metrics and 13133 for its health check. This command does not publish those two; add `-p 8888:8888 -p 13133:13133` if you want to reach them from the host, as some checks in [When It Breaks](#when-it-breaks) do.
+The ports are the UI and query API (16686), OTLP over gRPC (4317), OTLP over HTTP (4318), the remote sampling API (5778) and a Zipkin-compatible receiver (9411). The container also listens on 8888 for its own metrics and 13133 for its health check. This command does not publish those two; add `-p 127.0.0.1:8888:8888 -p 127.0.0.1:13133:13133` if you want to reach them from the host, as some checks in [When It Breaks](#when-it-breaks) do.
 
 With port 13133 published, this command asks the health check for its status:
 
@@ -221,11 +221,11 @@ services:
   jaeger:
     image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
     ports:
-      - "16686:16686"
-      - "4317:4317"
-      - "4318:4318"
-      - "5778:5778"
-      - "9411:9411"
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:5778:5778"
+      - "127.0.0.1:9411:9411"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:16686/"]
       interval: 30s
@@ -233,6 +233,8 @@ services:
       retries: 3
     restart: unless-stopped
 ```
+
+Every port binds to loopback, so only processes on this host can reach Jaeger. To accept spans from other hosts, publish the OTLP ports on a specific interface address inside your telemetry network boundary, and keep the UI behind a proxy that adds TLS and authentication, as [Secure Jaeger](#secure-jaeger) describes.
 
 This file has no volume. The all-in-one default storage is memory, so a volume would not keep traces across a restart. Use this file for a lab, a demo or a short-lived environment. When traces must survive a restart, configure a real backend as [Configure Storage](#configure-storage) describes.
 
@@ -288,9 +290,9 @@ Storage costs grow with every span you keep, so most deployments keep only some 
 
 A strategy uses one of two sampler types. A **probabilistic** sampler keeps a fixed percentage of traces, chosen at random. A **rate limiting** sampler keeps at most a fixed number of traces per second, whatever the traffic.
 
-**Tail-based sampling** decides after a trace finishes. Only this method can reliably keep the traces you care most about, the slow ones and the failed ones, because you cannot know a trace is slow until it ends. Jaeger does not implement tail sampling itself. It uses the OpenTelemetry Collector tail sampling processor, which you add to Jaeger's own pipeline or run in a separate Collector in front of Jaeger. That processor holds every span of a trace in memory until the trace completes or times out, so every span of one trace must reach the same Collector instance. [The OpenTelemetry Field Manual](/docs/opentelemetry/) covers that routing and the memory sizing. Do not add a tail sampling processor to several Jaeger collectors until traces are routed consistently.
+**Tail-based sampling** evaluates the spans collected by a decision deadline, so its policies can act on observed errors or latency, which a head decision cannot know. Jaeger does not implement tail sampling itself. It uses the OpenTelemetry Collector tail sampling processor, which you add to Jaeger's own pipeline or run in a separate Collector in front of Jaeger. That processor buffers spans in memory and decides when its decision timer expires, so every span of one trace must reach the same Collector instance. Size the buffer, and choose the decision wait for your expected trace duration and delivery delay. Tail sampling cannot recover spans already dropped upstream, and late spans or memory eviction mean it cannot guarantee that every slow or failed trace is kept. [The OpenTelemetry Field Manual](/docs/opentelemetry/) covers that routing and the memory sizing. Do not add a tail sampling processor to several Jaeger collectors until traces are routed consistently.
 
-To find which component made a decision, ask when it happened. A decision at the start of the trace came from the SDK, possibly using a strategy from Jaeger's `remote_sampling` extension. A decision after the trace completed came from a tail sampling processor, wherever you run it.
+To find which component made a decision, ask when it happened. A decision at the start of the trace came from the SDK, possibly using a strategy from Jaeger's `remote_sampling` extension. A decision made later, from buffered spans, came from a tail sampling processor, wherever you run it.
 
 ## Search and Read Traces in the UI
 
@@ -302,7 +304,7 @@ The **trace page** shows one trace as a waterfall. Each span is a horizontal bar
 
 The **dependencies view** draws a graph of which services call which. It stops drawing when the number of services exceeds a configurable limit, which defaults to 200 (`dependencies.dagMaxNumServices` in the UI configuration).
 
-The UI does not build the dependencies graph from the traces you search. Production deployments need a separate job that reads stored traces and writes the service-to-service links that the graph displays. The Jaeger project's `spark-dependencies` job is the reference implementation. If the dependencies view is empty while search works, the job is not running yet; search and storage are fine.
+Where the graph data comes from depends on the storage backend. The memory and Badger backends compute the links from stored traces when you open the view. Elasticsearch, OpenSearch and Cassandra need a separate job that reads stored traces and writes the service-to-service links the graph displays; the Jaeger project's `spark-dependencies` job is the reference implementation. In every case the graph needs traces whose spans cross services with intact parent links, inside the time window you select.
 
 If your team already uses Grafana, you can use both. Grafana includes a Jaeger data source that searches and shows Jaeger traces in Grafana and links a log line to its trace. Point the data source at the same port 16686 endpoint the Jaeger UI uses. [The Grafana Field Manual](/docs/grafana/) covers data sources.
 
@@ -360,15 +362,15 @@ Likely causes, in order:
 
 1. The application is not exporting: wrong OTLP endpoint, exporter disabled, or the SDK never started.
 2. The spans reach a different Jaeger or Collector instance from the one you query.
-3. The spans arrive, but the write to storage fails.
+3. The spans arrive, but are sampled out, filtered, stuck in the exporter queue, or fail to write to storage.
 
-Check whether this instance receives spans by reading its internal metrics on port 8888. In the lab, start the container with `-p 8888:8888`; on Kubernetes, forward port 8888 from the pod first.
+Check whether this instance receives spans by reading its internal metrics on port 8888. In the lab, start the container with `-p 127.0.0.1:8888:8888`; on Kubernetes, forward port 8888 from the pod first.
 
 ```console
 $ curl -s http://localhost:8888/metrics | grep otelcol_receiver_accepted_spans
 ```
 
-The counter appears only after the first span arrives. A missing or zero counter for the `otlp` receiver means no spans reached this instance; fix the application's OTLP endpoint before you change Jaeger. A counter that grows while search finds nothing means the write to storage fails; read the Jaeger log for storage connection errors, as [Jaeger Exits or Restarts at Startup](#jaeger-exits-or-restarts-at-startup) shows. To prove the receiver path without the application, send the test span from [Send a Test Span Without an Application](#send-a-test-span-without-an-application).
+The counter appears only after the first span arrives. A missing or zero counter for the `otlp` receiver means no spans reached this instance; fix the application's OTLP endpoint before you change Jaeger. A missing counter can also mean metrics are not configured as you expect, or you are reading a different instance or receiver. A counter that grows confirms only that this receiver accepted spans, not that storage kept them. Send a span with a known trace ID, then follow it through the processors and the storage exporter's counters: `otelcol_exporter_sent_spans`, `otelcol_exporter_send_failed_spans` and `otelcol_exporter_queue_size`. Check that the UI queries the same backend and that the time window and filters match. When the exporter reports failures, read the Jaeger log for storage errors, as [Jaeger Exits or Restarts at Startup](#jaeger-exits-or-restarts-at-startup) shows. To prove the receiver path without the application, send the test span from [Send a Test Span Without an Application](#send-a-test-span-without-an-application).
 
 ### Traces Disappear After a Restart
 
@@ -460,7 +462,13 @@ Set **Lookback** to a longer window and search again, or open the trace directly
 
 Symptom: search and the trace waterfall work, but the dependencies view shows no graph.
 
-Cause: the dependencies view reads service-link data that a separate job computes, and that job is not running. Jaeger does not compute the links from stored traces on demand. Check whether a dependency job (`spark-dependencies` or an equivalent) is scheduled and has finished successfully against your storage backend. Schedule the job, or accept an empty dependencies view if you decide not to run a Spark job.
+Likely causes, in order:
+
+1. The selected time window holds no cross-service trace. Widen the window, then open one trace you expect to span two services and confirm its child spans carry the parent from the other service.
+2. On Elasticsearch, OpenSearch or Cassandra, the dependency job is not running or has not written output for that window. Check whether `spark-dependencies` or an equivalent is scheduled and has finished successfully against your storage backend, then schedule it, or accept an empty view if you decide not to run it. The memory and Badger backends compute the links on request and need no job.
+3. The dependency query itself fails. Read the Jaeger log for errors when you open the view.
+
+An empty graph alone does not show that storage is healthy or unhealthy.
 
 ### The Jaeger Pod Is Not Running After the Helm Install
 
@@ -500,7 +508,7 @@ A vendor-hosted tracing service removes the storage and upgrade work this manual
 | `docker compose up -d` | Start the Compose lab instance |
 | `curl --fail http://localhost:16686/` | Confirm the UI answers |
 | `curl -s http://localhost:13133/status` | Confirm the health check reports healthy |
-| `curl -s http://localhost:8888/metrics \| grep otelcol_receiver_accepted_spans` | Confirm spans reach the receiver |
+| `curl -s http://localhost:8888/metrics \| grep otelcol_receiver_accepted_spans` | Confirm the receiver accepted spans |
 
 | Port | Purpose |
 | --- | --- |

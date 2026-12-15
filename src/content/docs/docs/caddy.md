@@ -10,7 +10,7 @@ Download the [Caddy PDF](/field-manuals/caddy.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers Caddy as a web server and reverse proxy: the Caddyfile, JSON config and admin API, automatic HTTPS with ACME and with Caddy's local CA, on-demand TLS, load balancing and health checks, headers, compression, redirects and static files, logs and metrics, custom builds, Kubernetes, security and running disconnected. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), certificates inside Kubernetes (see the [cert-manager Field Manual](/docs/cert_manager/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), PHP, layer 4 proxying, and Caddy as an ACME server. Read the [Networking Field Manual](/docs/networking/) and the [Docker Field Manual](/docs/docker/) first, and the [Kubernetes Field Manual](/docs/kubernetes/) for the Kubernetes path. To run Caddy now, go to [Deploy Caddy](#deploy-caddy). If a certificate or a request fails, go to [When It Breaks](#when-it-breaks). If you are new to Caddy, read [What It Is](#what-it-is) first.
+This manual shows you how to run Caddy as a reverse proxy with automatic HTTPS. You start with a local-CA lab on Docker Compose or Kubernetes, then configure public certificates, backend routing, monitoring and recovery. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), certificates inside Kubernetes (see the [cert-manager Field Manual](/docs/cert_manager/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), PHP, layer 4 proxying, and Caddy as an ACME server. Read the [Networking Field Manual](/docs/networking/) and the [Docker Field Manual](/docs/docker/) first, and the [Kubernetes Field Manual](/docs/kubernetes/) for the Kubernetes path. To run Caddy now, go to [Deploy Caddy](#deploy-caddy). If a certificate or a request fails, go to [When It Breaks](#when-it-breaks). If you are new to Caddy, read [What It Is](#what-it-is) first.
 
 It was written against **Caddy 2.11.9** (released 2026-11-05), the image `caddy:2.11.9`, and the builder image `caddy:2.11.9-builder` with **xcaddy v0.4.7**. The lab backend is `traefik/whoami:v1.12.0`, and the manifests were validated against Kubernetes 1.37 schemas with kubeconform v0.8.0. Caddy is not a CNCF-hosted project: it appears in the CNCF landscape with no maturity level. Every directive, option, default and command was checked against the Caddy documentation, the Caddy source at v2.11.9 and the project repositories on 2026-12-12, and the Compose lab was run on that date. The `$` is the shell prompt; do not type it. Examples use `example.com`, `example.internal` and the documentation range `192.0.2.0/24`.
 
@@ -38,7 +38,7 @@ The figure shows who connects to whom on that host, and where the data directory
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/caddy-light.svg" alt="Caddy serving app.example.com on one host. 1: a client connects to Caddy on port 443 for HTTPS; on port 80 Caddy answers with a 308 redirect to HTTPS. 2: Caddy forwards each request to the application at 127.0.0.1:8080. To get the certificate, Caddy places an ACME order with a public CA, Let's Encrypt by default, and the CA connects back to Caddy on port 80 or 443 to check the challenge. On the same host, Caddy keeps certificates, private keys and ACME account keys in its data directory, /data in the official image, and its admin API listens on localhost:2019, where only local processes such as caddy reload reach it." width="760" height="366" loading="lazy" />
   <img class="fig-d" src="/diagrams/caddy-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
-  <figcaption>Notice that the CA dials back into Caddy to check the challenge, so ports 80 and 443 must be reachable from the internet. Certificates live in the data directory, and only local processes reach the admin API.</figcaption>
+  <figcaption>Notice that the CA dials back into Caddy to check the HTTP-01 or TLS-ALPN-01 challenge, so port 80 or 443 must be reachable from the internet; the DNS-01 challenge needs no inbound connection. Certificates live in the data directory, and only local processes reach the admin API.</figcaption>
 </figure>
 
 The rest of this manual depends on six ideas:
@@ -50,13 +50,13 @@ The rest of this manual depends on six ideas:
 | JSON config | Caddy's native configuration. A **config adapter** converts a Caddyfile to JSON before Caddy runs it. |
 | Admin API | A REST API on `localhost:2019` by default. `caddy reload` and live changes go through it. |
 | Data directory | Where Caddy stores certificates, private keys, ACME account keys and its local CA. In the official image this is `/data`. Losing it means getting every certificate again. |
-| Local CA | A private CA that Caddy creates for itself. It signs certificates for names that cannot get a public certificate, such as `localhost`, IP addresses and names ending in `.internal`. |
+| Local CA | A private CA that Caddy creates for itself. By default it signs certificates for IP addresses and for local or internal names, such as `localhost` and names ending in `.internal`. |
 
 ## Deploy Caddy
 
 Caddy is a single binary, so it runs on a host, in a container, or as a Kubernetes workload. This section shows plain Kubernetes manifests and Docker Compose. Kubernetes with Helm does not apply: the Caddy project publishes no Helm chart for Caddy as a web server. Community charts on Artifact Hub, such as `alekc/caddy`, are maintained by individual contributors, and the `caddy-ingress-controller` chart belongs to an ingress project still marked work in progress (see [Run Caddy in Kubernetes](#run-caddy-in-kubernetes)).
 
-Both paths run the same design. Caddy terminates HTTPS for `app.example.internal` with a certificate from its local CA, proxies to a `whoami` backend that echoes the request it receives, and answers a health check and Prometheus metrics on a separate plain HTTP port, 8081. Because `.internal` names never get public certificates, the lab needs no DNS and no internet access. [With Docker Compose](#with-docker-compose) explains each line of the Caddyfile.
+Both paths run the same design. Caddy terminates HTTPS for `app.example.internal` with a certificate from its local CA, proxies to a `whoami` backend that echoes the request it receives, and answers a health check and Prometheus metrics on a separate plain HTTP port, 8081. Because `.internal` names never get public certificates, certificate issuance in this lab needs no public DNS record and no connection to a public CA. For disconnected use, preload the images and the validation schemas; the container or cluster network still resolves the backend's service name. [With Docker Compose](#with-docker-compose) explains each line of the Caddyfile.
 
 ### On Kubernetes With Manifests
 
@@ -257,16 +257,22 @@ spec:
 Three choices in this file matter for Caddy in particular:
 
 - **The PVC holds `/data`.** The local CA's root key and every certificate live there. With an `emptyDir`, each new pod creates a new root, and every client that trusted the old one fails. `fsGroup` makes the volume writable by the non-root user.
-- **One replica with the `Recreate` strategy.** A `ReadWriteOnce` volume attaches to one node at a time, so a rolling update would leave the new pod waiting for the old pod's volume. [Run Caddy in Kubernetes](#run-caddy-in-kubernetes) covers more replicas.
+- **One replica with the `Recreate` strategy.** `Recreate` avoids overlapping old and new Caddy pods. With a `ReadWriteOnce` volume, a rolling update can stall if the replacement lands on another node; pods on the same node may share the volume. `Recreate` trades that uncertainty for a short interruption during updates. [Run Caddy in Kubernetes](#run-caddy-in-kubernetes) covers more replicas.
 - **`/config` is an `emptyDir`.** Caddy writes an automatic copy of its last configuration there. The ConfigMap is the source of truth, so that copy can be lost.
 
-Validate the file offline before you apply it. This runs kubeconform in a container and needs no cluster:
+Validate the file before you apply it. This runs kubeconform in a container and contacts no cluster, but by default it pulls the image and downloads the Kubernetes schemas from GitHub:
 
 ```console
 $ docker run --rm -v "$PWD:/work:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.37.0 /work/caddy-manifests.yaml
 ```
 
-The summary reports 7 valid resources. Apply the file to your lab cluster:
+The summary reports 7 valid resources. For a disconnected run, preload the `ghcr.io/yannh/kubeconform:v0.8.0` image, and copy the `v1.37.0-standalone-strict` directory from the [`yannh/kubernetes-json-schema`](https://github.com/yannh/kubernetes-json-schema) repository into a `schemas` directory beside the manifest, so the path `schemas/v1.37.0-standalone-strict/deployment-apps-v1.json` exists. Then point `-schema-location` at the local copy:
+
+```console
+$ docker run --rm -v "$PWD:/work:ro" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.37.0 -schema-location '/work/schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json' /work/caddy-manifests.yaml
+```
+
+Apply the file to your lab cluster:
 
 ```console
 $ kubectl apply -f caddy-manifests.yaml
@@ -509,7 +515,7 @@ Caddy accepts configuration three ways, and mixing them causes confusion, so cho
 | JSON file | A program generates the configuration, or you need a setting the Caddyfile does not expose. | The complete model. `caddy run --config caddy.json` loads it. |
 | Admin API | A controller changes routes at runtime. | Changes live in memory and in the automatic copy in `/config`. A reload from a file replaces them. |
 
-The admin API listens on `localhost:2019`, so only processes on the same host, or in the same container, reach it. The `curl` commands below run on a host install; in the Compose lab use `docker compose exec caddy wget -qO- http://127.0.0.1:2019/config/` instead. Read the running configuration:
+The admin API listens on `localhost:2019`, so any process in Caddy's network namespace reaches it: on a host install, every local process; in Kubernetes, every container in the same Pod, not only the Caddy container. Keep untrusted workloads out of that boundary, or use the Unix socket described in [Secure the Server](#secure-the-server). The `curl` commands below run on a host install; in the Compose lab use `docker compose exec caddy wget -qO- http://127.0.0.1:2019/config/` instead. Read the running configuration:
 
 ```console
 $ curl -s http://localhost:2019/config/
@@ -525,7 +531,7 @@ When the API is your only source, `caddy run --resume` restarts Caddy from the a
 
 ## Get Certificates Automatically
 
-Automatic HTTPS is the reason most teams choose Caddy, and it is where most first-day failures happen. Caddy decides per name. A public DNS name, such as `app.example.com`, gets a certificate from a public ACME CA. A name that cannot get a public certificate (`localhost`, names ending in `.localhost`, `.local`, `.internal` or `.home.arpa`, and IP addresses) gets one from the local CA. For a public name, three things must be true before Caddy starts: the name's A or AAAA record points at the server, ports 80 and 443 are reachable from the internet and forwarded to Caddy, and the data directory is writable and persistent.
+Automatic HTTPS is the reason most teams choose Caddy, and it is where most first-day failures happen. Caddy decides per name. A public DNS name, such as `app.example.com`, gets a certificate from a public ACME CA. Local and internal names (`localhost`, names ending in `.localhost`, `.local`, `.internal` or `.home.arpa`) and IP addresses get one from the local CA by default. Some public CAs, including Let's Encrypt, now issue certificates for public IP addresses, but that needs an issuance configuration this manual does not cover. For a public name, three things must be true before Caddy starts: the name's A or AAAA record points at the server, at least one configured challenge can succeed (port 80 reachable for HTTP-01, port 443 for TLS-ALPN-01, or DNS-01 with no inbound connection), and the data directory is writable and persistent. A default web deployment exposes both ports anyway: 80 for redirects and HTTP-01, 443 for HTTPS and TLS-ALPN-01.
 
 ### How Caddy Proves It Controls a Name
 
@@ -796,9 +802,9 @@ Kubernetes routes outside traffic into a cluster through an **ingress controller
 For the cluster edge, use a maintained controller, such as [Traefik](/docs/traefik/) or an [Envoy](/docs/envoy/)-based Gateway API implementation, with cert-manager for certificates. Run Caddy as an ordinary workload behind a Service when one application needs its features, as the manifests in [Deploy Caddy](#deploy-caddy) do. Plan these points:
 
 - **More than one replica needs shared storage.** Replicas coordinate certificates only through the same storage. Mount a `ReadWriteMany` volume at `/data` in every replica, or let cert-manager issue the certificate into a Secret, mount it, and load it with `tls <cert_file> <key_file>`.
-- **Public ACME from inside a cluster** needs ports 80 and 443 reachable at the name, usually through a Service of type `LoadBalancer`.
+- **Public ACME from inside a cluster** needs the configured challenge to succeed: port 80 reachable at the name for HTTP-01 or port 443 for TLS-ALPN-01, usually through a Service of type `LoadBalancer`, or DNS-01 with no inbound port.
 - **Client addresses.** A `LoadBalancer` or `NodePort` Service with the default `externalTrafficPolicy: Cluster` replaces the client address with a node address. `externalTrafficPolicy: Local` keeps it.
-- **Probes.** Probe a dedicated health route, as port 8081 does in the lab. A probe on the site port also tests the backend and the certificate.
+- **Probes.** Probe a dedicated health route, as port 8081 does in the lab. A probe through the site's HTTPS route exercises its TLS handshake and backend routing, but kubelet HTTPS probes skip certificate verification. Check certificate trust and hostname validity with a verifying client, such as the lab's `curl --cacert` request.
 
 ## Reload, Upgrade and Back Up
 
@@ -891,7 +897,7 @@ $ docker compose logs --no-log-prefix caddy | grep '"level":"error"'
 
 ### Certificate Is Never Issued
 
-Clients get a handshake error or a browser warning for a public name, and the log shows errors from `tls.obtain` or `tls.issuance.acme`. The usual causes, in order: ports 80 and 443 are not reachable from the internet; DNS for the name points elsewhere (check AAAA records too); a rate limit was hit (error type `urn:ietf:params:acme:error:rateLimited`); or the data directory is not writable. Check what public DNS returns for the name:
+Clients get a handshake error or a browser warning for a public name, and the log shows errors from `tls.obtain` or `tls.issuance.acme`. The usual causes, in order: the challenge port (80 for HTTP-01, 443 for TLS-ALPN-01) is not reachable from the internet; DNS for the name points elsewhere (check AAAA records too); a rate limit was hit (error type `urn:ietf:params:acme:error:rateLimited`); or the data directory is not writable. Check what public DNS returns for the name:
 
 ```console
 $ dig +short app.example.com A app.example.com AAAA
@@ -997,7 +1003,7 @@ The log ends with `listen tcp :443: bind: address already in use`, or the same f
 $ sudo ss -ltnp 'sport = :443'
 ```
 
-Stop the other server, or move Caddy with `http_port` and `https_port`. Public ACME still needs ports 80 and 443 at the name, so forward them to Caddy's new ports.
+Stop the other server, or move Caddy with `http_port` and `https_port`. Public ACME with HTTP-01 or TLS-ALPN-01 still needs port 80 or 443 at the name, so forward them to Caddy's new ports.
 
 ## Choosing Caddy, nginx, HAProxy or Traefik
 

@@ -10,7 +10,7 @@ Download the [Zarf PDF](/field-manuals/zarf.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Zarf from install to upgrade: preparing a cluster with `zarf init`, writing and building a package, carrying it into a disconnected network, deploying and inspecting it, signing and verifying it, and repairing the failures people hit most. It leaves out custom init packages, published component imports, and the Go SDK. You need a working Kubernetes cluster and kubeconfig ([the Kubernetes manual](/docs/kubernetes/)) and a basic grasp of Helm charts ([the Helm manual](/docs/helm/)). If a deploy is failing now, go to [When It Breaks](#when-it-breaks). To ship your first package, read [What It Is](#what-it-is), then follow [Initialize a Cluster](#initialize-a-cluster), [Write a Package Definition](#write-a-package-definition), [Build Packages](#build-packages), and [Deploy Packages](#deploy-packages) in order.
+This manual is for an operator who builds Zarf packages on a connected network and deploys them to a disconnected one. It leaves out custom init packages, published component imports, and the Go SDK. You need a working Kubernetes cluster and kubeconfig ([the Kubernetes manual](/docs/kubernetes/)) and a basic grasp of Helm charts ([the Helm manual](/docs/helm/)).
 
 On 2026-12-12 its commands and flags were checked against the official documentation at [docs.zarf.dev](https://docs.zarf.dev) and the CLI reference at the v1.1.0 tag. It was written against **Zarf v1.1.0** (released 2026-12-03) and the **v1beta1** package schema that became the default in v1.0.0 (released 2026-11-10). The proxy registry mode and default NodePort details were updated 2026-12-14 against the v1.1.0 source.
 
@@ -18,7 +18,7 @@ On 2026-12-12 its commands and flags were checked against the official documenta
 
 Zarf is an open source package manager for delivering Kubernetes software into an air gap: a network with no route to the internet. A normal cluster pulls images from Docker Hub, charts from a Helm repository, and code from GitHub at the moment it needs them. A disconnected cluster cannot, so every one of those pulls fails.
 
-Zarf moves all of those pulls to build time. This manual calls the network with internet access the **connected side** and the disconnected network the **far side**. On the connected side, `zarf package create` reads a definition file, `zarf.yaml`, and downloads every chart, manifest, image, and Git repository it names into one compressed file, the **package**. You carry that one file across the gap on whatever media you have ([the Moving Data manual](/docs/moving_data/) covers checksummed transfer). On the far side, `zarf package deploy` installs it with no network access at all.
+Zarf moves all of those pulls to build time. This manual calls the network with internet access the **connected side** and the disconnected network the **far side**. On the connected side, `zarf package create` reads a definition file, `zarf.yaml`, and downloads every chart, manifest, image, and Git repository it names into one compressed file, the **package**. You carry that one file across the gap on whatever media you have ([the Moving Data manual](/docs/moving_data/) covers checksummed transfer). On the far side, `zarf package deploy` installs it without internet access. The deploying host and the cluster still need their local connections: the Kubernetes API, the in-cluster registry, and any other internal service the package uses.
 
 The rest of the manual depends on five ideas:
 
@@ -243,20 +243,20 @@ components:
           name: podinfo
           version: 6.4.0
         valuesFiles:
-          - path: chart-values.yaml
+          - path: chart-values.yaml              # <6>
         values:
-          - sourcePath: ".site.message"          # <6>
+          - sourcePath: ".site.message"          # <7>
             targetPath: ".ui.message"
     manifests:
       - name: extras
         namespace: web
-        enableTemplating: true                   # <7>
+        enableTemplating: true                   # <8>
         files:
           - configmap.yaml
     images:
-      - name: ghcr.io/stefanprodan/podinfo:6.4.0 # <8>
+      - name: ghcr.io/stefanprodan/podinfo:6.4.0 # <9>
   - name: debug-tools
-    optional: true                               # <9>
+    optional: true                               # <10>
     images:
       - name: docker.io/library/busybox:1.37.0
 ```
@@ -266,16 +266,23 @@ components:
 - `<3>` Default package values, in a file beside `zarf.yaml`. Deploy-time values override them.
 - `<4>` Components deploy in the order listed.
 - `<5>` Each chart has exactly one source: `helmRepository`, `oci`, `git`, or `local`. Zarf downloads it at create time and carries it inside the package.
-- `<6>` Maps the package value `.site.message` onto the chart value `.ui.message`.
-- `<7>` Turns on Go templating for this manifest. Zarf replaces `{{ .Values.site.message }}` in `configmap.yaml` with the package value at deploy time.
-- `<8>` The image list is what crosses the air gap. An image not listed here does not exist on the far side. Zarf pulls each image from its registry; `source: daemon` takes it from the local Docker Engine (25.0.0 or later) instead.
-- `<9>` In v1beta1, components are required unless marked `optional: true`.
+- `<6>` A Helm values file for the chart, in a file beside `zarf.yaml`. Zarf carries it inside the package, so its settings are fixed at build time. Use it for chart settings the deployer never changes.
+- `<7>` Maps the package value `.site.message` onto the chart value `.ui.message`.
+- `<8>` Turns on Go templating for this manifest. Zarf replaces `{{ .Values.site.message }}` in `configmap.yaml` with the package value at deploy time.
+- `<9>` The image list is what crosses the air gap. An image not listed here does not exist on the far side. Zarf pulls each image from its registry; `source: daemon` takes it from the local Docker Engine (25.0.0 or later) instead.
+- `<10>` In v1beta1, components are required unless marked `optional: true`.
 
-The matching `values.yaml`:
+The matching `values.yaml` holds the package values that a deployer can override:
 
 ```yaml
 site:
   message: "Hello from the far side"
+```
+
+The matching `chart-values.yaml` holds the fixed chart setting, here two replicas of podinfo:
+
+```yaml
+replicaCount: 2
 ```
 
 A template in a manifest reads the value with Go template syntax:
@@ -417,6 +424,8 @@ $ zarf package list
 ## Deploy Packages
 
 You deploy on the far side, against an initialized cluster. Zarf pushes the images into the cluster's registry, installs the charts and manifests, and records what it deployed in a Secret in the `zarf` namespace.
+
+A component can also run **actions**: arbitrary shell commands that its definition declares for create, deploy or remove time, under `onCreate`, `onDeploy` and `onRemove`. Deploy actions run on the deploying host with the same access as the `zarf` binary, so they can change things outside the cluster. Read them in the output of `zarf package inspect definition` before you deploy a package you did not write.
 
 Deploy a package tarball:
 
@@ -638,7 +647,7 @@ The tunnel stays open while the command runs. Press `Ctrl-C` to close it.
 
 ## Remove Packages and Zarf
 
-When an application is no longer needed, remove its package. Removal runs the package's remove actions (commands the definition can run during `zarf package remove`, under `onRemove`) and uninstalls its charts.
+When an application is no longer needed, remove its package. Removal runs the package's `onRemove` actions and uninstalls its charts.
 
 :::caution
 Removing a package deletes the workloads it deployed. Data in PersistentVolumeClaims may survive, but the services stop.
@@ -668,7 +677,7 @@ $ zarf destroy --confirm
 
 ## Upgrade Zarf in an Air Gap
 
-Upgrading Zarf itself means replacing two things: the `zarf` CLI and the init package in the cluster. They are versioned together, and a mismatched pair is the most common upgrade failure. Upgrade both together. Everyone who deploys to the same cluster upgrades at the same time.
+Upgrading Zarf itself means replacing two things: the `zarf` CLI and the init package in the cluster. They are versioned together, and a mismatched pair causes upgrade failures, so check both versions when an upgrade fails. Upgrade both together. Everyone who deploys to the same cluster upgrades at the same time.
 
 :::caution
 From v1.0, Zarf compresses the Secrets that record deployed packages. CLIs older than v1.0 cannot read them, so an old CLI fails against a cluster that a v1.x CLI has touched. Upgrade every operator's CLI before the first v1.x deploy to a shared cluster.
@@ -714,7 +723,7 @@ Each entry starts with what you see, then gives the likely causes, the command t
 
 Symptom: the deploy fails immediately, unable to reach a cluster or to find Zarf's state in it.
 
-Cause: the kubeconfig points at the wrong cluster, or the cluster was never initialized. The first cause is most common on a laptop that has contexts for several clusters.
+Causes to check: the kubeconfig points at the wrong cluster, which is easy to do on a laptop that has contexts for several clusters, or the cluster was never initialized.
 
 Check which cluster the kubeconfig points at:
 
@@ -827,21 +836,21 @@ Read the pod's events. The failed pull names the image and the error:
 $ zarf tools kubectl describe pod <pod> -n <namespace>
 ```
 
-Print only the image the pod is trying to pull:
+Print the images the pod is trying to pull, including init containers:
 
 ```console
-$ zarf tools kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.containers[*].image}'
+$ zarf tools kubectl get pod <pod> -n <namespace> -o jsonpath='{.spec.initContainers[*].image}{"\n"}{.spec.containers[*].image}'
 ```
 
-If the image still names its original registry, such as `ghcr.io`, the agent did not rewrite it (cause 2). If it names the Zarf registry with a `-zarf-` tag, the image is missing from the registry (cause 1).
+If the image still names its original registry, such as `ghcr.io`, the agent did not rewrite it (cause 2). If it names the Zarf registry with a `-zarf-` tag, the agent did rewrite it. That alone does not prove the image is missing: the pull error in the events tells you which. `manifest unknown` or `not found` points at a missing image or tag (cause 1); an authentication, TLS or connection error points at the path between the node and the registry, which [`zarf init` Stalls at the Seed Registry](#zarf-init-stalls-at-the-seed-registry) and [Image Pushes Fail or Slow Down During a Deploy](#image-pushes-fail-or-slow-down-during-a-deploy) cover. Repair that path instead of rebuilding.
 
-For cause 1, check whether the image is in the registry at all:
+For cause 1, check for the exact rewritten tag, not only the repository. With the registry tunnel from [The Internal Registry and the Agent](#the-internal-registry-and-the-agent) open, list the tags in the repository the pod names:
 
 ```console
-$ zarf tools registry catalog
+$ zarf tools registry ls 127.0.0.1:<tunnel-port>/<repository>
 ```
 
-Add the missing image to the component's `images` list, rebuild on the connected side, carry the new package across, and deploy it again:
+Rebuild only after you confirm the tag the pod needs is absent. Add the missing image to the component's `images` list, rebuild on the connected side, carry the new package across, and deploy it again:
 
 ```console
 $ zarf package create . --confirm
@@ -929,13 +938,25 @@ See what Zarf recorded as deployed:
 $ zarf package list
 ```
 
-Fix: run the identical deploy command again. Image pushes are safe to repeat, and charts that already exist get a Helm upgrade instead of a second install:
+Record which components completed. Before you retry, read the package's deployment actions and chart hooks:
+
+```console
+$ zarf package inspect definition <package.tar.zst>
+```
+
+Image pushes are safe to repeat, and charts that already exist get a Helm upgrade instead of a second install. Actions and hooks are different: they can run arbitrary commands, and running one twice can repeat a change outside the cluster. When they are safe to replay, run the identical deploy command again:
 
 ```console
 $ zarf package deploy <package.tar.zst> --confirm
 ```
 
-If the package state is too damaged to reach a working result, remove the package and deploy it fresh:
+When they are not, follow the package's own recovery procedure for the partial changes. Removing the package and deploying it fresh is not a general repair: removal runs `onRemove` actions and chart hooks and can delete resources that hold data. Before you remove it, find which resources own persistent data and take the backup they need.
+
+:::caution
+The next command deletes the workloads the package deployed and runs its remove actions.
+:::
+
+Remove the package:
 
 ```console
 $ zarf package remove <name> --confirm

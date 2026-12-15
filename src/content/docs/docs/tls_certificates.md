@@ -10,7 +10,7 @@ Download the [TLS and Certificates PDF](/field-manuals/tls_certificates.pdf) for
 
 ## About This Manual
 
-This manual covers server TLS certificates on hosts you run: what a certificate and a chain are, how to read one, how to make keys, requests and a small private certificate authority with `openssl`, how to make a host trust that authority, how to convert between file formats, how to probe a live server, how long public certificates may now live, and how to watch for expiry. It leaves out client certificates and CA hierarchy design (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)), running certificates inside Kubernetes (see the [cert-manager Field Manual](/docs/cert_manager/)), SSH certificates (see the [SSH Field Manual](/docs/ssh/)), signing container images (see the [Cosign Field Manual](/docs/cosign/)) and the underlying primitives (see the [Cryptography Field Manual](/docs/cryptography/)). If a connection is failing now, go straight to [When It Breaks](#when-it-breaks). To issue a certificate for an internal service, start at [Creating Keys and Certificate Requests](#creating-keys-and-certificate-requests).
+Use this manual to inspect, issue and troubleshoot server TLS certificates on hosts you run: read a certificate and its chain, make keys, requests and a small private certificate authority with `openssl`, make hosts trust it, probe a live server and watch for expiry. If a connection is failing now, go straight to [When It Breaks](#when-it-breaks). To issue a certificate for an internal service, start at [Creating Keys and Certificate Requests](#creating-keys-and-certificate-requests). Client certificates and CA hierarchies ([the mTLS and X.509 Field Manual](/docs/mtls_x509/)), certificates inside Kubernetes ([the cert-manager Field Manual](/docs/cert_manager/)), SSH certificates ([the SSH Field Manual](/docs/ssh/)) and image signing ([the Cosign Field Manual](/docs/cosign/)) have their own manuals.
 
 It was written against **OpenSSL 3.5 LTS** (3.5.10, released 2026-12-01 and supported until 2030-04-08), the series most current Linux distributions ship. Every command also runs unchanged on the 4.1 feature series (4.1.1, released 2026-12-01). The protocol reference is TLS 1.3 as specified in RFC 9846 (July 2026), which replaced RFC 8446. Commands, flags and certificate rules were checked against the OpenSSL manual pages, the RFCs, the CA/Browser Forum Baseline Requirements and Let's Encrypt announcements on 2026-12-09. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Example names use `example.test` and addresses come from the documentation range `192.0.2.0/24`.
 
@@ -28,7 +28,7 @@ Here is what happens when you open `https://portal.example.test`:
 4. The client walks the chain from the server's certificate (the **leaf**) up to a **root** CA certificate in its **trust store**, the local list of roots it trusts. It checks every signature. It checks that today falls inside each certificate's validity dates. It checks that `portal.example.test` appears in the leaf's **Subject Alternative Name (SAN)** list.
 5. If every check passes, both sides derive session keys and the encrypted conversation begins.
 
-Every failure in this manual is one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match. The figure shows where each of those checks sits.
+Most failures in this manual are one of those checks failing: a missing intermediate, a root the client does not trust, a name not in the SAN list, a date outside the window, or a key that does not match. Protocol negotiation and loading local files (an encrypted key, an unsupported PKCS#12 format) can fail before those checks run, and [When It Breaks](#when-it-breaks) covers those too. The figure shows where each certificate check sits.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/tls_certificates-light.svg" alt="How a client decides to trust a server certificate. 1: the client hello names the host it wants, portal.example.test, through SNI, and the server picks the leaf certificate for that name. The server sends the leaf and the intermediate CA certificate; it keeps the private key, which never leaves the server and must match the public key in the leaf. 2: the client checks that the name is in the leaf's SAN list and that today is inside its validity dates, then follows the leaf's issuer to the intermediate and checks its signature. 3: it follows the intermediate's issuer to a root CA certificate that is already in the client's trust store. If any link is missing, untrusted, expired or for the wrong name, the connection fails." width="760" height="376" loading="lazy" />
@@ -78,7 +78,7 @@ These fields decide whether a certificate works:
 
 | Field | Why It Matters |
 | --- | --- |
-| Subject Alternative Name | The only names and IP addresses clients accept. Modern clients ignore the Common Name (CN) in the Subject for name matching (RFC 9525), so a name that appears only in the CN fails. |
+| Subject Alternative Name | The names and IP addresses clients match. Browsers and other clients that follow RFC 9525 ignore the Common Name (CN) in the Subject, so a name that appears only in the CN fails there. Put every name in the SAN of every certificate you issue, even though some older checkers, including OpenSSL's own hostname check, still fall back to the CN. |
 | Validity (Not Before, Not After) | Outside this window, nothing else matters. Check the client's clock too. |
 | Issuer | Must match the Subject of the next certificate up the chain, ending at a root the client trusts. |
 | Key Usage | What the key may do. A server leaf needs `digitalSignature`. `keyEncipherment` matters only for RSA keys used with TLS 1.2 RSA key exchange. A CA needs `keyCertSign`. |
@@ -167,10 +167,16 @@ $ openssl req -in server.csr -noout -text
 Create a self-signed certificate and its key in one command, for a quick local test. `-noenc` leaves the key unencrypted. It replaced `-nodes`, which still works but is deprecated:
 
 ```console
-$ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -keyout server.key -out server.pem -days 30 -noenc -subj "/CN=portal.example.test" -addext "subjectAltName=DNS:portal.example.test"
+$ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -keyout server.key -out server.pem -days 30 -noenc -subj "/CN=portal.example.test" -addext "subjectAltName=DNS:portal.example.test" -addext "basicConstraints=critical,CA:FALSE"
 ```
 
-`openssl req -x509` marks every certificate it makes `CA:TRUE`, including this one. That is acceptable for a short test. For anything longer lived, issue the leaf from a CA, as the next section shows.
+`openssl req -x509` takes its default extensions from the `openssl.cnf` it loads, and the stock file marks the certificate `CA:TRUE`. The `basicConstraints` line above overrides that, because `-addext` replaces an extension of the same name. Confirm what you got:
+
+```console
+$ openssl x509 -in server.pem -noout -ext basicConstraints
+```
+
+A self-signed certificate is fine for a short test. For anything longer lived, issue the leaf from a CA, as the next section shows.
 
 ## Running a Minimal Private CA
 
@@ -200,7 +206,7 @@ Create the server CSR with its SANs:
 $ openssl req -new -key server.key -out server.csr -subj "/CN=portal.example.test" -addext "subjectAltName=DNS:portal.example.test,IP:192.0.2.10"
 ```
 
-Write the extensions the signed certificate must carry. Signing does not copy extensions from the CSR unless you tell it to, and it does not add the key identifiers unless you ask:
+Write the extensions the signed certificate must carry. Signing does not copy extensions from the CSR unless you tell it to. OpenSSL 3.2 and later add the key identifiers by default; listing them here documents the profile you intend, so a reviewer can read it in one place:
 
 ```ini
 # server.ext
@@ -219,6 +225,12 @@ $ openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -day
 ```
 
 Instead of an extensions file, `-copy_extensions copy` carries the CSR's own extensions into the certificate. Use it only when you trust whoever wrote the CSR, because the requester then chooses the names and purposes.
+
+Check the extensions the certificate actually carries:
+
+```console
+$ openssl x509 -in server.pem -noout -ext basicConstraints,keyUsage,extendedKeyUsage,subjectAltName
+```
 
 Prove the result verifies under strict rules, the same rules Python and other strict clients apply:
 
@@ -268,11 +280,25 @@ Remove that trust again on macOS:
 $ sudo security remove-trusted-cert -d ca.pem
 ```
 
-Prove the system trust store now trusts your chain. With no `-CAfile`, OpenSSL uses the system trust store:
+Each check below covers only the client it names; a pass for one does not prove another application on the host trusts the root. On Linux, test the distribution's OpenSSL. With no `-CAfile`, it reads the default locations of its build, which on Debian, Ubuntu, RHEL and Fedora are the store you rebuilt above:
 
 ```console
 $ openssl verify server.pem
 ```
+
+That default comes from the build's `OPENSSLDIR`, unless the `SSL_CERT_FILE` or `SSL_CERT_DIR` environment variable overrides it. Print the directory to see which store an `openssl` binary reads:
+
+```console
+$ openssl version -d
+```
+
+On macOS, the keychain serves Safari and other programs that use Apple's trust service. Test that trust with `security`:
+
+```console
+$ security verify-cert -c server.pem -p ssl -s portal.example.test
+```
+
+An OpenSSL installed separately on macOS, for example from Homebrew, reads its own `cert.pem` under its `OPENSSLDIR`, not the keychain. Test it with `-CAfile ca.pem`, or add the root to that build's store as its documentation describes.
 
 Language runtimes and containers may ignore the system trust store:
 
@@ -326,7 +352,7 @@ Files on disk tell you what the server should send. A live probe tells you what 
 | --- | --- |
 | `-servername <name>` | Sets SNI. Without it, many servers return a default certificate and your diagnosis is wrong. |
 | `-showcerts` | Prints the full chain the server sent, not only the leaf. |
-| `-verify_hostname <name>` | Checks the leaf against the name, the way a browser does. |
+| `-verify_hostname <name>` | Checks the leaf against the name. OpenSSL falls back to the CN when the leaf has no DNS SAN, which browsers do not, so read the SAN list as well when you test for browsers. |
 | `-verify_return_error` | Stops the handshake on a verification failure instead of printing the error and continuing. |
 | `-tls1_3`, `-tls1_2` | Forces one protocol version, to test what the server supports. |
 | `-alpn <list>` | Offers ALPN protocols and shows which one the server picks. |
@@ -403,7 +429,7 @@ Choose the alert threshold first, from the renewal schedule. Let's Encrypt advis
 - A 90-day certificate renews with 30 days left, so alert at 14 days (1209600 seconds).
 - A 45-day certificate renews with 15 days left. A 30-day alert fires on every healthy certificate, so alert at 7 days (604800 seconds).
 
-The commands below use 30 days (2592000 seconds). Replace that number with your threshold in seconds.
+The commands below use 14 days (1209600 seconds), the alert for a 90-day certificate. Replace that number with your own threshold in seconds.
 
 Print a certificate file's expiry:
 
@@ -411,10 +437,10 @@ Print a certificate file's expiry:
 $ openssl x509 -in cert.pem -noout -enddate
 ```
 
-Exit with a nonzero status if the certificate expires within 30 days. Scripts use this form. It prints `Certificate will expire` (exit 1) or `Certificate will not expire` (exit 0):
+Exit with a nonzero status if the certificate expires within 14 days. Scripts use this form. It prints `Certificate will expire` (exit 1) or `Certificate will not expire` (exit 0). It reads only the first certificate in the file, and it also exits nonzero when it cannot read the file at all:
 
 ```console
-$ openssl x509 -in cert.pem -noout -checkend 2592000
+$ openssl x509 -in cert.pem -noout -checkend 1209600
 ```
 
 Check a live endpoint's expiry:
@@ -423,10 +449,53 @@ Check a live endpoint's expiry:
 $ openssl s_client -connect portal.example.test:443 -servername portal.example.test </dev/null 2>/dev/null | openssl x509 -noout -enddate
 ```
 
-Search a directory tree and name every certificate that expires within 30 days:
+To check a whole directory tree, use a script that reads every certificate in each file, including bundles, and keeps files it cannot read apart from certificates that expire. Save it as `check_cert_expiry.sh`:
+
+```sh
+#!/bin/sh
+# Usage: check_cert_expiry.sh <directory> <threshold-seconds>
+# Prints EXPIRING for each certificate inside the threshold and UNREADABLE for
+# each file or certificate it cannot parse. Exits 1 if it printed either.
+dir=$1
+threshold=$2
+work=$(mktemp -d) || exit 2
+trap 'rm -rf "$work"' EXIT
+find "$dir" -type f -name '*.pem' > "$work/files"
+status=0
+while IFS= read -r file; do
+  rm -f "$work"/cert.*
+  # Write each certificate in the file to its own file; keys are skipped.
+  if ! awk -v out="$work/cert." '
+      /-----BEGIN CERTIFICATE-----/ { n++; inside = 1 }
+      inside { print > (out n) }
+      /-----END CERTIFICATE-----/ { inside = 0; close(out n) }
+    ' "$file"; then
+    echo "UNREADABLE: $file"
+    status=1
+    continue
+  fi
+  set -- "$work"/cert.*
+  if [ ! -e "$1" ]; then
+    echo "SKIPPED (no certificate): $file"
+    continue
+  fi
+  for cert in "$@"; do
+    if ! openssl x509 -in "$cert" -noout 2>/dev/null; then
+      echo "UNREADABLE: $file (certificate ${cert##*.})"
+      status=1
+    elif ! openssl x509 -in "$cert" -noout -checkend "$threshold" >/dev/null; then
+      echo "EXPIRING: $file (certificate ${cert##*.}, $(openssl x509 -in "$cert" -noout -enddate))"
+      status=1
+    fi
+  done
+done < "$work/files"
+exit "$status"
+```
+
+Run it against a directory with your threshold. A file that holds only a key is reported as skipped and does not fail the run:
 
 ```console
-$ find /etc/ssl/local -name '*.pem' -exec sh -c 'openssl x509 -in "$1" -noout -checkend 2592000 >/dev/null 2>&1 || echo "EXPIRING: $1"' _ {} \;
+$ sh check_cert_expiry.sh /etc/ssl/local 1209600
 ```
 
 ## When It Breaks
@@ -443,7 +512,7 @@ See what the server sends:
 $ openssl s_client -connect portal.example.test:443 -servername portal.example.test -showcerts </dev/null
 ```
 
-One certificate in the output means the server leaves out its intermediate. Fix the server's chain file: the leaf first, then the intermediates, concatenated. A full chain that ends in an unfamiliar root means the client is missing the CA. Add it as in [Adding a CA to a Trust Store](#adding-a-ca-to-a-trust-store), then prove it:
+Read the leaf's `issuer` and its Authority Key Identifier, then work out which CA signed it. A leaf signed directly by a root, as in [Running a Minimal Private CA](#running-a-minimal-private-ca), needs no intermediate, so one certificate in the output is correct there. When the issuer is an intermediate the client does not already have and the server sent only the leaf, the server leaves out its intermediate. Fix the server's chain file: the leaf first, then the intermediates, concatenated. Several certificates in the output do not prove the chain is right either; verify it against the root the client should use. When the chain ends in a root the client lacks, decide separately whether that root deserves trust, from its owner and not from the server that presented it. Only then add it as in [Adding a CA to a Trust Store](#adding-a-ca-to-a-trust-store), and prove the chain:
 
 ```console
 $ openssl verify -CAfile ca.pem server.pem
@@ -451,7 +520,7 @@ $ openssl verify -CAfile ca.pem server.pem
 
 ### Hostname Mismatch
 
-Symptom: verify code 62, or a client error that lists the certificate's names. The name you connected to is not in the SAN list. A matching CN does not count.
+Symptom: verify code 62, or a client error that lists the certificate's names. The name you connected to is not in the SAN list. Browsers and RFC 9525 clients ignore a matching CN, though OpenSSL's `-verify_hostname` check can still accept one, so a certificate can pass `openssl` and fail in a browser.
 
 Read the SANs:
 
@@ -657,7 +726,7 @@ Export the bundle again with current OpenSSL so later imports do not need the fl
 | ECDSA P-256 key | `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out server.key` |
 | CSR with SANs | `openssl req -new -key server.key -out server.csr -subj "/CN=<name>" -addext "subjectAltName=DNS:<name>"` |
 | Sign a CSR | `openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 90 -extfile server.ext -out server.pem` |
-| Expires within 30 days? | `openssl x509 -in cert.pem -noout -checkend 2592000` |
+| Expires within 14 days? | `openssl x509 -in cert.pem -noout -checkend 1209600` |
 | Served expiry | `openssl s_client -connect <host>:443 -servername <host> </dev/null 2>/dev/null \| openssl x509 -noout -enddate` |
 | Key matches certificate? | Compare `openssl x509 -in cert.pem -noout -pubkey \| openssl sha256` with `openssl pkey -in server.key -pubout \| openssl sha256` |
 | Test a TLS version | `openssl s_client -connect <host>:443 -servername <host> -tls1_2 -brief </dev/null` |
@@ -681,6 +750,7 @@ Export the bundle again with current OpenSSL so later imports do not need the fl
 ## Sources
 
 - [OpenSSL 3.5 manual pages](https://docs.openssl.org/3.5/man1/openssl-x509/): `openssl-x509`, `openssl-req`, `openssl-verify`, `openssl-s_client`, `openssl-pkcs12` and `openssl-verification-options`, the reference for every command and verify code above.
+- [OpenSSL 3.5 `X509_check_host`](https://docs.openssl.org/3.5/man3/X509_check_host/): the hostname check falls back to the subject DN when no SAN of the right type is present.
 - [OpenSSL releases](https://openssl-library.org/source/): supported series, current versions, release and end-of-support dates.
 - [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280): the X.509 certificate profile, extensions and path validation.
 - [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846): TLS 1.3, obsoleting RFC 8446 and RFC 5246.

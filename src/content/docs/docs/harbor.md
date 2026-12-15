@@ -249,16 +249,16 @@ $ sudo docker compose up -d
 
 Upgrading means stopping, backing up, and letting the new `prepare` image migrate `harbor.yml`; core migrates the database schema when it starts. Migration to v2.16.0 is supported from v2.14.0 and later; older installs step through intermediate versions. v2.16.0 also moves the bundled database from PostgreSQL 15 to PostgreSQL 18: the database container runs `pg_upgrade` on its first start, so the backup below is the only way back. An external PostgreSQL is yours to upgrade separately.
 
-Stop the old instance:
+These steps use absolute paths so that no step depends on the directory you are in. `/opt/harbor` stands for the `harbor/` directory the installer unpacked, `/data` for `data_volume`, and `/backup` for your backup location; substitute your own. Stop the old instance:
 
 ```console
-$ sudo docker compose down
+$ sudo docker compose -f /opt/harbor/docker-compose.yml down
 ```
 
-Keep the old install directory:
+With the containers stopped, move the old install directory to the backup location:
 
 ```console
-$ sudo mv harbor /backup/harbor
+$ sudo mv /opt/harbor /backup/harbor
 ```
 
 Keep the database:
@@ -267,13 +267,37 @@ Keep the database:
 $ sudo cp -r /data/database /backup/
 ```
 
-Unpack the new installer, then migrate the old configuration file in place:
+Unpack the new installer into `/opt`, which creates a new `/opt/harbor`:
+
+```console
+$ sudo tar xzvf harbor-offline-installer-v2.16.0-amd64.tgz -C /opt
+```
+
+Migrate the old configuration file in place:
 
 ```console
 $ sudo docker run -it --rm -v /:/hostfs goharbor/prepare:v2.16.0 migrate -i /backup/harbor/harbor.yml
 ```
 
-Copy the migrated `harbor.yml` into the new `harbor/` directory and run `./install.sh` as before. A failed schema migration shows in `core.log`. Harbor does not support downgrades, so the rollback is: `docker compose down`, remove the new directory, restore the backed-up directory and `/data/database`, and run the old `./install.sh`.
+Copy the migrated `harbor.yml` into the new install directory:
+
+```console
+$ sudo cp /backup/harbor/harbor.yml /opt/harbor/harbor.yml
+```
+
+Change to the new install directory:
+
+```console
+$ cd /opt/harbor
+```
+
+Run the installer as before:
+
+```console
+$ sudo ./install.sh --with-trivy
+```
+
+A failed schema migration shows in `core.log`. Harbor does not support downgrades, so the rollback is: stop the new instance with `docker compose -f /opt/harbor/docker-compose.yml down`, remove `/opt/harbor`, move `/backup/harbor` back to `/opt/harbor`, restore `/backup/database` to `/data/database`, and run the old `install.sh` from `/opt/harbor`.
 
 ## TLS and a Private CA
 
@@ -430,7 +454,7 @@ List robots:
 $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/robots
 ```
 
-Delete one by ID. The credential stops working at once, so update any pipeline that uses it first:
+Delete one by ID. Deletion stops any new authentication with the robot's secret, so update any pipeline that uses it first. Registry bearer tokens already issued to the robot stay usable until they expire (`token_expiration`, 30 minutes by default). For a compromised robot, include that lifetime in containment, and check access both with a fresh login and from an existing session:
 
 ```console
 $ curl -u admin:<password> -X DELETE https://registry.example.test/api/v2.0/robots/<robot-id>
@@ -773,7 +797,7 @@ $ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT https://re
 ```
 
 :::caution
-`delete_untagged` removes every untagged artifact, including the previous digest of each tag you re-pushed and any artifact a deployment still references by digest. Protect what must survive untagged with a retain-always retention rule, and dry run first. Stopping a running GC does not restore what it already removed.
+`delete_untagged` removes every untagged artifact, including the previous digest of each tag you re-pushed and any artifact a deployment still references by digest. A retention keep rule governs retention jobs only; GC does not consult it, so it does not exempt an untagged artifact from this option. Disable untagged deletion while required digests remain untagged, or tag them (with a tag immutability rule that protects the tag) before you enable it. Dry run first, and check the dry-run output against your deployed and rollback digests. Stopping a running GC does not restore what it already removed.
 :::
 
 A **quota** caps the storage a project may use. The default for new projects is set in Administration, Project Quotas (`-1` is unlimited); a per-project value overrides it. Usage counts a blob once per project, so a layer shared by two projects counts in both and the total can exceed real disk use. When a push would cross the limit, Harbor rejects the manifest upload and the client reports the quota error; with concurrent pushes, the rejection lands on whichever manifest arrives last.
@@ -802,16 +826,16 @@ Put Harbor in read-only mode first so the database and the blobs agree. Pulls co
 $ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT https://registry.example.test/api/v2.0/configurations -d '{"read_only":"true"}'
 ```
 
-On a compose host, stop the containers to get a consistent copy of the database:
+On a compose host, these steps use `/opt/harbor` for the install directory, `/data` for `data_volume` and `/backup` for the backup location, as in [Upgrade a Single-Host Install](#upgrade-a-single-host-install). Stop the containers to get a consistent copy of the database:
 
 ```console
-$ sudo docker compose down
+$ sudo docker compose -f /opt/harbor/docker-compose.yml down
 ```
 
-Copy the install directory:
+With the containers stopped, copy the install directory:
 
 ```console
-$ sudo cp -a harbor /backup/harbor
+$ sudo cp -a /opt/harbor /backup/harbor
 ```
 
 Copy the whole data volume:
@@ -823,7 +847,7 @@ $ sudo cp -a /data /backup/data
 Start again:
 
 ```console
-$ sudo docker compose up -d
+$ sudo docker compose -f /opt/harbor/docker-compose.yml up -d
 ```
 
 Leave read-only mode:
@@ -832,7 +856,7 @@ Leave read-only mode:
 $ curl -u admin:<password> -H 'Content-Type: application/json' -X PUT https://registry.example.test/api/v2.0/configurations -d '{"read_only":"false"}'
 ```
 
-Restore is the upgrade rollback procedure: `docker compose down`, remove the broken `harbor/` directory, put the backed-up directory and `/data` back, and run `./install.sh` from the restored directory. Restore a database only into the Harbor release that wrote it; schema migrations run forward, never back.
+Restore follows the upgrade rollback procedure: stop the instance with `docker compose -f /opt/harbor/docker-compose.yml down`, remove the broken `/opt/harbor`, copy `/backup/harbor` and `/backup/data` back to `/opt/harbor` and `/data`, and run `./install.sh` from `/opt/harbor`. Restore a database only into the Harbor release that wrote it; schema migrations run forward, never back.
 
 On Kubernetes, Harbor documents backup with Velero ([the Velero manual](/docs/velero/)). Exclude the cache from the backup; the names below are the chart defaults for a release called `harbor`. Label the cache pod:
 
@@ -916,7 +940,12 @@ The chart's PersistentVolumeClaims (PVCs, the requests for storage) are the usua
 $ kubectl -n harbor describe pvc
 ```
 
-Fix the storage class or size in your values file and run `helm upgrade` again; a typo on first install needs this fix rather than a reinstall, since the chart does not recreate existing PVCs.
+The fix depends on the claim's state, because Kubernetes does not let an update change an existing claim's storage class, and `helm upgrade` does not get around that:
+
+- **The named StorageClass is missing.** Create the intended class, or correct the class in your values file so new claims use it.
+- **An unbound claim from a failed first install names the wrong class.** Confirm that it is `Pending`, has no bound volume and holds no data. Then delete that claim, correct the values file, and run `helm upgrade` so the chart creates it again. A claim from a StatefulSet's volume template is recreated only after you also delete and recreate that StatefulSet with the corrected template.
+- **A bound claim names the wrong class.** Plan a storage migration to a new claim; do not delete a bound claim to fix a typo.
+- **The size is wrong.** A larger size works only when the StorageClass sets `allowVolumeExpansion: true`. Kubernetes rejects a smaller size.
 
 ### Harbor Reports Unhealthy or the Portal Does Not Load
 
@@ -970,16 +999,24 @@ Check the robot: disabled, expired, or missing `pull`. Robots expire after 30 da
 $ curl -s -u admin:<password> 'https://registry.example.test/api/v2.0/robots?q=name%3Dteam%2Bci-push'
 ```
 
-Test the credential itself; a wrong secret or a username without the `robot$` prefix fails here:
+Test the credential itself the way `docker login` does: request a token with no scope. A valid robot gets `200`. A wrong secret, a name without the `robot$` prefix, or a disabled or expired robot gets `401`:
 
 ```console
-$ curl -s -u 'robot$team+ci-push:<secret>' https://registry.example.test/api/v2.0/users/current
+$ curl -s -o /dev/null -w '%{http_code}\n' -u 'robot$team+ci-push:<secret>' 'https://registry.example.test/service/token?service=harbor-registry'
 ```
 
-Then check the name: the token service signs for the configured `hostname` or `externalURL`, and a client that reaches Harbor by another name or port gets a token the registry rejects. Read the configured URL from the `external_url` field and compare it with the name the client uses:
+If the token request returns `200` and the pull still fails, the credential works and the robot lacks `pull` on that repository; fix its permissions. Do not test a robot with `/api/v2.0/users/current`: that endpoint answers only for users, and returns a precondition error for every robot, even a valid one.
+
+Then check the name. When a client reaches Harbor by another name or port, the pull can fail because the certificate's SAN list does not hold that name, because the token realm Harbor advertises in its `WWW-Authenticate` challenge points to an address the client cannot reach, or because the client does not find the credentials it stored for the other name. Compare the name the client uses with the certificate SANs, the advertised realm and the `external_url` field. Read the configured URL:
 
 ```console
 $ curl -s -u admin:<password> https://registry.example.test/api/v2.0/systeminfo
+```
+
+Read the challenge the client actually receives, including the advertised realm:
+
+```console
+$ curl -s -o /dev/null -D - https://registry.example.test/v2/
 ```
 
 Kubernetes `imagePullSecrets` hold the registry name too, and it must match exactly. If an OIDC user is pulling, their CLI secret may have expired with the ID token; a new browser login makes it valid again.
@@ -1125,7 +1162,8 @@ Never free space by deleting under `/data/registry` or `/data/database` by hand.
 | Component health, no auth | `curl -s https://<host>/api/v2.0/health` |
 | Liveness, no auth (answers `Pong`) | `curl -s https://<host>/api/v2.0/ping` |
 | Version, external URL, read-only flag | `curl -s -u <user>:<pw> https://<host>/api/v2.0/systeminfo` |
-| Test a credential | `curl -s -u <user>:<pw> https://<host>/api/v2.0/users/current` |
+| Test a user's credential | `curl -s -u <user>:<pw> https://<host>/api/v2.0/users/current` |
+| Test a robot's credential | `curl -s -o /dev/null -w '%{http_code}\n' -u '<robot>:<secret>' 'https://<host>/service/token?service=harbor-registry'` |
 | Artifacts with tags | `curl -s -u <user>:<pw> 'https://<host>/api/v2.0/projects/<p>/repositories/<r>/artifacts?with_tag=true'` |
 | Quota usage | `curl -s -u <user>:<pw> 'https://<host>/api/v2.0/quotas?reference=project'` |
 | GC history | `curl -s -u <user>:<pw> https://<host>/api/v2.0/system/gc` |

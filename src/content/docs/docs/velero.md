@@ -80,7 +80,7 @@ Both methods need three things:
 - One object store plugin. MinIO and other S3-compatible stores use the AWS plugin.
 - A credentials file with an access key that can list, read, write and delete in that bucket.
 
-The examples in this manual use MinIO running in the same cluster at `http://minio.velero.svc:9000`, which works with no internet connection. Any other S3-compatible store works the same way with its own endpoint.
+The examples in this manual use a MinIO server outside the cluster at `http://minio.example.test:9000`, on a lab network that needs no internet connection. Keep the object store outside the cluster it protects, and outside the `velero` namespace in particular: a store that runs inside the cluster is lost with the cluster, and `velero uninstall` deletes that namespace with everything in it. Any other S3-compatible store works the same way with its own endpoint.
 
 ### Install the CLI
 
@@ -169,7 +169,7 @@ configuration:
       config:
         region: minio
         s3ForcePathStyle: "true"
-        s3Url: http://minio.velero.svc:9000
+        s3Url: http://minio.example.test:9000
 snapshotsEnabled: false
 deployNodeAgent: true
 credentials:
@@ -193,22 +193,22 @@ Go to [Confirm Velero Is Running](#confirm-velero-is-running).
 
 Use `velero install` when you do not want a Helm release for this one component. It renders the manifests and applies them directly.
 
-Install the server, the AWS plugin and the node agent, against a MinIO service inside the cluster:
+Install the server, the AWS plugin and the node agent, against the MinIO server outside the cluster:
 
 ```console
-$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.velero.svc:9000 --wait
+$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.example.test:9000 --wait
 ```
 
 Three of those flags matter most:
 
-- `s3ForcePathStyle="true"` is required for MinIO, which serves only path-style bucket addresses (`http://host/bucket`, not `http://bucket.host`). Without it, Velero can upload but cannot download.
+- `s3ForcePathStyle="true"` makes the plugin use path-style bucket addresses (`http://host/bucket`, not `http://bucket.host`), which this MinIO endpoint needs. MinIO can also serve virtual-host-style requests when its domain (`MINIO_DOMAIN`), DNS and TLS are set up for that mode.
 - `--use-volume-snapshots=false` stops the install from creating a VolumeSnapshotLocation that MinIO cannot serve.
 - `--use-node-agent` deploys the DaemonSet that performs file system backups and data movement. Without it, you back up objects only.
 
-To review the manifests this command would apply, without applying them, add `--dry-run -o yaml`:
+Preview this installation's manifests before applying them. The command is the same install with `--wait` replaced by `--dry-run -o yaml`, so the output includes the node agent and the MinIO location:
 
 ```console
-$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --dry-run -o yaml
+$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.example.test:9000 --dry-run -o yaml
 ```
 
 ### Confirm Velero Is Running
@@ -245,10 +245,10 @@ Both install methods above use plain HTTP between Velero and the bucket. [The Ob
 
 ### Remove Velero
 
-Removal deletes the server and its records in the cluster, but not the backups in the bucket.
+Removal deletes the server and its records in the cluster. Velero does not delete backup objects during uninstall, but deleting the `velero` namespace also removes every other workload and PersistentVolumeClaim in that namespace, and a `Delete` reclaim policy then deletes the storage behind those claims. Before you uninstall, confirm where the object store runs and how long it retains data, and keep a recovery copy outside the source cluster's failure domain.
 
 :::caution
-`velero uninstall` deletes the `velero` namespace, the CRDs and the cluster role binding. Use it only for a release the CLI installed. Backup resources in the cluster disappear with the CRDs. Files in the bucket survive and sync back after you reinstall against the same bucket.
+`velero uninstall` deletes the `velero` namespace, the CRDs and the cluster role binding. Use it only for a release the CLI installed. Backup resources in the cluster disappear with the CRDs. Backup files in a store outside the namespace survive and sync back after you reinstall against the same bucket.
 :::
 
 Remove a CLI-installed release:
@@ -257,7 +257,7 @@ Remove a CLI-installed release:
 $ velero uninstall --force
 ```
 
-Remove a Helm-installed release with Helm instead. Files in the bucket survive this too:
+Remove a Helm-installed release with Helm instead. Backup files in an external store survive this too:
 
 ```console
 $ helm uninstall velero -n velero
@@ -286,7 +286,7 @@ spec:
   config:
     region: minio
     s3ForcePathStyle: "true"
-    s3Url: http://minio.velero.svc:9000
+    s3Url: http://minio.example.test:9000
   accessMode: ReadWrite
   backupSyncPeriod: 1m0s
   validationFrequency: 1m0s
@@ -445,7 +445,7 @@ Send a backup to a location other than the default:
 $ velero backup create apps-offsite --include-namespaces apps --storage-location offsite
 ```
 
-Skip volume snapshots for a backup that needs only the objects:
+Skip volume snapshots. Volumes annotated for file system backup are still backed up, so this is not an objects-only backup:
 
 ```console
 $ velero backup create apps-objects --include-namespaces apps --snapshot-volumes=false
@@ -568,7 +568,7 @@ $ velero schedule describe apps-daily
 ```
 
 :::caution
-`--use-owner-references-in-backup` makes the Schedule the owner of its backups, so deleting the schedule deletes every backup it created. Leave it off unless that is what you want.
+`--use-owner-references-in-backup` makes the Schedule the owner of its Backup resources. Deleting the Schedule then makes Kubernetes delete those Backup resources, while the stored backup data and snapshots remain. Velero's sync recreates the resources from the bucket, and Kubernetes garbage collection deletes them again. Leave the option off unless your GitOps tooling accounts for this. To delete retained recovery data, use `velero backup delete`.
 :::
 
 Delete a schedule and keep its backups:
@@ -639,7 +639,7 @@ Overwrite existing objects instead of skipping them. Velero tries to update each
 $ velero restore create --from-backup apps-backup --existing-resource-policy update
 ```
 
-Restore objects but not volume data:
+Skip restoring volumes from snapshots. This does not turn off file system restore: pods with file system backups still get their data back:
 
 ```console
 $ velero restore create --from-backup apps-backup --restore-volumes=false
@@ -732,7 +732,7 @@ CSI support is part of Velero since v1.14. You turn it on with a feature flag at
 Install with CSI support:
 
 ```console
-$ velero install --features=EnableCSI --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.velero.svc:9000
+$ velero install --features=EnableCSI --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.example.test:9000
 ```
 
 Tell the CLI the feature is on, so `describe` shows CSI snapshot status:
@@ -888,13 +888,15 @@ A file system backup of a busy database can capture half-written files. A hook f
 
 Pre hooks run before any volume work for that pod. Post hooks run after it. Declare hooks as pod annotations or in the Backup spec. When both exist, the spec wins.
 
-This example uses annotations to freeze a file system before Velero reads the volume, and unfreeze it after. It assumes each pod has a container named `fsfreeze` that mounts `/var/lib/data` and contains the `fsfreeze` tool:
+The examples in this section follow one application: database pods labeled `app=db` in the `apps` namespace. Each pod runs a PostgreSQL container named `postgres` and a sidecar container named `fsfreeze`. Both mount the volume named `data`, the sidecar at `/var/lib/data`. The sidecar must run privileged (`securityContext.privileged: true`) and contain the `fsfreeze` tool, because freezing a file system needs that access on the node. Velero's nginx example with a persistent volume shows this sidecar pattern (see [Sources](#sources)).
+
+This example uses annotations to freeze the file system before Velero reads the volume, and unfreeze it after:
 
 ```console
-$ kubectl annotate pod -n apps -l app=web pre.hook.backup.velero.io/command='["/sbin/fsfreeze", "--freeze", "/var/lib/data"]' pre.hook.backup.velero.io/container=fsfreeze post.hook.backup.velero.io/command='["/sbin/fsfreeze", "--unfreeze", "/var/lib/data"]' post.hook.backup.velero.io/container=fsfreeze
+$ kubectl annotate pod -n apps -l app=db pre.hook.backup.velero.io/command='["/sbin/fsfreeze", "--freeze", "/var/lib/data"]' pre.hook.backup.velero.io/container=fsfreeze post.hook.backup.velero.io/command='["/sbin/fsfreeze", "--unfreeze", "/var/lib/data"]' post.hook.backup.velero.io/container=fsfreeze
 ```
 
-The same idea in a Backup spec, with a database example:
+The same hook pair in a Backup spec:
 
 ```yaml
 apiVersion: velero.io/v1
@@ -908,7 +910,7 @@ spec:
   defaultVolumesToFsBackup: true
   hooks:
     resources:
-    - name: quiesce-db
+    - name: freeze-db
       includedNamespaces:
       - apps
       labelSelector:
@@ -916,20 +918,20 @@ spec:
           app: db
       pre:
       - exec:
-          container: mysql
+          container: fsfreeze
           command:
-          - /bin/sh
-          - -c
-          - mysql --password=$MYSQL_ROOT_PASSWORD -e "FLUSH TABLES WITH READ LOCK"
+          - /sbin/fsfreeze
+          - --freeze
+          - /var/lib/data
           onError: Fail
           timeout: 60s
       post:
       - exec:
-          container: mysql
+          container: fsfreeze
           command:
-          - /bin/sh
-          - -c
-          - mysql --password=$MYSQL_ROOT_PASSWORD -e "UNLOCK TABLES"
+          - /sbin/fsfreeze
+          - --unfreeze
+          - /var/lib/data
           onError: Continue
 ```
 
@@ -937,9 +939,10 @@ spec:
 - `container` defaults to the pod's first container. The command runs without a shell unless you start it with one.
 - `onError: Fail` records the hook failure against the backup. `Continue` logs the failure and moves on. The default is `Fail`.
 - `timeout` is how long to wait for the command. The default is 30 seconds.
+- While the file system is frozen, every write to it blocks. Keep the backup of a frozen volume short, and check that the post hook ran.
 
-:::danger
-The MySQL example above shows the field layout, not a working quiesce. A lock or transaction held by a database session ends when the hook's shell exits, which is before Velero reads the volume. To pause writes, use a command whose effect lasts after it exits (`fsfreeze`, a storage-level flush, or a dump that the pre hook writes into the volume). Prove it works by restoring.
+:::caution
+A database lock or transaction that a hook opens through a client session (for example `FLUSH TABLES WITH READ LOCK`) ends when the hook's shell exits, which is before Velero reads the volume. To pause writes, use a command whose effect lasts after it exits: `fsfreeze`, a storage-level flush, or a dump that the pre hook writes into the volume. Prove it works by restoring.
 :::
 
 Check hook results after the backup:
@@ -958,7 +961,7 @@ $ velero backup logs db-backup | grep hookCommand
 
 Restore hooks come in two kinds. An init hook adds an init container to restored pods, so you can prepare or fix a volume before the application starts. An exec hook runs a command in a restored container once the container is running.
 
-This Restore removes stale PID files before the database starts, then waits until PostgreSQL accepts connections:
+This Restore restores `db-backup` and targets the same `app=db` pods. Its init hook mounts the `data` volume and removes stale PID files before the database starts. Its exec hook then waits in the `postgres` container until PostgreSQL accepts connections:
 
 ```yaml
 apiVersion: velero.io/v1
@@ -1023,6 +1026,17 @@ Check these limits first:
 - The target cannot run an older Kubernetes version than the source.
 - Every API group version in the backup must exist in the target.
 - Provider snapshots do not cross providers or regions. Volumes going to a different cloud or site need file system backup or CSI snapshot data movement.
+- Both clusters must resolve and reach the same object store endpoint. The examples use `http://minio.example.test:9000`, outside both clusters. A cluster-local Service name such as `minio.velero.svc` resolves separately inside each cluster, so it reaches the source's store from the target only if you configure a route or Service for it.
+
+A backup is a point-in-time copy. Any write the source accepts after the final backup is missing from the target. This procedure stops writes on the source before the final backup and keeps them stopped until traffic moves, so no accepted write is lost. Your downtime runs from stopping writes until the target serves traffic. If the application cannot stop writing for that long, move its data with the application's own replication and final synchronization instead, and use Velero for the Kubernetes objects.
+
+The commands change cluster context twice. Run each one in the context its lead-in names, and check with `kubectl config current-context` when in doubt.
+
+Switch your kubeconfig to the source cluster:
+
+```console
+$ kubectl config use-context <source-context>
+```
 
 On the source cluster, confirm the location is `Available`:
 
@@ -1030,7 +1044,15 @@ On the source cluster, confirm the location is `Available`:
 $ velero backup-location get
 ```
 
-On the source cluster, take the backup with volume data placed in the bucket:
+On the source cluster, pause the schedules so no further backups land in the shared location during the cutover:
+
+```console
+$ velero schedule pause --all
+```
+
+On the source cluster, stop writes: put the application into its read-only or maintenance mode, or stop the clients that write to it. Do not scale the workload to zero if you use file system backup, because the node agent reads volumes through the running pods. Confirm with the application's own check that it accepts no writes before you continue.
+
+On the source cluster, take the final backup with volume data placed in the bucket:
 
 ```console
 $ velero backup create apps-migrate --include-namespaces apps --snapshot-move-data --wait
@@ -1042,16 +1064,22 @@ Or, without CSI snapshot support, use file system backup:
 $ velero backup create apps-migrate --include-namespaces apps --default-volumes-to-fs-backup --wait
 ```
 
+On the source cluster, confirm the backup finished `Completed` with zero errors and holds volume data:
+
+```console
+$ velero backup describe apps-migrate --details
+```
+
 Switch your kubeconfig to the target cluster:
 
 ```console
 $ kubectl config use-context <target-context>
 ```
 
-On the target cluster, install Velero against the same bucket and prefix that the source uses. Leave out `--prefix` if the source has none:
+On the target cluster, install Velero against the same endpoint, bucket and prefix that the source uses. Leave out `--prefix` if the source has none. If the store uses a private certificate authority, add the same `--cacert` bundle the source uses:
 
 ```console
-$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --prefix cluster-a --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --features=EnableCSI --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.velero.svc:9000 --wait
+$ velero install --provider aws --plugins velero/velero-plugin-for-aws:v1.15.0 --bucket velero --prefix cluster-a --secret-file ./credentials-velero --use-node-agent --use-volume-snapshots=false --features=EnableCSI --backup-location-config region=minio,s3ForcePathStyle="true",s3Url=http://minio.example.test:9000 --wait
 ```
 
 If the source uses its own repository password, set the same password in the target's `velero-repo-credentials` Secret now, with the command in [File System Backup With Kopia](#file-system-backup-with-kopia).
@@ -1060,6 +1088,12 @@ Make the target's view of the shared location read-only, so the target cannot de
 
 ```console
 $ kubectl patch backupstoragelocation default --namespace velero --type merge --patch '{"spec":{"accessMode":"ReadOnly"}}'
+```
+
+On the target cluster, confirm the location is `Available` before you wait for the sync. `Unavailable` here means the target cannot reach or authenticate to the store (see [Backup Location Shows Unavailable](#backup-location-shows-unavailable)):
+
+```console
+$ velero backup-location get
 ```
 
 Wait for the backup to appear. The default sync period is 1 minute:
@@ -1086,11 +1120,7 @@ Check the workload itself, not only Velero:
 $ kubectl get pods,pvc -n apps
 ```
 
-Before you switch traffic to the target, pause the source schedules so no further backups land after the one you migrated:
-
-```console
-$ velero schedule pause --all
-```
+Validate the application on the target with a check that reads real data, then switch traffic to the target. Keep the source unable to accept writes throughout, and after the switch, scale the source workload down so it cannot take writes by mistake.
 
 Once the target owns the workload, give its location write access and create its own schedules under a new prefix, so the two clusters never write into the same path.
 
@@ -1175,7 +1205,7 @@ The time row is your measured recovery time. Compare it with the recovery time o
 
 ### Recover Into a New Cluster
 
-In a real disaster the original cluster is gone. The backups are still in the bucket, so the steps are the same as the target side of [Migrate a Workload Between Clusters](#migrate-a-workload-between-clusters):
+In a real disaster the original cluster is gone. The backups are still in the bucket only if the object store sat outside that cluster's failure domain (see [Deploy Velero](#deploy-velero)). When it did, the steps are the same as the target side of [Migrate a Workload Between Clusters](#migrate-a-workload-between-clusters):
 
 1. Install Velero in the new cluster against the same bucket and prefix, with the same install command. If you set your own repository password, set the same one in the new cluster before you restore volume data (see [File System Backup With Kopia](#file-system-backup-with-kopia)).
 2. Set the location to `ReadOnly`, so nothing in the bucket expires while you recover.
@@ -1444,7 +1474,7 @@ $ kubectl -n velero get datauploads,datadownloads,podvolumebackups,podvolumerest
 Velero cannot resume an interrupted backup or restore. When the server restarts, it marks every `InProgress` backup and restore `Failed` with the reason `found a backup with status "InProgress" during the server starting`, and cancels their data movers. If the server is healthy but a backup is stuck, delete the Backup resource.
 
 :::caution
-This deletes the Backup resource directly. Partial files stay in the bucket until the next sync and repository maintenance remove them.
+This deletes the Backup resource directly. It does not guarantee that the stored metadata, snapshots or repository data are reclaimed on the next sync. Confirm the job has stopped, inspect what the bucket holds for that backup, and use `velero backup delete` when the backup is eligible for deletion.
 :::
 
 Delete the stuck Backup resource:
@@ -1453,7 +1483,7 @@ Delete the stuck Backup resource:
 $ kubectl -n velero delete backup <backup>
 ```
 
-The next sync removes a Backup whose files are incomplete, and the next repository maintenance reclaims the space. Then run the job again.
+Repository maintenance reclaims Kopia repository data on its own schedule. Check that the cleanup happened rather than treating the deletion as proof. Then run the job again.
 
 For a stuck restore, restart the server so it marks the restore `Failed`. The restart also fails every other backup and restore in progress, so check the list first:
 
@@ -1471,7 +1501,7 @@ Likely causes, most common first:
 
 1. The backup never held volume data, usually because the pod lacked the opt-in annotation.
 2. The backup used a snapshot that this cluster cannot reach.
-3. The restore ran with `--restore-volumes=false`.
+3. The backup used snapshots and the restore ran with `--restore-volumes=false`.
 4. The pod has not started yet and is still waiting in `restore-wait`.
 
 Check whether the backup ever held volume data:
@@ -1511,7 +1541,7 @@ Likely causes, most common first:
 1. Wrong or missing credentials. After an upgrade to v1.19, a location that used `config.credentialsFile` has lost its credentials.
 2. The bucket does not exist, or the key cannot list and write in it.
 3. The `s3Url` does not resolve or is not reachable from inside the cluster.
-4. `s3ForcePathStyle` is not `"true"` for MinIO.
+4. The plugin's addressing mode (`s3ForcePathStyle`) does not match the endpoint, for example path style is off for a path-style MinIO endpoint.
 5. The plugin does not trust the store's certificate.
 6. The store rejects the checksums or signature the AWS plugin sends.
 
@@ -1538,7 +1568,7 @@ Match the message to the fix:
 - Access denied or no credentials: correct the key in the Secret. If the location used `config.credentialsFile`, move the credentials into a Secret referenced by `spec.credential`.
 - Bucket not found: create the bucket, or correct `bucket` and `prefix`.
 - Connection or DNS errors: correct `s3Url` so it resolves from inside the cluster.
-- Upload works but download fails: set `s3ForcePathStyle` to `"true"`.
+- Addressing or name-resolution errors: confirm that the plugin's addressing mode matches the endpoint. For failures that affect only downloads, also check the signed URL's host and whether your workstation can reach it (see `publicUrl` below).
 - `SignatureDoesNotMatch`: the store wants a different signature version, or a node's clock is wrong.
 - Checksum errors: some S3-compatible stores reject the checksums the AWS plugin sends by default. The plugin's README lists them. `checksumAlgorithm=""` in the location config turns the checksum off.
 - Certificate errors: give the location the CA bundle, or, in a lab only, set `insecureSkipTLSVerify="true"` in its config.
@@ -1765,11 +1795,14 @@ Before upgrading, make sure recent backups use Kopia and that you no longer need
 - [Velero releases](https://github.com/velero-io/velero/releases): v1.18.5 patch release date.
 - [Upgrading to Velero 1.19](https://velero.io/docs/v1.19/upgrade-to-1.19/): upgrade steps and image tags.
 - [MinIO setup](https://velero.io/docs/v1.19/contributions/minio/): `s3ForcePathStyle` and `publicUrl`.
+- [MinIO configuration reference](https://github.com/minio/minio/blob/master/docs/config/README.md#domain): path-style requests by default, and `MINIO_DOMAIN` for virtual-host-style requests.
 - [Resource filtering](https://velero.io/docs/v1.19/resource-filtering/) and [namespace glob patterns](https://velero.io/docs/v1.19/namespace-glob-patterns/): include, exclude and selector flags.
 - [Restore reference](https://velero.io/docs/v1.19/restore-reference/) and [volume data in-place restore](https://velero.io/docs/v1.19/volume-data-inplace-restore/): restore order, existing resource and volume data policies.
 - [File system backup](https://velero.io/docs/v1.19/file-system-backup/), [CSI snapshots](https://velero.io/docs/v1.19/csi/) and [CSI snapshot data movement](https://velero.io/docs/v1.19/csi-snapshot-data-movement/): volume paths, annotations, VolumeSnapshotClass selection, repository password, node agent host paths and privileged mode, Kopia repositories, DataUploads.
 - [Node agent concurrency](https://velero.io/docs/v1.19/node-agent-concurrency/), [prepare queue length](https://velero.io/docs/v1.19/node-agent-prepare-queue-length/) and [performance guidance](https://velero.io/docs/v1.19/performance-guidance/): node agent tuning.
 - [Backup hooks](https://velero.io/docs/v1.19/backup-hooks/) and [restore hooks](https://velero.io/docs/v1.19/restore-hooks/): hook annotations, spec fields and defaults.
+- [Velero nginx example with a persistent volume](https://github.com/velero-io/velero/blob/v1.19.0/examples/nginx-app/with-pv.yaml): the privileged `fsfreeze` sidecar and its hook annotations.
+- [Backup reference](https://github.com/velero-io/velero/blob/v1.19.0/site/content/docs/v1.19/backup-reference.md#backups-ownerreference-with-schedule): what `--use-owner-references-in-backup` deletes and the sync conflict it causes.
 - [Cluster migration](https://velero.io/docs/v1.19/migration-case/) and [disaster recovery](https://velero.io/docs/v1.19/disaster-case/): procedures.
 - [On-premises environments](https://velero.io/docs/v1.19/on-premises/) and [troubleshooting](https://velero.io/docs/v1.19/troubleshooting/): disconnected images, debug bundle, metrics port.
 - [Velero source at v1.19.0](https://github.com/velero-io/velero/tree/v1.19.0/pkg/cmd): CLI flags, server defaults and metric names.

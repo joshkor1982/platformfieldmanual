@@ -10,7 +10,7 @@ Download the [Vitess PDF](/field-manuals/vitess.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers Vitess as a way to scale a MySQL-compatible workload beyond what one server can hold: keyspaces and shards, the VSchema that tells Vitess how to route a query, the vtgate and vttablet components a query passes through, the topology service that holds cluster metadata, moving data with the MoveTables and Reshard workflows, automatic failover, backup and restore, upgrades and client authentication. It leaves out MySQL administration itself. General database operation (transactions, replication, connection pooling) is in [the Databases manual](/docs/databases/), which uses PostgreSQL as its worked example, and the 3-2-1 rule, recovery objectives and restore drills are in [the Backup and Recovery manual](/docs/backup_recovery/). It is for an engineer who already runs MySQL and needs to split a growing database across many servers without rewriting the application's queries. Read [the Kubernetes manual](/docs/kubernetes/) first, and [the etcd manual](/docs/etcd/) for what a quorum and a watch are. If you are new to Vitess, read [What It Is](#what-it-is) and then [Deploy Vitess](#deploy-vitess). If a cluster is already failing, go to [When It Breaks](#when-it-breaks).
+This manual installs a Vitess lab, routes a MySQL workload through vtgate, moves tables and shards, and covers failover, backup, upgrades and client authentication. It is for an engineer who already runs MySQL, and it leaves out MySQL administration itself. It assumes familiarity with Kubernetes ([the Kubernetes manual](/docs/kubernetes/)) and with quorum-based metadata stores such as etcd ([the etcd manual](/docs/etcd/)). Check your application's SQL compatibility before you migrate it. If a cluster is already failing, go to [When It Breaks](#when-it-breaks).
 
 It was written against **Vitess v24.0.6**, released 2026-12-02, the newest patch in the current v24.0 line; the v23.0 line also still receives patches (v23.0.9, also released 2026-12-02). Vitess supports the core features of MySQL 8.0.x and 8.4.x, and vtgate advertises itself as MySQL 8.4 by default. v24.0 is the last release line that supports MySQL 8.0; the project plans to replace 8.0 support with the next MySQL long-term release after 8.4. The Kubernetes examples use the **vitess-operator**, maintained at `planetscale/vitess-operator`, version v2.17.2 (released 2026-12-02). Vitess is a **graduated** project of the Cloud Native Computing Foundation (CNCF): accepted in 2018 at the Incubating level and moved to Graduated on 2019-11-05, per the CNCF project page. Every command and field was checked against the official Vitess documentation and the `vitessio/vitess` and `planetscale/vitess-operator` repositories on 2026-12-12.
 
@@ -351,13 +351,13 @@ Before you switch traffic, compare the source and target row by row with **VDiff
 $ vtctldclient --server <vtctld-address>:15999 vdiff --workflow <workflow-name> --target-keyspace <target-keyspace> create
 ```
 
-Read the result of the most recent diff. Switch traffic only when it reports no mismatched rows:
+Read the result of the most recent diff. VDiff runs in the background, so a diff that is still pending or running can show no mismatches only because it has not compared every table yet. Wait until it reports `State: completed` for every expected table and target shard, with no errors and `HasMismatch: false`, before you switch traffic:
 
 ```console
 $ vtctldclient --server <vtctld-address>:15999 vdiff --workflow <workflow-name> --target-keyspace <target-keyspace> show last
 ```
 
-Switch traffic to the target once it is caught up. Without `--tablet-types`, this switches reads and writes together. The project's example switches `rdonly,replica` reads first and `primary` writes second, which lets you check reads on the target before you move writes. Add `--dry-run` to see the steps without running them.
+Then run the status command above again to confirm the workflow lag is low, and switch traffic to the target. Without `--tablet-types`, this switches reads and writes together. The project's example switches `rdonly,replica` reads first and `primary` writes second, which lets you check reads on the target before you move writes. Add `--dry-run` to see the steps without running them.
 
 ```console
 $ vtctldclient --server <vtctld-address>:15999 MoveTables --workflow <workflow-name> --target-keyspace <target-keyspace> switchtraffic

@@ -10,7 +10,11 @@ Download the [Traefik PDF](/field-manuals/traefik.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers Traefik Proxy, the open source edition, as a reverse proxy: how its configuration is split, routing with the file provider, route discovery from Docker and Kubernetes, certificates and ACME, mutual TLS, backend TLS, health checks and timeouts, the dashboard, logs, upgrades and the failures you meet most. It leaves out certificate fundamentals (see the [TLS and Certificates Field Manual](/docs/tls_certificates/)), client certificate design (see the [mTLS and X.509 Field Manual](/docs/mtls_x509/)), login in front of an application (see the [oauth2-proxy Field Manual](/docs/oauth2_proxy/)), TCP and UDP routing, plugins, and the commercial Traefik Hub and Enterprise products. You need a Linux host with `curl`, a test HTTP backend, and for the provider sections a working [Docker](/docs/docker/) or [Kubernetes](/docs/kubernetes/) setup. To install Traefik, go to [Deploy Traefik](#deploy-traefik). If a request fails, go to [When It Breaks](#when-it-breaks). If you are new to Traefik, read [What It Is](#what-it-is) and run the [file-provider lab](#start-with-a-file-provider-lab) first.
+This manual covers Traefik Proxy, the open source edition, as an HTTP reverse proxy, from first route to production operation; TCP and UDP routing, plugins and the commercial products are out of scope. You need a Linux host with `curl`, a test HTTP backend, and for the provider sections a working [Docker](/docs/docker/) or [Kubernetes](/docs/kubernetes/) setup.
+
+- New to Traefik: read [What It Is](#what-it-is) and run the [file-provider lab](#start-with-a-file-provider-lab).
+- Installing it: go to [Deploy Traefik](#deploy-traefik).
+- A request fails: go to [When It Breaks](#when-it-breaks).
 
 Options, defaults and migration notes were checked on 2026-12-12 against the v3.8 documentation, the Helm chart source and the GitHub releases. The manual is written against **Traefik Proxy v3.8** (3.8.1, released 2026-12-07). [Deploy Traefik](#deploy-traefik) pins the same `traefik:v3.8.1` image in its manifest and Compose examples, and uses the official `traefik/traefik` chart at version 43.2.0, which installs v3.8.1 by default, for the Helm option. The `$` is the shell prompt; do not type it. Example names use `example.internal` and addresses come from the documentation range `192.0.2.0/24`.
 
@@ -543,22 +547,30 @@ $ kubectl apply --dry-run=server -f <route.yaml>
 When a route exists but returns a gateway error, check the backend Service's endpoints before you touch the entry point:
 
 ```console
-$ kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service>
+$ kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service> -o yaml
 ```
 
-An empty list means no ready pods match the Service selector; certificates and routes are not the problem.
+A slice can exist with no usable endpoint, so read each entry under `endpoints`: its `addresses` and its `conditions` (`ready`, `serving`, `terminating`). If no endpoint is ready, compare the Service's selector and `targetPort` with the pods, and check those pods' readiness; certificates and routes are not the problem. Look at Traefik's own health checks only after you confirm ready endpoints exist and that this service has a health check configured.
 
 ## Supply Certificates From Files
 
-Routes so far used plain HTTP. To serve HTTPS, Traefik needs certificates, either from files you supply or from ACME, which the next section covers. Supply files when certificates come from your own CA (certificate authority, the issuer that signs certificates) or when a site cannot reach a public ACME server. Issuing and checking those files is covered in the [TLS and Certificates Field Manual](/docs/tls_certificates/). Monitor their expiry yourself, because Traefik does not renew them.
+Routes so far used plain HTTP. To serve HTTPS, Traefik needs certificates, either from files you supply or from ACME, which the next section covers. Certificate fundamentals belong to the [TLS and Certificates Field Manual](/docs/tls_certificates/). Supply files when certificates come from your own CA (certificate authority, the issuer that signs certificates) or when a site cannot reach a public ACME server. Monitor their expiry yourself, because Traefik does not renew them.
 
-Add a TLS entry point to the install configuration:
+Add a TLS entry point to the install configuration. Like `web` on 8000, it listens on a nonprivileged port inside the container, and each layout maps public port 443 to it:
 
 ```yaml
 entryPoints:
   websecure:
-    address: ":443"
+    address: ":8443"
 ```
+
+Traefik reads install configuration only at startup, so each layout needs a restart after this change, plus a path for the certificate and the port:
+
+- **Docker Compose:** add the entry point to `traefik/traefik.yaml`, put the certificate files in `./certs` next to `compose.yaml`, add `- ./certs:/certs:ro` under `volumes` and `- "443:8443"` under `ports`, then recreate the container with `docker compose up -d --force-recreate`.
+- **Kubernetes manifests:** add the entry point to the ConfigMap, add `containerPort: 8443` to the container and a Service port `443` with `targetPort: 8443`, apply the file, then restart the pods with `kubectl -n field-edge rollout restart deploy/field-traefik`.
+- **Helm chart:** the chart already defines `websecure` on 8443 and publishes it as 443 on its Service, so skip the entry point.
+
+On Kubernetes, supply the certificate as a TLS Secret that the Ingress names in `spec.tls`, or that an `IngressRoute` names in `tls.secretName`, rather than as files; [cert-manager](/docs/cert_manager/) can create and renew that Secret. The file-based steps below apply to the lab and Compose.
 
 List the certificate in routing configuration, at the top level of a file-provider file:
 
@@ -579,10 +591,22 @@ tls: {}
 
 The top-level `tls.certificates` list is the certificate store; the router's `tls` field only says this router serves TLS. Traefik picks the certificate whose names match the SNI (Server Name Indication, the host name the client sends at the start of the TLS handshake).
 
-Test a new connection with the expected name and your CA. If DNS does not resolve the name yet, add `--resolve app.example.internal:443:127.0.0.1` as in the lab:
+Test a new connection with the expected name and your CA. Under Compose, the published port 443 answers on the host. If DNS does not resolve the name yet, add `--resolve app.example.internal:443:127.0.0.1` as in the lab:
 
 ```console
 $ curl --fail --show-error --cacert lab-root.pem https://app.example.internal/
+```
+
+On Kubernetes, forward the Service's HTTPS port in one terminal (the Helm release names its Service `field-traefik`, as the manifests do):
+
+```console
+$ kubectl -n field-edge port-forward svc/field-traefik 8443:443
+```
+
+In a second terminal, send the request through the forwarded port:
+
+```console
+$ curl --fail --show-error --cacert lab-root.pem --resolve app.example.internal:8443:127.0.0.1 https://app.example.internal:8443/
 ```
 
 If Traefik presents its self-signed `TRAEFIK DEFAULT CERT`, no loaded certificate matched the name. Check the SNI, the names in the certificate, whether the files are visible inside the container and the provider log.
@@ -595,7 +619,7 @@ ACME (Automatic Certificate Management Environment, RFC 8555) is the protocol a 
 - TLS-ALPN-01: the CA reaches port 443 on the name.
 - DNS-01: Traefik writes a DNS record through an API credential for your DNS provider. It is the only way to get wildcard certificates.
 
-Add a resolver to the install configuration. This one uses the Let's Encrypt staging directory and the HTTP-01 challenge on an entry point named `web`, which must listen on port 80 and be reachable from the CA:
+Add a resolver to the install configuration. This one uses the Let's Encrypt staging directory and the HTTP-01 challenge on the entry point named `web`. The CA must reach it on public port 80; the entry point itself can listen on a nonprivileged port such as 8000 when the published port or Service maps 80 to it:
 
 ```yaml
 certificatesResolvers:
@@ -615,7 +639,7 @@ tls:
   certResolver: field-acme
 ```
 
-The resolver stores its account key and certificates in a JSON file (`storage`, default `acme.json`). Keep it on persistent storage and back it up; losing it means reissuing every certificate, and a fast reissue can hit the CA's rate limits. Traefik creates the file with mode 600 and refuses to use an existing file that grants any permission to its group or to other users. Traefik Proxy cannot share ACME duties between several instances, because there is no way to make the CA's challenge reach the instance that asked. For several replicas, issue certificates with [cert-manager](/docs/cert_manager/) and let Traefik read them.
+The resolver stores its account key and certificates in a JSON file (`storage`, default `acme.json`). The install configuration mount is read-only, so give `/data` its own writable, persistent storage. Under Compose, add a named volume (`- traefik-acme:/data` under the service's `volumes`, and `traefik-acme: {}` under a top-level `volumes` key), publish `- "80:8000"` for the challenge, and recreate the container. Back the file up; losing it means reissuing every certificate, and a fast reissue can hit the CA's rate limits. Traefik creates the file with mode 600 and refuses to use an existing file that grants any permission to its group or to other users. Traefik Proxy cannot share ACME duties between several instances, because there is no way to make the CA's challenge reach the instance that asked. For several replicas, issue certificates with [cert-manager](/docs/cert_manager/) and let Traefik read them.
 
 Use the staging directory while you set up, then remove the `caServer` line to use the production Let's Encrypt directory, which is the default. Staging certificates are not trusted by browsers. Alert on renewal errors well before expiry. For a private ACME CA, clients must already trust that CA; a certificate it issues is not trusted by browsers, pods or command-line tools until you distribute the root.
 
@@ -683,7 +707,7 @@ healthCheck:
   timeout: 3s
 ```
 
-The defaults are a check every 30 seconds with a 5-second timeout, and any 2xx or 3xx status counts as healthy. `path` must be relative. If the endpoint requires a login or a specific Host header, every server fails the check and the service has no servers.
+The defaults are a check every 30 seconds with a 5-second timeout, and any 2xx or 3xx status counts as healthy. `path` must be relative. Use a dedicated readiness URL with an unambiguous response. Redirects are followed by default, so a login redirect to a page that answers 200 can make a broken server look healthy; set `followRedirects: false` and `status` to the expected code where that matters. Set `hostname` when the backend routes by Host header.
 
 Timeouts live in two places. The entry point's `transport.respondingTimeouts` bound the client side: `readTimeout` (default 60 seconds) covers reading the entire request, body included, `writeTimeout` (default none) covers writing the response, and `idleTimeout` (default 180 seconds) closes idle keep-alive connections. A servers transport's `forwardingTimeouts` bound the backend side. Since v3.8.0 a router can override the entry point values with its own `respondingTimeouts`. Size them for your largest legitimate upload and your streams' heartbeat interval, not with arbitrarily large values.
 
@@ -692,7 +716,7 @@ This install configuration allows 10 minutes to read a request on the `websecure
 ```yaml
 entryPoints:
   websecure:
-    address: ":443"
+    address: ":8443"
     transport:
       respondingTimeouts:
         readTimeout: 600s
@@ -791,7 +815,7 @@ A connection error means a network or port problem. A response means the address
 
 ### 503 Service Unavailable
 
-The service has no healthy servers. Check the health check endpoint, path and host, and in Kubernetes the Service's EndpointSlices with the `kubectl get endpointslices` command from [Discover Kubernetes Services Carefully](#discover-kubernetes-services-carefully). An empty list means no ready pods; a full list means the health check is failing, so request the health path on one server directly.
+The service has no healthy servers. Check the health check endpoint, path and host, and in Kubernetes the Service's EndpointSlices with the `kubectl get endpointslices` command from [Discover Kubernetes Services Carefully](#discover-kubernetes-services-carefully). Read the `addresses` and `conditions` of each endpoint, not the number of slices. If no endpoint is ready, fix the selector, `targetPort` or pod readiness. If endpoints are ready and the service has a Traefik health check configured, request the health path on one server directly.
 
 ### Browser Shows TRAEFIK DEFAULT CERT
 

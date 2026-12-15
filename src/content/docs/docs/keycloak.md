@@ -10,7 +10,7 @@ Download the [Keycloak PDF](/field-manuals/keycloak.pdf) for offline use, the [E
 
 ## About This Manual
 
-This manual teaches OAuth 2.0 and OpenID Connect once, from zero, and then shows you how to deploy, run and administer Keycloak: the server, the `kcadm.sh` command line, realms, clients, users, roles, tokens, sessions, events and the failures you meet in production. The [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/) build on the OAuth and OIDC section here. It leaves out SAML, user federation with LDAP, and custom extensions; [Deploy Keycloak](#deploy-keycloak) covers only as much of the Keycloak Operator as it takes to get a server running, not every option it offers. You need a Linux host, `curl`, `jq`, a reverse proxy such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) for production, and a PostgreSQL database (see the [Databases Field Manual](/docs/databases/)). If login standards are new to you, read [How OAuth 2.0 and OpenID Connect Work](#how-oauth-20-and-openid-connect-work) first. To stand up a server, go to [Install and Run the Server](#install-and-run-the-server) or [Deploy Keycloak](#deploy-keycloak). To fix a failing login, go straight to [When It Breaks](#when-it-breaks).
+This manual introduces OAuth 2.0 and OpenID Connect, then shows how to deploy and administer Keycloak. You create realms, clients and users, configure access and tokens, and diagnose login failures. It leaves out SAML, user federation with LDAP and custom extensions, and covers only as much of the Keycloak Operator as it takes to get a server running. You need a Linux host, `curl`, `jq`, a reverse proxy such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) for production, and a PostgreSQL database (see the [Databases Field Manual](/docs/databases/)).
 
 Every command, option and endpoint was checked against the official Keycloak documentation and the OAuth and OIDC specifications on 2026-12-12, for **Keycloak 26.8.2** (released 2026-11-05), the Quarkus-based distribution driven by `kc.sh`. The Keycloak Operator and its official Helm chart ship on the same release schedule and version number as the server. Where a Helm chart for the application itself is used instead of the Operator, this manual names **codecentric/keycloakx 7.4.0** (app version 26.8.2), the actively maintained community chart. The community project publishes no long-term support line: patch releases go to the current minor version, so plan to follow minor releases. Examples use a server at `https://auth.example.org`, a realm named `demo` and an application at `https://app.example.org`. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders; `<client-uuid>` and `<user-id>` are internal ids, not human names.
 
@@ -36,7 +36,7 @@ The next section explains the login standards these objects implement. The rest 
 
 ## How OAuth 2.0 and OpenID Connect Work
 
-Keycloak implements two related standards, and every manual in this series that deals with login uses the terms defined here. OAuth 2.0 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) lets an application get limited access to an API on a user's behalf without seeing the user's password. OpenID Connect (OIDC) adds a standard way to learn who the user is on top of OAuth 2.0.
+Keycloak implements two related standards, and every manual in this series that deals with login, such as the [Ory Field Manual](/docs/ory/) and the [oauth2-proxy Field Manual](/docs/oauth2_proxy/), uses the terms defined here. OAuth 2.0 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) lets an application get limited access to an API on a user's behalf without seeing the user's password. OpenID Connect (OIDC) adds a standard way to learn who the user is on top of OAuth 2.0.
 
 ### The Parties
 
@@ -435,7 +435,7 @@ Read the client secret:
 $ kcadm.sh get clients/$CID/client-secret -r demo
 ```
 
-Generate a new secret (the old one stops working at once, so deploy the new value immediately):
+Generate a new secret. Without a client policy that keeps the previous secret during rotation, the old value stops working at once, so check the client's rotation policy and plan the cutover before you run it:
 
 ```console
 $ kcadm.sh create clients/$CID/client-secret -r demo
@@ -608,10 +608,12 @@ List the grant types the realm offers:
 $ curl -s https://auth.example.org/realms/demo/.well-known/openid-configuration | jq .grant_types_supported
 ```
 
+The token endpoint takes form-encoded fields, so a value passes through two layers. Single quotes protect it from the shell, but `curl -d` sends it unencoded, and the server then reads `+` as a space and `&` as the start of a new field. Send secrets, passwords, tokens and other variable values with `--data-urlencode`, and keep `-d` for fixed values such as `grant_type=client_credentials`.
+
 Get a token as a service account with the client credentials flow, and keep the access token in a variable:
 
 ```console
-$ ACCESS_TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=ci-bot -d client_secret='<secret>' \
+$ ACCESS_TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=ci-bot --data-urlencode 'client_secret=<secret>' \
     https://auth.example.org/realms/demo/protocol/openid-connect/token | jq -r .access_token)
 ```
 
@@ -624,16 +626,16 @@ $ echo "$ACCESS_TOKEN" | jq -R 'split(".") | .[1] | gsub("-";"+") | gsub("_";"/"
 For a quick user token on a test client, the password grant works when direct access grants are enabled on that client. RFC 9700 forbids it for real applications, so turn it off afterward:
 
 ```console
-$ curl -s -d grant_type=password -d client_id=webapp -d client_secret='<secret>' \
-    -d username=alice -d password='<password>' -d scope=openid \
+$ curl -s -d grant_type=password -d client_id=webapp --data-urlencode 'client_secret=<secret>' \
+    --data-urlencode 'username=alice' --data-urlencode 'password=<password>' -d scope=openid \
     https://auth.example.org/realms/demo/protocol/openid-connect/token
 ```
 
 Trade a refresh token for a fresh pair:
 
 ```console
-$ curl -s -d grant_type=refresh_token -d client_id=webapp -d client_secret='<secret>' \
-    -d refresh_token='<refresh-token>' \
+$ curl -s -d grant_type=refresh_token -d client_id=webapp --data-urlencode 'client_secret=<secret>' \
+    --data-urlencode 'refresh_token=<refresh-token>' \
     https://auth.example.org/realms/demo/protocol/openid-connect/token
 ```
 
@@ -706,7 +708,7 @@ $ kcadm.sh create logout-all -r demo
 Revoke a single refresh token from the client side:
 
 ```console
-$ curl -s -d client_id=webapp -d client_secret='<secret>' -d token='<refresh-token>' \
+$ curl -s -d client_id=webapp --data-urlencode 'client_secret=<secret>' --data-urlencode 'token=<refresh-token>' \
     https://auth.example.org/realms/demo/protocol/openid-connect/revoke
 ```
 
@@ -714,7 +716,7 @@ Access tokens that are already issued stay valid until they expire, because APIs
 
 ## Record and Read Audit Events
 
-Events are Keycloak's audit trail. Login events answer "who failed to sign in, from where, against which client." Admin events answer "who changed this client and when." Keycloak stores neither kind by default. Store login events for two days (`eventsExpiration` is in seconds) and keep the log listener on, which writes each event to the server log:
+Events are Keycloak's audit trail. Login events answer "who failed to sign in, from where, against which client." Admin events answer "who changed this client and when." Keycloak stores neither kind by default. Store login events for two days (`eventsExpiration` is in seconds) and keep the `jboss-logging` listener on, which sends events to the server log:
 
 ```console
 $ kcadm.sh update events/config -r demo -s eventsEnabled=true -s eventsExpiration=172800 \
@@ -745,7 +747,7 @@ Read the admin change log:
 $ kcadm.sh get admin-events -r demo
 ```
 
-Stored events expire on `eventsExpiration`; ship the `jboss-logging` output to your log pipeline (see the [Observability Field Manual](/docs/observability/)) if you need them longer.
+Stored events expire on `eventsExpiration`; ship the `jboss-logging` output to your log pipeline (see the [Observability Field Manual](/docs/observability/)) if you need them longer. By default that listener logs successful events at DEBUG and failures at WARN, so a server at INFO drops successful logins and admin changes. Raise the `org.keycloak.events` category to `debug`, as [Check Health and Configuration](#check-health-and-configuration) shows, or set the listener's `success-level` option, before you rely on the pipeline. The listener also leaves out admin representations unless you set its `include-representation` option; confirm with a sample event that the log carries what you need.
 
 :::caution
 Deleting events erases the realm's audit trail; export first if you need it.
@@ -867,6 +869,12 @@ If the secret leaked or is unknown, generate a new one and redeploy the app with
 $ kcadm.sh create clients/<client-uuid>/client-secret -r demo
 ```
 
+If a secret rotation policy keeps the previous secret for a grace period, a leaked secret still works until you remove it. Invalidate the retained rotated secret:
+
+```console
+$ kcadm.sh delete clients/<client-uuid>/client-secret/rotated -r demo
+```
+
 ### Login Fails With Invalid Scopes
 
 The login fails before the login page appears, and the event log records a `LOGIN_ERROR` whose reason reads `Invalid scopes: ...`. The client requested a scope, such as `groups`, that is not a client scope assigned to that client. List the scopes the client has:
@@ -895,7 +903,9 @@ Tuning lives on the realm: `bruteForceProtected`, `failureFactor`, `waitIncremen
 
 ### Realm Import Skipped or Replaced a Realm
 
-`kc.sh import` replaced a realm you meant to keep, or `--import-realm` logged that a realm was skipped. The command defaults to `--override true`, and startup import always skips existing realms. Re-run the command, preserving what exists:
+`kc.sh import` replaced a realm you meant to keep, or `--import-realm` logged that a realm was skipped. A skipped realm at startup is expected: startup import always skips existing realms.
+
+An overwrite cannot be undone by importing again, because `kc.sh import` defaults to `--override true` and the replacement is now in the database. Stop further changes to that realm and restore the original from a verified database backup, as the [Backup and Recovery Field Manual](/docs/backup_recovery/) describes. For future offline imports that must keep existing realms, pass `--override false`:
 
 ```console
 $ bin/kc.sh import --dir /tmp/export --override false

@@ -10,13 +10,13 @@ Download the [Istio PDF](/field-manuals/istio.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers running an Istio service mesh from a shell: installing it, adding workloads in sidecar or ambient mode, requiring mutual TLS, routing and authorizing traffic, upgrading the control plane, and reading proxy state when requests fail. It leaves out multicluster topologies, virtual machine workloads and Envoy filter authoring. Read the [Kubernetes Field Manual](/docs/kubernetes/) first, and the [mTLS and X.509 Field Manual](/docs/mtls_x509/) for the certificate ideas underneath the mesh. You need a Kubernetes cluster you administer and the `istioctl` client. For a first install, start at [Deploy Istio](#deploy-istio). When requests fail, go to [When It Breaks](#when-it-breaks) and [Read What a Proxy Holds](#read-what-a-proxy-holds). Before an upgrade, read [Upgrade With a Canary Revision](#upgrade-with-a-canary-revision).
+This manual covers running an Istio service mesh from a shell, in sidecar or ambient mode; it leaves out multicluster topologies, virtual machine workloads and Envoy filter authoring. You need a Kubernetes cluster you administer, the `istioctl` client and the [Kubernetes Field Manual](/docs/kubernetes/). To install, start at [Deploy Istio](#deploy-istio); when requests fail, go to [When It Breaks](#when-it-breaks); before an upgrade, read [Upgrade With a Canary Revision](#upgrade-with-a-canary-revision).
 
 It was written against **Istio 1.32** (1.32.1, released 2026-12-02), with `istioctl` 1.32. On that date Istio supports the 1.30, 1.31 and 1.32 lines; 1.32 is supported on Kubernetes 1.33 through 1.37, and 1.30 is expected to reach end of life on 2026-12-16. Commands, fields and labels match the official Istio documentation as checked on 2026-12-12. Commands that apply to one mode only are marked; the rest work in both. Placeholders: `<pod>` is a pod name, `<ns>` a namespace, and `<revision>` a control plane revision label such as `1-32-1`.
 
 ## What It Is
 
-A service mesh moves the networking concerns every service shares (encryption, identity, retries, timeouts, routing and access control) out of application code and into proxies the platform runs. Istio is a service mesh for Kubernetes. Without it, a team that wants encrypted, authenticated calls between twenty services changes twenty code bases. With it, a label on a namespace gives every call mutual TLS (mTLS: both ends of the connection prove their identity with a certificate), and a policy decides which caller may reach which service.
+A service mesh moves the networking concerns every service shares (encryption, identity, retries, timeouts, routing and access control) out of application code and into proxies the platform runs. Istio is a service mesh for Kubernetes. Without it, a team that wants encrypted, authenticated calls between twenty services changes twenty code bases. With it, enrolled workloads get mutual TLS (mTLS: both ends of the connection prove their identity with a certificate) without application changes, and a policy decides which caller may reach which service. Enrolling a namespace starts encryption between enrolled workloads, but it does not reject plaintext; a `STRICT` authentication policy does that, as [Require and Prove Mutual TLS](#require-and-prove-mutual-tls) shows.
 
 Two network terms appear throughout. L4 (layer 4, the transport layer) is about connections: addresses, ports and TCP. L7 (layer 7, the application layer) is about the content of requests: HTTP methods, paths and headers. A proxy that works at L4 can allow or block a connection. A proxy that works at L7 can also route or block one request by its path.
 
@@ -285,7 +285,7 @@ $ istioctl ztunnel-config workloads
 
 ## Require and Prove Mutual TLS
 
-With workloads enrolled, the next step is to make sure their traffic is encrypted. mTLS is the core promise of the mesh: both ends of each connection present a certificate issued by istiod, so traffic is encrypted and the caller's identity is known. Istio meshes start in `PERMISSIVE` mode, which accepts both mTLS and plaintext so you can add workloads to the mesh one at a time. A PeerAuthentication resource changes that. This one requires mTLS for the whole mesh because it sits in the root namespace, `istio-system`:
+With workloads enrolled, the next step is to make sure their traffic is encrypted. mTLS is the core promise of the mesh: both ends of each connection present a certificate issued by istiod, so traffic is encrypted and the caller's identity is known. The [mTLS and X.509 Field Manual](/docs/mtls_x509/) covers the certificate ideas underneath. Istio meshes start in `PERMISSIVE` mode, which accepts both mTLS and plaintext so you can add workloads to the mesh one at a time. A PeerAuthentication resource changes that. This one requires mTLS for the whole mesh because it sits in the root namespace, `istio-system`:
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -304,7 +304,7 @@ Save it as `peer-authentication.yaml` and apply it. Apply every resource file in
 $ kubectl apply -f peer-authentication.yaml
 ```
 
-Scope the policy to one namespace by changing `metadata.namespace`. Modes: `STRICT` rejects plaintext, `PERMISSIVE` accepts both, and `DISABLE` turns mTLS off.
+Scope the policy to one namespace by changing `metadata.namespace`. Modes: `STRICT` rejects plaintext and `PERMISSIVE` accepts both. Sidecar mode also supports `DISABLE`, which turns mTLS off. Ambient mode ignores `DISABLE`, because its tunnel (HBONE) always uses mTLS; use `PERMISSIVE` or `STRICT` to decide whether plaintext from outside the mesh is admitted.
 
 List every PeerAuthentication in force:
 
@@ -338,7 +338,11 @@ HBONE capture alone does not reject plaintext from outside the mesh. Only a `STR
 
 ## Route Traffic
 
-Once calls are encrypted, you can control where they go. Routing rules let you send a share of traffic to a new version, retry failed calls and set timeouts without changing the application. Two resources work together. A VirtualService says where requests go. A DestinationRule defines the subsets of a destination (named groups of its pods, selected by label) and its connection settings.
+Once calls are encrypted, you can control where they go. Routing rules let you send a share of traffic to a new version, retry failed calls and set timeouts without changing the application. The resources differ by mode: sidecar mode uses Istio's VirtualService and DestinationRule, and ambient mode uses a Gateway API HTTPRoute attached to the destination Service.
+
+### Sidecar Mode: VirtualService and DestinationRule
+
+Two resources work together. A VirtualService says where requests go. A DestinationRule defines the subsets of a destination (named groups of its pods, selected by label) and its connection settings.
 
 A VirtualService that sends `/api` to version 2 with a timeout and retries, and sends every other request to version 1:
 
@@ -391,7 +395,41 @@ spec:
         version: v2
 ```
 
-A subset whose labels match no pods has no endpoints, and callers get 503 responses. Keep each subset's labels matching the labels on its pods. In ambient mode, L7 routing such as retries and path matches needs a waypoint, because ztunnel handles only L4; [Add L7 in Ambient Mode With Waypoints](#add-l7-in-ambient-mode-with-waypoints) covers it.
+A subset whose labels match no pods has no endpoints, and callers get 503 responses. Keep each subset's labels matching the labels on its pods.
+
+### Ambient Mode: HTTPRoute on the Service
+
+In ambient mode, L7 routing such as path matches and timeouts needs a waypoint, because ztunnel handles only L4; [Add L7 in Ambient Mode With Waypoints](#add-l7-in-ambient-mode-with-waypoints) deploys one. Installing the waypoint is not enough on its own: give it routing rules with an HTTPRoute whose `parentRefs` names the destination Service. Istio treats VirtualService in ambient mode as alpha, and mixing it with Gateway API configuration is not supported.
+
+Gateway API routes send traffic to Services, not subsets, so this example assumes one Service per version, `app-v1` and `app-v2`, beside the `app` Service that callers use. It sends `/api` to version 2 with a 10 second timeout and every other request to version 1. Set each `port` to your Service port:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app
+  namespace: prod
+spec:
+  parentRefs:
+    - group: ""
+      kind: Service
+      name: app
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - name: app-v2
+          port: 80
+      timeouts:
+        request: 10s
+    - backendRefs:
+        - name: app-v1
+          port: 80
+```
+
+This route has no retry settings. Retries in HTTPRoute are a newer Gateway API feature; check the Istio documentation for your release before relying on them.
 
 ### Ingress With the Kubernetes Gateway API
 
@@ -532,7 +570,29 @@ Where the policy runs depends on the mode:
 - **Ambient mode without a waypoint:** ztunnel enforces only L4 attributes (principals, namespaces, IP blocks, ports). It cannot read `methods` or `paths`. An ALLOW rule containing them is skipped, so the policy matches nothing and traffic is denied (fails closed). A DENY rule containing only L7 attributes is skipped too, so traffic is **allowed** (fails open).
 - **Ambient mode with a waypoint:** attach the policy to the service with `targetRefs` instead of `selector`, and the waypoint in front of that service enforces the L7 rules.
 
-In ambient mode, replace the `selector` block of `allow-frontend` with this one, so the waypoint for the `app` service enforces it:
+The two policies above are the complete sidecar-mode pair. Ambient mode needs three policies, because two different proxies enforce them. The namespace-wide `allow-nothing` stays, and ztunnel enforces it at each destination pod. Once a waypoint sits in the path, the destination's ztunnel sees the waypoint's identity, not the frontend's, so it needs its own allow rule for the waypoint. The caller, method and path rule moves to the waypoint.
+
+This example uses the named waypoint `app-waypoint` from [Add L7 in Ambient Mode With Waypoints](#add-l7-in-ambient-mode-with-waypoints). A waypoint runs as the service account named after its Gateway. This ztunnel policy admits only traffic that comes through the waypoint:
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-waypoint
+  namespace: prod
+spec:
+  selector:
+    matchLabels:
+      app: app
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/prod/sa/app-waypoint
+```
+
+Then, in `allow-frontend`, replace the `selector` block with this one, so the waypoint for the `app` Service enforces the caller, method and path rule:
 
 ```yaml
 spec:
@@ -541,6 +601,8 @@ spec:
       group: ""
       name: app
 ```
+
+Test both directions from a pod that runs as the `frontend` service account. A `GET` to `http://app.prod.svc.cluster.local/api/` through the Service succeeds. A `POST` to the same URL gets `403` from the waypoint. A request sent straight to an `app` pod's IP address skips the waypoint, so ztunnel sees the frontend's identity, finds no matching allow rule, and resets the connection.
 
 List the policies in force:
 
@@ -591,13 +653,19 @@ $ istioctl waypoint status -n <ns>
 ```
 
 :::caution
-Deleting a waypoint removes L7 routing and L7 policy for everything enrolled in it. ALLOW rules with L7 attributes then fail closed, and DENY rules with only L7 attributes fail open.
+A policy attached to a Service with `targetRefs` is enforced only on traffic that reaches the waypoint. It does not move to ztunnel when the waypoint goes away. If the `istio.io/use-waypoint` label names a waypoint that does not exist, ztunnel sends traffic straight to the destination, and that traffic bypasses every waypoint rule unless a ztunnel policy such as `allow-waypoint` in [Authorize Requests](#authorize-requests) requires the waypoint's identity. Before you delete a waypoint, check which Services and namespaces are enrolled in it and which ztunnel policies protect them.
 :::
 
 Delete every waypoint in a namespace:
 
 ```console
 $ istioctl waypoint delete --all -n <ns>
+```
+
+When you remove waypoints on purpose, also remove the enrollment label from the namespace, so the label does not name a waypoint that no longer exists. The trailing `-` removes the label:
+
+```console
+$ kubectl label namespace <ns> istio.io/use-waypoint-
 ```
 
 ## Check Configuration Before You Apply It
@@ -632,7 +700,7 @@ Findings carry codes such as `IST0101` (referenced resource not found). Fix erro
 
 ## Observe the Mesh
 
-Every proxy reports metrics, access logs and trace spans, so the mesh shows you traffic without changes to the application. Istio ships sample addons in `samples/addons/` of the release directory you unpacked: Prometheus (metrics), Grafana (dashboards), Kiali (a graph of the mesh and its configuration) and Jaeger (traces). The samples are tuned for a quick start, not for production. The [Observability Field Manual](/docs/observability/) and the [Prometheus Field Manual](/docs/prometheus/) cover running these tools in production.
+Proxies report traffic metrics without changes to the application, and can emit access logs and trace spans once you configure them. Connected distributed traces need two more things: a tracing provider and sampling rate, set through [the Telemetry API and mesh configuration](https://istio.io/latest/docs/tasks/observability/distributed-tracing/overview/), and applications that copy the trace headers (`traceparent`, `tracestate` and `x-request-id`) from each incoming request onto the outgoing requests it triggers. Without that propagation, each hop appears as a separate trace. Istio ships sample addons in `samples/addons/` of the release directory you unpacked: Prometheus (metrics), Grafana (dashboards), Kiali (a graph of the mesh and its configuration) and Jaeger (traces). The samples are tuned for a quick start, not for production. The [Observability Field Manual](/docs/observability/) and the [Prometheus Field Manual](/docs/prometheus/) cover running these tools in production.
 
 Deploy the sample Prometheus from the release directory. Kiali reads its metrics from it:
 
@@ -664,7 +732,7 @@ Open one proxy's Envoy admin page:
 $ istioctl dashboard envoy <pod>.<ns>
 ```
 
-`grafana`, `jaeger` and `zipkin` work the same way.
+`grafana`, `jaeger` and `zipkin` work the same way. The Jaeger and Zipkin dashboards show traces only after you configure the tracing provider described at the start of this section.
 
 Access logs record one line per request. If you set `meshConfig.accessLogFile` in the Helm values earlier, they are already on. Otherwise, enable them for the whole mesh with the Telemetry API:
 
@@ -950,7 +1018,7 @@ Then add the remaining clients to the mesh and apply STRICT again.
 
 ### Traffic Ignores a New Routing Rule
 
-Symptom: traffic does not follow the VirtualService rule you applied. Causes: within one VirtualService the first matching HTTP rule wins, so a broad match above your rule hides it. Several VirtualServices for the same host merge in no guaranteed order. In ambient mode, L7 rules also need a waypoint on the service. See what the proxy received:
+Symptom: traffic does not follow the VirtualService rule you applied. Causes: within one VirtualService the first matching HTTP rule wins, so a broad match above your rule hides it. Several VirtualServices for the same host merge in no guaranteed order. In ambient mode, routing needs a waypoint on the service and an HTTPRoute attached to that Service, as [Ambient Mode: HTTPRoute on the Service](#ambient-mode-httproute-on-the-service) shows. In sidecar mode, see what the proxy received:
 
 ```console
 $ istioctl proxy-config route <pod>.<ns>
@@ -1141,5 +1209,7 @@ These are the commands and labels the sections above explain.
 - [Debugging Envoy and istiod](https://istio.io/latest/docs/ops/diagnostic-tools/proxy-cmd/): `proxy-status` states, including `STALE`.
 - [Egress control](https://istio.io/latest/docs/tasks/traffic-management/egress/egress-control/): `ALLOW_ANY` and `REGISTRY_ONLY`, and ServiceEntry with DNS resolution.
 - [Access logs](https://istio.io/latest/docs/tasks/observability/logs/access-log/): Telemetry API and `meshConfig.accessLogFile`.
+- [Distributed tracing overview](https://istio.io/latest/docs/tasks/observability/distributed-tracing/overview/): tracing providers, sampling, and the headers applications must propagate.
+- [Ambient L7 features](https://istio.io/latest/docs/ambient/usage/l7-features/): HTTPRoute attached to a Service, and VirtualService in ambient mode as alpha.
 - [Sample addons README](https://github.com/istio/istio/tree/1.32.1/samples/addons): the sample Prometheus, Grafana, Kiali and Jaeger deployments and their quick-start scope.
 - [Ambient platform prerequisites](https://istio.io/latest/docs/ambient/install/platform-prerequisites/): Cilium settings and the probe address.

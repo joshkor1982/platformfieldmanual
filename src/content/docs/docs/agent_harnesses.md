@@ -29,7 +29,7 @@ A model call, one request to a large language model (LLM), is stateless: text go
   <figcaption>Every pass sends the whole transcript to the model, because the model keeps nothing between calls. Only your code decides to run a tool or to stop, so the caps live in the harness, not in the model.</figcaption>
 </figure>
 
-A concrete example makes the difference visible. Take the task "find out why last night's backup job failed and open a ticket". As a **loop**, the model decides to call `get_job_status`, reads the result, decides to call `get_pod_logs`, reads that, and writes a summary; you did not choose the order. As a **graph**, you wire four fixed nodes: fetch status, fetch logs, summarize with the model, and wait for a human before opening the ticket; the model only fills in one node. As a **durable workflow**, either shape runs inside an engine that remembers the logs were already fetched, so a pod eviction during the summary does not fetch them again or open a second ticket.
+A concrete example makes the difference visible. Take the task "find out why last night's backup job failed and open a ticket". As a **loop**, the model decides to call `get_job_status`, reads the result, decides to call `get_pod_logs`, reads that, and writes a summary; you did not choose the order. As a **graph**, you wire four fixed nodes: fetch status, fetch logs, summarize with the model, and wait for a human before opening the ticket; the model only fills in one node. As a **durable workflow**, either shape runs inside an engine that remembers the logs were already fetched, so a pod eviction during the summary does not fetch them again. The engine does not by itself prevent a second ticket: if the ticket call succeeds but its completion is not recorded, the engine runs it again, so the ticket tool needs an idempotency key.
 
 In a platform, an agent is an ordinary workload: it calls a model endpoint, calls tools, and keeps state in memory, a checkpoint database or a workflow engine's history. Resource limits, probes, secrets, egress control and traces all apply.
 
@@ -128,15 +128,19 @@ def run_agent(task, should_stop=lambda: False):
         message, used = call_model(messages)
         tokens += used
         messages.append(message)
+        if tokens > MAX_TOKENS:  # budgets first, so a final reply cannot skip them
+            return {"status": "token_budget", "steps": step, "tokens": tokens}
+        if time.monotonic() - started > MAX_SECONDS:
+            return {"status": "time_budget", "steps": step, "tokens": tokens}
         calls = message.get("tool_calls") or []
         if not calls:  # no tool requested: the model says it is done
             return {"status": "done", "answer": message.get("content"),
                     "steps": step, "tokens": tokens}
-        if tokens > MAX_TOKENS:
-            return {"status": "token_budget", "steps": step, "tokens": tokens}
-        if time.monotonic() - started > MAX_SECONDS:
-            return {"status": "time_budget", "steps": step, "tokens": tokens}
         for call in calls:
+            if should_stop():
+                return {"status": "stopped", "steps": step, "tokens": tokens}
+            if time.monotonic() - started > MAX_SECONDS:
+                return {"status": "time_budget", "steps": step, "tokens": tokens}
             name, args = call["function"]["name"], call["function"]["arguments"]
             seen[(name, args)] = seen.get((name, args), 0) + 1
             if seen[(name, args)] >= MAX_REPEATS:
@@ -195,6 +199,8 @@ A loop needs more than one way to stop, because the model's own "I am done" is t
 | Wall-clock budget | Slow tools, slow models, hung connections | `MAX_SECONDS` |
 | Repeat detector | The same call with the same arguments, again | `MAX_REPEATS` |
 | External kill switch | An operator who needs everything to stop now | `should_stop` |
+
+The loop checks the token and time budgets before it accepts a final answer, so a run that overspent on its last call reports the overrun instead of `done`. It also checks the kill switch and the clock before each tool call. These checks detect an overrun after a call returns. Enforcing a hard deadline or spending ceiling also requires bounded model requests (a maximum output length), timeouts and tool calls you can cancel.
 
 Choose every limit from evidence. Run your evaluation set (a fixed list of tasks with known good results, built in [Regression Tests for Prompts and Tools](#regression-tests-for-prompts-and-tools)), and set each cap a margin above the most expensive successful run. A cap that fires on good runs is a bug. A cap ten times higher than every good run protects nothing.
 
@@ -429,21 +435,21 @@ A single well-built loop with good tools and curated context beats a multi-agent
 
 ## Durable Execution for Long Runs
 
-So far the run's progress lives in one process's memory or, for the graph, in a checkpoint you resume yourself. A run that takes forty minutes, waits a day for an approval, or changes real systems needs more: if the process dies, the run continues elsewhere, completed steps are not repeated, and side effects happen once. Durable execution engines provide that. This section uses Temporal, an MIT-licensed open source workflow engine, which splits your code in two:
+So far the run's progress lives in one process's memory or, for the graph, in a checkpoint you resume yourself. A run that takes forty minutes, waits a day for an approval, or changes real systems needs more: if the process dies, the run continues elsewhere from its recorded progress. A durable execution engine provides that. An activity whose completion was not recorded may run again, so side-effecting tools must still enforce idempotency themselves. This section uses Temporal, an MIT-licensed open source workflow engine, which splits your code in two:
 
 - **Workflow code** decides what happens next. It must be deterministic: the same inputs and history always produce the same decisions, so no direct clock reads, random numbers or network calls inside it. The engine records every decision in an **event history**.
 - **Activities** do the work that touches the world: a model call, a tool call. Each activity's result is recorded in the history.
 - A **worker** is your process that polls a **task queue** (a named list of pending work on the server) and runs workflow and activity code. The Temporal server holds the history; workers hold no state that matters.
 - A **replay** is how a new worker picks up a run: it runs the workflow code again from the start, and each completed activity returns its recorded result from the history instead of running again. Replay reaches the same point only because the workflow code is deterministic.
 
-A model's output is not deterministic, which seems to break the rule. It does not, because the model call is an activity: it runs once, its result is recorded, and every replay reads the recorded result.
+A model's output is not deterministic, which seems to break the rule. It does not, because the model call is an activity: its result is recorded when it completes, and every replay reads the recorded result instead of calling the model again.
 
 ### Run the Loop Durably
 
 Start a temporary Temporal development server for the lab. Port 7233 is the frontend that workers and clients dial, and port 8233 is the web UI. The server keeps its data in the container, so this command loses everything when the container stops; the Compose file in [With Docker Compose](#with-docker-compose) adds a volume:
 
 ```console
-$ docker run --rm -p 7233:7233 -p 8233:8233 temporalio/temporal:1.10.2 server start-dev --ip 0.0.0.0
+$ docker run --rm -p 127.0.0.1:7233:7233 -p 127.0.0.1:8233:8233 temporalio/temporal:1.10.2 server start-dev --ip 0.0.0.0
 ```
 
 In a second terminal, install the Temporal Python SDK, pinned:
@@ -914,11 +920,13 @@ To stop every run, set the kill switch to `false`. Every pod's readiness check f
 $ kubectl -n agents patch configmap agent-switch --type merge -p '{"data":{"enabled":"false"}}'
 ```
 
-The change is not instant. Kubernetes updates a mounted ConfigMap on the kubelet's periodic sync, so the delay can be as long as the kubelet sync period plus its cache propagation delay; a `subPath` mount never sees the update at all, which is why the manifest mounts the whole directory. For an immediate stop, scale to zero:
+The change is not instant. Kubernetes updates a mounted ConfigMap on the kubelet's periodic sync, so the delay can be as long as the kubelet sync period plus its cache propagation delay; a `subPath` mount never sees the update at all, which is why the manifest mounts the whole directory. To stop without waiting for that propagation, scale to zero:
 
 ```console
 $ kubectl -n agents scale deployment/agent-loop --replicas=0
 ```
+
+Scaling to zero requests termination of every agent pod; it is not instantaneous. Each pod gets its termination grace period (30 seconds by default), and a model or tool request that a remote service already accepted may still complete. Confirm the pods are gone with `kubectl -n agents get pods`. When an emergency stop must prevent any new external work, also revoke the agent's credentials or stop the work at the receiving service.
 
 In production, add a NetworkPolicy that allows egress only to the model endpoint and the agent's tools, as [the Kubernetes Security manual](/docs/kubernetes_security/) describes.
 
@@ -938,7 +946,7 @@ services:
     build: .
     image: registry.example.test/agent-loop:1.0.0
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"           # loopback only: /run has no authentication
     environment:
       MODEL_URL: "stub"                 # set to an OpenAI-compatible base URL, for example http://ollama:11434/v1
       MODEL_NAME: "stub"
@@ -1009,8 +1017,8 @@ services:
     image: temporalio/temporal:1.10.2
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db"]
     ports:
-      - "7233:7233"   # gRPC frontend that workers and clients dial
-      - "8233:8233"   # web UI
+      - "127.0.0.1:7233:7233"   # gRPC frontend that workers and clients dial; no authentication
+      - "127.0.0.1:8233:8233"   # web UI
     volumes:
       - temporal-data:/home/temporal
     healthcheck:
@@ -1038,7 +1046,7 @@ $ docker compose ps
 
 The development server is a single process on SQLite; Temporal documents it for development, not production. Run the Helm chart against a managed database when runs matter.
 
-These are lab starting points. For production, put TLS in front of the agent's HTTP port and on Temporal's frontend ([the TLS Certificates manual](/docs/tls_certificates/)), deliver the API key and database password from a secret store ([the Secrets manual](/docs/secrets/)), back up the Temporal or checkpoint database ([the Backup and Recovery manual](/docs/backup_recovery/)), and run more than one replica of every Temporal service.
+These are lab starting points. The Compose files publish their ports on the loopback address only, because `/run` and the development Temporal server accept any caller; Docker's default `"8080:8080"` form publishes on every host interface. Before you expose either beyond the host, add caller authentication and authorization, so only permitted callers can spend the model credentials or invoke the tools. TLS by itself does not decide who may call. For production, also put TLS in front of the agent's HTTP port and on Temporal's frontend ([the TLS Certificates manual](/docs/tls_certificates/)), deliver the API key and database password from a secret store ([the Secrets manual](/docs/secrets/)), back up the Temporal or checkpoint database ([the Backup and Recovery manual](/docs/backup_recovery/)), and run more than one replica of every Temporal service.
 
 ## Evaluate, Trace, and Measure Cost
 
@@ -1309,7 +1317,7 @@ These four are layers, not rivals: a durable workflow can run a graph, a graph c
 | A short task, a few tools, one process | A plain loop | A hundred lines you can read, test and budget | You are about to rebuild permissions, sessions and tracing yourself |
 | Permissions, sessions, subagents, tracing, built-in tools | A harness SDK | It removes code you would otherwise maintain | It hides the prompts and loop you need to debug, or ties you to one vendor's features |
 | Fixed steps, mandatory approvals, a reviewable path, pause and resume | A graph framework with a persistent checkpointer | Control flow is explicit, testable per node, and resumable by thread ID | The path depends on tool results and you would be drawing a loop as a graph |
-| Long runs, real side effects, survival across crashes and deploys | A durable workflow engine | Completed steps are never repeated, retries are policy, runs resume on any worker | Runs take seconds and have no side effects; the engine is a cluster and a database to operate |
+| Long runs, real side effects, survival across crashes and deploys | A durable workflow engine | Recorded steps are not repeated, retries are policy, runs resume on any worker; side-effecting tools still need idempotency keys | Runs take seconds and have no side effects; the engine is a cluster and a database to operate |
 
 Most teams end up with one of two shapes: a plain loop or harness SDK for interactive work measured in seconds, and a durable workflow (sometimes running a graph) for anything long, scheduled or side-effecting. Revisit the choice with data from your traces, not with the latest release announcement.
 
@@ -1319,12 +1327,12 @@ The commands and settings from this manual that you come back for.
 
 ### Stop Every Run Now
 
-The kill switch in [Wrap the Loop in a Service](#wrap-the-loop-in-a-service) refuses new runs and stops runs in progress at their next step. Scaling to zero stops everything at once, without waiting for the kubelet to update the mounted ConfigMap.
+The kill switch in [Wrap the Loop in a Service](#wrap-the-loop-in-a-service) refuses new runs and stops runs in progress at their next step. Scaling to zero requests termination of every agent pod without waiting for the kubelet to update the mounted ConfigMap. Termination takes up to the grace period, and remote operations already accepted may continue, so confirm the pods have stopped and revoke the API key at the provider when new external work must stop.
 
 | Where | Stop Every Run | Allow Runs Again |
 | --- | --- | --- |
 | Kubernetes, kill switch | `kubectl -n agents patch configmap agent-switch --type merge -p '{"data":{"enabled":"false"}}'` | The same command with `"true"` |
-| Kubernetes, immediate | `kubectl -n agents scale deployment/agent-loop --replicas=0` | Scale back to the previous replica count |
+| Kubernetes, terminate pods | `kubectl -n agents scale deployment/agent-loop --replicas=0` | Scale back to the previous replica count |
 | Docker Compose | `echo false > switch/enabled` | `echo true > switch/enabled` |
 | Every deployment | Set or lower the spending limit on the API key at your model provider | Raise the limit after you find the cause |
 
@@ -1338,7 +1346,7 @@ The kill switch in [Wrap the Loop in a Service](#wrap-the-loop-in-a-service) ref
 | Repeat detector | `MAX_REPEATS` (3 identical calls) | None built in; add it to the harness |
 | Token budget per process | `AGENT_PROCESS_TOKEN_BUDGET` (500000) | A spending limit at the model provider |
 | Retries | `RetryPolicy(maximum_attempts=5)` | Temporal default: 1 s initial, backoff 2.0, max 100x initial, unlimited attempts |
-| Kill switch | ConfigMap `agent-switch`, key `enabled` | `kubectl scale --replicas=0` for an immediate stop |
+| Kill switch | ConfigMap `agent-switch`, key `enabled` | `kubectl scale --replicas=0` to terminate the pods |
 
 ### Commands
 
@@ -1346,7 +1354,7 @@ The kill switch in [Wrap the Loop in a Service](#wrap-the-loop-in-a-service) ref
 | --- | --- |
 | Run the minimal loop | `python3 agent_loop.py "What is 2 plus 3?"` |
 | Resume a paused graph run | `python3 graph_agent.py <thread-id> resume yes` |
-| Start a lab Temporal server | `docker run --rm -p 7233:7233 -p 8233:8233 temporalio/temporal:1.10.2 server start-dev --ip 0.0.0.0` |
+| Start a lab Temporal server | `docker run --rm -p 127.0.0.1:7233:7233 -p 127.0.0.1:8233:8233 temporalio/temporal:1.10.2 server start-dev --ip 0.0.0.0` |
 | Start a Temporal worker | `python3 durable_agent.py worker` |
 | Start a durable run | `python3 durable_agent.py start <workflow-id> "<task>"` |
 | Show a workflow's history | `temporal workflow show -w <workflow-id>` |

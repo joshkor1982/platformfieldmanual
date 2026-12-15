@@ -336,18 +336,21 @@ For example, `--tool-arg service=nope` exits `5`, and a URL with nothing listeni
 
 ## Connect a Host
 
-Once the Inspector shows your tools, connect the server to the AI application your users work in. A host connects a stdio server from the command that starts it. Use absolute paths, because the host launches the server from its own directory with a minimal `PATH`. Configuration files and keys differ by host. Cursor reads `.cursor/mcp.json` in the project root. Replace `/abs/path` with the real absolute path to your project:
+Once the Inspector shows your tools, connect the server to the AI application your users work in. A host connects a stdio server from the command that starts it. Use absolute paths, because the host launches the server from its own directory with a minimal `PATH`. That includes the status file: `STATUS_FILE` defaults to a relative `status.json`, which the server would look for in the host's directory. Set it with `env`. Configuration files and keys differ by host. Cursor reads `.cursor/mcp.json` in the project root. Replace `/abs/path` with the real absolute path to your project:
 
 ```json
 {
   "mcpServers": {
     "status": {
       "command": "/abs/path/status-server/.venv/bin/python",
-      "args": ["/abs/path/status-server/server.py"]
+      "args": ["/abs/path/status-server/server.py"],
+      "env": {"STATUS_FILE": "/abs/path/status-server/status.json"}
     }
   }
 }
 ```
+
+Test the connection with a real `get_status` call from the host, not only the tool list. Listing tools never reads the status file, so a wrong path shows up only on the first call.
 
 A remote server is a URL instead of a command. GitHub Copilot's portable format, which VS Code reads from `.mcp.json` at the workspace root, declares the transport with `type`:
 
@@ -841,14 +844,16 @@ The model reads tool names, descriptions and schemas as instructions. **Tool poi
 Treat tool definitions as a reviewed, pinned artifact, like a dependency lock file. Record the definitions you approved in `tools.lock.json`:
 
 ```console
-$ npx -y @modelcontextprotocol/inspector@2.19.0 --cli .venv/bin/python server.py --method tools/list --format json | jq -S '.result.tools | map({name, description, inputSchema, annotations})' > tools.lock.json
+$ npx -y @modelcontextprotocol/inspector@2.19.0 --cli .venv/bin/python server.py --method tools/list --format json | jq -S '.result.tools | sort_by(.name)' > tools.lock.json
 ```
 
-Compare the live definitions with the lock in CI or at host start. `diff` exits `1` and prints the changed line when any name, description, schema or annotation moves:
+The lock holds every field of every tool definition the server returns, including `inputSchema` and `outputSchema`, sorted by tool name so a change of order alone does not count. Compare the live definitions with the lock in CI or at host start. `diff` exits `1` and prints the changed line when any field of any definition moves:
 
 ```console
-$ npx -y @modelcontextprotocol/inspector@2.19.0 --cli .venv/bin/python server.py --method tools/list --format json | jq -S '.result.tools | map({name, description, inputSchema, annotations})' | diff tools.lock.json -
+$ npx -y @modelcontextprotocol/inspector@2.19.0 --cli .venv/bin/python server.py --method tools/list --format json | jq -S '.result.tools | sort_by(.name)' | diff tools.lock.json -
 ```
+
+Test the check once before you rely on it: change only a return type in `server.py`, which changes only the `outputSchema`, and confirm that `diff` fails.
 
 Pair the lock with version pinning. A pinned package run through a launcher (`npx`, `uvx`) still downloads the latest allowed versions of its dependencies at each start. An image pinned by digest (`image@sha256:...`) freezes every dependency. Prefer hosts that show full tool descriptions before approval and warn when a definition changes, and disconnect servers you are not using.
 
@@ -885,7 +890,9 @@ Two network attacks target the client side. During OAuth discovery, a malicious 
 
 The specification says "there SHOULD always be a human in the loop with the ability to deny tool invocations". An approval prompt protects you only if it shows what will actually run. Configure hosts to show the exact tool name and arguments, and to require approval for anything that changes state, spends money, leaves the machine or cannot be undone. Do not skip approval because a server you did not write sets `read_only_hint`; annotations come from the party you are guarding against.
 
-Where a mistake is costly, put the approval in the server, where the model cannot skip it. In 2026-07-28, a tool returns an `InputRequiredResult` that carries an elicitation. The host shows the question to the user, and the client retries the call with the answer. In the Python SDK, the tool returns `InputRequiredResult(input_requests={...}, request_state=...)` and reads `ctx.input_responses` on the retry. The `request_state` value is sealed by the server, and the client sends it back unchanged on the retry so the server can continue where it stopped. Form-mode elicitation must never ask for passwords, API keys, tokens or payment details; those go through URL mode, which sends the user to a page outside the MCP client.
+Where a mistake is costly, make the server ask before it proceeds, so the model cannot skip the question by not asking it. In 2026-07-28, a tool returns an `InputRequiredResult` that carries an elicitation. The host shows the question to the user, and the client retries the call with the answer. In the Python SDK, the tool returns `InputRequiredResult(input_requests={...}, request_state=...)` and reads `ctx.input_responses` on the retry. The `request_state` value is sealed by the server, and the client sends it back unchanged on the retry so the server can continue where it stopped. Form-mode elicitation must never ask for passwords, API keys, tokens or payment details; those go through URL mode, which sends the user to a page outside the MCP client.
+
+An elicitation response proves only that the client answered. The sealed `request_state` protects the server's own carried state; it does not show that a person saw the action. Human approval through elicitation still depends on a host you trust to put the question in front of the user. For an approval that does not depend on the host, have the server verify an approval record or token from a separate approval service, bound to the user's identity, the exact action and arguments, an expiry, and single use.
 
 An unattended agent, in CI or on a schedule, has nobody to approve anything. Its credentials and tools are its whole security model. Connect only read-only servers, or write tools limited to a throwaway environment, and never let it approve or merge its own work.
 
@@ -1076,7 +1083,7 @@ Symptoms: a tool that asks the user a question works with one replica and fails 
 
 ### A Tool's Description Changed After You Approved It
 
-Symptoms: the tool lock check fails, or a host warns that a definition changed. Treat it as a supply-chain event. Disconnect the server from every host, then read the diff. A description that now mentions other tools, files, credentials or URLs is a poisoning attempt. If the package version and image digest did not change, the server rewrites its tools at runtime, and that alone is a reason to stop trusting it.
+Symptoms: the tool lock check fails, or a host warns that a definition changed. Treat it as a supply-chain event until you know otherwise. Disconnect the server from every host, then read the diff and compare it with the release you approved. A legitimate release can change a description, and a server can return different tools to callers with different authorization, so check the release notes and run the comparison as the same identity the lock was recorded with. Look for text that points the agent beyond the tool's documented purpose: instructions to call other tools, read files, collect credentials or send data to a URL. A change with no new package version or image digest means the server changes its tools at runtime; find out why before you reconnect it. Reconnect only after the change is reviewed and you have deliberately updated the lock.
 
 ## Quick Reference
 
@@ -1109,7 +1116,7 @@ Return here before you write, deploy or approve an MCP server.
 | Test the 2026-07-28 path | add `--protocol-era modern` after `--cli` |
 | Call a tool | `... --method tools/call --tool-name <tool> --tool-arg <key>=<value>` |
 | Gate schemas in CI | `... --method tools/list --strict` |
-| Lock tool definitions | `npx -y @modelcontextprotocol/inspector@2.19.0 --cli <server> --method tools/list --format json \| jq -S '.result.tools \| map({name, description, inputSchema, annotations})' > tools.lock.json` |
+| Lock tool definitions | `npx -y @modelcontextprotocol/inspector@2.19.0 --cli <server> --method tools/list --format json \| jq -S '.result.tools \| sort_by(.name)' > tools.lock.json` |
 | Check tool definitions against the lock | the same pipeline ending in `\| diff tools.lock.json -` |
 | Install the ToolHive CRDs | `helm upgrade --install toolhive-operator-crds oci://ghcr.io/stacklok/toolhive/toolhive-operator-crds --version 0.79.1 -n toolhive-system --create-namespace` |
 | Install the ToolHive operator | `helm upgrade --install toolhive-operator oci://ghcr.io/stacklok/toolhive/toolhive-operator --version 0.79.1 -n toolhive-system --create-namespace -f values.yaml` |

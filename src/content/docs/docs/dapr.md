@@ -10,9 +10,9 @@ Download the [Dapr PDF](/field-manuals/dapr.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Dapr (Distributed Application Runtime), a sidecar that gives your application one API for calling other services, storing state, publishing events, reaching external systems and reading secrets. It covers installing Dapr on Kubernetes with Helm, running it with Docker Compose, writing `Component`, `Subscription` and `Resiliency` resources, operating the control plane, and the failures you meet most. It does not cover the actor, workflow, jobs, configuration, distributed lock, conversation or cryptography building blocks, multi-cluster setups, or managed Dapr services; the official docs in [Sources](#sources) cover those. Read [the Kubernetes manual](/docs/kubernetes/) first if you have not run a Deployment and a Service before, and [the Event-Driven Architecture manual](/docs/event_driven/) if you have not worked with message delivery guarantees, such as at-least-once delivery, before. You need a disposable Kubernetes cluster with cluster administrator access, or Docker with Compose v2.
+This manual covers Dapr (Distributed Application Runtime), a sidecar that gives your application one API for calling other services, storing state, publishing events, reaching external systems and reading secrets. It deploys the sidecars on Kubernetes with Helm or with Docker Compose, configures those building blocks with `Component`, `Subscription` and `Resiliency` resources, operates the control plane, and diagnoses the failures you meet most. You need a disposable Kubernetes cluster with cluster administrator access, or Docker with Compose v2.
 
-It was checked against the official Dapr documentation on 2026-12-12, for **Dapr runtime (`daprd`) 1.19.3** (released 2026-12-02), the **Dapr CLI 1.19.1**, and the Helm chart `dapr/dapr` **1.19.3**. Dapr is a Cloud Native Computing Foundation (CNCF) project. It reached the CNCF's highest maturity level, Graduated, in 2024. To install Dapr, go to [Deploy Dapr](#deploy-dapr). To fix a running setup, go to [When It Breaks](#when-it-breaks). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
+It was checked against the official Dapr documentation on 2026-12-12, for **Dapr runtime (`daprd`) 1.19.3** (released 2026-12-02), the **Dapr CLI 1.19.1**, and the Helm chart `dapr/dapr` **1.19.3**. Dapr is a Cloud Native Computing Foundation (CNCF) project. It reached the CNCF's highest maturity level, Graduated, in 2024. The actor, workflow, jobs, configuration, distributed lock, conversation and cryptography building blocks, multi-cluster setups and managed Dapr services are out of scope; the official docs in [Sources](#sources) cover them. Read [the Kubernetes manual](/docs/kubernetes/) first if you have not run a Deployment and a Service before, and [the Event-Driven Architecture manual](/docs/event_driven/) if you have not worked with message delivery guarantees, such as at-least-once delivery. To install Dapr, go to [Deploy Dapr](#deploy-dapr). To fix a running setup, go to [When It Breaks](#when-it-breaks). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders such as `<namespace>`.
 
 ## What It Is
 
@@ -31,7 +31,7 @@ Each of those fixed APIs is a **building block**. This manual covers six:
 | Secrets | Reads a credential |
 | Resiliency | Adds retries, timeouts and circuit breakers to the others |
 
-A building block does not know which backend stores the data. That is the job of a **component**: backend-specific code inside `daprd`, such as the Redis state store or the Kafka pub/sub. You choose a component with a `Component` resource, a short YAML file. Your code names only the component, for example `statestore`, and never the backend's hostname or connection string. To move from Redis to PostgreSQL, you change the `Component` file. You do not change or rebuild the application.
+A building block does not know which backend stores the data. That is the job of a **component**: backend-specific code inside `daprd`, such as the Redis state store or the Kafka pub/sub. You choose a component with a `Component` resource, a short YAML file. Your code names only the component, for example `statestore`, and never the backend's hostname or connection string. A compatible replacement component keeps the application's Dapr calls the same: to move from Redis to PostgreSQL, you change the `Component` file, not the application code. Changing the `Component` selects a backend; it does not migrate stored state. Before you change backends, compare the features and consistency guarantees the application uses (components differ in transactions, ETags, TTL and actor support), migrate the data, and test the transition.
 
 Here is a concrete example. An order service accepts an order and calls an inventory service to reserve stock. Without Dapr, the order service needs the inventory service's address, its own retry code, and a client library. With Dapr, the order service sends the call to its own sidecar on `localhost`. The sidecar finds the inventory service's current address, forwards the call to the inventory service's sidecar, retries under a policy you configure outside the code, and returns the response. Each application has a name, its **app ID**, and the sidecars use that name to find each other. The rest of this manual builds on this idea: every application instance has its own sidecar, and applications reach each other and their backends only through sidecars.
 
@@ -39,7 +39,7 @@ Sidecar-to-sidecar traffic uses **mutual TLS (mTLS)**. In mTLS, both ends of a c
 
 Dapr runs in two modes. The mode decides where the sidecar comes from:
 
-- **Self-hosted mode.** You start one `daprd` process or container per application instance, next to it on the same machine or in the same Compose project. Dapr needs no control plane for the building blocks in this manual.
+- **Self-hosted mode.** You start one `daprd` process or container per application instance, next to it on the same machine or in the same Compose project. The building blocks in this manual need no other Dapr service, although you can also run Sentry, placement and scheduler services when the features you select require them.
 - **Kubernetes mode.** You install a **control plane** once per cluster: a set of services that manage the sidecars. It has five parts: the **operator**, which watches `Component` and other Dapr custom resources; the **sidecar injector**, which adds a `daprd` container to each pod you annotate; **Sentry**, the certificate authority; the **placement** service, which tracks where actors run (actors are a building block this manual does not cover); and the **scheduler** service, which stores scheduled jobs. You do not write the sidecar into the pod spec. The injector adds it.
 
 The figure shows the order and inventory example in Kubernetes mode, with a Redis state store added.
@@ -52,7 +52,7 @@ The figure shows the order and inventory example in Kubernetes mode, with a Redi
 
 ## Deploy Dapr
 
-This section installs Dapr and runs one application with a sidecar, first on Kubernetes and then with Docker Compose. The control plane exists only in Kubernetes mode. In self-hosted mode there is only `daprd`.
+This section installs Dapr and runs one application with a sidecar, first on Kubernetes and then with Docker Compose. On Kubernetes you install the full control plane. The self-hosted lab runs only the application, its `daprd` sidecar and Redis.
 
 ### On Kubernetes With Helm
 
@@ -70,11 +70,11 @@ Fetch the current index from that repository:
 $ helm repo update
 ```
 
-Save the settings you are likely to change as `values.yaml`. High availability (HA) runs three replicas of each control plane service. Leave it off for a single-node lab:
+Save the settings you are likely to change as `values.yaml`. High availability (HA) runs three replicas of the operator, Sentry, injector and placement services. Keep `global.ha.enabled: false` for this lab, but budget separately for the scheduler: chart 1.19.3 deploys three scheduler replicas, each with a 16 GiB persistent volume claim, even when HA is off. The cluster needs a working default StorageClass with that capacity, or set `dapr_scheduler.cluster.storageClassName` to one that has it. For production, check where the scheduler replicas land and whether their quorum survives the node failures you must tolerate:
 
 ```yaml
 global:
-  # Three replicas of each control plane service, spread across nodes.
+  # Three replicas of the operator, Sentry, injector and placement services.
   # Turn this on once the cluster has more than one node.
   ha:
     enabled: false
@@ -183,7 +183,7 @@ The Dapr project does not publish a plain manifest set for the control plane. Th
 
 ### With Docker Compose
 
-In self-hosted mode there is no control plane to run. Each application gets its own `daprd` container, and Compose wires the two together. The official self-hosted-with-Docker guide uses this layout.
+This self-hosted lab runs no control plane services. Each application gets its own `daprd` container, and Compose wires the two together. The official self-hosted-with-Docker guide uses this layout.
 
 The sidecar and your application must reach each other on `localhost`. Two Compose services normally have separate network namespaces, so `localhost` in one is not `localhost` in the other. To share one, set `network_mode: "service:<app-service>"` on the sidecar. The sidecar then has no network of its own, so you publish the sidecar's port on the application service. Mount the directory that holds your `Component` files into the sidecar so it can load them.
 
@@ -331,7 +331,7 @@ The response is the stored JSON, `{"status":"placed"}`.
 
 Two settings decide what you can rely on when several callers use the same key.
 
-**Consistency** is eventual by default: a write returns before every replica of the store has it, so a read right after a write can return the old value. Add `"options":{"consistency":"strong"}` to a write when a read immediately after it must see the new value.
+**Consistency** is eventual by default: a write returns before every replica of the store has it, and a read can come from any replica, so a read right after a write can return the old value. Consistency is a hint the component applies, so first check that your component supports the behavior you need. Then request strong consistency on both the write, with `"options":{"consistency":"strong"}`, and the read, with `?consistency=strong` on the `GET` URL. A strong write alone does not stop an eventual read from returning the old value from another replica.
 
 **Concurrency** is last-write-wins by default: without an ETag, every write succeeds and replaces whatever was there. An **ETag** is a version marker the store returns with each value. If you send the ETag back with your write, the store accepts the write only if the value has not changed since you read it. This is first-write-wins. Use it where a lost update matters, such as a stock count that more than one caller decrements.
 
@@ -426,7 +426,7 @@ $ curl http://localhost:3500/v1.0/secrets/kubernetes/order-db-credentials
 
 The response is a JSON object with the Secret's keys and values. If you move from Kubernetes Secrets to a cloud secret manager, the store name in the URL changes to the new component's name, and the rest of the call stays the same.
 
-The Helm install grants Dapr permission to read Secrets only in the `default` namespace. For any other namespace, such as `pfm-dapr`, create a Role that allows `get` on `secrets` and a RoleBinding to the application's service account. [The Kubernetes Security manual](/docs/kubernetes_security/) covers Roles and RoleBindings.
+By default, the chart grants Secret reads only to the `default` ServiceAccount in the `default` namespace (the `dapr_rbac.secretReader` values). An application that runs under its own ServiceAccount does not get that grant, even in the `default` namespace, and neither does any account in another namespace such as `pfm-dapr`. Check which ServiceAccount the application uses, then create a Role in its namespace that allows `get` on only the `secrets` it needs, and a RoleBinding to that ServiceAccount. [The Kubernetes Security manual](/docs/kubernetes_security/) covers Roles and RoleBindings.
 
 More often, your code does not call this API at all. Instead, a `Component` reads its own credential from a secret store. Replace the plain `value` with a `secretKeyRef`, and name the store under `auth`. This version of the state store reads its password from the `redis-password` key of a Secret named `redis-secret`:
 
@@ -549,13 +549,13 @@ $ kubectl rollout restart deployment/<deployment-name> -n <namespace>
 $ dapr status -k
 ```
 
-Renew the certificates with the CLI. When you pass the existing root private key, the new certificates are signed by the same root key, so Sentry reads them without a restart:
+This lab uses the CA that Sentry generates. You do not hold a root private key you can pass to the CLI, so renewal creates a new root. Renew the certificates and restart Sentry and the rest of the control plane:
 
 ```console
-$ dapr mtls renew-certificate -k --private-key <private-key-file> --valid-until <days>
+$ dapr mtls renew-certificate -k --valid-until <days> --restart
 ```
 
-Then restart every Dapr-enabled Deployment, with the `kubectl rollout restart` command above, so each sidecar picks up the renewed certificates. If you renew without the original root private key, the root changes: add `--restart` to restart Sentry and the other control plane services, then restart every application. [Service Invocation Fails With Certificate Errors](#service-invocation-fails-with-certificate-errors) covers what happens when nobody acts.
+Then restart every Dapr-enabled Deployment, with the `kubectl rollout restart` command above, so each sidecar loads the new trust bundle. Until both ends of a call have restarted, mTLS calls between them can fail, so plan the rollout as a trust transition. If you supplied your own root and kept its private key, pass it with `--private-key` instead of `--restart`: the CLI signs the new certificates with the same root, so Sentry reads them without a restart. That key must be an ECDSA key in SEC 1 PEM format (`-----BEGIN EC PRIVATE KEY-----`). For other CA setups, follow the custom certificate procedure in the Dapr mTLS docs. [Service Invocation Fails With Certificate Errors](#service-invocation-fails-with-certificate-errors) covers what happens when nobody acts.
 
 **Running disconnected.** A running sidecar keeps the components and configuration it already loaded, so calls it already makes keep working while the control plane is unreachable. Three things stop working:
 
@@ -673,7 +673,7 @@ Each entry shows `pubsubname`, `topic` and `rules`, which holds the route `path`
 
 ### Secret Reads Fail With a Permission Error
 
-Symptom: `/v1.0/secrets/kubernetes/<name>` fails, or a component with a `secretKeyRef` fails to initialize, and the error mentions that access to the Secret is forbidden. Likely causes, in order: the application runs in a namespace other than `default` and has no Role and RoleBinding that allow reading Secrets, or the Secret does not exist in the application's namespace.
+Symptom: `/v1.0/secrets/kubernetes/<name>` fails, or a component with a `secretKeyRef` fails to initialize, and the error mentions that access to the Secret is forbidden. Likely causes, in order: the application's ServiceAccount has no Role and RoleBinding that allow reading Secrets (the chart's default grant covers only the `default` ServiceAccount in the `default` namespace, so this applies in every namespace), or the Secret does not exist in the application's namespace.
 
 Check whether the application's service account can read Secrets:
 
@@ -695,7 +695,7 @@ Renew the certificates with `dapr mtls renew-certificate -k`, as [Keep the Contr
 
 ## Choosing Dapr
 
-Calling a broker's or a cloud provider's client library directly gives you every feature that library has. The cost is that every application links that vendor's code, and a move to different infrastructure changes code everywhere it appears. Dapr gives up some feature depth for one API that stays the same when the backend changes. That trade is worth it when you expect to run on more than one kind of infrastructure, or when a platform team must be able to change a backend without every application team changing code.
+Calling a broker's or a cloud provider's client library directly gives you every feature that library has. The cost is that every application links that vendor's code, and a move to different infrastructure changes code everywhere it appears. Dapr gives up some feature depth for one API that stays the same when the backend changes, although a backend move still means checking component features and migrating data. That trade is worth it when you expect to run on more than one kind of infrastructure, or when a platform team must be able to change a backend without every application team changing code.
 
 Dapr's service invocation overlaps with a service mesh, which also provides mTLS and retries between services. The difference is how traffic reaches them. A mesh intercepts traffic that your application already sends to ordinary addresses. Dapr's sidecar is an API your application calls on purpose. The two can run together: a mesh for all traffic, including applications that do not use Dapr, and Dapr for state, pub/sub, bindings and secrets. [The Istio manual](/docs/istio/) and [the Linkerd manual](/docs/linkerd/) cover service meshes.
 
@@ -712,7 +712,8 @@ Dapr's service invocation overlaps with a service mesh, which also provides mTLS
 | `kubectl rollout restart deployment/<deployment> -n <namespace>` | Give pods a new sidecar after an upgrade or certificate renewal |
 | `docker compose up -d` | Start the self-hosted application and sidecar containers |
 | `dapr status -k` | Control plane health and root certificate warning |
-| `dapr mtls renew-certificate -k --private-key <key-file> --valid-until <days>` | Renew certificates with the existing root key |
+| `dapr mtls renew-certificate -k --valid-until <days> --restart` | Renew certificates with a new root (Dapr-generated CA) |
+| `dapr mtls renew-certificate -k --private-key <key-file> --valid-until <days>` | Renew certificates with a root key you kept |
 | `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3500/v1.0/healthz` | Sidecar health (prints 204 when healthy) |
 | `curl -s http://localhost:3500/v1.0/metadata` | Components and subscriptions the sidecar loaded |
 | `curl -X POST ... http://localhost:3500/v1.0/state/<store>` | Save state |
@@ -733,12 +734,12 @@ Dapr's service invocation overlaps with a service mesh, which also provides mTLS
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `global.ha.enabled` (Helm) | `false` | Three replicas of each control plane service |
+| `global.ha.enabled` (Helm) | `false` | Three replicas of the operator, Sentry, injector and placement services; the scheduler runs three replicas either way |
 | `global.mtls.enabled` (Helm) | `true` | Mutual TLS between sidecars |
 | Sidecar HTTP port | 3500 | Where your code calls the Dapr API |
 | Sentry root certificate validity | 1 year | Self-signed unless you bring your own CA |
 | Sidecar certificate validity (`workloadCertTTL`) | 24 hours | Renewed from Sentry |
-| State consistency | eventual | Add `"consistency":"strong"` to a write |
+| State consistency | eventual | Request `strong` on the write and the read, if the component supports it |
 | State concurrency without an ETag | last-write-wins | Send the ETag for first-write-wins |
 | Built-in service invocation retries | 3, 1 second apart | On transient errors; a Resiliency retry policy replaces it |
 | Retry `maxRetries` in a Resiliency policy | `-1` (unlimited) | Always set it |
@@ -763,6 +764,10 @@ Dapr's service invocation overlaps with a service mesh, which also provides mTLS
 - [Resiliency overview](https://docs.dapr.io/operations/resiliency/resiliency-overview/), [retries](https://docs.dapr.io/operations/resiliency/policies/retries/retries-overview/) and [circuit breakers](https://docs.dapr.io/operations/resiliency/policies/circuit-breakers/): policies, targets and their defaults.
 - [Metadata API reference](https://docs.dapr.io/reference/api/metadata_api/): the components, subscriptions and app connection fields the sidecar reports.
 - [Updating components](https://docs.dapr.io/operations/components/component-updates/): hot reloading of new and changed components, on by default.
-- [Mutual TLS](https://docs.dapr.io/operations/security/mtls/): root and workload certificate validity, expiry warnings and renewal.
+- [Mutual TLS](https://docs.dapr.io/operations/security/mtls/): root and workload certificate validity, expiry warnings, renewal and the `--private-key` format, and Sentry in self-hosted mode.
+- [State API reference](https://docs.dapr.io/reference/api/state_api/): read and write consistency options.
+- [Supported state stores](https://docs.dapr.io/reference/components-reference/supported-state-stores/): which state components support transactions, ETags, TTL and actors.
+- [Scheduler chart template](https://github.com/dapr/dapr/blob/v1.19.3/charts/dapr/charts/dapr_scheduler/templates/dapr_scheduler_statefulset.yaml) and [values](https://github.com/dapr/dapr/blob/v1.19.3/charts/dapr/charts/dapr_scheduler/values.yaml): three scheduler replicas and the 16 GiB default volume claim in chart 1.19.3.
+- [Secret reader RoleBinding](https://github.com/dapr/dapr/blob/v1.19.3/charts/dapr/charts/dapr_rbac/templates/secret-reader.yaml): the default Secret grant to the `default` ServiceAccount.
 - [Common issues](https://docs.dapr.io/operations/troubleshooting/common_issues/): injection failures, webhook ports, sidecar crash loops and the liveness probe delay.
 - [Support and release policy](https://docs.dapr.io/operations/support/support-release-policy/): the supported versions, release cadence and upgrade paths.

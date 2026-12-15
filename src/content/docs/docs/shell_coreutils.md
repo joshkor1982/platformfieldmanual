@@ -10,7 +10,7 @@ Download the [Shell and Coreutils PDF](/field-manuals/shell_coreutils.pdf) for o
 
 ## About This Manual
 
-This manual covers the shell you work in every day and the small tools you chain together in it: exit codes, pipes and redirection, quoting, `find`, `grep`, `sed`, `awk`, `xargs`, the sorting and cutting tools, job control, and the header that makes a script fail safely. It is for an engineer who can open a terminal and wants to stop guessing at the syntax. Regular expression syntax lives in [the Regex manual](/docs/regex/); this manual shows how each tool uses a pattern and links there for the pattern language. Writing longer scripts (functions, arrays, loops, argument parsing) lives in [the Bash manual](/docs/bash/), and keeping a long job alive across a dropped connection lives in [the tmux manual](/docs/tmux/). To locate a file, go to [Find Files With `find`](#find-files-with-find); to search logs, go to [Search Inside Files With `grep`](#search-inside-files-with-grep); to fix a command or script that failed, go to [When It Breaks](#when-it-breaks).
+Use this manual to read and compose Bash command lines, handle exit statuses and process text with GNU tools. The examples assume Bash and identify the macOS differences that matter. For a failing command, start with [When It Breaks](#when-it-breaks).
 
 Commands were checked against the GNU manuals on 2026-12-09, and the behaviors described were run against GNU tools on Debian and against BSD tools on macOS. The reference releases are **Bash 5.3** (released 2025-07-05), **GNU coreutils 9.12** (2026-09-14), **GNU grep 3.12** (2025-04-10), **GNU sed 4.10** (2026-04-21), **gawk 5.4.2** (2026-11-16), and **GNU findutils 4.11.0** (2026-07-11). Every flag shown also works on the older GNU releases in current long-term-support distributions, and on Bash 4.0 and later unless a section says otherwise. Placeholders sit in angle brackets: `<file>` is a path, `<pattern>` is a regular expression, `<cmd>` is any command.
 
@@ -70,10 +70,16 @@ Run a command only if the previous one failed:
 $ ping -c 1 192.0.2.10 || echo "host down"
 ```
 
-`&&` and `||` are evaluated left to right, so `cmd1 && cmd2 || cmd3` runs `cmd3` when either `cmd1` or `cmd2` fails. Group with braces when you mean something else:
+`&&` and `||` are evaluated left to right, so `cmd1 && cmd2 || cmd3` runs `cmd3` when either `cmd1` or `cmd2` fails. When the fallback belongs only to a failure of `cmd1`, write an `if`, so a failure of `cmd2` does not trigger `cmd3`:
 
 ```console
-$ { cmd1 && cmd2; } || cmd3
+$ if cmd1; then cmd2; else cmd3; fi
+```
+
+To try `cmd3` only after `cmd1` succeeds and `cmd2` then fails, group the last two with braces:
+
+```console
+$ cmd1 && { cmd2 || cmd3; }
 ```
 
 Invert a status, turning `0` into `1` and any failure into `0`:
@@ -275,7 +281,13 @@ Find files larger than 100 MiB:
 $ find . -type f -size +100M
 ```
 
-Sizes round up to the unit, so `-size -1M` matches only empty files. Use `-size -1024k` when you mean "under one mebibyte".
+Sizes round up to the unit, so `-size -1M` matches only empty files. For files smaller than one mebibyte, count in bytes with the `c` suffix:
+
+```console
+$ find . -type f -size -1048576c
+```
+
+`-size -1024k` is not the same: a file of 1,048,575 bytes rounds up to 1024 KiB, so that test excludes it.
 
 Find files by permission, here anything writable by other users. The leading `-` in `-o+w` means "this bit is set, whatever the other bits are":
 
@@ -405,7 +417,7 @@ Treat the pattern as a fixed string, so dots and brackets match themselves:
 $ grep -F '192.0.2.10' access.log
 ```
 
-`grep -q` prints nothing and only sets the exit status: `0` for a match, `1` for no match, `2` for an error such as a missing file. Scripts test it directly in `if`.
+`grep -q` prints nothing and only sets the exit status: `0` for a match, `1` for no match, `2` for an error such as a missing file. Scripts test it directly in `if`. One exception: with `-q`, `grep` exits `0` as soon as it finds a match, even if it also hit an error, such as a missing file among several, so a `0` does not prove that every input was read.
 
 ## Edit Text With `sed`
 
@@ -715,16 +727,36 @@ Compare the sorted contents of two files:
 $ diff <(sort file1.txt) <(sort file2.txt)
 ```
 
-Compare two remote documents:
+The commands inside `<( )` run in the background, and their exit status is lost: `diff` reports only its own result, and `pipefail` does not cover a process substitution. If both commands fail and print nothing, `diff` compares two empty inputs and reports them equal. Use process substitution where the inner commands cannot fail in a way that matters, such as `sort` on local files.
+
+For two remote documents, download each into its own file first. `-f` makes `curl` exit with an error on an HTTP failure status, so you can check each download before you compare. Download the first document:
 
 ```console
-$ diff <(curl -s https://example.org/a.txt) <(curl -s https://example.org/b.txt)
+$ curl -fsS -o a.txt https://example.org/a.txt
 ```
 
-Write to a process instead of a file, here saving a compressed copy of the output:
+Download the second:
+
+```console
+$ curl -fsS -o b.txt https://example.org/b.txt
+```
+
+If both downloads exit `0`, compare them:
+
+```console
+$ diff a.txt b.txt
+```
+
+`>( )` works in the other direction, writing to a process instead of a file. This saves a compressed copy of the output:
 
 ```console
 $ ./build.sh | tee >(gzip > build.log.gz) > /dev/null
+```
+
+The shell does not wait for that `gzip`, and its status is not part of the pipeline's result, so the file may still be incomplete when the next command runs. When the log is a required artifact, use an ordinary pipeline instead. Under `set -o pipefail`, it fails if either stage fails, and `gzip` has finished writing when it returns:
+
+```console
+$ ./build.sh | gzip > build.log.gz
 ```
 
 Process substitution works in Bash, zsh, and ksh. It is not part of POSIX, and dash, the `/bin/sh` on Debian and Ubuntu, rejects it with `Syntax error: "(" unexpected`. A script that uses it needs `#!/usr/bin/env bash`.
@@ -844,7 +876,7 @@ Each entry starts from the error or behavior you see, then gives the cause, the 
 
 Symptom: `rm -rf $dir/` deleted the wrong thing, because `$dir` was unset or empty and the command became `rm -rf /`.
 
-Run the script with `bash -x` to see the expanded command. A line such as `+ rm -rf /` confirms that the variable was empty.
+Stop any automation that runs the script before you investigate. Do not rerun the script to diagnose it: `bash -x` runs every command again, with tracing, so it repeats the damage, and its trace can print expanded passwords and tokens. Read the script and its existing logs first. To see how the arguments expand, copy the script into an empty scratch directory and replace the destructive command with one that only prints its arguments, for example `printf '<%s>\n' rm -rf "$dir/"`. Output such as `</>` confirms that the variable was empty. Add the checks below before any real rerun, and run with `bash -x` only once you know what the script changes and which arguments carry secrets.
 
 Make an unset variable a hard error:
 
@@ -874,7 +906,11 @@ Find which stage failed:
 $ cmd1 | cmd2 | cmd3; echo "${PIPESTATUS[@]}"
 ```
 
-`grep` exits `1` when it finds nothing, so under `pipefail` a filter that legitimately matches zero lines also fails the pipeline. Wrap it as `{ grep 'x' || true; }` where zero matches is acceptable.
+`grep` exits `1` when it finds nothing, so under `pipefail` a filter that legitimately matches zero lines also fails the pipeline. `{ grep 'x' || true; }` hides that, but it also hides real errors such as a missing file. Accept only `0` and `1`, and pass any other status on:
+
+```bash
+cmd1 | { if grep 'x'; then :; else rc=$?; [ "$rc" -eq 1 ] || exit "$rc"; fi; } | wc -l
+```
 
 ### A Glob Passes a Literal `*` to the Command
 

@@ -180,7 +180,7 @@ restrict,command="/usr/local/bin/backup-only.sh" ssh-ed25519 AAAA... backup-key
 
 ## Save Connection Settings in the Client Config
 
-Once you connect to more than a few hosts, `~/.ssh/config` saves you from typing users, ports, keys and jump hosts each time. The client reads the command line first, then `~/.ssh/config`, then `/etc/ssh/ssh_config`. For each option it keeps **the first value it finds**. Put specific `Host` blocks near the top of the file and general defaults at the bottom.
+Once you connect to more than a few hosts, `~/.ssh/config` saves you from typing users, ports, keys and jump hosts each time. The client reads the command line first, then `~/.ssh/config`, then `/etc/ssh/ssh_config`. For most options it keeps **the first value it finds**. `IdentityFile` is the exception: every matching entry adds a key to the list, and so does `-i` on the command line. Put specific `Host` blocks near the top of the file and general defaults at the bottom.
 
 A typical entry:
 
@@ -193,7 +193,7 @@ Host prod-db
     IdentitiesOnly yes
 ```
 
-With that entry, `ssh prod-db` connects to `203.0.113.10` on port 2222 as `deploy` with the work key. `IdentitiesOnly yes` stops `ssh` from offering every key in the agent before the one you named. Without it, the server's `MaxAuthTries` limit (6 by default) can close the connection before the client tries your real key.
+With that entry, `ssh prod-db` connects to `203.0.113.10` on port 2222 as `deploy` with the work key. `IdentitiesOnly yes` stops `ssh` from offering agent keys that the configuration does not name. Without it, the server's `MaxAuthTries` limit (6 by default) can close the connection before the client tries your real key.
 
 Match a group of hosts by pattern:
 
@@ -219,6 +219,8 @@ Host *
     ServerAliveInterval 30
     ServerAliveCountMax 3
 ```
+
+Because `IdentityFile` entries add up, this default key joins the list for every host, after any key a specific block names: `prod-db` above offers the work key and then `id_ed25519`, even with `IdentitiesOnly yes`. `ssh -G prod-db` shows the full list.
 
 `ServerAliveInterval 30` sends a check through the encrypted channel every 30 seconds when the connection is idle. `ServerAliveCountMax 3` drops the connection after three checks go unanswered. Together they detect a dead connection in about 90 seconds, for example when a NAT device (a router that shares one public address among many machines) or a VPN forgets the connection. Without them, a plain TCP connection can stay open for hours after the other end is gone. `ServerAliveInterval` is 0 by default, which means the client sends no checks.
 
@@ -494,12 +496,17 @@ Turn off forwarding on hosts that must not relay traffic. `DisableForwarding yes
 DisableForwarding yes
 ```
 
-Do not set `AllowTcpForwarding no` or `DisableForwarding yes` on a bastion. `ProxyJump` works by asking the bastion to forward a TCP connection, so either setting breaks every jump through it. Use a `Match` block to allow forwarding for one group only:
+A bastion needs a different policy. `ProxyJump` works by asking the bastion to forward a TCP connection, so `DisableForwarding yes` breaks every jump through it, and so does `AllowTcpForwarding no` for the people who jump. Do not use `DisableForwarding yes` on a bastion at all: it overrides every other forwarding setting, including an exception in a `Match` block. `AllowTcpForwarding` defaults to `yes`, so an exception alone changes nothing for anyone else. Turn TCP forwarding off for everyone, then allow local forwarding, the kind `ProxyJump` uses, for one group. A `Match` block runs until the next `Match` or the end of the file, so close it with `Match all`:
 
 ```text
+AllowTcpForwarding no
+
 Match Group bastion-users
-    AllowTcpForwarding yes
+    AllowTcpForwarding local
+Match all
 ```
+
+These settings control only the forwarding that `sshd` itself does. A user with a shell on the bastion can still run a relay program such as `nc`, so limit who gets a shell there.
 
 Check the configuration for errors before you apply it:
 
@@ -507,10 +514,22 @@ Check the configuration for errors before you apply it:
 $ sudo sshd -t
 ```
 
-Print the effective value of every keyword. The output shows whether your drop-in won:
+Print the effective value of every keyword. The output shows whether your drop-in won. Plain `-T` shows the global baseline and does not apply `Match` blocks:
 
 ```console
 $ sudo sshd -T | grep -iE 'permitrootlogin|passwordauthentication|allowgroups'
+```
+
+On a bastion, test the `Match` policy with connection parameters, once for a member of `bastion-users` and once for another account. `-C` applies the `Match` blocks that fit those parameters. The member's result shows `allowtcpforwarding local`:
+
+```console
+$ sudo sshd -T -C user=<jump-user>,addr=<client-ip>,host=<client-name>,laddr=<bastion-ip>,lport=22 | grep -i allowtcpforwarding
+```
+
+The other account's result shows `allowtcpforwarding no`:
+
+```console
+$ sudo sshd -T -C user=<other-user>,addr=<client-ip>,host=<client-name>,laddr=<bastion-ip>,lport=22 | grep -i allowtcpforwarding
 ```
 
 Reload `sshd` to apply the change. Existing sessions stay connected. On Debian and Ubuntu the unit is `ssh`:
@@ -634,10 +653,10 @@ Show everything, including channel and packet activity:
 $ ssh -vvv <host>
 ```
 
-Test one key alone, ignoring the agent's other keys:
+Test one key alone. `-i` adds to the keys your configuration names rather than replacing them, so skip the configuration with `-F /dev/null` and name the real host and user yourself. Add `-p` for a non-default port and `-J` if the host needs a jump:
 
 ```console
-$ ssh -v -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519_work <user>@<host>
+$ ssh -v -F /dev/null -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519_work <user>@<real-host>
 ```
 
 `ssh -Q` lists what **your client** supports, not what a server offers. List the client's key exchange algorithms:
@@ -711,7 +730,7 @@ $ chmod 600 ~/.ssh/id_ed25519
 
 Symptom: the server closes the connection with `Too many authentication failures` before the client tries the key you wanted.
 
-The client offered more keys than the server's `MaxAuthTries` allows. Tell the client to offer only the key you name, or set `IdentitiesOnly yes` for that host in the config:
+The client offered more keys than the server's `MaxAuthTries` allows. Tell the client to offer only the keys you name, or set `IdentitiesOnly yes` for that host in the config. Keys from `IdentityFile` lines that match the host are still offered; if the error persists, list them with `ssh -G <host>`:
 
 ```console
 $ ssh -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 <user>@<host>
@@ -796,13 +815,13 @@ Match host old-switch.example.org
 
 Symptom: `ssh -J bastion target` fails while `ssh bastion` succeeds.
 
-Check the bastion's effective forwarding settings. `-t` gives `sudo` a terminal for its password prompt:
+Check the bastion's effective forwarding settings for the account you jump as. Plain `sshd -T` skips `Match` blocks, so pass the connection parameters with `-C`. `-t` gives `sudo` a terminal for its password prompt:
 
 ```console
-$ ssh -t bastion 'sudo sshd -T | grep -iE "allowtcpforwarding|disableforwarding"'
+$ ssh -t bastion 'sudo sshd -T -C user=<jump-user>,addr=<client-ip>,host=<client-name>,laddr=<bastion-ip>,lport=22 | grep -iE "allowtcpforwarding|disableforwarding"'
 ```
 
-`allowtcpforwarding no` or `disableforwarding yes` on the bastion breaks every jump; allow forwarding as shown in [Configure the SSH Server](#configure-the-ssh-server). If forwarding is allowed, check that the bastion itself can reach the target:
+`allowtcpforwarding no`, `allowtcpforwarding remote` or `disableforwarding yes` for that account breaks every jump; allow local forwarding as shown in [Configure the SSH Server](#configure-the-ssh-server). If forwarding is allowed, check that the bastion itself can reach the target:
 
 ```console
 $ ssh bastion 'nc -zv 10.0.1.20 22'
@@ -892,7 +911,8 @@ These are the commands and settings from the sections above, in the order you me
 | Copy to an old device without SFTP | `scp -O file user@host:/path/` |
 | Allow an old `ssh-rsa` host key, one host | `ssh -o HostKeyAlgorithms=+ssh-rsa host` |
 | Validate the server config | `sudo sshd -t` |
-| Show effective server settings | `sudo sshd -T` |
+| Show effective server settings (global) | `sudo sshd -T` |
+| Show settings for one connection, with `Match` applied | `sudo sshd -T -C user=<user>,addr=<ip>,host=<name>,laddr=<ip>,lport=22` |
 | Sign a user certificate | `ssh-keygen -s user_ca -I id -n principal -V +1d key.pub` |
 | Sign a host certificate | `ssh-keygen -s host_ca -h -I id -n name -V +52w key.pub` |
 | Trust a host CA (known_hosts) | `@cert-authority *.example.org <ca-public-key>` |
@@ -907,9 +927,9 @@ Escape sequences, typed at the start of a line in a session: `~.` disconnects a 
 - [OpenSSH release notes](https://www.openssh.org/releasenotes.html): 10.6p2 release date, the `mlkem768x25519-sha256` default (10.0), `EnableEscapeCommandline` (9.2), the agent socket move and `WarnWeakCrypto` (10.1), `ssh -Z` (10.5), the `scp -R` deprecation (10.6), `scp` over SFTP (9.0), Ed25519 as the `ssh-keygen` default (9.5), `PerSourcePenalties` (9.8) and `ssh-rsa` signatures off by default (8.8).
 - [OpenSSH post-quantum page](https://www.openssh.org/pq.html): the warning text, the default algorithms by version and per-host suppression.
 - [ssh(1)](https://man.openbsd.org/ssh): `-J`, `-L`, `-R`, `-D`, `-f`, `-N`, `-G`, `-Q`, `-Z`, verbosity levels and escape sequences.
-- [ssh_config(5)](https://man.openbsd.org/ssh_config): the first-value rule, `Include`, `ProxyJump`, `ControlPath`, `ServerAliveInterval`, `StrictHostKeyChecking`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`, `EnableEscapeCommandline` and `WarnWeakCrypto`.
-- [sshd_config(5)](https://man.openbsd.org/sshd_config): server keyword defaults, `GatewayPorts`, `DisableForwarding`, `TrustedUserCAKeys`, `RevokedKeys` and `PerSourcePenalties`.
-- [sshd(8)](https://man.openbsd.org/sshd): `-t`, `-T`, `-d`, and the `authorized_keys` options including `restrict`.
+- [ssh_config(5)](https://man.openbsd.org/ssh_config): the first-value rule and the `IdentityFile` exception, `Include`, `ProxyJump`, `ControlPath`, `ServerAliveInterval`, `StrictHostKeyChecking`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms`, `EnableEscapeCommandline` and `WarnWeakCrypto`.
+- [sshd_config(5)](https://man.openbsd.org/sshd_config): server keyword defaults, `GatewayPorts`, `AllowTcpForwarding local`, `DisableForwarding` overriding other forwarding options, `Match`, `TrustedUserCAKeys`, `RevokedKeys` and `PerSourcePenalties`.
+- [sshd(8)](https://man.openbsd.org/sshd): `-t`, `-T`, `-C` connection parameters for `Match` testing, `-d`, and the `authorized_keys` options including `restrict`.
 - [ssh-keygen(1)](https://man.openbsd.org/ssh-keygen): key types and defaults, certificate signing, validity syntax and key revocation lists.
 - [ssh-add(1)](https://man.openbsd.org/ssh-add) and [ssh-agent(1)](https://man.openbsd.org/ssh-agent): agent lifetimes, confirmation and sockets.
 - [Ubuntu 26.04 openssh package](https://launchpad.net/ubuntu/resolute/+source/openssh) and [RHEL-60564](https://issues.redhat.com/browse/RHEL-60564): the OpenSSH versions Ubuntu 26.04 LTS (10.2p1) and RHEL 10 (9.9p1) ship.

@@ -7,11 +7,11 @@ def build():
         "What one terraform plan and apply does. Terraform core runs on your machine. 1: it reads "
         "the configuration, the .tf files that describe the end state you want. 2: it takes the "
         "state lock in the backend and reads the state, the file that maps each resource address "
-        "to a real object ID. 3: it refreshes, asking each provider plugin, such as hashicorp/aws, "
-        "to read the real objects through the platform API. 4: it compares configuration, state "
-        "and the real objects and shows the plan for you to review. 5: on apply, the provider "
-        "calls the API to create, update or delete objects. 6: Terraform writes the new state "
-        "back to the backend and releases the lock."),
+        "to a real object ID. 3: it refreshes, asking each provider plugin, such as "
+        "hashicorp/aws, to read the real objects through the platform API. 4: it compares "
+        "configuration, state and the real objects and shows the plan for you to review. 5: on "
+        "apply, the provider calls the API to create, update or delete objects. 6: Terraform "
+        "writes the new state back to the backend and releases the lock."),
         cell_w=190, cell_h=100, top=34)
     f.lane(0, "State backend")
     f.lane(1, "Your machine", rows=2)
@@ -32,6 +32,6 @@ def build():
     f.note(2.12, 0.40, "aws_s3_bucket.logs,")
     f.note(2.12, 0.58, "to a real object ID")
     f.legend("accent", "the engine and what it changes")
-    f.legend("flow_acc", "one plan and apply, in order")
+    f.legend("flow_acc", "one terraform apply run, in order")
     f.legend("neutral", "inputs and record")
     return f

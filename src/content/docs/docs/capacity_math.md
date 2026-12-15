@@ -48,9 +48,9 @@ These are the numbers you need most often. The linked section derives each one.
 | How full can a disk get? | Plan to 75 to 80 percent ([Disk](#size-a-volume-from-a-write-rate)) |
 | Disk at 92 percent: how long is left? | Free space to the stop point divided by net daily growth ([Time Until Full](#time-until-full)) |
 | Will this pod fit on a node? | Its requests must fit in allocatable minus what is already requested ([Memory](#what-a-node-has-to-hold)) |
-| How many nodes? | The largest of CPU, memory and pod-count need, plus one ([Nodes](#how-many-nodes)) |
+| How many nodes? | The largest of CPU, memory and pod-count need, plus one, then check that the pods really place ([Nodes](#how-many-nodes)) |
 | Heat from a rack? | Watts times 3.412 equals BTU per hour ([Power](#power-and-heat)) |
-| How much can one circuit carry? | 80 percent of volts times breaker amps ([Power](#power-and-heat)) |
+| How much can one circuit carry? | Plan to 80 percent of volts times breaker amps for continuous load, then confirm local rules ([Power](#power-and-heat)) |
 
 ## Get the Units Right
 
@@ -168,7 +168,7 @@ Guideline: alert when the projected time to the stop point is shorter than the t
 
 ### Snapshots and Backups
 
-Snapshots and backups cost space in proportion to change, not size:
+Incremental backup and snapshot history grows with the changed data you retain. Full backup copies also consume space in proportion to the source size. Estimate those terms separately:
 
 ```text
 snapshot space = daily change x days of snapshots kept
@@ -210,10 +210,10 @@ Worked example: six 8 TB disks (48 TB raw) give 40 TB under RAID 5, 32 TB under 
 A replicated store recovers by copying a failed node's data onto the survivors, so they need room for it:
 
 ```text
-safe fill before a failure = (N - 1) / N x the system's full ratio
+safe fill before a failure = (N - 1) / N x the ratio at which recovery stops
 ```
 
-Worked example: four Ceph nodes and the 95 percent full ratio give 3/4 x 0.95 = 71 percent. Above that, losing one node fills the rest. With three nodes and three replicas there is nowhere to re-replicate, so the cluster stays degraded until the node returns.
+For Ceph, recovery stops at the backfillfull ratio (0.90 by default), which comes before the 0.95 full ratio that blocks client writes. Worked example: for four equal-sized nodes with evenly distributed data, 3/4 x 0.90 gives 67.5 percent before any additional margin. Above that, losing one node can push the survivors past the point where backfill stops. This aggregate estimate does not guarantee recovery: check the fullest individual OSDs (object storage daemons, one per disk) and your placement rules, because one full OSD stops backfill to it. With three nodes and three replicas there is nowhere to re-replicate, so the cluster stays degraded until the node returns.
 
 Common mistake: treating the nearfull warning as the plan. It is the alarm.
 
@@ -258,13 +258,13 @@ Measure with `fio`, the flexible I/O tester. This run does 4 KiB random writes a
 $ fio --name=commit-latency --filename=/var/tmp/fio.test --size=1G --rw=randwrite --bs=4k --iodepth=1 --fsync=1 --ioengine=psync --runtime=60 --time_based --group_reporting
 ```
 
-Read the completion latency percentiles (`clat percentiles`), not only the average.
+Inspect the write latency and the separate sync-latency percentiles, not only the averages. fio reports the `fsync` calls in their own section, so the write's completion percentile (`clat percentiles`) alone omits the `fsync` that follows it. For an end-to-end commit percentile, measure the combined operation or a representative database transaction; do not add two independently reported p99 values.
 
 Common mistake: buying on IOPS and throughput without checking p99 latency, the latency that 99 percent of operations beat.
 
 ## Memory
 
-Storage questions repeat for every node, but the most urgent alerts usually concern memory, because memory cannot be throttled: when it runs out, something is killed.
+Storage questions repeat for every node, but the most urgent alerts usually concern memory. Memory pressure can stall processes while the kernel reclaims memory, or throttle allocations where a cgroup v2 `memory.high` boundary is configured. If memory still cannot be reclaimed under a hard limit, the kernel may kill a process. Plan for both latency degradation and OOM failures, and do not assume your nodes set `memory.high`; check the container's cgroup.
 
 ### What a Node Has to Hold
 
@@ -299,7 +299,7 @@ $ kubectl describe node <node-name>
 
 ### Requests, Limits and Page Cache
 
-A **request** is what the scheduler reserves for a container; a **limit** is the ceiling the kernel enforces. The scheduler places a pod only where its requests fit in allocatable minus requests already placed; actual use does not count. A container may use more than its request when the node has room, and is OOM (out of memory) killed if it passes its memory limit while memory is short. Under node memory pressure, the kubelet evicts pods using more than their requests first, and pods with no requests at all (the BestEffort quality of service class) before anything else.
+A **request** is what the scheduler reserves for a container; a **limit** is the ceiling the kernel enforces. The scheduler places a pod only where its requests fit in allocatable minus requests already placed; actual use does not count. A container may use more than its request when the node has room, and is OOM (out of memory) killed if it passes its memory limit while memory is short. Under node memory pressure, the kubelet first considers pods whose use exceeds their requests, ordering them by priority and then by use relative to requests. Pods with no requests or limits at all (the BestEffort quality of service class) exceed their requests as soon as they use anything, so they are at high risk, but QoS class helps predict risk rather than defining a universal eviction sequence.
 
 Linux uses spare memory as page cache for recently read files. `free` shows it under `buff/cache`, and its `available` column estimates what new programs can get. The kubelet's `memory.available` eviction signal comes from the working set of the pods' **cgroup** (control group, the kernel feature that groups processes and limits their resources) and excludes inactive file pages, which it treats as reclaimable; active file pages count, so a container that reads many files can look larger than its heap.
 
@@ -309,7 +309,7 @@ Guideline: set the memory request to measured steady-state use and the limit at 
 
 Applications that manage their own memory need the math done for them.
 
-- **PostgreSQL**: the documentation suggests `shared_buffers` at 25 percent of RAM as a starting point on a dedicated server and says more than 40 percent is unlikely to help. Each sort or hash may use up to `work_mem` (default 4 MB), several times per query and per session, so connections multiply memory. [The Databases manual](/docs/databases/) covers PostgreSQL operations.
+- **PostgreSQL**: the documentation suggests `shared_buffers` at 25 percent of RAM as a starting point on a dedicated server and says more than 40 percent is unlikely to help. Each sort can use up to `work_mem` (default 4 MB), while a hash operation can use `work_mem x hash_mem_multiplier` (2.0 by default). A query can run several such operations, so multiply the budgets by concurrent operations, sessions and parallel workers when you estimate peak memory. [The Databases manual](/docs/databases/) covers PostgreSQL operations.
 - **JVM**: the default maximum heap is 25 percent of the memory the JVM sees (`-XX:MaxRAMPercentage`), which in a container is the memory limit. Metaspace, thread stacks, direct buffers and the code cache sit outside the heap. Measure them with native memory tracking (`-XX:NativeMemoryTracking=summary`, then `jcmd <pid> VM.native_memory summary`).
 
 Common mistake: setting `-Xmx` equal to the container limit. The heap fits; the non-heap memory pushes the container over, and it is killed.
@@ -318,7 +318,7 @@ Common mistake: setting `-Xmx` equal to the container limit. The heap fits; the 
 
 | You See | It Means |
 | --- | --- |
-| Container restarts with `OOMKilled`, exit code 137 | The container passed its own memory limit |
+| Container restarts with `OOMKilled`, exit code 137 | The kernel OOM killer terminated a container process, either because the container reached its limit or because the whole node ran out. Inspect the node's kernel log and the cgroup memory events to tell them apart. Exit code 137 alone means only that SIGKILL ended the process. |
 | Pod status `Evicted`, message names memory | The node ran short and the kubelet removed pods |
 | Node condition `MemoryPressure` is true | `memory.available` is below the eviction threshold |
 | `Out of memory: Killed process` in the kernel log | The kernel OOM killer acted |
@@ -327,7 +327,7 @@ Common mistake: setting `-Xmx` equal to the container limit. The heap fits; the 
 
 ## CPU
 
-CPU is the opposite of memory: running out makes things slow, not dead, because the kernel can always make a process wait. That makes CPU problems quieter and harder to see.
+CPU behaves differently from memory: running out of CPU makes things slow but never kills a process, because the kernel can always make a process wait. That makes CPU problems quieter and harder to see.
 
 ### Cores, Threads and Millicores
 
@@ -349,7 +349,7 @@ Guideline: set CPU requests from measured use. Set CPU limits only when you need
 
 ### Overcommit and Load Average
 
-Overcommit means promising more than exists. The scheduler never overcommits requests, but limits can sum to more than the node has. CPU overcommit is usually safe because CPU is compressible: when everyone wants it at once, everyone gets slower. It hurts when many pods peak together and latency matters. Memory overcommit is riskier because memory is not compressible: the kubelet evicts or the kernel kills.
+Overcommit means promising more than exists. The scheduler never overcommits requests, but limits can sum to more than the node has. CPU overcommit is usually safe because CPU is compressible: when everyone wants it at once, everyone gets slower. It hurts when many pods peak together and latency matters. Memory overcommit is riskier because memory is not compressible: processes stall while the kernel reclaims, and if that fails the kubelet evicts or the kernel kills.
 
 Load average is the number of tasks running or waiting to run plus tasks waiting on disk I/O (state `D`), averaged over 1, 5 and 15 minutes. Compare it with the CPU count: 8 is light on a 32-thread host and queuing on a 4-thread one. A high load with idle CPUs points at storage or a hung network filesystem; check `vmstat 1` for the `wa` (I/O wait) column.
 
@@ -376,6 +376,8 @@ Worked example: 180 pods, each requesting `250m` CPU and `768Mi` memory, on the 
 | Pods | 180 | 88 | 2.05 |
 
 CPU decides: round up to 4, then add one for failure headroom, for 5. DaemonSet pods also use pod slots, so count them in the pods per node when pod count is close to deciding.
+
+The aggregate ratios give a first estimate for small, uniform pods like these. They do not prove that individual pods fit. Counterexample on the same node: six pods requesting 8 CPUs each total 48 CPUs, so the formula gives 48 / 12 = 4, plus one, for 5 nodes. Only one such pod fits on a 15-CPU node, so you need six nodes before failure headroom and seven to keep room after one loss. Verify placement of individual pods with their full requests, affinity, topology, device and storage constraints, then add failure headroom to a placement that works, not merely to the aggregate ratio.
 
 ### Max Pods and Pod Addresses
 
@@ -486,7 +488,7 @@ The formula for amps assumes a power factor close to 1. Power factor is watts di
 
 Worked example: four servers measured at 450 W and a 150 W switch total 1,950 W, which is 6,653 BTU/h. On 230 V that draws 8.5 A; on 120 V, 16.3 A.
 
-A circuit breaker is not meant to carry its full rating all day, so plan each circuit to 80 percent of its rating, as [the Power manual](/docs/power/#inrush-and-the-80-percent-rule) explains. The example's 1,950 W is over the 1,440 VA planning limit of a 120 V, 15 A circuit and the 1,920 VA limit of a 120 V, 20 A circuit, so it needs two circuits there. On a 230 V, 16 A circuit (2,944 VA limit) it fits.
+These examples use an 80 percent continuous-load planning factor, as [the Power manual](/docs/power/#inrush-and-the-80-percent-rule) explains. It is not a universal property of every breaker or of every 230 V installation: some equipment is listed for 100 percent operation, and installation rules differ by country. Confirm the applicable rules and the complete circuit's equipment ratings with the facilities team. The example's 1,950 W is over the 1,440 VA planning limit of a 120 V, 15 A circuit and the 1,920 VA limit of a 120 V, 20 A circuit, so it needs two circuits there. On a 230 V, 16 A circuit (2,944 VA limit) it fits.
 
 Use measured draw from the BMC (baseboard management controller), not the power supply rating, which is the supply's maximum output. [The Servers and Out-of-Band Management manual](/docs/servers_oob/) shows how to read it, [the Edge Hardware manual](/docs/edge_hardware/#budget-power-and-heat) covers small devices, and the Power manual covers UPS (uninterruptible power supply) sizing and runtime.
 
@@ -556,7 +558,7 @@ Then, on the node, find which directory holds the space. Images live under `/var
 $ sudo du -xh --max-depth=2 /var/lib /var/log | sort -h | tail -n 15
 ```
 
-The kubelet deletes unused images on its own once image disk use passes 85 percent (`imageGCHighThresholdPercent`) and stops at 80 percent (`imageGCLowThresholdPercent`). It rotates each container's log at `containerLogMaxSize` (default `10Mi`) and keeps `containerLogMaxFiles` (default 5), so logs cost at most about 50 MiB per container. If images still fill the disk after collection, the images in use do not fit: [the containerd manual](/docs/containerd/#garbage-collection-and-disk-pressure) shows how to free space by hand and start collection earlier. If `emptyDir` fills it, set `ephemeral-storage` requests and limits on the pods that write scratch data. Then size the node disk again: image space plus 50 MiB per container plus scratch space, divided by a 0.8 target fill.
+The kubelet deletes unused images on its own once image disk use passes 85 percent (`imageGCHighThresholdPercent`) and stops at 80 percent (`imageGCLowThresholdPercent`). It rotates each container's log around `containerLogMaxSize` (default `10Mi`) and keeps `containerLogMaxFiles` (default 5), so the defaults target roughly 50 MiB per container. That is not a hard cap: the kubelet checks sizes periodically, so a log can grow past the threshold between checks, and a rotation backlog or failure lets it grow further. Confirm actual use during a logging burst. If images still fill the disk after collection, the images in use do not fit: [the containerd manual](/docs/containerd/#garbage-collection-and-disk-pressure) shows how to free space by hand and start collection earlier. If `emptyDir` fills it, set `ephemeral-storage` requests and limits on the pods that write scratch data. Then size the node disk again: image space plus measured peak log storage per container plus scratch space, divided by a 0.8 target fill.
 
 ### Pods Stay Pending With `Insufficient memory` but the Node Looks Half Empty
 
@@ -568,7 +570,7 @@ Cause: the scheduler places pods by requests, not use. Pods that request more th
 $ kubectl describe nodes
 ```
 
-Requests near 100 percent in `Allocated resources` confirm it. Lower oversized requests to measured use, scale out, or use larger nodes. Do not delete requests; that makes pods BestEffort and first to be evicted.
+Requests near 100 percent in `Allocated resources` confirm it. Lower oversized requests to measured use, scale out, or use larger nodes. Keep deliberate requests: removing them can change scheduling and QoS class, while retained limits or admission defaults may supply requests automatically.
 
 ### Latency Spikes From CPU Throttling While Average CPU Is Low
 
@@ -598,7 +600,7 @@ From the sending host, measure with four parallel streams, then run the same com
 $ iperf3 -c <receiver-host> -t 30 -P 4
 ```
 
-If parallel is much faster than single, the window is the limit: raise the TCP buffer maximums or use a parallel transfer tool. If both are slow, the path is. Redo the [transfer time](#transfer-time) math with the measured rate before promising a new time.
+If parallel streams are much faster than a single stream, something limits each flow. The window is one candidate, but iperf3 3.16 and later runs one thread per stream, so parallel streams can also get past a per-core processing bottleneck. Check CPU use, RTT, retransmissions and the advertised and congestion windows before you change buffer limits; then raise the TCP buffer maximums or use a parallel transfer tool if the window is the cause. If both are slow, the path is. Redo the [transfer time](#transfer-time) math with the measured rate before promising a new time.
 
 ### The RAID Rebuild Takes Days
 
@@ -648,13 +650,13 @@ $ sudo tune2fs -m 1 /dev/<data-device>
 | RAID 5, 6, 10 usable | (N - 1) x S, (N - 2) x S, N x S / 2 |
 | RAIDZ usable | about (N - P) x S, less for small blocks |
 | Replicated, erasure coded usable | raw / replicas, raw x k / (k + m) |
-| Safe fill before a node failure | (N - 1) / N x full ratio |
+| Safe fill before a node failure | (N - 1) / N x recovery-stop ratio (Ceph backfillfull, 0.90); then check the fullest OSDs |
 | Rebuild time | data to rebuild / sustained rebuild rate |
 | Throughput, Little's law | IOPS x block size; IOPS = queue depth / latency |
 | Commits per connection | at most 1 / fsync latency |
 | Allocatable | capacity - kubeReserved - systemReserved - eviction threshold |
 | CPU quota per period | limit x 100 ms |
-| Nodes needed | largest of CPU, memory and pods divided by (per node x target fill), rounded up, plus 1 |
+| Nodes needed (first estimate) | largest of CPU, memory and pods divided by (per node x target fill), rounded up, plus 1; then verify individual pod placement |
 | Node ranges in a pod CIDR | 2 ^ (node mask - cluster mask) |
 | Transfer time | bytes x 8 / (bits per second x efficiency) |
 | Per-connection TCP limit | window / RTT |
@@ -662,7 +664,7 @@ $ sudo tune2fs -m 1 /dev/<data-device>
 | GPU memory | parameters x bytes + KV cache + buffer |
 | Wall draw | DC load / power supply efficiency |
 | Heat and current | BTU/h = watts x 3.412; amps = watts / volts |
-| Circuit planning limit | volts x breaker amps x 0.8 |
+| Circuit planning limit | volts x breaker amps x 0.8 (continuous-load planning factor; confirm local rules and equipment ratings) |
 | Compound growth | periods = ln(ceiling / used) / ln(1 + rate) |
 
 | Command | What It Tells You |
@@ -681,7 +683,7 @@ $ sudo tune2fs -m 1 /dev/<data-device>
 | `kubeReserved`, `systemReserved` | Unset | kubelet, v1.37 |
 | `maxPods` | 110 | kubelet, v1.37 |
 | Image garbage collection | Starts at 85 percent disk use, stops at 80 | kubelet, v1.37 |
-| Container log rotation | `10Mi` per file, 5 files per container | kubelet, v1.37 |
+| Container log rotation | `10Mi` per file, 5 files per container (a target, not a hard cap) | kubelet, v1.37 |
 | `cpuCFSQuotaPeriod` | 100 ms | kubelet, v1.37 |
 | Node CIDR mask | `/24` IPv4, `/64` IPv6 | kube-controller-manager, v1.37 |
 | Ceph pool size; nearfull, backfillfull, full | 3; 0.85, 0.90, 0.95 | Ceph |
@@ -693,7 +695,7 @@ $ sudo tune2fs -m 1 /dev/<data-device>
 
 - [Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/): CPU and memory units, the `400m` memory trap, and limit enforcement.
 - [Reserve Compute Resources for System Daemons](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/): the allocatable calculation and its worked example.
-- [Node-pressure Eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/): default hard eviction thresholds and how `memory.available` is computed.
+- [Node-pressure Eviction](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/): default hard eviction thresholds, how `memory.available` is computed, and the order in which the kubelet selects pods.
 - [Kubelet Configuration (v1beta1)](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/): defaults for `maxPods`, `cpuCFSQuotaPeriod`, `kubeReserved`, `systemReserved`, image garbage collection and container log rotation.
 - [Considerations for Large Clusters](https://kubernetes.io/docs/setup/best-practices/cluster-large/): per-node and per-cluster design limits.
 - [kube-controller-manager reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/): default node CIDR mask sizes.
@@ -706,5 +708,5 @@ $ sudo tune2fs -m 1 /dev/<data-device>
 - [OpenZFS RAIDZ](https://openzfs.github.io/openzfs-docs/Basic%20Concepts/Pool%20Structure/RAIDZ.html) and [OpenZFS Workload Tuning](https://openzfs.github.io/openzfs-docs/Performance%20and%20Tuning/Workload%20Tuning.html): RAIDZ space efficiency and the 10 percent free space advice.
 - [Prometheus Storage](https://prometheus.io/docs/prometheus/latest/storage/): the disk sizing formula and bytes per sample.
 - [cAdvisor Prometheus metrics](https://github.com/google/cadvisor/blob/master/docs/storage/prometheus.md): CPU throttling metric names.
-- [PostgreSQL Resource Consumption](https://www.postgresql.org/docs/current/runtime-config-resource.html) and [the java command (JDK 25)](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html): `shared_buffers`, `work_mem` and the default heap size.
+- [PostgreSQL Resource Consumption](https://www.postgresql.org/docs/current/runtime-config-resource.html) and [the java command (JDK 25)](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html): `shared_buffers`, `work_mem`, `hash_mem_multiplier` and the default heap size.
 - [fio documentation](https://fio.readthedocs.io/en/latest/fio_doc.html): the I/O test options used here.

@@ -18,7 +18,7 @@ Read it when a team claims to "do CD" and you want to know whether that is true,
 
 Two terms get blurred, so separate them first. **Continuous integration** is about getting work together safely and often. **Continuous delivery** is about getting that work to production safely and in one standard way. A team can do the first and not the second. Neither is a tool you install; both are a set of habits a pipeline enforces.
 
-The value of a named baseline is that it ends the argument. You do not debate whether a team "really" does CD. You check the list. Every item is true, or it is not, and the gap is the work.
+This manual adopts [MinimumCD](https://minimumcd.org/) as its working baseline. Use its checklist to make gaps visible: instead of debating whether a team "really" does CD, check each item, and treat each unchecked item as work to do. Where this manual adapts an item for slow validation or disconnected operation, record the reason for the adaptation.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/delivery_discipline-light.svg" alt="A change moving left to right through one path. A commit on the trunk carries its own test. A continuous-integration gate runs that test and a review; if it is red, all feature work stops until it is green. The one pipeline is the only route to every environment, and it decides releasability. It promotes a single immutable artifact, with configuration travelling beside it, into production. A rollback switch sits under production, available on demand, as long as the data contract allows the old version to read what the new one wrote." width="800" height="266" loading="lazy" />
@@ -40,7 +40,7 @@ Trunk-based development is the branching rule that makes the integration list po
 
 One habit holds the baseline together: the test that would catch a change's failure ships in the same commit as the change, and is reviewed with it. Split them, and a later commit sails through a suite that no longer matches what the code is supposed to do, so a green run tells you only that nothing changed its mind, not that the behavior is correct. "We will add tests later" is usually "we will never add tests." Decide what proof a change needs before you write it, not after it breaks in production.
 
-Read this narrowly. It means the check for *this* change's failure mode, not every test in one commit. Load tests, broad end-to-end suites, and cross-team contract suites run on their own cadence by design, because gating every commit on them would destroy the fast feedback the whole thing is for.
+Read this narrowly. It means the checks needed to detect *this* change's failure modes, not every test in one commit. Run slow load or end-to-end suites separately when their run time requires it, and keep fast, relevant contract and integration checks in the change gate. State which failures the slower cadence can discover only after merge.
 
 ## Translate the Rules, Do Not Just Recite Them
 
@@ -54,17 +54,31 @@ The baseline is written for a connected, fast-moving team. On regulated and disc
 
 ## What Limits the Baseline
 
-The baseline prevents bad changes from reaching production, but no pipeline detects every class of failure. Some appear only under real load, against real data, or in the interaction of services you cannot fully stage. So pair prevention with fast detection and recovery: a canary, an alert tied to a real user symptom, and a rollback you can trigger in one step catch what no commit-time gate will. A team that drives down its change-failure rate but ignores how long it takes to restore service has built half a strategy. And a production-like environment is a spectrum, not a yes or no; for a fleet of edge sites the only truly production-like environment is a canary slice of production, so say what your test environment does and does not represent.
+The baseline keeps many bad changes from reaching production, but no pipeline detects every failure. Some appear only under real load, with real data, or through interactions between services. Pair prevention with canaries, alerts tied to user symptoms, and a rollback you can trigger in one step.
+
+Measure both change-failure rate and time to restore service. Reducing one does not remove the need to improve the other.
+
+State what your test environment represents and what it omits. For a fleet of edge sites, a canary slice of production can exercise conditions that staging cannot reproduce.
 
 ## When It Breaks
 
-**People merge on a red main.** The cultural teeth of the whole baseline, and the first rule dropped under a deadline. It is also the cheapest to audit: look at whether anyone merged on top of a red main this month. If they did, the "red stops work" rule is not in force, whatever the wiki says.
+These symptoms show that part of the baseline has slipped.
 
-**"Same version" behaves differently across environments.** You are rebuilding per environment instead of promoting one artifact. Build once, pin the digest, and promote that exact digest; if dev, staging, and production run the same `sha256:...`, you have proof they run the same thing, not hope. See the [Cosign and Sigstore Field Manual](/docs/cosign/) for signing those promotions.
+### People Merge on a Red Main
 
-**A rollback made things worse.** The new version wrote data the old version cannot read. Separate code rollback from data recovery, and never ship an irreversible migration in the same release as the code that depends on it.
+The "red stops work" rule is the first one dropped under a deadline, and the cheapest to audit. Look at this month's merges and find the unrelated feature merges made while main was red. Exclude fixes and reverts intended to restore it. Unrelated feature work that continued through the failure shows that the stop rule is not being enforced, whatever the wiki says.
 
-**Config drift between environments.** Configuration is being applied by hand after deploy. Ship it with the artifact, from the environment, so the thing you tested is the thing you run.
+### The Same Version Behaves Differently Across Environments
+
+Compare the deployed image digests first. If they differ, investigate a moved tag or a rebuild per environment: build once, pin the digest, and promote that one immutable artifact. If they match, compare configuration, secrets, the platform manifest selected from a multi-platform image, the runtime and external dependencies. A matching digest identifies the artifact, not the whole running environment. See the [Cosign and Sigstore Field Manual](/docs/cosign/) for signing those promotions.
+
+### A Rollback Made Things Worse
+
+The new version wrote data the old version cannot read. Separate code rollback from data recovery, and never ship an irreversible migration in the same release as the code that depends on it.
+
+### Configuration Drifts Between Environments
+
+Configuration is being applied by hand after deploy. Version environment-specific configuration and deploy it through the same reviewed pipeline as the immutable artifact. Record both the artifact digest and the configuration revision for each deployment.
 
 ## Quick Reference
 

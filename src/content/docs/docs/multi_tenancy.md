@@ -37,7 +37,7 @@ Write the answer down for each pair of tenants. Two teams in one company usually
 The Kubernetes documentation describes a spectrum between two ends:
 
 - **Soft multi-tenancy** assumes tenants trust each other enough. The goal is to stop mistakes and keep usage fair. Teams in one organization are the usual case. Namespaces, RBAC, quotas and NetworkPolicy are enough.
-- **Hard multi-tenancy** assumes tenants do not trust each other and some may attack. The goal is to stop data theft and denial of service. Customers of a service are the usual case. You need everything soft tenancy needs, plus isolation of the data plane: separate nodes, sandboxed container runtimes, or separate control planes.
+- **Hard multi-tenancy** assumes tenants do not trust each other and some may attack. The goal is to stop data theft and denial of service. Customers of a service are the usual case. You need everything soft tenancy needs, plus a data-plane boundary that fits the threat, such as dedicated worker nodes or a sandboxed container runtime. A separate control plane isolates API state and cluster-scoped objects; it does not by itself isolate workloads that share a worker node.
 
 The Kubernetes documentation splits isolation into two layers. **Control plane isolation** stops tenants from reading or changing each other's API objects. **Data plane isolation** stops them from affecting each other's running containers, network traffic, storage and nodes. A soft design isolates the control plane well and the data plane partly. A hard design isolates both.
 
@@ -114,7 +114,7 @@ For hard multi-tenancy, a stricter profile is not enough, because all containers
 
 ### Keep a Tenant on Its Own Nodes
 
-A **taint** on a node repels every pod that does not carry a matching **toleration**. A taint alone keeps other tenants off a node; it does not pull the owner's pods onto it. You need both halves:
+A **taint** on a node repels every pod that the scheduler places and that does not carry a matching **toleration**. A taint alone keeps other tenants' scheduled pods off a node; it does not pull the owner's pods onto it. You need both halves:
 
 - On the nodes: a taint that repels everyone else, and a label that names the pool.
 - On the tenant's pods: a toleration for the taint, and a `nodeSelector` for the label.
@@ -144,7 +144,7 @@ spec:
       effect: NoSchedule
 ```
 
-A taint is a request, not a lock. Any tenant can write the same toleration into its pods and land on `team-b`'s nodes. A toleration with `operator: Exists` and no `key` tolerates every taint in the cluster. Block both with an admission policy; [Enforce Tenant Boundaries With Kyverno](#enforce-tenant-boundaries-with-kyverno) shows one. On a cloud or autoscaled cluster, a dedicated pool is a node group with its own scaling limits; [the Cluster Autoscaling manual](/docs/cluster_autoscaling/) covers how each pool grows and shrinks.
+A taint is a request, not a lock. Any tenant can write the same toleration into its pods and land on `team-b`'s nodes. A toleration with `operator: Exists` and no `key` tolerates every taint in the cluster. A pod that sets `spec.nodeName` skips the scheduler entirely and binds to the named node despite a `NoSchedule` taint. Block all three with an admission policy; [Enforce Tenant Boundaries With Kyverno](#enforce-tenant-boundaries-with-kyverno) shows one. On a cloud or autoscaled cluster, a dedicated pool is a node group with its own scaling limits; [the Cluster Autoscaling manual](/docs/cluster_autoscaling/) covers how each pool grows and shrinks.
 
 ### Decide Who Gets Evicted With PriorityClasses
 
@@ -504,14 +504,49 @@ $ kubectl get capsuleconfiguration default
 
 vCluster runs a virtual cluster inside one namespace of the host cluster. The project publishes the official chart, [`loft/vcluster` on Artifact Hub](https://artifacthub.io/packages/helm/loft/vcluster), from `https://charts.loft.sh`. You can install it with Helm, or with the `vcluster` CLI, which installs the same chart and adds commands to connect to the virtual cluster. Install the CLI either way.
 
-The chart's default image is `vcluster-pro`, which contains licensed features that stay switched off without a license. The project also publishes `vcluster-oss`, an open source build with those features compiled out. The lab uses the open source build. Save `vcluster.yaml`:
+The chart's default image is `vcluster-pro`, which contains licensed features that stay switched off without a license. The project also publishes `vcluster-oss`, an open source build with those features compiled out. The lab uses the open source build. The `security` and `securityContext` blocks make the control plane and its CoreDNS pod meet the `restricted` Pod Security profile, so the host namespace can carry the tenant baseline; the user and group IDs are examples, and any non-zero ID works. Save `vcluster.yaml`:
 
 ```yaml
 # vcluster.yaml
 controlPlane:
+  distro:
+    k8s:
+      securityContext:          # the "kubernetes" init container
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        runAsUser: 12345
+        capabilities:
+          drop: ["ALL"]
   statefulSet:
     image:
       repository: loft-sh/vcluster-oss   # open source build; the chart default is vcluster-pro
+    security:
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 12345
+        runAsGroup: 12345
+        fsGroup: 12345          # lets the non-root user write the data volume
+        seccompProfile:
+          type: RuntimeDefault
+      containerSecurityContext: # the "syncer" container
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        runAsUser: 12345
+        runAsGroup: 12345
+        capabilities:
+          drop: ["ALL"]
+  coredns:
+    security:
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 12345
+        seccompProfile:
+          type: RuntimeDefault
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+          add: ["NET_BIND_SERVICE"]
 policies:
   resourceQuota:
     enabled: true          # cap what the virtual cluster runs on the host; also adds a LimitRange
@@ -710,11 +745,11 @@ The tenant could not take more than its share, and the other tenant was unaffect
 
 ## Enforce Tenant Boundaries With Kyverno
 
-The built-in objects leave gaps: any tenant can tolerate another tenant's taint, and any tenant can name any StorageClass. An admission policy closes those gaps. Kyverno is a policy engine that checks every object at admission; this section assumes you installed it as [the Kyverno manual](/docs/kyverno/#deploy-kyverno) shows. Kyverno 1.20 runs policies of the `policies.kyverno.io/v1` kinds, written in CEL (Common Expression Language).
+The built-in objects leave gaps: any tenant can tolerate another tenant's taint or name a node directly, and any tenant can name any StorageClass. An admission policy closes those gaps. Kyverno is a policy engine that checks every object at admission; this section assumes you installed it as [the Kyverno manual](/docs/kyverno/#deploy-kyverno) shows. Kyverno 1.20 runs policies of the `policies.kyverno.io/v1` kinds, written in CEL (Common Expression Language).
 
 Both policies below match only namespaces that carry the tenant label, so system namespaces are unaffected. They read the label from `namespaceObject`, the namespace of the object being admitted.
 
-This policy stops a tenant from tolerating another tenant's dedicated nodes, and stops any tenant from tolerating every taint. Save it as `tenant-dedicated-nodes.yaml`:
+This policy stops a tenant from tolerating another tenant's dedicated nodes, stops any tenant from tolerating every taint, and stops a tenant pod from naming its node in `spec.nodeName` when it is created. The last check runs on `CREATE` only, because the scheduler fills in `nodeName` on every placed pod and later updates must still pass. Save it as `tenant-dedicated-nodes.yaml`:
 
 ```yaml
 apiVersion: policies.kyverno.io/v1
@@ -748,6 +783,8 @@ spec:
           t.?key.orValue('') != 'tenancy.example.com/dedicated' ||
           t.?value.orValue('') == variables.tenant)
       messageExpression: "'Pods in tenant ' + variables.tenant + ' may tolerate only their own dedicated nodes.'"
+    - expression: "request.operation != 'CREATE' || object.spec.?nodeName.orValue('') == ''"
+      message: "Pods in tenant namespaces may not set spec.nodeName, which bypasses the scheduler and node taints. Use a nodeSelector."
 ```
 
 This policy requires every PVC in a tenant namespace to name a StorageClass that starts with the tenant's name. Save it as `tenant-storage-class.yaml`:
@@ -802,6 +839,18 @@ admission webhook "vpol.validate.kyverno.svc-fail" denied the request: Policy te
 ```
 
 A `team-a` Deployment with the toleration `{operator: Exists}` was refused with the first message, a `team-a` PVC that named `standard` was refused by the storage policy, and the same Deployment in `team-b` was admitted and scheduled on the dedicated node.
+
+Add the direct-placement test before you treat dedicated nodes as a tenancy boundary. As a `team-a` user, create a pod that meets `restricted` and sets `spec.nodeName` to one of `team-b`'s nodes. The request must be denied:
+
+```text
+admission webhook "vpol.validate.kyverno.svc-fail" denied the request: Policy tenant-dedicated-nodes failed: Pods in tenant namespaces may not set spec.nodeName, which bypasses the scheduler and node taints. Use a nodeSelector.
+```
+
+A tenant could also bind an existing pod to a node through the `pods/binding` subresource. The built-in `edit` role does not grant that; confirm that no other role a tenant holds does. The answer must be `no`:
+
+```console
+$ kubectl auth can-i create pods --subresource=binding -n team-a --as alice --as-group team-a-devs
+```
 
 Roll new policies out in `Audit` mode first and switch to `Deny` once the reports are clean, as [the Kyverno manual](/docs/kyverno/#roll-out-a-policy-safely) describes. If you need to create the baseline objects in every new namespace from inside the cluster, Kyverno's `GeneratingPolicy` can do it; [the Kyverno manual](/docs/kyverno/#generate) shows a default-deny and quota generator. This manual uses GitOps for that job instead, so the baseline lives in Git with every other change. [The OPA manual](/docs/opa/) covers Gatekeeper, which can enforce the same rules with Rego.
 
@@ -924,7 +973,7 @@ Now list pods in the host namespace:
 $ kubectl get pods -n team-c
 ```
 
-The host shows the control plane pod `team-c-0` and one pod per virtual pod, renamed `<pod>-x-<virtual-namespace>-x-<vcluster>`, for example `web-<hash>-x-demo-x-team-c`. Everything the tenant runs lands in one host namespace, so the host's quota, LimitRange, Pod Security labels and NetworkPolicies on `team-c` limit the whole virtual cluster. That is how you contain a vCluster tenant: put the baseline from [Deploy Multi-Tenancy](#deploy-multi-tenancy) on the host namespace.
+The host shows the control plane pod `team-c-0` and one pod per virtual pod, renamed `<pod>-x-<virtual-namespace>-x-<vcluster>`, for example `web-<hash>-x-demo-x-team-c`. Everything the tenant runs lands in one host namespace, so the host's quota, LimitRange, Pod Security labels and NetworkPolicies on `team-c` limit the whole virtual cluster. That is how you contain a vCluster tenant: put the baseline from [Deploy Multi-Tenancy](#deploy-multi-tenancy) on the host namespace, with the two adjustments in [Contain a Virtual Cluster With the Host Baseline](#contain-a-virtual-cluster-with-the-host-baseline).
 
 In the lab, the settings in `vcluster.yaml` did three things on the host: created a ResourceQuota and LimitRange named `vc-team-c`; created NetworkPolicies that blocked a pod in another namespace from reaching the virtual cluster's pods while those pods still reached each other; and made the virtual cluster list only a placeholder node for each node its pods run on, with no real node details.
 
@@ -968,54 +1017,12 @@ The host answers `NotFound`.
 
 ### Contain a Virtual Cluster With the Host Baseline
 
-The baseline does not fit a virtual cluster unchanged. In the lab, creating the virtual cluster in a namespace that already had the tenant baseline failed twice before it worked:
+The baseline fits a virtual cluster's host namespace with two adjustments:
 
-- The baseline LimitRange allows at most `2Gi` of memory per container, and the vCluster control plane container sets a `4Gi` limit by default. The StatefulSet event read `maximum memory usage per Container is 2Gi, but limit is 4Gi`. Remove the baseline LimitRange from a vCluster host namespace; with `policies.resourceQuota.enabled: true`, vCluster creates its own, named `vc-<name>`.
-- The `restricted` Pod Security profile rejected the control plane pod, because by default its `syncer` container runs as root and its `kubernetes` init container keeps all Linux capabilities.
+- Leave out the baseline LimitRange. It allows at most `2Gi` of memory per container, and the vCluster control plane container sets a `4Gi` limit by default. With `policies.resourceQuota.enabled: true`, vCluster creates its own LimitRange, named `vc-<name>`.
+- Keep the `restricted` Pod Security label. The `security` and `securityContext` settings in the lab's `vcluster.yaml` from [Install vCluster](#install-vcluster) make the control plane and its CoreDNS pod meet that profile; by default the `syncer` container runs as root and the `kubernetes` init container keeps all Linux capabilities.
 
-Add these settings to `vcluster.yaml` so the control plane and its CoreDNS pod meet `restricted`. The user and group IDs are examples; any non-zero ID works:
-
-```yaml
-controlPlane:
-  distro:
-    k8s:
-      securityContext:          # the "kubernetes" init container
-        allowPrivilegeEscalation: false
-        runAsNonRoot: true
-        runAsUser: 12345
-        capabilities:
-          drop: ["ALL"]
-  statefulSet:
-    security:
-      podSecurityContext:
-        runAsNonRoot: true
-        runAsUser: 12345
-        runAsGroup: 12345
-        fsGroup: 12345          # lets the non-root user write the data volume
-        seccompProfile:
-          type: RuntimeDefault
-      containerSecurityContext: # the "syncer" container
-        allowPrivilegeEscalation: false
-        runAsNonRoot: true
-        runAsUser: 12345
-        runAsGroup: 12345
-        capabilities:
-          drop: ["ALL"]
-  coredns:
-    security:
-      podSecurityContext:
-        runAsNonRoot: true
-        runAsUser: 12345
-        seccompProfile:
-          type: RuntimeDefault
-      containerSecurityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop: ["ALL"]
-          add: ["NET_BIND_SERVICE"]
-```
-
-With these settings and the baseline's default-deny NetworkPolicies in place, the lab's virtual cluster started, its CoreDNS pod ran, and pods inside it reached each other through a virtual Service. The tenant's own pods must also meet `restricted`: a Deployment created inside the virtual cluster without the required security context stayed `Pending`, as [Pods in a vCluster Stay Pending](#pods-in-a-vcluster-stay-pending) describes.
+With these settings and the baseline's default-deny NetworkPolicies in place, the lab's virtual cluster started, its CoreDNS pod ran, and pods inside it reached each other through a virtual Service. The tenant's own pods must also meet `restricted`: a Deployment created inside the virtual cluster without the required security context stayed `Pending`, as [Pods in a vCluster Stay Pending](#pods-in-a-vcluster-stay-pending) describes. If the control plane itself never starts, see [The vCluster Control Plane Never Starts in a Baseline Namespace](#the-vcluster-control-plane-never-starts-in-a-baseline-namespace).
 
 ### Know the Limits and the License
 
@@ -1122,6 +1129,9 @@ metadata:
 spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
+  syncPolicy:
+    preserveResourcesOnDeletion: true  # deleting a generated Application leaves the tenant's objects in place
+    applicationsSync: create-update    # a removed directory does not delete its Application
   generators:
     - git:
         repoURL: https://git.example.test/platform/tenants-repo.git
@@ -1141,11 +1151,17 @@ spec:
         server: https://kubernetes.default.svc
       syncPolicy:
         automated:
-          prune: false     # a deleted directory must not delete a tenant's namespace by accident
+          prune: false     # an object removed from a tenant's directory is not deleted
           selfHeal: true   # put back a quota or policy someone changed by hand
 ```
 
-Keep pruning off for tenant Applications. With pruning on, deleting a directory deletes the Namespace, and with it every object and PVC the tenant had. Offboard on purpose instead, as [Offboard a Tenant](#offboard-a-tenant) describes.
+Three settings protect a tenant's Namespace, and each covers a different deletion:
+
+- `template.spec.syncPolicy.automated.prune: false` stops Argo CD from deleting an object, such as the Namespace, that disappears from a tenant's directory while its Application still exists.
+- `spec.syncPolicy.applicationsSync: create-update` stops the ApplicationSet controller from deleting a generated Application when its directory disappears. A `--policy` setting on the ApplicationSet controller takes precedence over this field, so check the controller's policy and policy-override settings before you rely on it.
+- `spec.syncPolicy.preserveResourcesOnDeletion: true` stops the deletion of a generated Application, for any reason, from deleting the tenant's objects. Without it, the Application's resource finalizer deletes the Namespace, and with it every object and PVC the tenant had, whatever the prune setting says.
+
+Prove the behavior with a disposable tenant before you rely on it: remove its directory, and separately delete the ApplicationSet in a test cluster, then confirm the tenant's Namespace is still there. Offboard on purpose instead, as [Offboard a Tenant](#offboard-a-tenant) describes.
 
 The tenants themselves deploy through the same GitOps tool, limited to their namespaces. In Argo CD, give each tenant a Project that allows only its own repositories and destination namespaces, as [the Argo CD manual](/docs/argocd/#limit-teams-with-projects-and-rbac) shows. In Flux, the multi-tenancy lockdown sets `--no-cross-namespace-refs=true` on the controllers, `--no-remote-bases=true` on the kustomize-controller, and `--default-service-account=default` on the kustomize-controller and helm-controller, so a tenant's Kustomization runs with the tenant's own service account and its own namespace rights.
 
@@ -1155,7 +1171,7 @@ Tenants share nodes, so the cloud bill or the hardware budget arrives for the wh
 
 Decide first what you charge for. **Requests** are what a tenant reserved: capacity nobody else could use, even if it sat idle. **Usage** is what it consumed. A fair rule charges each pod the larger of its request and its usage, so a tenant pays for what it blocked and for what it burned.
 
-Prometheus with kube-state-metrics, the exporter that turns Kubernetes objects into metrics, gives you both numbers. kube-state-metrics exports namespace labels only when you allow them. Start it with this flag so the tenant label appears on the `kube_namespace_labels` metric:
+The two numbers come from different sources. Scrape kube-state-metrics, the exporter that turns Kubernetes objects into metrics, for declared requests and tenant labels. Scrape the kubelet's cAdvisor metrics separately for measured CPU and memory usage, then join both to the tenant label. kube-state-metrics exports namespace labels only when you allow them. Start it with this flag so the tenant label appears on the `kube_namespace_labels` metric:
 
 ```text
 --metric-labels-allowlist=namespaces=[tenancy.example.com/tenant]
@@ -1171,7 +1187,17 @@ sum by (label_tenancy_example_com_tenant) (
 )
 ```
 
-Replace `cpu` with `memory` for memory requests. [The Observability manual](/docs/observability/) and [the Prometheus manual](/docs/prometheus/) cover the stack that stores these metrics.
+Replace `cpu` with `memory` for memory requests. This query shows requests only. For measured CPU usage, join the cAdvisor usage rate to the same label:
+
+```text
+sum by (label_tenancy_example_com_tenant) (
+  sum by (namespace) (rate(container_cpu_usage_seconds_total{container!=""}[5m]))
+  * on (namespace) group_left(label_tenancy_example_com_tenant)
+  kube_namespace_labels
+)
+```
+
+Use `container_memory_working_set_bytes{container!=""}`, without `rate`, for memory usage. [The Observability manual](/docs/observability/) and [the Prometheus manual](/docs/prometheus/) cover the stack that stores these metrics.
 
 To turn usage into money, OpenCost, a CNCF Incubating project, combines the same metrics with node prices and reports cost by namespace, label or controller. Whatever tool you use, three rules keep the numbers honest:
 
@@ -1318,6 +1344,16 @@ error syncing Pod demo/bad-<hash> to host cluster: create object: pods "bad-<has
 ```
 
 The tenant must add the security context to its pod spec; the virtual cluster shows the pod as `Pending` with no further detail, so give tenants a way to read these log lines. `exceeded quota` means the host quota from `policies.resourceQuota` is full.
+
+### The vCluster Control Plane Never Starts in a Baseline Namespace
+
+Symptom: after `vcluster create` or `helm install`, the StatefulSet never gets a ready pod in a host namespace that carries the tenant baseline. Read the StatefulSet's events:
+
+```console
+$ kubectl -n team-c describe statefulset team-c
+```
+
+Two messages point to the two causes. `maximum memory usage per Container is 2Gi, but limit is 4Gi` means the baseline LimitRange is still in the namespace; remove it and let vCluster create its own. A Pod Security violation of `restricted` means `vcluster.yaml` lacks the `security` and `securityContext` settings from [Install vCluster](#install-vcluster); add them and upgrade the virtual cluster.
 
 ### Objects Created in a vCluster Never Reach the Host
 

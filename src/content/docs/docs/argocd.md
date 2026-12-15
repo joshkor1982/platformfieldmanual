@@ -12,7 +12,7 @@ Download the [Argo CD PDF](/field-manuals/argocd.pdf) for offline use, the [EPUB
 
 This manual covers running Argo CD from the `argocd` command-line interface (CLI): a minimal install, connecting repositories and clusters, creating and syncing Applications, reading diffs and health, rolling back, limiting teams with projects, backing up, and fixing the failures you meet most. It does not cover high-availability sizing, Argo Rollouts or the source hydrator. It is for engineers who already deploy with `kubectl` and keep manifests in Git; if you do not, start with [the Kubernetes manual](/docs/kubernetes/) and [the Git manual](/docs/git/). To install, go to [Deploy Argo CD](#deploy-argo-cd). To ship a change, go to [Sync Applications](#sync-applications). To undo a bad deploy, go to [Roll Back a Bad Deploy](#roll-back-a-bad-deploy). When something fails, go to [When It Breaks](#when-it-breaks).
 
-It was checked against the official Argo CD documentation on 2026-12-12 and written against **Argo CD 3.6**. Version 3.6.0 shipped on 2026-11-03, and the newest patch on the check date was 3.6.6 (2026-12-10). Version 3.6.5 was tagged but never published, because its release build failed, so 3.6.6 carries everything that would have shipped in it. Argo CD ships a minor release every three months and patches only the three most recent minors, so 3.6, 3.5 and 3.4 were supported on that date; 3.6 is tested against Kubernetes 1.34 to 1.37. The Helm install pins the community chart `argo/argo-cd` **10.20.9**, whose `appVersion` matches 3.6.6. In the examples, `<app>` is an Application name, `<project>` a project name, `<namespace>` a Kubernetes namespace, `<sha>` a Git commit hash, and `argocd.example.test` stands in for your Argo CD server.
+It was checked against the official Argo CD documentation on 2026-12-12 and written against **Argo CD 3.6**, using the newest patch on that date, 3.6.6, and the community Helm chart `argo/argo-cd` **10.20.9**, whose `appVersion` matches 3.6.6. The examples assume a Kubernetes cluster and the `kubectl` and `argocd` CLIs. In the examples, `<app>` is an Application name, `<project>` a project name, `<namespace>` a Kubernetes namespace, `<sha>` a Git commit hash, and `argocd.example.test` stands in for your Argo CD server.
 
 ## What Argo CD Is
 
@@ -53,11 +53,11 @@ Access is controlled by role-based access control (RBAC): rules that say which u
 
 ## Deploy Argo CD
 
-Argo CD's controllers reconcile only against a Kubernetes API, so Argo CD runs on Kubernetes alone; Docker Compose does not apply. Use the official manifests when you want exactly what the project tests and documents. Use Helm only if your cluster already installs every add-on with Helm and you accept a chart that the Argo CD maintainers do not maintain themselves.
+Argo CD's controllers reconcile only against a Kubernetes API, so Argo CD runs on Kubernetes alone; Docker Compose does not apply. Argo CD 3.6 is tested against Kubernetes 1.34 to 1.37, so check your cluster version first. The official manifests provide the project's documented installation layout. The community Helm chart is another option when values files and Helm release management fit your operations.
 
 ### On Kubernetes With Helm
 
-Choose Helm when your team manages every cluster add-on through one `helm install` workflow. The chart lives in the separate `argo-helm` project, and its README states "This is a community maintained chart." Its releases follow their own schedule, so check that the chart's `appVersion` matches the Argo CD release you want.
+The chart lives in the separate `argo-helm` project, and its README states "This is a community maintained chart." Its releases follow their own schedule, so check that the chart's `appVersion` matches the Argo CD release you want.
 
 Add the chart repository:
 
@@ -763,7 +763,7 @@ $ argocd admin import -n argocd argocd-backup.yaml
 
 ### Upgrade to a New Release
 
-Before a minor upgrade, read the upgrade notes for every minor you cross. Argo CD 3.0 made breaking changes that still surprise teams moving from 2.x: annotation-based tracking (see [Sync Applications](#sync-applications)) and stricter RBAC (see [Permission Denied in One Client but Not the Other](#permission-denied-in-one-client-but-not-the-other)). Argo CD 3.6 changed diffing for applications that use server-side apply (see [CRD Sync Fails With Annotation Too Long](#crd-sync-fails-with-annotation-too-long)). Take an `argocd admin export` backup first.
+Argo CD ships a minor release every three months and patches only the three most recent minors, so plan to move up at least once in that window. On 2026-12-12, 3.6, 3.5 and 3.4 were supported. Before a minor upgrade, read the upgrade notes for every minor you cross. Argo CD 3.0 made breaking changes that still surprise teams moving from 2.x: annotation-based tracking (see [Sync Applications](#sync-applications)) and stricter RBAC (see [Permission Denied in One Client but Not the Other](#permission-denied-in-one-client-but-not-the-other)). Argo CD 3.6 changed diffing for applications that use server-side apply (see [CRD Sync Fails With Annotation Too Long](#crd-sync-fails-with-annotation-too-long)). Take an `argocd admin export` backup first.
 
 With the manifest install, apply the same command as the install, with the new release tag in place of `v3.6.6`:
 
@@ -913,10 +913,22 @@ Check the connection state and its message:
 $ argocd repo list
 ```
 
-For the SSH error, Argo CD does not know the Git server's host key yet. Add it:
+For the SSH error, Argo CD does not know the Git server's host key yet. `ssh-keyscan` does not authenticate the keys it collects, so verify them before you trust them. Obtain the Git server's host key fingerprint through an authenticated administrative channel, such as the Git server's admin page or its operator. Then collect the keys into a file:
 
 ```console
-$ ssh-keyscan git.example.test | argocd cert add-ssh --batch
+$ ssh-keyscan git.example.test > git-known-hosts
+```
+
+Print their fingerprints and compare them with the trusted source:
+
+```console
+$ ssh-keygen -lf git-known-hosts
+```
+
+When the fingerprints match, import the verified file:
+
+```console
+$ argocd cert add-ssh --batch --from git-known-hosts
 ```
 
 For the HTTPS error, the Git server's certificate comes from a private certificate authority. Trust that certificate authority for the Git server:
@@ -993,13 +1005,13 @@ $ kubectl patch application <app> -n argocd --type merge -p '{"metadata":{"final
 
 Symptom: someone force-pushed (rewrote history on the remote branch). Now syncs fail with a revision that no longer exists, or the diff shows content Git no longer contains.
 
-Throw away the cached manifests for the application:
+Regenerate the manifests for the application with a hard refresh. Repeat it for each affected Application:
 
 ```console
 $ argocd app get <app> --hard-refresh
 ```
 
-If every application on that repository is affected, restart the repo server to drop its whole cache:
+Restart the repo server only when its logs point to a broken local clone or a stuck process. The restart discards the local clones, but it does not clear the manifest cache stored in Redis:
 
 ```console
 $ kubectl rollout restart deployment/argocd-repo-server -n argocd
@@ -1064,6 +1076,7 @@ To make it permanent, add the `ServerSideApply=true` sync option to the Applicat
 - [Upgrading 2.14 to 3.0](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/2.14-3.0/) (annotation tracking, fine-grained RBAC, logs RBAC)
 - [Upgrading 3.5 to 3.6](https://argo-cd.readthedocs.io/en/stable/operator-manual/upgrading/3.5-3.6/) (server-side diff with server-side apply, `--local-include` defaults)
 - [Release process and cadence](https://argo-cd.readthedocs.io/en/stable/developer-guide/release-process-and-cadence/) (quarterly minors, three supported minors)
-- [Argo CD releases](https://github.com/argoproj/argo-cd/releases) (3.6.0 and 3.6.6 release dates, and the skipped 3.6.5)
+- [Argo CD releases](https://github.com/argoproj/argo-cd/releases) (the 3.6 line and the 3.6.6 patch)
+- [OpenSSH `ssh-keyscan` manual](https://man.openbsd.org/ssh-keyscan.1) (scanned host keys are not verified)
 - [`argo-helm` chart source and README](https://github.com/argoproj/argo-helm/tree/main/charts/argo-cd) (the community-maintained disclaimer, chart version 10.20.9 and its `appVersion`)
 - [OpenGitOps principles](https://opengitops.dev/) (the four GitOps principles)

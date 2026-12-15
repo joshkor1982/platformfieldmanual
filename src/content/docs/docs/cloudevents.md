@@ -10,7 +10,7 @@ Download the [CloudEvents PDF](/field-manuals/cloudevents.pdf) for offline use, 
 
 ## About This Manual
 
-This manual covers the CloudEvents specification: the attributes every event carries, how HTTP, Kafka, NATS and MQTT each carry those attributes, the official SDKs, and how to change an event without breaking its consumers. It does not cover running a broker; [the Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/) and [the MQTT manual](/docs/mqtt/) own that. Delivery guarantees, idempotent consumers and the outbox pattern belong to [the Event-Driven Architecture manual](/docs/event_driven/); read it first if producers, consumers and brokers are new to you. CloudEvents is a document, not a program, so there is nothing to install. To follow the examples you need `curl`, Docker and, for the cluster example, `kubectl`. To learn the envelope, start at [What It Is](#what-it-is). To look up where each attribute goes on HTTP, Kafka, NATS or MQTT, use the table in [Quick Reference](#quick-reference). If a consumer cannot find the attributes it expects, go straight to [When It Breaks](#when-it-breaks).
+This manual explains the CloudEvents attributes, how HTTP, Kafka, NATS and MQTT carry them, the official SDKs, and how to change an event without breaking its consumers. It does not cover running a broker, delivery guarantees or the outbox pattern. It assumes you know producers, consumers and brokers; start with [the Event-Driven Architecture manual](/docs/event_driven/) if those are new. CloudEvents is a document, not a program, so there is nothing to install. The wire-format lab uses `curl` and Docker, with an optional Kubernetes deployment using `kubectl`.
 
 This manual was checked on **2026-12-12** against **CloudEvents specification v1.0.2** (Git tag `ce@v1.0.2`, published 2022-02-06), the newest release on that date. The project's `main` branch holds a `1.0.3-wip` draft, a patch-level revision. No 1.1 or 2.0 draft exists; the repository keeps only a list of ideas for a possible version 2, with no date. Where this manual describes draft-only behavior, it says so. CloudEvents is a graduated project of the Cloud Native Computing Foundation (CNCF), since 2024-01-25.
 
@@ -123,7 +123,7 @@ The figure follows one event through both modes to the receiver's check.
 
 ### Choose a Mode
 
-Binary mode leaves `data` untouched. A producer that already has a JSON, Protobuf or raw byte payload sends it as-is, and a proxy that routes on `type` or `source` reads those from headers without parsing the body. Structured mode keeps the whole event in one body, which you can log, store, queue or forward as one unit. It also avoids header size limits, because no attribute travels in a header. Choose structured mode when an event carries many extension attributes or long attribute values.
+Binary mode leaves `data` untouched. A producer that already has a JSON, Protobuf or raw byte payload sends it as-is, and a proxy that routes on `type` or `source` reads those from headers without parsing the body. Structured mode keeps the whole event in one body, which you can log, store, queue or forward as one unit. It also carries every attribute in the body, so it can stay clear of header size limits. The binding still permits a producer to duplicate attributes as metadata headers; omit those duplicates when reducing header size is the goal. Choose structured mode when an event carries many extension attributes or long attribute values.
 
 ## Deploy CloudEvents
 
@@ -489,7 +489,7 @@ Show the topic's configuration, as [the Kafka manual](/docs/kafka/#topics-and-pa
 $ bin/kafka-configs.sh --bootstrap-server <broker>:9092 --entity-type topics --entity-name <topic> --describe
 ```
 
-A `cleanup.policy` that includes `compact` confirms the cause. Fix it by sending events without `data` in structured mode, whose record value always holds the attributes, or by not using compaction on that topic.
+A `cleanup.policy` that includes `compact` shows that tombstones can remove earlier records for a key; it does not prove they did. Confirm that the producer sent the affected key with a null value, and check the topic's retention settings and the key's record history, before you settle on this cause. If it is the cause, send events without `data` in structured mode, whose record value always holds the attributes, or choose a topic policy that keeps the event history you need.
 
 ### MQTT Messages Arrive Without Their Attributes
 

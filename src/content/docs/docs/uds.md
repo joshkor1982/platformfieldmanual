@@ -10,7 +10,7 @@ Download the [UDS PDF](/field-manuals/uds.pdf) for offline use, the [EPUB](/fiel
 
 ## About This Manual
 
-This manual covers UDS (Unified Defense Stack), the open source delivery platform maintained by Defense Unicorns, from the operator's chair: installing the `uds` CLI, bringing up UDS Core on a lab cluster, writing and deploying bundles, plugging an application into the platform with the `Package` resource, handling admission policy and exemptions, signing and verifying what you ship, and upgrading, backing up, and running disconnected. It leaves out the commercial add-ons and the private `unicorn` image flavor, the source code of the CLI and operator (it explains how they work instead), and the alpha Next bundle format beyond a summary. Read [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/), and [the Zarf manual](/docs/zarf/) first: every UDS bundle is a set of Zarf packages, and most packages carry Helm charts. The labs need Docker, k3d (a tool that runs the k3s Kubernetes distribution inside Docker containers), and a machine that can give containers 4 CPU cores, 10 GiB of RAM, and 40 GiB of disk. To stand up a lab now, go to [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster). To expose an application, go to [Plug an Application Into UDS Core](#plug-an-application-into-uds-core). When a deploy or a pod fails, go to [When It Breaks](#when-it-breaks), and for the commands, go to [Quick Reference](#quick-reference).
+This manual covers UDS (Unified Defense Stack), the open source delivery platform maintained by Defense Unicorns, from the operator's chair: deploying UDS Core and application bundles, plugging an application into the platform, handling admission policy, signing what you ship, and operating the platform. It leaves out the commercial add-ons and the private `unicorn` image flavor, the CLI and operator source code, and the alpha Next bundle format beyond a summary. Read [the Kubernetes manual](/docs/kubernetes/), [the Helm manual](/docs/helm/), and [the Zarf manual](/docs/zarf/) first: every UDS bundle is a set of Zarf packages, and most packages carry Helm charts. To stand up a lab now, go to [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster); when a deploy or a pod fails, go to [When It Breaks](#when-it-breaks).
 
 Every command, flag, and field was checked on 2026-12-12 against the official documentation at [docs.defenseunicorns.com](https://docs.defenseunicorns.com/), the v0.43.0 and v1.19.0 repository tags, and the published OCI artifacts. The manual was written against **UDS CLI 0.43.0** and **UDS Core 1.19.0** (both published on GitHub on 2026-12-08), with the **Zarf v1.1.0** library and **Maru 0.7.0** task runner that UDS CLI 0.43.0 embeds. UDS is not a CNCF project: neither UDS nor Pepr appears on the CNCF landscape, where Defense Unicorns is listed as a member company. UDS Core and UDS CLI are licensed AGPL-3.0-or-later, with a commercial license also offered. The name history, the UDS Portal and Envoy Gateway components, and the bundle signing details were updated 2026-12-14 against the UDS Core 1.19.0 and UDS CLI 0.43.0 source. The `$` is the shell prompt; do not type it.
 
@@ -91,7 +91,7 @@ $ uds version
 
 ### Deploy UDS Core on a Lab Cluster
 
-UDS Core publishes ready-made lab bundles to GitHub's container registry. Each one starts with a `uds-k3d` package that creates a local k3d cluster named `uds` with MetalLB (a load balancer for clusters without a cloud provider), a local storage provisioner, MinIO (an S3-compatible object store), and an NGINX front end. It then deploys Zarf's init package (which sets up Zarf's in-cluster registry) and UDS Core on top. Two sizes exist:
+UDS Core publishes ready-made lab bundles to GitHub's container registry. Each one starts with a `uds-k3d` package that creates a local k3d cluster named `uds` with MetalLB (a load balancer for clusters without a cloud provider), a local storage provisioner, MinIO (an S3-compatible object store), and an NGINX front end. It then deploys Zarf's init package (which sets up Zarf's in-cluster registry) and UDS Core on top. The lab needs Docker, k3d (a tool that runs the k3s Kubernetes distribution inside Docker containers), and a machine that can give containers 4 CPU cores, 10 GiB of RAM, and 40 GiB of disk. Keep this cluster running through the application, `Package`, SSO and policy exercises that follow; [Delete the Lab Cluster](#delete-the-lab-cluster) removes it when you finish. Two sizes exist:
 
 | Bundle | What it deploys | Use it for |
 |---|---|---|
@@ -114,24 +114,30 @@ $ uds deploy k3d-core-slim-dev:1.19.0 --confirm
 
 Substitute `k3d-core-demo:1.19.0` for the full platform. The first run pulls several gigabytes of images and takes 10 to 15 minutes for the demo bundle.
 
-List any pod that is not yet `Running` or `Completed`; no output means the platform is healthy:
+Check the platform in three steps, because no single command proves it is healthy. First, wait until every running pod passes its readiness check. A pod can be `Running` and still not ready to serve:
+
+```console
+$ uds zarf tools kubectl wait --for=condition=Ready pod --all -A --field-selector=status.phase=Running --timeout=5m
+```
+
+Second, wait until every platform `Package` resource reaches the `Ready` phase:
+
+```console
+$ uds zarf tools kubectl wait --for=jsonpath='{.status.phase}'=Ready packages --all -A --timeout=10m
+```
+
+Read each `Package` with its observed generation. Every row should read `Ready`, with `OBSERVED` equal to `GENERATION`, which means the operator has processed the latest version of the resource:
+
+```console
+$ uds zarf tools kubectl get packages -A -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,PHASE:.status.phase,GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration
+```
+
+Third, send a real request through the platform. The lab uses the domain `uds.dev`, a public DNS name whose records resolve to `127.0.0.1`, so `https://keycloak.admin.uds.dev` reaches the cluster's admin gateway with no DNS changes. Open it in a browser and confirm the Keycloak page loads. The demo bundle also serves `https://grafana.admin.uds.dev`.
+
+For a quick look at conspicuous pod states, such as `Pending` or `CrashLoopBackOff`, list every pod that is not `Running` or `Completed`. Empty output from this alone proves little: it also appears when expected workloads were never created, and it hides `Running` pods that are not ready:
 
 ```console
 $ uds zarf tools kubectl get pods -A --no-headers | grep -Ev '(Running|Completed)'
-```
-
-List the platform's own `Package` resources and their phase:
-
-```console
-$ uds zarf tools kubectl get packages -A
-```
-
-Every row should read `Ready`. The lab uses the domain `uds.dev`, a public DNS name whose records resolve to `127.0.0.1`, so `https://keycloak.admin.uds.dev` reaches the cluster's admin gateway with no DNS changes. The demo bundle also serves `https://grafana.admin.uds.dev`.
-
-When you are finished, delete the lab cluster. This destroys the cluster and everything deployed in it:
-
-```console
-$ k3d cluster delete uds
 ```
 
 ### Deploy an Application Bundle
@@ -196,7 +202,7 @@ Confirm the two replicas are running:
 $ uds zarf tools kubectl get pods -n podinfo
 ```
 
-The application now runs, but nothing exposes it: UDS Core denies traffic by default. The next sections add the `Package` resource that publishes it at `https://podinfo.uds.dev`.
+The application now runs, but nothing exposes it: UDS Core denies traffic by default. To expose it now, go to [Expose `podinfo` and Allow Its Traffic](#expose-podinfo-and-allow-its-traffic), which adds the `Package` resource that publishes it at `https://podinfo.uds.dev`; [Write a Bundle](#write-a-bundle), next, is the reference for the bundle file itself.
 
 These steps are a lab starting point. For production:
 
@@ -395,7 +401,13 @@ Keycloak's realm, theme, plugins, and certificate truststore come from **UDS Ide
 
 ### What You Get Without Asking
 
-Some platform behavior needs no `Package` entry. Vector collects every container's standard output and error and ships it to Loki, so logs are searchable in Grafana from the first deploy. Prometheus scrapes the platform components; your application adds a `monitor` entry and can ship alert rules as `PrometheusRule` resources. Falco watches system calls on every node and sends its events to the logging stack. Velero takes a daily backup. [The Observability manual](/docs/observability/) and [the Falco manual](/docs/falco/) go deeper on each.
+When the corresponding layers are installed, as in the full `k3d-core-demo` bundle or the `core` package, some platform behavior needs no `Package` entry. The slim lab bundle installs only the base and identity layers, so none of the following exists there; deploy the demo bundle, as [Deploy UDS Core on a Lab Cluster](#deploy-uds-core-on-a-lab-cluster) shows, to see it.
+
+- **Logging layer:** Vector collects every container's standard output and error and ships it to Loki, so logs are searchable in Grafana from the first deploy.
+- **Monitoring layer:** Prometheus scrapes the platform components; your application adds a `monitor` entry and can ship alert rules as `PrometheusRule` resources.
+- **Runtime security layer:** Falco watches system calls on every node and sends its events to the logging stack.
+- **Backup layer:** Velero takes a daily backup, as [Back Up and Restore](#back-up-and-restore) describes.
+ [The Observability manual](/docs/observability/) and [the Falco manual](/docs/falco/) go deeper on each.
 
 ## Automate Package Work With UDS Tasks
 
@@ -405,6 +417,12 @@ This `tasks.yaml` builds the Zarf package in the current directory and deploys i
 
 ```yaml
 # tasks.yaml
+variables:
+  - name: PACKAGE_NAME
+    default: my-app
+  - name: PACKAGE_VERSION
+    default: 0.1.0
+
 tasks:
   - name: build
     description: Build the Zarf package in this directory
@@ -412,9 +430,10 @@ tasks:
       - cmd: ./uds zarf package create . --confirm -a ${UDS_ARCH}
 
   - name: deploy
-    description: Deploy the package to the current cluster
+    description: Deploy the package this file names to the current cluster
     actions:
-      - cmd: ./uds zarf package deploy zarf-package-*-${UDS_ARCH}-*.tar.zst --confirm
+      - cmd: test -f zarf-package-${PACKAGE_NAME}-${UDS_ARCH}-${PACKAGE_VERSION}.tar.zst || { echo "package archive not found" >&2; exit 1; }
+      - cmd: ./uds zarf package deploy zarf-package-${PACKAGE_NAME}-${UDS_ARCH}-${PACKAGE_VERSION}.tar.zst --confirm
 
   - name: default
     description: Build, then deploy
@@ -423,7 +442,7 @@ tasks:
       - task: deploy
 ```
 
-Inside a task, call `./uds` and `./zarf` rather than bare `uds` and `zarf`: the runner resolves them to the running UDS binary and its embedded Zarf, so tasks work even when neither is on `PATH`. `UDS_ARCH` is set to your machine's architecture. List the tasks in the file:
+Set `PACKAGE_NAME` and `PACKAGE_VERSION` to the `metadata.name` and `metadata.version` in your `zarf.yaml`, so `deploy` picks the exact archive `build` wrote. A wildcard such as `zarf-package-*.tar.zst` matches every archive left from earlier builds, and Zarf accepts only one package source, so the deploy fails or picks the wrong one. Inside a task, call `./uds` and `./zarf` rather than bare `uds` and `zarf`: the runner resolves them to the running UDS binary and its embedded Zarf, so tasks work even when neither is on `PATH`. `UDS_ARCH` is set to your machine's architecture. List the tasks in the file:
 
 ```console
 $ uds run --list
@@ -570,6 +589,14 @@ $ uds zarf tools kubectl get package podinfo -n podinfo -o jsonpath='{.status.ph
 
 Delete a `Package` rather than the Istio, Keycloak, or monitoring objects it produced. The operator holds a finalizer on it and cleans up what it created, including the Keycloak clients outside the cluster's object graph.
 
+### Delete the Lab Cluster
+
+When you have finished the application, `Package`, SSO and policy exercises, delete the lab cluster. This destroys the cluster and everything deployed in it:
+
+```console
+$ k3d cluster delete uds
+```
+
 ## Sign and Verify
 
 A bundle is built to move into a disconnected network and run where nobody can check it against its source, so its signatures are the only proof of where it came from. There are two layers: each Zarf package's own signature, and the bundle's signature over its `uds-bundle.yaml`, which pins each registry package by digest.
@@ -609,7 +636,7 @@ One limit matters more than any flag: **a valid bundle signature proves the byte
 
 ## Next Mode in Brief
 
-Next mode replaces `uds-bundle.yaml` with HCL files and tightens the trust defaults. It is alpha: its format, flags, and behavior can change between releases, so pin your CLI version if you build on it. Turn it on per command with an environment variable or with `--features=NextMode=true`:
+This section is optional: the rest of the manual uses the default Legacy format, and you can go straight to [Operate UDS Core](#operate-uds-core) and return here when you evaluate Next. Next mode replaces `uds-bundle.yaml` with HCL files and tightens the trust defaults. It is alpha: its format, flags, and behavior can change between releases, so pin your CLI version if you build on it. Turn it on per command with an environment variable or with `--features=NextMode=true`:
 
 ```console
 $ CLI_FEATURES=NextMode=true uds version

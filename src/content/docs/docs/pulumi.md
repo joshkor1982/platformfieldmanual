@@ -10,7 +10,7 @@ Download the [Pulumi PDF](/field-manuals/pulumi.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers the Pulumi command line in daily work: installing it, where state lives and how to run without Pulumi's hosted service, projects and stacks, config and secrets, the resource model, the preview and update cycle, deploying to Kubernetes, importing and refreshing existing infrastructure, policy as code, and testing. Examples use **TypeScript**, the language Pulumi's own documentation shows first; a note marks the places Python differs. It leaves out writing a Pulumi provider, Pulumi ESC (Environments, Secrets and Configuration, a separate Pulumi service) beyond a mention, and the Automation API (a library for running Pulumi from inside another program). You need a shell, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the most common one), Node.js or Python for the examples, and your program in version control (see [the Git manual](/docs/git/)). Read [the Terraform manual](/docs/terraform/) first if you have never provisioned infrastructure from code: this manual assumes you know what a provider, a resource and a plan-then-apply cycle are, and spends its space on where Pulumi differs.
+Use this manual to provision and change infrastructure with the Pulumi command line, from installing it and choosing where state lives to deploying, importing, testing and enforcing policy. Examples use **TypeScript**, with notes where Python differs; you need a shell, Node.js, an account on the platform you provision (the [AWS manual](/docs/aws/) explains the most common one) and your program in version control (see [the Git manual](/docs/git/)). The manual leaves out writing a Pulumi provider, Pulumi ESC (Environments, Secrets and Configuration, a separate Pulumi service) beyond a mention, and the Automation API (a library for running Pulumi from inside another program); if infrastructure as code is new to you, [the Terraform manual](/docs/terraform/) is optional background on providers, resources and the plan-then-apply cycle.
 
 If you need to start a new setup, read [Install the CLI](#install-the-cli) and then [Choose a State Backend](#choose-a-state-backend). If a command fails, go straight to [When It Breaks](#when-it-breaks). The commands you use every day are in [Quick Reference](#quick-reference). The manual was checked against the official Pulumi documentation and release notes on 2026-12-12, for **Pulumi CLI 3.280.0** (released 2026-12-09) and the **Pulumi Kubernetes provider 4.35.2** (released 2026-12-09). Pulumi is not a Cloud Native Computing Foundation (CNCF) project; Pulumi Corporation, a company, makes it and publishes it under a mixed open source and commercial model that [Licensing](#licensing-what-is-open-source-and-what-is-not) explains.
 
@@ -36,10 +36,23 @@ The rest of this manual depends on these ideas:
 
 - **Project**: a directory with a `Pulumi.yaml` file. The file names the program's runtime (`nodejs`, `python`, `go`, and so on) and its entry point.
 - **Stack**: one deployed copy of a project, with its own configuration and its own state. One project can have a `dev` stack and a `prod` stack.
-- **Resource**: one object that a provider manages, such as the bucket above. Every resource has a logical name (`logs` above) that Pulumi uses to track it across updates. The logical name must be unique per resource type within a stack. The real name the cloud assigns is often different, and you read it from an output.
-- **State**: Pulumi's record of every resource a stack manages and the last known values of its properties. It does the same job as Terraform's state file. A backend stores it.
+- **Resource**: one object that a provider manages, such as the bucket above. Every resource has a logical name (`logs` above) that Pulumi uses to track it across updates. Pulumi builds the resource's identity, its URN, from the stack, project, the types of its parent resources, its type and its logical name, and that URN must be unique; two resources of the same type under the same parent need different logical names. The real name the cloud assigns is often different, and you read it from an output.
+- **State**: Pulumi's record of every resource a stack manages and the last known values of its properties. A backend stores it.
 - **Input and Output**: the arguments you pass to a resource are `Input<T>` values, and the properties a resource gives back are `Output<T>` values. An output may not have a value until the resource exists. [The Resource Model and Outputs](#the-resource-model-and-outputs) shows how this changes the way you write code.
-- **Preview and update**: `pulumi preview` computes and shows the changes; `pulumi up` makes them. This is the same two-step cycle as Terraform's plan and apply.
+- **Preview and update**: `pulumi preview` computes and shows the changes; `pulumi up` makes them.
+
+If you know Terraform, most of its ideas map directly:
+
+| Terraform | Pulumi |
+| --- | --- |
+| HCL configuration | A program in a general-purpose language |
+| State file and backend block | Stack state in a backend |
+| Workspace | Stack |
+| Module | `ComponentResource` |
+| Output block | Stack output (`export`) |
+| `plan` and `apply` | `pulumi preview` and `pulumi up` |
+| `-target` | `--target` |
+| `-auto-approve` | `--yes` |
 
 The figure shows how these pieces work together during one `pulumi up`.
 
@@ -91,7 +104,7 @@ Treat both paths as a lab starting point. Before the first unattended production
 
 ## Choose a State Backend
 
-A backend is where Pulumi stores a stack's state, the same role Terraform's backend block plays. Choose it before you create a stack, because every stack lives in one backend. Pulumi has two kinds, and the kind you use changes how locking works and whether you can work without internet access.
+A backend is where Pulumi stores a stack's state. Choose it before you create a stack, because every stack lives in one backend. Pulumi has two kinds, and the kind you use changes how locking works and whether you can work without internet access.
 
 **Pulumi Cloud** is the default. Running `pulumi login` with no argument signs you in to the hosted service at app.pulumi.com. To use a self-hosted Pulumi Cloud server, run `pulumi login <url>`. Pulumi Cloud stores state, encrypts secrets, and prevents two updates from running at the same time: if you run `pulumi up` against a stack that is already updating, the second command stops immediately with `[409] Conflict: Another update is currently in progress`.
 
@@ -165,11 +178,11 @@ Switch the active stack:
 $ pulumi stack select dev
 ```
 
-Each stack keeps its own configuration file, `Pulumi.<stackname>.yaml`, in the project directory. You can commit that file: plain values are readable, and values marked secret are encrypted (see [Set Config and Secrets](#set-config-and-secrets)). Stacks work like Terraform workspaces that each have their own state. A `dev` stack and a `prod` stack of the same project never share resources. Check which stack is active before you run `pulumi up`, for the same reason [the Terraform manual](/docs/terraform/#workspaces) gives for workspaces: the command acts on whichever one is selected.
+Each stack keeps its own configuration file, `Pulumi.<stackname>.yaml`, in the project directory. You can commit that file: plain values are readable, and values marked secret are encrypted (see [Set Config and Secrets](#set-config-and-secrets)). Each stack has its own state, but separate state does not by itself keep stacks apart. Your accounts, resource names, imports and references decide whether a `dev` stack and a `prod` stack address the same real infrastructure. Give each managed object one owning stack, and use explicit stack references for resources that several stacks share. Check which stack is active before you run `pulumi up`, because the command acts on whichever one is selected.
 
 ## Set Config and Secrets
 
-A program usually needs settings that differ per stack, such as a region or a database password. Pulumi stores them in the stack's configuration file. Every stack also has a secrets provider: the component that encrypts and decrypts any value you mark secret. Pulumi never writes a secret value as plain text, in configuration or in state.
+A program usually needs settings that differ per stack, such as a region or a database password. Pulumi stores them in the stack's configuration file. Every stack also has a secrets provider: the component that encrypts and decrypts any value you mark secret. Pulumi encrypts values marked secret wherever it stores them, in configuration and in state, and an output computed from a secret is secret too. Pulumi does not inspect values to decide whether they are sensitive, so a password held in an ordinary string is stored as plain text. Mark every sensitive value secret.
 
 Set an ordinary configuration value for the active stack:
 
@@ -195,6 +208,17 @@ Print one value. `pulumi config get` decrypts a secret and prints its plain text
 $ pulumi config get dbPassword
 ```
 
+In the program, read a secret with `requireSecret`, which returns an `Output` that stays secret as it passes into resources:
+
+```typescript
+import * as pulumi from "@pulumi/pulumi";
+
+const config = new pulumi.Config();
+const dbPassword = config.requireSecret("dbPassword");
+```
+
+Pass `dbPassword` to resource arguments as it is. Inside an `.apply()` callback the value is plain text, and Pulumi cannot stop the callback from logging it, writing it to a file or turning it into an ordinary string.
+
 The default secrets provider depends on the backend:
 
 - **Pulumi Cloud stacks** use Pulumi Cloud's own provider. It holds a separate encryption key for each stack, and encryption and decryption happen through the service.
@@ -215,9 +239,9 @@ With a stack and its configuration in place, you write the resources. This secti
 You declare a resource by constructing it with three things: a logical name, its arguments, and optional resource options (for example, an explicit dependency or which provider instance manages it). There are two base kinds of resource:
 
 - A `CustomResource` is one real object that a provider manages, such as a bucket.
-- A `ComponentResource` groups several resources, including other components, into one logical unit. It is Pulumi's equivalent of a Terraform module, written as a class in your language instead of a separate directory of files.
+- A `ComponentResource` groups several resources, including other components, into one logical unit. You write it as a class in your language.
 
-A resource's properties do not exist the moment you construct it. The real value, such as a generated ID or an assigned IP address, exists only after Pulumi creates the resource. Pulumi represents such a value as an `Output<T>`. When you pass one resource's output as another resource's input, Pulumi learns that the second resource depends on the first and creates them in the right order. Terraform builds the same dependency graph from references between resources:
+A resource's properties do not exist the moment you construct it. The real value, such as a generated ID or an assigned IP address, exists only after Pulumi creates the resource. Pulumi represents such a value as an `Output<T>`. When you pass one resource's output as another resource's input, Pulumi learns that the second resource depends on the first and creates them in the right order:
 
 ```typescript
 import * as aws from "@pulumi/aws";
@@ -238,7 +262,7 @@ export const bucketUrl = bucket.id.apply(id => `https://${id}.s3.amazonaws.com/`
 
 `bucket.id` is an `Output<string>`. You cannot use it as a plain string, because when the program runs the bucket may not exist yet. `.apply()` runs your function when the value becomes available and returns a new `Output` that holds the result. In Python the call is `.apply(lambda id: f"https://{id}.s3.amazonaws.com/")`. The model is the same in every language; only the syntax of the function changes.
 
-An `export` at the top level of a program publishes a stack output, Pulumi's equivalent of a Terraform output block. Read every output of the active stack:
+An `export` at the top level of a program publishes a stack output. Read every output of the active stack:
 
 ```console
 $ pulumi stack output
@@ -250,11 +274,11 @@ Read one output as a plain string, for use in a script:
 $ pulumi stack output bucketUrl
 ```
 
-An output built from a secret value is itself secret and prints as `[secret]`. Add `--show-secrets` to `pulumi stack output` to print it, with the same care [the Terraform manual](/docs/terraform/#outputs-and-console) asks for sensitive outputs.
+An output built from a secret value is itself secret and prints as `[secret]`. Add `--show-secrets` to `pulumi stack output` to print it, and only where nobody else can read the screen or log.
 
 ## Preview and Apply Changes
 
-After you change the program, you review what the change does and then apply it. `pulumi preview` computes what an update would do without changing anything, the same review step as a Terraform plan in [the Terraform manual](/docs/terraform/#plan-and-apply):
+After you change the program, you review what the change does and then apply it. `pulumi preview` computes what an update would do without changing anything:
 
 ```console
 $ pulumi preview
@@ -279,16 +303,16 @@ $ pulumi up --yes
 ```
 
 :::caution
-`--yes` applies whatever the preview computes, and no person reviews it. In automation, require a separate review of the program change itself, such as a pull request, the same rule [the Terraform manual](/docs/terraform/#plan-and-apply) gives for `-auto-approve`.
+`--yes` applies whatever the preview computes, and no person reviews it. In automation, require a separate review of the program change itself, such as a pull request.
 :::
 
-Pulumi identifies each resource by a URN (Uniform Resource Name), a string that joins the stack, project, type and logical name, such as `urn:pulumi:dev::my-project::aws:s3/bucket:Bucket::logs`. List the URNs of every resource in the active stack:
+Pulumi identifies each resource by a URN (Uniform Resource Name), a string that joins the stack, project, parent type path, type and logical name, such as `urn:pulumi:dev::my-project::aws:s3/bucket:Bucket::logs`. List the URNs of every resource in the active stack:
 
 ```console
 $ pulumi stack --show-urns
 ```
 
-Limit an update to one resource with `--target`, Pulumi's equivalent of Terraform's `-target`. Other resources, including ones that depend on the target, are not updated unless you also pass `--target-dependents`:
+Limit an update to one resource with `--target`. Other resources, including ones that depend on the target, are not updated unless you also pass `--target-dependents`:
 
 ```console
 $ pulumi up --target "urn:pulumi:dev::my-project::aws:s3/bucket:Bucket::logs"
@@ -324,26 +348,31 @@ $ npm install @pulumi/kubernetes
 
 Install a Helm chart with the `Release` resource. It embeds Helm as a library, so you need no local `helm` binary, and it pins a chart version the way `helm install --version` does. The chart in this example comes from an OCI (Open Container Initiative) registry, which `Release` accepts as an `oci://` URL:
 
+The program first creates the `web` namespace as its own resource, then passes the namespace's `metadata.name` output to the release. That output creates the dependency, so Pulumi creates the namespace before the release. Matching namespace strings typed into two resources create no dependency, and the two could be created in either order. Save this as `index.ts`:
+
 ```typescript
 import * as kubernetes from "@pulumi/kubernetes";
+
+const ns = new kubernetes.core.v1.Namespace("web", {
+    metadata: { name: "web" },
+});
 
 const nginx = new kubernetes.helm.v3.Release("nginx", {
     chart: "oci://registry-1.docker.io/bitnamicharts/nginx",
     version: "19.0.2",
-    namespace: "web",
-    createNamespace: true,
+    namespace: ns.metadata.name,
 });
 ```
 
+The stack now owns the namespace. Removing it from the program, or running `pulumi destroy`, deletes the namespace and every object in it, including objects created outside Pulumi.
+
 `Release` hands the install, upgrade and removal of the chart's objects to Helm. Pulumi state holds the release, not each Kubernetes object, so a preview shows less detail than it does for other resources, and policy packs do not see the chart's objects. If you need each object as its own Pulumi resource, so that previews show every change and policies check every object, use `kubernetes.helm.v4.Chart` instead. It renders the chart's templates and manages each object as a child resource.
 
-Deploy a plain Kubernetes object the same way. The resource's shape follows the Kubernetes API:
+Deploy a plain Kubernetes object the same way. The resource's shape follows the Kubernetes API. Add this Deployment to the end of the same `index.ts`; it reads the namespace from `ns` too:
 
 ```typescript
-import * as kubernetes from "@pulumi/kubernetes";
-
 const app = new kubernetes.apps.v1.Deployment("web-app", {
-    metadata: { namespace: "web" },
+    metadata: { namespace: ns.metadata.name },
     spec: {
         selector: { matchLabels: { app: "web-app" } },
         replicas: 3,
@@ -361,7 +390,7 @@ const app = new kubernetes.apps.v1.Deployment("web-app", {
 });
 ```
 
-Preview and apply both resources:
+Preview and apply the namespace, the release and the Deployment:
 
 ```console
 $ pulumi up
@@ -395,7 +424,7 @@ See what a refresh would change, without saving it:
 $ pulumi refresh --preview-only
 ```
 
-Refresh changes Pulumi's record of the world; it does not change your program. After you refresh a resource that drifted (changed outside Pulumi), the next `pulumi preview` shows a diff, because the program still describes the original desired state. Decide which side is correct, the program or the changed resource, before you run the next update. [The Terraform manual](/docs/terraform/#plan-shows-changes-nobody-made) describes the same decision for `-refresh-only`.
+Refresh changes Pulumi's record of the world; it does not change your program. After you refresh a resource that drifted (changed outside Pulumi), the next `pulumi preview` shows a diff, because the program still describes the original desired state. Without a refresh, an ordinary preview compares the program only with stored state, so it does not see drift at all. Decide which side is correct, the program or the changed resource, before you run the next update.
 
 ## Enforce Rules With Policy as Code
 
@@ -614,13 +643,19 @@ $ pulumi state unprotect "<urn>"
 
 Symptom: `pulumi preview` reports a change to a property your program did not touch.
 
-Cause, most often: drift, a change someone made through the provider's API or console outside Pulumi. Less often, a provider upgrade changed a default. See what the provider reports now, without saving anything:
+An ordinary preview compares the program with stored state, so the likely causes are: a provider upgrade changed a default or how a property is computed; a configuration value or dependency the program reads changed; or an earlier refresh recorded drift, a change someone made through the provider's API or console outside Pulumi. To check for drift that state does not record yet, see what the provider reports now, without saving anything:
 
 ```console
 $ pulumi refresh --preview-only
 ```
 
-Fix: if the refresh shows drift and the program is correct, run `pulumi up` to put the resource back. If the program is wrong (for example, a fixed value that should match what already exists), fix the program, then refresh again and confirm the diff is gone.
+Fix: if the refresh shows drift and the program is correct, read the live state as part of the update, review the preview it shows, and confirm. A plain `pulumi up` does not repair drift that exists only between the live resource and unchanged stored state:
+
+```console
+$ pulumi up --refresh
+```
+
+If the program is wrong (for example, a fixed value that should match what already exists), fix the program, then refresh again and confirm the diff is gone. If no drift shows, compare provider versions and configuration with the last successful update.
 
 ### A Policy Pack Blocks an Update Unexpectedly
 
@@ -709,8 +744,9 @@ To choose between Terraform and OpenTofu themselves, use [the Terraform manual's
 - [Download and install Pulumi](https://www.pulumi.com/docs/install/): the install script, the `--version` flag, Homebrew, and `pulumi version`.
 - [Projects](https://www.pulumi.com/docs/iac/concepts/projects/), [Stacks](https://www.pulumi.com/docs/iac/concepts/stacks/) and [the stack settings file](https://www.pulumi.com/docs/iac/concepts/projects/stack-settings-file/): `Pulumi.yaml`, stack configuration files, and the `secretsprovider`, `encryptedkey` and `encryptionsalt` keys.
 - [State and backends](https://www.pulumi.com/docs/iac/concepts/state-and-backends/) and [Using a DIY backend](https://www.pulumi.com/docs/iac/operations/stack-management/using-a-diy-backend/): Pulumi Cloud versus self-managed backends, `pulumi login` syntax, S3-compatible endpoints, locking, the lock error message, and `pulumi cancel`.
-- [Secrets](https://www.pulumi.com/docs/iac/concepts/secrets/) and [secrets providers](https://www.pulumi.com/docs/iac/concepts/secrets/secrets-providers/): the default providers, the passphrase variables, cloud KMS URIs, and `pulumi stack change-secrets-provider`.
+- [Secrets](https://www.pulumi.com/docs/iac/concepts/secrets/) and [secrets providers](https://www.pulumi.com/docs/iac/concepts/secrets/secrets-providers/): the default providers, the passphrase variables, cloud KMS URIs, `pulumi stack change-secrets-provider`, `requireSecret`, and the limits of secret handling inside `apply`.
 - [Inputs and outputs](https://www.pulumi.com/docs/iac/concepts/inputs-outputs/) and [resources](https://www.pulumi.com/docs/iac/concepts/resources/): `Output<T>`, `.apply()`, and the resource dependency graph.
+- [Resource names](https://www.pulumi.com/docs/iac/concepts/resources/names/): how a URN is built from stack, project, parent types, type and logical name, and why it must be unique.
 - [pulumi up](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/), [pulumi config get](https://www.pulumi.com/docs/iac/cli/commands/pulumi_config_get/), [pulumi import](https://www.pulumi.com/docs/iac/cli/commands/pulumi_import/), [pulumi new](https://www.pulumi.com/docs/iac/cli/commands/pulumi_new/), [pulumi plugin install](https://www.pulumi.com/docs/iac/cli/commands/pulumi_plugin_install/) and [pulumi stack remove](https://www.pulumi.com/docs/iac/cli/commands/pulumi_stack_remove/) command references: `--target`, `--target-dependents`, `--refresh`, `--policy-pack`, import's default protection, `--offline`, `--file`, and stack removal.
 - [Interrupted updates](https://www.pulumi.com/docs/iac/operations/troubleshooting/interrupted-updates/): pending operations, `pulumi cancel`, `pulumi refresh`, `--clear-pending-creates` and `--import-pending-creates`.
 - [Pulumi Kubernetes provider on the Pulumi Registry](https://www.pulumi.com/registry/packages/kubernetes/) and [Choosing the right Helm resource](https://www.pulumi.com/dev/tutorials/choosing-the-right-helm-resource/): the Helm `Release` and `Chart` resources and native Kubernetes resource types.

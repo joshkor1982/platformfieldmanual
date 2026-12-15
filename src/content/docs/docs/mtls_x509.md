@@ -26,7 +26,7 @@ A valid client certificate proves identity, not permission. Keep three checks se
 - **Identity validation:** is the peer the service or workload you expect, by the name in its certificate?
 - **Authorization:** may that identity perform this operation on this resource?
 
-The TLS layer answers the first two. Your application or proxy policy must answer the third. Write the authorization rule next to the identity rule: the gateway in the example may submit measurements for site 3, but it may not administer every site. A common and costly mTLS design mistake is to treat "presented a certificate from our CA" as "may do anything".
+TLS answers the first check: it verifies the certificate chain and that the peer holds the private key. The second check needs explicit configuration. Ordinary HTTPS clients check the server name, but a client workload identity needs a SAN policy, such as the Envoy matcher or the Go handler later in this manual. Your application or proxy policy must answer the third. Write the authorization rule next to the identity rule: the gateway in the example may submit measurements for site 3, but it may not administer every site. A common and costly mTLS design mistake is to treat "presented a certificate from our CA" as "may do anything".
 
 The figure shows one common arrangement: the proxy runs the chain and identity checks, and the application behind it runs authorization.
 
@@ -59,7 +59,7 @@ A **SPIFFE ID** is a URI of the form `spiffe://<trust-domain>/<path>`, defined b
 
 Before you issue anything, decide which keys sign what. That layout decides how much a single lost key costs you.
 
-Use two tiers. The **root** CA signs only intermediates. Keep its key offline or in a hardware security module (HSM), and use it only a few times a year. **Intermediate** CAs sign leaves. Each intermediate runs inside an issuance service and has a scope (a site, an environment or a purpose), a lifetime shorter than the root's, and a recovery plan. If an intermediate key leaks, you revoke that intermediate and issue a new one. Verifiers trust the root, not the intermediate, so you do not send them anything new.
+Use two tiers. The **root** CA signs only intermediates. Keep its key offline or in a hardware security module (HSM), and use it only a few times a year. **Intermediate** CAs sign leaves. Each intermediate runs inside an issuance service and has a scope (a site, an environment or a purpose), a lifetime shorter than the root's, and a recovery plan. If an intermediate key leaks, you revoke that intermediate and issue a new one. Verifiers trust the root, not the intermediate, so the replacement does not change their trust anchor. The root still vouches for the compromised intermediate, though, so every verifier must also reject it: distribute current revocation data and enable checks that cover intermediates, or deploy another explicit policy that blocks that issuer. Confirm the block with a certificate from the compromised issuer.
 
 Set limits in the CA certificates themselves:
 
@@ -77,7 +77,7 @@ Revocation invalidates a certificate before it expires. In a private PKI, you bu
 
 - **CRL (certificate revocation list):** the CA publishes a signed list of revoked serial numbers, and the verifier loads it. nginx reads one with `ssl_crl`; HAProxy reads one with `crl-file` on the `bind` line. You must refresh the list before it expires, or verification fails.
 - **OCSP (Online Certificate Status Protocol):** the verifier asks a responder about one certificate. Public CAs are ending their OCSP services, and most TLS libraries do not query it unless the application asks.
-- **Short lifetimes:** issue leaves that live for hours or days, and stop renewing a revoked identity. The exposure lasts no longer than the remaining lifetime.
+- **Short lifetimes:** issue leaves that live for hours or days, and stop renewing a revoked identity. A short lifetime limits how long a stolen certificate passes a fresh validity check. Connections that are already open can survive expiry, so define connection lifetime, reconnection and session resumption behavior when you set the containment window (see [Rotating Trust Without an Outage](#rotating-trust-without-an-outage)).
 
 Do not assume a TLS library fetches revocation data for you. For each verifier, write down whether it checks revocation, how fresh the data must be, and whether an unreachable source means reject or accept. Short lifetimes plus an issuer that refuses to renew revoked identities is the least complex design that works offline.
 
@@ -750,7 +750,7 @@ Symptom: the handshake completes, and the application returns 401 or 403. This i
 | Read identity fields | `openssl x509 -in client.pem -noout -ext subjectAltName,extendedKeyUsage` |
 | Read the validity window | `openssl x509 -in client.pem -noout -startdate -enddate` |
 | Verify a server identity | `openssl verify -x509_strict -CAfile root.pem -untrusted issuer.pem -purpose sslserver -verify_hostname <name> server.pem` |
-| Verify a client identity | `openssl verify -x509_strict -CAfile root.pem -untrusted issuer.pem -purpose sslclient client.pem` |
+| Verify a client chain and purpose | `openssl verify -x509_strict -CAfile root.pem -untrusted issuer.pem -purpose sslclient client.pem` |
 | Read name constraints | `openssl x509 -in issuer.pem -noout -ext nameConstraints` |
 | List certificates in a chain file | `openssl crl2pkcs7 -nocrl -certfile <chain.pem> \| openssl pkcs7 -print_certs -noout` |
 | mTLS request with curl | `curl --fail --show-error --cacert root.pem --cert client-chain.pem --key client.key https://<name>/` |

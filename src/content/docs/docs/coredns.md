@@ -10,13 +10,19 @@ Download the [CoreDNS PDF](/field-manuals/coredns.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers CoreDNS the way you meet it at a shell: writing and reading a Corefile, the dozen plugins you use most, how it serves cluster DNS inside Kubernetes, and how to debug a resolver that does not answer correctly. It leaves out writing your own plugins, DNSSEC signing and the cloud DNS backends. Read [Name Resolution in the Networking Field Manual](/docs/networking/#name-resolution) first for resolver basics. You need Docker (or another container runtime) and `dig`, and a Kubernetes cluster for the cluster DNS sections. If a name does not resolve right now, start at [When It Breaks](#when-it-breaks). If pods cannot resolve names, go to [Pods Cannot Resolve Service Names](#pods-cannot-resolve-service-names). If a change you made does not show up, go to [Make a Change Take Effect](#make-a-change-take-effect).
+This manual covers CoreDNS the way you meet it at a shell: writing and reading a Corefile, the dozen plugins you use most, how it serves cluster DNS inside Kubernetes, and how to debug a resolver that does not answer correctly. It leaves out writing your own plugins, DNSSEC signing and the cloud DNS backends. Read [Name Resolution in the Networking Field Manual](/docs/networking/#name-resolution) first for resolver basics. You need Docker (or another container runtime) and `dig`, and a Kubernetes cluster for the cluster DNS sections.
 
 Every command and Corefile example was checked against the official plugin documentation and release notes on 2026-12-12, and the standalone examples were run against the `coredns/coredns:1.15.0` image. The manual is written against **CoreDNS 1.15.0** (released 2026-10-21). Kubernetes clusters often run an older release: kubeadm for Kubernetes 1.37 deploys CoreDNS 1.14.6, and everything here applies to 1.14 unless marked. [Deploy CoreDNS](#deploy-coredns) pins the same 1.15.0 image in its Helm, manifest and Compose examples, and uses the official Helm chart at version 1.50.8. Sample output appears only where it is deterministic; log timing and query IDs change from run to run. Placeholders sit in angle brackets. Example names use `example.test` and `example.org`, and example addresses use the documentation ranges `192.0.2.0/24` and `198.51.100.0/24`. The `$` is the shell prompt; do not type it.
 
+If you arrived with a problem, go straight to its section:
+
+- A name does not resolve right now: [When It Breaks](#when-it-breaks).
+- Pods cannot resolve names: [Pods Cannot Resolve Service Names](#pods-cannot-resolve-service-names).
+- A change you made does not show up: [Make a Change Take Effect](#make-a-change-take-effect).
+
 ## What It Is
 
-Every name lookup needs a DNS server that answers it. For example, when an application connects to `app.example.test`, something must turn that name into an address such as `192.0.2.10`. CoreDNS is a DNS server written in Go that can answer from files, forward questions to other DNS servers (called upstream resolvers), cache answers, and serve service names out of the Kubernetes API. It is the default cluster DNS server in Kubernetes, so every pod's lookups go through it. It is also a small, single-binary choice for split-horizon DNS (different answers for different clients) on a host or a closed network.
+Every name lookup needs a DNS server that answers it. For example, when an application connects to `app.example.test`, something must turn that name into an address such as `192.0.2.10`. CoreDNS is a DNS server written in Go that can answer from files, forward questions to other DNS servers (called upstream resolvers), cache answers, and serve service names out of the Kubernetes API. It is the default cluster DNS server in Kubernetes, so pods with the usual `ClusterFirst` DNS policy send their lookups to it. It is also a small, single-binary choice for split-horizon DNS (different answers for different clients) on a host or a closed network.
 
 CoreDNS does almost nothing on its own: every feature (answering from a file, forwarding, caching, logging, serving Kubernetes records) is a plugin. You choose plugins in a configuration file called the Corefile, and CoreDNS chains them together for each query.
 
@@ -447,7 +453,7 @@ hosts /etc/coredns/hosts {
 }
 ```
 
-The order you write plugins in the Corefile does not matter. CoreDNS runs them in the order compiled into the binary; see [Plugin Order Is Compiled In](#plugin-order-is-compiled-in).
+The order you write different plugins in the Corefile does not matter. CoreDNS runs them in the order compiled into the binary; see [Plugin Order Is Compiled In](#plugin-order-is-compiled-in). Order still matters inside one plugin's repeated lines: several `forward` lines in a block are evaluated in the order you write them, so put a more specific zone before a catch-all, and `rewrite` rules apply in the order written.
 
 ### Snippets and Environment Variables
 
@@ -552,7 +558,7 @@ app     IN A   192.0.2.10
 grafana IN CNAME app
 ```
 
-`file` gives you everything `hosts` cannot: CNAMEs, MX and SRV records, and a proper `NXDOMAIN` with the zone's SOA, which clients cache for the SOA minimum.
+`file` gives you everything `hosts` cannot: CNAMEs, MX and SRV records, and a proper `NXDOMAIN` with the zone's SOA. Resolvers cache that negative answer for the lower of the SOA record's TTL and its MINIMUM field, and a resolver's own cache settings can shorten it further.
 
 :::caution
 `file` reloads only when the SOA serial goes up. Edit a record without bumping the serial and the server keeps serving the old data. Use a date-based serial (`YYYYMMDDnn`) so it always goes up. Since 1.15, the `reload_by_mtime` option reloads on the file's modification time instead.
@@ -617,7 +623,7 @@ The bare number in `cache 300` is the **maximum TTL in seconds**, not the number
 | `success 9984 3600 5` | Capacity, maximum TTL and minimum TTL for positive answers. |
 | `denial 9984 30` | Cap negative answers at 30 s, so a name you add shows up within 30 s. |
 | `prefetch 10` | Refresh popular entries before they expire. |
-| `serve_stale 1h` | Answer from expired entries for up to an hour when upstreams fail. |
+| `serve_stale 1h` | Keep expired entries for up to an hour. In the default `immediate` mode, CoreDNS sends an eligible expired entry first and refreshes it afterward, even when upstreams are healthy. `serve_stale 1h verify` tries the upstream first and falls back to the stale entry only if that fails, which adds latency while it waits. |
 | `servfail 0` | Stop caching `SERVFAIL`. Without this option, `SERVFAIL` is cached for 5 s. |
 | `disable success cluster.local` | Do not cache positive answers for that zone. |
 
@@ -645,7 +651,7 @@ Without `reload`, CoreDNS reads the Corefile only at start. With it, CoreDNS che
 reload [INTERVAL] [JITTER]   # default 30s, jitter 15s; minimum 2s and 1s
 ```
 
-`reload` hashes the Corefile on an interval and restarts the server in place when the hash changes. A Corefile that fails to parse is rejected and the old configuration keeps serving. Put `reload` in one block; it applies to the whole process. It does not notice changes to files pulled in with `import`.
+`reload` hashes the Corefile on an interval and restarts the server in place when the hash changes. A Corefile that fails to parse is rejected and the old configuration keeps serving. Put `reload` in one block; it applies to the whole process. It also detects changes to configuration files pulled in with `import`. It does not watch hosts files or zone files; those use the `reload` option of `hosts` and the SOA serial of `file`.
 
 ### `health` and `ready`: Probe the Process
 
@@ -688,7 +694,7 @@ $ curl -s http://<server>:9153/metrics | grep -E '^coredns_(dns_responses_total|
 | `coredns_cache_hits_total`, `coredns_cache_misses_total` | Cache effectiveness. |
 | `coredns_proxy_request_duration_seconds_count{proxy_name="forward"}` | Load on each upstream, by response code. It replaces the deprecated `coredns_forward_requests_total`. |
 | `coredns_forward_healthcheck_broken_total` | Times every upstream was down at once. |
-| `coredns_hosts_entries` | Records loaded from hosts files. Zero means the file was empty or unreadable. |
+| `coredns_hosts_entries` | Records loaded from a hosts file and its inline entries. Zero, or no series at all, means nothing is loaded; it does not say why. |
 | `coredns_reload_failed_total` | Corefile reloads that failed and left the old configuration running. |
 | `coredns_build_info` | Running version and revision. |
 
@@ -704,7 +710,7 @@ rewrite name suffix .old.example.test. .new.example.test. answer auto
 rewrite name regex (.*)\.internal\.example\.test\.$ {1}.example.test. answer auto
 ```
 
-`answer auto` rewrites the name in the reply back to what the client asked, so the client accepts it. Without it, a client sees an answer for a name it never asked about and may discard it.
+An `exact` name rewrite also rewrites the name in the reply back to what the client asked, automatically. The `suffix` and `regex` forms need `answer auto` for that, so the client accepts the reply; without it, a client sees an answer for a name it never asked about and may discard it. Check the answer section with `dig` after adding a rule.
 
 ### `view`: Select a Block by Client
 
@@ -742,7 +748,7 @@ You meet these plugins less often, but each solves one specific job:
 
 ## Kubernetes Service Discovery
 
-Inside a cluster, CoreDNS is what turns a Service name into an address. It is the default cluster DNS implementation: `kubeadm` and most managed offerings run it as a Deployment named `coredns` in `kube-system`, behind a Service still named `kube-dns` for backward compatibility. Every pod's `/etc/resolv.conf` points at that Service. The [Kubernetes Field Manual](/docs/kubernetes/) covers Services and the general triage order.
+Inside a cluster, CoreDNS is what turns a Service name into an address. It is the default cluster DNS implementation: `kubeadm` and most managed offerings run it as a Deployment named `coredns` in `kube-system`, behind a Service still named `kube-dns` for backward compatibility. A pod with the default `ClusterFirst` DNS policy gets an `/etc/resolv.conf` that points at that Service. Other settings change that: the `Default` policy inherits the node's resolver, `None` takes its servers from the pod's `dnsConfig`, a host-network pod uses the node's resolver unless it sets `ClusterFirstWithHostNet`, and [NodeLocal DNSCache](https://kubernetes.io/docs/tasks/administer-cluster/nodelocaldns/) puts a cache on each node in the path. Read a pod's `dnsPolicy` and its `/etc/resolv.conf` to see the server it actually uses. The [Kubernetes Field Manual](/docs/kubernetes/) covers Services and the general triage order.
 
 ### The Default Corefile
 
@@ -883,7 +889,7 @@ Give the same name different answers depending on which interface the query arri
 }
 ```
 
-This is the pattern for a host on two networks: bind the private block to the overlay interface (a VPN or mesh interface) and the public block to the LAN interface, so nothing on the LAN can reach the private block.
+This is the pattern for a host on two networks: bind the private block to the overlay interface (a VPN or mesh interface) and the public block to the LAN interface. Binding chooses where each block listens; it is not access control. Linux treats an address as belonging to the host, not to one interface, so a LAN client that sends a query to the overlay address can still reach the private block. If LAN clients must not reach it, add a firewall rule that drops DNS traffic from the LAN to the overlay address, and test the rule with `dig` from a LAN client.
 
 ### A Closed Network With No Upstream
 
@@ -1009,14 +1015,16 @@ The image has no shell and no `kill` binary, so send signals from outside the co
 
 ### A Corefile That Fails to Reload
 
-With the `reload` plugin running, a broken Corefile is logged and ignored; the server keeps answering from the last good configuration, and a metric counts the failure. Read it:
+With the `reload` plugin running, a broken Corefile is logged and ignored; the server keeps answering from the last good configuration. A Corefile that does not parse logs `Corefile parse failed`. A Corefile that parses but fails to start logs `Corefile changed but reload failed` and increments a counter. Read the counter:
 
 ```console
 $ curl -s http://<server>:9153/metrics | grep ^coredns_reload_failed_total
 ```
 
+The counter only grows until the process restarts. A nonzero value does not prove the current file is bad, because a later good edit does not reset it, and zero does not rule out a parse failure, because parse failures are not counted. Read the log as well.
+
 :::caution
-The failure is silent to clients. The next container restart loads the broken file, and the server does not start at all. Alert on `coredns_reload_failed_total` greater than zero.
+The failure is silent to clients. The next container restart loads the broken file, and the server does not start at all. Alert on reload errors in the log and on an increase in the counter, such as `increase(coredns_reload_failed_total[5m]) > 0`. Validate a candidate Corefile before you replace the live one, and confirm the intended records answer after each reload.
 :::
 
 ## Debugging With `dig` and `log`
@@ -1135,7 +1143,7 @@ When CoreDNS does something that looks like a bug, one of these four implementat
 
 ### Plugin Order Is Compiled In
 
-CoreDNS runs plugins in the order listed in `plugin.cfg` when the binary was built, whatever order the Corefile uses. `-plugins` prints them alphabetically, so it does not show the real order. Two consequences matter in practice:
+CoreDNS runs plugins in the order listed in `plugin.cfg` when the binary was built, whatever order the Corefile uses. That covers the order between different plugins; repeated `forward` lines and `rewrite` rules still run in the order you write them. `-plugins` prints them alphabetically, so it does not show the real order. Two consequences matter in practice:
 
 - `cache` runs before `hosts`, `file`, and `kubernetes`. A cached answer, including a cached `NXDOMAIN`, is served instead of a record you just added.
 - `template` runs before `hosts`, `file`, and `kubernetes`. A catch-all template hides every record those plugins would otherwise answer, in the same block.
@@ -1158,8 +1166,8 @@ A resolver fails quietly: clients retry, applications time out, and nothing poin
 
 | Condition | Why |
 | --- | --- |
-| `coredns_reload_failed_total > 0` | A broken Corefile is waiting for the next restart. |
-| `coredns_hosts_entries == 0` | The hosts file is empty or unreadable. |
+| `increase(coredns_reload_failed_total[5m]) > 0` | A changed Corefile failed to load; the old configuration still serves, and the next restart may fail. Pair it with an alert on `Corefile parse failed` in the log. |
+| `coredns_hosts_entries == 0` | No hosts entries are loaded. Check the file, its mount and its permissions. |
 | `SERVFAIL` share of `coredns_dns_responses_total` rising | Upstream down, file missing, or plugin chain broken. |
 | `coredns_forward_healthcheck_broken_total` increasing | Every upstream was down at once. |
 | Container or pod restart count rising | Bind failures at start: port taken or address missing. |
@@ -1281,7 +1289,7 @@ $ dig @<server> -p <port> <name> | grep status
 ;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 14929
 ```
 
-Keep zone and hosts files at `0644`. With `prometheus` enabled, a value of `coredns_hosts_entries 0` confirms the cause.
+Keep zone and hosts files at `0644`. With `prometheus` enabled, a `coredns_hosts_entries` value of 0, or no series for that file, confirms that no entries are loaded, not why. The file can also be empty, mounted at another path, or unreachable because a parent directory blocks UID 65532. Compare the file the container sees with the file on the host, and check its owner, mode and each directory on its path, before you change permissions.
 
 If other names in the file answer and only one name fails, that name is missing from the file and the `hosts` block has no `fallthrough`. Add the name to the file; the `reload` option picks it up within 5 seconds.
 
@@ -1339,7 +1347,7 @@ The first lookup of an external name from a pod takes longer than the same looku
 
 ### Containers on the Host Cannot Resolve Private Names
 
-The host resolves a private name through CoreDNS, but containers on the same host get `NXDOMAIN` or a timeout. A container does not use the host's systemd-resolved routing. The container runtime gives it its own `/etc/resolv.conf`, and a `nameserver` line in that file holds an address only, with no port. So a container can never reach a CoreDNS that listens only on a non-53 port. Print the resolver configuration a container gets:
+The host resolves a private name through CoreDNS, but containers on the same host get `NXDOMAIN` or a timeout. A container does not use the host's systemd-resolved routing. The container runtime gives it its own `/etc/resolv.conf`, and a `nameserver` line in that file holds an address only, with no port. Applications that use that resolver configuration therefore need a DNS listener on port 53, or a forwarder on port 53 that sends queries on to CoreDNS's custom port. An explicit client such as `dig -p` can still query the custom port directly. Print the resolver configuration a container gets:
 
 ```console
 $ docker run --rm dnslab-dig:local cat /etc/resolv.conf
@@ -1408,15 +1416,15 @@ These are the commands from this manual that you come back to. Commands that onl
 | `resolvectl query <name>` | Resolve through systemd-resolved |
 | `scutil --dns` | macOS resolver configuration |
 | `docker image inspect coredns/coredns:1.15.0 --format '{{index .RepoDigests 0}}'` | Image digest to pin |
-| `helm install coredns-internal coredns/coredns --version 1.50.8 -n coredns-internal --create-namespace -f values.yaml` | Deploy with the official Helm chart |
-| `kubectl apply -f coredns-manifests.yaml` | Deploy with plain manifests |
-| `docker compose up -d` | Deploy with Compose |
 | `docker compose ps` | Compose container and health status |
 
 Commands that change a resolver:
 
 | Command | Purpose |
 | --- | --- |
+| `helm install coredns-internal coredns/coredns --version 1.50.8 -n coredns-internal --create-namespace -f values.yaml` | Deploy with the official Helm chart |
+| `kubectl apply -f coredns-manifests.yaml` | Deploy with plain manifests |
+| `docker compose up -d` | Deploy with Compose |
 | `docker kill -s SIGUSR1 <container>` | Reload the Corefile, empty the cache |
 | `docker restart <container>` | Re-read single-file mounts, empty the cache |
 | `sed -i 's/<old-serial>/<new-serial>/' <zone-file>` | Bump the SOA serial so `file` reloads |
@@ -1436,3 +1444,4 @@ Commands that change a resolver:
 - [Debugging DNS resolution](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/): in-cluster test pod and loop troubleshooting.
 - [NodeLocal DNSCache](https://kubernetes.io/docs/tasks/administer-cluster/nodelocaldns/): feature status, link-local listener and conntrack motivation.
 - [RFC 8767](https://www.rfc-editor.org/rfc/rfc8767): serving stale data and the recommended 30-second stale TTL.
+- [RFC 2308, section 5](https://www.rfc-editor.org/rfc/rfc2308#section-5): a negative answer is cached for the lower of the SOA record's TTL and its MINIMUM field.

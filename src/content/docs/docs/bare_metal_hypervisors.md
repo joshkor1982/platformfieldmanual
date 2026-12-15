@@ -10,9 +10,14 @@ Download the [Bare Metal and Hypervisors PDF](/field-manuals/bare_metal_hypervis
 
 ## About This Manual
 
-This manual covers the layer between your servers and Kubernetes: what you install on hardware you own so that a cluster has somewhere to run, and how to choose it. It compares running Kubernetes directly on the servers, inside virtual machines on a hypervisor, and on a hyperconverged platform. It then covers the hypervisors (Proxmox VE, MicroCloud and LXD, Incus, Harvester, VMware vSphere, KVM with libvirt), the node operating systems built for Kubernetes (Talos Linux, Kairos, Flatcar, Fedora CoreOS), the Kubernetes distributions, declarative cluster lifecycle with Cluster API and OpenTofu, storage and network choices, day 2 work, and the failures you meet most. It leaves out BMCs, PXE boot and bare-metal provisioning ([the Servers and Out-of-Band Management manual](/docs/servers_oob/)), small devices at remote sites ([the Edge Hardware manual](/docs/edge_hardware/)), VMs inside Kubernetes ([the KubeVirt manual](/docs/kubevirt/)), node hardening ([the Node and VM Hardening manual](/docs/node_hardening/)), and Kubernetes itself ([the Kubernetes manual](/docs/kubernetes/)). It is for platform engineers who must stand up clusters on hardware they own; read the [Networking manual](/docs/networking/) and the Kubernetes manual first. To choose a design, start at [Choose How Kubernetes Runs on Your Hardware](#choose-how-kubernetes-runs-on-your-hardware). To build clusters from files in Git, go to [Deploy Cluster API](#deploy-cluster-api). When a node will not boot, join or move, go to [When It Breaks](#when-it-breaks).
+This manual helps you choose the layer beneath Kubernetes on hardware you own: Kubernetes directly on the servers, in virtual machines on a hypervisor, or on a hyperconverged platform. It compares the options, the node operating systems and the Kubernetes distributions that go with them, then shows how to describe clusters with Cluster API and OpenTofu and maintain the hosts beneath them. It is for platform engineers who must stand up clusters on hardware they own; read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. To choose a design, start at [Choose How Kubernetes Runs on Your Hardware](#choose-how-kubernetes-runs-on-your-hardware). To build clusters from files in Git, go to [Deploy Cluster API](#deploy-cluster-api). When a node will not boot, join or move, go to [When It Breaks](#when-it-breaks). Neighboring topics have their own manuals:
 
-Every version, license, price and status here was checked against official project and vendor sources on 2026-12-12. Hypervisors: **Proxmox VE 9.3** (released 2026-11-25), **MicroCloud 3.4 LTS** with **LXD 6.10 LTS**, **Incus 7.0 LTS** (feature release 7.7.0), **Harvester v1.9.1**, **VMware Cloud Foundation 9.1**, **libvirt 12.10.0** and **QEMU 11.1**. Node operating systems: **Talos Linux v1.14.8**, **Kairos v4.9.1**, **Flatcar Stable 4757.2.5**, **Fedora CoreOS 45** and **Bottlerocket 1.71.0**. Distributions: **Kubernetes v1.37.4**, **k3s v1.37.3+k3s1**, **RKE2 v1.37.3+rke2r1** and **k0s v1.37.4+k0s.0**. Lifecycle: **Cluster API v1.15.0** (released 2026-12-08), the Proxmox provider **v0.9.2**, the in-cluster IPAM provider **v1.1.1**, the Cluster API Operator chart **0.30.1**, **OpenTofu 1.13.11** and the `bpg/proxmox` provider **0.125.2**. CNCF (Cloud Native Computing Foundation) levels on cncf.io that day: KubeVirt, Rook and Cilium are graduated; Metal3, Flatcar and Longhorn are incubating; Kairos, k3s, k0s, Tinkerbell, MetalLB and OpenTofu are sandbox. Talos, Proxmox VE, LXD, Incus and Harvester are not CNCF projects, and Cluster API is a Kubernetes subproject. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+- BMCs, PXE boot and bare-metal provisioning: [the Servers and Out-of-Band Management manual](/docs/servers_oob/)
+- Small devices at remote sites: [the Edge Hardware manual](/docs/edge_hardware/)
+- VMs inside Kubernetes: [the KubeVirt manual](/docs/kubevirt/)
+- Node hardening: [the Node and VM Hardening manual](/docs/node_hardening/)
+
+Every version, license, price and status here was checked against official project and vendor sources on 2026-12-12, and each product's version on that date appears beside it in the sections that follow. CNCF (Cloud Native Computing Foundation) maturity levels on cncf.io that day: KubeVirt, Rook and Cilium are graduated; Metal3, Flatcar and Longhorn are incubating; Kairos, k3s, k0s, Tinkerbell, MetalLB and OpenTofu are sandbox. Talos, Proxmox VE, LXD, Incus and Harvester are not CNCF projects, and Cluster API is a Kubernetes subproject. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
 ## What It Is
 
@@ -50,7 +55,7 @@ This decision sets your operations work for years, so make it first, before you 
 
 Pick bare metal when you run one or two large clusters, need direct hardware access, or want the fewest layers. Pick a hypervisor when you need several clusters on few servers, fast node replacement, or VMs beside Kubernetes. Pick a hyperconverged platform when one team must run VMs, storage and clusters with the least integration work and accepts one vendor's choices.
 
-Two rules apply whichever you pick. First, spread failure scope: never place two control-plane nodes of one cluster on the same physical server. Second, count quorum (the majority of members that must agree before a change is accepted) at every layer: the hypervisor cluster, Ceph and etcd each need a majority of their members alive. Three servers is the smallest size where each layer survives the loss of one server. The figure shows both rules on three servers that run Proxmox VE.
+Two rules apply whichever you pick. Both use quorum: the majority of voting members that must agree before a change is accepted. First, place voting members so that the loss of any one host leaves a majority. For the three-member control plane used in this manual, that means one member on each of three hosts. Second, check the same failure requirement at every layer separately: the hypervisor cluster, Ceph, etcd and your application replicas each have their own members and their own rule. The figure shows both rules on three servers that run Proxmox VE.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/bare_metal_hypervisors-light.svg" alt="Kubernetes in VMs on three physical servers that run Proxmox VE, one server per column. A management cluster runs Cluster API with the Proxmox provider, CAPMOX, and calls the Proxmox VE API on port 8006 to clone node VMs. Each server holds one control-plane VM of the production cluster and one Ceph disk, an OSD. The three control-plane VMs keep etcd in step with each other on port 2380, and Ceph copies each VM disk to the other servers. If one server fails, production loses one of three control-plane members and keeps quorum, and Ceph still holds two copies of every disk." width="760" height="437" loading="lazy" />
@@ -103,7 +108,7 @@ Pick Incus when you want LXD's model under a permissive license, without a singl
 
 Harvester is SUSE's open-source hyperconverged platform, licensed under Apache 2.0, and sold with SUSE support as SUSE Virtualization. You install it from an ISO onto bare metal. It runs RKE2 (a Kubernetes distribution) underneath, KubeVirt for VMs and Longhorn for replicated storage, so every VM is a Kubernetes object, even though you manage it through Harvester's interface. The newest community release on the check date is v1.9.1 (2026-11-10).
 
-The documented minimums for testing are 8 CPU cores with hardware virtualization, 32 GB of memory, 250 GB of SSD or NVMe disk, and 1 Gbps networking. Production needs 16 cores, 64 GB, 500 GB and 10 Gbps. Three nodes are required for high availability, replicated volumes and live migration. Harvester does not support nested virtualization or laptops, so you cannot evaluate it inside a VM.
+The documented minimums for testing are 8 CPU cores with hardware virtualization, 32 GB of memory, 250 GB of SSD or NVMe disk, and 1 Gbps networking. Production needs 16 cores, 64 GB, 500 GB and 10 Gbps. Three nodes are required for high availability, replicated volumes and live migration. Harvester's supported installation target is bare-metal hardware that meets these minimums. Laptops and nested virtualization are unsupported, so evaluate it on supported hardware when you want to see the behavior you intend to run in production.
 
 Kubernetes runs on Harvester as guest clusters: Rancher (SUSE's server for managing many clusters) creates RKE2 or k3s clusters from Harvester VMs, and the Harvester cloud provider and CSI driver (a Container Storage Interface plugin that connects Kubernetes to a storage system) give those clusters LoadBalancer Services and volumes. [The KubeVirt manual](/docs/kubevirt/) and [the Longhorn manual](/docs/longhorn/) cover the two components you debug most.
 
@@ -179,7 +184,7 @@ Kubernetes v1.38 is planned for 2026-12-16. Wait for the first patch release, an
 
 You now know the parts. To build clusters the same way every time, describe them in files and let a program create and repair them. Two tools do this at this layer, and they work together.
 
-**OpenTofu** (or Terraform) describes infrastructure in HCL, the HashiCorp configuration language. A provider talks to one API. The `bpg/proxmox` provider, for example, creates Proxmox VE VMs. You run `tofu plan` to see the changes and `tofu apply` to make them. It acts only when you run it. [The Terraform manual](/docs/terraform/) covers OpenTofu, which forked from Terraform in 2023 and is a CNCF sandbox project.
+**OpenTofu** (or Terraform) describes infrastructure in HCL, the HashiCorp configuration language. A provider talks to one API. The `bpg/proxmox` provider, for example, creates Proxmox VE VMs. You run `tofu plan` to see the changes and `tofu apply` to make them. It acts only when you run it. [The Terraform manual](/docs/terraform/) covers OpenTofu, which forked from Terraform in 2023 and is a CNCF sandbox project; OpenTofu 1.13.11 was current on the check date.
 
 **Cluster API** describes Kubernetes clusters as Kubernetes objects. A **management cluster** runs the Cluster API controllers. You apply a `Cluster` object and its parts to it, and the controllers create the machines, install Kubernetes and keep the result matching the files. The cluster they create is a **workload cluster**. When a machine fails its health check, Cluster API replaces it without anyone running a command.
 
@@ -215,19 +220,111 @@ The provider needs a Proxmox VE API token. On a Proxmox VE node, create a user f
 $ sudo pveum user add capmox@pve
 ```
 
-Give the user the `PVEVMAdmin` role:
+The `PVEVMAdmin` role alone is not enough. Besides managing VMs, the provider reads node state, clones from a template, attaches VMs to a bridge, uploads a cloud-init ISO image and allocates disk space. The provider's least-privilege table grants each of these on the narrowest path. Do not fall back to the `Administrator` role to make provisioning work.
+
+Create a role that holds only the `Sys.Audit` privilege:
 
 ```console
-$ sudo pveum aclmod / -user capmox@pve -role PVEVMAdmin
+$ sudo pveum role add Sys.Audit -privs "Sys.Audit"
 ```
 
-Create the token. The command prints the token secret once; store it in your secret store:
+Create a role that holds only the `Datastore.AllocateSpace` privilege:
+
+```console
+$ sudo pveum role add Datastore.AllocateSpace -privs "Datastore.AllocateSpace"
+```
+
+Create a pool for the VMs the provider creates. A pool is a named group of VMs and storage that permissions can target:
+
+```console
+$ sudo pveum pool add capi
+```
+
+Create a pool for the templates the provider may clone:
+
+```console
+$ sudo pveum pool add templates
+```
+
+Grant the roles on these paths. `<iso-storage>` is a storage that accepts ISO images, where the provider uploads each VM's cloud-init ISO; give the provider a dedicated one. `<disk-storage>` is the storage that holds VM disks:
+
+| Path | Role | Propagate | What It Allows |
+| --- | --- | --- | --- |
+| `/` | `Sys.Audit` | No | Read cluster state |
+| `/nodes` | `Sys.Audit` | Yes | Read each node's state |
+| `/pool/capi` | `PVEVMAdmin` | No | Create and manage VMs in the `capi` pool |
+| `/pool/templates` | `PVETemplateUser` | No | Clone the templates in the `templates` pool |
+| `/sdn/zones/localnetwork/vmbr0` | `PVESDNUser` | No | Attach VMs to the `vmbr0` bridge; append `/<vlan-id>` to allow only one VLAN |
+| `/storage/<iso-storage>` | `PVEDataStoreAdmin` | No | Upload and remove cloud-init ISO images |
+| `/storage/<disk-storage>` | `Datastore.AllocateSpace` | No | Allocate disk space when cloning |
+
+Grant the first row. The other rows follow the same form, with `-propagate 1` only for `/nodes`:
+
+```console
+$ sudo pveum acl modify / -user capmox@pve -role Sys.Audit -propagate 0
+```
+
+Create the token. With `-privsep 0`, the token has exactly the user's permissions. The command prints the token secret once; store it in your secret store:
 
 ```console
 $ sudo pveum user token add capmox@pve capi -privsep 0
 ```
 
-You also need a VM template with cloud-init and the Kubernetes packages for the version you deploy. The provider recommends building it with the Kubernetes image-builder project's Proxmox builder.
+Review the permissions the user ends up with on the VM pool:
+
+```console
+$ sudo pveum user permissions capmox@pve --path /pool/capi
+```
+
+You also need a VM template with cloud-init and the Kubernetes packages for the version you deploy. The provider recommends building it with the Kubernetes image-builder project's Proxmox builder. Add the template to the `templates` pool (VM ID 9000 in this manual's examples):
+
+```console
+$ sudo pveum pool modify templates --vms 9000
+```
+
+With these grants, every VM the provider creates must land in the `capi` pool. After you generate `cluster.yaml` in [Describe a Workload Cluster](#describe-a-workload-cluster), add `pool: capi` under `spec.template.spec` of both `ProxmoxMachineTemplate` objects. Build one lab cluster with the token and confirm that the machines provision before you rely on these grants; a missing permission shows up as described in [Cluster API Machines Stay in Provisioning](#cluster-api-machines-stay-in-provisioning).
+
+The provider skips TLS verification of the Proxmox VE API by default: its `PROXMOX_INSECURE` setting defaults to `true`. Turn verification on before you give it production credentials. A private certificate authority (CA) is fine when you configure its root deliberately. After you install the provider with either method below, store the CA that signed the Proxmox VE API certificate in a Secret in the provider's namespace (`capmox-system` with `clusterctl`):
+
+```console
+$ kubectl create secret generic proxmox-root-cert -n capmox-system --from-file=root-ca.pem=./root-ca.pem --kubeconfig ./mgmt.kubeconfig
+```
+
+Save a patch for the provider's `capmox-controller-manager` Deployment that sets `PROXMOX_INSECURE` to `false`, mounts the Secret and points `--proxmox-root-cert-file` at it. The `args` list replaces the provider's own, so it repeats the default flags; keep any you changed at install. Save it as `capmox-tls.yaml`:
+
+```yaml
+spec:
+  template:
+    spec:
+      containers:
+      - name: manager
+        args:
+        - --leader-elect
+        - --feature-gates=ClusterTopology=false
+        - --diagnostics-address=:8443
+        - --insecure-diagnostics=false
+        - --v=0
+        - --proxmox-root-cert-file=/var/lib/proxmox/certs/root-ca.pem
+        env:
+        - name: PROXMOX_INSECURE
+          value: "false"
+        volumeMounts:
+        - name: proxmox-root-cert
+          mountPath: /var/lib/proxmox/certs
+          readOnly: true
+      volumes:
+      - name: proxmox-root-cert
+        secret:
+          secretName: proxmox-root-cert
+```
+
+Apply the patch:
+
+```console
+$ kubectl patch deployment capmox-controller-manager -n capmox-system --patch-file capmox-tls.yaml --kubeconfig ./mgmt.kubeconfig
+```
+
+With the Cluster API Operator, the operator owns the Deployment and can undo a manual patch, so carry the same change in the `InfrastructureProvider` object's `spec.manifestPatches` instead. In a lab, confirm that verification is on: with the patch applied, a Proxmox VE endpoint whose certificate the CA did not sign must fail with a certificate error in the provider logs.
 
 ### On Kubernetes With Helm
 
@@ -562,7 +659,7 @@ $ tofu validate
 
 `tofu plan` and `tofu apply` then need the two `PROXMOX_VE_` variables set and a reachable Proxmox VE API. To clone across nodes, the template must be on shared storage or present on each node.
 
-Everything in this section is a lab starting point. For production, run the management cluster with three control-plane nodes and back it up, because it now holds the definition of every cluster; keep API tokens and Talos keys in a secret store ([the Secrets manual](/docs/secrets/)); and use TLS certificates that the provider verifies instead of trusting self-signed ones ([the TLS Certificates manual](/docs/tls_certificates/)).
+Everything in this section is a lab starting point. For production, run the management cluster with three control-plane nodes and back it up, because it now holds the definition of every cluster; keep API tokens and Talos keys in a secret store ([the Secrets manual](/docs/secrets/)); and turn on TLS verification in the Cluster API provider, which skips it by default, as [Prepare a Management Cluster](#prepare-a-management-cluster) shows ([the TLS Certificates manual](/docs/tls_certificates/) covers private certificate authorities).
 
 ## Plan Storage and Networking on Owned Hardware
 
@@ -617,7 +714,7 @@ iface vmbr0.10 inet static
         gateway 10.10.0.1
 ```
 
-Keep the MTU (maximum transmission unit, the largest packet a link carries) the same on the switch, the bridge and the VM, or large transfers stall. Keep Corosync, Ceph and node traffic on separate VLANs or ports, so storage traffic cannot delay the cluster's membership messages.
+Keep the MTU (maximum transmission unit, the largest packet a link carries) the same on the switch, the bridge and the VM, or large transfers stall. Separate Corosync, Ceph and node traffic logically with VLANs. VLANs that share a saturated uplink still compete for its capacity, so protect Corosync latency with a dedicated physical link, or with a bandwidth and QoS (quality of service) policy that you design and test under load.
 
 ## Run Day 2
 
@@ -638,10 +735,18 @@ On Proxmox VE, add the three control-plane VMs as HA resources, then keep them o
 $ sudo ha-manager rules add resource-affinity spread-lab-control-plane --affinity negative --resources vm:201,vm:202,vm:203
 ```
 
-Put the host into maintenance mode. HA-managed VMs migrate to other hosts:
+Before maintenance, check that every VM on the host has a valid destination under its affinity rules. Strict rules are mandatory: HA does not break them to place a VM. With three hosts, three strictly separated control-plane VMs cannot all run while one host is out, because the two remaining hosts each hold one already. Either add a fourth eligible host, or plan a controlled shutdown of the control-plane VM on that host and confirm that the remaining two etcd members keep quorum, as [the etcd manual](/docs/etcd/) shows.
+
+Put the host into maintenance mode. HA moves the VMs that have a valid destination to other hosts:
 
 ```console
 $ sudo ha-manager crm-command node-maintenance enable pve1
+```
+
+Maintenance mode requests the moves; it does not prove they succeeded. Check where every HA resource runs, and that none is left on `pve1` or in an error state, before you reboot the host:
+
+```console
+$ sudo ha-manager status
 ```
 
 Upgrade the packages:
@@ -863,7 +968,7 @@ Most sites fit one of these cases:
 | An existing vSphere estate with staff and contracts | vSphere with CAPV; price renewals against the others |
 | One or two hosts, labs and CI | KVM with libvirt, or Incus |
 
-Whatever you choose, keep three servers as the minimum for anything that must survive a host failure, keep one replicated storage layer, and describe every cluster in files.
+Whatever you choose, place the voting members of each layer so that losing any one host leaves a majority, keep one replicated storage layer, and describe every cluster in files.
 
 ## Quick Reference
 
@@ -904,8 +1009,8 @@ Whatever you choose, keep three servers as the minimum for anything that must su
 - [Proxmox VE roadmap](https://pve.proxmox.com/wiki/Roadmap): version 9.3, release date, Debian base, kernel, QEMU, ZFS and Ceph versions.
 - [Proxmox VE pricing](https://www.proxmox.com/en/proxmox-virtual-environment/pricing): subscription tiers, prices per socket and what each includes.
 - [Proxmox VE licensing](https://pve.proxmox.com/wiki/Licensing) and [package repositories](https://pve.proxmox.com/wiki/Package_Repositories): AGPL v3 and the no-subscription repository's intended use.
-- [Proxmox VE cluster manager](https://pve.proxmox.com/pve-docs/chapter-pvecm.html): three nodes for reliable quorum, QDevice, Corosync latency.
-- [Proxmox VE high availability](https://pve.proxmox.com/pve-docs/chapter-ha-manager.html): maintenance mode and resource affinity rules.
+- [Proxmox VE cluster manager](https://pve.proxmox.com/pve-docs/chapter-pvecm.html): three nodes for reliable quorum, QDevice, Corosync latency and a dedicated physical network for it.
+- [Proxmox VE high availability](https://pve.proxmox.com/pve-docs/chapter-ha-manager.html): maintenance mode, strict resource affinity rules and `ha-manager status`.
 - [Proxmox VE virtual machines](https://pve.proxmox.com/pve-docs/chapter-qm.html): CPU types, `x86-64-v2-AES` and live migration limits.
 - [Upgrade from Proxmox VE 8 to 9](https://pve.proxmox.com/wiki/Upgrade_from_8_to_9): `pve8to9`, Ceph Squid first, migration direction.
 - [Nested virtualization on Proxmox VE](https://pve.proxmox.com/wiki/Nested_Virtualization): module parameter and CPU type.
@@ -913,7 +1018,7 @@ Whatever you choose, keep three servers as the minimum for anything that must su
 - [MicroCloud 3.4.0 release notes](https://canonical.com/microcloud/docs/latest/reference/release-notes/release-notes-3.4.0/): LTS status of track 3.
 - [LXD relicensing announcement](https://stgraber.org/2023/12/12/lxd-now-re-licensed-and-under-a-cla/): AGPL-3.0 and the contributor agreement from LXD 5.20.
 - [Incus releases](https://github.com/lxc/incus/releases): 7.0 LTS and 7.7.0, Apache 2.0.
-- [Harvester requirements](https://docs.harvesterhci.io/v1.9/install/requirements) and [releases](https://github.com/harvester/harvester/releases): hardware minimums, three-node HA, no nested virtualization, v1.9.1.
+- [Harvester requirements](https://docs.harvesterhci.io/v1.9/install/requirements) and [releases](https://github.com/harvester/harvester/releases): hardware minimums, three-node HA, unsupported laptops and nested virtualization, v1.9.1.
 - [Broadcom on the VMware business transformation](https://news.broadcom.com/news/vmware-by-broadcom-business-transformation): end of perpetual license sales on 2023-12-11.
 - [VMware vSphere Foundation product terms, June 2026](https://ftpdocs.broadcom.com/cadocs/0/VVF_SPD_June2026.pdf): per-core subscription with a 16-core minimum per processor.
 - [VMware Cloud Foundation 9.1 FAQ](https://www.vmware.com/docs/vmware-cloud-foundation-9-1-general-faqs): the current VCF release.
@@ -927,6 +1032,8 @@ Whatever you choose, keep three servers as the minimum for anything that must su
 - [Fedora CoreOS download](https://fedoraproject.org/coreos/download?stream=stable) and [Flatcar releases](https://www.flatcar.org/releases): current stable streams.
 - [Cluster API book: versions](https://cluster-api.sigs.k8s.io/reference/versions.html) and [releases](https://github.com/kubernetes-sigs/cluster-api/releases): support policy, management cluster Kubernetes versions, v1.15.0.
 - [Cluster API provider for Proxmox VE](https://github.com/ionos-cloud/cluster-api-provider-proxmox): compatibility table, variables, templates and v0.9.2.
+- [CAPMOX v0.9.2 advanced setups](https://github.com/ionos-cloud/cluster-api-provider-proxmox/blob/v0.9.2/docs/advanced-setups.md): least-privilege permission table, `PROXMOX_INSECURE` default and `--proxmox-root-cert-file`.
+- [`pveum` manual page](https://pve.proxmox.com/pve-docs/pveum.1.html): `role add`, `pool add`, `pool modify --vms`, `acl modify` and `user permissions`.
 - [Cluster API Operator chart on Artifact Hub](https://artifacthub.io/packages/helm/capi-operator/cluster-api-operator): the official chart and its values.
 - [`bpg/proxmox` provider VM resource](https://github.com/bpg/terraform-provider-proxmox/blob/main/docs/resources/virtual_environment_vm.md): clone, network, disk and initialization arguments.
 - [OpenTofu releases](https://github.com/opentofu/opentofu/releases): version 1.13.11.

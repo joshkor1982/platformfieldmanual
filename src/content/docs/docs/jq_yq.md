@@ -41,7 +41,7 @@ The figure shows those ideas working together on `kubectl` output: one value goe
   <figcaption>One input value becomes three after .items[], and every filter after the pipe runs once for each of them. The outer brackets turn the three outputs back into a single array.</figcaption>
 </figure>
 
-yq applies the same filter language to YAML, the indentation-based format of Kubernetes manifests, Helm values files ([the Helm manual](/docs/helm/)) and continuous integration (CI) pipeline definitions. It keeps comments and formatting when it edits a file, which matters when a person maintains that file.
+yq provides jq-like operators for YAML, the indentation-based format of Kubernetes manifests, Helm values files ([the Helm manual](/docs/helm/)) and continuous integration (CI) pipeline definitions. Its syntax and features differ from jq in places this manual points out. When it edits a file, it tries to preserve comments and formatting, which matters when a person maintains that file, but it cannot preserve every layout, so review the diff after an in-place edit.
 
 "yq" names two different programs. This manual covers the Go program from `github.com/mikefarah/yq`, a single binary that reads YAML, JSON, XML, TOML and more. The other is a Python wrapper from `github.com/kislyuk/yq` that converts YAML to JSON and runs the real `jq` on it. Their flags differ, and scripts written for one fail on the other. [Install Both Tools](#install-both-tools) shows how to tell them apart.
 
@@ -314,7 +314,7 @@ $ kubectl get pods -n <ns> -o json | jq -r '.items[].metadata.name'
 $ kubectl get pods -n <ns> -o json | jq -c '.items[] | select(.status.phase != "Running") | {name: .metadata.name, phase: .status.phase}'
 ```
 
-3\. Every container image in the cluster, deduplicated:
+3\. Regular-container images in the cluster, deduplicated. Init and ephemeral containers live under `.spec.initContainers` and `.spec.ephemeralContainers`; add them for a full inventory:
 
 ```console
 $ kubectl get pods -A -o json | jq -r '[.items[].spec.containers[].image] | unique[]'
@@ -368,7 +368,7 @@ $ kubectl get pvc -A -o json | jq -r '.items[] | select(.status.phase == "Pendin
 $ kubectl get deployment <name> -n <ns> -o json | jq '.spec.template.spec' > before.json
 ```
 
-12\. Names of every Secret a pod references, through `envFrom`, `env` or volumes, without printing any secret value:
+12\. Names of Secrets that a pod's regular containers reference through `envFrom` or `env`, and that its volumes mount directly, without printing any secret value. Init containers, projected volumes and `imagePullSecrets` are other reference forms this filter does not cover:
 
 ```console
 $ kubectl get pod <name> -n <ns> -o json | jq -c '[(.spec.containers[] | .envFrom[]?.secretRef.name, .env[]?.valueFrom.secretKeyRef.name), .spec.volumes[]?.secret.secretName] | map(values) | unique'
@@ -380,7 +380,7 @@ $ kubectl get pod <name> -n <ns> -o json | jq -c '[(.spec.containers[] | .envFro
 $ kubectl get serviceaccounts -n <ns> -o json | jq -c '.items[] | {name: .metadata.name, automount: .automountServiceAccountToken}'
 ```
 
-14\. Total requested CPU in millicores (thousandths of a CPU core), converting whole-core values such as `"1"` to `1000`:
+14\. Sum of regular-container CPU requests in millicores (thousandths of a CPU core), converting whole-core values such as `"1"` to `1000`. The scheduler's accounting also counts init containers and pod overhead, so this sum is not a scheduling total:
 
 ```console
 $ kubectl get pods -n <ns> -o json | jq '[.items[].spec.containers[].resources.requests.cpu | values | if endswith("m") then rtrimstr("m") | tonumber else tonumber * 1000 end] | add'
@@ -416,10 +416,16 @@ $ curl -s https://api.example.com/v1/status | jq '{status, uptime: .uptime_secon
 $ kubectl get pod <name> -n <ns> -o json | jq -c 'paths(scalars)' | head -40
 ```
 
-20\. Fail a CI step or health check unless a Deployment has all replicas available:
+20\. Fail a CI step unless a Deployment has finished rolling out. `kubectl rollout status` waits for the rollout and exits non-zero if it does not complete in time, so prefer it in CI:
 
 ```console
-$ kubectl get deployment <name> -n <ns> -o json | jq -e '.status.availableReplicas == .status.replicas' > /dev/null
+$ kubectl rollout status deployment/<name> -n <ns> --timeout=120s
+```
+
+To test the same condition with jq, for example on saved JSON, check that the controller has observed the current spec (`observedGeneration` equals `generation`) and that the total, updated and available counts equal the desired `.spec.replicas`. The API omits a count that is zero, so `// 0` supplies it. `-e` makes jq exit 1 when the result is `false`:
+
+```console
+$ kubectl get deployment <name> -n <ns> -o json | jq -e '.spec.replicas as $want | .metadata.generation == .status.observedGeneration and ([.status.replicas, .status.updatedReplicas, .status.availableReplicas] | map(. // 0) | all(. == $want))' > /dev/null
 ```
 
 ## Following Paginated API Responses
@@ -429,20 +435,27 @@ Outside Kubernetes, many APIs return results a page at a time with a token for t
 ```sh
 #!/bin/sh
 # Print every item from a paginated API, one JSON object per line.
+# Exit non-zero on an HTTP error or a response without an items array.
 token=""
 while :; do
-  page=$(curl -s "https://api.example.com/v1/items?pageToken=${token}")
-  printf '%s\n' "$page" | jq -c '.items[]'
-  token=$(printf '%s\n' "$page" | jq -r '.nextPageToken // empty')
-  [ -z "$token" ] && break
+  page=$(curl -fsS "https://api.example.com/v1/items?pageToken=${token}") || exit 1
+  printf '%s\n' "$page" | jq -e '.items | type == "array"' > /dev/null || {
+    echo "unexpected response shape" >&2
+    exit 1
+  }
+  printf '%s\n' "$page" | jq -c '.items[]' || exit 1
+  token=$(printf '%s\n' "$page" | jq -r '.nextPageToken // empty') || exit 1
+  if [ -z "$token" ]; then
+    break
+  fi
 done
 ```
 
-`// empty` turns a missing or `null` token into no output at all, so `token` is empty on the last page and the loop ends. If the token can contain `+`, `/` or `=`, as base64 tokens do, change the token filter to `.nextPageToken // empty | @uri`. `@uri` percent-encodes the token so the server reads it back unchanged.
+The script checks every step, because an unchecked failure looks like the end of the data. `curl -fsS` (`--fail --silent --show-error`) returns a non-zero status on an HTTP error, and the `|| exit 1` stops the script on it. Without that check, an error object with no `nextPageToken` ends the loop as if the last page had arrived. The shape check rejects a response that parses as JSON but holds no `items` array, and each jq call stops the script if it fails. `// empty` turns a missing or `null` token into no output at all, so `token` is empty on the last page and the loop ends. If the token can contain `+`, `/` or `=`, as base64 tokens do, change the token filter to `.nextPageToken // empty | @uri`. `@uri` percent-encodes the token so the server reads it back unchanged.
 
 ## Reading and Editing YAML With yq
 
-The rest of the manual moves from reading JSON to changing YAML files. yq uses the jq filter language on YAML files. With no subcommand it runs `eval`: it applies your filter to each document of each file in turn and prints the result. `-i` (`--inplace`) writes the result back to the file instead. The examples in this section edit `deployment.yaml`, a file that holds one Deployment and nothing else. For a file that holds several objects, read [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely) first.
+The rest of the manual moves from reading JSON to changing YAML files. yq uses jq-like filters on YAML files. With no subcommand it runs `eval`: it applies your filter to each document of each file in turn and prints the result. `-i` (`--inplace`) writes the result back to the file instead. The examples in this section edit `deployment.yaml`, a file that holds one Deployment and nothing else. For a file that holds several objects, read [Editing Multi-Document Manifests Safely](#editing-multi-document-manifests-safely) first.
 
 Read one field:
 
@@ -450,7 +463,7 @@ Read one field:
 $ yq '.spec.replicas' deployment.yaml
 ```
 
-Set one field in place, keeping comments and formatting elsewhere in the file:
+Set one field in place. yq tries to keep comments and formatting elsewhere in the file; check the result with `git diff`:
 
 ```console
 $ yq -i '.spec.replicas = 3' deployment.yaml
@@ -546,10 +559,16 @@ Set the image of one container in one Deployment, leaving every other document u
 $ yq -i '(select(.kind == "Deployment" and .metadata.name == "web") | .spec.template.spec.containers[] | select(.name == "app") | .image) = "registry.example.com:5000/app:2.4.1"' manifests.yaml
 ```
 
-Change the tag on every container image in every Deployment. The pattern `:[^:/]*$` matches only the final `:tag`, so a registry with a port, such as `registry.example.com:5000/app:2.4.0`, keeps its port. This edit also retags sidecar containers, such as a log shipper, in the same pods. Add `select(.name == "app")` after `containers[]` to limit it:
+Change the tag on every tagged container image in every Deployment. In a tagged reference without a digest, the pattern `:[^:/]*$` matches only the final `:tag`, so a registry with a port, such as `registry.example.com:5000/app:2.4.0`, keeps its port. A digest reference (`app@sha256:...`) is different: the pattern would rewrite the digest itself, so the filter skips every image that contains `@`. An image with no tag does not match and stays unchanged. This edit also retags sidecar containers, such as a log shipper, in the same pods. Add `select(.name == "app")` after `containers[]` to limit it, or replace the whole image of one named container as the previous example does:
 
 ```console
-$ yq -i '(select(.kind == "Deployment") | .spec.template.spec.containers[].image) |= sub(":[^:/]*$", ":2.4.1")' manifests.yaml
+$ yq -i '(select(.kind == "Deployment") | .spec.template.spec.containers[] | select(.image | test("@") | not) | .image) |= sub(":[^:/]*$", ":2.4.1")' manifests.yaml
+```
+
+List the images the edit skipped, those with a digest or with no tag, so you can review them by hand:
+
+```console
+$ yq 'select(.kind == "Deployment") | .spec.template.spec.containers[].image | select(test("@") or (test(":[^:/]*$") | not))' manifests.yaml
 ```
 
 yq documents `sub` with a comma between its arguments, where jq requires a semicolon. yq also accepts the semicolon form, so `sub(":[^:/]*$"; ":2.4.1")` works in both tools.
@@ -664,7 +683,7 @@ Look at the start of the raw input:
 $ curl -s https://api.example.com/v1/status | head -c 300
 ```
 
-Fix the request or the tool's flags so only JSON reaches jq. Use `curl -f` (`--fail`) so an HTTP error stops the pipeline instead of feeding an error page to jq.
+Fix the request or the tool's flags so only JSON reaches jq. Use `curl -f` (`--fail`) so curl exits non-zero on an HTTP error instead of passing the error page on. A pipeline's exit status is normally that of its last command, so `curl -f ... | jq ...` still reports jq's status. In Bash or zsh, run `set -o pipefail` first so the curl failure fails the step, or save curl's output and check it before running jq, as the pagination script does.
 
 ### A Shell Variable Does Not Reach the Filter
 

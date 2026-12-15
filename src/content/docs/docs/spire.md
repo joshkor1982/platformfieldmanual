@@ -276,7 +276,7 @@ WantedBy=multi-user.target
 ```
 
 :::caution
-A join token is single use and expires 600 seconds after generation by default. Generate it immediately before the first start, and delete `/etc/spire/join_token` after the agent has attested. Once the agent holds its own SVID in its data directory, it renews without the token.
+A join token is single use and expires 600 seconds after generation by default. Generate it immediately before the first start. Once the agent holds its own SVID in its data directory, it renews without the token, but it still reads `-joinTokenFile` on every start and refuses to start if the file is missing or empty. After the agent attests, remove the flag from the unit first, then delete the file, as shown at the end of this section.
 :::
 
 Generate the token. `-spiffeID` also creates a readable alias, `spiffe://example.org/node/host01`, for the agent the token will attest:
@@ -317,6 +317,26 @@ $ sudo /opt/spire/bin/spire-server agent list
 
 The agent's own ID contains the token, which changes if the node ever re-joins. The alias `spiffe://example.org/node/host01` stays the same, so use it as the parent ID of every workload entry you create for this host.
 
+Now take the token out of the startup path. Edit `/etc/systemd/system/spire-agent.service` and remove `-joinTokenFile /etc/spire/join_token` from the `ExecStart` line. Then reload systemd so it reads the changed unit:
+
+```console
+$ sudo systemctl daemon-reload
+```
+
+Delete the used token:
+
+```console
+$ sudo rm /etc/spire/join_token
+```
+
+Restart the agent to prove it starts from its saved state alone:
+
+```console
+$ sudo systemctl restart spire-agent.service
+```
+
+Run `spire-agent healthcheck` again and confirm it prints `Agent is healthy.`. If the node ever loses its data directory and must attest again with a join token, generate a fresh token and add the flag back for that start.
+
 ### On Kubernetes With Helm
 
 The supported path on Kubernetes is the `spire` umbrella chart from `spiffe/helm-charts-hardened`. The chart applies the production recommendations (split namespaces, Pod Security Standard labels, security contexts) that a hand-written StatefulSet and DaemonSet would have to reproduce by hand. The SPIFFE "Quickstart for Kubernetes" applies plain manifests from the `spire-tutorials` repository instead; use those manifests to learn, not to run production.
@@ -333,10 +353,10 @@ By default, node attestation is `k8s_psat` and workload attestation is `k8s`, so
 
 With the chart's production recommendations turned on, the Helm release lives in one namespace and the components in two others: the server in `spire-server`, and the agents and CSI driver in `spire-system`. The commands below follow that layout.
 
-Install the CRDs (custom resource definitions, which add the `ClusterSPIFFEID` and related resource types to the Kubernetes API) first. They are a separate chart so the main chart can be upgraded without touching them:
+Install the CRDs (custom resource definitions, which add the `ClusterSPIFFEID` and related resource types to the Kubernetes API) first. They are a separate chart so the main chart can be upgraded without touching them. Pin both charts. Version 0.6.1 is the `spire-crds` chart in the same repository release as `spire` 0.31.1:
 
 ```console
-$ helm upgrade --install -n spire-mgmt spire-crds spire-crds --repo https://spiffe.github.io/helm-charts-hardened/ --create-namespace
+$ helm upgrade --install -n spire-mgmt spire-crds spire-crds --repo https://spiffe.github.io/helm-charts-hardened/ --version 0.6.1 --create-namespace
 ```
 
 A minimal production values file, `values.yaml`:
@@ -374,10 +394,10 @@ spire-server:
 With `recommendations.enabled: true`, the chart's strict mode refuses to render while `trustDomain`, `clusterName`, or `caSubject.organization` and `caSubject.commonName` still hold the chart's own sample values (`example.org`, `example-cluster`, `Example`). `helm template` and `helm install` both fail with `<field> must be set`. The example values in this manual include those sample values, so they fail this check. Replace every placeholder above with the real value for your environment before you run either command.
 :::
 
-Install or upgrade the stack:
+Install or upgrade the stack, pinned to the chart version this manual uses:
 
 ```console
-$ helm upgrade --install -n spire-mgmt spire spire --repo https://spiffe.github.io/helm-charts-hardened/ -f values.yaml
+$ helm upgrade --install -n spire-mgmt spire spire --repo https://spiffe.github.io/helm-charts-hardened/ --version 0.31.1 -f values.yaml
 ```
 
 Watch the server come up; its pod is `spire-server-0`:
@@ -428,7 +448,7 @@ The driver mounts the directory, not the socket file, so a pod that starts befor
 
 ### With Docker Compose
 
-Choose Compose to try federation, registration, or the Workload API without a Kubernetes cluster. It runs the same two binaries as the single-host install, each in its own container. The project publishes official images at `ghcr.io/spiffe/spire-server` and `ghcr.io/spiffe/spire-agent`, tagged to the release. The [Docker Field Manual](/docs/docker/) covers Compose itself.
+Use this Compose layout to bootstrap a server and an attested agent without a Kubernetes cluster. It stops short of workload attestation across containers; the end of this section describes the two layouts the SPIRE tutorials use for that. It runs the same two binaries as the single-host install, each in its own container. The project publishes official images at `ghcr.io/spiffe/spire-server` and `ghcr.io/spiffe/spire-agent`, tagged to the release. The [Docker Field Manual](/docs/docker/) covers Compose itself.
 
 Reuse the `server.conf` and `agent.conf` from [Install on a Single Host](#install-on-a-single-host) with one change: the agent's `server_address` becomes the Compose service name, `spire-server`, instead of `127.0.0.1`. The server's `bind_address` is already `0.0.0.0`, so the agent container can reach it. Save the files as `conf/server/server.conf` and `conf/agent/agent.conf` under your working directory.
 
@@ -637,7 +657,13 @@ Create an entry for a Unix process on the single host, parented to the alias you
 $ spire-server entry create -parentID spiffe://example.org/node/host01 -spiffeID spiffe://example.org/host01/api -selector unix:user:api
 ```
 
-The output echoes the entry with an `Entry ID` (a generated UUID unless you pass `-entryID`), the SPIFFE ID, the parent ID, the TTLs and the selectors.
+The selector matches processes that run as the Unix user `api`. Create that account if the host does not have it, or put the name of an existing service account in the selector instead:
+
+```console
+$ sudo useradd --system --no-create-home --shell /usr/sbin/nologin api
+```
+
+The output of `entry create` echoes the entry with an `Entry ID` (a generated UUID unless you pass `-entryID`), the SPIFFE ID, the parent ID, the TTLs and the selectors.
 
 A **node alias** lets one entry cover many agents. It is an entry with the `-node` flag whose selectors are node selectors; every agent that matches gains the alias as a second identity, and workload entries can name the alias as their parent. Create an alias for every agent in the production cluster:
 
@@ -712,15 +738,15 @@ The `podsSelected`, `entriesToSet` and `entryFailures` counters tell you whether
 
 Once an entry exists, check it from the workload's side. The fastest diagnostic in SPIRE is to ask the Workload API the same question your workload would, from the same place. `spire-agent api fetch x509` connects to the socket and prints the SVIDs the agent would hand to the calling process. Because the agent attests the caller, run it as the user, or inside the pod, whose identity you are debugging.
 
-Fetch the X509-SVID for the current process:
+On the single host, fetch the X509-SVID as the `api` user you registered. Your own login account matches no entry, so a fetch run as yourself receives no identity:
 
 ```console
-$ spire-agent api fetch x509 -socketPath /tmp/spire-agent/public/api.sock
+$ sudo -u api /opt/spire/bin/spire-agent api fetch x509 -socketPath /tmp/spire-agent/public/api.sock
 ```
 
-The first line reads `Received 1 svid after <duration>`, then the SPIFFE ID, validity window and chain. If several entries match, the count is higher; if none match, the command fails with a `PermissionDenied` error whose message is `no identity issued`.
+The first line reads `Received 1 svid after <duration>`, then the SPIFFE ID (here `spiffe://example.org/host01/api`), validity window and chain. If several entries match, the count is higher; if none match, the command fails with a `PermissionDenied` error whose message is `no identity issued`.
 
-To inspect the SVID with OpenSSL, write it to files. The `-write` option does not create the directory, so create it first, as the same user:
+Run the other `spire-agent api` commands in this section the same way, as the workload's user. To inspect the SVID with OpenSSL, write it to files. The `-write` option does not create the directory, so create it first, as the same user:
 
 ```console
 $ mkdir -p /tmp/svid
@@ -846,10 +872,18 @@ $ spire-server localauthority x509 prepare
 ```
 
 :::caution
-Activating a new authority makes every new SVID chain to it. Workloads that cached only the old bundle keep validating until they refresh, which is automatic for Workload API consumers and manual for anything that copied `bundle.0.pem` to a file. Revoking the old authority afterward removes it from the bundle and breaks any SVID still chained to it.
+Activating a new authority makes every new SVID chain to it. A verifier that holds only the old bundle still accepts SVIDs on the old chain, but rejects every SVID on the new chain. Workload API consumers receive bundle updates automatically; anything that copied `bundle.0.pem` to a file, and every federation peer, must have the new authority before you activate it. Revoking the old authority afterward removes it from the bundle and breaks any SVID still chained to it.
 :::
 
-Activate the prepared authority once `show` lists it:
+After `prepare`, confirm that the bundle carries the prepared authority as well as the active one:
+
+```console
+$ spire-server bundle show | openssl crl2pkcs7 -nocrl -certfile /dev/stdin | openssl pkcs7 -print_certs -noout
+```
+
+Check the same from the consumers that matter: fetch the bundle from a representative workload with `spire-agent api fetch x509 -write`, refresh every copied bundle file, and on each federation peer confirm with `spire-server bundle list` that it holds your refreshed bundle.
+
+Activate the prepared authority once `show` lists it and the consumers have it:
 
 ```console
 $ spire-server localauthority x509 activate -authorityID <authority-id>
@@ -860,6 +894,8 @@ Taint the old authority so agents rotate every SVID it signed ahead of schedule;
 ```console
 $ spire-server localauthority x509 taint -authorityID <old-authority-id>
 ```
+
+After you revoke it, confirm that consumers and federation peers received the reduced bundle. A copied bundle file that still holds the old authority keeps trusting it.
 
 ## Federation Between Trust Domains
 
@@ -1135,7 +1171,7 @@ With a current backup, you can upgrade. SPIRE publishes a strict compatibility p
 
 Read the release notes for the version you are moving to before you start. SPIRE 1.16.0, for example, requires agent IDs under `/spire/agent`, requires `use_rootless_podman` for rootless Podman workload attestation, and removes the `use_sync_authorized_entries` agent option. A built-in plugin that changes behavior logs a warning tagged `alert_type=deprecated_config` for one minor version first, so search the logs for that string on the version you run today.
 
-Back up the datastore and the server's key file before upgrading a server, as [Back Up and Restore the Server](#back-up-and-restore-the-server) shows. On Kubernetes, each chart release deploys one SPIRE version, so check which version the new chart deploys before you upgrade it. Re-run the `spire-crds` command from [On Kubernetes With Helm](#on-kubernetes-with-helm) first, then the `spire` command; `helm upgrade --install` upgrades an existing release.
+Back up the datastore and the server's key file before upgrading a server, as [Back Up and Restore the Server](#back-up-and-restore-the-server) shows. On Kubernetes, each chart release deploys one SPIRE version, so check which version the new chart deploys before you upgrade it. The chart supports upgrading one minor chart version at a time. An upgrade is a deliberate change to the `--version` pins: read the chart's upgrade notes, check whether the new chart needs a newer `spire-crds`, then re-run the `spire-crds` command from [On Kubernetes With Helm](#on-kubernetes-with-helm) with its new pin first, then the `spire` command with its new pin; `helm upgrade --install` upgrades an existing release.
 
 ## Air-Gapped Operation
 
@@ -1186,7 +1222,24 @@ The chart configures these as Kubernetes probes for you. Probe the agent on a no
 $ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/ready
 ```
 
-Turn on Prometheus metrics, optionally served with the process's own SVID so only your Prometheus can scrape:
+Turn on Prometheus metrics. In a lab, serve them over plain HTTP on the loopback address only:
+
+```hcl
+telemetry {
+    Prometheus {
+        host = "127.0.0.1"
+        port = 9988
+    }
+}
+```
+
+List what your build exposes, since the rendered metric names depend on the exporter and the `MetricPrefix` setting:
+
+```console
+$ curl -s http://127.0.0.1:9988/metrics | grep -v '^#' | cut -d'{' -f1 | sort -u
+```
+
+In production, serve the endpoint with the process's own SVID and accept only your Prometheus identity:
 
 ```hcl
 telemetry {
@@ -1201,11 +1254,7 @@ telemetry {
 }
 ```
 
-List what your build exposes, since the rendered metric names depend on the exporter and the `MetricPrefix` setting:
-
-```console
-$ curl -s http://127.0.0.1:9988/metrics | grep -v '^#' | cut -d'{' -f1 | sort -u
-```
+With this block, the plain `curl` probe above no longer works, and changing `http` to `https` does not fix it. The listener accepts only a client that presents an X509-SVID for an authorized ID, and the server identifies itself by SPIFFE ID, which a hostname-checking HTTPS client does not verify. Give your scraper an SVID for the authorized ID, for example through `spiffe-helper` as in [Fetching an SVID From a Workload](#fetching-an-svid-from-a-workload), configure it to trust your bundle, and confirm the target's scrape status in Prometheus.
 
 SPIRE's call counters carry a `status` label holding the gRPC status code, so one rule shape covers most failures: alert when the rate of a counter with `status` other than `OK` is above zero. The signals worth a page, by their documented metric keys:
 
@@ -1456,8 +1505,8 @@ Deploy and maintain:
 
 | Task | Command |
 | --- | --- |
-| Install the Kubernetes CRDs | `helm upgrade --install -n spire-mgmt spire-crds spire-crds --repo https://spiffe.github.io/helm-charts-hardened/ --create-namespace` |
-| Install or upgrade the Kubernetes chart | `helm upgrade --install -n spire-mgmt spire spire --repo https://spiffe.github.io/helm-charts-hardened/ -f values.yaml` |
+| Install the Kubernetes CRDs | `helm upgrade --install -n spire-mgmt spire-crds spire-crds --repo https://spiffe.github.io/helm-charts-hardened/ --version 0.6.1 --create-namespace` |
+| Install or upgrade the Kubernetes chart | `helm upgrade --install -n spire-mgmt spire spire --repo https://spiffe.github.io/helm-charts-hardened/ --version 0.31.1 -f values.yaml` |
 | Start the Compose lab | `docker compose up -d spire-server`, then `docker compose up -d spire-agent` after the token and bundle are in place |
 | Back up the SQLite datastore | `sudo sqlite3 /opt/spire/data/server/datastore.sqlite3 ".backup '/var/backups/spire/datastore.sqlite3'"` |
 | Back up the server key file | `sudo cp -p /opt/spire/data/server/keys.json /var/backups/spire/keys.json` |
@@ -1527,7 +1576,7 @@ Defaults to remember:
 - [SPIRE CA manager source](https://github.com/spiffe/spire/blob/v1.16.0/pkg/server/ca/manager/manager.go) (CA preparation and activation thresholds)
 - [SPIRE upgrade and compatibility policy](https://github.com/spiffe/spire/blob/v1.16.0/doc/upgrading.md) (version skew and upgrade order)
 - [SPIRE 1.16.0 release notes](https://github.com/spiffe/spire/releases/tag/v1.16.0) (released 2026-11-05; agent ID path, `bootstrap_bundle_path`, `k8s_psat` UID check)
-- [helm-charts-hardened `spire` chart](https://github.com/spiffe/helm-charts-hardened/tree/spire-0.31.1/charts/spire) (chart 0.31.1, production values, namespace layout, controller manager class name)
+- [helm-charts-hardened `spire` chart](https://github.com/spiffe/helm-charts-hardened/tree/spire-0.31.1/charts/spire) (chart 0.31.1, production values, namespace layout, controller manager class name, one-minor-version upgrade notes) and [`spire-crds` chart at the same tag](https://github.com/spiffe/helm-charts-hardened/tree/spire-0.31.1/charts/spire-crds) (version 0.6.1)
 - [SPIFFE downloads](https://spiffe.io/downloads/) (official `ghcr.io/spiffe/spire-server` and `ghcr.io/spiffe/spire-agent` container images, used for the Compose lab)
 - [spire-controller-manager documentation](https://github.com/spiffe/spire-controller-manager/tree/v0.8.1/docs) (`ClusterSPIFFEID`, `ClusterStaticEntry` and `ClusterFederatedTrustDomain`)
 - [SPIFFE CSI driver](https://github.com/spiffe/spiffe-csi) (ephemeral inline socket volume)

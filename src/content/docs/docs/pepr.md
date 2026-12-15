@@ -106,20 +106,20 @@ Add `"rbacMode": "scoped"` to that block now; [Secure a Module](#secure-a-module
 
 Two settings in the `pepr` block decide what the cluster does when your webhook cannot answer. They are the most important choice you make for a module.
 
-Every admission webhook has a **failure policy**. It tells the API server what to do when the call fails: the pod is down, the TLS handshake fails, the request is rejected, or the timeout expires.
+Every admission webhook has a **failure policy**. It tells the API server what to do when the call fails or returns an invalid response: the pod is down, the TLS handshake fails, or the timeout expires. It does not override an explicit denial: a webhook that answers `allowed: false` always blocks the write.
 
 - `Fail` rejects the write, so a broken webhook blocks the operations it covers. This is called **fail closed**.
 - `Ignore` admits the write without your mutations or validations, so a broken webhook silently stops enforcing. This is called **fail open**.
 
-Pepr sets the failure policy from `onError`:
+Pepr sets the failure policy from `onError`, and the same setting decides what happens when a mutation throws an error. Each row of the table is one situation:
 
-| `onError` | Webhook `failurePolicy` | When an action throws an error |
-|---|---|---|
-| `reject` | `Fail` | A throwing mutation rejects the request; a throwing validation denies it |
-| `audit` | `Ignore` | The object is admitted unmutated, with an audit annotation and a log entry recording the failure |
-| `ignore` | `Ignore` | The object is admitted unmutated, with only a log entry |
+| Situation | `reject` (`failurePolicy: Fail`) | `audit` (`failurePolicy: Ignore`) | `ignore` (`failurePolicy: Ignore`) |
+|---|---|---|---|
+| The API server cannot call the webhook, or gets an invalid response | The write is rejected | The write is admitted without your mutations or validations | The write is admitted without your mutations or validations |
+| A mutation throws an error | The request is rejected | The object is admitted unmutated, with an audit annotation and a log entry recording the failure | The object is admitted unmutated, with only a log entry |
+| A validation throws an error or denies the object | Denied | Denied | Denied |
 
-A validation that throws an error becomes a denial under every setting. The difference is what happens when the webhook itself cannot answer. With `audit` or `ignore`, a webhook that is down, slow, or unreachable admits every write it covers, and nothing in the cluster records that enforcement was skipped. **Use `reject` for any security control.** Use `ignore` or `audit` only for convenience mutations, such as adding a label, where an occasional miss is acceptable and blocking writes is not.
+A validation denial, including one Pepr creates from a validation that throws, stays a denial under every setting. The difference is what happens when the webhook itself cannot answer. With `audit` or `ignore`, a webhook that is down, slow, or unreachable admits every write it covers. Pepr logs nothing for those writes, because the call never reaches it. The API server counts each skipped call in its `apiserver_admission_webhook_fail_open_count` metric (an alpha metric, labeled by webhook name), so monitor that counter alongside pod health, and keep the known-bad object check in [Monitor Decisions, Logs, and Metrics](#monitor-decisions-logs-and-metrics). Whether you can see skips after the fact depends on what control-plane metrics and audit logs you collect. **Use `reject` for any security control.** Use `ignore` or `audit` only for convenience mutations, such as adding a label, where an occasional miss is acceptable and blocking writes is not.
 
 `webhookTimeout` is how many seconds the API server waits for the webhook, from 1 to 30. `pepr init` writes 10. With `reject`, a slow action makes every matching write wait up to that long and then fail. Keep admission actions fast, and move slow work (external API calls, large lookups) to the watch path. Raise the timeout only when measurements show you need to. You can override it at build time with `npx pepr build --timeout <seconds>`. Both settings also appear in the Helm chart's values as `admission.failurePolicy` and `admission.webhookTimeout`.
 
@@ -394,21 +394,25 @@ When(WebApp)
   .IsCreatedOrUpdated()
   .Validate(validator)
   .Reconcile(async instance => {
-    const isPending = instance.status?.phase === Phase.Pending;
-    const isCurrent = instance.metadata?.generation === instance.status?.observedGeneration;
-    if (isPending || isCurrent) {
-      return;
+    const generation = instance.metadata?.generation;
+    if (generation === instance.status?.observedGeneration) {
+      return; // this generation is already deployed
     }
-    await updateStatus(instance, { phase: Phase.Pending });
-    await Deploy(instance);
-    await updateStatus(instance, {
-      phase: Phase.Ready,
-      observedGeneration: instance.metadata?.generation,
-    });
+    const phase = instance.status?.phase;
+    if (phase !== Phase.Pending && phase !== Phase.Failed) {
+      await updateStatus(instance, { phase: Phase.Pending });
+    }
+    try {
+      await Deploy(instance); // must be idempotent: a later reconcile can run it again
+    } catch (err) {
+      await updateStatus(instance, { phase: Phase.Failed });
+      throw err; // the next relist retries the object
+    }
+    await updateStatus(instance, { phase: Phase.Ready, observedGeneration: generation });
   });
 ```
 
-The `observedGeneration` check skips events caused by the operator's own status writes.
+The `observedGeneration` check skips events caused by the operator's own status writes, and the handler records `observedGeneration` only after `Deploy` succeeds. `Pending` and `Failed` are progress reports, not locks: a reconcile that finds either one runs `Deploy` again. For example, if the watcher restarts right after the `Pending` write, the object keeps `Pending` and an old `observedGeneration`. The new watcher lists it, the generation check fails, and the reconcile resumes the deployment, which is why `Deploy` must be safe to run twice. Add a status condition with the error message if your status type has one, so `kubectl get` shows why a deployment failed.
 
 To write a new CRD, scaffold its definition in TypeScript under `api/`. The command is marked alpha, requires a short name, and appends the default domain `pepr.dev` to the group. This example creates the group `cache.pepr.dev`:
 
@@ -534,7 +538,15 @@ Delete the webhook configurations, which stops enforcement at once:
 $ kubectl delete validatingwebhookconfiguration,mutatingwebhookconfiguration pepr-owner-policy --ignore-not-found
 ```
 
-Delete the Deployments and Services (the watcher ones exist only when the module has watch-path actions):
+That step is also the emergency stop for a module that blocks writes. In an emergency, stop there, and continue with the steps below only when you decommission the module.
+
+If the module uses `Finalize`, finish its cleanup before you delete the watcher. Pepr's watcher is what runs the cleanup and removes the `pepr.dev/finalizer` finalizer, so an object deleted without it stays in `Terminating`. Every Pepr module uses that same finalizer name, so list the objects of each kind this module finalizes that still carry it:
+
+```console
+$ kubectl get <kind> -A -o json | jq -r '.items[] | select((.metadata.finalizers // []) | index("pepr.dev/finalizer")) | "\(.metadata.namespace)/\(.metadata.name)"'
+```
+
+Delete the objects whose external resources should go while the watcher still runs, or hand them to a replacement controller. Rerun the command until no object that is being deleted still carries the finalizer. An object you keep still carries it and hangs in `Terminating` if someone deletes it after the watcher is gone, so the replacement controller must handle it, or you remove the finalizer once you have cleaned up its external resources yourself. Then delete the Deployments and Services (the watcher ones exist only when the module has watch-path actions):
 
 ```console
 $ kubectl delete -n pepr-system deployment,service pepr-owner-policy pepr-owner-policy-watcher --ignore-not-found

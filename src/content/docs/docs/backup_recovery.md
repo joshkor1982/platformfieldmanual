@@ -33,9 +33,9 @@ For example, a production database lives on the server's disks (copy one). A nig
 Ransomware (malware that encrypts or deletes data and demands payment) added one more requirement: keep at least one copy offline or immutable. Immutable means no credential in normal daily use can change or delete the copy before a retention date passes. S3 Object Lock is one way to get this; [Immutable Backup Will Not Delete](#immutable-backup-will-not-delete) explains its two modes. Backup vendors write the full version as 3-2-1-1-0: three copies, two media types, one offsite, one offline or immutable, and zero errors when you test a restore. You earn the zero by running the drills in [Testing Restores on a Schedule](#testing-restores-on-a-schedule).
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/backup_recovery-light.svg" alt="The 3-2-1 rule in three lanes: the main site, offsite, and the restore drill. In the main site, the production server holds the live data on its own disks, copy one. restic on that server backs up to a storage server in the same building, copy two on a different kind of storage, and to a second restic repository in an S3 bucket in another region, copy three, offsite and protected by S3 Object Lock so no credential in daily use can delete it. In the restore drill, a clean host that has never held the live credentials restores from the offsite bucket, using only the repository password taken from offline key escrow. The backups count only once that restore is timed and the data is verified." width="760" height="366" loading="lazy" />
+  <img class="fig-l" src="/diagrams/backup_recovery-light.svg" alt="The 3-2-1 rule in three lanes: the main site, offsite, and the restore drill. In the main site, the production server holds the live data on its own disks, copy one. restic on that server backs up to a storage server in the same building, copy two on a different kind of storage, and to a second restic repository in an S3 bucket in another region, copy three, offsite and protected by S3 Object Lock so no credential in daily use can delete it. In the restore drill, a clean host that has never held the live credentials restores from the offsite bucket, using the repository location, a read credential for the bucket and the repository password, all recovered from offline escrow. The backups count only once that restore is timed and the data is verified." width="760" height="366" loading="lazy" />
   <img class="fig-d" src="/diagrams/backup_recovery-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
-  <figcaption>Each copy sits on a different system, and the offsite copy is locked against deletion. The drill restores from the offsite copy onto a clean host with only the escrowed password, which is what proves the other copies are worth keeping.</figcaption>
+  <figcaption>Each copy sits on a different system, and the offsite copy is locked against deletion. The drill restores from the offsite copy onto a clean host using only what sits in escrow: the repository location, a bucket read credential and the repository password. That restore is what proves the other copies are worth keeping.</figcaption>
 </figure>
 
 ### Backup Versus Replication Versus Snapshot
@@ -46,15 +46,15 @@ All three produce "another copy", and confusing them leaves gaps that lose data.
 | --- | --- | --- | --- |
 | What it is | A live second copy, synchronized continuously | A point-in-time image, usually copy-on-write, stored with or near the original | An independent copy on separate infrastructure, with its own retention history |
 | Protects against | Hardware, node or zone loss | Bad changes you notice while the snapshot exists | Deletion, corruption, ransomware, site loss, account compromise |
-| Does not protect against | Your own mistakes: a `DELETE` or an attacker's encryption replicates in milliseconds | Loss of the system holding it; a snapshot on the same array dies with the array | Nothing, if restores are rehearsed; everything, if they are not |
+| Does not protect against | Your own mistakes: a `DELETE` or an attacker's encryption replicates in milliseconds | Loss of the system holding it; a snapshot on the same array dies with the array | Changes after the last recoverable point; damage older than the oldest retained copy; loss of every independent copy or a required key |
 
 Copy-on-write means the snapshot shares blocks with the original and stores a block of its own only when the original changes, which is why it is fast to take and small at first.
 
-In short: replication keeps the service available, snapshots give fast local rollback, and backups let you recover from loss. A database with three replicas and no backup loses all three copies to one `DELETE` with a wrong `WHERE` clause, because every replica applies the same delete.
+In short: replication keeps the service available, snapshots give fast local rollback, and backups let you recover from loss, provided a rehearsed restore shows the retained copies meet your recovery objectives. A database with three replicas and no backup loses all three copies to one `DELETE` with a wrong `WHERE` clause, because every replica applies the same delete.
 
 ### RPO and RTO
 
-The **recovery point objective (RPO)** is the most data you can afford to lose, measured in time. An RPO of one hour means losing up to the last hour of changes is acceptable. A nightly dump cannot deliver that; continuous WAL archiving can.
+The **recovery point objective (RPO)** is the most data you can afford to lose, measured in time. An RPO of one hour means losing up to the last hour of changes is acceptable. A nightly dump cannot meet that. Continuous WAL archiving can, provided segment switching and transfer lag keep the newest archived change within the hour; [Continuous WAL Archiving](#continuous-wal-archiving) shows the setting that bounds it.
 
 The **recovery time objective (RTO)** is the longest you can afford to be down before service is restored. Restoring 10 TB from a deep archive tier cannot meet a four-hour RTO; a warm standby can.
 
@@ -72,7 +72,7 @@ Giving the build cache the orders database's objectives wastes money on the cach
 
 Most backup tools encrypt their data, so the key or password is the one thing every restore needs. Escrow means storing a copy of that key somewhere separate from the systems it protects, under recorded control: for example, a sealed envelope in a safe at another site, or an entry in a password manager that the backup hosts cannot reach.
 
-Every backup encryption key and repository password needs at least two offline, offsite copies, with a record of who holds each one. If the only copy of the password lives on the server you are backing up, losing the server loses the backups too. [Testing Restores on a Schedule](#testing-restores-on-a-schedule) shows how to test the escrow.
+Every backup encryption key and repository password needs at least two offline, offsite copies, with a record of who holds each one. If the only copy of the password lives on the server you are backing up, losing the server loses the backups too. Escrow what it takes to reach the repository as well: its location, a read credential for the storage (or a documented way to issue one), and any key-management access or certificate the restore depends on. The repository password decrypts the backup; it does not authorize a read from the bucket. [Testing Restores on a Schedule](#testing-restores-on-a-schedule) shows how to test the escrow.
 
 ### A Backup Counts Only After a Restore
 
@@ -354,7 +354,7 @@ Files are the easy case. You cannot back up a database by copying its live data 
 
 ### Logical Dumps With `pg_dump`
 
-**`pg_dump`** exports a consistent logical copy of one database: the SQL objects and rows, not the files on disk. The dump is portable across PostgreSQL versions. Take a dump in the compressed custom format:
+**`pg_dump`** exports a consistent logical copy of one database: the SQL objects and rows, not the files on disk. A dump moves data to a newer PostgreSQL major version, but loading it into an older major version is not guaranteed, and a `pg_dump` client refuses to dump a server newer than its own major version. Use a client at least as new as the server and test the restore on the target version. Take a dump in the compressed custom format:
 
 ```console
 $ pg_dump -Fc -d <db> -f backup.dump
@@ -396,6 +396,8 @@ archive_mode = on
 archive_command = 'test ! -f /mnt/wal-archive/%f && cp %p /mnt/wal-archive/%f'
 ```
 
+PostgreSQL archives a segment only when the segment is complete, so a quiet server can hold an hour of changes in an unfinished segment and miss a one-hour RPO. Set `archive_timeout` (in seconds) to force a segment switch at least that often, for example `archive_timeout = 300`, and remember that each forced switch archives a full-size segment. Then monitor the archiver as shown below and measure the recovered point in a restore drill.
+
 Changing `wal_level` or `archive_mode` takes effect only after a server restart. When the command fails, PostgreSQL keeps the segment and retries, so WAL piles up in `pg_wal/`. If that file system fills, the server shuts down until you free space; [the Databases manual](/docs/databases/#the-primarys-disk-fills-with-wal) covers that failure.
 
 Take a base backup to start the archived window. `pg_basebackup` connects with the replication protocol, so run it as a role that is a superuser or has the `REPLICATION` attribute, such as the `postgres` user, and make sure `pg_hba.conf` allows the replication connection. This command writes compressed tar files and shows progress:
@@ -418,7 +420,9 @@ One layer below the database, storage snapshots capture a whole volume at one in
 
 ### Crash-Consistent or Application-Consistent
 
-A plain snapshot of a running database's volume is crash-consistent: the same as pulling the power cord. Recovery through the database's own log replay usually works but is not guaranteed. Coordinating with the application first makes the snapshot application-consistent. For example, put PostgreSQL into backup mode with `pg_backup_start()`, or freeze the file system with `fsfreeze` so no writes happen while the snapshot is taken.
+A plain snapshot of a running database's volume is crash-consistent: the same as pulling the power cord. Recovery through the database's own log replay works only when the snapshot captures every volume the database uses at the same instant. For PostgreSQL 19 that means the data directory, every tablespace and the WAL, and a restore from the snapshot runs crash recovery.
+
+A file system freeze does not change that. `fsfreeze` flushes and suspends writes to one file system while the snapshot is taken, but it does not coordinate a database backup. To make the copy application-consistent, follow PostgreSQL's complete documented backup procedure (from `pg_backup_start()` through `pg_backup_stop()`, keeping the backup label it returns and the WAL archived in between) or use a database-aware backup tool such as pgBackRest. Calling `pg_backup_start()` on its own is not that procedure.
 
 The second question is where the snapshot lives. A snapshot stored on the same array, pool or cluster it protects dies with that array, pool or cluster. A snapshot becomes a backup only when you send it somewhere independent.
 
@@ -502,17 +506,17 @@ Everything so far produces copies; this section proves they work. A restore dril
 
 Five rules make a drill test the real recovery path:
 
-**Restore to a clean host.** A restore onto the surviving primary proves only half the path. Use a fresh host, an empty bucket and escrowed keys only, never the live credentials already on the machine you are testing.
+**Restore to a clean host.** A restore onto the surviving primary proves only half the path. Use a fresh host, an empty bucket and only what sits in escrow: the repository location, a read credential for the storage, any key-management access, and the keys or passwords. Never use the live credentials already on the machine you are testing.
 
 **Verify the data, not the job.** Use row counts, checksums against known reference values, an application smoke test (a short check that the main functions work), and a PITR that lands on the exact pre-incident timestamp. "It mounted" is not verification.
 
-**Time everything and publish the number.** The measured time from start to verified service is your real RTO. Put it beside the objective you wrote down and explain any gap in writing.
+**Time everything and publish the number.** Measure the elapsed time from the defined start of recovery to verified service. Compare that recovery time with the RTO you wrote down and explain any gap in writing.
 
 **Rotate scenarios and operators.** Alternate full-loss, point-in-time, single-file and host-level drills. Have someone other than the usual owner run the drill from the written runbook alone. A procedure only one person can run fails when that person is away.
 
 **Put drills on the calendar, like patching.** Quarterly for each critical dataset is a reasonable minimum; monthly where losing the data would stop the business. A skipped drill is the one that would have found the broken `archive_command` or the expired bucket credential.
 
-Test the escrow in the same drills: restore with only the escrowed key or password, on hardware that has never held it.
+Test the escrow in the same drills: restore with only the escrowed repository configuration, read credential and key or password, on hardware that has never held them.
 
 Record each drill in the same shape so you can compare them over time:
 
@@ -522,7 +526,7 @@ Record each drill in the same shape so you can compare them over time:
 | Backup used | Base backup from 02:00 plus archived WAL |
 | Recovery target | 08:45, the moment before the simulated deletion |
 | Start and verified-good times | 09:00 to 10:12 |
-| Measured RTO against objective | 72 minutes against 60 minutes: missed |
+| Measured recovery time against RTO | 72 minutes against 60 minutes: missed |
 | Data lost (measured RPO) | Under 1 minute |
 | Runbook fixes | Step 4 used an expired credential; restore host lacked the PostgreSQL 19 packages |
 
@@ -534,13 +538,13 @@ Each entry starts with what you see, then gives the likely causes, the command t
 
 Symptom: restic stops with `Fatal: wrong password or no key found`, or with a message that includes `Is there a repository at the following location?` followed by the location it tried. It often works in your shell and fails from a scheduled job.
 
-Likely causes, most common first: the job does not load the environment file, the password file is the wrong one, or `RESTIC_REPOSITORY` has a typo. Show which settings the current shell has:
+Likely causes, most common first: the job does not load the environment file, the password file is the wrong one, or `RESTIC_REPOSITORY` has a typo. Show which settings the current shell has, without printing their values:
 
 ```console
-$ env | grep -E '^(RESTIC|AWS)_'
+$ for name in RESTIC_REPOSITORY RESTIC_PASSWORD RESTIC_PASSWORD_FILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do if printenv "$name" >/dev/null; then printf '%s is set\n' "$name"; else printf '%s is unset\n' "$name"; fi; done
 ```
 
-If nothing prints, load the environment file. For a systemd job, confirm the unit has `EnvironmentFile=` and that `/etc/restic/env` uses plain `NAME=value` lines with absolute paths. If the settings are present, read the repository configuration; this succeeds only with the right location and password:
+An unset variable is not always an error: restic can read a password from `RESTIC_PASSWORD_FILE` instead of `RESTIC_PASSWORD`, and S3 credentials can come from another source such as a shared credentials file. Inspect non-secret values, such as the repository location in `/etc/restic/env`, separately. If the `RESTIC_` variables are all unset, load the environment file. For a systemd job, confirm the unit has `EnvironmentFile=` and that `/etc/restic/env` uses plain `NAME=value` lines with absolute paths. If the settings are present, read the repository configuration; this succeeds only with the right location and password:
 
 ```console
 $ restic cat config
@@ -636,7 +640,7 @@ The snapshot was crash-consistent: it captured the volume mid-write with no coor
 | Objectives | RPO and RTO written for each dataset |
 | Integrity | `restic check` after every backup run; all data read back on a regular cycle, such as one seventh each night |
 | Drills | Quarterly for each critical dataset at minimum; restored to a clean host and timed |
-| Keys | Two offline, offsite escrow copies of every key and password, tested by a restore |
+| Keys | Two offline, offsite escrow copies of every key and password, plus the repository location and a read credential, tested by a restore |
 | Databases | Native dumps or WAL archiving, never a copy of the live data directory |
 
 | Task | Command |

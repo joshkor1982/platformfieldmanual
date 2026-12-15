@@ -171,7 +171,7 @@ Block scalars need no escaping: quotes, `#`, `: ` and backslashes inside them ar
 
 Large files repeat themselves: the same labels, logging settings or resource limits on every service. YAML can define a node once and refer to it elsewhere.
 
-An **anchor**, `&name`, labels a node. An **alias**, `*name`, inserts a copy of the anchored node. A **merge key**, `<<`, copies the keys of an anchored mapping into the current mapping, where keys you write yourself take precedence:
+An **anchor**, `&name`, labels a node. An **alias**, `*name`, refers to the anchored node, so the same node appears in both places. A **merge key**, `<<`, copies the keys of an anchored mapping into the current mapping, where keys you write yourself take precedence:
 
 ```yaml
 base: &base
@@ -196,7 +196,7 @@ Anchors and aliases are part of every YAML version. The merge key is not: it was
 | GitHub Actions workflows | Yes, since September 2025 | Not documented; do not rely on it |
 | Strict YAML 1.2 parsers | Yes | No; `<<` is an ordinary key |
 
-Anchors are expanded when the file is parsed. The program receives the expanded result, and anything that writes the data back out (`kubectl get -o yaml`, a stored Kubernetes object) shows the copies, not the anchors. Helm templates are not YAML until they are rendered, so anchors there do not work across template files.
+An alias is a reference, not a copy. A loader can hand your program the same object in every place the alias appears: PyYAML does, so appending to `again` in the example above also changes `ports`. A consumer that converts the data into a tree, such as JSON or a stored Kubernetes object, writes the values out in full at each place, so `kubectl get -o yaml` shows repeated values, not the anchors. That is the consumer's behavior, not a YAML copy rule, and a YAML writer may emit anchors again. Helm templates are not YAML until they are rendered, so anchors there do not work across template files.
 
 Docker Compose adds **extension fields**: any top-level key starting with `x-` is ignored by Compose, which makes it a home for anchored defaults. [Read the Files You Deploy](#read-the-files-you-deploy) shows the pattern. To see a file with every alias and merge resolved, run `yq 'explode(.)' file.yaml`.
 
@@ -254,7 +254,25 @@ version: 1.10
 on: push
 ```
 
-PyYAML is the Python YAML library that Ansible and yamllint use, and it implements YAML 1.1. If `import yaml` fails, install it with `python3 -m pip install --user pyyaml`. Load the file with PyYAML and print the result:
+PyYAML is the Python YAML library that Ansible and yamllint use, and it implements YAML 1.1. If `import yaml` fails, install it into a virtual environment. Many distributions mark their Python as externally managed and refuse `pip install`, including `pip install --user`, outside one. Create the environment:
+
+```console
+$ python3 -m venv ~/.venvs/yaml
+```
+
+Activate it in your shell, so `python3` in the examples below runs the environment's interpreter:
+
+```console
+$ source ~/.venvs/yaml/bin/activate
+```
+
+Install PyYAML into it:
+
+```console
+$ python3 -m pip install pyyaml
+```
+
+Load the file with PyYAML and print the result:
 
 ```console
 $ python3 -c 'import yaml; print(yaml.safe_load(open("types.yaml")))'
@@ -320,13 +338,13 @@ Configure your editor to insert spaces for the Tab key in YAML files, show white
 
 A file that parses can still hold the traps above: duplicated keys, `yes` where you meant a string, an octal mode. A **linter** is a program that checks source files for errors and risky patterns without running them. yamllint is the common linter for YAML: it reports syntax errors and those risky constructs. It is a Python program built on PyYAML.
 
-Install it with pip:
+Install it from your distribution's packages, Homebrew or pipx, which gives the command its own environment:
 
 ```console
-$ python3 -m pip install --user yamllint
+$ pipx install yamllint
 ```
 
-Homebrew and most Linux distributions also package it as `yamllint`. Check every YAML file under the current directory:
+Most Linux distributions and Homebrew package it as `yamllint`. Check every YAML file under the current directory:
 
 ```console
 $ yamllint .
@@ -393,13 +411,19 @@ $ kubectl apply --dry-run=server -f deployment.yaml
 
 `kubectl apply --dry-run=client` is not a schema check. It parses the YAML and looks up each kind on the cluster, but it does not reject unknown fields or wrong types; those reach the server only on a real apply or a server dry run.
 
-To check manifests offline, for example in CI with no cluster, use kubeconform. It validates against JSON Schemas generated from the Kubernetes API, and `-strict` rejects unknown fields:
+To validate manifests without a cluster, for example in CI, use kubeconform. It validates against JSON Schemas generated from the Kubernetes API, and `-strict` rejects unknown fields. By default it downloads the schemas from the kubernetes-json-schema project on GitHub and validates against the `master` schemas, so pin the Kubernetes version your cluster runs:
 
 ```console
-$ docker run --rm -v "$PWD:/w" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary /w/deployment.yaml
+$ docker run --rm -v "$PWD:/w" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version <kubernetes-version> /w/deployment.yaml
 ```
 
-Custom resources need their own schemas, which kubeconform accepts with `-schema-location`.
+That run needs network access for the image and the schemas. On a disconnected network, pull the image in advance and copy the schema directory for your version from the kubernetes-json-schema repository (for strict mode, `v<kubernetes-version>-standalone-strict/`) into `schemas/` beside the manifests. Then run with the network off, so a missing schema cannot be fetched silently:
+
+```console
+$ docker run --rm --network none -v "$PWD:/w" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version <kubernetes-version> -schema-location /w/schemas /w/deployment.yaml
+```
+
+Custom resources need their own schemas, which you add with another `-schema-location`. A resource with no schema fails validation. Do not add `-ignore-missing-schemas` to silence that error: a skipped file has not been validated.
 
 For Helm charts, a `values.schema.json` file in the chart makes `helm install`, `helm upgrade`, `helm lint` and `helm template` reject values of the wrong shape. For Compose, `docker compose config` validates the file against the Compose Specification. For any other YAML with a published JSON Schema, check-jsonschema validates from the command line, and editors that use the YAML language server read a schema from a first-line comment such as `# yaml-language-server: $schema=<url>`.
 
@@ -841,7 +865,7 @@ Change the script to call `yaml.safe_load_all`, which returns one result per doc
 | Expand anchors and merges | `yq 'explode(.)' <file>` |
 | Kubernetes parse check | `kubectl apply --dry-run=client -f <file>` |
 | Kubernetes field validation | `kubectl apply --dry-run=server -f <file>` |
-| Offline Kubernetes validation | `kubeconform -strict <file>` |
+| Kubernetes validation without a cluster | `kubeconform -strict -kubernetes-version <kubernetes-version> <file>` |
 | Render a chart | `helm template <release> <chart> -f values.yaml` |
 | Resolve a Compose file | `docker compose config` |
 
@@ -862,7 +886,8 @@ Change the script to call `yaml.safe_load_all`, which returns one result per doc
 - [PyYAML documentation](https://pyyaml.org/wiki/PyYAMLDocumentation): `safe_load`, `safe_load_all`, and the YAML 1.1 resolver.
 - [go-yaml](https://github.com/yaml/go-yaml): the Go YAML library's YAML 1.2 support and the 1.1 behaviors it keeps.
 - [Kubernetes: declarative management with kubectl](https://kubernetes.io/docs/tasks/manage-kubernetes-objects/declarative-config/) and [`kubectl apply` reference](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/): `--dry-run` modes and field validation.
-- [kubeconform](https://github.com/yannh/kubeconform): offline manifest validation and `-strict`.
+- [kubeconform](https://github.com/yannh/kubeconform): manifest validation without a cluster, `-strict`, `-kubernetes-version` (default `master`), the default schema download and local `-schema-location` paths.
+- [Externally managed environments](https://packaging.python.org/en/latest/specifications/externally-managed-environments/): why distributions refuse `pip install` outside a virtual environment.
 - [Helm values files](https://helm.sh/docs/chart_template_guide/values_files/) and [Helm charts: schema files](https://helm.sh/docs/topics/charts/#schema-files): values merging, deleting a default with `null`, and `values.schema.json`.
 - [Compose file reference: fragments](https://docs.docker.com/reference/compose-file/fragments/), [extensions](https://docs.docker.com/reference/compose-file/extension/) and [interpolation](https://docs.docker.com/reference/compose-file/interpolation/): anchors and merge keys in Compose, `x-` fields, and `$$`.
 - [GitHub Actions: YAML anchors and aliases](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations): anchor support in workflows, added in September 2025.

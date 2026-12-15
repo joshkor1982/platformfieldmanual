@@ -4,14 +4,15 @@ from pfmfig import Flow
 
 def build():
     f = Flow(760, alt=(
-        "The 3-2-1 rule in three lanes: the main site, offsite, and the restore drill. In the main "
-        "site, the production server holds the live data on its own disks, copy one. restic on that "
-        "server backs up to a storage server in the same building, copy two on a different kind of "
-        "storage, and to a second restic repository in an S3 bucket in another region, copy three, "
-        "offsite and protected by S3 Object Lock so no credential in daily use can delete it. In "
-        "the restore drill, a clean host that has never held the live credentials restores from "
-        "the offsite bucket, using only the repository password taken from offline key escrow. The "
-        "backups count only once that restore is timed and the data is verified."),
+        "The 3-2-1 rule in three lanes: the main site, offsite, and the restore drill. In the "
+        "main site, the production server holds the live data on its own disks, copy one. restic "
+        "on that server backs up to a storage server in the same building, copy two on a "
+        "different kind of storage, and to a second restic repository in an S3 bucket in another "
+        "region, copy three, offsite and protected by S3 Object Lock so no credential in daily "
+        "use can delete it. In the restore drill, a clean host that has never held the live "
+        "credentials restores from the offsite bucket, using the repository location, a read "
+        "credential for the bucket and the repository password, all recovered from offline "
+        "escrow. The backups count only once that restore is timed and the data is verified."),
         cell_w=200, cell_h=100, top=34)
     f.lane(0, "Main site")
     f.lane(1, "Offsite")

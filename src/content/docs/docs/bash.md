@@ -36,14 +36,14 @@ Use Bash to connect commands: run them in order, pass the output of one to the n
 
 ## Start Every Script in Strict Mode
 
-By default, Bash keeps running after a command fails, expands a misspelled variable to nothing, and reports success for a pipeline whose early commands failed. Every script that is not a one-time test starts with the same two lines to change those defaults:
+By default, Bash keeps running after a command fails, expands a misspelled variable to nothing, and reports success for a pipeline whose early commands failed. The examples in this manual start with these two lines to catch several of those mistakes:
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 ```
 
-Each flag changes one default, and each has limits.
+Each flag changes one default, and each has limits. Understand the exceptions below and handle expected failures explicitly; these options do not replace an error-handling design.
 
 Every command returns an **exit status**, a number from 0 to 255: 0 means success, and anything else means failure. **`set -e`** (long name `errexit`) exits the script when a command returns a non-zero status, so a failed `cd` does not leave the next line running in the wrong directory. Bash ignores a failure in these places:
 
@@ -85,9 +85,9 @@ Capture the output in a variable first, then test the variable, for example `uni
 
 ## Quote Every Expansion
 
-Strict mode stops a script that fails; quoting stops one that succeeds at the wrong thing. Bash splits every **unquoted** expansion on the characters in `IFS`, the internal field separator variable (space, tab and newline by default), and then expands any `*`, `?` or `[` in the pieces against file names. Double quotes turn both steps off and still expand variables. [The Shell and Coreutils manual](/docs/shell_coreutils/#quoting-rules) covers the quote types; this section covers scripts.
+Strict mode stops a script that fails; quoting stops one that succeeds at the wrong thing. In ordinary command arguments, Bash splits an **unquoted** parameter or command substitution on the characters in `IFS`, the internal field separator variable (space, tab and newline by default), and then expands any `*`, `?` or `[` in the pieces against file names. Double quotes turn both steps off and still expand variables. Assignment values, such as `x=$value`, and the inside of `[[ ]]` follow different rules, covered below. [The Shell and Coreutils manual](/docs/shell_coreutils/#quoting-rules) covers the quote types; this section covers scripts.
 
-Quote every variable and command substitution unless you can say why not. `--` ends option parsing, so a file named `-rf` is not read as flags:
+Quote every variable and command substitution in arguments unless you deliberately need splitting or pattern matching. `--` ends option parsing, so a file named `-rf` is not read as flags:
 
 ```bash
 cp -- "$src" "$dest/"
@@ -157,7 +157,7 @@ for h in "${hosts[@]}"; do echo "$h"; done
 
 Always expand the whole array as `"${hosts[@]}"`, which keeps `db 1` as one element. Read a file into an array, one line per element, with `mapfile -t hosts < hosts.txt` (Bash 4.0 and later).
 
-An **associative array** maps string keys to values (Bash 4.0 and later). Declare it with `declare -A` first; without the declaration, Bash treats the keys as arithmetic and silently stores everything at index 0:
+An **associative array** maps string keys to values (Bash 4.0 and later). Declare it with `declare -A` first. Without the declaration, Bash creates an indexed array and treats the keys as arithmetic: unset names collapse to index 0 without `set -u`, names of existing variables select other indices, and under `set -u` an unset name stops the script with `unbound variable`:
 
 ```bash
 declare -A port=([http]=80 [https]=443)
@@ -263,6 +263,18 @@ while IFS= read -r -d '' f; do
 done < <(find /srv/data -type f -name '*.tar.gz' -print0)
 ```
 
+Process substitution keeps the loop's variables, but a failure of `find` does not become the loop's exit status, even under `set -euo pipefail`. When the script needs the complete list, write it to a file in the private temporary directory that [Clean Up With `trap`](#clean-up-with-trap) creates as `$workdir`, check the status of `find`, then read the file:
+
+```bash
+if find /srv/data -type f -name '*.tar.gz' -print0 > "$workdir/files"; then
+  while IFS= read -r -d '' f; do
+    sha256sum -- "$f"
+  done < "$workdir/files"
+else
+  die "cannot enumerate backup files"
+fi
+```
+
 Read a file line by line. `IFS=` keeps leading spaces, `-r` keeps backslashes, and `|| [[ -n $line ]]` handles a last line with no newline:
 
 ```bash
@@ -292,10 +304,15 @@ if ! curl --silent --fail --output /dev/null "$url"; then
 fi
 ```
 
-Allow a failure on purpose with `|| true`, and say why. `grep -c` exits 1 when it counts zero matches:
+Allow an expected failure on purpose, and only that failure. `grep -c` exits 1 when it counts zero matches and 2 when it cannot read the file. Appending `|| true` hides both, so a missing log looks like a clean one. Accept status 1 and keep read errors fatal:
 
 ```bash
-errors=$(grep -c ERROR app.log || true)
+if errors=$(grep -c ERROR app.log); then
+  :
+else
+  status=$?
+  (( status == 1 )) || die "cannot count errors in app.log (grep status $status)"
+fi
 ```
 
 To find which line failed in a long script, add an **ERR trap**, a command Bash runs whenever a command fails in a way that would trigger `set -e`. (The next section covers `trap`.) `set -E` makes functions inherit it:
@@ -487,8 +504,10 @@ Add `-t 30` to `read` to give up after 30 seconds instead of waiting forever whe
 Validate against what you expect with an allow-list pattern, which is safer than stripping bad characters:
 
 ```bash
-[[ $ns =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || die "not a valid namespace: $ns"
+[[ ${#ns} -le 63 && $ns =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || die "not a valid namespace: $ns"
 ```
+
+The test applies the Kubernetes rules for a namespace name: at most 63 characters, lowercase letters, digits and hyphens, starting and ending with a letter or digit. It checks syntax only; it does not prove that the namespace exists or that the caller may use it.
 
 Pass secrets to commands through files or stdin, never as arguments, which other users can read in the process list. [The Secrets manual](/docs/secrets/) covers where secrets should come from.
 
@@ -843,7 +862,7 @@ services:
     restart: unless-stopped
 ```
 
-The loop checks every five minutes and touches `/tmp/last-ok` after each success; the health check reports unhealthy when that file is missing or older than 15 minutes. The `trap` and `wait` let `docker compose stop` end the loop at once. The script keeps no state, so it needs no named volume, and `/tmp` is an in-memory `tmpfs` because the root filesystem is read-only.
+The loop checks every five minutes and touches `/tmp/last-ok` after each success; the health check reports unhealthy when that file is missing or older than 15 minutes. The `trap` stops the loop promptly while it waits on the background `sleep`. During an endpoint check, Bash defers the trap until the foreground script finishes, so a stop can take as long as the slowest check. Set the service's `stop_grace_period` longer than the maximum check duration, or run the checker in the background and forward the signal to it, if shutdown must be bounded. The script keeps no state, so it needs no named volume, and `/tmp` is an in-memory `tmpfs` because the root filesystem is read-only.
 
 Validate the file:
 

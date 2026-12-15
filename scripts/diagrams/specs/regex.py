@@ -5,15 +5,15 @@ from pfmfig import Flow
 def build():
     f = Flow(760, alt=(
         "How the two regex engine families run the same pattern, (a+)+$, against a run of a "
-        "characters followed by !. A backtracking engine (PCRE2, Python, JavaScript, Java) "
-        "tries one branch and saves the other choices; when the branch fails it backs up to the "
-        "last saved choice and tries again. That retry loop is what gives it backreferences and "
-        "lookarounds, and it is also why the time has no upper bound: this pattern has 2^(n-1) "
-        "ways to split n characters, so every added character doubles the work. An automata "
-        "engine (RE2, Go regexp, Rust regex, ripgrep) compiles the pattern once into a state "
-        "machine and reads the input a single time, tracking every possible match state at once. "
-        "It never retries, so time grows in step with input length, and it has no backreferences "
-        "and no lookarounds."),
+        "characters followed by !. A backtracking engine (PCRE2, Python, JavaScript, Java) tries "
+        "one branch and saves the other choices; when the branch fails it backs up to the last "
+        "saved choice and tries again. That retry loop is what gives it backreferences and "
+        "lookarounds, and it is also why the time can explode: this pattern has 2^(n-1) ways to "
+        "split n characters, so every added character doubles the work. An automata engine (RE2, "
+        "Go regexp, Rust regex, ripgrep) compiles the pattern once into a state machine and reads"
+        " the input a single time, tracking every possible match state at once. It never retries,"
+        " so time grows in step with input length, and it has no backreferences and no "
+        "lookarounds."),
         cell_w=192, cell_h=100, top=52)
     f.note(1.5, -0.3, "same pattern (a+)+$ against aaaa...a!", anchor="middle")
     f.lane(0, "Backtracking", rows=2)

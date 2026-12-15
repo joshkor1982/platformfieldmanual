@@ -22,9 +22,9 @@ Download the [Do You Need Kubernetes? PDF](/field-manuals/need_kubernetes.pdf) f
 9. Does your team already run Kubernetes, or can you hire people who do?
 10. Can you name a problem Kubernetes solves for you this year, beyond a wish to use it?
 
-**Score.** 0 to 3 yes: probably not; use one host with Compose or Podman, or a few hosts managed with Ansible. 4 to 6 yes: maybe; look at K3s, a managed Kubernetes service or Nomad. 7 to 10 yes: Kubernetes fits.
+**Read the answers.** The questions surface requirements and operating constraints; they are not a validated scoring method. As a rough heuristic, 0 to 3 yes answers point to one host with Compose or Podman, or a few hosts managed with Ansible; 4 to 6 point to K3s, a managed Kubernetes service or Nomad; 7 to 10 make Kubernetes worth evaluating. A no to question 10 outweighs any count. Before you decide, name the problem Kubernetes must solve, compare it with the simpler options, and record the cost and recovery requirements.
 
-**Three answers override the count.** If a customer or program requires Kubernetes, the answer is yes. If question 4 is no, do not run your own control plane. If question 5 is no, do not stretch one cluster across sites; give each site its own setup.
+**Three answers override the count.** If a customer or program requires Kubernetes, the answer is yes. If question 4 is no, do not run your own control plane. If question 5 is no and a site must keep working while its link is down, give that site its own setup instead of stretching one cluster across the link.
 :::
 
 ## About This Manual
@@ -82,15 +82,15 @@ A cluster needs people who can upgrade it, restore etcd, and debug a network plu
 
 etcd accepts a change only when more than half of its members agree. That majority is quorum: 2 of 3 members, or 3 of 5. [The etcd manual](/docs/etcd/#quorum-how-many-members-must-agree) explains the math. Quorum makes a stretched cluster fragile. A stretched cluster has control plane members at different sites, joined by a wide-area link.
 
-A concrete case: three control plane members, one at each of sites A, B and C. The figure shows this case. The link to site C drops. Sites A and B hold 2 of 3 votes and keep working. Site C holds 1 of 3, so nothing there can change: no deploys and no rescheduling. Containers already running at site C keep running. After 5 minutes, by default, the control plane treats site C's pods as lost and starts replacements at A and B if they have room. Now put two members at a main site and one at a remote site. If the main site loses power, the remote member holds 1 of 3 votes, and the cluster stops accepting changes everywhere.
+A concrete case: three control plane members, one at each of sites A, B and C. The figure shows this case. The link to site C drops. Sites A and B hold 2 of 3 votes and keep working. Site C holds 1 of 3, so nothing there can change: no deploys and no rescheduling. Containers already running at site C keep running. Ordinary pods tolerate an unreachable node for 300 seconds unless configured otherwise; after that, the control plane at A and B can evict site C's pods, and a workload controller such as a Deployment creates replacements at A and B if they have room. DaemonSet pods tolerate an unreachable node indefinitely, and detection time, scheduling and storage all affect how fast recovery really is. Now put two members at a main site and one at a remote site. If the main site loses power, the remote member holds 1 of 3 votes, and the cluster stops accepting changes everywhere.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/need_kubernetes-light.svg" alt="One Kubernetes cluster stretched across three sites, A, B and C, in three lanes, with one control plane member and its etcd vote at each site. The members keep etcd in step over the wide-area link. The link to site C drops. Sites A and B still hold 2 of 3 votes, a majority, so they keep working and accept changes. Site C holds 1 of 3 votes, so its member is frozen: no deploys and no rescheduling. The workers at site C keep running their pods. After 5 minutes, by default, the control plane at A and B treats site C's pods as lost and starts replacement pods at sites A and B if they have room." width="760" height="366" loading="lazy" />
+  <img class="fig-l" src="/diagrams/need_kubernetes-light.svg" alt="One Kubernetes cluster stretched across three sites, A, B and C, in three lanes, with one control plane member and its etcd vote at each site. The members keep etcd in step over the wide-area link. The link to site C drops. Sites A and B still hold 2 of 3 votes, a majority, so they keep working and accept changes. Site C holds 1 of 3 votes, so its member is frozen: no deploys and no rescheduling. The workers at site C keep running their pods. After the default 300-second toleration for an unreachable node expires, the control plane at A and B can evict site C's pods, and their workload controllers create replacements at sites A and B if they have room." width="760" height="366" loading="lazy" />
   <img class="fig-d" src="/diagrams/need_kubernetes-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
   <figcaption>The two sites that can still reach each other hold the majority and keep working. Site C keeps its running pods but can change nothing until the link returns.</figcaption>
 </figure>
 
-The rule: keep each cluster inside one site with a reliable local network. Sites that lose their links get their own independent setup, one host or one small cluster each. [The Edge Hardware manual](/docs/edge_hardware/) covers the hardware at those sites.
+The rule: when a site must keep operating while its link is down, give it its own independent control plane, one host or one small cluster each. A single cluster can span well-connected failure zones within a region, but design its quorum, API endpoints, storage and workload placement for the failures it must survive; the Kubernetes guidance on running in multiple zones recommends spreading control plane members across at least three zones. [The Edge Hardware manual](/docs/edge_hardware/) covers the hardware at those sites.
 
 ## The Alternatives and When Each One Wins
 
@@ -135,7 +135,7 @@ K3s is a certified Kubernetes distribution in one binary under 100 MB. A single 
 K3s is still Kubernetes, with the same release cadence and upgrade arithmetic. What shrinks is the install and the number of parts. Manifests, Helm charts and skills work unchanged.
 
 - **Pick it when** you need the Kubernetes API (a mandate, a chart, an operator) on small hardware, or each edge site gets its own one-node or three-node cluster ([the Edge Hardware manual](/docs/edge_hardware/#join-an-edge-node-with-k3s) shows how to join nodes).
-- **Outgrow it when** you need vendor support, a feature K3s leaves out, or a managed control plane. The move is a change of distribution, not a rewrite.
+- **Reassess it when** you need a managed control plane, a feature K3s leaves out, or a support arrangement your present installation does not provide. Commercial K3s support exists, so compare its supported versions and configurations before you treat a change of distribution as necessary. If you do move, it is a change of distribution, not a rewrite.
 
 ### Compare the Options
 
@@ -147,8 +147,8 @@ K3s is still Kubernetes, with the same release cadence and upgrade arithmetic. W
 | Hosts with Ansible | 2 to about 10 | No, by hand or script | Yes, hosts are independent | OS, engine, playbooks |
 | Nomad | Many | Yes | Clients keep running; servers need quorum in a region | Servers and clients |
 | Managed or serverless | Provider's | Yes | No, needs the provider | Mostly the provider's |
-| K3s per site | 1 to a few per site | Yes, with 3 or more nodes | Yes, one cluster per site | Kubernetes cadence |
-| Full Kubernetes | Many | Yes | Only inside one site | Cluster and every add-on |
+| K3s per site | 1 to a few per site | Yes, while the server and spare capacity remain; local volumes can pin a workload. Control plane HA with embedded etcd needs at least 3 servers | Yes, one cluster per site | Kubernetes cadence |
+| Full Kubernetes | Many | Yes | The majority side keeps changing state; isolated sites need their own clusters to stay autonomous | Cluster and every add-on |
 
 ## When Kubernetes Is the Right Answer
 
@@ -189,7 +189,7 @@ These habits cost little on one host, and they make a later move to Nomad or Kub
 
 ### Map a Compose File to Kubernetes
 
-A Compose file written with these habits is a fair starting point for Kubernetes manifests. This one runs a web service and a database, with a health check, restart policies, a secret and a named volume:
+A Compose file written with these habits is a fair starting point for Kubernetes manifests. This one runs a web service and a database, with a health check, restart policies, a secret and a named volume. `POSTGRES_DB` makes the database image create the `shop` database, but only when it initializes an empty volume. The web service's database credentials are left out to keep the mapping short; in a real file, pass them the way your application reads them, for example as a second secret:
 
 ```yaml
 services:
@@ -209,6 +209,7 @@ services:
     image: docker.io/library/postgres:17
     restart: unless-stopped
     environment:
+      POSTGRES_DB: shop
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets:
       - db_password
@@ -235,9 +236,11 @@ Each Compose key has a Kubernetes counterpart:
 | `ports` | A Service, plus an Ingress or Gateway API route for outside traffic |
 | `environment` | `env` in the container spec, or a ConfigMap |
 | `secrets` | A Secret mounted as a file |
-| `healthcheck` | A readiness probe and a liveness probe |
-| `restart: unless-stopped` | The Deployment default; pods restart when they exit |
+| `healthcheck` | A readiness, liveness or startup probe, chosen by what the check proves |
+| `restart: unless-stopped` | Deployment pods use `restartPolicy: Always`, and the controller keeps the requested replica count. To stop the workload on purpose, change its desired state, for example by scaling to zero replicas |
 | Named volume `db-data` | A PersistentVolumeClaim, usually with a StatefulSet |
+
+Translate each health check by its purpose. A readiness probe takes a pod out of traffic; a liveness probe restarts its container. A dependency outage can make a service unready without making a restart useful, so use a liveness probe only for a condition that restarting that container fixes.
 
 Kompose, a Kubernetes project tool, converts a Compose file into manifests. Its documentation says the result is not always one-to-one, so read and test what it writes:
 
@@ -290,7 +293,9 @@ files and images to a site whenever its link is up.
 - A site needs more than one server, or we run more than ten services.
 - A second team deploys, or a customer requires Kubernetes.
 - Otherwise at the review on 2027-12-13.
-If a trigger fires, the next step is a single-node K3s cluster per site.
+If a trigger fires, repeat the comparison against the new requirement.
+Test the smallest option that meets each site's capacity, availability
+and staffing needs, then record the new decision.
 ```
 
 ## When It Breaks
@@ -335,14 +340,17 @@ Fix: replace custom parts with standard tools (Compose, Quadlet, Ansible, Nomad 
 
 The checklist in short form. Each yes points toward Kubernetes: (1) more than about ten services; (2) two or more teams on the same machines; (3) more than three or four machines at a site; (4) two people with time to run and upgrade a cluster; (5) each cluster inside one site; (6) capacity must follow load automatically; (7) rolling deploys and failover between machines; (8) isolated tenants share machines; (9) Kubernetes skills on hand or in reach; (10) a named problem Kubernetes solves this year.
 
+The counts below are this manual's rough heuristic, a starting point for discussion rather than a decision rule:
+
 | Result | Meaning |
 | --- | --- |
-| 0 to 3 yes | Probably not: one host with Compose or Podman, or hosts with Ansible |
-| 4 to 6 yes | Maybe: K3s, a managed Kubernetes service, or Nomad |
-| 7 to 10 yes | Yes: Kubernetes |
+| 0 to 3 yes | Look first at one host with Compose or Podman, or hosts with Ansible |
+| 4 to 6 yes | Look at K3s, a managed Kubernetes service, or Nomad |
+| 7 to 10 yes | Kubernetes is worth evaluating |
+| No to question 10 | Outweighs any count |
 | Required by a customer or program | Yes, whatever the count |
 | No to question 4 | No self-run control plane |
-| No to question 5 | One independent setup per site |
+| No to question 5 | One independent setup per site that must run through a link outage |
 
 | Fact (checked 2026-12-13) | Value |
 | --- | --- |
@@ -351,7 +359,7 @@ The checklist in short form. Each yes points toward Kubernetes: (1) more than ab
 | Skipping a minor version with kubeadm | Not supported |
 | kubeadm client certificates | 1 year, renewed on control plane upgrade |
 | etcd quorum | More than half: 2 of 3, 3 of 5 |
-| Pods on an unreachable node | Replaced after 300 seconds by default |
+| Pods on an unreachable node | Default toleration of 300 seconds, then eviction; replacement depends on the controller and free capacity (DaemonSets differ) |
 | K3s high-availability servers | Odd number, at least three |
 | Nomad servers per region; license | Three or five; Business Source License 1.1 |
 
@@ -362,7 +370,11 @@ The checklist in short form. Each yes points toward Kubernetes: (1) more than ab
 - [Kubernetes Release Cycle](https://kubernetes.io/releases/release/): about three releases a year.
 - [Upgrading kubeadm Clusters](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/): skipping minor versions is not supported.
 - [Certificate Management with kubeadm](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/): one-year client certificates and renewal on upgrade.
-- [Taints and Tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/): the default 300-second toleration for unreachable nodes.
+- [Taints and Tolerations](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/): the default 300-second toleration for unreachable and not-ready nodes, and the DaemonSet exception.
+- [Running in Multiple Zones](https://kubernetes.io/docs/setup/best-practices/multiple-zones/): one cluster across failure zones in a region, with control plane replicas in at least three zones.
+- [Liveness, Readiness and Startup Probes](https://kubernetes.io/docs/concepts/workloads/pods/probes/): what each probe type does.
+- [SUSE Rancher Prime: K3s](https://documentation.suse.com/en-us/cloudnative/k3s/): the commercially supported K3s offering.
+- [PostgreSQL image on Docker Hub](https://hub.docker.com/_/postgres): `POSTGRES_DB` and initialization of an empty data directory.
 - [Ingress NGINX Retirement](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/): retirement in March 2026.
 - [etcd FAQ](https://etcd.io/docs/v3.6/faq/): quorum, odd member counts, partitions and members spread across data centers.
 - [Podman Quadlet reference](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html): Quadlet files, `[Container]` keys and boot start.

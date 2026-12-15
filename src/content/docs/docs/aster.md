@@ -10,9 +10,9 @@ Download the [Aster PDF](/field-manuals/aster.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-**Aster is an evaluation-stage reference implementation, not a production product.** Its README says so in a banner at the top. As of 2026-12-12 the project has no tagged release, no published container images in a public registry, and no supported production provisioning workflow. This manual therefore teaches you to evaluate Aster in a lab: the problem it addresses, its data model and documented guarantees, how nodes authenticate each other, how data is protected and stored, how exchange happens on contact, and how to run a two-node lab that publishes while disconnected and catches up later. It leaves out application programming against the Rust, C, Go and Python interfaces, the Bluetooth Low Energy evaluation adapters, and the wire format. Read [the Event-Driven Architecture manual](/docs/event_driven/) first for delivery guarantees and idempotent consumers; this manual assumes those ideas. You need a Linux or macOS workstation with Git, a Rust toolchain installed through `rustup`, Python 3 and OpenSSL. You need Docker only to try the Compose model.
+Aster is an evaluation-stage data mesh for applications that must write while disconnected and exchange data when nodes meet. **It is a reference implementation, not a production product**, and its README says so in a banner at the top. As of 2026-12-12 the project has no tagged release, no published container images in a public registry, and no supported production provisioning workflow. This manual explains Aster's data guarantees, trust and protection model, storage and contact sequence, then walks through a two-node lab that publishes while disconnected and catches up later. It does not provide a production deployment procedure, and it leaves out application programming against the Rust, C, Go and Python interfaces, the Bluetooth Low Energy evaluation adapters, and the wire format. Read [the Event-Driven Architecture manual](/docs/event_driven/) first for delivery guarantees and idempotent consumers; this manual assumes those ideas.
 
-The manual was written against the `main` branch of [`defenseunicorns/aster`](https://github.com/defenseunicorns/aster) at commit `4e5be6c` (2026-12-11), workspace version **0.1.0-alpha.1**, licensed under **Apache-2.0**. Defense Unicorns publishes the repository. The repository pins Rust **1.97.1** (minimum supported Rust 1.91), Iroh **1.6.0** and redb **5.0.1**. Every command, flag, default and status statement was checked against the project's README, documentation, changelog and source on 2026-12-12; anything the project lists as open or planned is marked that way here. To see Aster work, go to [Run a Two-Node Lab](#run-a-two-node-lab). To decide whether it fits your problem, read [What It Is](#what-it-is) and [Choosing Aster](#choosing-aster). If something fails, go to [When It Breaks](#when-it-breaks). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+The manual was written against the `main` branch of [`defenseunicorns/aster`](https://github.com/defenseunicorns/aster) at commit `4e5be6c` (2026-12-11), workspace version **0.1.0-alpha.1**, licensed under **Apache-2.0**. Defense Unicorns publishes the repository. Every command, flag, default and status statement was checked against the project's README, documentation, changelog and source on 2026-12-12; anything the project lists as open or planned is marked that way here. For the lab you need a Linux or macOS workstation with Git, a Rust toolchain installed through `rustup`, Python 3 and OpenSSL; you need Docker only for the Compose model. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
 ## What It Is
 
@@ -28,7 +28,7 @@ Here is a concrete example. Two laptops, A and B, each run an Aster node. While 
   <figcaption>Publish stops at the local node and its mesh.redb store, so it succeeds with no network. Delivery happens later, when the nodes meet directly or through a relay that forwards items it cannot read.</figcaption>
 </figure>
 
-The rest of the manual depends on a few terms, all from the project's [core concepts](https://github.com/defenseunicorns/aster/blob/main/docs/concepts.md):
+The rest of the manual depends on a few terms, all from the project's [core concepts](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/concepts.md):
 
 | Term | Meaning |
 | --- | --- |
@@ -131,11 +131,11 @@ One rule about restores matters more than any other: publisher counters must nev
 
 ## What Happens When Two Nodes Meet
 
-Everything so far happens on one node. When two nodes meet, they work in this order, from the [architecture document](https://github.com/defenseunicorns/aster/blob/main/docs/architecture.md):
+Everything so far happens on one node. When two nodes meet, they work in this order, from the [architecture document](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/architecture.md):
 
 1. **Authenticate the carrier.** Iroh connects to the exact configured endpoint over a direct path or a pinned relay.
 2. **Authenticate the mission.** The hybrid handshake proves each side's mission ID. Neither side discloses inventory before this succeeds.
-3. **Reconcile controls.** The nodes exchange missing grants, revocations and rekeys, and commit them in chain order, with no gaps, before any data moves. A revocation therefore takes effect before the revoked node can fetch anything new.
+3. **Reconcile controls.** The nodes exchange missing grants, revocations and rekeys, and commit them in chain order, with no gaps, before any data moves. A node applies the contiguous control records available to it before it admits data in that contact, and after it applies a revocation it rejects that identity. A disconnected node that has not yet received the revocation cannot enforce it.
 4. **Exchange receive interests.** Each side states which topics and scopes it wants, inside the protected session. An empty interest means receive nothing, not everything.
 5. **Find the difference.** The nodes compare inventories with Negentropy, a range-based set reconciliation protocol. It finds the items one side lacks without either side listing everything it holds. The comparison does not use timestamps, so clocks do not matter.
 6. **Transfer and admit.** Missing items move in bounded pages. With a content grant, the receiver verifies the source signature and admits the item for applications. With only a route grant, it keeps the exact protected bytes for forwarding.
@@ -149,7 +149,7 @@ This order has two consequences for operators:
 
 ## Relays, Direct Connections and Discovery
 
-A contact needs a network path. Aster offers several, each with a stated boundary from the [carriers and contacts guide](https://github.com/defenseunicorns/aster/blob/main/docs/transports.md):
+A contact needs a network path. Aster offers several, each with a stated boundary from the [carriers and contacts guide](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/transports.md):
 
 | Path | How It Works | Boundary |
 | --- | --- | --- |
@@ -178,7 +178,13 @@ Change into it:
 $ cd aster
 ```
 
-The repository's `rust-toolchain.toml` pins Rust 1.97.1, so `rustup` installs that toolchain on the first build. Build the `aster` node command:
+A clone checks out the default branch, which keeps moving on an unreleased project. Check out the revision this manual describes, so the flags, dependencies and output match:
+
+```console
+$ git checkout --detach 4e5be6cdf75366f39798926a53673ab154e70546
+```
+
+At that revision the repository's `rust-toolchain.toml` pins Rust 1.97.1 (minimum supported Rust 1.91), so `rustup` installs that toolchain on the first build. The workspace also pins Iroh 1.6.0 and redb 5.0.1. Build the `aster` node command:
 
 ```console
 $ cargo build --locked -p aster-node --bin aster
@@ -368,7 +374,7 @@ Compare it with a value you obtained and reviewed separately. If they match, ins
 $ sudo apt install ./aster_<version>_<arch>.deb curl openssl
 ```
 
-The service `aster-agent.service` installs stopped and disabled. Configuration lives in `/etc/aster/agent.json`, with the API on `127.0.0.1:8181`, an unauthenticated health listener on `127.0.0.1:8182`, and the mesh on UDP 8183. Before you validate, create the application token, install the mission credential and edit `agent.json`, as steps 2 to 4 of the [operator guide](https://github.com/defenseunicorns/aster/blob/main/docs/operator-guide.md) describe. Then validate the configuration. No output and exit status 0 mean it passed:
+The service `aster-agent.service` installs stopped and disabled. Configuration lives in `/etc/aster/agent.json`, with the API on `127.0.0.1:8181`, an unauthenticated health listener on `127.0.0.1:8182`, and the mesh on UDP 8183. Before you validate, create the application token, install the mission credential and edit `agent.json`, as steps 2 to 4 of the [operator guide](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/operator-guide.md) describe. Then validate the configuration. No output and exit status 0 mean it passed:
 
 ```console
 $ sudo -u aster /usr/bin/aster-agent --check-config /etc/aster/agent.json
@@ -396,7 +402,7 @@ The operator guide owns the full sequence of token, credential, peer and data ch
 
 ### With Docker Compose
 
-Choose this when a site already runs Docker Engine on Linux and can manage immutable, file-backed credential generations (a credential generation is one complete, versioned set of credential files). The project ships its own model, [`docker/compose-agent/compose.yaml`](https://github.com/defenseunicorns/aster/blob/main/docker/compose-agent/compose.yaml), with a canonical [Compose operator procedure](https://github.com/defenseunicorns/aster/blob/main/docs/release/docker-compose.md). Use those rather than a hand-written file, because the shipped file contains the credential checks. The commands below run from the directory that holds `compose.yaml`. The model defines four services:
+Choose this when a site already runs Docker Engine on Linux and can manage immutable, file-backed credential generations (a credential generation is one complete, versioned set of credential files). The project ships its own model, [`docker/compose-agent/compose.yaml`](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docker/compose-agent/compose.yaml), with a canonical [Compose operator procedure](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/release/docker-compose.md). Use those rather than a hand-written file, because the shipped file contains the credential checks. The commands below run from the directory that holds `compose.yaml`. The model defines four services:
 
 | Service | Role |
 | --- | --- |
@@ -457,7 +463,7 @@ Nodes negotiate the highest protocol version both support on each contact, so Ev
 
 The project does not yet supply a tested method to back up and restore a node's application state. Its Compose procedure says not to claim recovery from copied state until one exists. It documents only backup of a Compose credential generation: stop the agent, copy, checksum and encrypt the generation directory, and test the restore.
 
-Never copy `mesh.redb` while the agent runs. Restoring an old store under the same identity can roll back publisher counters (see [Where a Node Stores Its Data](#where-a-node-stores-its-data)), so you reprovision a node that loses its store. In practice the other nodes are your copy: anything a peer holds returns on the next contact. [The Backup and Recovery manual](/docs/backup_recovery/) covers restore testing in general.
+Never copy `mesh.redb` while the agent runs. Restoring an old store under the same identity can roll back publisher counters (see [Where a Node Stores Its Data](#where-a-node-stores-its-data)), so you reprovision a node that loses its store. After you reprovision it and recreate the grants and subscriptions it needs, the node may recover eligible items that peers still retain. That recovery depends on contact, authorization, retention and capacity. It does not restore the lost node's complete operational state, and it does not replace a tested backup procedure. [The Backup and Recovery manual](/docs/backup_recovery/) covers restore testing in general.
 
 ### Check the Security Boundaries
 
@@ -526,7 +532,7 @@ Symptom: `Numbered publication failed: permission_denied`. Cause: the mission bu
 
 ### Every New Publish Fails Because the Journal Has Pending Work
 
-Symptom: after a failed publish, `asterctl publish` refuses with `journal contains pending work; use publication-recover, then publication-retry or publication-abandon`. Cause: the journal keeps the earlier intent so that it is never silently lost or duplicated. It holds at most eight unacknowledged entries. Inspect it:
+Symptom: after a failed publish, `asterctl publish` refuses with `journal contains pending work; use publication-recover, then publication-retry or publication-abandon`. Cause: the journal keeps the earlier intent so that it is never silently lost or duplicated, and it blocks new publication while that intent is pending. Inspect it:
 
 ```console
 $ ./target/debug/asterctl --token-file <token-file> --port <port> publication-recover --journal <journal> --client-id <client-id>
@@ -539,6 +545,14 @@ $ ./target/debug/asterctl --token-file <token-file> --port <port> publication-ab
 ```
 
 Do not delete or reinitialize the journal to get past this error; that loses the record of what was sent.
+
+A full journal is a different condition from a pending one. Each journal retains at most eight entries, and a committed publication keeps its entry until you acknowledge it, so repeated successful publishing also fills the journal. For each committed publication, handle the recovered result idempotently in your application, then release its journal capacity:
+
+```console
+$ ./target/debug/asterctl --token-file <token-file> --port <port> publication-ack --journal <journal> --client-id <client-id> --sequence <n>
+```
+
+Abandon only an intent that should not be retried.
 
 ### The Agent Exits Because the Bundle Is Readable by Others
 
@@ -642,6 +656,7 @@ Commands, run from the repository directory for a source build (prefix `./target
 | `asterctl ... subscribe --scope <s> --journal <j> --client-id <id> --operation-key <k> <topic>` | Create the receive interest |
 | `asterctl ... subscriptions` | List the node's Event subscriptions |
 | `asterctl ... publication-recover` / `publication-retry` / `publication-abandon` | Resolve pending journal entries |
+| `asterctl ... publication-ack --journal <j> --client-id <id> --sequence <n>` | Release a handled committed entry's journal capacity |
 | `sudo -u aster /usr/bin/aster-agent --check-config /etc/aster/agent.json` | Validate the Debian package configuration |
 | `curl --fail --silent --output /dev/null http://127.0.0.1:8182/readyz` | Local readiness check |
 | `docker compose -f compose.yaml config --quiet` | Render the Compose model |
@@ -661,15 +676,15 @@ Commands, run from the repository directory for a source build (prefix `./target
 ## Sources
 
 - [Aster repository and README](https://github.com/defenseunicorns/aster): evaluation-stage status, data classes, the current implementation boundary, integration surfaces and the Apache-2.0 license.
-- [Core concepts](https://github.com/defenseunicorns/aster/blob/main/docs/concepts.md): items, topics and scopes, publish semantics, query versus subscription, causality, TTL, priority, emission policy and the rollback rule.
-- [Architecture](https://github.com/defenseunicorns/aster/blob/main/docs/architecture.md): the runtime trust path, the contact sequence, Negentropy reconciliation and the identity and authorization layers.
-- [Security architecture and threat model](https://github.com/defenseunicorns/aster/blob/main/docs/security.md): source protection, security profiles, provisioning custody, relay roles and open production gates.
-- [Carriers and contacts](https://github.com/defenseunicorns/aster/blob/main/docs/transports.md): direct Iroh, the controlled relay, nearby discovery bounds and carrier status.
-- [Capability tour](https://github.com/defenseunicorns/aster/blob/main/docs/quickstart/capability-tour.md): the two-node, relay and control tours and their expected output.
-- [Operator guide](https://github.com/defenseunicorns/aster/blob/main/docs/operator-guide.md): the Debian package and Compose runbooks, peers, subscriptions, journals and Blob checks.
-- [Docker Compose container delivery](https://github.com/defenseunicorns/aster/blob/main/docs/release/docker-compose.md): image import and verification, credential generations, activation, backup scope and disconnected transfer.
-- [asterctl README](https://github.com/defenseunicorns/aster/blob/main/crates/asterctl/README.md): CLI commands, options and defaults.
-- [Changelog](https://github.com/defenseunicorns/aster/blob/main/CHANGELOG.md): unreleased breaking changes and security fixes.
+- [Core concepts](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/concepts.md): items, topics and scopes, publish semantics, query versus subscription, causality, TTL, priority, emission policy and the rollback rule.
+- [Architecture](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/architecture.md): the runtime trust path, the contact sequence, Negentropy reconciliation and the identity and authorization layers.
+- [Security architecture and threat model](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/security.md): source protection, security profiles, provisioning custody, relay roles and open production gates.
+- [Carriers and contacts](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/transports.md): direct Iroh, the controlled relay, nearby discovery bounds and carrier status.
+- [Capability tour](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/quickstart/capability-tour.md): the two-node, relay and control tours and their expected output.
+- [Operator guide](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/operator-guide.md): the Debian package and Compose runbooks, peers, subscriptions, journals and Blob checks.
+- [Docker Compose container delivery](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/docs/release/docker-compose.md): image import and verification, credential generations, activation, backup scope and disconnected transfer.
+- [asterctl README](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/crates/asterctl/README.md): CLI commands, options and defaults.
+- [Changelog](https://github.com/defenseunicorns/aster/blob/4e5be6cdf75366f39798926a53673ab154e70546/CHANGELOG.md): unreleased breaking changes and security fixes.
 - [Iroh documentation](https://www.iroh.computer/docs): the QUIC peer-to-peer carrier and its endpoint identity.
 - [Negentropy](https://github.com/hoytech/negentropy): the range-based set reconciliation protocol.
 - [redb](https://github.com/cberner/redb): the embedded database behind each node's store.

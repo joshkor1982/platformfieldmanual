@@ -434,6 +434,19 @@ exporters:
       ca_file: /etc/otelcol-contrib/ca.pem
 ```
 
+Declaring the exporter is not enough: a component does nothing until a pipeline names it. Add it to the traces pipeline beside `debug`, so you still see local output while you test the backend:
+
+```yaml
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [debug, otlp_http/upstream]
+```
+
+Validate the file again with `otelcol-contrib validate --config=collector.yaml`, then stop the running Collector and start it with the new file.
+
 Certificate trust, hostname and authentication are the most common first failures. [The TLS Certificates manual](/docs/tls_certificates/) covers reading TLS (Transport Layer Security) errors, and [the cert-manager manual](/docs/cert_manager/) covers renewing certificates.
 
 Send one synthetic span, find it through the backend's query interface and record how long it took to appear. If it does not appear, check each hop in order:
@@ -446,6 +459,8 @@ Send one synthetic span, find it through the backend's query interface and recor
 6. The query's time window and filters.
 
 Check clock skew before you conclude data was lost. A span stamped in the future or far in the past falls outside the time window you are looking at.
+
+Once the span arrives in the backend, remove `debug` from the pipeline's exporters if you no longer need the local copy.
 
 Telemetry reveals service names, routes and topology even without request bodies, so restrict who can read the Collector's configuration, logs and debug output.
 
@@ -485,7 +500,7 @@ The queue settings that matter, with their defaults in 0.166.0:
 | `sending_queue.storage` | none | Storage extension ID. Setting it makes the queue persistent and replaces the in-memory queue. |
 | `retry_on_failure.max_elapsed_time` | `300s` | How long to retry one batch. `0` never gives up. |
 
-Data rejected before it enters the queue never reaches the retry logic. The Collector counts it in `otelcol_exporter_enqueue_failed_*` and drops it.
+Data rejected before it enters the queue never reaches the exporter's retry logic. The Collector counts it in `otelcol_exporter_enqueue_failed_*` and returns the error upstream. Whether that data is lost depends on what is upstream: the OTLP receiver passes a retryable error back to the sender, which can retry, while an asynchronous processor or a sender whose own buffer is full drops it.
 
 The persistent queue uses the `file_storage` extension, which is in Contrib, not Core. Its directory must exist before the Collector starts unless you set `create_directory: true`. For the packaged service, create the directory owned by the service user so nothing else can read the queued telemetry:
 
@@ -596,7 +611,7 @@ OTEL_TRACES_SAMPLER=parentbased_traceidratio
 OTEL_TRACES_SAMPLER_ARG=0.1
 ```
 
-**Tail sampling** decides after the trace completes, in the Collector, so it can keep every trace with an error or high latency. It costs memory, because the Collector holds spans until it decides. The `tail_sampling` processor waits `decision_wait` (default 30s) and holds up to `num_traces` (default 50,000) traces. This policy set keeps errors and slow requests and samples the rest:
+**Tail sampling** decides later, in the Collector. It waits for a decision window and evaluates the spans received so far, so it can keep traces whose error or high latency is visible before that decision, within the Collector's capacity and routing limits. It cannot recover traces the SDK never sent: with the 10 percent head sampling above, most traces never reach the Collector. To keep all error traces, send every candidate trace to the tail-sampling tier. Tail sampling costs memory, because the Collector holds spans until it decides. The `tail_sampling` processor waits `decision_wait` (default 30s) and holds up to `num_traces` (default 50,000) traces. This policy set keeps errors and slow requests and samples the rest:
 
 ```yaml
 processors:
@@ -673,7 +688,7 @@ Alert on these metrics. By default the Collector publishes counter names without
 | `otelcol_exporter_sent_spans` | Follows accepted spans | Flat while accepted spans rise |
 | `otelcol_exporter_send_failed_spans` | Zero or brief spikes | Sustained rate: backend unreachable or rejecting |
 | `otelcol_exporter_queue_size` versus `otelcol_exporter_queue_capacity` | Far below capacity | Approaches capacity: data will soon be dropped |
-| `otelcol_exporter_enqueue_failed_spans` | Zero | Any increase: data was dropped |
+| `otelcol_exporter_enqueue_failed_spans` | Zero | Any increase: requests were refused by the exporter queue; check whether senders retried successfully |
 
 The same names exist with `metric_points` and `log_records` in place of `spans`. Collector v0.148.0 changed the service labels on this endpoint from `service.name` style to `service_name` style, so dashboards built on older versions may need their label names updated.
 
@@ -809,9 +824,9 @@ A rising failure count with HTTP 401 or 403 in the log is credentials. Connectio
 
 **Symptom:** log lines containing `sending queue is full`, and a rising `otelcol_exporter_enqueue_failed_spans`.
 
-**Likely causes:** the backend is down or slower than the inflow, and the queue reached `queue_size`. Data arriving now is dropped.
+**Likely causes:** the backend is down or slower than the inflow, and the queue reached `queue_size`. Data arriving now is refused at the queue; it is lost unless the sender retries it successfully.
 
-**Check:** compare `otelcol_exporter_queue_size` with `otelcol_exporter_queue_capacity`, and read the exporter errors for the backend's state.
+**Check:** compare `otelcol_exporter_queue_size` with `otelcol_exporter_queue_capacity`, and read the exporter errors for the backend's state. The enqueue-failure counter does not count permanently missing telemetry; measure final loss with identifiable test events, as [Test Outage Recovery](#test-outage-recovery) does.
 
 **Fix:** fix the backend first. Then size the queue from [Size the Queue for a Long Outage](#size-the-queue-for-a-long-outage), or set `block_on_overflow: true` if you prefer to push back on senders instead of dropping data.
 

@@ -14,7 +14,7 @@ Download the [How DNS Works PDF](/field-manuals/how_dns_works.pdf) for offline u
 - `dig +trace <name>`: walks from the root servers down to the servers that own the name, without your resolver's cache. Shows where a delegation breaks.
 - `resolvectl query <name>` on Linux with systemd-resolved (the local resolver service on many systemd distributions), `getent hosts <name>` on any Linux, `dscacheutil -q host -a name <name>` on macOS: what applications on this host get, including the hosts file.
 - `kubectl exec -n <namespace> <pod> -- nslookup <name>`: what a pod gets. Needs a cluster, and `nslookup` in the container image.
-- **Propagation is caching.** A change is live on the authoritative servers at once. Everyone else sees it when their cached copy expires, after at most the record's old TTL (time to live).
+- **Propagation is caching.** A change must first reach every authoritative server. Resolvers that cached the old answer keep using it for its remaining TTL (time to live), and application caches, open connections and serve-stale policies can stretch that further, so keep the old address serving for an overlap.
 :::
 
 ## About This Manual
@@ -33,7 +33,7 @@ DNS (the Domain Name System) turns a name such as `www.example.org` into data a 
 
 A browser opens `https://www.example.org/`. Here is the lookup:
 
-1. **The application asks the operating system.** The browser calls the system resolver library, for example `getaddrinfo()`. It does not speak DNS itself.
+1. **The application asks the operating system.** In this example, the browser uses the operating system's resolver library, for example `getaddrinfo()`. Some applications, including browsers configured for DNS over HTTPS, use their own resolver instead; [Encrypted DNS: DoT and DoH](#encrypted-dns-dot-and-doh) explains that path.
 2. **The stub resolver checks local sources.** The library and any local resolver service form the **stub resolver**, a small client that cannot find names on its own. It checks the hosts file (`/etc/hosts`) and its cache. If either has the answer, the lookup ends here.
 3. **The stub asks a recursive resolver.** It sends one question to the server in its configuration, such as the office DNS server or a cloud provider's resolver. A **recursive resolver** does the remaining work and returns a final answer.
 4. **The recursive resolver asks a root server.** The root does not know `www.example.org`. It returns a **referral**: the servers for `org`, the top-level domain (TLD).
@@ -73,7 +73,7 @@ www.example.org.	300	IN	A	<address>
 ;; Received 76 bytes from <address>#53(katelyn.ns.cloudflare.com) in 28 ms
 ```
 
-Read it in four blocks: your resolver listed the 13 root servers, `a` to `m`; a root server referred `dig` to the `.org` servers; a `.org` server referred it to the `example.org` servers; one of those answered. The second column is the TTL. If the trace stops after the first block, your local resolver did not return the root list, as some VPN (virtual private network) and container resolvers do not. Name one that does: `dig +trace @<resolver> <name>`.
+Read it in four blocks: your resolver listed the 13 root servers, `a` to `m`; a root server referred `dig` to the `.org` servers; a `.org` server referred it to the `example.org` servers; one of those answered. The second column is the TTL. If no root list appears, your configured resolver did not return one, as some VPN (virtual private network) and container resolvers do not; name one that does with `dig +trace @<resolver> <name>`. The `@<resolver>` applies only to that first root lookup, because `dig` sends every later query to the authoritative servers directly. If the root list appears but the trace then stalls, look at the server it was asking next and check that this host may send DNS traffic directly to the internet.
 
 ## Who Answers: Recursive and Authoritative Servers
 
@@ -146,7 +146,7 @@ A CNAME says "this name is another name; ask about that one". Three rules follow
 
 ## Caching, TTLs and Propagation
 
-Caching makes DNS fast and makes changes slow to appear. Each cache counts a record's TTL down and must ask again at zero. When people say a change is "propagating", nothing is being pushed. The authoritative servers serve the new record at once; resolvers that cached the old one keep it until their copy expires. `dig` shows the remaining seconds in the second column, and [the lab](#watch-a-cached-answer-count-down) shows it counting down.
+Caching makes DNS fast and makes changes slow to appear. Each cache counts a record's TTL down and must ask again at zero. When people say a change is "propagating", nothing is being pushed to resolvers. The change must first reach the authoritative servers, which can take a zone reload or a transfer to secondary servers; resolvers that cached the old record keep it for its remaining TTL. Some resolvers also serve expired data while they cannot reach the authoritative servers (RFC 8767), and applications and open connections can hold an old address longer. `dig` shows the remaining seconds in the second column, and [the lab](#watch-a-cached-answer-count-down) shows it counting down.
 
 ### Negative Caching
 
@@ -159,8 +159,8 @@ The trap: someone asks for `new.example.org` before you create it, and the SOA m
 When you move a service to a new address, the TTL decides how long clients keep using the old one:
 
 1. At least one old TTL before the move, lower the TTL to 300 or 60 seconds, so every cache picks up the short value.
-2. Make the change. Clients move within the short TTL.
-3. Keep the old address serving for a while, because some clients ignore TTLs.
+2. Make the change and confirm that every authoritative server serves it. Most clients move within the short TTL.
+3. Keep the old address serving for a while, because application caches, open connections and some clients ignore TTLs.
 4. When the new address is stable, raise the TTL again, for example to 3600. Short TTLs mean more queries and more waiting on lookups.
 
 ### Caches That Do Not Follow the TTL
@@ -404,7 +404,7 @@ $ docker logs dnsguide-parent 2>&1 | grep www
 [INFO] 10.53.0.12:41659 - 39745 "A IN www.example.org. udp 44 false 1232" NOERROR qr,aa,rd 104 0.00005325s
 ```
 
-If you changed `www` in the parent zone now, the resolver's clients would see the old address for up to 45 more seconds. That is propagation.
+That cached copy is what propagation means. To watch a change move through it, edit the record, increase the zone's SOA serial, and wait for CoreDNS to reload the zone (its `file` plugin checks for a new serial once a minute by default). Query the parent directly to confirm it serves the new answer, then compare the resolver. Measure how long the resolver keeps the old answer from the TTL it shows, not from the moment you edited the file.
 
 ### See a Negative Answer and Its SOA
 
@@ -433,7 +433,7 @@ $ docker run --rm --network dnsguide dnsguide-dig:local dig +noall +authority @1
 example.org.		20	IN	SOA	ns1.example.org. hostmaster.example.org. 2026121301 3600 600 86400 30
 ```
 
-If you added `nosuch` to the zone now, the resolver would keep answering `NXDOMAIN` for up to 20 more seconds.
+If you added `nosuch` to the zone, increased the serial and the parent reloaded it, the resolver would keep answering `NXDOMAIN` from its cache until that TTL ran out.
 
 ### Remove the Lab
 
@@ -509,13 +509,13 @@ The first request takes seconds and later ones are fast. Likely causes, in order
 $ time getent ahosts www.example.org
 ```
 
-Query the resolver for the AAAA record. A fast A query and a slow AAAA query points at IPv6:
+Query the resolver for the AAAA record. A fast A query and a slow AAAA query mean the two record types are handled differently somewhere on the path; that alone does not prove an IPv6 transport fault, because an AAAA query can travel over IPv4:
 
 ```console
 $ dig AAAA @<resolver> www.example.org
 ```
 
-Remove or repair the unreachable resolver, and reduce search list queries as in [Why `ndots:5` Multiplies Lookups](#why-ndots5-multiplies-lookups). For AAAA timeouts, fix the firewall or device that drops them; as a stopgap on glibc hosts, `options single-request-reopen` in `resolv.conf` sends the A and AAAA queries one after the other.
+Remove or repair the unreachable resolver, and reduce search list queries as in [Why `ndots:5` Multiplies Lookups](#why-ndots5-multiplies-lookups). To separate the record type from the transport, repeat the same query with `dig -4` and `dig -6` against a resolver reachable over both, and check DNS filtering and resolver logs. For AAAA timeouts, fix the firewall or device that drops them; as a stopgap on glibc hosts, `options single-request-reopen` in `resolv.conf` sends the A and AAAA queries one after the other.
 
 ### SERVFAIL for a Name That Should Work
 
@@ -525,13 +525,13 @@ The resolver tried and could not answer. Likely causes, in order: its upstream o
 $ dig +cd @<resolver> www.example.org
 ```
 
-If `+cd` returns an answer and a normal query returns `SERVFAIL`, the DNSSEC chain is broken. Newer `dig` versions also print an `EDE` line (Extended DNS Error, RFC 8914), such as `EDE: 9 (DNSKEY Missing)`. Only the zone owner can fix the signatures or the parent's fingerprint record. If `+cd` fails too, follow the delegation without a cache:
+If `+cd` returns an answer and a normal query returns `SERVFAIL`, DNSSEC validation failed. Newer `dig` versions also print an `EDE` line (Extended DNS Error, RFC 8914), such as `EDE: 9 (DNSKEY Missing)`. Before you blame the zone, compare another trusted validating resolver, read the resolver's logs, and check the failing resolver's clock and trust anchors, because a wrong clock or trust anchor fails validation locally. When those checks point at the zone's data, ask the zone operator to fix the signatures or the parent's fingerprint record. If `+cd` fails too, follow the delegation without a cache:
 
 ```console
 $ dig +trace www.example.org
 ```
 
-The trace stops at the broken step. Servers that time out, or answer without the `aa` flag, mean a broken delegation: correct the NS and glue records at the parent, usually through the domain registrar. If the trace works but your resolver fails, the resolver or its upstream is at fault; for CoreDNS, see [Every Outside Name Returns SERVFAIL](/docs/coredns/#every-outside-name-returns-servfail).
+The trace stops at the broken step. A referral normally has no `aa` flag, so read its NS and glue records, then query the delegated server directly. A delegated server that does not answer, or does not serve the child zone, indicates a broken delegation: correct the NS and glue records at the parent, usually through the domain registrar. A timeout alone can also be a network-path failure. If the trace works but your resolver fails, the resolver or its upstream is at fault; for CoreDNS, see [Every Outside Name Returns SERVFAIL](/docs/coredns/#every-outside-name-returns-servfail).
 
 ### The Old Address Will Not Go Away
 
@@ -569,7 +569,7 @@ The record is in your DNS provider or zone file, and clients get `NXDOMAIN`. Lik
 $ dig @<resolver> www.example.org | grep -E 'status|SOA'
 ```
 
-If the SOA names a primary server that differs from what `dig +short NS example.org` lists, the client asks the wrong servers: fix the delegation or the client's split DNS routing. If it is the right zone, the denial is cached for the SOA's TTL; wait or flush as in the previous section. To rule out a search domain, retry with the full name and a trailing dot. In Kubernetes, also see [Pods Cannot Resolve Service Names](/docs/coredns/#pods-cannot-resolve-service-names).
+Compare the SOA owner name, serial and response with direct answers from the expected authoritative servers and with the parent's delegation. The SOA's primary-server field need not appear in the zone's NS records (a hidden primary is a valid design), so that difference alone does not prove a wrong view. If the zone or serial differs from what the authoritative servers serve, fix the delegation or the client's split DNS routing. If it is the right zone, the denial is cached for the SOA's TTL; wait or flush as in the previous section. To rule out a search domain, retry with the full name and a trailing dot. In Kubernetes, also see [Pods Cannot Resolve Service Names](/docs/coredns/#pods-cannot-resolve-service-names).
 
 ## Quick Reference
 
@@ -608,6 +608,8 @@ If the SOA names a primary server that differs from what `dig +short NS example.
 - [RFC 7858](https://www.rfc-editor.org/rfc/rfc7858): DNS over TLS on port 853.
 - [RFC 8484](https://www.rfc-editor.org/rfc/rfc8484): DNS over HTTPS.
 - [RFC 8659](https://www.rfc-editor.org/rfc/rfc8659): CAA records and the certificate authority's duty to check them.
+- [RFC 3596](https://www.rfc-editor.org/rfc/rfc3596): AAAA records, and that the queried address family is independent of the DNS transport.
+- [RFC 8767](https://www.rfc-editor.org/rfc/rfc8767): resolvers serving stale cached data when authoritative servers cannot be reached.
 - [RFC 8914](https://www.rfc-editor.org/rfc/rfc8914): Extended DNS Errors, the `EDE` codes `dig` prints.
 - [IANA root servers](https://www.iana.org/domains/root/servers): the 13 named root server authorities.
 - [Kubernetes: DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/): Service names, the pod `resolv.conf`, DNS policies and `dnsConfig`.

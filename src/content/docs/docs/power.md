@@ -58,7 +58,7 @@ Every later section uses a handful of units, defined here once.
 - **Power factor (PF)** is W divided by VA, between 0 and 1. A supply with active power factor correction (active PFC), a circuit that keeps the current in step with the voltage, keeps it near 1; the 80 PLUS efficiency program requires 0.9 or higher.
 - **Watt-hours (Wh) and kilowatt-hours (kWh)** measure energy, power multiplied by time. Batteries are rated in Wh, utility bills in kWh.
 - **Amp-hours (Ah)** measure the charge a battery holds, current multiplied by time. Multiply Ah by the battery's voltage to get Wh.
-- **Hertz (Hz)** measures how many times per second alternating current reverses: 50 or 60.
+- **Hertz (Hz)** measures complete cycles per second. Mains supplies run at 50 or 60 Hz, and the current changes direction twice in each cycle.
 
 For single-phase power:
 
@@ -236,7 +236,7 @@ Read the result when it finishes:
 $ upsc rack-ups@localhost ups.test.result
 ```
 
-A deep test (`test.battery.start.deep`) runs the battery down to recalibrate the runtime estimate and leaves little reserve until it recharges, so run it only in a maintenance window.
+A deep test (`test.battery.start.deep`) discharges the battery further than a quick test and leaves little reserve until it recharges, so run it only in a maintenance window. It is not a universal runtime calibration command: NUT names runtime calibration separately as `calibrate.start`, and what each command does depends on the driver and the UPS. Check the `upscmd -l` list above for the commands your UPS supports, follow the manufacturer's calibration procedure, and confirm what it changes before you rely on the runtime estimate.
 
 ## Survive Generators and Dirty Power
 
@@ -266,10 +266,10 @@ Some sites have no grid. This section covers what you need to plan the kit and b
 Size the inverter's continuous rating above the kit's peak watts and its surge rating above the inrush. Choose a higher bank voltage for larger loads: 600 W is 50 A at 12 V but 12.5 A at 48 V, and lower current means thinner, cooler cables. Size the bank from daily energy and the days of autonomy (how long the kit runs with no charging):
 
 ```text
-Bank energy (Wh) = daily energy (Wh) x days of autonomy / usable depth of discharge
+Bank energy (Wh) = daily energy (Wh) x days of autonomy / (usable depth of discharge x discharge efficiency)
 ```
 
-Usable depth of discharge is the fraction of the bank you plan to use; lead-acid ages fast when discharged deeply, LiFePO4 tolerates more. Take it from the datasheet.
+Usable depth of discharge is the fraction of the bank you plan to use; lead-acid ages fast when discharged deeply, LiFePO4 tolerates more. Take it from the datasheet. Discharge efficiency covers the losses between the battery and the AC load, mainly the inverter; take it from the inverter datasheet.
 
 :::danger
 A battery bank delivers enough current into a short circuit to weld tools and start fires. Every bank needs a fuse or breaker on the positive conductor close to the battery, correctly sized cable and a disconnect. Have a qualified installer build anything larger than a portable power station.
@@ -284,11 +284,11 @@ A panel's watt rating is its output under standard test conditions. Real output 
 ```text
 Daily energy    = 150 W x 24 h                                   = 3,600 Wh
 Panel watts     = 3,600 Wh / (4 sun hours x 0.86 after losses)  = about 1,050 W
-After battery and inverter losses (assume 0.85 combined)        = about 1,240 W
-Bank for 2 days = 3,600 Wh x 2 / 0.8 usable (LiFePO4 assumption) = 9,000 Wh
+After charge and discharge losses (assume 0.85 combined)        = about 1,240 W
+Bank for 2 days = 3,600 Wh x 2 / (0.8 usable x 0.9 discharge)   = 10,000 Wh
 ```
 
-The 4 sun hours, 0.85 and 0.8 are assumptions. Use your site's worst month, not the yearly average. The month with the fewest sun hours decides whether the kit keeps running.
+The 4 sun hours, 0.85, 0.8 (a LiFePO4 depth of discharge) and 0.9 (the inverter's discharge efficiency) are assumptions, and the bank figure has no reserve. Use your site's worst month, not the yearly average. The month with the fewest sun hours decides whether the kit keeps running.
 
 ### Vehicle Power
 
@@ -972,9 +972,11 @@ IATA's passenger guidance (revised 31 March 2026) and the PackSafe guidance of t
 | --- | --- | --- | --- |
 | Up to 100 Wh, in a device | Yes | Yes, fully off | No |
 | Up to 100 Wh, spare | Yes | No | No |
-| Over 100 Wh to 160 Wh, in a device | Yes | Yes | Yes |
+| Over 100 Wh to 160 Wh, in a device | Yes | Yes, fully off | Yes |
 | Over 100 Wh to 160 Wh, spare | Yes, at most two | No | Yes |
 | Over 160 Wh | No: ship as cargo | No | Not applicable |
+
+The IATA guidance also sets conditions the table abbreviates. A device in checked baggage must be completely switched off (not in sleep or hibernation), protected from damage and protected from accidental activation. Each passenger may carry at most 15 portable electronic devices and 20 spare batteries; the airline may approve more.
 
 Power banks now have their own rule. Under the ICAO addendum of 27 March 2026, which IATA applies, a passenger may carry at most two power banks of 100 Wh or less, in carry-on only, and may not recharge them in flight; IATA forbids power banks above 100 Wh. FAA guidance still treats power banks as spare batteries, so the rules differ for a 100 to 160 Wh power bank. Follow the stricter rule on any international trip. The 68th edition of the IATA regulations takes effect on 1 January 2027 with these power bank changes.
 
@@ -1022,7 +1024,7 @@ Causes, most likely first: aged batteries, especially in a warm room; an estimat
 $ upsc rack-ups@localhost | grep -E '^battery\.'
 ```
 
-Run a quick test and read `ups.test.result`. Replace batteries that are past their rated life or fail, then run a deep test in a maintenance window and recompute the low-battery threshold from the measured runtime.
+Run a quick test and read `ups.test.result`. Replace batteries that are past their rated life or fail. Then, in a maintenance window, measure the runtime at your real load, calibrate the estimate if the UPS supports it (see [Test the Battery](#test-the-battery)), and recompute the low-battery threshold from the measured runtime.
 
 ### Hosts Lose Power the Instant Mains Fails
 
@@ -1070,7 +1072,7 @@ Causes, most likely first: the low-battery threshold `override.battery.runtime.l
 $ upsc rack-ups@localhost | grep -E '^battery\.(charge|runtime)'
 ```
 
-If `battery.runtime` on line power is already close to `battery.runtime.low`, the UPS cannot carry this load for the time your shutdown needs. Move load off the UPS or add battery capacity. Lower the threshold only if the slowest shutdown still fits, as [Order the Shutdown: Workloads, Storage, Network](#order-the-shutdown-workloads-storage-network) shows. If the estimate looks wrong, run a deep test in a maintenance window to recalibrate it. If only some secondaries shut down early, check that the switch between them and the primary is on a battery-backed outlet.
+If `battery.runtime` on line power is already close to `battery.runtime.low`, the UPS cannot carry this load for the time your shutdown needs. Move load off the UPS or add battery capacity. Lower the threshold only if the slowest shutdown still fits, as [Order the Shutdown: Workloads, Storage, Network](#order-the-shutdown-workloads-storage-network) shows. If the estimate looks wrong, calibrate it in a maintenance window with the manufacturer's procedure, using `calibrate.start` only where the UPS supports it. If only some secondaries shut down early, check that the switch between them and the primary is on a battery-backed outlet.
 
 ### Hosts Stay Off After Power Returns
 
@@ -1130,7 +1132,7 @@ Causes, most likely first: the exporter cannot reach `upsd` (the error ends in `
 $ curl -s 'http://<exporter-address>:9199/ups_metrics?ups=rack-ups'
 ```
 
-Fix `NUT_EXPORTER_SERVER`, allow the exporter's network in `upsd`'s `LISTEN` addresses and the firewall, or add the `ups` parameter to the scrape job. In Kubernetes, a network policy can also block the pod's egress.
+Fix `NUT_EXPORTER_SERVER`, make `upsd` listen on the primary's local management address that the exporter can reach, permit the exporter's source address or subnet in the firewall, or add the `ups` parameter to the scrape job. `LISTEN` names local addresses only; do not put client addresses or networks in it. In Kubernetes, a network policy can also block the pod's egress.
 
 ## Quick Reference
 

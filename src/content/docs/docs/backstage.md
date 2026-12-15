@@ -44,7 +44,13 @@ Because Backstage is generated rather than installed, deployment has two stages:
 
 ### Scaffold the App
 
-Backstage needs Node.js and Yarn on your workstation. The Getting Started guide recommends Node.js 24 or 26 and enables Yarn through Corepack, the Yarn launcher that ships with Node.js. Enable Corepack:
+Backstage needs Node.js and Yarn on your workstation. The Getting Started guide recommends Node.js 24 or 26 and enables Yarn through Corepack, a launcher that runs the Yarn version a project asks for. Node.js 24 bundles Corepack; Node.js 25 and later do not. On Node.js 26, install Corepack first:
+
+```console
+$ npm install --global corepack
+```
+
+Enable Corepack:
 
 ```console
 $ corepack enable
@@ -72,7 +78,7 @@ Backstage's deployment documentation describes two ways to build an image: a hos
 
 The same documentation lists two things to set up before an image is useful to anyone else:
 
-- **A real sign-in provider.** A new app signs you in with the guest provider, which Backstage disables outside development. The image runs with `NODE_ENV=production`, so on a deployed instance the site loads but guest sign-in fails. Set up a provider as described in [Sign In and Tie Users to Ownership](#sign-in-and-tie-users-to-ownership) before you hand the site to users.
+- **A real sign-in provider.** A new app signs you in with the guest provider, which Backstage disables outside development. The image runs with `NODE_ENV=production`, so on a deployed instance the site loads but guest sign-in fails. Before you build the image below, complete the provider, frontend sign-in page and User and Group catalog setup in [Sign In and Tie Users to Ownership](#sign-in-and-tie-users-to-ownership), then return here. Those steps add backend packages and edit frontend source, so an image built before them does not contain them; if you already built one, rebuild, push and redeploy it. Pass the provider's runtime variables through the deployment you choose.
 - **A PostgreSQL database.** Each deployment path below provides one.
 
 If Node.js and Yarn are on your workstation, you can first confirm that the app compiles there, so a type error shows up in seconds instead of halfway through a Docker build. This check is optional, because the Docker build runs the same steps. Run these three commands from the app's root directory. Install the dependencies exactly as `yarn.lock` records them:
@@ -144,6 +150,7 @@ COPY --from=build --chown=node:node /app/dist/skeleton/ ./
 RUN --mount=type=cache,target=/app/.yarn/cache yarn workspaces focus --all --production
 COPY --from=build --chown=node:node /app/dist/bundle/ ./
 COPY --chown=node:node app-config.yaml app-config.production.yaml ./
+COPY --chown=node:node examples ./examples
 USER node
 ENV NODE_ENV=production
 CMD ["node", "packages/backend", "--config", "app-config.yaml", "--config", "app-config.production.yaml"]
@@ -157,6 +164,7 @@ A few lines need explanation:
 - Python and a C++ toolchain are installed because `better-sqlite3`, a dependency of the generated app, compiles a native module, even though production uses PostgreSQL.
 - The `--mount=type=cache` lines need BuildKit, the Docker build engine, which is the default since Docker Engine 23. Run `docker buildx version` to confirm yours has it.
 - The `node` user in the official Node.js images has user ID 1000. The Kubernetes manifests below depend on that number.
+- `COPY examples ./examples` brings in the example entity, template and organization files. The generated `app-config.production.yaml` points the catalog at `./examples/...`, relative to the backend's working directory, `/app`; without the copy those catalog locations point at files the image does not have. This is lab data: for production, replace those `catalog.locations` with your real catalog sources before you build.
 
 Build the image, tagged with the Backstage version it contains:
 
@@ -275,6 +283,18 @@ data:
           port: ${POSTGRES_PORT}
           user: ${POSTGRES_USER}
           password: ${POSTGRES_PASSWORD}
+    catalog:
+      locations:
+        - type: file
+          target: ./examples/entities.yaml
+        - type: file
+          target: ./examples/template/template.yaml
+          rules:
+            - allow: [Template]
+        - type: file
+          target: ./examples/org.yaml
+          rules:
+            - allow: [User, Group]
 ---
 apiVersion: v1
 kind: Service
@@ -375,7 +395,9 @@ spec:
   ports: [{ port: 80, targetPort: 7007 }]
 ```
 
-Four settings in this file prevent common failures:
+Five settings in this file prevent common failures:
+
+- The ConfigMap replaces the image's `app-config.production.yaml`, so it repeats the `catalog.locations` list with paths that are valid from `/app`. A list in a later configuration file replaces the list from `app-config.yaml`, whose example paths are relative to the source tree and do not exist in the image.
 
 - The readiness and liveness paths are the backend's built-in health endpoints, so no extra plugin is needed.
 - `strategy: Recreate` stops the old pod before the new one starts, so two Backstage pods never run database migrations against the same PostgreSQL at once during a rollout.
@@ -410,6 +432,18 @@ Ask the backend whether it is ready to serve requests:
 
 ```console
 $ curl -sf http://127.0.0.1:7007/.backstage/health/v1/readiness
+```
+
+A ready backend does not prove the catalog found its files. Confirm that the files the catalog locations name exist in the container:
+
+```console
+$ kubectl exec -n backstage deploy/backstage -- ls examples examples/template
+```
+
+Then read the backend log for catalog processing errors that name a file under `examples/`:
+
+```console
+$ kubectl logs -n backstage deploy/backstage | grep -i 'examples/'
 ```
 
 ### With Docker Compose
@@ -530,7 +564,7 @@ catalog:
       target: https://github.com/example-org/payments-api/blob/main/catalog-info.yaml
 ```
 
-A `url` location needs an integration (a token, described in the next section) to read the file from GitHub or GitLab. The catalog also filters what it accepts by kind. With no `catalog.rules` key, it accepts only Component, API and Location entities. When `catalog.rules` is present, it replaces that default, so list every kind you want, for example:
+A `url` location needs a reader integration for its Git host. Backstage reads public GitHub locations anonymously through its default GitHub integration; private repositories need credentials, and a token also raises the API rate limit. Organization discovery has its own credential requirements, covered in the next section. The catalog also filters what it accepts by kind. With no `catalog.rules` key, it accepts only Component, API and Location entities. When `catalog.rules` is present, it replaces that default, so list every kind you want, for example:
 
 ```yaml
 catalog:
@@ -573,7 +607,7 @@ catalog:
           timeout: { minutes: 3 }
 ```
 
-`myOrg` is a provider ID you choose; it lets you configure more than one provider. `catalogPath` is where the provider looks in each repository, and `schedule` sets how often it scans. A new repository therefore appears in the catalog up to 30 minutes after its first push with this schedule. The provider also accepts a `filters` block to limit which branches, repositories, topics or visibility levels it scans.
+`myOrg` is a provider ID you choose; it lets you configure more than one provider. `catalogPath` is where the provider looks in each repository, and `schedule` sets how often it scans. With this schedule the provider finds a new repository within about 30 minutes of its first push. Catalog processing then reads and ingests the file on its own loop, so the 30 minutes does not bound when the entity appears. The provider also accepts a `filters` block to limit which branches, repositories, topics or visibility levels it scans.
 
 GitLab has an equivalent discovery provider; [the GitLab manual](/docs/gitlab/) covers GitLab itself.
 
@@ -637,7 +671,7 @@ Each step names a built-in `action`:
 - `publish:github` creates the repository and pushes the files. It uses the GitHub integration token from the previous section, so that token must be allowed to create repositories.
 - `catalog:register` adds the new repository's `catalog-info.yaml` to the catalog. The skeleton must contain that file.
 
-Register the template like any other entity, through a location or a discovery provider, and allow the `Template` kind in `catalog.rules`. After you edit a template, Backstage keeps showing the copy it already read until its next refresh. Refresh the entity from its page in the UI, or wait for the next discovery run, before you test a change.
+Register the template like any other entity, through a location or a discovery provider, and allow the `Template` kind in `catalog.rules`. After you edit a template, Backstage keeps showing the copy it already read until its next refresh. Refresh the entity from its page in the UI, or wait for catalog processing to reread it, before you test a change. Discovery only finds new repository locations on its own schedule; it is not what rereads an existing template.
 
 ## TechDocs: Docs Rendered From the Catalog
 
@@ -1008,7 +1042,10 @@ Symptom: `curl` to a path under `/api/`, such as `/api/catalog/entities`, return
 - [PostgreSQL official image](https://hub.docker.com/_/postgres): the PostgreSQL 18 and later data directory under `/var/lib/postgresql`.
 - [Kubernetes: Configure a Security Context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/): `runAsUser` and `runAsNonRoot`.
 - [Descriptor format of catalog entities](https://backstage.io/docs/features/software-catalog/descriptor-format): every built-in entity kind and the `catalog-info.yaml` shape.
-- [Catalog configuration](https://backstage.io/docs/features/software-catalog/configuration): static locations and the default `catalog.rules`.
+- [Catalog configuration](https://backstage.io/docs/features/software-catalog/configuration): static locations, the default `catalog.rules` and the catalog processing interval.
+- [GitHub locations](https://backstage.io/docs/integrations/github/locations/): the default GitHub integration, anonymous reads of public repositories and the rate-limit reason for a token.
+- [`create-app` default template at v1.57.0](https://github.com/backstage/backstage/tree/v1.57.0/packages/create-app/templates/default-app): the generated `app-config.production.yaml` example catalog locations and the Dockerfile line that copies `examples`.
+- [Corepack installation](https://github.com/nodejs/corepack#how-to-install): Corepack ships with Node.js 14.19.0 up to, but not including, 25.0.0.
 - [GitHub Discovery](https://backstage.io/docs/integrations/github/discovery): the discovery module, its configuration, and why it is preferred over manual locations.
 - [Writing Software Templates](https://backstage.io/docs/features/software-templates/writing-templates): the `template.yaml` shape, its apiVersion, and the scaffolder's built-in actions.
 - [TechDocs: creating and publishing documentation](https://backstage.io/docs/features/techdocs/creating-and-publishing): the `docs/` directory convention and the `backstage.io/techdocs-ref` annotation.

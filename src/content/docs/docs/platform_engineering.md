@@ -90,7 +90,7 @@ An internal platform earns no revenue, so it can seem strange to call it a produ
 | Know your users and their journeys | Map concrete journeys: create a service, deploy a change, add a secret, find out why a request failed, roll back. Time them | A journey that takes three days and four chat threads is a platform defect even if every component is healthy |
 | Measure adoption, not existence | A capability nobody uses is a cost with no return | Counting what you built instead of what people chose |
 | Build the roadmap from user pain | DORA's platform research found "clear feedback on the outcome of my tasks" was the platform characteristic most tied to a positive user experience | Treating error messages as polish instead of the top investment |
-| Offer, do not impose | Make the golden path so good that teams choose it; keep an unsupported exit open for real reasons to leave | A mandate, which removes the feedback that tells you the path is bad |
+| Offer, do not impose | Make the supported route the one teams choose; [Golden Paths, Not Mandates](#golden-paths-not-mandates) shows how | Teams that work around the platform instead of telling you what is wrong |
 | Retire things on purpose | Give every capability a review-by date; if no team will take over a capability, plan to retire it | A platform that only ever grows |
 
 ### Two Users, Not One
@@ -143,7 +143,7 @@ Users judge the platform by how its team behaves as well as by what it ships. Th
 
 ## Golden Paths, Not Mandates
 
-A golden path (also called a paved road) is the supported route through the platform for a common job, such as "create a new HTTP service and get it to production." It is the easiest route, the exits stay open, and the platform team learns from every team that takes an exit anyway. It is the alternative to a mandate, a route that teams are forbidden to bypass.
+A golden path (also called a paved road) is the supported route through the platform for a common job, such as "create a new HTTP service and get it to production." It is the alternative to a mandate, a route that teams are forbidden to bypass. The table compares the two.
 
 | | Golden path | Mandate |
 | --- | --- | --- |
@@ -294,7 +294,7 @@ An interface is the contract one layer offers the layer above it. A clean interf
 
 Prefer a narrow waist, one shared interface that everything connects through (one API, one schema, one event stream), over many point-to-point integrations. N components integrated pairwise create up to N x (N - 1) / 2 contracts. For example, ten components connected to each other need up to 45 contracts; connected through one shared interface, they need ten. The coupling hides in those extra paths.
 
-Every layer and every interface has exactly one owning team. Shared ownership is no ownership: when two teams both own a layer, each assumes the other is watching it. The same rule applies to data: every store has exactly one writer. Two components that write the same table, file or topic are tightly coupled, and an import graph does not show that coupling.
+Every layer and every interface has exactly one owning team. Shared ownership is no ownership: when two teams both own a layer, each assumes the other is watching it. Data needs the same clarity: give each piece of state and each schema one clear authority, so that two controllers never fight over the same value. Several producers can share a topic or a store when the ownership boundaries, concurrency rules and event contract between them are written down. When they are not, components that write the same table, file or topic are tightly coupled, and an import graph does not show that coupling.
 
 ### The Dependency Direction Rule
 
@@ -372,7 +372,7 @@ Creating from a declaration is the easy half. If removing an entry from the decl
 
 * Test the remover against the creator with one test that reads both and asserts they agree on names and paths.
 * Treat "if the file exists, delete it" as a weak guard: a wrong path never exists, so the remover reports a clean removal that did nothing.
-* Count the copies. A credential placed by convergence exists everywhere convergence put it; deleting the authority's copy while a consumer's copy survives revokes nothing.
+* Revoke where the credential is checked, not where it is stored. A credential placed by convergence exists everywhere convergence put it, and deleting files does not touch a copy someone already took. Remove the grant or invalidate the credential at every service that verifies it, then prove that an old copy is rejected. Clean up the distributed copies as a separate task.
 
 ### Convergence Versus One-Shot Scripts
 
@@ -399,7 +399,7 @@ To check Terraform or OpenTofu, run a plan with detailed exit codes. Exit code 0
 $ terraform plan -detailed-exitcode
 ```
 
-To check Ansible, run the playbook in check mode with diffs. Check mode makes no changes on the targets; read the `changed` count in the play recap.
+To check Ansible, run the playbook in check mode with diffs and read the `changed` count in the play recap. Review the playbook before you trust the result. A task marked `check_mode: false` runs normally and can change the target even with `--check`. A module that does not support check mode is skipped, and a task that depends on a skipped task's result may not evaluate correctly, so a count of zero can mean the check did not cover everything. Record the skipped tasks alongside the `changed` count, and use dedicated read-only checks for roles that do not support check mode.
 
 ```console
 $ ansible-playbook <playbook>.yml --check --diff
@@ -428,9 +428,9 @@ Split differences into two kinds, because only one kind should be corrected auto
 | Difference | Meaning | Who acts |
 | --- | --- | --- |
 | Runtime fault | Actual state degraded while desired state is unchanged (a crashed process, a deleted pod) | The loop, automatically, immediately |
-| Declaration drift | The desired state itself moved (someone edited the declaration, or a new version was committed) | A human, deliberately |
+| Declaration drift | The desired state itself moved (someone edited the declaration, or a new version was committed) | A human reviews and approves the change before it reaches the source the loop applies from |
 
-A watchdog that restarts a dead container is correct. A watchdog that applies a configuration change because someone edited a file can cause an outage when nobody is watching. For a declaration change, show the diff and let a human read it before you apply it. If a templated secret's diff shows a value changing to blank, a variable the template reads is almost always unset, and a real apply would wipe a live credential. Never apply until the diff is clean.
+A watchdog that restarts a dead container is correct. A loop that applies a configuration change nobody reviewed, because someone edited a file, can cause an outage when nobody is watching. Review a declaration change, diff included, before it enters the source the controller watches. In GitOps that review is the merge request: once approved, the controller may apply the change automatically under the rollout policy and keep repairing runtime faults. Add a separate approval for the apply step only for changes whose risk warrants it. If a templated secret's diff shows a value changing to blank, a variable the template reads is almost always unset, and a real apply would wipe a live credential. Never apply until the diff is clean.
 
 ### The Limits of Convergence
 
@@ -607,18 +607,17 @@ A fork is the most expensive form of adoption. Fork only with a written plan to 
 
 ### Score the Options in a Weighted Table
 
-A scorecard makes the reasoning visible. Agree on the criteria and weights before anyone scores. Then score each option from 1 to 5, so people can argue with a row instead of with the conclusion.
+A scorecard makes the reasoning visible. Decide differentiation first, with [the differentiation test](#the-differentiation-test), as a gate rather than a score: building stays on the table only if owning the capability makes you distinct. Then agree on the criteria and weights before anyone scores, and score every remaining option from 1 to 5 on the same criteria, so people can argue with a row instead of with the conclusion.
 
 | Criterion | Weight | Build | Buy | Adopt |
 | --- | --- | --- | --- | --- |
-| Differentiation (does owning it make you distinct?) | 3 | score | - | - |
 | Fit to your constraints (scale, compliance, connectivity) | 3 | score | score | score |
 | Three-year total cost of ownership (5 is cheapest) | 3 | score | score | score |
 | Exit cost (5 is cheapest to leave) | 2 | score | score | score |
 | Operating burden on your team (5 is lightest) | 2 | score | score | score |
 | Maturity and security posture | 2 | score | score | score |
 
-Multiply each score by its weight and add up each column; for example, a score of 4 on a criterion with weight 3 adds 12. Then write two sentences on what would have to be true for the losing option to have won. If those conditions are plausible within a year, record them as "revisit when" in the decision.
+Multiply each score by its weight and add up each column; for example, a score of 4 on a criterion with weight 3 adds 12. Every column has the same maximum, 60, so the totals compare directly. Then write two sentences on what would have to be true for the losing option to have won. If those conditions are plausible within a year, record them as "revisit when" in the decision.
 
 :::note
 **Worked example: declining a popular platform at small scale.** A team of three operates thirty edge nodes, each running five containers, reachable only over a mesh VPN, with nobody on site. A new hire proposes running a full cluster orchestrator on every node, citing industry practice and future flexibility.
@@ -750,7 +749,7 @@ A platform often fails as a practice before it fails as software. Each entry nam
 
 **Check.** For each store, list the writers, not the readers. Database grants, audit logs and producer client IDs show who writes.
 
-**Fix.** Make one component the single writer, or merge the two components: they are one service with a network between its halves.
+**Fix.** First find out whether the writes conflict. Producers that append to an agreed event contract, each within a written ownership boundary, can share a topic. If two components fight over the same values or schema, give that state one authority: make one component the single writer, or merge the two components, because they are one service with a network between its halves.
 
 ### One Dependency Outage Restarts Every Replica
 
@@ -814,7 +813,7 @@ $ kubectl get <kind> <name> -n <namespace> -o yaml --show-managed-fields
 
 **Check.** Search every host and store that convergence writes to for the credential or its listener, not only the issuing authority. Compare the remover's names and paths with the creator's.
 
-**Fix.** Make the remover use the same names and paths as the creator, and add a test that asserts they agree. Delete every copy. If a copy may have been taken, rotate the credential. See [Idempotence](#idempotence).
+**Fix.** Remove the grant or invalidate the credential at every service that verifies it, then prove an old copy is rejected. Where credentials are verified independently, such as signed tokens or a trust policy, push the revocation to every verifier and allow for caches and sessions that are already open. If a shared secret may have been taken, rotate it. Then make the remover use the same names and paths as the creator, add a test that asserts they agree, and clean up the copies it missed. See [Idempotence](#idempotence).
 
 ### The Repair Needs the System You Are Repairing
 
@@ -871,9 +870,9 @@ Run this before you call a capability done, and again on a schedule once it is l
 | New gates | Announce, warn with the blocking date, block, then grant exceptions with end dates |
 | Support | Public channel; answer with a documentation link; open an issue only for a defect |
 | Tool consolidation | Expand and contract: take over, build, migrate, retire |
-| Ownership | One owning team per layer, one writer per data store |
+| Ownership | One owning team per layer; one clear authority for each piece of state and each schema |
 | Dependencies | Point down the stack; break every cycle on the recovery path |
-| Convergence | The loop fixes runtime faults; a human applies declaration drift after reading the diff |
+| Convergence | The loop fixes runtime faults; a human reviews each declaration change and its diff before it reaches the loop's source |
 | Toil | Below 50 percent of team time |
 | Change | Stage configuration exactly like software: one host, one cell, one region, then the rest |
 | Timeouts | On every cross-process call, based on the dependency's measured high percentile |
@@ -892,7 +891,7 @@ Run this before you call a capability done, and again on a schedule once it is l
 | Tool | Command | Result when drift is found |
 | --- | --- | --- |
 | Terraform or OpenTofu | `terraform plan -detailed-exitcode` | Exit code 2 |
-| Ansible | `ansible-playbook <playbook>.yml --check --diff` | `changed` above 0 in the play recap |
+| Ansible | `ansible-playbook <playbook>.yml --check --diff` | `changed` above 0 in the play recap; zero is complete only if no task was skipped or ran with `check_mode: false` |
 | Kubernetes manifests | `kubectl diff -f <manifest-directory>/` | Exit code 1 |
 | Argo CD | `argocd app diff <app-name>` | Exit code 1 |
 | Flux | `flux diff kustomization <kustomization-name> --path <manifest-directory>` | Exit code 1 |

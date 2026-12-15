@@ -10,7 +10,7 @@ Download the [Helm PDF](/field-manuals/helm.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug a chart and validate its values. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). New to Helm? Read [What Helm Is](#what-helm-is), then [Deploy a Chart](#deploy-a-chart). A release is failing now? Go to [When It Breaks](#when-it-breaks). For the commands you use every day, see [Quick Reference](#quick-reference).
+This manual covers the `helm` command line: installing charts, upgrading and rolling back releases, rendering and checking charts before they reach a cluster, and moving charts across an airgap. It does not teach chart authoring beyond what you need to debug a chart and validate its values. It is for engineers who already run workloads with `kubectl`; if you do not, start with [the Kubernetes manual](/docs/kubernetes/). If a release is failing now, go to [When It Breaks](#when-it-breaks).
 
 It was checked against the official Helm documentation, most recently on 2026-12-12, and written against **Helm 4.3**. The newest patch on that date was 4.3.3, a security release published 2026-12-06, so install that patch or later. Helm 4.0.0 shipped on 2025-11-12. Helm 3 is in maintenance: its final feature release, 3.22.0, shipped in September 2026, and security fixes end on 2027-02-10. Where a Helm 3 flag was renamed, the manual says so inline.
 
@@ -133,8 +133,10 @@ resources:
 Install it, pinned to the version you confirmed, into its own namespace:
 
 ```console
-$ helm upgrade --install podinfo podinfo/podinfo --version 7.0.0 -n pfm-demo --create-namespace -f values.yaml
+$ helm upgrade --install podinfo podinfo/podinfo --version 7.0.0 -n pfm-demo --create-namespace -f values.yaml --wait=watcher --timeout 5m
 ```
+
+`--wait=watcher` makes Helm return only after the Pods are ready, or fail after five minutes. Without it, Helm reports `STATUS: deployed` as soon as it applies the objects, which records the release but says nothing about whether the workload is healthy. [Install and Upgrade Releases](#install-and-upgrade-releases) compares the wait strategies.
 
 Confirm both Pods came up. Each line shows `Running` and `1/1` in the `READY` column:
 
@@ -236,7 +238,7 @@ $ helm show chart <repo>/<chart>
 
 ## Install and Upgrade Releases
 
-With a chart found and its values read, you install it as a release. In practice you use one idempotent command (safe to run again, with the same result) for both the first install and every upgrade after it.
+With a chart found and its values read, you install it as a release. In practice you use one command for both the first install and every upgrade after it. `helm upgrade --install` handles a release that is absent or already exists, which keeps deployment scripts simple. Repeating it is not free of effects: each run creates a new revision, can rerun upgrade hooks, and can change templates that use random values or the revision number. Pin the chart and its inputs, check the chart's hooks, and decide on purpose what a repeated run should do.
 
 Install a release into its own namespace:
 
@@ -244,7 +246,7 @@ Install a release into its own namespace:
 $ helm install <release> <repo>/<chart> -n <namespace> --create-namespace
 ```
 
-Install or upgrade in one idempotent command. This is the command most scripts and runbooks use:
+Install or upgrade in one command. This is the command most scripts and runbooks use:
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> -n <namespace> --create-namespace -f values.yaml
@@ -386,7 +388,7 @@ Lint a chart directory. Lint checks the chart's structure and templates and repo
 $ helm lint <chart-dir> -f values.yaml
 ```
 
-Simulate an upgrade without contacting the cluster:
+Simulate an upgrade without applying it, with server lookups turned off:
 
 ```console
 $ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=client
@@ -398,7 +400,7 @@ Simulate it server-side, so `lookup` calls and API capabilities come from the li
 $ helm upgrade --install <release> <repo>/<chart> -f values.yaml --dry-run=server
 ```
 
-`--dry-run=client` renders from the chart alone and works with no cluster. `--dry-run=server` contacts the cluster, so template `lookup` functions (which read existing objects from the cluster) return real objects, and capability checks see the cluster's own versions. Trust only the server variant as a preview of a real upgrade. Both print rendered Secrets; add `--hide-secret` when the output goes to a shared log.
+Neither dry run works offline. `helm upgrade --install` reads the release history from the cluster to decide between install and upgrade, even with `--dry-run=client`. To render a chart with no cluster access, use `helm template` on a chart you have locally, as shown above. `--dry-run=client` avoids applying anything, but template `lookup` functions (which read existing objects from the cluster) return nothing. `--dry-run=server` lets `lookup` return real objects, and capability checks see the cluster's own versions, so its output is closer to what this cluster would receive. It still runs no hooks and applies nothing, so it does not prove that admission policies accept the objects or that the rollout succeeds. Follow it with your admission checks and a controlled deployment test. Both print rendered Secrets; add `--hide-secret` when the output goes to a shared log.
 
 ### Plugins and `helm-diff`
 
@@ -454,7 +456,50 @@ To turn validation off for one command, add `--skip-schema-validation`. The Helm
 
 ### Write a Schema for a Small Chart
 
-This example uses a small chart named `web` with these defaults in `values.yaml`:
+This is an optional exercise for chart authors. It builds a small chart named `web` locally, so you can test a schema without a cluster; the podinfo release stays the example for release operations. Create the chart's metadata as `web/Chart.yaml`:
+
+```yaml
+apiVersion: v2
+name: web
+version: 0.1.0
+```
+
+Create one template as `web/templates/web.yaml`, which renders a Deployment and a Service from the values:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-web
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-web
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-web
+    spec:
+      containers:
+        - name: web
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          ports:
+            - containerPort: {{ .Values.service.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-web
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: {{ .Release.Name }}-web
+  ports:
+    - port: {{ .Values.service.port }}
+```
+
+Save these defaults as `web/values.yaml`:
 
 ```yaml
 replicaCount: 2
@@ -575,7 +620,16 @@ One generator is the third-party `helm-values-schema-json` plugin (MIT license; 
 
 ### Test the Schema in CI
 
-A schema is code, and it needs tests in both directions: every real values file must pass, and known bad values must fail. Keep one values file per environment, such as `values/dev.yaml` and `values/prod.yaml`, and a folder of small files that must fail, such as `tests/invalid/port-zero.yaml` with `service.port: 0`. These steps work in any CI system; here they are as GitHub Actions steps:
+A schema is code, and it needs tests in both directions: every real values file must pass, and known bad values must fail. Keep one values file per environment, such as `values/dev.yaml` and `values/prod.yaml`, and a folder of small files that must fail. Start each invalid file with an `# expect:` comment that names the JSON pointer of the field it breaks, so the test checks that the schema rejected it for that reason and not because of a missing file or a broken template. For example, save this as `tests/invalid/port-zero.yaml`:
+
+```yaml
+# expect: '/service/port'
+service:
+  type: ClusterIP
+  port: 0
+```
+
+These steps work in any CI system; here they are as GitHub Actions steps:
 
 ```yaml
 - name: Lint with every environment's values
@@ -585,15 +639,33 @@ A schema is code, and it needs tests in both directions: every real values file 
     done
 - name: Invalid values must fail the schema
   run: |
-    for f in tests/invalid/*.yaml; do
-      if helm template ci ./web -f "$f" > /dev/null 2>&1; then
+    # A known-good render first, so a broken chart cannot pass as a rejection.
+    KUBECONFIG=/dev/null helm template ci ./web -f values/dev.yaml > /dev/null
+    shopt -s nullglob
+    files=(tests/invalid/*.yaml)
+    if [ "${#files[@]}" -eq 0 ]; then
+      echo "no files in tests/invalid"
+      exit 1
+    fi
+    for f in "${files[@]}"; do
+      expect=$(sed -n 's/^# expect: //p' "$f")
+      if [ -z "$expect" ]; then
+        echo "$f has no '# expect:' line"
+        exit 1
+      fi
+      if out=$(KUBECONFIG=/dev/null helm template ci ./web -f "$f" 2>&1); then
         echo "schema accepted $f"
+        exit 1
+      fi
+      if ! grep -qF "$expect" <<< "$out"; then
+        echo "$f failed, but not at $expect:"
+        echo "$out"
         exit 1
       fi
     done
 ```
 
-The second step fails the job when the schema accepts a file it should reject, for example after someone loosens a rule. Neither step needs a cluster. [The Testing manual](/docs/testing/#order-tests-in-ci-by-cost-and-speed) covers where checks like these sit in a pipeline.
+The second step fails the job when the schema accepts a file it should reject, for example after someone loosens a rule. It also fails, and prints Helm's output to the log, when a file is rejected for a different reason, when the folder is empty or when the chart does not render with good values. Neither step needs a cluster. [The Testing manual](/docs/testing/#order-tests-in-ci-by-cost-and-speed) covers where checks like these sit in a pipeline.
 
 ## Roll Back a Release
 
@@ -634,8 +706,22 @@ $ helm rollback <release> <revision> -n <namespace> --cleanup-on-fail
 Uninstall removes a release and the objects it created. Read the warning before you put it in a script.
 
 :::caution
-Uninstall deletes every resource the release owns, in the namespace it runs in. PersistentVolumeClaims created from a StatefulSet's volume claim templates are not part of the release and survive; everything else is deleted.
+Uninstall deletes the resources recorded in the release manifest. That can include cluster-scoped resources and objects in namespaces other than the release namespace. Some things stay: resources annotated `helm.sh/resource-policy: keep`, hook resources (Helm does not manage them with the release) and CRDs installed from the chart's `crds/` directory. Kubernetes garbage collection then deletes the objects that the deleted resources own.
+
+PersistentVolumeClaims (PVCs) generated from a StatefulSet's volume claim templates are not in the release manifest, but their survival depends on the StatefulSet's `persistentVolumeClaimRetentionPolicy`. They are retained by default; `whenDeleted: Delete` removes them with the StatefulSet, and the PersistentVolume's reclaim policy then decides what happens to the data. Before you uninstall a stateful workload, check that policy and confirm that you have a backup you can restore.
 :::
+
+Read what the release recorded before you remove it:
+
+```console
+$ helm get manifest <release> -n <namespace>
+```
+
+Check a StatefulSet's PVC retention policy:
+
+```console
+$ kubectl get statefulset <name> -n <namespace> -o jsonpath='{.spec.persistentVolumeClaimRetentionPolicy}'
+```
 
 Remove a release:
 
@@ -649,10 +735,10 @@ Remove the resources but keep the release history for audit or rollback:
 $ helm uninstall <release> -n <namespace> --keep-history
 ```
 
-See what an uninstall would remove, without removing it:
+Preview an uninstall without removing anything. `--debug` logs each resource that would be deleted. The command still ends with a `release "<release>" uninstalled` line, but in a dry run nothing is deleted. The preview lists the release's own resources, not the dependents that garbage collection would remove later:
 
 ```console
-$ helm uninstall <release> -n <namespace> --dry-run
+$ helm uninstall <release> -n <namespace> --dry-run --debug
 ```
 
 Succeed even if the release is already gone, for idempotent scripts:
@@ -691,7 +777,7 @@ $ helm dependency list <chart-dir>
 
 ## Charts Offline and OCI Registries
 
-On a disconnected network, you cannot reach a public chart repository. Pull and package charts on the connected side, carry the tarballs across, and install from a file or an internal registry on the far side. A chart tarball plus a values file is a complete deployment artifact that you can inspect. [The Zarf manual](/docs/zarf/) covers bundling charts together with their container images.
+On a disconnected network, you cannot reach a public chart repository. Pull and package charts on the connected side, carry the tarballs across, and install from a file or an internal registry on the far side. A chart tarball and a values file carry the chart's inputs, but not everything the release needs. Also carry every container image the rendered chart references, including hook and init-container images, and provide any CRDs, credentials and external services it depends on. Resolve chart dependencies on the connected side before you package, then test the bundle on a network with no public access. [The Zarf manual](/docs/zarf/) covers bundling charts together with their container images.
 
 Download a chart tarball at a pinned version:
 
@@ -795,21 +881,29 @@ Symptom: `Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is
 
 First make sure no other pipeline or person is running Helm against this release. If one is, wait for it to finish.
 
-Confirm the stuck revision:
+Confirm the stuck revision, and find the newest revision whose status is `deployed` or `superseded` and that you know worked:
 
 ```console
 $ helm history <release> -n <namespace>
 ```
 
-Roll back to the last good revision, which clears the pending state:
+Roll back to that revision by number, which clears the pending state. Without a number, `helm rollback` targets the revision immediately before the current one, whatever its status, so always name the revision:
 
 ```console
-$ helm rollback <release> -n <namespace>
+$ helm rollback <release> <known-good-revision> -n <namespace> --wait=watcher
 ```
 
+If the stuck revision is a `pending-install` at revision 1, there is nothing to roll back to. Inspect what the install created with `helm get manifest`, then uninstall the release and install it again.
+
 :::caution
-Deleting a release Secret erases that revision from Helm's history. Do it only when rollback itself refuses to run, and delete only the pending revision's Secret.
+Deleting a release Secret erases that revision from Helm's history, and it does not undo any resources the stuck operation already applied. Do it only when rollback itself refuses to run, and delete only the pending revision's Secret. Save a copy of the Secret first, then inspect the live objects the stuck operation touched.
 :::
+
+Save the pending revision's record:
+
+```console
+$ kubectl get secret sh.helm.release.v1.<release>.v<revision> -n <namespace> -o yaml > pending-revision.yaml
+```
 
 If rollback refuses, delete the pending revision's record:
 
@@ -919,7 +1013,7 @@ $ helm upgrade <release> <repo>/<chart> -n <namespace> --reset-then-reuse-values
 
 Symptom: a chart upgrade needs new or changed CRDs and they never appear; or an install fails with `no matches for kind`.
 
-Helm installs the chart's `crds/` directory only when the CRDs do not exist yet. It never upgrades or deletes CRDs, by design, because deleting a CRD deletes every object of that kind. Apply changed CRDs yourself before the upgrade.
+Helm installs the chart's `crds/` directory only when the CRDs do not exist yet. It never upgrades or deletes CRDs from that directory, by design, because deleting a CRD deletes every object of that kind. CRDs that a chart renders from `templates/`, or that a separate controller manages, follow a different lifecycle. Find which mechanism your chart uses and follow its upgrade instructions. For a `crds/` chart, apply changed CRDs yourself before the upgrade.
 
 Check which CRDs the cluster has for the API group:
 
@@ -1037,7 +1131,7 @@ Adopt a resource that exists but was never Helm's:
 $ helm upgrade --install <release> <repo>/<chart> -n <namespace> --take-ownership
 ```
 
-Releases created by Helm 3 keep client-side three-way merge under Helm 4. A three-way merge compares the last applied manifest, the live object and the new manifest, and changes only the fields the chart changed. So an edit made with `kubectl` survives upgrades until the chart itself changes that field. Diff before every upgrade on such releases.
+Releases created by Helm 3 keep client-side three-way merge under Helm 4. For built-in resource types, a three-way merge compares the previous manifest, the live object and the new manifest. It restores a field the chart sets that someone changed by hand, such as a replica count edited with `kubectl`, even when the new chart keeps the same value, and it keeps additions the chart never set. Custom resources can merge differently. Do not rely on a manual edit surviving an upgrade, and diff before every upgrade on such releases.
 
 ### Plugin Install Fails Verification
 
@@ -1096,6 +1190,9 @@ Install from the plugin's signed release tarball instead of its Git URL, after i
 - [helm-values-schema-json](https://github.com/losisin/helm-values-schema-json) and [its releases](https://github.com/losisin/helm-values-schema-json/releases) (third-party schema generator, its flags and defaults, version 2.6.1 and its release assets)
 - [Chart hooks](https://helm.sh/docs/topics/charts_hooks/) (hook annotations, run points and delete policies)
 - [Chart tests](https://helm.sh/docs/topics/chart_tests/) (test hooks run by `helm test`)
+- [Helm 3 changes: three-way strategic merge patches](https://helm.sh/docs/v3/faq/changes_since_helm2/#improved-upgrade-strategy-3-way-strategic-merge-patches) (a manually changed field restored on upgrade)
+- [Chart tips: keep a resource on uninstall](https://helm.sh/docs/howto/charts_tips_and_tricks/#tell-helm-not-to-uninstall-a-resource) (`helm.sh/resource-policy: keep`)
+- [StatefulSet PVC retention](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention) (`persistentVolumeClaimRetentionPolicy` and its defaults)
 - [Custom resource definitions best practices](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/) (CRDs installed once, never upgraded or deleted)
 - [Registries](https://helm.sh/docs/topics/registries/) (OCI registry support)
 - [Provenance and integrity](https://helm.sh/docs/topics/provenance/) (provenance files and keyring formats)

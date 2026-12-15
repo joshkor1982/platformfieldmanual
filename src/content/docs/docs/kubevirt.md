@@ -10,7 +10,7 @@ Download the [KubeVirt PDF](/field-manuals/kubevirt.pdf) for offline use, the [E
 
 ## About This Manual
 
-This manual covers running virtual machines (VMs) on a Kubernetes cluster with KubeVirt: installing the operator, checking that nodes support hardware virtualization, importing disk images with the Containerized Data Importer (CDI), creating and accessing a VM with `virtctl`, live migrating a VM between nodes, and upgrading KubeVirt and CDI. It leaves out the internals of QEMU and libvirt, which KubeVirt drives for you, and the network design for reaching a VM from outside the cluster, which [the Networking Field Manual](/docs/networking/) covers. You need working knowledge of Kubernetes ([the Kubernetes Field Manual](/docs/kubernetes/)), cluster administrator access, and shell access to a node so you can check its virtualization support. Live migration needs ReadWriteMany storage; [the Longhorn Field Manual](/docs/longhorn/) and [the Rook Field Manual](/docs/rook/) cover two ways to provide it. To install, start at [Deploy KubeVirt](#deploy-kubevirt). To get a first VM running on an installed cluster, go to [Create and Access a Virtual Machine](#create-and-access-a-virtual-machine). When a VM will not start, go to [When It Breaks](#when-it-breaks).
+This manual installs KubeVirt and its Containerized Data Importer (CDI), imports a disk, runs and accesses a virtual machine (VM), and covers live migration and upgrades. You need Kubernetes administration experience ([the Kubernetes Field Manual](/docs/kubernetes/)) and administrator access to a test cluster. It leaves out the internals of QEMU and libvirt, which KubeVirt drives for you, and the network design for reaching a VM from outside the cluster, which [the Networking Field Manual](/docs/networking/) covers. To install, start at [Deploy KubeVirt](#deploy-kubevirt); when a VM will not start, go to [When It Breaks](#when-it-breaks).
 
 This manual was checked on 2026-12-12 against the official KubeVirt and CDI documentation, the release pages and cncf.io. It is written against **KubeVirt v1.10.0** (released 2026-11-18) and **CDI v1.67.0** (released 2026-12-03). KubeVirt is a Cloud Native Computing Foundation (CNCF) project at the **Graduated** maturity level, which it reached on 2026-11-04. Each KubeVirt release supports the three most recent Kubernetes minor versions that exist when it is cut. Kubernetes v1.37 was released 2026-08-26, so v1.10.0 supports Kubernetes v1.35 to v1.37; v1.37 is the version [the Kubernetes Field Manual](/docs/kubernetes/) is written against. In the commands, `$` is the shell prompt; do not type it. Replace every placeholder in angle brackets, such as `<namespace>`.
 
@@ -96,7 +96,7 @@ KubeVirt is now installed cluster-wide. Before you run it in production, do thre
 
 ## Check Node Readiness for Virtualization
 
-A VM runs fast only when the node gives it hardware virtualization: Intel VT-x or AMD-V in the CPU, exposed by the kernel as the `/dev/kvm` device. Without it, KubeVirt can fall back to software emulation. Emulation works but is much slower, so use it only in a lab or for development.
+The checks in this section run on the node itself, so you need shell access to each node that will host VMs. A VM runs fast only when the node gives it hardware virtualization: Intel VT-x or AMD-V in the CPU, exposed by the kernel as the `/dev/kvm` device. Without it, KubeVirt can fall back to software emulation. Emulation works but is much slower, so use it only in a lab or for development.
 
 Run `virt-host-validate` on the node itself. It ships with the libvirt client tools on most Linux distributions and checks the devices virtualization needs:
 
@@ -186,7 +186,7 @@ $ kubectl get pods -n cdi
 
 A DataVolume creates a PVC and fills it from a source you name. You can create a DataVolume on its own, but the usual form is a `dataVolumeTemplates` entry inside a `VirtualMachine`. That ties the disk to the VM that uses it: creating the VM creates the disk.
 
-Save this example as `vm-example.yaml`. It imports a disk image over HTTP into a 2Gi volume and defines a VM that boots from it:
+Save this example as `vm-example.yaml`. It imports a disk image over HTTP into a 2Gi volume and defines a VM that boots from it. The image address in it is illustrative and does not import as written. Before you apply it, replace the URL with a reachable qcow2 or raw cloud image that runs cloud-init and matches your node architecture, set `storage` at least as large as the image's virtual disk size, and set `memory` to what that guest needs:
 
 ```yaml
 apiVersion: kubevirt.io/v1
@@ -209,9 +209,15 @@ spec:
             - name: cloudinitdisk
               disk:
                 bus: virtio
+          interfaces:
+            - name: default
+              masquerade: {}
         resources:
           requests:
             memory: 512Mi
+      networks:
+        - name: default
+          pod: {}
       volumes:
         - name: rootdisk
           dataVolume:
@@ -238,6 +244,7 @@ spec:
 The fields that matter:
 
 - `runStrategy: Halted` creates the VM without starting it. You start it in the next section.
+- `interfaces` and `networks` connect the VM to the pod network with the `masquerade` binding, which live migration requires. Set it explicitly: the upstream default binding is `bridge` unless your cluster configuration changes it.
 - `template.metadata.labels` are copied to the virt-launcher pod. A Kubernetes Service uses them to find the VM, as [Expose a Virtual Machine With a Service](#expose-a-virtual-machine-with-a-service) shows.
 - `cloudInitNoCloud` passes first-boot settings to the guest through cloud-init, the tool most cloud images run at first boot. Here it installs your SSH public key for the image's default user. Replace the example key with your own public key. An image without cloud-init ignores this disk.
 - `source.http` is where CDI downloads the image. To import from a container registry instead, replace the `http` block with a `registry` block. A registry is a common way to distribute a prebuilt disk image the same way you distribute container images.
@@ -248,17 +255,17 @@ Apply the manifest:
 $ kubectl apply -f vm-example.yaml
 ```
 
-Watch the import. Wait for the `PHASE` column to show `Succeeded` before you start the VM:
+Check the DataVolume phase:
 
 ```console
 $ kubectl get datavolume example-dv
 ```
 
-If the phase stays at `WaitForFirstConsumer` or `PendingPopulation`, nothing is wrong yet. Your storage class uses the `WaitForFirstConsumer` binding mode, so the volume is not created until a pod uses it. CDI waits, and the import starts when you start the VM in the next section.
+What you do next depends on the phase. If it shows `WaitForFirstConsumer` or `PendingPopulation`, nothing is wrong. Your storage class uses the `WaitForFirstConsumer` binding mode, so the volume is not created until a pod uses it. Continue to the next section and start the VM; scheduling it triggers the import, and you watch the import and the VM together. Any other phase, such as `ImportInProgress`, means your storage binds immediately: wait for `Succeeded`, then continue.
 
 ## Create and Access a Virtual Machine
 
-With the VM defined and its disk imported, you can start it and connect to it. This section assumes you applied `vm-example.yaml` from the previous section.
+With the VM defined, start it and connect to it. Its disk may still be waiting for this first consumer. This section assumes you applied `vm-example.yaml` from the previous section.
 
 List your VMs. The `STATUS` column shows the VM's state in one word, such as `Stopped`, `Provisioning` (disk import running), `Starting` or `Running`:
 
@@ -389,11 +396,13 @@ Save it as `vm-example-service.yaml` and apply it:
 $ kubectl apply -f vm-example-service.yaml
 ```
 
-Instead of the YAML file, you can create the same kind of Service with `virtctl expose`. Use one method or the other, because both create a Service named `vm-example-service`. `virtctl expose` selects the running VMI, which must exist when you run the command. Since KubeVirt v1.9, the Service it creates has an `ownerReference` to the VM or VMI, so Kubernetes deletes the Service when you delete the VM:
+Instead of the YAML file, you can create a Service with `virtctl expose`. Use one method or the other, because both create a Service named `vm-example-service`. The hand-written Service above has no owner and lives until you delete it. Since KubeVirt v1.9, the Service `virtctl expose` creates has an `ownerReference` to the resource you expose, so Kubernetes deletes the Service with it. Expose the `virtualmachine` when the Service should survive stop and start cycles and go away when you delete the VM:
 
 ```console
-$ virtctl expose virtualmachineinstance vm-example --name vm-example-service --port 2222 --target-port 22
+$ virtctl expose virtualmachine vm-example --name vm-example-service --port 2222 --target-port 22
 ```
+
+Exposing a `virtualmachineinstance` instead makes that one running instance the owner. Stopping the VM deletes the instance, and its Service with it, even though the VM remains.
 
 `ClusterIP` is the default type. It fits a VM that only things inside the cluster reach, such as a bastion VM that other pods connect to over SSH. Add `--type NodePort` or `--type LoadBalancer` for a Service reachable from outside the cluster; [the Kubernetes Field Manual](/docs/kubernetes/) explains the Service types.
 
@@ -404,7 +413,7 @@ Live migration moves a running VM to another node without stopping it. You use i
 A VM can migrate only when two conditions hold:
 
 - **Shared storage.** Every PVC disk must use the ReadWriteMany (RWX) access mode, so both the source node and the destination node can reach it during the move. The exception is a volume that KubeVirt is itself migrating to new storage (volume migration). [Share a Volume Between Pods](/docs/longhorn/#share-a-volume-between-pods) in the Longhorn manual and [the Rook manual](/docs/rook/) cover RWX storage if your cluster has none.
-- **No bridge binding on the pod network.** KubeVirt connects a VM to the pod network with an interface binding. The default `masquerade` binding supports migration. The `bridge` binding on the pod network does not.
+- **No bridge binding on the pod network.** KubeVirt connects a VM to the pod network with an interface binding. The `masquerade` binding supports migration; the `bridge` binding on the pod network does not. The upstream default binding is `bridge` unless the cluster configuration overrides it, so set `masquerade` explicitly, as `vm-example.yaml` does, when a VM must migrate.
 
 Check whether KubeVirt considers the VM migratable. The VMI's `LiveMigratable` condition is `True`, or `False` with a reason that names the blocker:
 
@@ -668,7 +677,7 @@ These are the commands from this manual that you come back to. `<vm>` is a `Virt
 | Copy a file into a VM | `virtctl scp -i <key-file> <file> <user>@vm/<vm>:<path>` |
 | Forward a local port into a VM | `virtctl port-forward vm/<vm>/<namespace> <local-port>:<vm-port>` |
 | Upload a local disk image | `virtctl image-upload dv <name> --size=<size> --image-path=<file> --uploadproxy-url=<url>` |
-| Expose a VM with a Service | `virtctl expose virtualmachineinstance <vm> --name <service> --port <port> --target-port <vm-port>` |
+| Expose a VM with a Service | `virtctl expose virtualmachine <vm> --name <service> --port <port> --target-port <vm-port>` |
 | Check whether a VM can migrate | `kubectl get vmi <vm> -o jsonpath='{.status.conditions[?(@.type=="LiveMigratable")]}'` |
 | Live migrate or cancel | `virtctl migrate <vm>`, `virtctl migrate-cancel <vm>` |
 | Move running VMs to a new version on upgrade | `kubectl patch kubevirt kubevirt -n kubevirt --type merge -p '{"spec":{"workloadUpdateStrategy":{"workloadUpdateMethods":["LiveMigrate"]}}}'` |
@@ -699,6 +708,8 @@ These are the commands from this manual that you come back to. `<vm>` is a `Virt
 - [Live migration](https://kubevirt.io/user-guide/compute/live_migration/): the `VirtualMachineInstanceMigration` object, `virtctl migrate`, storage and network limitations, and the migration timeout and convergence settings.
 - [Disks and volumes](https://kubevirt.io/user-guide/storage/disks_and_volumes/): the `dataVolumeTemplates` pattern, HTTP and registry sources, and `cloudInitNoCloud` volumes.
 - [Service objects](https://kubevirt.io/user-guide/network/service_objects/): exposing a VMI with a Kubernetes Service and `virtctl expose`.
+- [KubeVirt v1.10.0 configuration defaults](https://github.com/kubevirt/kubevirt/blob/v1.10.0/pkg/virt-config/virt-config.go): `DefaultNetworkInterface` is `bridge`.
+- [virtctl expose source, v1.10.0](https://github.com/kubevirt/kubevirt/blob/v1.10.0/pkg/virtctl/expose/expose.go): the exposed VM or VMI becomes the Service's owner.
 - [CDI releases](https://github.com/kubevirt/containerized-data-importer/releases): CDI versions and release dates, including v1.67.0.
 - [CDI DataVolumes](https://github.com/kubevirt/containerized-data-importer/blob/main/doc/datavolumes.md): DataVolume phases.
 - [CDI WaitForFirstConsumer handling](https://github.com/kubevirt/containerized-data-importer/blob/main/doc/waitforfirstconsumer-storage-handling.md): why an import waits for the first consumer.

@@ -1,6 +1,6 @@
 ---
 title: "Crossplane Field Manual"
-description: "Turn a Kubernetes cluster into a control plane with Crossplane: install providers, manage cloud resources, build custom APIs with composite resources and composition functions, and offer them as claims."
+description: "Turn a Kubernetes cluster into a control plane with Crossplane: install providers, manage cloud resources, build custom APIs with composite resources and composition functions, offer namespaced composite APIs to teams, and recognize legacy claims."
 sidebar:
   label: "Crossplane"
   order: 51
@@ -55,7 +55,7 @@ Crossplane 2.x changed the model that older guides and blog posts teach. Know th
 
 ## Deploy Crossplane
 
-Crossplane runs inside a Kubernetes cluster as two Deployments: the core `crossplane` pod and the `crossplane-rbac-manager` pod, which manages RBAC roles for the APIs that Crossplane creates. The project's supported install method is the official Helm chart, `crossplane-stable/crossplane`, from the project's chart repository. Docker Compose and plain manifests do not apply, because Crossplane extends a running Kubernetes API server and has no standalone mode.
+Crossplane runs inside a Kubernetes cluster as two Deployments: the core `crossplane` pod and the `crossplane-rbac-manager` pod, which manages RBAC roles for the APIs that Crossplane creates. This manual follows the project's Helm installation path, the official chart `crossplane-stable/crossplane` from the project's chart repository, into an existing Kubernetes cluster. If you feed the chart into other deployment tooling, keep its installation and upgrade behavior together, including the init container and RBAC. Crossplane is not a standalone Compose service: it extends a running Kubernetes API server.
 
 You need an actively supported Kubernetes version, `kubectl` pointed at the cluster, and Helm 3.2.0 or later.
 
@@ -360,7 +360,7 @@ Two settings on a `Provider` affect what runs:
 
 A managed resource is the most direct way to use Crossplane: one Kubernetes object for one real external resource, kept in sync. This section creates one by hand so you see how reconciliation behaves. Later sections show why most platforms hide this layer behind their own API.
 
-S3 bucket names are unique across all AWS accounts, so change `example-bucket-pfm` to a name nobody else uses. By default the external resource takes the same name as the Kubernetes object.
+A general-purpose S3 bucket name must be unique across all accounts and Regions within its AWS partition, so change `example-bucket-pfm` to an available name. By default the external resource takes the same name as the Kubernetes object.
 
 ```yaml
 # bucket.yaml
@@ -387,7 +387,7 @@ $ kubectl apply -f bucket.yaml
 
 Every managed resource reports two conditions:
 
-- `Synced`: whether Crossplane's last reconcile reached the external API without an error.
+- `Synced`: the result of the latest reconciliation. Read its reason and message to tell success, a paused resource, a local configuration failure and an external API error apart.
 - `Ready`: whether the provider reports the external resource as available.
 
 List the bucket with its full resource name. The AWS provider installs both a namespaced `Bucket` (`s3.aws.m.upbound.io`) and an older cluster-wide `Bucket` (`s3.aws.upbound.io`), so the short name `bucket` can select the wrong one:
@@ -440,13 +440,13 @@ Delete the bucket:
 $ kubectl delete buckets.s3.aws.m.upbound.io example-bucket-pfm -n default
 ```
 
-Crossplane puts a finalizer on every managed resource. A finalizer is a marker that stops Kubernetes from removing an object until a controller finishes cleanup. The object stays until the provider confirms the external resource is gone. For a resource that deletes slowly, such as a database with deletion protection, `kubectl delete` waits. This is expected behavior. A paused resource (`managementPolicies: []`) cannot be deleted until you unpause it.
+Crossplane puts a finalizer on every managed resource. A finalizer is a marker that stops Kubernetes from removing an object until a controller finishes cleanup. The object stays until the provider confirms the external resource is gone. An asynchronous deletion can take time, and `kubectl delete` waits for it. Deletion protection, missing permissions or a nonempty resource (such as a bucket that still holds objects) can instead block deletion indefinitely. If the object does not go away, read the managed resource's conditions and the provider's events, and follow your approved retention or deletion procedure for that blocker instead of waiting. A paused resource (`managementPolicies: []`) cannot be deleted until you unpause it.
 
 Managed resources work, but asking every application team to write a correct `Bucket` by hand has the same problem as copying Terraform code: nothing stops a team from choosing settings the platform team would reject. The next three sections solve it with an API you define.
 
 ## Define an API With a CompositeResourceDefinition
 
-An XRD defines a new Kubernetes API: the kind, its schema, and its scope. This example defines the `XDatabase` kind from [What It Is](#what-it-is). The XRD name must be `<plural>.<group>`:
+An XRD defines a new Kubernetes API: the kind, its schema, and its scope. This example defines the `XDatabase` kind from [What It Is](#what-it-is). It is a teaching API: it keeps the name `XDatabase`, but the lab creates only an S3 bucket to demonstrate composition. The Composition patches `region`; the required `size` field is accepted but unused. The example provisions no database and no connection credentials. The XRD name must be `<plural>.<group>`:
 
 ```yaml
 # xdatabase-xrd.yaml
@@ -558,7 +558,7 @@ spec:
                 toFieldPath: spec.forProvider.region
 ```
 
-The patch copies the XR's `spec.region` into the bucket's `spec.forProvider.region`. A real database Composition would create a database instance, a firewall rule and a connection Secret instead of a bucket. The bucket keeps the example small so the pipeline is easy to follow.
+The patch copies the XR's `spec.region` into the bucket's `spec.forProvider.region`. A real database Composition would create a database instance, a firewall rule and a connection Secret instead of a bucket, and would read `size`.
 
 Apply the Composition:
 
@@ -604,7 +604,7 @@ Render the Composition against the sample XR:
 $ crossplane composition render xr.yaml xdatabase-composition.yaml functions.yaml
 ```
 
-The output lists the resources the pipeline would create (here, one `Bucket` with `region: us-east-1`) and the XR's resulting status, as the real reconciler would produce them. A broken patch or a missing field shows up here, before anything reaches a cluster. Add `--include-full-xr` (`-x`) to print the XR's full spec and metadata, and `--include-function-results` (`-r`) to print the functions' warnings and messages. Run this command in continuous integration (CI) on every change to a Composition.
+The output lists the resources the pipeline would create (here, one `Bucket` with `region: us-east-1`) and the XR's resulting status, as the real reconciler would produce them. Rendering exposes function errors and lets you inspect the generated resources before anything reaches a cluster. A patch whose source field is missing is skipped silently by default, so set `policy.fromFieldPath: Required` on patches that must have a value, and check the rendered fields you rely on. Rendering does not check cloud permissions or guarantee a successful deployment. Add `--include-full-xr` (`-x`) to print the XR's full spec and metadata, and `--include-function-results` (`-r`) to print the functions' warnings and messages. Run this command in continuous integration (CI) on every change to a Composition.
 
 ## Create Composite Resources and Claims
 
@@ -816,7 +816,7 @@ Wait for the provider, correct the `apiVersion`, or add the kind to an activatio
 
 ### A Managed Resource Shows Synced False
 
-Symptom: `SYNCED` is `False`. Crossplane could not complete a call to the external API.
+Symptom: `SYNCED` is `False`. The latest reconciliation failed, before or during the call to the external API.
 
 Likely causes, in order:
 
@@ -824,7 +824,7 @@ Likely causes, in order:
 2. The credentials lack permission for the action (for example, an AWS identity without `s3:CreateBucket`, or a `provider-kubernetes` service account without RBAC for the object kind).
 3. A field in `spec.forProvider` has a value the external API rejects, such as a bucket name already in use.
 
-Read the condition message, which carries the external API's error:
+Read the condition reason and message, which carry the error (often the external API's own):
 
 ```console
 $ kubectl describe buckets.s3.aws.m.upbound.io <name> -n <namespace>
@@ -848,7 +848,7 @@ Read the conditions, including the messages, not only the status:
 $ kubectl describe <managed-resource-kind> <name> -n <namespace>
 ```
 
-Wait for slow resources. For a resource deleted outside Crossplane, delete the managed resource and create it again.
+Wait for slow resources. If the external resource disappeared, check the management policies, the pause state, the credentials and the provider's conditions. When the policies allow `Create`, the provider recreates the resource on its next reconcile; diagnose why that attempt fails before you delete and replace the managed resource. Recreating infrastructure does not restore lost data.
 
 ### An XR Creates Nothing
 
@@ -931,9 +931,9 @@ Create a Composition for the XR kind, or fix the failing resource that the trace
 
 Choose Crossplane when you are building a platform API: a small set of fields that several teams call repeatedly, where the platform team owns the mapping from those fields to real infrastructure. Crossplane enforces that mapping with Kubernetes RBAC and keeps the resources reconciled. An application team creates an XR the same way it creates a Deployment.
 
-Choose [Terraform](/docs/terraform/) or [OpenTofu](/docs/terraform/#terraform-and-opentofu) for the platform's own foundation: the network, the Kubernetes cluster itself, the accounts and the IAM structure that Crossplane later runs inside. Terraform's plan step helps there, because a person should review a network change before it applies, and that layer changes rarely, so continuous reconciliation adds little. Terraform's provider ecosystem is also larger. Many Crossplane providers, including the AWS, Azure and Google Cloud families, are generated from Terraform provider code by a tool called upjet, so a resource Terraform supports today can take time to appear as a Crossplane managed resource.
+[Terraform](/docs/terraform/) or [OpenTofu](/docs/terraform/#terraform-and-opentofu) is a useful option for the platform's own foundation: the network, the Kubernetes cluster itself, the accounts and the IAM structure that Crossplane later runs inside. Crossplane cannot create the cluster it runs in, and Terraform's plan step gives a person a change to review before it applies. Crossplane can also manage foundation resources from a separate management cluster when continuous reconciliation is worth having there. Choose the owner of each layer by its bootstrap dependencies, review requirements, recovery procedures and your team's operating model. Terraform's provider ecosystem is also larger. Many Crossplane providers, including the AWS, Azure and Google Cloud families, are generated from Terraform provider code by a tool called upjet, so a resource Terraform supports today can take time to appear as a Crossplane managed resource.
 
-Many platforms use both: Terraform or OpenTofu for the cluster and the accounts under it, and Crossplane inside that cluster for everything the platform offers as a self-service API. Decide which tool owns each layer, instead of choosing one tool for every layer. [The Pulumi manual](/docs/pulumi/) covers a third option that writes infrastructure in general-purpose programming languages.
+Many platforms use both: Terraform or OpenTofu for the cluster and the accounts under it, and Crossplane inside that cluster for everything the platform offers as a self-service API. [The Pulumi manual](/docs/pulumi/) covers a third option that writes infrastructure in general-purpose programming languages.
 
 ## Quick Reference
 
@@ -995,7 +995,8 @@ Many platforms use both: Terraform or OpenTofu for the cluster and the accounts 
 - [Composite resource definitions](https://docs.crossplane.io/latest/composition/composite-resource-definitions/): the `scope` field and `claimNames`.
 - [Providers](https://docs.crossplane.io/latest/packages/providers/): installing a `Provider`, pull policy, pull Secrets, revision activation and troubleshooting.
 - [Image configs](https://docs.crossplane.io/latest/packages/image-configs/): rewriting package images to a mirror and registry authentication.
-- [`function-patch-and-transform`](https://github.com/crossplane-contrib/function-patch-and-transform): the function this manual's Composition runs, with its release history.
+- [`function-patch-and-transform`](https://github.com/crossplane-contrib/function-patch-and-transform): the function this manual's Composition runs, its release history, and the `Optional` default for `fromFieldPath` patches.
+- [General purpose bucket naming rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html): bucket names are unique within an AWS partition.
 - [`provider-kubernetes`](https://github.com/crossplane-contrib/provider-kubernetes): `ProviderConfig` credential sources, the injected identity example and release history.
 - [`provider-upjet-aws`](https://github.com/crossplane-contrib/provider-upjet-aws): the AWS provider family that publishes `provider-aws-s3`, its provider configuration examples and release history.
 - [Crossplane at the CNCF](https://www.cncf.io/projects/crossplane/): Sandbox, Incubating and Graduated dates.

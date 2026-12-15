@@ -22,7 +22,7 @@ Kyverno answers one question in the platform's security chain: may this object b
 
 Policies are written in CEL, the Common Expression Language that Kubernetes itself uses for validation rules. A CEL expression is a short, side-effect-free formula over the object, such as `object.spec.replicas <= 10`.
 
-Every task with Kyverno follows the same steps: write a policy as a Kubernetes resource, test it offline with the CLI, apply it in `Audit` mode, read the reports, then switch it to `Deny`.
+Validation and image-verification policies follow the same steps: write the policy as a Kubernetes resource, test it offline with the CLI, audit a narrow scope, confirm from the reports that it evaluated what you expect, then enforce it with `Deny`. Mutation, generation and deletion work differently: preview the patched output and the generated or deleted targets before you turn those effects on.
 
 ### What Changed in 1.20
 
@@ -115,7 +115,7 @@ Print the CLI version, which should match the cluster's Kyverno release:
 $ kyverno version
 ```
 
-Start every new policy in `Audit` mode on a narrow namespace selector, as [Roll Out a Policy Safely](#roll-out-a-policy-safely) describes, before you enforce anything cluster-wide. Keep registry and webhook credentials that policies reference out of values files in git; the [Secrets manual](/docs/secrets/) covers how.
+Start every new validating or image-verification policy in `Audit` mode on a narrow namespace selector, as [Roll Out a Policy Safely](#roll-out-a-policy-safely) describes, before you enforce anything cluster-wide. Keep registry and webhook credentials that policies reference out of values files in git; the [Secrets manual](/docs/secrets/) covers how.
 
 Uninstall with Helm, which runs a pre-delete hook that removes the webhooks:
 
@@ -142,10 +142,6 @@ $ kubectl -n kyverno get pods
 ```
 
 Moving to a newer release means deleting and reapplying the bundle, which drops any values you set by hand; plan to migrate to Helm before you need your first upgrade.
-
-### With Docker Compose
-
-Skip Compose. Kyverno is a dynamic admission controller: the Kubernetes API server calls its webhooks over the cluster network as part of every matching request, so it has no meaning outside a Kubernetes cluster.
 
 ## Policy Anatomy
 
@@ -260,21 +256,28 @@ spec:
       message: "Privileged containers are not allowed."
 ```
 
-Compare the object with other objects in the cluster through the `resource` CEL library, which reads objects from the API server. Here the policy reads a ConfigMap of allowed registries:
+Compare the object with other objects in the cluster through the `resource` CEL library, which reads objects from the API server. Here the policy reads a ConfigMap of allowed registries. The `registries` key holds registry hostnames separated by commas, with no spaces and no trailing slash, and with the port when the registry uses one, such as `registry.example.test,mirror.example.test:5000`:
 
 ```yaml
 spec:
   variables:
+    - name: allContainers
+      expression: >-
+        object.spec.containers +
+        object.spec.?initContainers.orValue([]) +
+        object.spec.?ephemeralContainers.orValue([])
     - name: registries
       expression: >-
         resource.Get("v1", "configmaps", "platform-system", "allowed-registries")
           .data["registries"].split(",")
   validations:
     - expression: >-
-        object.spec.containers.all(c,
-          variables.registries.exists(r, c.image.startsWith(r)))
+        variables.allContainers.all(c,
+          variables.registries.exists(r, r != '' && c.image.startsWith(r + '/')))
       message: "Images must come from an allowed registry."
 ```
+
+The check compares the hostname plus a `/`, not a bare text prefix. A bare `startsWith(r)` also accepts a lookalike such as `registry.example.test.lookalike.test/app`, a different registry whose name begins with an allowed one. Keep that lookalike image as a failing fixture in your tests. An image with no registry part, such as `nginx`, fails the check, which is what you want when only listed registries are allowed.
 
 Match on who is asking with `request.userInfo.username` or `request.userInfo.groups` in a match condition. Set `evaluation.background.enabled: false` on such a policy, because a background scan has no requester.
 
@@ -346,7 +349,7 @@ spec:
 
 `ApplyConfiguration` refuses to change atomic fields, which Kubernetes replaces as a whole instead of merging, such as a container's `args`. A merge there would silently drop values. Set `spec.evaluation.useServerSideApply: true` to allow it, or use `JSONPatch`.
 
-Mutate existing resources, not only the one in the request. The trigger is the resource in `matchConstraints`; the targets are resolved from `targetMatchConstraints`, and the background controller applies the change asynchronously through an `UpdateRequest`. Here a change to a namespace's labels marks every Deployment in it:
+Mutate existing resources, not only the one in the request. The trigger is the resource in `matchConstraints`; the targets are resolved from `targetMatchConstraints`, and the background controller applies the change asynchronously through an `UpdateRequest`. On its own, `targetMatchConstraints` selects every matching resource in the cluster, not only those near the trigger. Here a change to a namespace's labels marks every Deployment in that namespace; the `triggerNamespace` variable carries the trigger's name, and `targetMatchConditions` keeps only targets in it:
 
 ```yaml
 apiVersion: policies.kyverno.io/v1
@@ -375,6 +378,12 @@ spec:
     namespaceSelector:
       matchLabels:
         managed: 'true'
+  variables:
+    - name: triggerNamespace
+      expression: request.object.metadata.name
+  targetMatchConditions:
+    - name: same-namespace
+      expression: object.metadata.namespace == variables.triggerNamespace
   mutations:
     - patchType: ApplyConfiguration
       applyConfiguration:
@@ -387,6 +396,8 @@ spec:
             }
           }
 ```
+
+Without the `targetMatchConditions` entry, an update to one managed namespace would relabel the Deployments in every managed namespace, and each trigger would load the background controller with the whole cluster's targets. Test the boundary with two managed namespaces: update one, and confirm the Deployments in the other are untouched.
 
 The background controller ships with minimal permissions, and Kyverno checks them when you create the policy. Grant what the targets need through an aggregated ClusterRole: a ClusterRole with a label that makes Kubernetes add its rules to the controller's own role. [Generate](#generate) shows the label. Then watch the queue:
 
@@ -534,7 +545,7 @@ spec:
     verifyDigest: true
     required: true
   attestors:
-    - name: release-key
+    - name: releaseKey
       cosign:
         key:
           data: |
@@ -544,7 +555,7 @@ spec:
   validations:
     - expression: >-
         (images.containers + images.initContainers + images.ephemeralContainers).map(image,
-          verifyImageSignatures(image, [attestors.release-key])).all(count, count > 0)
+          verifyImageSignatures(image, [attestors.releaseKey])).all(count, count > 0)
       message: "Images must be signed with the release key."
 ```
 
@@ -552,7 +563,7 @@ spec:
 - `<2>` Only images matching a glob or CEL `expression` are checked; everything else is skipped even when the Pod matches.
 - `<3>` `mutateDigest` pins the admitted Pod to a digest (default `true`), `verifyDigest` requires a digest (default `true`), `required` fails images that no check verified (default `true`).
 
-`verifyImageSignatures` returns the number of valid signatures, so `count > 0` is the pass condition. The expression checks containers, init containers and ephemeral containers together. Match the `pods/ephemeralcontainers` subresource as well as `pods`: `kubectl debug` adds a debug container to a running pod through that subresource, a separate admission request, so a policy that matches only `pods` never sees it and lets an unsigned image from any registry run.
+`verifyImageSignatures` returns the number of valid signatures, so `count > 0` is the pass condition. Name attestors with letters, digits and underscores only: CEL reads `attestors.release-key` as `attestors.release` minus `key`, so a hyphenated name never reaches the attestor. Run the policy through `kyverno test` before you rely on it. The expression checks containers, init containers and ephemeral containers together. Match the `pods/ephemeralcontainers` subresource as well as `pods`: `kubectl debug` adds a debug container to a running pod through that subresource, a separate admission request, so a policy that matches only `pods` never sees it and lets an unsigned image from any registry run.
 
 Verify a keyless signature instead of a key. A keyless signature is tied to the identity of the workflow that signed it, such as a continuous integration (CI) job, and is recorded in Rekor, the public Sigstore transparency log. The [Cosign manual](/docs/cosign/#sign-keylessly-with-the-public-sigstore-instance) explains the mechanism:
 
@@ -671,15 +682,15 @@ spec:
     approved-by: security-lead@example.test
   validations:                             # <5>
     - expression: "object.metadata.?annotations[?'example.test/network-isolation'].orValue('') == 'strict'"
-      message: "Compensating control: the workload must carry network-isolation=strict."
+      message: "Compensating control: the workload must declare network-isolation=strict."
   reportResult: skip                       # <6>
 ```
 
 - `<1>` One or more policies by kind and name. Kinds: `ValidatingPolicy`, `NamespacedValidatingPolicy`, `ImageValidatingPolicy`, `GeneratingPolicy`, and the mutating kinds. There are no rule names to list.
-- `<2>` CEL over the resource being admitted. Always pin the namespace and the name; an exception that matches by label alone is an exception anyone can claim by adding the label.
+- `<2>` CEL over the resource being admitted. Always pin the namespace and the name; an exception that matches by label alone is an exception anyone can claim by adding the label. A name prefix such as `legacy-report` still matches any resource whose name starts with it, so anyone who can create workloads in `batch` can claim this exception. Limit who can create resources in that namespace.
 - `<3>` RFC 3339. After this instant the exception is ignored for new requests. The object stays; see below for deleting it.
 - `<4>` Free-form metadata. The documentation suggests `reason`, `ticket`, and `approved-by`.
-- `<5>` Compensating controls evaluated only for `ValidatingPolicy` and `NamespacedValidatingPolicy`. If any is false the exception is not granted and the policy result stands.
+- `<5>` Compensating controls evaluated only for `ValidatingPolicy` and `NamespacedValidatingPolicy`. If any is false the exception is not granted and the policy result stands. This example checks an annotation the workload's author writes, so on its own it records intent, not network isolation. It becomes a real control only when something the author cannot change enforces it, such as a default-deny NetworkPolicy that a `GeneratingPolicy` keeps in the namespace ([Generate](#generate)), with RBAC that stops the workload's owners from editing NetworkPolicies there.
 - `<6>` How the report records the exempted resource: `skip` (default) or `pass`.
 
 Grant a narrower exception that allows one value rather than the whole policy. The library's capability control consumes `exceptions.allowedValues`; the policy decides what the values mean:
@@ -821,7 +832,7 @@ Read the failures in one namespace, with the policy and message:
 $ kubectl get polr -n <namespace> -o json | jq -r '.items[] | .scope.name as $r | .results[]? | select(.result == "fail") | [$r, .policy, .message] | @tsv'
 ```
 
-Count failures per policy across the cluster, which is the number that tells you whether a policy is ready for `Deny`:
+Count failures per policy across the cluster. This is one of the numbers that decide whether a policy is ready for `Deny`; [Roll Out a Policy Safely](#roll-out-a-policy-safely) lists the others:
 
 ```console
 $ kubectl get polr -A -o json | jq -r '[.items[].results[]? | select(.result == "fail") | .policy] | group_by(.) | map({policy: .[0], fails: length}) | .[]'
@@ -839,7 +850,7 @@ Policy Reporter, a Kyverno subproject, renders these reports as a dashboard and 
 
 ## Roll Out a Policy Safely
 
-A policy that denies on day one blocks deploys you did not know about. Roll it out in stages and let the reports tell you when each stage is done.
+A policy that denies on day one blocks deploys you did not know about. Roll it out in stages and let the reports tell you when each stage is done. These stages apply to validation and image-verification policies, the kinds with `validationActions`. For a mutating, generating or deleting policy, preview the patched output with `kyverno apply` and check the targets it would create or delete before you enable it.
 
 Before you begin, check two things. The policy passes `kyverno test` with both good and bad fixtures ([Test Policies With the CLI](#test-policies-with-the-cli)). `kyverno apply --cluster` against the target cluster shows what the policy would catch today.
 
@@ -849,11 +860,25 @@ Step 1, audit a few namespaces. Apply the policy with `validationActions: [Audit
 $ kubectl apply -f policy.yaml
 ```
 
-Step 2, measure. Count the `fail` results for that policy. Zero is the goal for this stage:
+Step 2, measure. A count of zero failures means nothing until you know the policy evaluated the resources it should. First confirm the policy is `READY` (use `ivpol` for an `ImageValidatingPolicy`):
 
 ```console
-$ kubectl get polr -A -o json | jq '[.items[].results[]? | select(.policy == "<policy>" and .result == "fail")] | length'
+$ kubectl get vpol <policy>
 ```
+
+Then count the policy's results by type across the namespaced reports:
+
+```console
+$ kubectl get polr -A -o json | jq '[.items[].results[]? | select(.policy == "<policy>") | .result] | group_by(.) | map({result: .[0], count: length})'
+```
+
+If the policy covers cluster-scoped resources, run the same count against the cluster reports:
+
+```console
+$ kubectl get cpolr -o json | jq '[.items[].results[]? | select(.policy == "<policy>") | .result] | group_by(.) | map({result: .[0], count: length})'
+```
+
+The goal for this stage is zero `fail` and zero `error` results, with a total close to the number of resources the policy should cover, from a scan that ran after your last change. `error` means the policy could not evaluate a resource, which is not a pass. Few or no results mean the policy was not evaluated; [Policy Reports Are Empty or Never Change](#policy-reports-are-empty-or-never-change) lists the causes. Review `skip` results, which come from exceptions, separately.
 
 Step 3, fix or exempt every failure. A fix is a change to the workload. An exemption is a `PolicyException` with an owner and an expiry ([Exceptions](#exceptions)). Every failure ends up in one of these two groups.
 
@@ -861,7 +886,7 @@ Step 4, widen the selector until the policy covers the namespaces it should. Rep
 
 Step 5 (optional), warn. Set `validationActions: [Audit, Warn]` for a week. The people running `kubectl apply` then see the message in their terminal while their requests still succeed.
 
-Step 6, enforce. Switch to `validationActions: [Deny]` only when the count has been zero through a full scan interval and CI runs the same policy with `kyverno apply` on every merge request.
+Step 6, enforce. Switch to `validationActions: [Deny]` only when the policy is `READY`, its results cover the resources it should, `fail` and `error` have stayed at zero through a full scan interval, and CI runs the same policy with `kyverno apply` on every merge request.
 
 Roll back by setting the action back to `Audit`. The policy keeps reporting and nothing is blocked. Do not delete the policy to roll back: deleting it also deletes its results from every report.
 
