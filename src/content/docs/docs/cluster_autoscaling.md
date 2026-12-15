@@ -694,6 +694,8 @@ Be realistic about what this buys on owned hardware:
 - **Bare-metal nodes are slow.** A server provisioned through its BMC (baseboard management controller) and PXE network boot can take many minutes, close to the default 15-minute `--max-node-provision-time`. Raise that limit, and prefer VMs for groups that must scale quickly.
 - **Often a fixed node count is the better design.** On a small owned cluster, keep the node count fixed, autoscale pods, and use PriorityClasses so lower-priority work waits when the cluster is full.
 
+[The Cluster API manual](/docs/cluster_api/) covers the rest of those clusters' life: ClusterClass worker groups, upgrades and health checks.
+
 Karpenter also has a Cluster API provider, but on the check date it was an experimental proof of concept (v0.3.0) that creates and deletes nodes without drift or consolidation. Community Karpenter providers exist for Proxmox and several smaller clouds; check each one's maturity before you depend on it.
 
 ## Scale to Zero

@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 131 field manuals, one page per tool."
+description: "The online edition of all 132 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 131 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 132 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 131 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 132 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -90,6 +90,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Zarf | Package Kubernetes software on a connected network, carry one file across an air gap, and deploy, sign, verify, and upgrade it on the far side | [Read](/docs/zarf/) | [Download](/field-manuals/zarf.pdf) | [Download](/field-manuals/epub/zarf.epub) |
 | Pulumi | Provision infrastructure from real code with Pulumi: projects and stacks, state backends for disconnected work, config and secrets, previews and updates, import, policy as code, and testing | [Read](/docs/pulumi/) | [Download](/field-manuals/pulumi.pdf) | [Download](/field-manuals/epub/pulumi.epub) |
 | Crossplane | Turn a Kubernetes cluster into a control plane with Crossplane: install providers, manage cloud resources, build custom APIs with composite resources and composition functions, offer namespaced composite APIs to teams, and recognize legacy claims | [Read](/docs/crossplane/) | [Download](/field-manuals/crossplane.pdf) | [Download](/field-manuals/epub/crossplane.epub) |
+| Cluster API | Run a fleet of Kubernetes clusters as Kubernetes objects with Cluster API: build clusters from a ClusterClass, scale them, roll upgrades, replace failed machines, retire clusters, move and upgrade the management cluster, run disconnected, and choose RKE2 and Metal3 for production | [Read](/docs/cluster_api/) | [Download](/field-manuals/cluster_api.pdf) | [Download](/field-manuals/epub/cluster_api.epub) |
 | UDS | Install the uds CLI, bring up UDS Core in a lab, compose and deploy bundles of Zarf packages, plug applications into the platform with the Package resource, and fix the failures you meet | [Read](/docs/uds/) | [Download](/field-manuals/uds.pdf) | [Download](/field-manuals/epub/uds.epub) |
 
 ## Identity and Access

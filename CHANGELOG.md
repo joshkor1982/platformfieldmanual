@@ -12,6 +12,30 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.7.0] - 2026-12-15
+
+One new manual on the Provisioning shelf.
+
+### Added
+
+- Cluster API Field Manual: run a fleet of Kubernetes clusters as Kubernetes
+  objects through their whole life. A local lab with kind and the Docker
+  provider builds a cluster from a ClusterClass, scales it, rolls a Kubernetes
+  upgrade control plane first, and watches a MachineHealthCheck replace a
+  stopped node. Then ClusterClass variables and patches for fleets, cluster
+  definitions in Git, add-ons with ClusterResourceSet and the Helm add-on
+  provider, provider upgrades with `clusterctl upgrade`, the bootstrap pivot
+  with `clusterctl move`, backing up each cluster's certificate authorities,
+  securing the management cluster, and disconnected installs with a local
+  provider repository and image overrides. Production sections cover RKE2
+  through Cluster API Provider RKE2 and bare metal through Metal3. With a
+  diagram of the pivot, the providers and the build path.
+
+### Changed
+
+- Crossplane, Cluster Autoscaling, and Bare Metal and Hypervisors manuals:
+  link to the Cluster API manual where they mention Cluster API.
+
 ## [1.6.0] - 2026-12-15
 
 An accuracy and clarity pass over every manual, and a kubeconfig section in the

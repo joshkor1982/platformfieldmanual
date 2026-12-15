@@ -202,7 +202,7 @@ Metal3 and Tinkerbell create machines on bare metal through the BMC; [the Server
 
 Providers are released separately from the core, and each provider's README lists the core versions it was tested with. On the check date, the Proxmox provider v0.9.2 lists core v1.11 and v1.12, and v1.12 reached end of life on 2026-12-08 when v1.15.0 shipped. All of these versions speak the same `v1beta2` contract (the API version providers agree on), so `clusterctl` accepts v1.15.0 with CAPMOX v0.9.2: the controllers start and validate cluster objects. Run a full cluster build in a lab before you depend on any pair that the provider's own table does not list.
 
-Use OpenTofu for long-lived things that change rarely: the hypervisor's networks, storage, templates and permissions. Use Cluster API for the clusters themselves, because it replaces failed machines and rolls upgrades node by node. Many teams use both: OpenTofu builds the platform, and Cluster API builds clusters on it.
+Use OpenTofu for long-lived things that change rarely: the hypervisor's networks, storage, templates and permissions. Use Cluster API for the clusters themselves, because it replaces failed machines and rolls upgrades node by node. Many teams use both: OpenTofu builds the platform, and Cluster API builds clusters on it. [The Cluster API manual](/docs/cluster_api/) covers running a fleet of those clusters: ClusterClass, upgrades, health checks, moving the management cluster and disconnected installs.
 
 ## Deploy Cluster API
 
