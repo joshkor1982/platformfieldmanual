@@ -1,6 +1,6 @@
 ---
 title: "Go Field Manual"
-description: "Interfaces, error values, goroutines and channels, the runtime and profiler, through a hands-on HTTP service, to writing Go a reviewer approves and deploying it."
+description: "Interfaces, error values, goroutines and channels, the runtime and profiler, through a hands-on HTTP service that you build and deploy with Docker and Kubernetes."
 sidebar:
   label: "Go"
   order: 111
@@ -10,21 +10,21 @@ Download the [Go PDF](/field-manuals/go.pdf) for offline use, the [EPUB](/field-
 
 ## About This Manual
 
-This manual covers Go for production services: the mental model, installing the toolchain, modules and dependency versions, interfaces, error values, concurrency, the runtime and its garbage collector, testing and profiling, a hands-on HTTP service you build end to end, and deployment with Docker and Kubernetes. It ends with failures by symptom, a quick reference, and sources. It is for an engineer who already writes some Go and wants to ship Go that a reviewer approves on the first pass. It is not a first programming course. [The Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section uses, and [the Zarf Field Manual](/docs/zarf/) covers packaging a Go binary for a site with no internet access.
+This manual shows you how to build and operate Go services with explicit error handling, bounded concurrency and predictable shutdown. It assumes you already write basic Go; it is not a first programming course. The lab develops an HTTP service and follows it into deployment with Docker and Kubernetes. [The Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section uses, and [the Zarf Field Manual](/docs/zarf/) covers packaging a Go binary for a site with no internet access.
 
-Where to start: to set up a new project, read [Install Go and Set Up a Module](#install-go-and-set-up-a-module). To review or write a service, read [Patterns a Reviewer Expects in a Service](#patterns-a-reviewer-expects-in-a-service) and then the [Hands-On Lab](#hands-on-lab-build-a-track-service). If a running service misbehaves, go to [When It Breaks](#when-it-breaks). Every version and command here was checked against the official Go release notes and documentation on 2026-12-12. The manual is written against **Go 1.27**, released on 2026-08-19; the current patch is **go1.27.5**, released on 2026-12-08. Each major release is supported until two newer major releases exist, so the 1.26 and 1.27 lines are both supported today. The lab runs on any Go 1.25 or later toolchain, and Step 8 shows the `go` command upgrading itself to 1.27.5.
+Every version and command here was checked against the official Go release notes and documentation on 2026-12-12. The manual is written against **Go 1.27**, released on 2026-08-19; the current patch is **go1.27.5**, released on 2026-12-08. Each major release is supported until two newer major releases exist, so the 1.26 and 1.27 lines are both supported today. The lab runs on any Go 1.25 or later toolchain, and Step 8 shows the `go` command upgrading itself to 1.27.5.
 
 ## What It Is
 
-Go is a compiled, statically typed programming language with a garbage collector (a part of the runtime that frees memory your program no longer uses) and concurrency built into the language. The compiler turns your code into one executable file that contains your code, the Go runtime, and the garbage collector. You copy that one file to a server and run it; nothing else needs to be installed there. Kubernetes, etcd, Prometheus, and many other projects of the CNCF (Cloud Native Computing Foundation, the foundation that hosts Kubernetes and related open source projects) are written in Go and ship as single binaries.
+Go is a compiled, statically typed programming language with a garbage collector (a part of the runtime that frees memory your program no longer uses) and concurrency built into the language. The compiler turns your code into one executable file that contains your code, the Go runtime, and the garbage collector. Many Go services build as a single static executable for a chosen operating system and CPU, which you copy to a server and run without installing a language runtime beside it. Kubernetes, etcd, Prometheus, and many other projects of the CNCF (Cloud Native Computing Foundation, the foundation that hosts Kubernetes and related open source projects) are written in Go and ship as single binaries.
 
-A reviewer of a service that runs unattended for weeks asks three questions. Does it shut down cleanly? Does it fail with an error a person can act on? Does it leak goroutines, file handles, or memory over 30 days of uptime? Go's design answers all three when you follow its conventions. The three ideas below are the base for the rest of this manual.
+A service that runs unattended for weeks has to answer three questions. Does it shut down cleanly? Does it fail with an error a person can act on? Does it leak goroutines, file handles, or memory over 30 days of uptime? Go's conventions give you the tools to answer all three. The three ideas below are the base for the rest of this manual.
 
 First, errors are values, not exceptions. A function returns an `error` as its last result. You check it at once, then handle it or return it with added context. No hidden exception jumps out of a function, and an ignored error is visible in the code review as a discarded return value.
 
 Second, concurrency is cheap but not free. A goroutine (a function that runs concurrently with the rest of the program) starts with a stack of a few kilobytes, so you can run thousands of them. Every goroutine still needs an owner that knows how it stops. A goroutine with no way to stop is a leak, and leaks grow until the process runs out of memory. Go's concurrency style exists to make stopping explicit.
 
-Third, the build is predictable. One command produces one binary. Set `CGO_ENABLED=0` to turn off cgo (the mechanism that lets Go call C code), and the binary does not depend on libc (the C standard library) at all. It then runs on Alpine, on a distroless image (a container image with no shell or package manager), and on a small board you flashed yourself. Dependency versions are chosen by a fixed rule, so the same `go.mod` file always selects the same dependency versions.
+Third, the build is predictable. One command produces one binary. Set `CGO_ENABLED=0` to turn off cgo (the mechanism that lets Go call C code), and the binary does not depend on libc (the C standard library) at all. It then runs on Alpine, on a distroless image (a container image with no shell or package manager), and on a small board you flashed yourself, as long as you built it for that board's CPU. An application that needs cgo needs a compatible build and C library strategy instead. Either way, the deployment still has to include any configuration, trust roots (CA certificates), timezone data or other files the program reads at run time. Dependency versions are chosen by a fixed rule, so the same `go.mod` file always selects the same dependency versions.
 
 If you come from a language with inheritance and exceptions, do not look for them in Go. Go gives you composition (one struct embedded in another), small interfaces that types satisfy without declaring it, and errors you pass around like any other value.
 
@@ -102,7 +102,7 @@ You commit two files that describe the module:
 
 ### How Go Chooses Dependency Versions
 
-Go uses a rule called Minimal Version Selection (MVS) to choose dependency versions, and it differs from npm or Cargo. For each module, Go takes the highest of the minimum versions that any module in the build asks for. It never takes a newer release on its own. For example, if your code requires `example.com/dep v1.2.0` and another dependency requires `v1.4.0`, the build uses `v1.4.0`, even if `v1.9.0` exists. Builds are reproducible without a separate lock file, and a version changes only when you run `go get`.
+Go uses a rule called Minimal Version Selection (MVS) to choose dependency versions, and it differs from npm or Cargo. For each module, Go takes the highest of the minimum versions that any module in the build asks for. It never takes a newer release on its own. For example, if your code requires `example.com/dep v1.2.0` and another dependency requires `v1.4.0`, the build uses `v1.4.0`, even if `v1.9.0` exists. Builds are reproducible without a separate lock file. MVS selects versions from the module graph rather than automatically taking every new release, but commands such as `go get` and `go mod tidy`, and changes to module and workspace inputs, can change that graph. Review and commit the resulting `go.mod` and `go.sum` changes.
 
 Create a module in the current directory:
 
@@ -141,13 +141,26 @@ Copy every dependency into a `vendor/` directory in the module. When the directo
 $ go mod vendor
 ```
 
-The other option is a module proxy inside your network, such as Athens (an open source Go module proxy) or an artifact repository that serves Go modules. Point `GOPROXY` at it. Also set `GOPRIVATE` to the path prefix of your internal modules, so the `go` command fetches them directly and does not ask the public checksum database about them:
+The other option is a module proxy inside your network, such as Athens (an open source Go module proxy) or an artifact repository that serves Go modules. Point `GOPROXY` at it. Two more settings decide where each module comes from and how it is verified:
+
+- `GOPRIVATE` names your internal module path prefixes. It is the default for `GONOPROXY` (fetch these directly from version control, bypassing every proxy) and `GONOSUMDB` (do not ask the public checksum database about these).
+- `GOSUMDB` names the checksum database that verifies public modules, `sum.golang.org` by default. A proxy can mirror the checksum database; when the proxy in `GOPROXY` does, the `go` command does not connect to `sum.golang.org` directly.
+
+If the internal proxy serves public modules and your build machines fetch internal modules directly from your Git server, set `GOPRIVATE` to the internal prefix:
 
 ```console
-$ go env -w GOPRIVATE=git.example.test
+$ go env -w GOPROXY=https://goproxy.example.test GOPRIVATE=git.example.test
 ```
 
-For toolchains, mirror the `golang.org/toolchain` module through the same proxy, or set `GOTOOLCHAIN=local` and install the exact Go version yourself.
+If instead the internal proxy serves every module, public and private, set only `GONOSUMDB` for the internal prefix, so private modules still go through the proxy. The Go Modules Reference calls this a private proxy serving all modules:
+
+```console
+$ go env -w GOPROXY=https://goproxy.example.test GONOSUMDB=git.example.test
+```
+
+In both setups the proxy must also mirror the checksum database for public modules, or a first download of a public module missing from `go.sum` cannot be verified.
+
+Toolchain downloads need the same care. The `go` command downloads a toolchain as the `golang.org/toolchain` module and always verifies it against the checksum database: `GOPRIVATE` and `GONOSUMDB` do not apply to toolchains, and a download fails if `GOSUMDB=off`. Either mirror the toolchain module and the checksum data through your proxy, or install the exact Go version yourself and set `GOTOOLCHAIN=local`. Test the setup from an empty module cache on a machine with outbound access blocked before you rely on it.
 
 ## Interfaces and Types
 
@@ -168,7 +181,7 @@ The empty interface, which every type satisfies, is spelled `any`. You recover t
 
 ## Handle Errors as Values
 
-Error handling is the first thing a reviewer reads in Go code, because every failure path is visible in the source. A function returns `error` last, and you check it at once, then handle it or return it with context:
+In Go, every failure path is visible in the source. A function returns `error` last, and you check it at once, then handle it or return it with context:
 
 ```go
 if err := store.Put(t); err != nil {
@@ -181,7 +194,7 @@ The `%w` verb wraps the underlying error, so the original error survives inside 
 - `errors.Is(err, target)` reports whether any error in the chain equals a known value, such as `io.EOF`.
 - `errors.As(err, &target)` finds the first error in the chain of a given type and stores it in `target`, so you can read its fields. Go 1.26 added `errors.AsType[T]`, a generic, type-safe form of `errors.As`.
 
-`errors.Join` combines several errors into one. Both `Is` and `As` see only through layers that wrapped with `%w`; a layer that used `%v` cuts the chain.
+`errors.Join` combines several errors into one. `errors.Is` and `errors.As` traverse the error tree that each error exposes through an `Unwrap` method, which covers `%w` wrappers, `errors.Join` and custom wrapper types. Formatting an error with `%v` copies its text but does not keep that link, so the chain stops there.
 
 You use and recognize three shapes of error:
 
@@ -197,7 +210,7 @@ A typed nil is a common bug. If a function whose result type is `error` returns 
 
 ## Run Work Concurrently Without Leaks
 
-Concurrency is where most production Go bugs start: leaked goroutines, races on shared data, and work that never stops. This section names the parts and then gives the rules reviewers enforce.
+Concurrency brings its own failures: leaked goroutines, races on shared data, and work that never stops. This section names the parts and then gives the rules that prevent those failures.
 
 ### Goroutines, Channels, Context, and Select
 
@@ -207,7 +220,7 @@ Concurrency is where most production Go bugs start: leaked goroutines, races on 
 - `context.Context` carries cancellation, deadlines, and request-scoped values across function and API boundaries. It is always the first parameter, named `ctx`, and you never store it in a struct. It carries cancellation and values such as a trace ID, not configuration or database handles.
 - `sync.WaitGroup` waits for a group of goroutines to finish. Go 1.25 added `wg.Go(f)`, which does the `Add`, the `go`, and the `defer Done()` in one call.
 
-### The Rules Reviewers Expect
+### Five Rules for Goroutines
 
 1. Every goroutine has an owner that knows how it ends.
 2. Pass `ctx` in, and `select` on `ctx.Done()` in every loop that can block.
@@ -215,10 +228,15 @@ Concurrency is where most production Go bugs start: leaked goroutines, races on 
 4. Bound concurrency with a semaphore (a buffered channel used as a counter) or a fixed pool of workers. Never start one goroutine per item of unbounded input.
 5. Collect errors. The `golang.org/x/sync/errgroup` package gives you a `WaitGroup` that also returns the first error and cancels the other goroutines when one fails.
 
-This function fetches many URLs at once and follows all five rules:
+This function fetches many URLs at once and applies the five rules. It also bounds the work in the two places a goroutine limit does not reach: time and memory.
 
 ```go
-func fetchAll(ctx context.Context, urls []string) ([][]byte, error) {
+// maxBody is the most this function keeps from one response.
+const maxBody = 1 << 20
+
+// fetchAll fetches every URL with at most eight requests in flight.
+// The caller passes a client with a Timeout, or a ctx with a deadline.
+func fetchAll(ctx context.Context, client *http.Client, urls []string) ([][]byte, error) {
     g, ctx := errgroup.WithContext(ctx)
     g.SetLimit(8)
     out := make([][]byte, len(urls))
@@ -228,20 +246,30 @@ func fetchAll(ctx context.Context, urls []string) ([][]byte, error) {
             if err != nil {
                 return err
             }
-            resp, err := http.DefaultClient.Do(req)
+            resp, err := client.Do(req)
             if err != nil {
                 return fmt.Errorf("get %s: %w", u, err)
             }
             defer resp.Body.Close()
-            out[i], err = io.ReadAll(resp.Body)
-            return err
+            if resp.StatusCode != http.StatusOK {
+                return fmt.Errorf("get %s: unexpected status %s", u, resp.Status)
+            }
+            body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+            if err != nil {
+                return fmt.Errorf("read %s: %w", u, err)
+            }
+            if len(body) > maxBody {
+                return fmt.Errorf("read %s: body larger than %d bytes", u, maxBody)
+            }
+            out[i] = body
+            return nil
         })
     }
     return out, g.Wait()
 }
 ```
 
-`SetLimit` allows at most eight requests in flight, so a long list of URLs cannot start an unbounded number of goroutines. Since Go 1.22, each loop iteration gets its own `i` and `u`, so the closure can use them safely without the old `u := u` copy. `defer resp.Body.Close()` right after the error check closes the body on every path. Without it, file handles and connections in the `CLOSE_WAIT` state (closed by the server but never closed by your program) pile up until the process fails.
+`SetLimit` allows at most eight requests in flight, so a long list of URLs cannot start an unbounded number of goroutines. It bounds active functions only. The client's timeout or the context's deadline stops a request that never answers, because `http.DefaultClient` has none. A non-success status is not an error to `client.Do`, so the function checks it. `io.LimitReader` caps each body at 1 MiB, but the results still add up to as much as 1 MiB for every URL; for a long list, stream each body to a consumer instead of keeping them all. Since Go 1.22, each loop iteration gets its own `i` and `u`, so the closure can use them safely without the old `u := u` copy. `defer resp.Body.Close()` right after the error check closes the body on every path. Without it, file handles and connections in the `CLOSE_WAIT` state (closed by the server but never closed by your program) pile up until the process fails.
 
 ## How the Runtime Schedules Work and Manages Memory
 
@@ -251,7 +279,7 @@ The Go runtime decides how goroutines share CPUs and when memory is freed. Two s
 
 The runtime runs goroutines (G) on operating system threads (M) through logical processors (P). `GOMAXPROCS` sets the number of Ps, which is the maximum number of goroutines that run Go code at the same moment.
 
-Since Go 1.25, the default `GOMAXPROCS` respects the Linux cgroup CPU limit (the limit a container runtime sets on a container's CPU use). This matters in Kubernetes. A pod with a limit of 2 CPUs on a 64-core node now gets `GOMAXPROCS=2` instead of 64. With 64, the program uses its CPU quota early in each period, and the CFS (Completely Fair Scheduler, the Linux CPU scheduler) throttles it until the next period, which shows up as latency spikes. The runtime reads the CPU limit, not the CPU request. The new default applies only when the main module's `go` directive is 1.25 or later.
+Since Go 1.25, the default `GOMAXPROCS` respects the Linux cgroup CPU limit (the limit a container runtime sets on a container's CPU use). This matters in Kubernetes. A pod with a limit of 2 CPUs on a 64-core node now gets `GOMAXPROCS=2` instead of 64. `GOMAXPROCS` is a whole number: the runtime rounds a fractional limit up, and it never sets the default below 2 unless the CPU count or affinity mask is below 2. A limit of `500m` therefore still gives `GOMAXPROCS=2`. With 64, the program uses its CPU quota early in each period, and the CFS (Completely Fair Scheduler, the Linux CPU scheduler) throttles it until the next period, which shows up as latency spikes. The runtime reads the CPU limit, not the CPU request. The new default applies only when the main module's `go` directive is 1.25 or later.
 
 When a goroutine blocks on a channel, a mutex, or a network read, the scheduler parks it and runs another. Network I/O goes through the netpoller (the part of the runtime that waits on many network connections at once), which uses the operating system's event notification (epoll on Linux). As a result, 10,000 idle connections cost 10,000 small goroutine stacks, not 10,000 threads. The figure shows one goroutine leaving its P for the netpoller and coming back.
 
@@ -274,7 +302,15 @@ In a container, set `GOMEMLIMIT` to about 90 percent of the container's memory l
 
 Tests prove the code works, and profiles show where time and memory go. Both tools ship with Go. [The Testing manual](/docs/testing/) covers test strategy across languages; this section covers the Go tools.
 
-`go test` compiles each package with its `_test.go` files and runs functions named `TestXxx`, `BenchmarkXxx`, `FuzzXxx`, and `ExampleXxx`. The idiomatic unit test is table driven: a slice of cases, a loop, and `t.Run(tc.name, ...)` for each case. Each case becomes a named subtest you can run alone with `-run 'TestValidate/lat_too_high'`.
+`go test` compiles each package with its `_test.go` files and runs the unit tests (`TestXxx`), the runnable examples (`ExampleXxx`) and the seed cases of each fuzz test (`FuzzXxx`). Benchmarks (`BenchmarkXxx`) run only when you pass `-bench`, and a fuzzing campaign that generates new inputs runs only when you pass `-fuzz`. The idiomatic unit test is table driven: a slice of cases, a loop, and `t.Run(tc.name, ...)` for each case. Each case becomes a named subtest you can run alone with `-run 'TestValidate/lat_too_high'`.
+
+A fuzzing campaign works on one package at a time. This command runs one fuzz test for 30 seconds:
+
+```console
+$ go test -run '^$' -fuzz '^<FuzzName>$' -fuzztime 30s ./<package-dir>
+```
+
+Fuzzing can reveal crashes on inputs nobody wrote by hand. A campaign that passes is evidence about the inputs it tried, not proof that every input is safe.
 
 Run tests with `-race` in CI. The race detector instruments memory access and reports a data race (two goroutines touching the same memory at once, at least one of them writing) when it happens during the test. The `testing/synctest` package (generally available in Go 1.25) runs concurrent code inside an isolated group of goroutines with a fake clock, so a test of a 30-second timeout finishes in microseconds.
 
@@ -290,15 +326,15 @@ pprof is Go's profiler, a tool that shows where a program spends CPU time and me
 Never expose `net/http/pprof` on a public listener. Importing it registers handlers on `http.DefaultServeMux`. Serve your API on its own mux and bind pprof to localhost or a debug-only port.
 :::
 
-## Patterns a Reviewer Expects in a Service
+## Patterns for a Long-Running Service
 
 The earlier sections explain the parts. This section lists how they fit together in a long-running service, and the lab that follows builds each pattern.
 
 - `main` calls `run`. Keep `main` to calling `run` and setting the exit code, and put the real work in a `run([]string) error` function, so a test can call the whole program.
 - Use one mux for the API and another for debugging. Serve your API on its own `http.ServeMux` and pprof on a separate localhost listener, so pprof never reaches the public port.
 - Set every `http.Server` timeout. `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, and `IdleTimeout` stop a slow client from holding a connection open forever.
-- Shut down on SIGTERM (the signal Kubernetes sends to stop a container). `signal.NotifyContext` turns the signal into a cancelled context, and `srv.Shutdown(ctx)` finishes in-flight requests before a deadline.
-- Wrap errors with `%w`, and cap request bodies with `http.MaxBytesReader`. The first keeps `errors.Is` and `errors.As` working up the stack. The second stops a faulty or hostile client from using up memory with a huge request.
+- Shut down on SIGTERM (the signal Kubernetes sends to stop a container). `signal.NotifyContext` turns the signal into a cancelled context, and `srv.Shutdown(ctx)` finishes in-flight requests before a deadline. Every server you start, including the debug listener, needs an owner that reports its errors and stops it on every return path.
+- Wrap errors with `%w`, and cap request bodies with `http.MaxBytesReader`. The first keeps `errors.Is` and `errors.As` working up the stack. The second stops a faulty or hostile client from using up memory with a huge request, as long as the handler reads to the end of the body and rejects anything after the one value it expects.
 
 ## Hands-On Lab: Build a Track Service
 
@@ -512,6 +548,7 @@ import (
     "errors"
     "flag"
     "fmt"
+    "io"
     "log/slog"
     "net/http"
     _ "net/http/pprof"
@@ -551,8 +588,8 @@ func run(args []string) error {
     mux := http.NewServeMux()
     mux.HandleFunc("POST /tracks", func(w http.ResponseWriter, r *http.Request) {
         var t track.Track
-        if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&t); err != nil {
-            http.Error(w, err.Error(), http.StatusBadRequest)
+        if status, err := decodeOne(w, r, &t); err != nil {
+            http.Error(w, err.Error(), status)
             return
         }
         if err := store.Put(t); err != nil {
@@ -579,36 +616,68 @@ func run(args []string) error {
         WriteTimeout:      10 * time.Second,
         IdleTimeout:       60 * time.Second,
     }
-    go func() { _ = http.ListenAndServe(*debugAddr, nil) }()
+    // The debug server serves pprof, which registers on http.DefaultServeMux.
+    // WriteTimeout must exceed the longest profile you request (30 seconds by default).
+    debug := &http.Server{
+        Addr:              *debugAddr,
+        Handler:           http.DefaultServeMux,
+        ReadHeaderTimeout: 5 * time.Second,
+        WriteTimeout:      2 * time.Minute,
+        IdleTimeout:       60 * time.Second,
+    }
 
     ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
     defer stop()
 
-    errc := make(chan error, 1)
-    go func() {
-        log.Info("listening", "addr", *addr, "version", version)
-        errc <- srv.ListenAndServe()
-    }()
+    // Both servers report here when they stop; the buffer lets both send without a reader.
+    errc := make(chan error, 2)
+    go func() { errc <- srv.ListenAndServe() }()
+    go func() { errc <- debug.ListenAndServe() }()
+    log.Info("listening", "addr", *addr, "debug_addr", *debugAddr, "version", version)
 
+    var err error
     select {
-    case err := <-errc:
-        return err
+    case err = <-errc: // a listener failed, for example because its port is in use
     case <-ctx.Done():
         log.Info("shutting down")
     }
     shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
     defer cancel()
-    return srv.Shutdown(shutdownCtx)
+    return errors.Join(err, srv.Shutdown(shutdownCtx), debug.Close())
+}
+
+// decodeOne reads exactly one JSON value from a body of at most 1 MiB into v.
+// It returns the HTTP status to send when the body is rejected.
+func decodeOne(w http.ResponseWriter, r *http.Request, v any) (int, error) {
+    dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+    err := dec.Decode(v)
+    if err == nil {
+        // A second Decode must reach the end of the body, so trailing values,
+        // trailing bytes and oversized padding are all rejected.
+        switch extra := dec.Decode(&struct{}{}); {
+        case errors.Is(extra, io.EOF):
+            return http.StatusOK, nil
+        case extra == nil:
+            err = errors.New("body must contain a single JSON value")
+        default:
+            err = extra
+        }
+    }
+    var tooLarge *http.MaxBytesError
+    if errors.As(err, &tooLarge) {
+        return http.StatusRequestEntityTooLarge, err
+    }
+    return http.StatusBadRequest, err
 }
 ```
 
-A reviewer checks five things in this file, one for each pattern in [Patterns a Reviewer Expects in a Service](#patterns-a-reviewer-expects-in-a-service):
+The file applies each pattern from [Patterns for a Long-Running Service](#patterns-for-a-long-running-service):
 
 - `main` only calls `run` and sets the exit code, so a test can call `run`.
 - The API uses its own mux, separate from `http.DefaultServeMux`, so pprof stays on the debug listener.
 - Every `http.Server` timeout is set.
-- `MaxBytesReader` caps the request body at 1 MiB.
-- SIGTERM, which Kubernetes sends, triggers `Shutdown`, which finishes in-flight requests.
+- `decodeOne` caps the request body at 1 MiB with `MaxBytesReader` and accepts exactly one JSON value. One `Decode` call reads one value, not the whole body, so without the second `Decode` a body with two objects, or a valid object followed by megabytes of padding, would be accepted. An oversized body gets `413`; other malformed input gets `400`.
+- SIGTERM, which Kubernetes sends, triggers `Shutdown`, which finishes in-flight requests. The debug server is named, has its own timeouts, reports a failure to bind, and is closed on every return path, so a test that calls `run` leaves no server behind.
 
 ### Step 5: Run the Service and Call the API
 
@@ -782,11 +851,17 @@ $ go tool pprof -http=:8081 'http://127.0.0.1:16060/debug/pprof/profile?seconds=
 $ go get -tool golang.org/x/vuln/cmd/govulncheck@latest
 ```
 
-The current `govulncheck` release requires Go 1.26.0. If your `go.mod` said an older version, `go get` raises the `go` directive to `1.26.0`, and with `GOTOOLCHAIN=auto` the `go` command downloads and switches to Go 1.26.0. Started from Go 1.25.5, the output includes lines like these, with version numbers that change as new releases ship:
+The current `govulncheck` release requires Go 1.26.0. If your `go.mod` said an older version, `go get` raises the `go` directive to `1.26.0`. The directive is a minimum, not the toolchain that runs: with `GOTOOLCHAIN=auto` the `go` command switches to a toolchain that satisfies the requirement, which can be a newer patch release than the directive names. Started from Go 1.25.5, the output includes lines like these, with version numbers that change as new releases ship:
 
 ```text
 go: golang.org/x/vuln@v1.11.0 requires go >= 1.26.0; switching to go1.26.12
 go: upgraded go 1.25.5 => 1.26.0
+```
+
+`govulncheck` checks the standard library of the toolchain that runs it, so confirm which one that is before you scan:
+
+```console
+$ go version
 ```
 
 Run the scan:
@@ -795,12 +870,11 @@ Run the scan:
 $ go tool govulncheck ./...
 ```
 
-On Go 1.26.0, the scan finds vulnerabilities in the standard library that later patch releases fixed, for example:
+What the scan reports depends on that toolchain and on the vulnerability database on the day you run it. When your code reaches a standard library vulnerability that a later Go release fixed, each finding names the package, the version found and the version that fixed it, in lines of this form:
 
 ```text
-Found in: crypto/x509@go1.26
-Fixed in: crypto/x509@go1.26.1
-Your code is affected by 26 vulnerabilities from the Go standard library.
+Found in: <package>@<go-version>
+Fixed in: <package>@<fixed-go-version>
 ```
 
 When the vulnerabilities are in the standard library, the fix is a newer toolchain, not a code change. Raise the `go` directive to the current patch release:
@@ -834,80 +908,58 @@ Scan again:
 $ go tool govulncheck ./...
 ```
 
-Expected output:
+Expected output while the database lists no vulnerability that affects Go 1.27.5 or your dependencies:
 
 ```text
 No vulnerabilities found.
 ```
 
-With `GOTOOLCHAIN=auto`, the `go` command downloaded the newer toolchain itself. On a disconnected build machine, mirror the toolchain module through your internal proxy, or set `GOTOOLCHAIN=local` and install that Go version yourself, as described in [Build Without Internet Access](#build-without-internet-access).
+With `GOTOOLCHAIN=auto`, the `go` command downloaded and verified the newer toolchain itself. On a disconnected build machine, mirror the toolchain module and its checksum data through your internal proxy, or set `GOTOOLCHAIN=local` and install that Go version yourself, as described in [Build Without Internet Access](#build-without-internet-access).
 
 ## Deploy a Go Service
 
-With a tested binary in hand, the next job is to run it somewhere. A Go binary is a single static executable, so [Docker](/docs/docker/) Compose and plain [Kubernetes](/docs/kubernetes/) manifests apply directly. There is no language runtime to install beside it; you copy the binary into an image. Helm (a package manager for Kubernetes applications) is not covered here, because Helm packages a deployed application, not a language. When your service has enough configuration to need a chart, [the Helm Field Manual](/docs/helm/) covers packaging it.
+With a tested binary in hand, the next job is to run it somewhere. The lab builds `trackd` with `CGO_ENABLED=0`, so it is a static executable that [Docker](/docs/docker/) Compose and plain [Kubernetes](/docs/kubernetes/) manifests can run directly. There is no language runtime to install beside it; you copy the binary into an image, along with any runtime files it reads. Helm (a package manager for Kubernetes applications) is not covered here, because Helm packages a deployed application, not a language. When your service has enough configuration to need a chart, [the Helm Field Manual](/docs/helm/) covers packaging it.
 
-### A Minimal Go Service
+### Add Health Endpoints to the Lab Service
 
-The standard library's `net/http` package is enough for a small HTTP service; you do not need a framework. This service answers a liveness check and a readiness check. Kubernetes uses these two probes to decide whether a container is alive and whether it should receive traffic.
-
-Create a new project directory for it, outside the `trackd` lab, and move into it:
-
-```console
-$ mkdir trackhealth && cd trackhealth
-```
-
-Create the module:
-
-```console
-$ go mod init example.com/trackhealth
-```
-
-Put this file at `cmd/trackhealth/main.go`:
+Kubernetes uses two probes to decide whether a container is alive and whether it should receive traffic, and both need an endpoint to call. Add these two handlers to `run` in `cmd/trackd/main.go`, after the `GET /tracks/{id}` handler:
 
 ```go
-// Command trackhealth serves liveness and readiness checks over HTTP.
-package main
-
-import (
-    "log"
-    "net/http"
-)
-
-func main() {
-    mux := http.NewServeMux()
     mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
         w.Write([]byte("ok"))
     })
     mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
         w.Write([]byte("ready"))
     })
-    log.Println("listening on :8080")
-    log.Fatal(http.ListenAndServe(":8080", mux))
-}
 ```
+
+Everything else stays as the lab built it: the server timeouts, the body limit, and the shutdown on SIGTERM that Docker and Kubernetes send to stop a container. The debug listener stays on `127.0.0.1` inside the container, so pprof is reachable only from inside it.
+
+The Track store is still the lab's in-memory map. It is temporary, unbounded and lost on restart, and every replica holds its own copy. Treat it as a lab placeholder until you design persistence and retention.
 
 ### Containerize It
 
-A multi-stage Dockerfile compiles the static binary in a full Go image, then copies only the binary into a small runtime image. Pin both base images to exact tags; never use `latest`. Save this as `Dockerfile` in the module root, next to `go.mod`:
+A multi-stage Dockerfile compiles the static binary in a full Go image, then copies only the binary into a small runtime image. Pin both base images to exact tags; never use `latest`. The service listens on `127.0.0.1:8080` by default, which nothing outside the container can reach, so the entry point passes `-addr :8080`. Save this as `Dockerfile` in the module root, next to `go.mod`:
 
 ```dockerfile
 FROM golang:1.27.5-alpine3.25 AS builder
 WORKDIR /build
-COPY go.mod .
+COPY go.mod go.sum ./
 COPY cmd ./cmd
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o trackhealth ./cmd/trackhealth
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=v0.1.0" -o trackd ./cmd/trackd
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
-RUN useradd --no-create-home --uid 10001 --user-group trackhealth
-COPY --from=builder /build/trackhealth /usr/local/bin/trackhealth
+RUN useradd --no-create-home --uid 10001 --user-group trackd
+COPY --from=builder /build/trackd /usr/local/bin/trackd
 USER 10001
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/trackhealth"]
+ENTRYPOINT ["/usr/local/bin/trackd", "-addr", ":8080"]
 ```
 
-`CGO_ENABLED=0` in the builder stage makes the binary fully static, the same flag [Step 6](#step-6-stamp-a-version-and-cross-compile) uses. This service has no dependencies, so it has no `go.sum`. When your module has dependencies, copy `go.sum` with `go.mod`, or the build fails with `missing go.sum entry`.
+`CGO_ENABLED=0` in the builder stage makes the binary fully static, the same flag [Step 6](#step-6-stamp-a-version-and-cross-compile) uses. Copy `go.sum` with `go.mod`: after Step 8 the module records `govulncheck` as a tool and has a `go.sum`, and a build that needs a hash missing from it fails with `missing go.sum entry`.
 
 Because the binary is static, the runtime stage could be `scratch` (an empty image) or a distroless image with no shell. This one uses `debian:trixie-slim` and adds `curl`, so the container health check in the next section has a command to run. [The Container Security manual](/docs/container_security/) compares hardened base images. The numeric `USER 10001` line makes the container run as an unprivileged, non-root user.
 
@@ -917,9 +969,9 @@ Docker Compose runs the container on one host. The health check marks the contai
 
 ```yaml
 services:
-  trackhealth:
+  trackd:
     build: .
-    image: trackhealth:0.1.0
+    image: trackd:0.1.0
     ports:
       - "8080:8080"
     healthcheck:
@@ -930,7 +982,7 @@ services:
     restart: unless-stopped
 ```
 
-The service holds no state, so it needs no named volume. Build and start it:
+The service keeps its tracks in memory, so there is nothing to put in a named volume, and the tracks are lost whenever the container restarts. Build and start it:
 
 ```console
 $ docker compose up -d
@@ -953,13 +1005,13 @@ $ curl -f http://127.0.0.1:8080/healthz
 On Kubernetes, the cluster pulls the image from a registry, so build and push it first. Build the image with a registry name:
 
 ```console
-$ docker build -t registry.example.test/trackhealth:0.1.0 .
+$ docker build -t registry.example.test/trackd:0.1.0 .
 ```
 
 Push it to the registry:
 
 ```console
-$ docker push registry.example.test/trackhealth:0.1.0
+$ docker push registry.example.test/trackd:0.1.0
 ```
 
 A compiled Go service needs only a few objects: a Namespace to isolate it, a Deployment with resource requests so the scheduler can place it, a readiness probe that gates traffic, a liveness probe that restarts a stuck process, a non-root security context, and a Service. Save this as `manifests.yaml`:
@@ -968,29 +1020,29 @@ A compiled Go service needs only a few objects: a Namespace to isolate it, a Dep
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: trackhealth
+  name: trackd
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: trackhealth
-  namespace: trackhealth
+  name: trackd
+  namespace: trackd
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: trackhealth
+      app: trackd
   template:
     metadata:
       labels:
-        app: trackhealth
+        app: trackd
     spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
       containers:
-        - name: trackhealth
-          image: registry.example.test/trackhealth:0.1.0
+        - name: trackd
+          image: registry.example.test/trackd:0.1.0
           ports:
             - containerPort: 8080
           resources:
@@ -1013,15 +1065,17 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: trackhealth
-  namespace: trackhealth
+  name: trackd
+  namespace: trackd
 spec:
   selector:
-    app: trackhealth
+    app: trackd
   ports:
     - port: 8080
       targetPort: 8080
 ```
+
+The two replicas each keep their own in-memory store, so a track stored through one pod is not visible through the other. That is acceptable for checking probes and rollouts, not for serving real data.
 
 Apply it:
 
@@ -1032,13 +1086,13 @@ $ kubectl apply -f manifests.yaml
 Confirm both replicas come up and reach `Running` with `READY` showing `1/1`:
 
 ```console
-$ kubectl get pods -n trackhealth
+$ kubectl get pods -n trackd
 ```
 
 Confirm the Deployment reports every replica available:
 
 ```console
-$ kubectl get deployment -n trackhealth
+$ kubectl get deployment -n trackd
 ```
 
 When you add a memory limit to the container, set `GOMEMLIMIT` to about 90 percent of it, as [Garbage Collection and Memory Limits](#garbage-collection-and-memory-limits) explains. For a 256 MiB limit, replace the container's `resources` block with this one and add the `env` list below it:
@@ -1062,7 +1116,7 @@ These manifests are a lab starting point. In production, serve TLS instead of a 
 The patterns in this manual fit the kinds of programs platform teams write. [The Rust Field Manual](/docs/rust/) compares the same patterns in Rust.
 
 - Long-running network daemons: call `signal.NotifyContext` at the top, pass `ctx` to every loop, and call `Shutdown` with a deadline.
-- Binary protocol decoders: table tests fit well. Each row is a captured message and its expected decoded value. Add a `FuzzXxx` test so a malformed message cannot crash the parser with a panic.
+- Binary protocol decoders: table tests fit well. Each row is a captured message and its expected decoded value. Add a `FuzzXxx` test and run fuzzing campaigns, so malformed messages that crash the parser with a panic are found before a real one arrives.
 - Small edge devices and disconnected sites: `CGO_ENABLED=0 GOOS=linux GOARCH=arm64` produces one static file you copy to the device or pack into a [Zarf](/docs/zarf/) package. Pair it with `go mod vendor` or an internal `GOPROXY` so builds never reach the internet.
 - Kubernetes controllers (programs that watch cluster objects and change the cluster to match what the objects ask for): controller-runtime, client-go, and the kubelet all use the same context-first, error-wrapping style, so the upstream code becomes easier to read as you adopt it.
 - Reconcile loops: a loop that compares desired and actual state on a timer is `for { select { case <-ctx.Done(): return; case <-ticker.C: converge(ctx) } }`. It is the same idea as a configuration management agent run, inside one process.
@@ -1087,7 +1141,7 @@ Print the goroutine profile grouped by stack. The first line shows the total, an
 $ curl -s 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=1' | head -40
 ```
 
-Take two snapshots a few minutes apart. The stack whose count keeps growing is the leak, and its top frames show the line where the goroutines wait. On Go 1.27 and later, the `/debug/pprof/goroutineleak` endpoint lists only goroutines that can never be unblocked. Fix: give every goroutine an exit through `ctx.Done()` or a closed channel, and close every response body.
+Take two snapshots a few minutes apart, and compare the stack groups that grew with request volume and expected worker lifetimes. Growth can come from more load or a temporary backlog. Growth that persists after load subsides is a reason to inspect cancellation and ownership; the top frames of that group show the line where the goroutines wait. On Go 1.27 and later, the `/debug/pprof/goroutineleak` profile reports the permanently blocked goroutines its analysis can establish. An empty leak profile does not rule out every leak. Fix: give every goroutine an exit through `ctx.Done()` or a closed channel, and close every response body.
 
 ### `too many open files` Errors or Connections Stuck in `CLOSE_WAIT`
 
@@ -1151,13 +1205,13 @@ Dump all goroutine stacks. A goroutine blocked for longer than a minute shows it
 $ curl -s 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2'
 ```
 
-Fix: use an `http.Client{Timeout: 10 * time.Second}` (choose the value for your service), or give each request a context from `context.WithTimeout`.
+Fix: use an `http.Client{Timeout: 10 * time.Second}` (choose the value for your service), or give each request a context from `context.WithTimeout`. While you are there, apply the other bounds from the `fetchAll` example in [Five Rules for Goroutines](#five-rules-for-goroutines): check the status code and cap how much of each body you read.
 
 ### Pod Is Throttled and Latency Spikes Under Load
 
 Symptom: a pod with a CPU limit shows latency spikes under load while it is not near its memory limit.
 
-Cause: `GOMAXPROCS` is higher than the container's CPU limit, so the program uses its CPU quota early and the kernel throttles it. This happens when the binary was built with a Go version before 1.25, or when the main module's `go` directive is below 1.25, which keeps the old default.
+Cause: the program runs more threads of Go code in parallel than its CPU quota covers, so it uses the quota early in each period and the kernel throttles it. The common case is a `GOMAXPROCS` far above the limit, which happens when the binary was built with a Go version before 1.25, or when the main module's `go` directive is below 1.25, which keeps the old default. Even with the container-aware default, a fractional limit such as `500m` gives `GOMAXPROCS=2`, and throttling can persist whenever runnable work uses up the quota.
 
 Print the build information of the binary:
 
@@ -1171,7 +1225,7 @@ The first line shows the Go version used to build it. If a `DefaultGODEBUG` line
 $ kubectl exec -n <namespace> <pod> -- cat /sys/fs/cgroup/cpu.stat
 ```
 
-Fix: build with Go 1.25 or later and set the `go` directive to 1.25 or later, or set the `GOMAXPROCS` environment variable to the CPU limit.
+Fix: build with Go 1.25 or later and set the `go` directive to 1.25 or later. Before you override the default, check the effective parallelism, the CPU quota and the workload. The `GOMAXPROCS` environment variable takes a whole number, so it cannot be `500m` or `0.5`; a manual override should be measured, and setting it also turns off the runtime's automatic updates. If throttling persists, raise the CPU limit or remove it for a latency-sensitive service.
 
 ### Container Is OOMKilled While the Heap Is Below the Limit
 
@@ -1241,7 +1295,7 @@ Compare the setting with what the module asks for:
 $ go env GOTOOLCHAIN GOPROXY
 ```
 
-The required version is on the `go` line (and the optional `toolchain` line) of `go.mod`. Fix: install that Go version on the build machine, or mirror the `golang.org/toolchain` module through your internal proxy, as described in [Build Without Internet Access](#build-without-internet-access).
+The required version is on the `go` line (and the optional `toolchain` line) of `go.mod`. Fix: install that Go version on the build machine, or mirror the `golang.org/toolchain` module and the checksum data that verifies it through your internal proxy, as described in [Build Without Internet Access](#build-without-internet-access).
 
 ### Private Module Download Fails With `404 Not Found` or `410 Gone`
 
@@ -1286,7 +1340,7 @@ Direct fetches use `git`, so the build machine also needs credentials for the re
 | `go build -trimpath -ldflags "-s -w -X main.version=v0.1.0"` | Smaller binary without local paths, with a version stamp |
 | `go version -m ./bin` | Show the build info embedded in each binary in `./bin` |
 | `GOMEMLIMIT`, `GOGC`, `GODEBUG=gctrace=1` | Memory ceiling, collection pacing, a trace line per collection |
-| `GOMAXPROCS` | Maximum goroutines running Go code at once; defaults to the cgroup CPU limit (Go 1.25 and a `go 1.25` or later directive) |
+| `GOMAXPROCS` | Maximum goroutines running Go code at once, a whole number; defaults to the cgroup CPU limit rounded up, at least 2 (Go 1.25 and a `go 1.25` or later directive) |
 | `%w`, `errors.Is`, `errors.As`, `errors.AsType` | Wrap and inspect errors |
 | `signal.NotifyContext`, `srv.Shutdown(ctx)` | Graceful shutdown on SIGTERM |
 | `docker build -t <image> .`, `docker compose up -d` | Build the image, start the service |

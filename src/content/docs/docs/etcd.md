@@ -10,13 +10,19 @@ Download the [etcd PDF](/field-manuals/etcd.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers operating etcd from a shell: connecting with `etcdctl`, reading cluster health, quorum, TLS, adding and replacing members, compaction and defragmentation, the space quota alarm, snapshot backup and restore with `etcdutl`, upgrades, and the etcd that runs under a kubeadm or k3s cluster. It is for the engineer who owns a Kubernetes control plane or a standalone etcd cluster and must keep it healthy or bring it back. It does not cover the etcd client API for application developers, or securing the Kubernetes API in front of etcd; [the Kubernetes Security manual](/docs/kubernetes_security/) covers encryption at rest and control plane hardening, and [the Kubernetes manual](/docs/kubernetes/) covers `kubectl`. You need a Linux shell and the TLS basics in [the TLS Certificates manual](/docs/tls_certificates/). If etcd is failing now, start at [When It Breaks](#when-it-breaks). To take a backup, go to [Take a Snapshot](#take-a-snapshot). Before you restore anything, read [Disaster Recovery Order](#disaster-recovery-order).
+This manual shows you how to operate and recover a standalone etcd cluster or the etcd that kubeadm and k3s manage. It covers connections, health, membership, storage maintenance, snapshots and upgrades, for the engineer who owns a Kubernetes control plane or a standalone etcd cluster. You need a Linux shell and the TLS basics in [the TLS Certificates manual](/docs/tls_certificates/).
 
 It was written against **etcd v3.7.4**, released 2026-11-18, with notes on the v3.6 line (v3.6.17) and v3.5 line (v3.5.36), which still receive patch releases. kubeadm in Kubernetes v1.37 deploys etcd 3.7.0 by default. Commands and defaults were checked against the etcd v3.7 documentation, the etcd changelogs and the kubeadm and k3s documentation, most recently on 2026-12-12.
 
+The manual does not cover the etcd client API for application developers, or securing the Kubernetes API in front of etcd: [the Kubernetes Security manual](/docs/kubernetes_security/) covers encryption at rest and control plane hardening, and [the Kubernetes manual](/docs/kubernetes/) covers `kubectl`. Where to start:
+
+- If etcd is failing now, start at [When It Breaks](#when-it-breaks).
+- To take a backup, go to [Take a Snapshot](#take-a-snapshot).
+- Before you restore anything, read [Disaster Recovery Order](#disaster-recovery-order).
+
 ## What It Is
 
-etcd is a distributed, strongly consistent key-value store. Strongly consistent means that every read returns the latest committed write, no matter which member answers it. A cluster has several members, usually three or five, and they replicate every write with the Raft consensus protocol. The members elect one leader. The leader appends each write to its write-ahead log (WAL), a file on disk that records every change before etcd applies it. The write counts as committed only after a majority of members have stored it on disk. The cluster keeps working as long as more than half its members are up. The figure shows one write in a three-member cluster with one member down.
+etcd is a distributed, strongly consistent key-value store. By default its key-value reads are linearizable: a read observes every write that completed before the read began, no matter which member answers it, as long as the cluster can serve the request. Clients can ask for serializable reads instead, which are faster but can return stale data from the member that answers. Watch streams have their own, separate guarantees. A cluster has several members, usually three or five, and they replicate every write with the Raft consensus protocol. The members elect one leader. The leader appends each write to its write-ahead log (WAL), a file on disk that records every change before etcd applies it. The write counts as committed only after a majority of members have stored it on disk. The cluster keeps working as long as more than half its members are up. The figure shows one write in a three-member cluster with one member down.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/etcd-light.svg" alt="One write through a three-member etcd cluster. 1: the client, here the Kubernetes API server, sends a put to the leader on the client port, 2379. The leader, member 1, appends the write to its write-ahead log (WAL) on disk. If the client reaches a follower instead, the follower forwards the write to the leader. 2: the leader replicates the write to the followers on the peer port, 2380. 3: member 2 appends it to its own WAL and acknowledges. The leader and member 2 now hold the write on disk, which is 2 of 3 members, a majority, so the leader commits it and applies it to the keyspace as a new revision. 4: the client gets its answer with that revision. Member 3 is slow or down and the write does not wait for it; it catches up from the leader later." width="760" height="376" loading="lazy" />
@@ -97,7 +103,7 @@ Older guides set `ETCDCTL_API=3`. That was required on etcd v3.3 and earlier. Si
 
 The rest of this manual needs a running cluster to point `etcdctl` at. If you already run etcd under kubeadm or k3s, skip to [Connect etcdctl to a Cluster](#connect-etcdctl-to-a-cluster). This section builds a standalone lab cluster, the kind an application uses when it stores its own data in etcd rather than through Kubernetes.
 
-The etcd project publishes the binary and a container image. It publishes no official Helm chart and no official Kubernetes manifest. This section gives you three options: a community Helm chart, a Kubernetes manifest you own, and a single-container Docker Compose lab.
+The etcd project publishes binaries, container images and a [Kubernetes StatefulSet example](https://etcd.io/docs/v3.7/op-guide/kubernetes/). It publishes no official Helm chart. This section gives you three options: a community Helm chart, a Kubernetes manifest you maintain yourself, and a single-container Docker Compose lab.
 
 ### On Kubernetes With Helm
 
@@ -123,7 +129,7 @@ $ kubectl -n pfm-etcd exec etcd-lab-0 -- etcdctl version
 
 ### On Kubernetes With Manifests
 
-This manifest runs a three-member cluster with one pod per member, a headless Service so each pod gets a stable DNS name, a pinned image, resource requests, and both probes. Save it as `etcd-statefulset.yaml`:
+This manifest runs a three-member cluster with one pod per member, a headless Service so each pod gets a stable DNS name, a pinned image, resource requests, and readiness and liveness probes. Save it as `etcd-statefulset.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -201,12 +207,14 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
           readinessProbe:
-            exec:
-              command: ["etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+            httpGet:
+              path: /readyz
+              port: 2379
             initialDelaySeconds: 5
           livenessProbe:               # <6>
-            exec:
-              command: ["etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+            httpGet:
+              path: /livez
+              port: 2379
             initialDelaySeconds: 15
             periodSeconds: 20
           volumeMounts:
@@ -227,7 +235,7 @@ spec:
 - `<3>` By default a StatefulSet creates `etcd-1` only after `etcd-0` is ready. `etcd-0` alone has no quorum and never becomes ready, so the default order waits forever. `Parallel` starts all three pods at once.
 - `<4>` The etcd image has no dedicated unprivileged user, so the pod sets one, and `fsGroup` makes the mounted volume writable by that user.
 - `<5>` StatefulSet pod names are predictable (`etcd-0`, `etcd-1`, `etcd-2`), so you can write out the full peer list instead of discovering it.
-- `<6>` Both probes run the same health check. A liveness failure restarts the container, so give it a longer delay and period than readiness, as in [Deploy a Workload](/docs/kubernetes/#deploy-a-workload) in the Kubernetes manual.
+- `<6>` The probes ask different questions. `/readyz` reports whether this member can serve traffic, which depends on quorum. `/livez` reports whether the process itself needs a restart. Do not use a quorum-dependent check such as `etcdctl endpoint health` for liveness: when quorum is lost, it fails on every member and the kubelet restarts members that are working. This lab serves both endpoints on the plain-HTTP client port. When the client port requires client certificates, add a metrics listener with `--listen-metrics-urls` and point the probes at it. A liveness failure restarts the container, so give it a longer delay and period than readiness, as in [Deploy a Workload](/docs/kubernetes/#deploy-a-workload) in the Kubernetes manual, and tune both for your storage.
 
 Apply it:
 
@@ -257,7 +265,7 @@ services:
     image: gcr.io/etcd-development/etcd:v3.7.4
     restart: unless-stopped
     ports:
-      - "2379:2379"
+      - "127.0.0.1:2379:2379"
     volumes:
       - etcd-data:/etcd-data
     command:
@@ -280,7 +288,7 @@ volumes:
   etcd-data:
 ```
 
-`--initial-advertise-peer-urls` and the matching entry in `--initial-cluster` both name the Compose service, `etcd`, not `0.0.0.0`. Otherwise etcd advertises its container's real address and refuses to start, because that address is missing from `--initial-cluster`.
+The port mapping publishes the client port on the loopback address only. This etcd speaks plain HTTP with no authentication, so do not publish it on the host's network addresses. `--initial-advertise-peer-urls` and the matching entry in `--initial-cluster` both name the Compose service, `etcd`, not `0.0.0.0`. Otherwise etcd advertises its container's real address and refuses to start, because that address is missing from `--initial-cluster`.
 
 Start it:
 
@@ -300,7 +308,17 @@ Check cluster health the same way as in the manifest example:
 $ docker exec $(docker compose ps -q etcd) etcdctl --endpoints=http://127.0.0.1:2379 endpoint health
 ```
 
-All three options are lab starting points. Add TLS before anything reaches the cluster over a real network ([TLS: Client and Peer Certificates](#tls-client-and-peer-certificates) covers the flags). Move to three members with the manifest or the chart before you rely on the cluster surviving a node failure; the single-container Compose form never survives one.
+All three options are lab starting points. Add TLS before anything reaches the cluster over a real network ([TLS: Client and Peer Certificates](#tls-client-and-peer-certificates) covers the flags). The single-container Compose form never survives a node failure. Three replicas alone do not survive one either, because the scheduler can place two members on the same node. Before you rely on node-failure tolerance, place the three members on separate nodes, and make sure their storage survives the failures you plan for. Add a required pod anti-affinity rule under the StatefulSet's `template.spec`. It needs three schedulable nodes; with fewer, the extra pods stay `Pending`:
+
+```yaml
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: etcd
+              topologyKey: kubernetes.io/hostname
+```
 
 ## Connect etcdctl to a Cluster
 
@@ -479,11 +497,13 @@ Snapshots land in `${data-dir}/server/db/snapshots`, where the data directory de
 
 A k3s node has no separate etcd install to manage, and restore goes through `k3s server`, not through `etcdutl`; see [Restore on k3s](#restore-on-k3s).
 
+Back up the server token in `/var/lib/rancher/k3s/server/token` as part of the snapshot plan. A restore to a replacement host needs the token that was in use when the snapshot was taken, because k3s uses it to decrypt the bootstrap data inside the snapshot. A snapshot plus its token exposes every secret and the cluster CA keys, so keep the token in your secret store, recorded against the snapshot inventory, not in the same place as the snapshot files.
+
 ## Add, Remove and Replace Members
 
 When one member's machine dies or must be rebuilt, you replace that member while the rest of the cluster keeps serving. This is a membership change, not a restore: the other members keep all their data, and the new member copies it from them.
 
-Remove the failed member first, then add its replacement. While a dead member is still listed, it counts toward the cluster size. A three-member cluster with one dead member already has no failure tolerance. Adding a fourth voting member before you remove the dead one raises the quorum to three, so one more failure stops the cluster.
+Remove the failed member first, then add its replacement. While a dead member is still listed, it counts toward the cluster size. A three-member cluster with one dead member already has no failure tolerance. With one failed voter, adding a fourth voting member that has not started yet raises the quorum to three while only two members can vote. etcd's default strict reconfiguration check rejects this unsafe change. Follow the remove-then-add sequence below; a new member added as a learner does not count toward quorum until you promote it.
 
 On kubeadm, let kubeadm change the membership: `kubeadm reset` on a control plane node removes its etcd member, and `kubeadm join --control-plane` on a new node adds one. Use the `etcdctl` steps below on kubeadm only to remove the member of a node that is gone and cannot run `kubeadm reset`. On k3s, the k3s server process manages membership for you.
 
@@ -654,10 +674,16 @@ A snapshot taken with `etcdctl snapshot save` carries an integrity hash that `et
 
 On kubeadm, the API server must not run while you restore etcd. If it runs, it keeps writing to the old state and caches data the restore removed. On a cluster with several control plane nodes, stop the API server and etcd on every node before you restore any of them.
 
-Stop the API server and etcd by moving their manifests out of the static pod directory. The kubelet stops both pods within a few seconds:
+Stop the API server and etcd by moving their manifests out of the static pod directory. The kubelet scans that directory every 20 seconds by default, so the pods stop within that interval:
 
 ```console
 $ sudo mv /etc/kubernetes/manifests/kube-apiserver.yaml /etc/kubernetes/manifests/etcd.yaml /root/
+```
+
+Confirm that no `kube-apiserver` or `etcd` container is still running on this node. Repeat the check on every control plane node before you restore any of them:
+
+```console
+$ sudo crictl ps --name 'kube-apiserver|etcd'
 ```
 
 Restore into a new directory such as `/var/lib/etcd-restored`, with the command from [Restore a Standalone Cluster](#restore-a-standalone-cluster). Take `--name` and `--initial-advertise-peer-urls` from this node's `/root/etcd.yaml`. Build `--initial-cluster` from the name and peer URL of every control plane node: the `--initial-cluster` value in each node's `etcd.yaml` lists only the members that existed when that node joined, so one file alone can be incomplete.
@@ -680,7 +706,7 @@ Restart the kubelet so it holds no state from before the restore:
 $ sudo systemctl restart kubelet
 ```
 
-Restart the kube-scheduler and kube-controller-manager for the same reason: move each manifest out of `/etc/kubernetes/manifests/` and back, as you did for etcd. Then set `etcd.local.dataDir` to the new path in the `kubeadm-config` ConfigMap in `kube-system`, so a later `kubeadm upgrade` does not point etcd back at the old directory.
+Restart the kube-scheduler and kube-controller-manager for the same reason. Move each manifest out of `/etc/kubernetes/manifests/`, wait until `sudo crictl ps --name <component>` shows the container has stopped (allow at least the 20-second scan interval), then move the manifest back and confirm a new container starts. Moving a file out and straight back can fall between two kubelet scans and restart nothing. Then set `etcd.local.dataDir` to the new path in the `kubeadm-config` ConfigMap in `kube-system`, so a later `kubeadm upgrade` does not point etcd back at the old directory.
 
 Confirm the nodes are back:
 
@@ -713,6 +739,8 @@ On the one server that holds the snapshot, restore it:
 ```console
 $ sudo k3s server --cluster-reset --cluster-reset-restore-path=/var/lib/rancher/k3s/server/db/snapshots/<snapshot-name>
 ```
+
+Two settings change this command. If the k3s configuration defines an S3 snapshot target, k3s pulls the snapshot from S3 and expects only the file name; to restore a local file instead, add `--etcd-s3=false` and keep the full path. On a replacement host, the restore needs the server token that was in use when the snapshot was taken: add `--token=<server-token>` or set it in the protected k3s configuration file, and confirm that any token already in that file matches it, or k3s fails to start.
 
 Wait for the log line `Managed etcd cluster membership has been reset, restart without --cluster-reset flag now.`, then start k3s normally on that server:
 
@@ -792,7 +820,7 @@ Ask every member for its status, with `ETCDCTL_ENDPOINTS` set to every member's 
 $ etcdctl endpoint status -w table
 ```
 
-If this fails for every endpoint, the problem is your connection: fix the URL or the TLS flags as in [Connect etcdctl to a Cluster](#connect-etcdctl-to-a-cluster). If members answer but no row shows `true` under `IS LEADER`, count the members that answered against the [quorum table](#quorum-how-many-members-must-agree). Below quorum, go to [Disaster Recovery Order](#disaster-recovery-order). If enough members answer but none is leader, check that the peer port, 2380, is open between them.
+If no endpoint answers, check both sides. Confirm the URLs and TLS flags as in [Connect etcdctl to a Cluster](#connect-etcdctl-to-a-cluster), then check whether the member processes are running and listening, and read their local logs before you change any configuration ([kubectl Fails Because etcd Is Down](#kubectl-fails-because-etcd-is-down-on-a-kubeadm-node) shows how on kubeadm). If members answer but no row shows `true` under `IS LEADER`, count the members that answered against the [quorum table](#quorum-how-many-members-must-agree). Below quorum, go to [Disaster Recovery Order](#disaster-recovery-order). If enough members answer but none is leader, check that the peer port, 2380, is open between them.
 
 ### Writes Fail With "database space exceeded"
 
@@ -878,7 +906,7 @@ Read its log, using the container ID from the first column:
 $ sudo crictl logs <container-id>
 ```
 
-The last lines name the cause. For expired certificates, run `sudo kubeadm certs check-expiration`, renew with `sudo kubeadm certs renew all`, and restart the control plane static pods so they load the new certificates: move each manifest out of `/etc/kubernetes/manifests/` and back, as in [Restore on kubeadm](#restore-on-kubeadm). For a full disk, see [the Linux and systemd manual](/docs/linux_systemd/). For a bad edit, fix `etcd.yaml` and save it; the kubelet restarts the pod.
+The last lines name the cause. For expired certificates, run `sudo kubeadm certs check-expiration`, renew with `sudo kubeadm certs renew all`, and restart the control plane static pods so they load the new certificates: move each manifest out of `/etc/kubernetes/manifests/`, wait until its container stops, then move it back, as in [Restore on kubeadm](#restore-on-kubeadm). For a full disk, see [the Linux and systemd manual](/docs/linux_systemd/). For a bad edit, fix `etcd.yaml` and save it; the kubelet restarts the pod.
 
 ### Clock Drift Warnings
 
@@ -942,5 +970,9 @@ etcd logs this when a peer's clock differs from the local clock by more than one
 - [https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/](https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/) (stopping API servers for a restore, kubeadm data directory change, restarting components, five-member recommendation)
 - [https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/) (OrderedReady waits for each pod to be ready; Parallel starts all pods at once)
 - [https://kubernetes.io/docs/reference/kubernetes-api/service-resources/service-v1/](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/service-v1/) (`publishNotReadyAddresses` for StatefulSet peer discovery)
-- [https://docs.k3s.io/cli/etcd-snapshot](https://docs.k3s.io/cli/etcd-snapshot) (k3s snapshot schedule and retention, cluster-reset restore steps)
+- [https://docs.k3s.io/cli/etcd-snapshot](https://docs.k3s.io/cli/etcd-snapshot) (k3s snapshot schedule and retention, cluster-reset restore steps, server token for restores to new hosts, `--etcd-s3=false` for local files)
+- [https://etcd.io/docs/v3.7/learning/api_guarantees/](https://etcd.io/docs/v3.7/learning/api_guarantees/) (linearizable default reads, serializable reads, watch guarantees)
+- [https://etcd.io/docs/v3.7/op-guide/monitoring/](https://etcd.io/docs/v3.7/op-guide/monitoring/) (`/livez` and `/readyz` health endpoints, metrics listener)
+- [https://etcd.io/docs/v3.7/op-guide/kubernetes/](https://etcd.io/docs/v3.7/op-guide/kubernetes/) (the project's StatefulSet example, pod anti-affinity by hostname)
+- [https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/) (static pod restart by moving manifests, 20-second kubelet file check interval)
 - [CloudPirates etcd chart](https://github.com/CloudPirates-io/helm-charts/tree/main/charts/etcd) (the community Helm chart used in Deploy etcd, its pinned etcd version and OCI location)

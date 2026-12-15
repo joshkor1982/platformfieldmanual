@@ -10,7 +10,12 @@ Download the [Container Security PDF](/field-manuals/container_security.pdf) for
 
 ## About This Manual
 
-This manual covers shipping a container image that passes security review: the threat model, choosing a hardened base image (Iron Bank, Chainguard and Wolfi, Docker Hardened Images, distroless and Red Hat UBI), building on it, SBOMs, scanning and triage with VEX, a patch cadence, signing and provenance, runtime hardening, admission policy, disconnected sites and FIPS images. It ties together tools that have their own manuals and does not re-teach them: [Trivy](/docs/trivy/) for scanning, [Cosign](/docs/cosign/) for signing, [Kubernetes Security](/docs/kubernetes_security/) for Pod Security and RBAC, [Kyverno](/docs/kyverno/) and [OPA](/docs/opa/) for admission, [Harbor](/docs/harbor/) for the registry, [Zarf](/docs/zarf/) for disconnected delivery, [Compliance](/docs/compliance/) for STIG and FIPS evidence, and [Linux Hardening](/docs/linux_hardening/) for the host. Read the [Docker Field Manual](/docs/docker/) first if image, tag and digest are not yet familiar words. You need Docker with Compose, and for the Kubernetes steps a disposable cluster with Kyverno installed. To pick a base image, go to [Choosing a Base Image](#choosing-a-base-image); to take one service from source to a signed, admitted deployment, follow [Deploy a Hardened Image](#deploy-a-hardened-image). Before a security review, work through [The Hardening Checklist](#the-hardening-checklist), and if a pod is denied or a scan fails, go to [When It Breaks](#when-it-breaks).
+This manual takes a service from source to a signed container image and a deployment that enforces image policy. It covers base-image selection (Iron Bank, Chainguard and Wolfi, Docker Hardened Images, distroless and Red Hat UBI), SBOMs, vulnerability triage, signing, runtime restrictions, admission policy, disconnected delivery and FIPS images. Tools with their own manuals are linked where they come up, not re-taught: [Trivy](/docs/trivy/), [Cosign](/docs/cosign/), [Kubernetes Security](/docs/kubernetes_security/), [Kyverno](/docs/kyverno/), [OPA](/docs/opa/), [Harbor](/docs/harbor/), [Zarf](/docs/zarf/), [Compliance](/docs/compliance/) and [Linux Hardening](/docs/linux_hardening/). You need Docker with Compose; the Kubernetes steps also need a disposable cluster with Kyverno installed. Read the [Docker Field Manual](/docs/docker/) first if images, tags and digests are unfamiliar.
+
+- To pick a base image, go to [Choosing a Base Image](#choosing-a-base-image).
+- To take one service from source to a signed, admitted deployment, follow [Deploy a Hardened Image](#deploy-a-hardened-image).
+- Before a security review, work through [The Hardening Checklist](#the-hardening-checklist).
+- If a pod is denied or a scan fails, go to [When It Breaks](#when-it-breaks).
 
 Vendor access and licensing terms, image tags, flags and policy fields were checked against official sources on 2026-12-12. It was written against **Syft 1.57.2** (released 2026-11-16), **Grype 0.122.1** (2026-11-18), **Trivy 0.77.0** (2026-12-01), **cosign 3.1.6** (2026-11-25), **Kyverno 1.20.0** with Helm chart 3.10.0 (2026-11-12), **Kubernetes 1.37**, **Go 1.27.5** and the distroless `static-debian13` image. Image access terms changed in 2025 and 2026 and keep changing, so recheck a vendor's terms before you build a program on them. The `$` is the shell prompt; do not type it. The example registry is `registry.example.test`.
 
@@ -677,7 +682,7 @@ An SBOM has three main uses: rescanning stored SBOMs nightly without pulling ima
 
 With an SBOM in hand, the next job is to find out which of its packages have known vulnerabilities and decide what to do about each one. A scanner does the first part. Trivy and Grype are the two common open source scanners; pick one as your gate and configure it carefully, rather than running both without tuning either ([the Trivy manual](/docs/trivy/) covers Trivy in depth).
 
-Fail the pipeline only on findings you can fix. `--ignore-unfixed` (Trivy) and `--only-fixed` (Grype) hide findings with no released fix, so the pipeline fails only on fixable high and critical findings. Teams turn off a gate that fails on findings nobody can fix; a gate that fails on fixable findings leads to a fix. Scan in CI, in the registry on a schedule ([Harbor runs Trivy natively](/docs/harbor/#vulnerability-scanning-with-trivy)), and against what is running. New advisories are published every day, so an image that scanned clean yesterday can have findings today.
+A gate that fails only on fixable high and critical findings is one manageable starting policy. `--ignore-unfixed` (Trivy) and `--only-fixed` (Grype) hide findings with no released fix from the gate. Keep the complete scan report as well, and assess serious findings without a released fix separately: removing the component, disabling the exposed feature, isolating the service or holding the deployment may still be necessary. Record the owner, decision and expiry for every accepted exception. Scan in CI, in the registry on a schedule ([Harbor runs Trivy natively](/docs/harbor/#vulnerability-scanning-with-trivy)), and against what is running. New advisories are published every day, so an image that scanned clean yesterday can have findings today.
 
 Triage each remaining finding with four questions, in order:
 
@@ -717,7 +722,7 @@ Vendors publish VEX for their own bases: Docker Hardened Images attach an OpenVE
 Triage handles the findings you have today. A patch cadence keeps new ones from piling up. Your image is a snapshot of its base, and new advisories against those base packages appear after you build. Three triggers keep it current, all running the same build, scan, sign and deploy pipeline:
 
 - **Base change.** The digest bot opens a change when the base tag moves; review and merge.
-- **Schedule.** Rebuild weekly with `--pull` even when nothing changed, so packages your own `RUN` steps installed are refreshed.
+- **Schedule.** Rebuild weekly even when nothing changed. Update reviewed base and dependency pins, then invalidate the build cache so your own `RUN` steps install current packages: for a complete Compose rebuild, run `docker compose build --pull --no-cache`. `--pull` alone checks for a newer base but reuses cached `RUN` output, and no rebuild updates a dependency whose version stays pinned.
 - **CVE signal.** The nightly SBOM rescan or the registry scan flags a fixable finding in a running digest.
 
 Write down a deadline per severity. If no other standard applies, the [Iron Bank](#iron-bank) ABC table is a reasonable starting point: remediate critical findings within 15 days and high within 35.
@@ -726,7 +731,7 @@ Write down a deadline per severity. If no other standard applies, the [Iron Bank
 
 Scanning tells you what is inside an image. Signing tells a verifier who approved it. A digest proves integrity: these exact bytes. A signature proves origin: a key or identity you trust approved this digest. An attestation goes further and states a specific fact about a digest, signed: "this digest has this SBOM", "this digest was built by this workflow from this commit". [The Cosign manual](/docs/cosign/) owns the commands; this section explains what to produce and check.
 
-**in-toto attestations.** Cosign and BuildKit both use the in-toto attestation format: a Statement whose `subject` is the image digest and whose `predicate` carries the facts, identified by a `predicateType` URI such as `https://spdx.dev/Document` or `https://slsa.dev/provenance/v1`. The Statement is wrapped in a DSSE (Dead Simple Signing Envelope) envelope and signed.
+**in-toto attestations.** Cosign and BuildKit both produce in-toto statements: a Statement whose `subject` is the image digest and whose `predicate` carries the facts, identified by a `predicateType` URI such as `https://spdx.dev/Document` or `https://slsa.dev/provenance/v1`. Cosign signs the Statement in a DSSE (Dead Simple Signing Envelope) envelope. BuildKit's provenance and SBOM output is not signed because it was generated; add and verify the signing step your delivery policy requires.
 
 **SLSA provenance.** SLSA (Supply-chain Levels for Software Artifacts) defines what a provenance attestation must say about a build and grades build platforms on a Build track. The current specification is SLSA v1.2:
 
@@ -761,20 +766,21 @@ A clean, signed image can still run with more privilege than it needs. These con
 | No privilege escalation | `--security-opt no-new-privileges` | `allowPrivilegeEscalation: false` |
 | Default seccomp | On by default | `seccompProfile.type: RuntimeDefault` |
 | User namespace | Rootless engine, or `--userns=auto` on Podman | `hostUsers: false` |
-| Resource limits | `--memory`, `--pids-limit`, `--cpus` | `resources.limits` |
+| CPU and memory limits | `--cpus`, `--memory` | `resources.limits.cpu`, `resources.limits.memory` |
+| PID limit | `--pids-limit` | No Pod field: the node administrator sets kubelet `podPidsLimit` for Pods on that node |
 
-**Rootless and user namespaces.** This control is free and among the most effective: make root in the container an unprivileged user on the host. A user namespace maps container UIDs to a range of host UIDs, so even an escape lands unprivileged. Podman is rootless by default and Docker has a rootless mode ([the Docker manual](/docs/docker/#rootless-mode), [the Podman manual](/docs/podman/#rootless-essentials)); a rootful Podman can still give each container its own range with `--userns=auto`. In Kubernetes, user namespaces are stable since v1.36: set `hostUsers: false`. Nodes need Linux 6.3 or later, filesystems with idmap mount support, and containerd 2.0 or later or CRI-O 1.25 or later. The service's UID 65532 then appears on the node as a high, per-pod UID:
+**Rootless and user namespaces.** This control costs little: make root in the container an unprivileged user on the host. A user namespace maps container UIDs to a different range of host UIDs, which reduces the privileges a process has outside the namespace. That can prevent or limit some escapes. Podman is rootless by default and Docker has a rootless mode ([the Docker manual](/docs/docker/#rootless-mode), [the Podman manual](/docs/podman/#rootless-essentials)); a rootful Podman can still give each container its own range with `--userns=auto`. In Kubernetes, user namespaces are stable since v1.36: set `hostUsers: false`. Nodes need Linux 6.3 or later, filesystems with idmap mount support, and containerd 2.0 or later or CRI-O 1.25 or later. The service's UID 65532 then appears on the node as a high, per-pod UID:
 
 ```yaml
 spec:
   hostUsers: false   # Kubernetes 1.36+, Linux 6.3+ nodes, containerd 2.0+ or CRI-O 1.25+
 ```
 
-Rootless operation does not reduce the kernel's attack surface: a kernel exploit works whatever your UID is. Use it together with the controls below, not instead of them.
+User namespaces do not remove vulnerabilities in the shared kernel or the runtime. Keep both patched, and use namespaces together with the controls below, not instead of them.
 
 **Capabilities.** Linux splits root's power into about forty capabilities. Docker grants 14 by default, Podman 11 (it leaves out `NET_RAW`, `MKNOD` and `AUDIT_WRITE`). A web server binding port 8080 as UID 65532 needs none. Drop all, then add back by name only what the workload proves it needs, with the reason recorded. A request for `CAP_SYS_ADMIN`, which is close to full root, needs a design review before you grant it.
 
-**Seccomp.** Seccomp filters which system calls a process may make. Docker's default profile blocks around 44 of 300 or more, at almost no cost. Kubernetes applies the runtime default only when you set `seccompProfile.type: RuntimeDefault`, which the restricted Pod Security profile requires. Treat `seccomp=unconfined` like `--privileged`.
+**Seccomp.** Seccomp filters which system calls a process may make. Docker's default profile blocks around 44 of 300 or more, at almost no cost. Set `seccompProfile.type: RuntimeDefault` explicitly, as this manual's lab does. A kubelet configured with `seccompDefault: true` also applies the runtime default to workloads without an explicit profile, but that does not populate the Pod field that the restricted Pod Security profile checks. Restricted accepts either `RuntimeDefault` or an explicit `Localhost` profile. Treat `seccomp=unconfined` like `--privileged`.
 
 **AppArmor and SELinux.** These mandatory access control systems limit which files and resources a process can touch, even after an attacker gets past the other controls. Leave them enforcing and read denials instead of disabling them ([the Linux Hardening manual](/docs/linux_hardening/#mandatory-access-control)). The 2025 `runc` escapes bypassed both, one more reason to patch the runtime.
 
@@ -865,7 +871,7 @@ Grype refuses a database built more than 120 hours (five days) ago by default (`
 
 ## FIPS Images
 
-FIPS 140 is the US federal standard for cryptographic modules, and it matters wherever a contract or authorization requires validated cryptography, which is most US federal and DoD work. Only a module with an active certificate from the CMVP (Cryptographic Module Validation Program, run by NIST and the Canadian Centre for Cyber Security), running in its approved mode, counts; [the Compliance manual](/docs/compliance/#fips-140-validated-cryptography) owns the standard and the evidence. A container shares the host kernel, so FIPS has two halves, the host and the libraries inside the image, and the image sources differ:
+FIPS 140 is the US federal standard for cryptographic modules, and it matters wherever a contract or authorization requires validated cryptography, which is most US federal and DoD work. Validation comes from the CMVP (Cryptographic Module Validation Program, run by NIST and the Canadian Centre for Cyber Security). Check the exact module, its validation status, approved mode and operating conditions against your system's requirements, and distinguish Active, Historical and Revoked status; [the Compliance manual](/docs/compliance/#fips-140-validated-cryptography) owns the standard and the evidence. A container shares the host kernel, so FIPS has two halves, the host and the libraries inside the image, and the image sources differ:
 
 | Source | FIPS Offering |
 | --- | --- |
@@ -875,7 +881,7 @@ FIPS 140 is the US federal standard for cryptographic modules, and it matters wh
 | Docker Hardened Images | FIPS variants in the Select and Enterprise tiers |
 | Distroless, public Chainguard, DHI Community | No FIPS images |
 
-A static Go binary never calls the image's OpenSSL; it carries its own cryptography. Build it against Go's certified module with `GOFIPS140` and prove the module with `go version -m`, as the Compliance manual shows. A FIPS base image does not change a static Go binary's cryptography. Run FIPS images only where the requirement exists: they restrict algorithms, and a handshake that worked in testing can fail when a peer offers only non-approved ciphers.
+A static Go binary never calls the image's OpenSSL; it carries its own cryptography. Build it against Go's FIPS 140 module with `GOFIPS140` and record the build's module selection with `go version -m`, as the Compliance manual shows. Build metadata alone does not prove that the deployed service uses approved cryptography, so also verify the running process's FIPS mode, module version and operating conditions. A FIPS base image does not change a static Go binary's cryptography. Run FIPS images only where the requirement exists: they restrict algorithms, and a handshake that worked in testing can fail when a peer offers only non-approved ciphers.
 
 ## Choosing a Base Image
 
@@ -898,10 +904,10 @@ This table brings the earlier sections together. Find the row that matches your 
 Symptom: `kubectl exec` or `docker exec` fails with `exec: "sh": executable file not found in $PATH`. This is the image working as designed: distroless and similar runtime images ship no shell. Attach an ephemeral debug container that shares the target's process namespace instead. The debug image brings the shell and tools, and `--target` lets it see the service's processes:
 
 ```console
-$ kubectl -n hello debug <pod> --image=registry.example.test/tools/debug@sha256:<digest> --target=hello --profile=restricted -- sh
+$ kubectl -n hello debug <pod> --image=registry.example.test/apps/debug@sha256:<digest> --target=hello --profile=restricted -- sh
 ```
 
-If admission denies the debug container, the policy is working as intended: push a signed debug image to the approved registry. For local work, build against distroless `debug-nonroot`, which adds a BusyBox shell, and never ship it.
+If admission denies the debug container, the policy is working as intended. Publish the debug image under the approved `apps/` prefix and sign its digest with the release key. If you deliberately use another prefix, extend both the allowlist and the signature policy first. For local work, build against distroless `debug-nonroot`, which adds a BusyBox shell, and never ship it.
 
 ### Scanner Reports Hundreds of CVEs in a Base Image
 
@@ -935,7 +941,7 @@ Mount a size-bounded `emptyDir` at exactly that path, and leave the rest of the 
             sizeLimit: 64Mi
 ```
 
-Data that must survive a restart belongs on a PersistentVolume, not in `emptyDir`.
+An `emptyDir` survives a container restart within the same pod, but its contents are deleted when the pod is removed or replaced. Data that must survive that needs persistent storage, usually a PersistentVolume.
 
 ### Pod Is Denied: "Images Must Be Signed"
 

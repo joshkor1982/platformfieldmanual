@@ -24,7 +24,7 @@ $ openssl version
 
 Cryptography is a set of mathematical tools that turn a security question into a check a computer can run. A platform depends on it everywhere: every TLS connection, SSH login, VPN tunnel, signed container image, encrypted disk and stored password uses a few building blocks. You rarely implement one, but you choose them, configure them and debug them. The most expensive mistakes come from using the right tool for the wrong job. The [SSH Field Manual](/docs/ssh/) and the [WireGuard Field Manual](/docs/wireguard/) cover those protocols; this manual covers the building blocks under them.
 
-The rest of the manual uses a few terms. **Plaintext** is readable data; **ciphertext** is its encrypted form. A **key** is a secret value that controls an operation. A **primitive** is one building block, such as a hash function or a cipher. A **protocol**, such as TLS, combines primitives to deliver a guarantee.
+The rest of the manual uses a few terms. **Plaintext** is readable data; **ciphertext** is its encrypted form. A **key** is a value that controls a cryptographic operation. Symmetric keys and private keys must stay secret; public keys are designed to be shared. A **primitive** is one building block, such as a hash function or a cipher. A **protocol**, such as TLS, combines primitives to deliver a guarantee.
 
 The most common design mistake is to treat hashing, encryption and signing as three ways to "secure" data. They prove three different things, and only one of them keeps a secret.
 
@@ -133,7 +133,7 @@ Check a received tag with a constant-time comparison, never `==`. A comparison t
 
 ### Hash Faster With BLAKE3
 
-BLAKE3 is a newer hash function that runs several times faster than SHA-256 because it uses every core and vector instructions. Build systems and deduplicating backup tools use it for that reason. It is not a NIST standard, so OpenSSL does not ship it. Install `b3sum` (1.8.9, released 2026-12-01) from the BLAKE3 project or your package manager, then hash a file:
+BLAKE3 is a newer hash function built for speed. It uses vector (SIMD) instructions and can hash parts of a large input in parallel. How much faster it runs than SHA-256 depends on the implementation, the hardware and the input size; the `b3sum` command-line tool uses multithreading by default, while the C library does not multithread. Build systems and deduplicating backup tools use it for its speed. OpenSSL does not ship it. Install `b3sum` (1.8.9, released 2026-12-01) from the BLAKE3 project or your package manager, then hash a file:
 
 ```console
 $ b3sum hello.txt
@@ -150,9 +150,9 @@ A plain hash needs no key, and an HMAC needs one shared secret. The rest of the 
 **Asymmetric** (public key) cryptography gives each party a key pair: a private key that never leaves its owner, and a public key anyone can have. You never encrypt bulk data directly with a public key, because public-key operations are far slower than a symmetric cipher and their outputs are large. Instead you use the public key to agree on or wrap a fresh symmetric key, then encrypt the data with that symmetric key. This pattern is **hybrid encryption**, and TLS, SSH, age and PGP all work this way. The figure follows one file through age.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/cryptography-light.svg" alt="Hybrid encryption of one file, the way age does it. The sender generates a fresh random 32-byte file key. 1: the sender encrypts the file with that key using ChaCha20-Poly1305, an AEAD cipher, which produces ciphertext with an authentication tag. 2: the sender wraps the file key to the recipient&#39;s public key. 3: two things cross the wire: the wrapped file key in the file header, and the ciphertext with its tag in the file body. The file key itself never travels. 4: the recipient unwraps the file key with their private key. 5: with the same file key, the recipient decrypts the body and checks the tag; a changed file fails the check and is rejected." width="760" height="366" loading="lazy" />
+  <img class="fig-l" src="/diagrams/cryptography-light.svg" alt="Hybrid encryption of one file, the way age does it. The sender generates a fresh random 16-byte file key and derives a 32-byte payload key from it with HKDF. 1: the sender encrypts the file with the payload key using ChaCha20-Poly1305, an AEAD cipher, which produces ciphertext with an authentication tag. 2: the sender wraps the file key to the recipient&#39;s public key. 3: two things cross the wire: the wrapped file key in the file header, and the ciphertext with its tag in the file body. The file key itself never travels. 4: the recipient unwraps the file key with their private key. 5: from the same file key, the recipient derives the payload key, decrypts the body and checks the tag; a changed file fails the check and is rejected." width="760" height="366" loading="lazy" />
   <img class="fig-d" src="/diagrams/cryptography-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
-  <figcaption>The public key only wraps a 32-byte file key; the fast symmetric cipher carries the data. Only the wrapped key and the ciphertext cross the wire, and a changed file fails the tag check.</figcaption>
+  <figcaption>The public key only wraps a 16-byte file key; a 32-byte payload key derived from it drives the fast symmetric cipher that carries the data. Only the wrapped key and the ciphertext cross the wire, and a changed file fails the tag check.</figcaption>
 </figure>
 
 The table uses three more terms. FIPS 140 is the US federal standard for validated cryptographic modules; a "FIPS system" may use only approved algorithms (the [Compliance Field Manual](/docs/compliance/) covers it). An **HSM** (hardware security module) is a device that stores keys and signs with them without ever releasing them. The **public web PKI** (public key infrastructure) is the set of public certificate authorities that browsers trust.
@@ -251,7 +251,7 @@ $ python3 -c "import secrets; print(secrets.token_hex(32))"
 
 `openssl rand -base64 32` prints the same amount of randomness as base64, which is shorter to paste into a configuration file.
 
-A **nonce** (a number used once per key) does not need to be secret, but it must never repeat under the same key. For AES-GCM, a repeated nonce leaks the authentication key and lets an attacker forge valid ciphertexts, not only read plaintext. Let the protocol generate nonces (TLS, SSH, WireGuard and age all do). If you must generate them, use a counter saved to disk before each use, or random nonces from a space large enough that repeats stay negligible. For high-volume random nonces, use XChaCha20 (the ChaCha20 variant with a 192-bit nonce) rather than a cipher with a 96-bit nonce.
+A **nonce** (a number used once per key) does not need to be secret, but it must never repeat under the same key. For AES-GCM, a repeated nonce leaks the authentication key and lets an attacker forge valid ciphertexts, not only read plaintext. Let the protocol generate nonces (TLS, SSH, WireGuard and age all do). If you must generate them, use a counter saved to disk before each use, or random nonces from a space large enough that repeats stay negligible. For high-volume random nonces, use XChaCha20-Poly1305 when your protocol and library support it, rather than a cipher with a 96-bit nonce. It is an AEAD with a 192-bit nonce, which makes random nonce collisions negligible at practical volumes. Use its AEAD interface, which verifies the tag on decryption.
 
 ## Generate Keys
 
@@ -356,7 +356,7 @@ Without `-pbkdf2` or `-iter`, `openssl enc` derives the key with a single round 
 
 ## Sign and Verify
 
-Encryption hides a file; signing proves who produced it. Ed25519 is the default choice for new signing work. It has fixed 64-byte signatures, a 32-byte public key and no parameters you can set wrongly. It also derives its nonce from the key and message rather than from a random number generator. ECDSA needs a fresh random nonce per signature, and a repeated or predictable nonce reveals the private key. Attackers have recovered real product signing keys this way.
+Encryption hides a file; signing proves who produced it. Ed25519 is the default choice for new signing work. It has fixed 64-byte signatures, a 32-byte public key and no parameters you can set wrongly. It also derives its nonce from the key and message rather than from a random number generator. ECDSA needs a correctly generated secret nonce for each signature. Implementations generate it randomly or derive it deterministically with a defined construction such as RFC 6979. A nonce reused across different messages, predictable or exposed reveals the private key. Attackers have recovered real product signing keys this way.
 
 Sign the test file. Ed25519 signs the message itself rather than a digest, which `-rawin` states; OpenSSL 3.5 and later imply it for Ed25519, and earlier versions require it:
 
@@ -404,7 +404,7 @@ Verified OK
 
 ### Sign a Release
 
-Every signed release you download follows the same pattern: a checksum file plus one signature over it. In a directory of release archives, build the checksum file:
+One common release pattern signs a checksum file that lists several archives. Other projects sign each artifact individually or publish attestations. This example uses a signed checksum file. In a directory of release archives, build the checksum file:
 
 ```console
 $ sha256sum *.tar.gz > SHA256SUMS
@@ -432,7 +432,7 @@ Container images and other artifacts use the same idea through Sigstore, a publi
 
 ## Certificates and Chains of Trust
 
-A signature proves a message came from a key, but not whose key it is. A **certificate** answers that question: it binds a public key to a name (a hostname, a workload identity) with a signature from the issuer, a certificate authority (CA). A **chain of trust** is repeated signature checking. A leaf certificate is signed by an intermediate, the intermediate by a root, and a verifier that already trusts the root can walk the chain and accept a leaf it has never seen. Nobody signs the root; you choose to trust it directly. That is why root keys are generated once, kept offline and guarded more carefully than anything they sign.
+A signature proves a message came from a key, but not whose key it is. A **certificate** answers that question: it binds a public key to a name (a hostname, a workload identity) with a signature from the issuer, a certificate authority (CA). A **chain of trust** is repeated signature checking. A leaf certificate is signed by an intermediate, the intermediate by a root, and a verifier that already trusts the root can walk the chain and accept a leaf it has never seen. A root certificate is commonly self-signed, but its authority comes from your verifier's trusted configuration, not from that self-signature. Because everything below a root depends on it, CAs keep root keys offline and guard them more carefully than anything they sign, under a defined lifecycle and recovery policy.
 
 Three checks are easy to confuse and must stay separate:
 
@@ -653,7 +653,7 @@ $ ls -l server.key
 -rw-r--r--  1 operator  staff  1704 Dec  9 09:10 server.key
 ```
 
-A group-readable or world-readable private key is a finding whether or not anyone has read it. Restrict it to the owner:
+Restrict private-key access to the principals that need it. A world-readable private key is always a finding. For a service key, check the identity the service runs as and your approved access policy before you change its owner or group permissions. For a personal key file like this one, use owner-only permissions:
 
 ```console
 $ chmod 600 server.key
@@ -675,7 +675,7 @@ Tune memory first, then iterations; memory cost is what removes the GPU's advant
 
 ### A Nonce Was Reused
 
-Symptom: none, which is the danger. Nonce reuse under an AEAD cipher raises no error. It silently breaks confidentiality and, for AES-GCM, integrity for every message under that key.
+Symptom: none, which is the danger. Nonce reuse under an AEAD cipher raises no error. AES-GCM and ChaCha20-Poly1305 require a unique nonce for each message under a key. Reuse can expose the relationship between the affected plaintexts and undermine authentication, and AES-GCM reuse can let an attacker forge messages. It does not by itself decrypt every message under the key. Identify the affected messages, then replace the key through your application's recovery procedure.
 
 Look for it by design review rather than waiting for a symptom. Any process that keeps its own nonce counter across a restart, a cloned VM or a container started from the same snapshot is a reuse risk. Derive a fresh key per instance, or save and advance the counter before you encrypt, never after.
 
@@ -729,5 +729,9 @@ Look for it by design review rather than waiting for a symptom. Any process that
 - [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) (Argon2id, scrypt, bcrypt and PBKDF2 minimums)
 - [OpenSSH release notes](https://www.openssh.com/releasenotes.html) (`mlkem768x25519-sha256` as the default key exchange in 10.0)
 - [random(4)](https://man7.org/linux/man-pages/man4/random.4.html) and [getrandom(2)](https://man7.org/linux/man-pages/man2/getrandom.2.html) (Linux random devices and blocking behavior)
-- [BLAKE3 releases](https://github.com/BLAKE3-team/BLAKE3/releases) (`b3sum` 1.8.9)
+- [BLAKE3 releases](https://github.com/BLAKE3-team/BLAKE3/releases) (`b3sum` 1.8.9) and [README](https://github.com/BLAKE3-team/BLAKE3/blob/1.8.9/README.md) (multithreading in `b3sum` by default, none in the C implementation)
+- [age source, v1.4.0](https://github.com/FiloSottile/age/blob/v1.4.0/primitives.go) (16-byte file key, HKDF-derived ChaCha20-Poly1305 payload key)
+- [RFC 6979](https://www.rfc-editor.org/rfc/rfc6979.html) (deterministic ECDSA nonces)
+- [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280.html) (self-signed certificates and trust anchors in path validation)
+- [RFC 8452](https://www.rfc-editor.org/rfc/rfc8452.html) (nonce reuse in AES-GCM compared with misuse-resistant AEADs)
 - [GNU coreutils manual, sha2 utilities](https://www.gnu.org/software/coreutils/manual/html_node/sha2-utilities.html) (`sha256sum -c` and `--ignore-missing`)

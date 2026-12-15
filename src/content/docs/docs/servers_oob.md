@@ -10,7 +10,12 @@ Download the [Servers and Out-of-Band Management PDF](/field-manuals/servers_oob
 
 ## About This Manual
 
-This manual covers the physical server under a platform: the baseboard management controller (BMC) and its protocols, IPMI and Redfish; UEFI settings; storage controllers and disk health; host NICs; bare-metal provisioning; fleet firmware updates; BMC security; and hardware monitoring. It leaves out operating system hardening, which the [Linux Hardening Field Manual](/docs/linux_hardening/) and the [Node and VM Hardening Field Manual](/docs/node_hardening/) own; switch configuration, which the [Network Switches Field Manual](/docs/network_switches/) owns; and small or rugged devices at remote sites, which the [Edge Hardware Field Manual](/docs/edge_hardware/) owns. It is for platform engineers who own rack servers end to end. Read the [Networking Field Manual](/docs/networking/) first, and the [Prometheus Field Manual](/docs/prometheus/) before the monitoring section. Where to start: to reach or restart a hung host, go to [Talk to a BMC With IPMI and Redfish](#talk-to-a-bmc-with-ipmi-and-redfish); to install a new server, [Provision Bare Metal](#provision-bare-metal); to get alerts on hardware faults, [Deploy Hardware Monitoring](#deploy-hardware-monitoring); and when something has already failed, [When It Breaks](#when-it-breaks).
+This manual is for platform engineers who own rack servers end to end. It covers the physical server under a platform, from its baseboard management controller (BMC) through provisioning, firmware and hardware monitoring, and leaves out operating system hardening ([Linux Hardening](/docs/linux_hardening/) and [Node and VM Hardening](/docs/node_hardening/)), switch configuration ([Network Switches](/docs/network_switches/)) and remote edge devices ([Edge Hardware](/docs/edge_hardware/)). Read the [Networking Field Manual](/docs/networking/) first, and the [Prometheus Field Manual](/docs/prometheus/) before the monitoring section. Where to start:
+
+- To reach or restart a hung host: [Talk to a BMC With IPMI and Redfish](#talk-to-a-bmc-with-ipmi-and-redfish).
+- To install a new server: [Provision Bare Metal](#provision-bare-metal).
+- To get alerts on hardware faults: [Deploy Hardware Monitoring](#deploy-hardware-monitoring).
+- When something has already failed: [When It Breaks](#when-it-breaks).
 
 It was written against the DMTF Redfish schema bundle **2026.2** (DSP8010), ipmitool **1.8.19**, smartmontools **7.5**, nvme-cli **3.3**, iPXE **2.0.0**, MAAS **3.8**, Tinkerbell **0.26.0**, Metal3 Bare Metal Operator **0.14.3**, and the Prometheus IPMI exporter **1.10.1** with its community Helm chart **0.8.2**, and checked against the DMTF schemas and each project's documentation and release pages on 2026-12-12. Metal3 is a CNCF incubating project and Tinkerbell a CNCF sandbox project, as listed on cncf.io that day. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
@@ -127,7 +132,7 @@ $ sudo ipmitool lan print 1
 
 ### Use Redfish
 
-A Redfish service is a tree of JSON resources under `/redfish/v1`. The service root is the only resource readable without credentials. Three collections matter most: `Systems` (the host: power, boot, BIOS, Secure Boot), `Chassis` (the enclosure: sensors, fans, power supplies) and `Managers` (the BMC itself: network settings, certificates, logs). A collection lists its members as links, and each link's `@odata.id` is the URI of one member. Member IDs differ by vendor (for example `1`, `System.Embedded.1` or `system`), so read each collection instead of guessing.
+A Redfish service is a tree of JSON resources under `/redfish/v1`. The service root and the discovery and metadata documents (`/redfish`, `/redfish/v1/odata` and `/redfish/v1/$metadata`) are readable without credentials. Reading the managed hardware and changing settings require an authorized account. Three collections matter most: `Systems` (the host: power, boot, BIOS, Secure Boot), `Chassis` (the enclosure: sensors, fans, power supplies) and `Managers` (the BMC itself: network settings, certificates, logs). A collection lists its members as links, and each link's `@odata.id` is the URI of one member. Member IDs differ by vendor (for example `1`, `System.Embedded.1` or `system`), so read each collection instead of guessing.
 
 Redfish accepts HTTP Basic authentication or a session token. For a session, a client posts a user name and password to `/redfish/v1/SessionService/Sessions` and sends the returned `X-Auth-Token` header on later requests. Basic suits the command line. The examples trust `bmc-ca.pem`, the certificate authority that signed the BMC certificates, and `-u operator` makes curl prompt for the password.
 
@@ -784,7 +789,7 @@ Collectors run in sequence, each able to wait the module's `timeout`, so size `s
 
 ### Alert on Hardware Faults
 
-Metrics help only when someone acts on them, and alerting rules tell Prometheus when to notify a person. Alert first on `ipmi_up == 0` (the exporter could not read a BMC), on `ipmi_fan_speed_state`, `ipmi_temperature_state`, `ipmi_voltage_state` or `ipmi_sensor_state` above 0 (a sensor outside its nominal range), and on `ipmi_chassis_power_state == 0` for hosts that should be on. Each `_state` metric is `0` for nominal, `1` for warning and `2` for critical. A starting rule file; save it as `hardware.rules.yml` and list it under `rule_files` in `prometheus.yml`:
+Metrics help only when someone acts on them, and alerting rules tell Prometheus when to notify a person. Alert first on `ipmi_up == 0` (the exporter could not read a BMC), on `ipmi_fan_speed_state`, `ipmi_temperature_state`, `ipmi_voltage_state` or `ipmi_sensor_state` above 0 (a sensor outside its nominal range), and on `ipmi_chassis_power_state == 0` for hosts that should be on. The four sensor `_state` metrics use `0` for nominal, `1` for warning and `2` for critical. The chassis metrics use different values: `ipmi_chassis_power_state` is `1` for on and `0` for off, and `ipmi_chassis_drive_fault_state` and `ipmi_chassis_cooling_fault_state` are `1` for no fault and `0` for a fault, so alert on those when they equal `0`. A starting rule file; save it as `hardware.rules.yml` and list it under `rule_files` in `prometheus.yml`:
 
 ```yaml
 groups:
@@ -808,6 +813,14 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $labels.instance }}: sensor {{ $labels.name }} is not nominal"
+      # The chassis reports a drive or cooling fault (0 means a fault here).
+      - alert: ChassisFault
+        expr: ipmi_chassis_drive_fault_state == 0 or ipmi_chassis_cooling_fault_state == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: the chassis reports a drive or cooling fault"
 ```
 
 The [Prometheus Field Manual](/docs/prometheus/#recording-and-alerting-rules) covers rule files, the `for` duration and routing alerts to people.
@@ -931,7 +944,7 @@ Causes, in order: the network path (the cable is in the wrong port, the switch p
 $ sudo ipmitool lan print 1
 ```
 
-Check `IP Address`, `IP Address Source`, `MAC Address` and `802.1q VLAN ID`. If any of them is wrong, set it through the BMC's setup screen or `ipmitool lan set`. If they are right, find the MAC address on the switch and check that port's link and VLAN ([Network Switches Field Manual](/docs/network_switches/)). If the settings and the switch port are both right, or the in-band command hangs, the BMC firmware is stuck. Restart it from the host. A cold reset restarts only the BMC; the host keeps running, but you lose the BMC console, virtual media and sensor readings for a few minutes while the BMC starts again:
+Check `IP Address`, `IP Address Source`, `MAC Address` and `802.1q VLAN ID`. If any of them is wrong, set it through the BMC's setup screen or `ipmitool lan set`. If they are right, find the MAC address on the switch and check that port's link and VLAN ([Network Switches Field Manual](/docs/network_switches/)). If the settings and the switch port are both right, the cause is narrower but not proven: an access list, a route or a disabled protocol on the BMC can still block you. From a host on the management segment, test the service you need, such as `curl -s --cacert bmc-ca.pem https://bmc01.example.test/redfish/v1/`, which needs no credentials, and check the management network's access lists and routes and the BMC's `NetworkProtocol` settings. If those are right too, or the in-band command hangs, the BMC firmware has probably stopped responding. Restart it from the host as a planned maintenance step. A cold reset restarts only the BMC; the host keeps running, but you lose the BMC console, virtual media and sensor readings for a few minutes while the BMC starts again:
 
 ```console
 $ sudo ipmitool mc reset cold
@@ -985,7 +998,7 @@ Causes, in order: an MTU mismatch, where one hop (a host NIC, switch port, VLAN 
 $ ping -M do -s 8972 -c 3 <peer-address>
 ```
 
-If that fails and `-s 1472` succeeds, a hop is at 1500; check each interface, bond member and VLAN subinterface with `ip -d link show`. The fix: keep 1500 unless every hop is set end to end and the ping proves it. If MTUs match and transfers still stall, turn TSO and GRO off on one host as a test. The change lasts until reboot:
+If that fails and `-s 1472` succeeds, the path passes 1500-byte IPv4 packets but not 9000-byte ones. The limit is somewhere between the two, so narrow it with intermediate sizes, then find the hop by checking each interface, bond member and VLAN subinterface with `ip -d link show`. The fix: keep 1500 unless every hop is set end to end and the ping proves it. If MTUs match and transfers still stall, turn TSO and GRO off on one host as a test. The change lasts until reboot:
 
 ```console
 $ sudo ethtool -K <interface> tso off gro off
@@ -1072,7 +1085,7 @@ Remote commands take `-I lanplus -H <bmc> -U <user> -E`, with the password in `I
 | --- | --- |
 | Chart and image | `prometheus-community/prometheus-ipmi-exporter` 0.8.2; `prometheuscommunity/ipmi-exporter:v1.10.1` |
 | Test one BMC | `curl -s 'http://127.0.0.1:9290/ipmi?target=<bmc>'` |
-| First alerts | `ipmi_up == 0`; any `ipmi_*_state` above 0 (1 warning, 2 critical) |
+| First alerts | `ipmi_up == 0`; `ipmi_fan_speed_state`, `ipmi_temperature_state`, `ipmi_voltage_state` or `ipmi_sensor_state` above 0 (1 warning, 2 critical); `ipmi_chassis_drive_fault_state` or `ipmi_chassis_cooling_fault_state` `== 0` (a fault); `ipmi_chassis_power_state == 0` for hosts that should be on |
 | Ports | UDP 623 IPMI; TCP 443 Redfish; UDP 67 and 68 DHCP; UDP 69 TFTP; TCP 9290 exporter |
 
 ## Sources

@@ -10,7 +10,7 @@ Download the [Lula PDF](/field-manuals/lula.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Lula, the open-source compliance-as-code tool maintained by Defense Unicorns. The name now covers two different tools. **The current Lula** (repository `defenseunicorns/lula`, npm package `lula2`) keeps security controls as YAML files in Git, gives you a local web interface to edit them, and comments on pull requests that change compliance-relevant code. **Lula 1** (repository `defenseunicorns-labs/lula1`) is the original Go tool. It checks OSCAL (Open Security Controls Assessment Language, the format for compliance documents published by NIST, the US National Institute of Standards and Technology) against live systems, and it is in maintenance mode. The manual covers both tools, running them locally and in CI (continuous integration, the pipeline that tests every change), and when to choose which. Read [the Compliance manual](/docs/compliance/) first: it explains the Risk Management Framework (RMF), STIGs (Security Technical Implementation Guides) and OSCAL, which this manual does not re-teach. Policy writing belongs to [the OPA manual](/docs/opa/) and [the Kyverno manual](/docs/kyverno/), and Lula 1's cluster checks assume the `kubectl` skills in [the Kubernetes manual](/docs/kubernetes/). To decide which tool you need, go to [Choosing Lula](#choosing-lula). To edit controls from a spreadsheet, start at [Manage Controls With the Current Lula](#manage-controls-with-the-current-lula). To make CI fail when a control regresses, start at [Catch Drift With Validate and Evaluate](#catch-drift-with-validate-and-evaluate).
+This manual covers Lula, the open-source compliance-as-code tool maintained by Defense Unicorns. The name now covers two tools. **The current Lula** (repository `defenseunicorns/lula`, npm package `lula2`) keeps security controls as YAML files in Git and flags changes to compliance-relevant code for human review. **Lula 1** (repository `defenseunicorns-labs/lula1`) is the original Go tool, now in maintenance mode. It runs automated checks against live systems and writes the results as OSCAL (Open Security Controls Assessment Language, the compliance document format published by NIST, the US National Institute of Standards and Technology). This manual covers both, locally and in CI (continuous integration, the pipeline that tests every change); [Choosing Lula](#choosing-lula) helps you pick. Read [the Compliance manual](/docs/compliance/) first: it explains the Risk Management Framework (RMF), STIGs (Security Technical Implementation Guides) and OSCAL. If you use Lula 1's cluster checks, its policies come from [the OPA manual](/docs/opa/) or [the Kyverno manual](/docs/kyverno/), and the `kubectl` skills from [the Kubernetes manual](/docs/kubernetes/).
 
 Every version, command and flag was checked against both repositories, their release pages and the npm registry on 2026-12-12, and the Lula 1 examples were run with the v0.16.0 binary against local files. The manual was written against **the current Lula 0.9.5** (npm package `lula2`, released 2026-02-23; the last commit on `main` is from 2026-09-24), which needs **Node.js 22.20 or later**, and **Lula 1 v0.16.0** (released 2025-01-31, the last release), which reads and writes **OSCAL 1.1.3**. An earlier npm name for the current Lula, `lula-next`, stopped at 0.0.2 in August 2025; install `lula2`. Both projects are licensed Apache-2.0, and neither is a CNCF (Cloud Native Computing Foundation) project. The `$` is the shell prompt; do not type it.
 
@@ -44,7 +44,7 @@ Here is a concrete example. A component definition claims SC-8 for a service. It
 Lula 1 does not block changes. An **admission controller**, such as Kyverno or [Pepr](/docs/pepr/) (a TypeScript framework for Kubernetes admission control and operators), rejects a bad object when someone tries to create it. Lula 1 instead reports, after the change, whether the whole system still meets the control. The figure shows both tools side by side.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/lula-light.svg" alt="How the two Lulas check a control. Current Lula: a pull request edits code wrapped in @lulaStart and @lulaEnd comments; lula2 crawl compares each annotated block at the base and head commits and posts a GitHub review that requests changes, so a person judges the change. Lula 1: a component definition claims control sc-8 and links to a validation; lula validate runs the validation&#39;s file domain and OPA provider and appends a satisfied or not-satisfied result to assessment-results.yaml, exiting 0 either way; lula evaluate compares the newest result with the threshold result and exits 1 when the control got worse, which fails CI." width="760" height="366" loading="lazy" />
+  <img class="fig-l" src="/diagrams/lula-light.svg" alt="How the two Lulas check a control. Current Lula: a pull request edits code wrapped in @lulaStart and @lulaEnd comments; lula2 crawl compares each annotated block at the base and head commits and posts a GitHub review that requests changes, so a person judges the change. Lula 1: a component definition claims control sc-8 and links to a validation; lula validate runs the validation&#39;s file domain and OPA provider and appends a satisfied or not-satisfied result to assessment-results.yaml, exiting 0 either way when the run completes; lula evaluate compares the newest result with the threshold result and exits 1 when the control got worse, which fails CI." width="760" height="366" loading="lazy" />
   <img class="fig-d" src="/diagrams/lula-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
   <figcaption>The current Lula hands the decision to a person through a pull request review. Lula 1 only fails a build at lula evaluate, when the newest result is worse than the threshold.</figcaption>
 </figure>
@@ -178,7 +178,7 @@ jobs:
           path: compliance/assessment-results.yaml
 ```
 
-The `evaluate` step is the gate. [Catch Drift With Validate and Evaluate](#catch-drift-with-validate-and-evaluate) explains why `validate` alone never fails. A file-domain validation like the one in this manual needs no cluster. A Kubernetes-domain validation needs a cluster in the job, such as one that kind (Kubernetes in Docker, a tool that runs a disposable cluster in containers) creates in an earlier step.
+The `evaluate` step is the gate. A `validate` run that completes exits `0` even when a control is not satisfied; it fails only on errors such as a malformed file or a validation that cannot run. [Catch Drift With Validate and Evaluate](#catch-drift-with-validate-and-evaluate) shows the difference. A file-domain validation like the one in this manual needs no cluster. A Kubernetes-domain validation needs a cluster in the job, such as one that kind (Kubernetes in Docker, a tool that runs a disposable cluster in containers) creates in an earlier step.
 
 Use these steps as a starting point. For production, pin the actions by commit SHA, keep the threshold file under review like any other compliance record, and give the Kubernetes domain a read-only service account. [The Kubernetes Security manual](/docs/kubernetes_security/) covers building that account, and [the Secrets manual](/docs/secrets/) covers handling the tokens.
 
@@ -359,7 +359,7 @@ $ lula dev lint -f validation.yaml
 
 ## Test a Validation Without a Cluster
 
-Before a Kubernetes validation touches a real cluster, test its policy against saved resources. `lula dev validate -r` passes a JSON file to the provider in place of what the domain would collect. Each top-level key in the JSON is a resource `name` from the validation (here `pods`). This validation fails any pod in namespace `shop` that runs a privileged container. Save it as `k8s-validation.yaml`:
+Before a Kubernetes validation touches a real cluster, test its policy against saved resources. `lula dev validate -r` passes a JSON file to the provider in place of what the domain would collect. Each top-level key in the JSON is a resource `name` from the validation (here `pods`). This validation fails any pod in namespace `shop` that has a privileged container in its `containers`, `initContainers` or `ephemeralContainers` list. Save it as `k8s-validation.yaml`:
 
 ```yaml
 metadata:
@@ -385,7 +385,8 @@ provider:
 
       privileged contains pod.metadata.name if {
         some pod in input.pods
-        some c in pod.spec.containers
+        some field in ["containers", "initContainers", "ephemeralContainers"]
+        some c in object.get(pod.spec, field, [])
         c.securityContext.privileged == true
       }
 
@@ -417,7 +418,7 @@ $ lula dev validate -f k8s-validation.yaml -r resources.json -e=false
 
 The output records the evidence, `validate.msg: privileged pods: {"debug-1"}`, and ends with `Validation completed with 0 passing and 1 failing results`. Without `-e=false`, the same run exits `1` with `expected result to be true got false`.
 
-Keep a passing and a failing resources file next to each validation, and run both in CI. A policy edit that breaks the check then fails before it reaches a cluster. Lula 1 can also embed tests in the validation file itself and run them with `--run-tests`.
+Keep a passing and a failing resources file next to each validation, and run both in CI. For this validation, also keep a failing file whose only privileged container is an init container, such as `{"name": "setup", "securityContext": {"privileged": true}}` under `initContainers`, and one for an ephemeral container, and confirm that each fails. A policy edit that breaks the check then fails before it reaches a cluster. Lula 1 can also embed tests in the validation file itself and run them with `--run-tests`.
 
 ## Catch Drift With Validate and Evaluate
 
@@ -437,7 +438,7 @@ Run the validation. `--non-interactive` stops Lula from prompting. Validations t
 $ lula validate -f component.yaml --non-interactive
 ```
 
-The findings table shows `sc-8 | not-satisfied`, and Lula writes `assessment-results.yaml`. The command still exits `0`, because `validate` only collects evidence. It does not judge whether things got worse.
+The findings table shows `sc-8 | not-satisfied`, and Lula writes `assessment-results.yaml`. The command still exits `0`, because `validate` records an unsatisfied control as a result, not as an error. It returns nonzero only when the command itself fails, for example on a malformed component definition or a validation that cannot run. It does not judge whether things got worse.
 
 Set `enabled: true` in `config.yaml` and run the same `lula validate` command again. The new run appends a second result to the same file, this time `sc-8 | satisfied`. Now evaluate:
 
@@ -456,7 +457,7 @@ $ lula evaluate -f assessment-results.yaml
 This time Lula prints a table that shows `sc-8` going from `SATISFIED TO NOT SATISFIED`, with the recorded observation for each side (`transport.tls.enabled is true` before, `is not true` now). It ends with `ERROR: failed to meet established threshold` and exits `1`. That nonzero exit is your CI gate. It catches drift that happens months after the system received its Authority to Operate (ATO), the formal approval to run it.
 
 :::caution
-If you wire only `lula validate` into CI, a control that regresses from satisfied to not satisfied never fails the build. Run both commands and gate on `lula evaluate`.
+If you wire only `lula validate` into CI, a control that regresses from satisfied to not satisfied does not fail the build. Run `lula evaluate` after a successful `validate` and gate on it.
 :::
 
 These details about `evaluate` matter in CI:
@@ -498,7 +499,7 @@ $ lula validate -f component.yaml --non-interactive --save-resources
 
 Once your validations work, you need to share component definitions with other teams and start new ones. Lula 1 includes a tool for each job.
 
-Before you hand a component definition to another team or carry it into a disconnected environment, compose it. `lula tools compose` pulls every linked validation (local `file:` or remote `https:`) into the document's `back-matter` and rewrites the links to `#<uuid>`. The output file is self-contained:
+Before you hand a component definition to another team or carry it into a disconnected environment, compose it. `lula tools compose` pulls every linked validation (local `file:` or remote `https:`) into the document's `back-matter` and rewrites the links to `#<uuid>`. The output no longer depends on the validation files, but it does not carry the evidence they read. Carry those inputs separately, such as this manual's `config.yaml`, at the paths the validations expect. Checks that query a cluster or an API still need access to that system:
 
 ```console
 $ lula tools compose -f component.yaml -o component-composed.yaml
@@ -537,13 +538,23 @@ Pin both tools. The current Lula expects breaking changes between releases. Read
 
 ### Run Lula Without Internet Access
 
-Lula 1 works well in an air-gapped environment (a network with no internet connection). It is one static binary, and its validations read local files or the local cluster. Compose component definitions before transfer so no validation link points at the internet, and carry the catalog file you pinned. If you deliver software with [Zarf](/docs/zarf/) or [UDS](/docs/uds/), the binary, its checksum and the composed component definition can travel in the same transfer as the rest of your package.
+Lula 1 works well in an air-gapped environment (a network with no internet connection). It is one static binary, and its validations read local files or the local cluster. Compose component definitions before transfer so no validation link points at the internet, and carry the catalog file you pinned and every input file the validations read, such as `config.yaml`. If you deliver software with [Zarf](/docs/zarf/) or [UDS](/docs/uds/), the binary, its checksum, the composed component definition and those inputs can travel in the same transfer as the rest of your package.
 
-The current Lula needs Node.js and the npm package. Mirror the `lula2` package into an internal registry, or create a tarball on a connected machine and install that tarball inside. This command creates the tarball:
+The current Lula needs Node.js 22.20 or later and the `lula2` package with its full dependency tree. `lula2` depends on other npm packages, such as Express and Octokit, so a tarball from `npm pack lula2@0.9.5` alone does not install offline. Either mirror `lula2@0.9.5` and every package it resolves to into an internal registry, or carry a populated npm cache across.
+
+On a connected machine, install the package into a staging directory, which fills `./npm-cache` with every package the install needs:
 
 ```console
-$ npm pack lula2@0.9.5
+$ npm install --prefix lula-staging --cache ./npm-cache lula2@0.9.5
 ```
+
+Before you transfer the cache, prove it is complete. Install from it into a fresh directory with `--offline`, which fails if any package is missing from the cache:
+
+```console
+$ npm install --offline --prefix lula --cache ./npm-cache lula2@0.9.5
+```
+
+Carry `npm-cache` across and run the same offline install inside. The command is then `lula/node_modules/.bin/lula2`.
 
 The `crawl` command needs the GitHub API, so it does not work without GitHub access.
 
@@ -618,7 +629,7 @@ If it prints `1.2.x`, pin `oscal-content` tag `v1.4.0` (which prints `1.1.3`) in
 
 ### Lula Finds a Failure but CI Passes
 
-Only `lula validate` is in the pipeline, and it exits `0` whenever it ran. Check whether any workflow runs `lula evaluate`:
+Only `lula validate` is in the pipeline, and it exits `0` whenever it completes, even with unsatisfied controls. Check whether any workflow runs `lula evaluate`:
 
 ```console
 $ grep -rn "lula evaluate" .github/workflows/
@@ -667,7 +678,7 @@ Many teams use Lula with other tools. Scanners such as OpenSCAP ([the STIGs manu
 | `lula tools lint -f <oscal-file>` | Check an OSCAL document against the schema |
 | `lula dev lint -f <validation>` | Check a Lula Validation file |
 | `lula dev validate -f <validation> -r <resources.json> [-e=false]` | Test a validation against saved resources |
-| `lula validate -f <component> -o <results> --non-interactive` | Run validations and append a result (exits 0 when it ran) |
+| `lula validate -f <component> -o <results> --non-interactive` | Run validations and append a result (exits 0 when it completes, even with unsatisfied controls) |
 | `lula validate ... --save-resources` | Also save the resources the domains collected |
 | `lula validate ... --confirm-execution` | Allow validations that create resources or make `executable` API calls |
 | `lula evaluate -f <results>` | Compare with the threshold (exits 1 on regression) |
@@ -676,7 +687,7 @@ Many teams use Lula with other tools. Scanners such as OpenSCAP ([the STIGs manu
 | `lula generate component -c <catalog> -r <ids>` | Start a component definition from a catalog |
 | `lula report -f <component>` | Summarize a component definition |
 | `lula tools uuidgen` | Print a new UUID |
-| `npm pack lula2@0.9.5` | Create a package tarball to carry into a network without internet access |
+| `npm install --offline --prefix lula --cache ./npm-cache lula2@0.9.5` | Install the current Lula from a carried npm cache, without internet access |
 
 | Fact | Value |
 | --- | --- |
@@ -691,7 +702,9 @@ Many teams use Lula with other tools. Scanners such as OpenSCAP ([the STIGs manu
 ## Sources
 
 - [defenseunicorns/lula](https://github.com/defenseunicorns/lula): the current Lula's README, early-stage status, commands, project layout, mapping format and crawl workflow.
-- [lula2 on npm](https://www.npmjs.com/package/lula2): the package name, version 0.9.5 and its release date, and the Node.js engine requirement.
+- [lula2 on npm](https://www.npmjs.com/package/lula2): the package name, version 0.9.5 and its release date, the Node.js engine requirement and its runtime dependencies.
+- [npm install](https://docs.npmjs.com/cli/v11/commands/npm-install/) and [npm config](https://docs.npmjs.com/cli/v11/using-npm/config/): the `--prefix`, `--cache` and `--offline` options.
+- [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline): privileged settings checked on containers, init containers and ephemeral containers.
 - [lula2 crawl source](https://github.com/defenseunicorns/lula/blob/main/cli/commands/crawl.ts): annotation matching, review and comment modes, cleanup of earlier posts, the pull request context errors, and the changed-file request.
 - [lula2 server source](https://github.com/defenseunicorns/lula/blob/main/cli/server/server.ts): the web interface's listen address and the Esc and Ctrl+C shutdown that saves mappings.
 - [defenseunicorns-labs/lula1](https://github.com/defenseunicorns-labs/lula1): Lula 1's README, maintenance status, domains and providers.

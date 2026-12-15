@@ -10,9 +10,9 @@ Download the [Google Cloud PDF](/field-manuals/gcp.pdf) for offline use, the [EP
 
 ## About This Manual
 
-This manual is for an engineer who knows one cloud, or none, and has to work on Google Cloud (often still called GCP, Google Cloud Platform) today. It teaches the vocabulary and the shape of the platform so you can read an architecture diagram, a Terraform file or a colleague's sentence and know what each name means. It is not a step-by-step build guide for any one service. You need basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell. If a command failed, go to [When It Breaks](#when-it-breaks). If this is your first day, start at [Set Up the gcloud CLI](#set-up-the-gcloud-cli). If you need the Google Cloud name for a service you know from AWS or Azure, go to [The Same Service on Each Cloud](#the-same-service-on-each-cloud).
+Use this manual to understand Google Cloud's (often still called GCP, Google Cloud Platform) projects, identity model, common services and CLI, so you can read an architecture diagram or a Terraform file and know what each name means. It is not a step-by-step build guide for any one service. It assumes basic networking (subnets, CIDR ranges, NAT and DNS, covered in [the Networking manual](/docs/networking/)) and comfort in a shell; no previous Google Cloud experience is required. Start with [Set Up the gcloud CLI](#set-up-the-gcloud-cli), use [When It Breaks](#when-it-breaks) for a failed command, and use [The Same Service on Each Cloud](#the-same-service-on-each-cloud) to translate a name from AWS or Azure.
 
-It was checked against Google Cloud documentation, release notes and the products page on 2026-12-09, and the commands match Google Cloud CLI (`gcloud`) release 595.0.0 from 2026-12-04. Google renames and retires products often: Cloud Functions became Cloud Run functions in August 2024, Container Registry shut down in 2025 in favor of Artifact Registry, Deployment Manager reached end of support on 2026-03-31, and current documentation writes Spanner and Bigtable without their old "Cloud" prefix. This manual uses current names. When a document or colleague uses an old name, it means the same service or its direct replacement.
+It was checked against Google Cloud documentation, release notes and the products page on 2026-12-09, and the commands match Google Cloud CLI (`gcloud`) release 595.0.0 from 2026-12-08. Google renames and retires products often. This manual uses current names, and each service entry gives the older name you may still meet in documents.
 
 ## What It Is
 
@@ -42,13 +42,13 @@ Almost every `gcloud` command and Terraform provider block starts with "which pr
 
 **Organization Policy.** The **Organization Policy Service** is the second layer of control, after IAM. Its **constraints** block a configuration outright (for example, "no public buckets" or "only these regions") even when IAM allows the action. It does the same job as an AWS service control policy or an Azure Policy assignment.
 
-**Regions and zones.** A **region** is a geographic area (`us-central1`, `europe-west4`). Each region has several **zones** (`us-central1-a`, `us-central1-b`), which are separate failure domains inside the region. Every resource has one of three scopes. A **zonal** resource lives in one zone (a VM, a zonal disk). A **regional** resource spans the zones of one region (a subnet, a regional managed instance group). A **global** resource spans all regions (a VPC network, an image, a global load balancer). The scope decides which flag you pass in every command: `--zone`, `--region` or neither.
+**Regions and zones.** A **region** is a geographic area (`us-central1`, `europe-west4`). Each region has several **zones** (`us-central1-a`, `us-central1-b`), which are separate failure domains inside the region. Compute Engine resources use one of three API scopes. A **zonal** resource lives in one zone (a VM, a zonal disk). A **regional** resource belongs to one region (a subnet, a regional managed instance group). A **global** resource is not tied to one region (a VPC network, an image, a global load balancer). For these resources the scope decides which flag you pass: `--zone`, `--region` or neither. Other services have their own location models, such as Cloud Storage's regional, dual-region and multi-region buckets. Check a resource's location field and its command's flags, and do not read global scope as a promise that data is replicated to every region.
 
 A typical structure looks like this:
 
 - An **organization** tied to the company's Workspace or Cloud Identity domain, owning every folder and project.
 - **Folders** per business unit or team. You attach IAM grants and organization policies to a folder when they must cover everything that team owns.
-- One **project** per application per environment (`checkout-dev`, `checkout-staging`, `checkout-prod`). A mistake, a quota limit or a cost spike in one environment then stays in that environment, and each environment has its own bill.
+- One **project** per application per environment (`checkout-dev`, `checkout-staging`, `checkout-prod`). This separates many permissions and quotas between environments and makes each environment's costs easy to attribute. Several projects can still share one billing account and one invoice, and project separation is not a spending cap, so review shared dependencies and billing controls separately.
 - **Shared VPC**: one **host project** owns the VPC network and its subnets, and **service projects** run workloads inside those shared subnets. A large organization gets separate projects per team without each team owning and peering its own network. [Networking](#networking) explains VPC networks and peering.
 
 ## Set Up the `gcloud` CLI
@@ -63,7 +63,7 @@ Install the CLI by following the [official installation guide](https://cloud.goo
 $ gcloud version
 ```
 
-Two separate sign-ins exist, and confusing them is the most common authentication mistake on this platform. The `gcloud` CLI uses its own stored credentials. Client libraries, Terraform and most SDKs (software development kits) ignore those and look for **Application Default Credentials (ADC)** instead. You need both on a workstation.
+The CLI and your applications can use different credentials. The `gcloud` CLI uses its own stored credentials. Client libraries, Terraform and most SDKs (software development kits) ignore those and look for **Application Default Credentials (ADC)** instead, a separate credential found through a search order (a credential file named in an environment variable, a local ADC file, or an attached service account). Sign in with `gcloud auth login` for CLI work, and configure ADC separately when local code or Terraform needs it.
 
 Sign the CLI in. It opens a browser for you to choose a Google account:
 
@@ -71,7 +71,7 @@ Sign the CLI in. It opens a browser for you to choose a Google account:
 $ gcloud auth login
 ```
 
-Create ADC for the same account, so that Terraform and your code can call Google Cloud:
+If local code or Terraform uses ADC, create a local ADC file. This is one local-development option; follow your organization's federation or impersonation setup when it supplies another:
 
 ```console
 $ gcloud auth application-default login
@@ -93,6 +93,12 @@ $ gcloud auth list
 $ gcloud config configurations create <name>
 ```
 
+A new configuration does not copy the account from the previous one. Set the account, using one that `gcloud auth list` shows:
+
+```console
+$ gcloud config set account <email>
+```
+
 Set the project for the active configuration:
 
 ```console
@@ -111,7 +117,7 @@ Set a default zone, so zonal commands stop asking for `--zone`:
 $ gcloud config set compute/zone <zone>
 ```
 
-Switch between configurations instead of passing flags on every command:
+Switch between configurations instead of passing flags on every command. Switching changes the CLI's account and project, not the separately stored ADC identity:
 
 ```console
 $ gcloud config configurations activate <name>
@@ -166,7 +172,7 @@ On-demand virtual machines, sized by **machine type** (a fixed amount of CPU and
 Adds and removes Compute Engine instances to match load or a schedule. A MIG builds every instance from an **instance template** (a saved VM definition: machine type, image, disks, network), so new instances come up configured the same way. A MIG also recreates instances that fail their **health check**, a periodic request that tests whether the application answers.
 
 **Spot VMs**
-Spare Compute Engine capacity sold at a large discount. Google can reclaim it at any time, by default with only about 30 seconds for a clean shutdown. Use it for batch jobs, CI (continuous integration) runners that build and test code, and anything stateless that tolerates being stopped mid-run. Never use it for a database or for a job that cannot save its progress and resume.
+Spare Compute Engine capacity sold at a large discount. Google can reclaim it at any time. The default shutdown window is best effort, up to 30 seconds, so do not depend on receiving all of it. Use Spot capacity when the workload tolerates eviction and capacity gaps: batch jobs, CI (continuous integration) runners that build and test code, and stateless services. A job must be safe to restart from a checkpoint or to retry from the beginning. As a starting rule, keep databases and other stateful services off Spot unless you have an explicit recovery design.
 
 **Sole-tenant nodes**
 Physical hosts dedicated to your project's VMs, for software licensed by physical core or for compliance rules that forbid sharing hardware.
@@ -177,13 +183,13 @@ Dedicated, non-virtualized servers in facilities next to Google Cloud regions, f
 **Batch**
 A managed service that queues batch jobs and runs them on Compute Engine VMs it creates and deletes for you. Batch itself costs nothing; you pay for the VMs. Use it for large parallel jobs such as rendering or simulations when you do not want to run a job scheduler yourself.
 
-To open a shell on a VM, use `gcloud compute ssh`. It looks up the VM's address, creates an SSH key for you if you have none, and adds the public key to the project's metadata so the VM accepts it. [The SSH manual](/docs/ssh/) covers SSH itself. Connect to a VM:
+To open a shell on a VM, use `gcloud compute ssh`. It looks up the VM, creates an SSH key for you if you have none, and uses the VM's configured access method. With **OS Login** turned on, access follows your Google identity and IAM roles, and metadata keys are ignored. Otherwise, the CLI adds the public key to the project or instance metadata so the VM accepts it. [The SSH manual](/docs/ssh/) covers SSH itself. Connect to a VM:
 
 ```console
 $ gcloud compute ssh <instance> --zone=<zone>
 ```
 
-A VM with no external IP address cannot be reached that way from outside its network. Tunnel through **Identity-Aware Proxy (IAP)**, a Google service that checks your IAM permissions and then forwards the connection to the VM's internal address:
+A VM with no external IP address cannot be reached directly from outside its network. For such a VM, `gcloud compute ssh` automatically tries to tunnel through **Identity-Aware Proxy (IAP)**, a Google service that checks your IAM permissions and then forwards the connection to the VM's internal address. IAP supplies the connection path; OS Login or metadata keys still decide the Linux account. Pass `--tunnel-through-iap` to select IAP explicitly:
 
 ```console
 $ gcloud compute ssh <instance> --zone=<zone> --tunnel-through-iap
@@ -227,7 +233,7 @@ Serverless containers: give it an image and it runs it, scales it with traffic (
 Functions run small pieces of code in response to events, with no server for you to keep running. On Google Cloud, functions are built on Cloud Run, described in the previous section.
 
 **Cloud Run functions**
-Runs your code when a trigger fires and bills for execution time. A trigger is an HTTP request, a Pub/Sub message (Pub/Sub is Google's messaging service), a Cloud Storage event or a schedule. This is the service formerly named Cloud Functions. Google renamed it in August 2024 when it moved functions onto Cloud Run's infrastructure, so a function is now a Cloud Run service whose container Google builds from your source code.
+Runs your code when a trigger fires and bills for execution time. A trigger is an HTTP request, a Pub/Sub message (Pub/Sub is Google's messaging service), a Cloud Storage event or a schedule. Cloud Functions (2nd gen) was renamed Cloud Run functions in August 2024. These functions run as Cloud Run services whose container Google builds from your source code. First-generation Cloud Functions remain a distinct deployment model and need an explicit migration.
 
 ## Storage
 
@@ -265,13 +271,13 @@ Managed PostgreSQL, MySQL or SQL Server, with patching, backups and high-availab
 A PostgreSQL-compatible database with its own storage layer, built for higher throughput than Cloud SQL's PostgreSQL option. It plays roughly the role Amazon Aurora plays next to RDS. Use it when Cloud SQL's performance becomes the limit and you want to stay on PostgreSQL.
 
 **Spanner**
-A horizontally scalable, strongly consistent relational database that can span regions while keeping SQL and transactions. AWS's closest counterpart is Aurora DSQL. Use it when you have outgrown a single-instance database, not by default: it costs more and its data model has constraints of its own.
+Formerly Cloud Spanner. A horizontally scalable, strongly consistent relational database that can span regions while keeping SQL and transactions. AWS's closest counterpart is Aurora DSQL. Use it when you have outgrown a single-instance database, not by default: it costs more and its data model has constraints of its own.
 
 **Firestore**
 A managed **NoSQL** document database (it stores JSON-like documents instead of SQL tables), with real-time listeners that push changes to connected clients. Use it for mobile and web backends that want data synced live.
 
 **Bigtable**
-A managed **wide-column** NoSQL database: rows keyed by one row key, with many columns that can differ from row to row. It is built for very high write throughput and very large datasets (time series, telemetry, analytics feeds). Use it when you deal in terabytes and Firestore's query model does not fit.
+Formerly Cloud Bigtable. A managed **wide-column** NoSQL database: rows keyed by one row key, with many columns that can differ from row to row. It is built for very high write throughput and very large datasets (time series, telemetry, analytics feeds). Use it when you deal in terabytes and Firestore's query model does not fit.
 
 **Memorystore**
 Managed in-memory caches: Memorystore for Valkey, for Redis Cluster, for Redis, and for Memcached, placed in front of a slower database. Use it to cut database load and latency for data you read far more often than you write.
@@ -287,10 +293,10 @@ Every resource with an IP address lives in a network you define. The concepts (C
 Your private network. Unlike AWS and Azure, a VPC network is **global**: one network spans every region, and you create subnets per region inside it. VMs in different regions talk over internal IP addresses with no peering.
 
 **Firewall rules (Cloud NGFW)**
-Stateful filtering for VM traffic, part of **Cloud Next Generation Firewall (Cloud NGFW)**. Stateful means that when a rule allows a connection, the reply traffic is allowed automatically. VPC firewall rules attach to a network and select their target VMs by **network tag** (a text label you put on a VM), by service account, or by **secure tag** (an IAM-controlled tag that only authorized principals can attach). Network and hierarchical **firewall policies** group rules and apply them across networks, folders or the whole organization.
+Stateful filtering for VM traffic, part of **Cloud Next Generation Firewall (Cloud NGFW)**. Stateful means that when a rule allows a connection, the reply traffic is allowed automatically. VPC firewall rules attach to a network and select their target VMs by **network tag** (a text label you put on a VM) or by service account. Network and hierarchical **firewall policies** group rules and apply them across networks, folders or the whole organization. Supported firewall policies can also select targets by **secure tag** (an IAM-controlled tag that only authorized principals can attach); VPC firewall rules cannot.
 
 **Cloud Load Balancing**
-One product family covering Layer 7 **Application Load Balancers** (HTTP and HTTPS) and Layer 4 **Network Load Balancers** (TCP and UDP, proxy and passthrough). Several types are **global**: one **anycast** IP address, announced from many Google locations at once, sits in front of backends in many regions and sends each user to a nearby one. Other types are **regional** or **internal**. You build any of them from the same parts: a **forwarding rule** (the IP address and port clients connect to), a **target proxy** (which ends the client connection), a **URL map** for Layer 7 (which path goes to which backend), and **backend services** (the groups of VMs, pods or serverless services that answer).
+One product family covering Layer 7 **Application Load Balancers** (HTTP and HTTPS) and Layer 4 **Network Load Balancers** (TCP and UDP, proxy and passthrough). Several types are **global**: one **anycast** IP address, announced from many Google locations at once, sits in front of backends in many regions and sends each user to a nearby one. Other types are **regional** or **internal**. The parts depend on the type. Every type has a **forwarding rule** (the IP address and port clients connect to) and, in current designs, a **backend service** (the group of VMs, pods or serverless services that answer). Proxy load balancers add a **target proxy**, which ends the client connection, and Application Load Balancers also add a **URL map** (which path goes to which backend). A passthrough Network Load Balancer has no target proxy: its forwarding rule sends traffic to the backend service, and the client connection reaches the backend intact.
 
 **Cloud DNS**
 Managed DNS: public and private zones, with routing policies for geolocation, weighted and failover answers.
@@ -346,7 +352,7 @@ Stores and versions credentials, API keys and tokens, with IAM access per secret
 These services tell you what your systems are doing and who changed what. Together they form **Google Cloud Observability**, the successor to the Stackdriver brand. [The Observability manual](/docs/observability/) covers the practice, and [the OpenTelemetry manual](/docs/opentelemetry/) covers instrumentation.
 
 **Cloud Logging**
-Central log storage and search. GKE, Cloud Run and most managed services send logs automatically. Compute Engine VMs need the **Ops Agent**, Google's logging and metrics agent, installed to send their logs and metrics.
+Central log storage and search. GKE, Cloud Run and most managed services send logs automatically. Compute Engine exposes platform metrics such as CPU, disk and network activity without an agent. For guest logs and additional host or application telemetry, install the **Ops Agent**, Google's logging and metrics agent, or another supported collector.
 
 **Cloud Monitoring**
 Time-series metrics (CPU, request count, your own application metrics) with alerting policies that notify a team or trigger automation. It also accepts Prometheus metrics through Managed Service for Prometheus.
@@ -394,7 +400,7 @@ Blocks a container image from deploying to GKE or Cloud Run unless it carries th
 Some public-sector and regulated workloads must run with extra controls over where data lives and who can access it. Google's approach differs from the separate-partition model of AWS GovCloud and Azure Government: Google adds controls inside its commercial cloud instead of running a separate one.
 
 **Assured Workloads**
-A control layer inside commercial Google Cloud. You create a folder with a **control package**. Google now names these packages "Data Boundary for ...", for example Data Boundary for FedRAMP High (FedRAMP is the US federal cloud security authorization program) or Data Boundary for Impact Level 5 (a US Department of Defense data sensitivity level). Assured Workloads then restricts that folder to in-scope services and approved regions, limits support access to personnel who meet the package's requirements (US persons in the US, for US packages), and supports encryption keys you control. Some packages are in a premium tier that costs extra.
+A control layer inside commercial Google Cloud. You create a folder with a **control package**. Google now names these packages "Data Boundary for ...", for example Data Boundary for FedRAMP High (FedRAMP is the US federal cloud security authorization program) or Data Boundary for Impact Level 5 (a US Department of Defense data sensitivity level). Assured Workloads then restricts that folder to in-scope services and approved regions, limits support access to personnel who meet the package's requirements, and supports encryption keys you control. Each package sets its own services, locations and support-personnel rules: for example, US Data Boundary and Support adds support restrictions that the location-only US Data Boundary package does not. Check the selected package's current control list and your contractual requirements. Some packages are in a premium tier that costs extra.
 
 **Sovereign cloud portfolio**
 For requirements that commercial-cloud controls cannot meet, Google also offers Google Cloud Data Boundary, Google Cloud Dedicated (operated with a local partner) and Google Cloud Air-Gapped (no connection to Google or the internet). These are separately contracted offerings, not settings on an ordinary project.
@@ -515,10 +521,16 @@ If the account and project are right, read the project's allow policy and look f
 $ gcloud projects get-iam-policy <project-id>
 ```
 
-Grants inherit from folders and the organization, so the role you need may be missing at a higher level, or an IAM deny policy there may block it. If IAM looks right, check organization policies, which block configurations no matter what IAM allows:
+Grants inherit from folders and the organization, so the role you need may be missing at a higher level, or an IAM deny policy there may block it. If IAM looks right, check organization policies, which block configurations no matter what IAM allows. This command lists the policies set on the project itself:
 
 ```console
 $ gcloud org-policies list --project=<project-id>
+```
+
+A project with no local policy can still inherit a restriction. If the error names a constraint, show the effective policy after inheritance:
+
+```console
+$ gcloud org-policies describe <constraint> --effective --project=<project-id>
 ```
 
 The **Policy Troubleshooter** in the console takes a principal, a resource and a permission and explains which policy allowed or denied it. If the message names an API that is disabled, the next entry applies instead.
@@ -571,9 +583,8 @@ Symptom: `gcloud compute ssh` hangs and times out, or fails with an IAP error su
 
 The likely causes, in order:
 
-1. No firewall rule allows TCP port 22 to the VM from where you connect. With `--tunnel-through-iap`, the source is Google's IAP address range, not your own address. IAP error 4003 usually means this.
-2. The VM has no external IP address and you did not pass `--tunnel-through-iap`.
-3. Your account lacks the IAP-secured Tunnel User role (`roles/iap.tunnelResourceAccessor`), or the VM is stopped. IAP error 4033 means one of these.
+1. No firewall rule allows TCP port 22 to the VM from where you connect. Through IAP, the source is Google's IAP address range, not your own address. IAP error 4003 usually means this.
+2. Your account lacks the IAP-secured Tunnel User role (`roles/iap.tunnelResourceAccessor`), or the VM is stopped. IAP error 4033 means one of these.
 
 Check that the VM is running and whether it has an external IP address:
 
@@ -609,7 +620,7 @@ A VM without an external IP address has no path to the internet until a Cloud NA
 $ gcloud compute routers list
 ```
 
-List the Cloud NAT gateways on a router in the VM's region. An empty list means the region has no NAT:
+List the Cloud NAT gateways on a router in the VM's region. An empty list means only that this router has no NAT configuration; check the other routers in the VM's project and region, and whether an existing gateway covers the VM's subnet and IP range:
 
 ```console
 $ gcloud compute routers nats list --router=<router> --region=<region>
@@ -627,7 +638,7 @@ Turn on Private Google Access for that subnet if Google APIs are what fail:
 $ gcloud compute networks subnets update <subnet> --region=<region> --enable-private-ip-google-access
 ```
 
-If the VM needs the wider internet, create a Cloud Router and a Cloud NAT gateway in that region, following the [Cloud NAT setup guide](https://docs.cloud.google.com/nat/docs/set-up-manage-network-address-translation).
+If the VM needs the wider internet and no gateway covers its subnet, check your intended egress design (some networks send traffic through a central firewall instead), then create a Cloud Router and a Cloud NAT gateway in that region, following the [Cloud NAT setup guide](https://docs.cloud.google.com/nat/docs/set-up-manage-network-address-translation).
 
 ### `kubectl` Says `gke-gcloud-auth-plugin` Not Found
 
@@ -655,22 +666,28 @@ $ gcloud container clusters get-credentials <cluster> --location=<location>
 
 Symptom: a pod sits in `ImagePullBackOff` and the image lives in Artifact Registry.
 
-The usual cause is that the node pool's service account lacks the Artifact Registry Reader role on the repository, often because the repository is in another project. Kubernetes image pull secrets are not the issue here. Find the service account the node pool runs as. `default` means the Compute Engine default service account, `<project-number>-compute@developer.gserviceaccount.com`:
+Read the pod's pull event first. An authorization error points to permissions, `not found` points to a wrong image path or tag, and a connection timeout points to the network path (see the previous entry):
 
 ```console
-$ gcloud container node-pools describe <node-pool> --cluster=<cluster> --location=<location> --format="value(config.serviceAccount)"
+$ kubectl describe pod <pod> -n <namespace>
 ```
 
-Check who can read the repository:
+For an authorization failure, find the identity that pulls. If the pod uses an `imagePullSecret` for Artifact Registry, the account behind that secret needs repository access. Otherwise the node pool's service account does, and the usual cause is that it lacks the Artifact Registry Reader role on the repository, often because the repository is in another project. If the node pool uses custom access scopes, they must also allow reading from Artifact Registry. Find the service account the node pool runs as. `default` means the Compute Engine default service account, `<project-number>-compute@developer.gserviceaccount.com`:
 
 ```console
-$ gcloud artifacts repositories get-iam-policy <repository> --location=us-central1
+$ gcloud container node-pools describe <node-pool> --cluster=<cluster> --location=<location> --project=<cluster-project> --format="value(config.serviceAccount)"
 ```
 
-Grant read access to the node service account if it is missing:
+The node service account belongs to the cluster project, but the IAM binding belongs to the repository, which can be in a different project. Pass the registry's project and location explicitly, or the command looks in the active project. Check who can read the repository:
 
 ```console
-$ gcloud artifacts repositories add-iam-policy-binding <repository> --location=us-central1 --member="serviceAccount:<node-service-account>" --role="roles/artifactregistry.reader"
+$ gcloud artifacts repositories get-iam-policy <repository> --project=<registry-project> --location=<registry-location>
+```
+
+Grant read access to the identity you found if it is missing:
+
+```console
+$ gcloud artifacts repositories add-iam-policy-binding <repository> --project=<registry-project> --location=<registry-location> --member="serviceAccount:<node-service-account>" --role="roles/artifactregistry.reader"
 ```
 
 ### Checking Whether Google Cloud Is Having a Problem
@@ -690,6 +707,7 @@ These are the commands from this manual that you come back for. The body of the 
 | Test ADC | `gcloud auth application-default print-access-token` |
 | Show active account, project, region and zone | `gcloud config list` |
 | Create a configuration | `gcloud config configurations create <name>` |
+| Set the account for the active configuration | `gcloud config set account <email>` |
 | Switch configuration | `gcloud config configurations activate <name>` |
 | Set the active project | `gcloud config set project <project-id>` |
 | Set the default region | `gcloud config set compute/region <region>` |
@@ -708,7 +726,8 @@ These are the commands from this manual that you come back for. The body of the 
 | Copy a file to a bucket | `gcloud storage cp <file> gs://<bucket>/` |
 | Read IAM grants | `gcloud projects get-iam-policy <project-id>` |
 | Grant a role on a project | `gcloud projects add-iam-policy-binding <project-id> --member="user:<email>" --role="roles/<role>"` |
-| List organization policies | `gcloud org-policies list --project=<project-id>` |
+| List organization policies set on a project | `gcloud org-policies list --project=<project-id>` |
+| Show the effective policy for a constraint | `gcloud org-policies describe <constraint> --effective --project=<project-id>` |
 | Enable an API | `gcloud services enable <api>.googleapis.com` |
 | List enabled APIs | `gcloud services list --enabled` |
 | List quotas for a service | `gcloud quotas info list --service=<api>.googleapis.com --project=<project-id>` |
@@ -720,7 +739,7 @@ These are the commands from this manual that you come back for. The body of the 
 ## Sources
 
 - [Google Cloud products](https://cloud.google.com/products): current service names, checked 2026-12-09.
-- [Google Cloud SDK release notes](https://cloud.google.com/sdk/docs/release-notes): `gcloud` release 595.0.0.
+- [Google Cloud SDK release notes](https://docs.cloud.google.com/sdk/docs/release-notes): `gcloud` release 595.0.0 of 2026-12-08.
 - [gcloud CLI reference](https://cloud.google.com/sdk/gcloud/reference): every command and flag in this manual, including the beta status of `logging tail`.
 - [gcloud compute ssh reference](https://docs.cloud.google.com/sdk/gcloud/reference/compute/ssh): key generation and the `--tunnel-through-iap` flag.
 - [Using IAP for TCP forwarding](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding): the firewall rule, the IAP source range and the Tunnel User role.
@@ -728,7 +747,7 @@ These are the commands from this manual that you come back for. The body of the 
 - [IAM overview](https://cloud.google.com/iam/docs/overview): principals, roles, inheritance and deny policies.
 - [Workload Identity Federation with deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines): pools, providers, the required GitHub attribute condition and direct resource access.
 - [Regions and zones](https://cloud.google.com/compute/docs/regions-zones): zonal, regional and global resources.
-- [Spot VMs](https://docs.cloud.google.com/compute/docs/instances/spot): preemption and shutdown timing.
+- [Spot VMs](https://docs.cloud.google.com/compute/docs/instances/spot): preemption and the best-effort shutdown window.
 - [Batch documentation](https://docs.cloud.google.com/batch): the managed batch service.
 - [Install kubectl and configure cluster access](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cluster-access-for-kubectl): `gke-gcloud-auth-plugin` and its install commands.
 - [gcloud container clusters get-credentials reference](https://docs.cloud.google.com/sdk/gcloud/reference/container/clusters/get-credentials): the `--location` flag.
@@ -747,4 +766,5 @@ These are the commands from this manual that you come back for. The body of the 
 - [Cloud NAT pricing](https://cloud.google.com/nat/pricing): per-VM hourly rate capped at 32 VMs, processing and IP charges.
 - [Network pricing](https://cloud.google.com/vpc/network-pricing): same-zone, inter-zone and inter-region transfer, network tiers.
 - [Assured Workloads overview](https://docs.cloud.google.com/assured-workloads/docs/concepts): control packages and data boundaries.
+- [Assured Workloads data boundaries](https://docs.cloud.google.com/assured-workloads/docs/data-boundaries): the services, locations and support-personnel rules of each control package.
 - [Google Cloud sovereign cloud portfolio](https://cloud.google.com/blog/products/identity-security/delivering-a-secure-open-sovereign-digital-world): Data Boundary, Dedicated and Air-Gapped offerings.

@@ -10,7 +10,7 @@ Download the [STIGs in Practice PDF](/field-manuals/stigs.pdf) for offline use, 
 
 ## About This Manual
 
-This manual covers the hands-on STIG work a platform engineer does each week: finding the current STIG and scanner content, scanning hosts, container images and Kubernetes nodes with OpenSCAP, turning scan results into checklists, applying fixes with generated remediation and Ansible, handling the settings that break things, writing exceptions, and keeping a system compliant between assessments. It is for the engineer who opens it the week before an assessment, or the morning a scan shows 140 open findings. To scan a host or image today, start at [Deploy the STIG Tooling](#deploy-the-stig-tooling). To fill in a checklist from scan results, go to [Turn Results Into a Checklist](#turn-results-into-a-checklist). If a fix broke a working system, go to [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig). Read [the Compliance manual](/docs/compliance/) first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding). That manual owns the Risk Management Framework (RMF), NIST controls, the Authority to Operate (ATO) decision, FIPS 140 evidence (FIPS 140 is the US standard for validated cryptographic modules) and OSCAL (the machine-readable format for compliance evidence). Single-host hardening belongs to [the Linux Hardening manual](/docs/linux_hardening/), fleet baselines and golden images to [the Node and VM Hardening manual](/docs/node_hardening/), image supply chain to [the Container Security manual](/docs/container_security/), and compliance as code to [the Lula manual](/docs/lula/).
+This manual covers the hands-on STIG work a platform engineer does each week: scanning hosts, images and Kubernetes nodes, turning results into checklists, applying fixes, writing exceptions and keeping systems compliant between assessments. It is for the engineer who opens it the week before an assessment, or the morning a scan shows 140 open findings. To scan a host or image today, start at [Deploy the STIG Tooling](#deploy-the-stig-tooling). To fill in a checklist from scan results, go to [Turn Results Into a Checklist](#turn-results-into-a-checklist). If a fix broke a working system, go to [What Breaks When You Apply a STIG](#what-breaks-when-you-apply-a-stig). Read [the Compliance manual](/docs/compliance/) first, at least its section [STIGs: From a Rule to a Control Finding](/docs/compliance/#stigs-from-a-rule-to-a-control-finding); it owns the controls and the authorization decision that STIG results feed.
 
 Every version, file name, flag and command was checked against DISA, NIST and project sources on 2026-12-12. The manual is written against the DISA **RHEL 9 STIG V2R10** (benchmark date 30 Sep 2026; 445 rules), **Ubuntu 24.04 LTS STIG V1R7** (30 Sep 2026), **Kubernetes STIG V2R6** (01 Apr 2026), **Container Platform SRG V2R5** (30 Sep 2026), **STIG Viewer 3.8.0** with its user guide V1R8 (13 Aug 2026), and DISA's SCAP Compliance Checker, **SCC 5.15**. The tooling is **ComplianceAsCode content 0.1.83** (released 2026-11-27) and its Ansible Galaxy role **RedHatOfficial.rhel9_stig 0.1.83**, **OpenSCAP 1.3.16** as packaged in Red Hat Universal Base Image (UBI) 9.9 (upstream also released 1.4.6 on 2026-10-22) and **OpenSCAP 1.3.9** as packaged in Ubuntu 24.04, **STIG Manager 1.6.21** (2026-12-11) and the **Compliance Operator 1.8.2**. None of these tools is a CNCF project. The `$` is the shell prompt; do not type it.
 
@@ -104,7 +104,7 @@ STIG work has two deployable pieces: a scanner and an optional tracker that keep
 
 ### Build the Scanner Image
 
-A scanner image with the content built in gives every scan the same scanner and content release, which an assessor asks you to prove, and it carries into a disconnected site as one artifact. The UBI 9 repositories ship `openscap-scanner` (which includes `oscap-chroot`) but not the SCAP Security Guide, so you add the upstream content.
+A scanner image with the content built in lets every scan you compare use the same scanner and content release, which an assessor asks you to prove, as long as you run them all from one image digest. It also carries into a disconnected site as one artifact. The UBI 9 repositories ship `openscap-scanner` (which includes `oscap-chroot`) but not the SCAP Security Guide, so you add the upstream content.
 
 Download the ComplianceAsCode release:
 
@@ -159,6 +159,14 @@ Build it with a tag that names both versions:
 $ docker build -t registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 .
 ```
 
+The tag and label name OpenSCAP 1.3.16, but `dnf install` takes whatever version the UBI repository holds on the day you build, and `ubi9/ubi:9.9` is a tag that Red Hat can move. Confirm which scanner package the image actually holds:
+
+```console
+$ docker run --rm --entrypoint rpm registry.example.test/stig/oscap-scanner:1.3.16-ssg0.1.83 -q openscap-scanner
+```
+
+If the version differs from the tag, retag the image with the version it reports before you push it. Push the image, record the digest that `docker push` prints along with the package version and the content checksum you verified, and run every scan you compare from `registry.example.test/stig/oscap-scanner@sha256:<digest>`. When you need rebuilds that produce the same image, also pin the base image by digest and install from a fixed repository snapshot.
+
 Confirm the scanner runs and sees the STIG profile:
 
 ```console
@@ -205,7 +213,7 @@ $ grep '^Result' eval.txt | sort | uniq -c
   64 Result	pass
 ```
 
-Most rules report `notapplicable` because the content marks boot, kernel, audit and service rules as applying to machines, not container filesystems. The eight failures are real image settings, such as no FIPS crypto policy, `localpkg_gpgcheck` off and permissive umasks; two are CAT I. Keep the `scan-target` container and the `scan-rootfs` volume for now: [Tailor the Profile Instead of Editing Content](#tailor-the-profile-instead-of-editing-content) scans the same volume again and then removes both.
+Most rules report `notapplicable` because the content marks boot, kernel, audit and service rules as applying to machines, not container filesystems. The eight failures are real image settings, such as no FIPS crypto policy (FIPS 140 is the US standard for validated cryptographic modules), `localpkg_gpgcheck` off and permissive umasks; two are CAT I. Keep the `scan-target` container and the `scan-rootfs` volume for now: [Tailor the Profile Instead of Editing Content](#tailor-the-profile-instead-of-editing-content) scans the same volume again and then removes both.
 
 ### Scan a Linux Host With the Container
 
@@ -524,7 +532,7 @@ A scanner `notapplicable` on an image means the content excluded that platform, 
 
 ### Convert Results to a STIG Viewer CSV With a Script
 
-When the `--stig-viewer` file is empty, or you want to count revision mismatches before you import, convert the results yourself. STIG Viewer 3 also imports a CSV file with twelve fixed column headers, listed in its user guide. This script writes that file: it reads a `--results` or ARF file, follows each scanner rule to the DISA Rule IDs it cites, keeps the worst status per DISA rule, and flags revision mismatches. It reads the references from the content, so it works with any OpenSCAP version. It needs only Python 3 and its standard library. Save it as `results_to_checklist.py`:
+When the `--stig-viewer` file is empty, or you want to count revision mismatches before you import, convert the results yourself. STIG Viewer 3 also imports a CSV file with twelve fixed column headers, listed in its user guide. This script writes that file: it reads a `--results` or ARF file, follows each scanner rule to the DISA Rule IDs it cites, keeps the worst status per DISA rule, and flags revision mismatches. When the scanner checked an older revision of a rule, the script writes `Not Reviewed` instead of `Not a Finding` or `Not Applicable`, records the scanner's status and every revision it cited in Finding Details, and counts the row; an `Open` result stays `Open`. Set the final status only after you review the rule against its current check text. It reads the references from the content, so it works with any OpenSCAP version. It needs only Python 3 and its standard library. Save it as `results_to_checklist.py`:
 
 ```python
 """Turn an OpenSCAP XCCDF results file into a STIG Viewer 3 CSV import file."""
@@ -560,7 +568,8 @@ for rr in results.iter(XCCDF12 + "rule-result"):
     result = rr.findtext(XCCDF12 + "result")
     status = STATUS.get(result, "Not Reviewed")
     for sv in cites.get(rr.get("idref"), []):
-        entry = found.setdefault(base(sv), {"status": status, "cited": sv, "detail": []})
+        entry = found.setdefault(base(sv), {"status": status, "cited": set(), "detail": []})
+        entry["cited"].add(sv)
         entry["detail"].append(f"{rr.get('idref').split('_rule_')[-1]}: {result}")
         if RANK.index(status) > RANK.index(entry["status"]):
             entry["status"] = status
@@ -578,9 +587,15 @@ with open(out_file, "w", newline="") as fh:
         if entry:
             status = entry["status"]
             details = "OpenSCAP: " + "; ".join(entry["detail"])
-            if entry["cited"] != rule_id:
+            if rule_id not in entry["cited"]:
+                # The scanner checked an older revision of this rule. Keep Open
+                # visible, but never carry a passing status onto the new text.
                 loose += 1
-                details += f". Scanner content cites {entry['cited']}; review by hand."
+                cited = ", ".join(sorted(entry["cited"]))
+                details += f". Scanner content cites {cited}, not {rule_id}; review by hand."
+                if status != "Open":
+                    details += f" Scanner status was {status}."
+                    status = "Not Reviewed"
         counts[status] = counts.get(status, 0) + 1
         out.writerow([stig.get("id"), rule_id, status, "", details,
                       "", "", "", "", "", host, "Unix OS"])
@@ -798,25 +813,36 @@ A Severity Override lowers or raises a rule's CAT for your system, and the check
 
 Passing an assessment once is not enough. Settings drift, package updates rewrite configuration files, and DISA revises rules every quarter. Four habits keep a system compliant between assessments.
 
-**Scan in CI and fail only on new findings.** A pipeline that fails on every open finding fails on every run, and teams turn it off. Instead, store the current Open list as a baseline in Git and fail the build only when a rule appears that is not in it. Start from the CSV that [`results_to_checklist.py`](#convert-results-to-a-stig-viewer-csv-with-a-script) writes, saved as `checklist.csv`. Extract today's open Rule IDs, without the revision suffix so that a new STIG release does not flag every rule:
+**Scan in CI and fail only on new findings.** A pipeline that fails on every open finding fails on every run, and teams turn it off. Instead, store the current Open list as a baseline in Git and fail the build only when a rule appears that is not in it. A baseline comparison passes an empty or broken scan, though, so first prove the scan itself is complete:
+
+- Fail the job when `oscap` exits `1`, which means the scan itself errored; `0` and `2` are both completed scans.
+- Confirm the results name the profile and target you meant to scan. This prints both from a results or ARF file:
+
+  ```console
+  $ python3 -c 'import sys, xml.etree.ElementTree as ET; ns = "{http://checklists.nist.gov/xccdf/1.2}"; t = next(ET.parse(sys.argv[1]).getroot().iter(ns + "TestResult")); print(t.find(ns + "profile").get("idref"), t.findtext(ns + "target"))' results/results.xml
+  ```
+
+- Treat a rise in `Not Reviewed` rules as a failure too. A check that errors, returns `unknown` or matches an older rule revision lands there, and so does every rule of a scan that never ran against the right content.
+
+Start from the CSV that [`results_to_checklist.py`](#convert-results-to-a-stig-viewer-csv-with-a-script) writes, saved as `checklist.csv`. Read it with Python's `csv` module rather than `grep` and `cut`, because Finding Details can contain commas and line breaks. Extract today's open Rule IDs, without the revision suffix so that a new STIG release does not flag every rule:
 
 ```console
-$ grep ',Open,' checklist.csv | cut -d, -f2 | cut -d r -f1 | sort > open-now.txt
+$ python3 -c 'import csv, sys; [print(r["Rule ID"].split("r")[0]) for r in csv.DictReader(open(sys.argv[1], newline="")) if r["Status"] == sys.argv[2]]' checklist.csv Open | sort > open-now.txt
 ```
 
-The first time, commit `open-now.txt` as `baseline-open.txt`. On every later run, print the rules that are open now but not in the baseline:
+Run the same command with `"Not Reviewed"` in place of `Open` and write `unreviewed-now.txt`. The first time, commit the two files as `baseline-open.txt` and `baseline-unreviewed.txt`. On every later run, print the rules that are open now but not in the baseline:
 
 ```console
 $ comm -13 baseline-open.txt open-now.txt
 ```
 
-Fail the job when that prints anything. `comm -23` with the same two files lists the rules you fixed. Remove them from the baseline in the same pull request, so the baseline only shrinks. [The Pipelines manual](/docs/pipelines/) covers wiring a gate into CI.
+Fail the job when that prints anything, or when `comm -13 baseline-unreviewed.txt unreviewed-now.txt` prints anything. `comm -23` with the same two files lists the rules you fixed. Remove them from the baseline in the same pull request, so the baseline only shrinks. [The Pipelines manual](/docs/pipelines/) covers wiring a gate into CI.
 
 **Scan on a schedule and after every patch.** Package updates rewrite configuration files and can reset settings. Run the node Job or a systemd timer nightly and again after each patch window; [the Node and VM Hardening manual](/docs/node_hardening/#detect-drift-on-a-schedule) has the timer. Treat a scanner exit code `2` on a previously clean host as drift.
 
 **Plan for the quarterly release.** Download the new release, read its revision history PDF, and count the changed rules with the CSV script (the `matched to an older rule revision` line). Update the scanner content when a ComplianceAsCode release targets the new STIG release.
 
-**Track and export in one place.** STIG Manager keeps every review per asset with who changed it and when, and exports `.ckl`, `.cklb` or XCCDF for an assessor or for eMASS. For the assessor, hand over the checklist, the ARF for each scan (gzipped), the tailoring file and the exceptions record (your written Not Applicable and Open justifications). [The Lula manual](/docs/lula/) shows how to tie controls to automated checks as OSCAL when your program wants machine-readable evidence.
+**Track and export in one place.** STIG Manager keeps every review per asset with who changed it and when, and exports `.ckl`, `.cklb` or XCCDF for an assessor or for eMASS. For the assessor, hand over the checklist, the ARF for each scan (gzipped), the tailoring file and the exceptions record (your written Not Applicable and Open justifications). [The Lula manual](/docs/lula/) shows how to tie controls to automated checks as OSCAL (the Open Security Controls Assessment Language, a machine-readable format for compliance evidence) when your program wants machine-readable evidence.
 
 ## Run It Disconnected
 

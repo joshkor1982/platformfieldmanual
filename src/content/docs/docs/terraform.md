@@ -49,6 +49,8 @@ The figure shows how these parts meet in one plan and apply.
   <figcaption>Terraform core never touches the platform itself: providers make every API call. State sits between runs as the record of what Terraform made, and the lock keeps a second run from writing it at the same time.</figcaption>
 </figure>
 
+The figure shows one `terraform apply` run that plans and applies in one go. When you save a plan for review, plan and apply are separate runs, and each takes and releases the lock on its own. `terraform plan -out` writes the plan file and releases the lock. During review nothing holds the lock, so another run can change the state. `terraform apply` with the plan file takes the lock again, checks that the state has not changed since the plan, and only then executes it. If concurrent runs must be excluded for the whole sequence, serialize plan, review and apply in CI; [Apply Says the Saved Plan Is Stale](#apply-says-the-saved-plan-is-stale) shows what happens when they are not.
+
 ### Where It Sits: Terraform Provisions, Ansible Configures
 
 Terraform and Ansible split the work. **Terraform provisions**: it creates and deletes the things a platform API exposes, such as the machine, its disk, its network and its DNS name. **Ansible configures**: it logs into the machine Terraform made and manages what runs inside it, such as packages, files, users and services. The [Ansible manual](/docs/ansible/) covers that half.
@@ -466,7 +468,7 @@ Show one resource's attributes as recorded in state:
 $ terraform state show <addr>
 ```
 
-Download the full state to standard output, exactly as the backend stores it:
+Export the current state to standard output, in the state format the installed Terraform supports. The export suits inspection and most recovery tasks, but it is not necessarily a byte-for-byte copy of the backend object; when exact historical snapshots matter, keep the backend's own object versions as well:
 
 ```console
 $ terraform state pull
@@ -492,7 +494,7 @@ Take a timestamped backup first, every time:
 $ terraform state pull > state.backup.$(date +%Y%m%d%H%M%S).json
 ```
 
-With the local backend, the state commands also write a `.backup` file automatically. With a remote backend they do not, so your own copy is the only one.
+The state commands that modify state also write a backup file to local disk automatically, with a remote backend as well as the local one, and you cannot turn this off. Those files hold the full state, secrets included, so protect or delete them like your own export. For recovery, rely on your explicit export and on versioning in the backend, not on the automatic files.
 
 ### Rename or Move a Resource
 
@@ -662,7 +664,7 @@ $ terraform plan -refresh-only -detailed-exitcode
 
 Drift that nobody looks for appears in the middle of an unrelated change, when the reviewer is least ready for it. Run the refresh-only plan on a schedule instead, for example every night, and alert on exit code 2. The [Pipelines manual](/docs/pipelines/#actions-choose-what-starts-a-workflow) shows the `schedule` trigger for GitHub Actions.
 
-A scheduled drift job needs read access to the state and to every API the configuration reads. It never needs write access, because it never applies. Give it its own read-only role, separate from the role that applies.
+A scheduled drift job needs read access to the state and to every API the configuration reads. It never applies, so it needs no permission to change infrastructure. It does need to take the state lock, which is a write: with the S3 backend's lock file, allow `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on the state's `.tflock` key only. Give the job its own role with read-only infrastructure and state access plus those lock permissions, separate from the role that applies.
 
 A refresh-only plan still takes the state lock while it runs, so a slow drift check can block a real apply. Add `-lock-timeout` to both jobs, so each one waits for the other instead of failing:
 
@@ -838,13 +840,13 @@ The checksums differ for each operating system and CPU type. Record lock file ch
 $ terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64
 ```
 
-A provider mirror is a directory that holds provider packages in the layout Terraform expects, so init can install from disk instead of a registry. Build a local provider mirror on a connected machine:
+A provider mirror is a directory that holds provider packages in the layout Terraform expects, so init can install from disk instead of a registry. `terraform providers mirror` downloads packages only for the platform it runs on unless you name others with `-platform`. Build a local provider mirror on a connected machine, for a Linux destination on x86-64:
 
 ```console
-$ terraform providers mirror /opt/terraform/providers
+$ terraform providers mirror -platform=linux_amd64 /opt/terraform/providers
 ```
 
-Copy the directory to the disconnected host. Then either initialize with `-plugin-dir`, which installs providers only from that directory:
+Repeat `-platform` for each additional platform that will run Terraform from the mirror. Before the mirror crosses the gap, check that the lock file, the provider packages and the destination platform agree: the lock file needs checksums for that platform, and the mirror needs its packages. Copy the directory to the disconnected host. Then either initialize with `-plugin-dir`, which installs providers only from that directory:
 
 ```console
 $ terraform init -plugin-dir=/opt/terraform/providers
@@ -1238,6 +1240,8 @@ For OpenTofu, replace `terraform` with `tofu` and `registry.terraform.io` with `
 - [State and state commands](https://developer.hashicorp.com/terraform/cli/state): state inspection, surgery, lineage and push rules.
 - [Import blocks](https://developer.hashicorp.com/terraform/language/import) and [refactoring with moved and removed blocks](https://developer.hashicorp.com/terraform/language/modules/develop/refactoring): declarative state changes.
 - [S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3): `use_lockfile`, the `.tflock` object and its permissions, and the deprecated DynamoDB locking.
+- [`terraform state` command](https://developer.hashicorp.com/terraform/cli/commands/state): local backup files written by modifying subcommands, including with remote state.
+- [`terraform state pull`](https://developer.hashicorp.com/terraform/cli/commands/state/pull) and [`terraform providers mirror`](https://developer.hashicorp.com/terraform/cli/commands/providers/mirror): the format upgrade on pull and the `-platform` option.
 - [State locking](https://developer.hashicorp.com/terraform/language/state/locking): when Terraform locks, the lock ID, and when to release a lock by hand. The `force-unlock` page in the CLI command reference adds that another process cannot release a local state lock.
 - [The `terraform_remote_state` data source](https://developer.hashicorp.com/terraform/language/state/remote-state-data): full state access for readers and the recommendation to publish shared values elsewhere.
 - [`azurerm` backend](https://developer.hashicorp.com/terraform/language/backend/azurerm), [`gcs` backend](https://developer.hashicorp.com/terraform/language/backend/gcs) and the [backend source code](https://github.com/hashicorp/terraform/tree/main/internal/backend/remote-state): blob lease locking with `terraformlockid` metadata, the GCS `.tflock` object and the DynamoDB `LockID` item.

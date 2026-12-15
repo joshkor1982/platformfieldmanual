@@ -10,7 +10,7 @@ Download the [Rook PDF](/field-manuals/rook.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers running Ceph storage on Kubernetes with the Rook operator. It shows how to check disks, install Rook with Helm, provision block storage, a shared filesystem and S3-compatible object storage, read cluster health, upgrade, tear a cluster down, and recover from the failures operators meet most. It leaves out Ceph internals beyond daily operation and Ceph clusters that run without Kubernetes. Read [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/) first. You need a Kubernetes cluster at v1.32 to v1.37, the versions Rook v1.21 supports, with at least three nodes, each with a raw, unformatted disk that Rook may use. [The Longhorn manual](/docs/longhorn/) covers a simpler block store, [the Object Storage manual](/docs/object_storage/) covers S3 clients, and [the Backup and Recovery manual](/docs/backup_recovery/) covers backup principles. For a new install, start at [Check Nodes and Disks First](#check-nodes-and-disks-first). If a pod cannot get its volume, go to [A PVC Stays Pending](#a-pvc-stays-pending). If Ceph reports a warning, go to [Ceph Reports HEALTH_WARN](#ceph-reports-health_warn).
+Use this manual to run Ceph storage on Kubernetes with the Rook operator: install it, give workloads block, shared-filesystem and S3-compatible storage, keep it healthy, upgrade it and recover it. Ceph internals beyond daily operation and Ceph clusters without Kubernetes are out of scope. Before you install, you need a Kubernetes cluster at v1.32 to v1.37 (the versions Rook v1.21 supports) with at least three nodes, each with a raw, unformatted disk that Rook may use, and working knowledge from [the Kubernetes manual](/docs/kubernetes/) and [the Helm manual](/docs/helm/). For a new install, start at [Check Nodes and Disks First](#check-nodes-and-disks-first); if something is failing, go to [When It Breaks](#when-it-breaks).
 
 It was written against **Rook v1.21.4**, released 2026-12-09. That release runs **Ceph v20.2.4** (the Tentacle release line) by default. Ceph's release index also lists the Tentacle patch v20.2.5 and a newer line, Umbrella v21.2.0. A cluster runs the Ceph version that its CephCluster image tag names, so check that tag instead of assuming the default. Rook is a **graduated** project of the Cloud Native Computing Foundation (CNCF) since 2020-10-07, as listed on the CNCF project page. Every command, Helm value and custom resource field was checked against the official Rook documentation on 2026-12-12.
 
@@ -18,7 +18,7 @@ It was written against **Rook v1.21.4**, released 2026-12-09. That release runs 
 
 Ceph is a distributed storage system. It joins the disks on many machines into one pool and serves that pool in three ways: as a block device, as a shared filesystem, and as an S3-compatible object store. It keeps several copies of every piece of data on separate machines, so the loss of one disk or one machine does not lose data. Running Ceph by hand means you operate several kinds of long-running daemon, replace failed disks, and upgrade each daemon type in the right order.
 
-Rook is the Kubernetes **operator** for Ceph. An operator is a controller that watches custom resources you create and makes the real system match them. This is the same reconciliation idea that [the Kubernetes manual](/docs/kubernetes/) describes for ordinary objects, applied to a storage system. A **custom resource** is an object of a type that a CustomResourceDefinition (CRD) adds to the Kubernetes API, such as `CephCluster`. You create a CephCluster, and Rook starts and supervises the Ceph daemons for it. You create a CephBlockPool, and Rook creates the pool inside Ceph and connects it to a Kubernetes StorageClass.
+Rook is the Kubernetes **operator** for Ceph. An operator is a controller that watches custom resources you create and makes the real system match them. This is the same reconciliation idea that [the Kubernetes manual](/docs/kubernetes/) describes for ordinary objects, applied to a storage system. A **custom resource** is an object of a type that a CustomResourceDefinition (CRD) adds to the Kubernetes API, such as `CephCluster`. You create a CephCluster, and Rook starts and supervises the Ceph daemons for it. You create a CephBlockPool, and Rook creates the pool inside Ceph. PVCs reach that pool through a separate Kubernetes StorageClass that names it; the Helm cluster chart creates both for you, but the pool resource alone creates no StorageClass.
 
 Four daemon types appear in every diagnosis:
 
@@ -276,6 +276,53 @@ $ kubectl create -f cluster.yaml
 
 Do not mix a Helm install and a manifest install of the operator on one cluster. Pick one management path.
 
+The manifest path does not create the pools, filesystem, object store and StorageClasses that the cluster chart makes, so create them from the same release's examples. Create a CephBlockPool named `replicapool` and its StorageClass `rook-ceph-block`:
+
+```console
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/csi/rbd/storageclass.yaml
+```
+
+Create a CephFilesystem named `myfs`:
+
+```console
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/filesystem.yaml
+```
+
+Create its StorageClass, `rook-cephfs`:
+
+```console
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/csi/cephfs/storageclass.yaml
+```
+
+Create a CephObjectStore named `my-store`:
+
+```console
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/object.yaml
+```
+
+Create a bucket StorageClass for it, `rook-ceph-delete-bucket`:
+
+```console
+$ kubectl create -f https://raw.githubusercontent.com/rook/rook/v1.21.4/deploy/examples/storageclass-bucket-delete.yaml
+```
+
+The examples use their own names and settings, which differ from the chart's. The sections below use the chart's names, so substitute as you follow them:
+
+| Chart Name | Manifest Example Name |
+| --- | --- |
+| CephBlockPool `ceph-blockpool` | `replicapool` |
+| StorageClass `ceph-block` | `rook-ceph-block` |
+| CephFilesystem `ceph-filesystem` | `myfs` |
+| StorageClass `ceph-filesystem` | `rook-cephfs` |
+| CephObjectStore `ceph-objectstore` | `my-store` |
+| StorageClass `ceph-bucket` | `rook-ceph-delete-bucket` |
+
+Confirm the resources exist before you continue. Every pool, filesystem and object store should report the phase `Ready`:
+
+```console
+$ kubectl -n rook-ceph get cephblockpool,cephfilesystem,cephobjectstore
+```
+
 :::caution
 Two delete commands look like cleanup but put a running cluster at risk. `kubectl delete -f crds.yaml` deletes the CRDs. Kubernetes then tries to delete every CephCluster, pool, filesystem and object store, and those resources stay stuck in a deleting state while the data still exists. Recovery follows [Ceph Resources Are Stuck Deleting](#ceph-resources-are-stuck-deleting), not a plain reinstall. `kubectl delete -f common.yaml` deletes the `rook-ceph` namespace and everything in it; Rook's disaster recovery guide has a separate procedure for a deleted namespace.
 :::
@@ -410,13 +457,13 @@ Confirm it reaches `Bound`:
 $ kubectl get pvc rbd-demo
 ```
 
-If it stays `Pending`, go to [A PVC Stays Pending](#a-pvc-stays-pending). An RBD volume mounts on one node at a time (`ReadWriteOnce`). A workload that reads and writes the same files from pods on many nodes needs CephFS, covered next.
+If it stays `Pending`, go to [A PVC Stays Pending](#a-pvc-stays-pending). This claim is an RBD filesystem volume, so it uses `ReadWriteOnce` and mounts on one node at a time. A workload that reads and writes the same files from pods on many nodes needs CephFS, covered next. RBD also supports `ReadWriteMany` in raw `Block` volume mode, for specialized applications that coordinate their own access to the device; that does not make an ordinary filesystem safe for several writers.
 
 To create a second pool with different settings, add another entry to the `cephBlockPools` list in `cluster-values.yaml` and run `helm upgrade` with the same arguments you used to install the chart. For example, `failureDomain: osd` places copies on different disks that can share a host. Use it only for a single-node lab, because one host failure then loses every copy.
 
 ## Provision a Shared Filesystem With CephFS
 
-Some workloads need the same files on several nodes at once, for example a web tier that serves shared uploads. CephFS is Ceph's POSIX-compatible shared filesystem. Many pods on different nodes can mount the same volume at once (`ReadWriteMany`), which RBD cannot do. A **CephFilesystem** resource describes it. The cluster chart created one named `ceph-filesystem` with `metadataServer.activeCount: 1` and `activeStandby: true`. Rook starts twice the `activeCount` number of MDS pods. With `activeStandby: true`, the extra MDS keeps a warm copy of the metadata cache, so failover is faster.
+Some workloads need the same files on several nodes at once, for example a web tier that serves shared uploads. CephFS is Ceph's POSIX-compatible shared filesystem. Many pods on different nodes can mount the same volume at once (`ReadWriteMany`), which an RBD filesystem volume cannot do. A **CephFilesystem** resource describes it. The cluster chart created one named `ceph-filesystem` with `metadataServer.activeCount: 1` and `activeStandby: true`. Rook starts twice the `activeCount` number of MDS pods. With `activeStandby: true`, the extra MDS keeps a warm copy of the metadata cache, so failover is faster.
 
 Confirm the filesystem exists:
 
@@ -613,13 +660,19 @@ After you set the policy, Rook blocks further changes to the CephCluster. Nothin
 $ helm uninstall rook-ceph-cluster --namespace rook-ceph
 ```
 
+If you installed with manifests, delete the CephCluster resource instead:
+
+```console
+$ kubectl -n rook-ceph delete cephcluster rook-ceph
+```
+
 Wait until the CephCluster is gone and the `rook-ceph-cleanup` jobs have completed on every node:
 
 ```console
 $ kubectl -n rook-ceph get cephcluster,jobs
 ```
 
-Uninstall the CSI drivers chart:
+Keep the operator running until those jobs finish; it runs the cleanup. Then uninstall the CSI drivers chart:
 
 ```console
 $ helm uninstall ceph-csi-drivers --namespace rook-ceph
@@ -630,6 +683,8 @@ Uninstall the operator chart last:
 ```console
 $ helm uninstall rook-ceph --namespace rook-ceph
 ```
+
+On the manifest path, once the cleanup jobs finish, remove the CSI operator resources, then `operator.yaml`, `common.yaml` and `crds.yaml`, in the order [Rook's cleanup guide](https://rook.io/docs/rook/v1.21/Storage-Configuration/ceph-teardown/) lists.
 
 If you did not set the cleanup policy before deleting the cluster, delete everything under `/var/lib/rook` (the default `dataDirHostPath`) on every node and wipe each disk as [Check Nodes and Disks First](#check-nodes-and-disks-first) shows. A new cluster that finds old data in that directory fails, as [Mons Crash After You Reinstall the Cluster](#mons-crash-after-you-reinstall-the-cluster) describes.
 
@@ -793,7 +848,7 @@ Then follow the "Restoring CRDs After Deletion" steps in Rook's disaster recover
 
 ## Choosing Rook
 
-Choose Rook when a platform needs block storage, a shared filesystem and S3 object storage from the same pool of disks, has at least three nodes for mons and OSDs, and has someone willing to learn Ceph operations. [Longhorn](/docs/longhorn/) is the simpler choice when you need only replicated block storage and the team does not want to run Ceph's extra daemon types. Rook is the better fit when object storage or a shared filesystem matters as much as block volumes, or when the team already knows Ceph. Neither is worth running when a managed cloud block or object service is available and running your own storage costs more than it saves.
+Choose Rook when a platform needs block storage, a shared filesystem and S3 object storage from the same pool of disks, has at least three nodes for mons and OSDs, and has someone willing to learn Ceph operations. [Longhorn](/docs/longhorn/) is the simpler choice when you need only replicated block storage and the team does not want to run Ceph's extra daemon types. Rook is the better fit when object storage or a shared filesystem matters as much as block volumes, or when the team already knows Ceph. Neither is worth running when a managed cloud block or object service is available and running your own storage costs more than it saves. Whichever you choose, replication is not a backup: [the Backup and Recovery manual](/docs/backup_recovery/) covers protecting the data itself.
 
 ## Quick Reference
 

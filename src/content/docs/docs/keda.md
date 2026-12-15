@@ -10,7 +10,7 @@ Download the [KEDA PDF](/field-manuals/keda.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers KEDA (Kubernetes Event-Driven Autoscaling) for a platform operator. It shows how to install KEDA, scale a Deployment on Kafka or NATS JetStream lag and on a Prometheus query, run one Kubernetes Job per unit of work, protect trigger credentials, and find out why a workload did or did not scale. It leaves out writing your own scaler and the KEDA HTTP add-on, which is a separate project. Read [the Kubernetes Field Manual](/docs/kubernetes/) first for Deployments, Jobs and the HorizontalPodAutoscaler (HPA). For the event source, read only the manual that matches your trigger: [the Kafka Field Manual](/docs/kafka/), [the NATS Field Manual](/docs/nats/) or [the Prometheus Field Manual](/docs/prometheus/). To install KEDA, go to [Deploy KEDA](#deploy-keda). To scale your first workload, go to [Scale a Deployment on Kafka Lag](#scale-a-deployment-on-kafka-lag). If a workload does not scale, go to [When It Breaks](#when-it-breaks).
+Use this manual to install KEDA (Kubernetes Event-Driven Autoscaling), scale Deployments from Kafka, NATS or Prometheus signals, and run queue workers as Jobs. It also covers trigger credentials and diagnosing scaling failures, and leaves out writing your own scaler and the separate KEDA HTTP add-on. You need the Kubernetes concepts of Deployments, Jobs and the HorizontalPodAutoscaler (HPA) from [the Kubernetes Field Manual](/docs/kubernetes/).
 
 It was written against **KEDA 2.21.1** (released 2026-11-15) and its official Helm chart at the same version, checked against the official KEDA documentation on 2026-12-12. KEDA is a Cloud Native Computing Foundation (CNCF) **graduated** project. Graduated is the highest of the foundation's three maturity levels (sandbox, incubating, graduated). KEDA reached it on 2023-08-22, and the CNCF project page confirmed that status on 2026-12-12.
 
@@ -20,10 +20,10 @@ The Kubernetes HorizontalPodAutoscaler (HPA) changes the replica count of a Depl
 
 KEDA adds two things that a plain HPA does not do:
 
-- **Scale to zero and back.** KEDA stops every pod of a workload when there is no work and starts the workload again when work arrives. Before Kubernetes 1.37 an HPA alone could not do this, because its minimum was one replica. From 1.37 the HPAScaleToZero feature is beta and on by default, so an HPA can scale to zero, but only on an object or external metric, which still needs an adapter that serves that metric. KEDA provides the event sources and that adapter in one install.
+- **Scale to zero and back.** KEDA stops every pod of a workload when there is no work and starts the workload again when work arrives. HPA scale-to-zero was for a long time an opt-in alpha feature (HPAScaleToZero). Kubernetes 1.37 makes it beta and on by default, but only for object or external metrics, which still need an adapter that serves the metric. KEDA provides the event sources, the activation decision and that adapter in one install.
 - **One Job per unit of work.** A separate object, `ScaledJob`, starts a Kubernetes Job for each piece of work instead of scaling a long-running Deployment.
 
-Here is a concrete example. A Deployment reads orders from a Kafka topic. Its **lag** is the number of orders written to the topic that the consumers have not processed yet. With a plain HPA, you need a separate adapter to read the lag, and the Deployment can never drop to zero replicas at night when no orders arrive. With KEDA, one `ScaledObject` reads the lag directly from Kafka, adds replicas as the lag grows, and scales the Deployment to zero when the lag is zero.
+Here is a concrete example. A Deployment reads orders from a Kafka topic. Its **lag** is the number of orders written to the topic that the consumers have not processed yet. With a plain HPA, you need a separate adapter to supply the lag before the HPA can scale on it, or drop to zero replicas at night when no orders arrive. With KEDA, one `ScaledObject` reads the lag directly from Kafka, adds replicas as the lag grows, and scales the Deployment to zero when the lag is zero.
 
 KEDA scales pods, not nodes. A cluster autoscaler adds a node when pods cannot be scheduled for lack of capacity, and removes a node when it is no longer needed. KEDA only decides how many pods a workload should have. The two work together without knowing about each other: KEDA asks for more pods than the cluster can fit, the pods that cannot be scheduled cause the cluster autoscaler to add nodes, and when KEDA scales down, the cluster autoscaler removes the empty nodes.
 
@@ -173,7 +173,7 @@ Each field controls one part of the scaling:
 - `minReplicaCount` (default 0) is the lowest replica count. Set it to `0` only when it is safe for this workload to stop completely.
 - `maxReplicaCount` (default 100) is the highest replica count.
 - `lagThreshold` (default 10) is the total lag, summed across all partitions, that counts as one replica's worth of work. For example, with a threshold of 50 and a total lag of 200, the HPA aims for 4 replicas, up to `maxReplicaCount`.
-- `offsetResetPolicy` (default `latest`) tells KEDA where a consumer group with no committed offset starts reading.
+- `offsetResetPolicy` (default `latest`) tells the scaler how to calculate lag when the group has no valid committed offset. Match it to the consumer application's own offset-reset setting; changing the `ScaledObject` does not change where the application reads. With `latest` and the default `scaleToZeroOnInvalidOffset: false`, the scaler reports a lag of 1 for a partition with no valid offset, so a new consumer group keeps one replica running until it commits an offset.
 
 Apply it:
 
@@ -271,9 +271,12 @@ triggers:
 
 A queue's lag is not always the right signal. The `prometheus` trigger scales on any query written in PromQL, the Prometheus query language, as long as the query returns a single number. Use it when the signal is derived, for example queue depth divided by processing rate, or a saturation ratio.
 
-The trigger below scales an API Deployment on the number of requests it is handling right now. The Deployment exposes this as a gauge (a metric that goes up and down) named `http_requests_in_flight`, and the Prometheus server from [the Prometheus manual](/docs/prometheus/) scrapes it. Add this trigger to a `ScaledObject` for the API Deployment:
+The trigger below scales an API Deployment on the number of requests it is handling right now. The Deployment exposes this as a gauge (a metric that goes up and down) named `http_requests_in_flight`, and the Prometheus server from [the Prometheus manual](/docs/prometheus/) scrapes it.
+
+This metric comes from the API pods themselves, so keep at least one replica running: at zero replicas no pod serves requests, the gauge never rises, and nothing wakes the workload up. To scale an API to zero, use a signal that stays available while every API pod is stopped, such as a separate queue or a request-routing component. Add this to the `ScaledObject` for the API Deployment:
 
 ```yaml
+minReplicaCount: 1
 triggers:
   - type: prometheus
     metadata:
@@ -288,7 +291,7 @@ The query sums the gauge directly, without `rate()`. Use `rate()` only on counte
 The two thresholds do different jobs:
 
 - `threshold` is the query value that counts as one replica's worth of load. At 60 requests in flight, the HPA aims for 3 replicas.
-- `activationThreshold` (default 0) is the value the query must exceed before KEDA treats the trigger as active. While the value stays at or below it and `minReplicaCount` is `0`, KEDA can scale the workload to zero.
+- `activationThreshold` (default 0) is the value the query must exceed before KEDA treats the trigger as active. While the value stays at or below it and `minReplicaCount` is `0`, KEDA can scale the workload to zero. With `minReplicaCount: 1`, as here, activation never stops the last replica.
 
 Keep the activation threshold well below the scaling threshold. If the two are close, small changes in load near the boundary move the workload between zero and one replica again and again.
 
@@ -371,7 +374,12 @@ spec:
 
 So far, every example scaled a long-running Deployment that processes many messages over its life. A `ScaledJob` fits a different case: each unit of work runs in its own Kubernetes Job, finishes and exits. Use it for work that must not share state between messages, or for long tasks that should not stop when a Deployment scales down. An example is a batch transform that renders one report per request.
 
-Save this as `scaledjob.yaml`. It starts one Job per queued report, using the same trigger fields a `ScaledObject` uses:
+KEDA uses the metric only to decide how many Jobs to create. It does not hand a report to any Job. This template assumes you already have a `render-one` image that connects to the report queue, claims one report, processes it, acknowledges success and exits. Supply the queue address and credentials through the Job template, for example from a Secret. Two behaviors keep the worker safe:
+
+- A worker that fails before it acknowledges must leave the report for another worker to claim, and processing the same report twice must do no harm, because Kubernetes retries failed Jobs.
+- A worker that finds the queue empty, because another Job claimed the last report first, must exit with success.
+
+Save this as `scaledjob.yaml`. It creates Jobs in proportion to the queue depth, using the same trigger fields a `ScaledObject` uses:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -617,6 +625,7 @@ Symptom: replicas grow under load, but the Deployment never returns to zero afte
 1. `minReplicaCount` is above `0`. This is the configuration working as written.
 2. The `cooldownPeriod` has not passed since the trigger was last active.
 3. The trigger metric never drops to or below its activation threshold, for example because a Prometheus query still returns a small value.
+4. For Kafka, a partition has no valid committed offset. With `offsetResetPolicy: latest` and the default `scaleToZeroOnInvalidOffset: false`, the scaler reports a lag of 1 for it, as [Scale a Deployment on Kafka Lag](#scale-a-deployment-on-kafka-lag) explains.
 
 Print the configured minimum and cooldown:
 

@@ -1,6 +1,6 @@
 ---
 title: "containerd Field Manual"
-description: "containerd on a Kubernetes or Docker node: ctr, crictl and nerdctl, namespaces, config.toml version 3, registry hosts.toml, image garbage collection, and ImagePullBackOff from the inside."
+description: "containerd on a Kubernetes or Docker node: ctr, crictl and nerdctl, namespaces, config.toml format 4, registry hosts.toml, image garbage collection, and ImagePullBackOff from the inside."
 sidebar:
   label: "containerd"
   order: 21
@@ -10,9 +10,13 @@ Download the [containerd PDF](/field-manuals/containerd.pdf) for offline use, th
 
 ## About This Manual
 
-This manual covers containerd as you meet it on a Linux node: which client to use, how containerd keeps its users apart in namespaces, how to see images and containers the way Kubernetes sees them, the `config.toml` settings that matter (the cgroup driver, the CRI plugin, registry mirrors, credentials and proxies), disk pressure, and the failures you hit most. It leaves out writing containerd plugins and the Go client API. It assumes you know what images, registries and rootless containers are; the [Docker Field Manual](/docs/docker/) explains them, and the [Kubernetes Field Manual](/docs/kubernetes/) covers the cluster side of the same failures. If a pod is stuck in `ImagePullBackOff`, go to [Find Why a Node Cannot Pull an Image](#find-why-a-node-cannot-pull-an-image). To see what runs on a node that has no Docker, go to [Inspect Running Containers Without Docker](#inspect-running-containers-without-docker). To prepare a new Kubernetes node, read [Install containerd and Check It Runs](#install-containerd-and-check-it-runs), then [The Configuration File: config.toml](#the-configuration-file-configtoml).
+Use this manual to inspect and configure containerd on a Linux node, including nodes without Docker. It explains which client to use, how to find the images and containers Kubernetes runs, the `config.toml` settings that matter (the cgroup driver, the CRI plugin, registry mirrors, credentials and proxies), and how to diagnose registry and disk-pressure failures. It assumes you know what images, registries and rootless containers are; the [Docker Field Manual](/docs/docker/) explains them, and the [Kubernetes Field Manual](/docs/kubernetes/) covers the cluster side of the same failures. Writing containerd plugins and the Go client API are out of scope.
 
-It was written against **containerd 2.4.3** (released 2026-12-03), with the long-term-support line **2.3** (2.3.8, released the same day) in mind, and the `version = 3` configuration format introduced in containerd 2.0. Where containerd 1.7 differs in a way you still meet in the field, the difference is noted inline. The clients covered are **crictl 1.37.0** (from cri-tools, released 2026-09-01) and **nerdctl 2.4.3** (released 2026-12-04). Commands were checked against the containerd documentation, the containerd, cri-tools and nerdctl repositories, and kubernetes.io on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
+- If a pod is stuck in `ImagePullBackOff`, go to [Find Why a Node Cannot Pull an Image](#find-why-a-node-cannot-pull-an-image).
+- To see what runs on a node that has no Docker, go to [Inspect Running Containers Without Docker](#inspect-running-containers-without-docker).
+- To prepare a new Kubernetes node, read [Install containerd and Check It Runs](#install-containerd-and-check-it-runs), then [The Configuration File: config.toml](#the-configuration-file-configtoml).
+
+It was written against **containerd 2.4.3** (released 2026-12-03), with the long-term-support line **2.3** (2.3.8, released the same day) in mind. Both lines generate the `version = 4` configuration format. Where containerd 1.7 differs in a way you still meet in the field, the difference is noted inline. The clients covered are **crictl 1.37.0** (from cri-tools, released 2026-09-01) and **nerdctl 2.4.3** (released 2026-12-04). Commands were checked against the containerd documentation, the containerd, cri-tools and nerdctl repositories, and kubernetes.io on 2026-12-12. Sample output appears only where it is deterministic. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
 
 ## What It Is
 
@@ -82,13 +86,13 @@ $ sudo systemctl enable --now containerd
 $ sudo ctr version
 ```
 
-On a Kubernetes node, confirm the CRI plugin loaded. Each row ends in a status: `ok` means the plugin loaded, `skip` means it is turned off or does not apply, and `error` means it failed to load:
+On a Kubernetes node, confirm the CRI plugins loaded. Each row ends in a status: `ok` means the plugin loaded, `skip` means the plugin reported at startup that it does not apply, and `error` means it failed to load. A plugin listed in `disabled_plugins` does not appear at all:
 
 ```console
 $ sudo ctr plugins ls | grep cri
 ```
 
-If the `cri` rows show `skip`, the CRI plugin is off; [crictl or kubeadm Reports an Unknown Runtime Service](#crictl-or-kubeadm-reports-an-unknown-runtime-service) has the fix. A Kubernetes node also needs the systemd cgroup driver, which [The Cgroup Driver](#the-cgroup-driver) sets.
+The required `cri` rows must be present and show `ok`. Missing rows can mean the plugin is in `disabled_plugins`; a `skip` or `error` row needs the matching message in `sudo journalctl -u containerd`. Check both before you decide why the plugin is not running; [crictl or kubeadm Reports an Unknown Runtime Service](#crictl-or-kubeadm-reports-an-unknown-runtime-service) has the fix. A Kubernetes node also needs the systemd cgroup driver, which [The Cgroup Driver](#the-cgroup-driver) sets.
 
 ## Which Client to Use: ctr, crictl or nerdctl
 
@@ -142,7 +146,7 @@ containerd is the runtime under a node, not a tool that deploys applications. It
 
 ### With Docker Compose
 
-`nerdctl` implements the Compose Specification, so a `compose.yaml` from any other manual in this series works unchanged. You need `nerdctl` and the CNI plugins on the host; the `nerdctl-full` release bundle includes both, along with the other tools `nerdctl` uses.
+`nerdctl compose` supports many Compose workflows, but not every field. Before you reuse a stack from another manual, check the compatibility list for your `nerdctl` version, especially for remote build contexts, external secrets and configs, and mount options. You need `nerdctl` and the CNI plugins on the host; the `nerdctl-full` release bundle includes both, along with the other tools `nerdctl` uses.
 
 This stack runs one web server with a named volume for its content, a health check, and a restart policy. Save it as `compose.yaml`:
 
@@ -305,15 +309,17 @@ Write the full default configuration as a starting point:
 $ containerd config default | sudo tee /etc/containerd/config.toml
 ```
 
-Print the configuration containerd is running with, merged with its defaults. Use this to confirm that a change took effect:
+Print the effective configuration loaded from disk, with imports and defaults merged in:
 
 ```console
 $ sudo containerd config dump
 ```
 
-The file starts with a version header. containerd 2.x writes `version = 3`. It still reads a `version = 2` file from a 1.x install and converts it in memory. The CRI plugin was split in two in 2.x, though, so a setting you look for under its 1.x name is in a different place:
+`config dump` reads the files on disk; it does not query the running daemon. It shows what this binary would load, not whether the daemon has picked up an edit. After a `config.toml` change, restart containerd, check its journal and test the operation you changed.
 
-| Setting | containerd 1.x (`version = 2`) | containerd 2.x (`version = 3`) |
+The file starts with a version header. containerd 2.4.3 generates `version = 4`, and migrates older formats when it loads them. Format 3 (containerd 2.0) introduced the split CRI plugin names below; format 4 keeps those names and also moves server listener settings, such as the gRPC socket, into plugins. Keep the header your generated file has, and use the schema for your installed release. A `version = 2` file from a 1.x install is still read, but the CRI plugin was split in two in 2.x, so a setting you look for under its 1.x name is in a different place:
+
+| Setting | containerd 1.x CRI names (`version = 2`) | containerd 2.x CRI names (`version = 3` and later) |
 | --- | --- | --- |
 | Registry `config_path`, snapshotter, pinned sandbox image | `plugins."io.containerd.grpc.v1.cri".registry`, `plugins."io.containerd.grpc.v1.cri".containerd` and, for `sandbox_image`, `plugins."io.containerd.grpc.v1.cri"` itself | `plugins."io.containerd.cri.v1.images"` |
 | Runtimes, `SystemdCgroup`, CNI | `plugins."io.containerd.grpc.v1.cri".containerd.runtimes` and `plugins."io.containerd.grpc.v1.cri".cni` | `plugins."io.containerd.cri.v1.runtime"` |
@@ -332,11 +338,9 @@ The **cgroup driver** decides who creates the cgroups that hold each container. 
 
 The kubelet and containerd must use the same driver. With containerd 2.x, the kubelet asks containerd which driver it uses (the `RuntimeConfig` CRI call), so containerd's setting decides for both. With containerd 1.x, the kubelet uses its own `cgroupDriver` setting, so you set both.
 
-Set the `systemd` driver for runc in containerd 2.x:
+Set the `systemd` driver for runc in containerd 2.x. Edit this section in your existing `config.toml` and keep the version header the file already has:
 
 ```toml
-version = 3
-
 [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
   SystemdCgroup = true
 ```
@@ -351,7 +355,7 @@ Restart containerd after the change, as the previous section shows.
 
 ## Registry Mirrors and Private Registries
 
-A node often cannot or should not pull straight from a public registry. It may need a **mirror** (a registry that holds copies of another registry's images), a private registry with its own certificate authority, or credentials. containerd reads these per-registry settings from a directory of `hosts.toml` files. Pulls from the CRI plugin, `ctr` and `nerdctl` all read the same directory. The old way, inline `registry.mirrors` and `registry.configs` tables in `config.toml`, is deprecated.
+A node often cannot or should not pull straight from a public registry. It may need a **mirror** (a registry that holds copies of another registry's images), a private registry with its own certificate authority, or credentials. containerd reads these per-registry settings from a directory of `hosts.toml` files. Each client finds the directory its own way. The CRI plugin uses the `config_path` set below. `ctr` uses the files only when you pass `--hosts-dir /etc/containerd/certs.d` to its pull. Rootful `nerdctl` reads `/etc/containerd/certs.d` by default; rootless `nerdctl` reads `~/.config/containerd/certs.d`. The clients can share one set of host files, but configuring the CRI plugin alone does not configure the others. The old way, inline `registry.mirrors` and `registry.configs` tables in `config.toml`, is deprecated.
 
 Point the CRI plugin at the directory in `config.toml`, then restart containerd once. The containerd 2.x name is shown; 1.x uses `plugins."io.containerd.grpc.v1.cri".registry`:
 
@@ -474,7 +478,7 @@ A manual `crictl pull` carries no `imagePullSecrets`, so an authentication failu
 $ sudo crictl pull --username <user> <image>
 ```
 
-Check whether the node already has the image. If it does, the pull is not the problem:
+Check whether the node already has the image. A cached copy does not rule out a pull failure: with `imagePullPolicy: Always`, the kubelet still contacts the registry, so authentication, DNS and registry errors still apply. With `IfNotPresent`, confirm the cached entry matches the requested reference and platform, and read the pod's events for the pull policy in effect:
 
 ```console
 $ sudo crictl images | grep <image-name>
@@ -613,7 +617,7 @@ Likely causes: a TOML syntax error (a missing quote or bracket), a value of the 
 $ sudo journalctl -u containerd -n 50 --no-pager
 ```
 
-Fix the line the log names, or restore the copy you made before the edit, then restart containerd. A setting placed under its 1.x plugin name in a `version = 3` file may not stop the daemon, but it does not take effect either. Compare against `sudo containerd config dump` and the table in [The Configuration File: config.toml](#the-configuration-file-configtoml).
+Fix the line the log names, or restore the copy you made before the edit, then restart containerd. A setting placed under its 1.x plugin name in a `version = 3` or `version = 4` file may not stop the daemon, but it does not take effect either. Compare against `sudo containerd config dump` (the merged configuration from disk) and the table in [The Configuration File: config.toml](#the-configuration-file-configtoml).
 
 ### Pods Stay in ContainerCreating on a Disconnected Node
 
@@ -642,13 +646,13 @@ Fix it one of two ways. Import the exact image and tag into `k8s.io` with `ctr -
 
 Symptom: pulls succeed, but traffic goes to the public registry instead of the configured mirror.
 
-Likely causes: `config_path` is not set in the running configuration, or the `hosts.toml` directory name does not match the registry. Confirm `config_path` is set in the running configuration, not only in a file you edited after the daemon last started:
+Likely causes: `config_path` is not set, containerd has not restarted since it was set, or the `hosts.toml` directory name does not match the registry. Confirm `config_path` is set in the configuration containerd loads from disk:
 
 ```console
 $ sudo containerd config dump | grep config_path
 ```
 
-If it is empty, set it and restart containerd. If it is set, confirm the `hosts.toml` directory name matches the registry host exactly, including any port. A misspelled directory name gives no error; containerd ignores it and pulls from the registry directly.
+This reads the file, not the running daemon. If it is empty, set it. Either way, if you edited `config.toml` after the daemon last started, restart containerd and test a pull. If it is set, confirm the `hosts.toml` directory name matches the registry host exactly, including any port. A misspelled directory name gives no error; containerd ignores it and pulls from the registry directly.
 
 ### Node Disk Keeps Filling Up
 
@@ -695,7 +699,7 @@ These are the commands and paths from the body of this manual that you come back
 | Version | `containerd --version` |
 | Daemon answers | `sudo ctr version` |
 | CRI plugin loaded | `sudo ctr plugins ls \| grep cri` |
-| Running configuration | `sudo containerd config dump` |
+| Merged configuration from disk | `sudo containerd config dump` |
 | Default configuration (overwrites the file) | `containerd config default \| sudo tee /etc/containerd/config.toml` |
 | Apply a config change | `sudo systemctl restart containerd` |
 | Daemon log | `sudo journalctl -u containerd -n 50 --no-pager` |
@@ -730,13 +734,14 @@ These are the commands and paths from the body of this manual that you come back
 
 - [containerd documentation](https://containerd.io/docs/): getting started, configuration and the plugin model.
 - [containerd releases](https://github.com/containerd/containerd/releases) and [RELEASES.md](https://github.com/containerd/containerd/blob/main/RELEASES.md): current versions and dates, the 2.3 LTS line, support windows, and the Kubernetes compatibility table.
+- [containerd-config.toml(5) for v2.4.3](https://github.com/containerd/containerd/blob/v2.4.3/docs/man/containerd-config.toml.5.md) and [the v2.4.3 config dump source](https://github.com/containerd/containerd/blob/v2.4.3/cmd/containerd/command/config.go): format 4, automatic migration of older formats, server listener plugins, and `config dump` loading the file from disk.
 - [CRI plugin config guide](https://github.com/containerd/containerd/blob/main/docs/cri/config.md): config version 3, the split CRI plugin names, `SystemdCgroup`, cgroup driver detection, the pinned sandbox image and the snapshotter.
-- [Registry hosts configuration](https://github.com/containerd/containerd/blob/main/docs/hosts.md): `config_path`, `hosts.toml`, `ca`, port handling, `_default`, and reload behavior.
+- [Registry hosts configuration](https://github.com/containerd/containerd/blob/main/docs/hosts.md): `config_path`, `hosts.toml`, `ca`, port handling, `_default`, reload behavior, and `ctr --hosts-dir`.
 - [CRI registry credentials](https://github.com/containerd/containerd/blob/main/docs/cri/registry.md): the deprecated `registry.configs` auth and its precedence below CRI-supplied credentials.
 - [Getting started with containerd](https://github.com/containerd/containerd/blob/main/docs/getting-started.md): installation from release tarballs or `containerd.io` packages, the systemd unit, runc and CNI.
 - [Docker's containerd packaging](https://github.com/docker/containerd-packaging): the `containerd.io` default `config.toml` with CRI disabled.
 - [crictl user guide](https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md) and [Debugging Kubernetes nodes with crictl](https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/): commands, endpoints and `/etc/crictl.yaml`.
-- [nerdctl](https://github.com/containerd/nerdctl), its [Compose guide](https://github.com/containerd/nerdctl/blob/main/docs/compose.md) and its [rootless guide](https://github.com/containerd/nerdctl/blob/main/docs/rootless.md): the Docker-compatible client, `nerdctl compose`, and `containerd-rootless-setuptool.sh`.
+- [nerdctl](https://github.com/containerd/nerdctl), its [Compose guide](https://github.com/containerd/nerdctl/blob/main/docs/compose.md) its [rootless guide](https://github.com/containerd/nerdctl/blob/main/docs/rootless.md) and its [registry guide](https://github.com/containerd/nerdctl/blob/main/docs/registry.md): the Docker-compatible client, `nerdctl compose` and its unimplemented fields, `containerd-rootless-setuptool.sh`, and the rootful and rootless `certs.d` locations.
 - [Kubelet configuration (v1beta1)](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/) and [Logging architecture](https://kubernetes.io/docs/concepts/cluster-administration/logging/): image garbage collection and container log rotation defaults.
 - [Container runtimes](https://kubernetes.io/docs/setup/production-environment/container-runtimes/): why the kubelet and runtime must share a cgroup driver, `RuntimeConfig` detection, and changing drivers on a joined node.
 - [systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) and [systemd.unit](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): `Environment=` and drop-in directories used for the proxy settings.

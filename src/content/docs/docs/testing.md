@@ -10,7 +10,7 @@ Download the [Testing PDF](/field-manuals/testing.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers testing for platform engineers: what to test at which level, how to write tests that stay fast and trustworthy, how to test infrastructure code, how to order the checks in CI, and what to do with a flaky test. It covers unit, integration and end-to-end tests, test doubles, property-based testing, coverage, mutation testing, Terraform, Ansible and container image tests, and static analysis. It leaves out load testing, security testing and front-end browser testing. It is for an engineer who writes Go, Python, shell or infrastructure code. You should be comfortable with [Git](/docs/git/) and know what a [CI pipeline](/docs/pipelines/) is. If a test fails and then passes on a rerun, go to [Flaky Test Triage](#flaky-test-triage). If tests pass on your machine and fail in CI, go to [Tests Pass Locally and Fail in CI](#tests-pass-locally-and-fail-in-ci). To plan a new suite, read [What Makes a Good Test](#what-makes-a-good-test) and [Order Tests in CI by Cost and Speed](#order-tests-in-ci-by-cost-and-speed).
+This manual covers testing for platform engineers who write Go, Python, shell or infrastructure code: unit, integration and end-to-end tests, test doubles, property-based and mutation testing, coverage, infrastructure and container image tests, static analysis, ordering checks in CI, and flaky tests. It leaves out load testing, security testing and front-end browser testing. You should be comfortable with [Git](/docs/git/) and know what a [CI pipeline](/docs/pipelines/) is. To plan a new suite, start at [What Makes a Good Test](#what-makes-a-good-test). If a test fails and then passes on a rerun, go to [Flaky Test Triage](#flaky-test-triage).
 
 Versions and commands were checked on 2026-12-09 against each project's official documentation and release pages, for Go 1.27, pytest 9.2, Hypothesis 6.170, rapid 1.3.0, mutmut 3.10, Gremlins 0.8, bats-core 1.14.0, ShellCheck 0.12, hadolint 2.16, yamllint 1.38, Terraform 1.17, OpenTofu 1.13, Molecule 26.12 and container-structure-test 1.22. Go ships a major release every six months, in February and August; Go 1.27.0 shipped on 2026-08-19.
 
@@ -24,7 +24,7 @@ Tests let you change software and learn within minutes whether you broke somethi
 
 ### A Green Build Proves Only What Could Have Failed
 
-A passing build is evidence only if its checks could have failed. If you have never seen a test fail, you do not know that it checks anything. It may assert nothing, test the wrong file, or not run at all. The same holds outside code: a disaster recovery plan you have never run is a document, not a working recovery.
+A passing build is evidence only if its checks could have failed. A test you have never seen fail may assert nothing, test the wrong file, or not run at all; [What Makes a Good Test](#what-makes-a-good-test) shows how to check. The same holds outside code: a disaster recovery plan you have never run is a document, not a working recovery.
 
 Proof costs different amounts at different levels. A unit test costs milliseconds and proves a narrow claim. A chaos experiment (a planned test that breaks part of a running system on purpose) costs an afternoon and proves a broad one. The rest of this manual shows you how to spend that effort where your real risks are.
 
@@ -74,7 +74,7 @@ A good test, at any level, has five properties.
 | Readable | A tired on-call engineer can diagnose the failure from the message | `assertion failed` instead of `Parse("9000-8000") = {9000 8000}, want an error` |
 | Fails for one reason | You know what broke without a debugger | One test checking fifteen unrelated things |
 
-Under all five is one more rule: **a test must be able to fail.** Before you trust a new test, break the code it covers (invert a comparison, delete the fix) and watch the test fail. Then restore the code and watch it pass. The [PR Review manual](/docs/pr_review/) applies the same check to someone else's change.
+Under all five is one more rule: **a test must be able to fail.** Before you trust a new test, break the code it covers and watch the test fail. For example, change the reversed-range check in `Parse` from `high < low` to `high > low` and confirm the `"9000-8000"` test now fails; deleting the fix a test was written for works the same way. Then restore the code and watch it pass. The [PR Review manual](/docs/pr_review/) applies the same check to someone else's change.
 
 ## Unit, Integration, and End-to-End Tests
 
@@ -141,7 +141,7 @@ Run with the race detector and shuffled test order, both of which belong in ever
 $ go test -race -shuffle=on ./...
 ```
 
-The race detector watches memory access and reports two goroutines (Go's lightweight threads) that touch the same variable without synchronization. A concurrency bug that passes most runs is the kind that reaches production. For example, a test that increments a shared counter from two goroutines without a lock passes twenty runs out of twenty without `-race` and fails on the first run with it. Go's documentation puts the race detector's cost at 2 to 20 times the execution time and 5 to 10 times the memory, which a unit suite can afford. Run it for every package that starts goroutines.
+The race detector watches memory access at run time and reports a data race: two goroutines (Go's lightweight threads) access the same variable without synchronization, and at least one of the accesses is a write. Concurrent reads alone are not a data race. The detector finds only races that the run actually executes, so a passing run does not prove the code is race-free; exercise the concurrent paths with realistic tests. A concurrency bug that passes most runs is the kind that reaches production. For example, a test that increments a shared counter from two goroutines without a lock can pass run after run without `-race`, and the detector usually reports the race on the first run with it. Go's documentation puts the race detector's cost at 2 to 20 times the execution time and 5 to 10 times the memory, which a unit suite can afford. Run it for every package that starts goroutines.
 
 Integration tests need a real dependency, so keep them behind a build tag and out of the default `go test ./...`. A file that starts with the line `//go:build integration` compiles only when you ask for the tag:
 
@@ -376,7 +376,7 @@ Use coverage in two ways. Look at uncovered code during review and decide on pur
 
 ### Mutation Testing Finds Assertions You Are Missing
 
-**Mutation testing** answers the question coverage cannot: would your tests notice if the code changed? A tool makes a small deliberate change to your code, called a mutant (flip `<` to `<=`, delete a statement), and reruns your tests. If a test fails, the mutant is killed. If every test still passes, the mutant survived, and you have found behavior your suite does not check. The `high <= low` change above is the kind of mutant a tool reports as surviving.
+**Mutation testing** answers the question coverage cannot: would your tests notice if the code changed? A tool makes a small deliberate change to your code, called a mutant (flip `<` to `<=`, delete a statement), and reruns your tests. If a test fails, the mutant is killed. If every test still passes, the mutant survived, and you have found a change your suite does not notice. The `high <= low` change above is the kind of mutant a tool reports as surviving.
 
 For Python, mutmut generates and runs the mutants:
 
@@ -396,7 +396,7 @@ For Go, Gremlins does the same. This run gives each mutant 30 times the normal t
 $ gremlins unleash --timeout-coefficient 30 --workers 2
 ```
 
-Mutation testing is slow, because it reruns your tests once per mutant. Point it at code where a wrong answer is expensive: parsers, policy logic, money, access control. Run it against what changed rather than the whole tree every time; Gremlins takes `--diff <git-ref>` and tests only mutants in lines changed since that reference. Read the surviving mutants as a list of assertions to consider adding, and do not chase the score to 100 percent.
+Mutation testing is slow, because it reruns your tests once per mutant. Point it at code where a wrong answer is expensive: parsers, policy logic, money, access control. Run it against what changed rather than the whole tree every time; Gremlins takes `--diff <git-ref>` and tests only mutants in lines changed since that reference. Triage each surviving mutant before you add a test. A survivor can change observable behavior your suite should catch (add an assertion), behave exactly like the original code (document it, or suppress it with the tool's marker), change an implementation detail no test should pin down (leave it), or reveal a test selection or setup problem (fix the run). Do not chase the score to 100 percent.
 
 ## Testing Infrastructure Code
 
@@ -446,7 +446,7 @@ Treat a linter finding as a test failure. Treat a suppression like any other cod
 
 ### Terraform Plan Checks
 
-`terraform test` runs test files that end in `.tftest.hcl`. It arrived in Terraform 1.6, and OpenTofu's `tofu test` reads the same format. Each file holds `run` blocks. A `run` block applies by default, which creates real infrastructure. Set `command = plan` to test the module's own logic, variable validation and computed outputs with no cloud account. The [Terraform manual](/docs/terraform/) covers plan, apply and state.
+`terraform test` runs test files that end in `.tftest.hcl`. It arrived in Terraform 1.6, and OpenTofu's `tofu test` reads the same format. Each file holds `run` blocks. A `run` block applies by default, which creates real infrastructure. Set `command = plan` to test the module's own logic, variable validation and computed outputs without applying resource changes. A plan still configures the real providers and reads data sources, which can need credentials and network access. For an offline logic test, add a `mock_provider` block for each provider the module uses, such as `mock_provider "aws" {}` at the top of the test file (Terraform 1.7 and later), so no real provider runs. Use real providers with limited credentials for integration tests. The [Terraform manual](/docs/terraform/) covers plan, apply and state.
 
 This test assumes the module's `cidr` variable has a `validation` block that rejects networks larger than a `/16`:
 
@@ -543,8 +543,12 @@ Two steps carry most of the value. **Idempotence** runs converge a second time a
 - name: The service is enabled and running
   ansible.builtin.assert:
     that:
+      - "'chronyd.service' in ansible_facts.services"
       - ansible_facts.services['chronyd.service'].state == 'running'
+      - ansible_facts.services['chronyd.service'].status == 'enabled'
 ```
+
+`state` says whether the service runs now, and `status` says whether systemd starts it at boot. A static unit, one that has no install section and starts only when another unit pulls it in, reports `static`, so change the expected `status` for a service managed that way.
 
 During development, run `molecule converge` and `molecule verify` alone, without recreating the instance each time.
 
@@ -604,15 +608,24 @@ The budgets are judgment, not fixed rules. The principle is that the pull reques
 
 Run independent stages as parallel jobs, and run tests in parallel within a job: `go test` runs packages in parallel by default, and `pytest -n auto` spreads tests across workers. Parallel runs expose hidden shared state. That is useful: a test that fails only in parallel was already broken.
 
-This minimal GitHub Actions workflow runs the fast stage, then the integration stage. It pins each action by full commit SHA rather than a tag that can move, as the Pipelines manual recommends for anything security-sensitive:
+This minimal GitHub Actions workflow, saved as `.github/workflows/test.yml`, runs on every pull request: the fast stage, then the integration stage. It installs the Go version that `go.mod` names instead of relying on whatever the runner image carries. It pins each action by full commit SHA rather than a tag that can move, as the Pipelines manual recommends for anything security-sensitive; replace each `<full-commit-sha>` with the commit of the action release you choose:
 
 ```yaml
+# .github/workflows/test.yml
+name: test
+on:
+  pull_request:
+permissions:
+  contents: read
 jobs:
   fast:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@<full-commit-sha>
+      - uses: actions/setup-go@<full-commit-sha>
+        with:
+          go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race -shuffle=on ./...
   integration:
@@ -621,8 +634,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@<full-commit-sha>
+      - uses: actions/setup-go@<full-commit-sha>
+        with:
+          go-version-file: go.mod
       - run: go test -tags integration ./...
 ```
+
+The integration job passes only when the dependencies its tests need, such as a database, are available on the runner: declare them as `services:` on the job, or have the tests start them.
 
 Set `timeout-minutes` on every job. The default is 360 minutes, so without it a hung test holds a runner for six hours before the job fails.
 
@@ -633,7 +651,7 @@ A flaky test passes and fails on the same code. Treat it as a defect with a cost
 Handle a flaky test in this order:
 
 1. **Detect.** A test that both passed and failed on the same commit is flaky by definition. If your CI does not compute this, rerun failed tests once automatically and record any that pass on rerun as flaky, while still reporting the original failure. Never report a green build from a run you had to repeat without saying so.
-2. **Quarantine.** Move the test to a non-blocking job that still runs and still reports (a marker in pytest, a skip with an issue link in Go). Keep a test in quarantine for days, not months.
+2. **Quarantine.** Exclude the test from the required job and run it in a scheduled or non-blocking job that still reports, with the same explicit selector in both commands. In pytest, mark the test and run `-m "not quarantine"` in the required job and `-m quarantine` in the quarantine job. In Go, put the test behind a build tag that only the quarantine job passes, or have it call `t.Skip` with its issue link unless an environment variable that only the quarantine job sets is present. Check the quarantine job's report to confirm the test ran, not only that it was skipped. Keep a test in quarantine for days, not months.
 3. **Own.** Every quarantined test gets an issue, an owner and a deadline. Past the deadline, the owner fixes it or deletes it. Deleting is a valid outcome when the test is no longer worth its cost.
 4. **Diagnose by category.** Most flaky tests trace to one of six causes: time, randomness, concurrency, ordering, shared state and external systems. Reproduce the failure on purpose, under the race detector, with shuffled order, and under load, because some failures appear only when the machine is busy. The commands are in [Reproduce a Flaky Test](#reproduce-a-flaky-test).
 5. **Fix the cause, not the symptom.** Inject the clock, seed or record the random source, use the race detector and real synchronization instead of sleeps, sort before comparing, give each test its own state, and replace a shared environment with a hermetic one (an environment the test creates for itself and that nothing else touches). A `sleep(2)` added to make a test pass is a slower flaky test, not a fix. A retry wrapped around a flaky test is not a fix either.
@@ -713,7 +731,7 @@ List the tests pytest collects, without running them:
 $ pytest --collect-only -q
 ```
 
-Rename the file or function, or fix the filter. Then break the code under test and confirm the new test fails, as [What Makes a Good Test](#what-makes-a-good-test) describes.
+Rename the file or function, or fix the filter. Then confirm the test can fail, as [What Makes a Good Test](#what-makes-a-good-test) describes.
 
 ### A Go Test Hangs, Then Panics With a Timeout
 
@@ -743,7 +761,7 @@ For Go, run Gremlins on the code changed since the main branch:
 $ gremlins unleash --diff origin/main
 ```
 
-Each surviving mutant describes an assertion your suite is missing. Add the test case it points to, and confirm that the mutant is now killed.
+Triage each surviving mutant as [Mutation Testing Finds Assertions You Are Missing](#mutation-testing-finds-assertions-you-are-missing) describes. When a survivor changes observable behavior, add the test case it points to, and confirm that the mutant is now killed.
 
 ### A Refactor That Changed No Behavior Breaks Dozens of Tests
 
@@ -800,7 +818,7 @@ Use this section before you call a suite done, or when you need a command.
 ### Checklist Before Calling a Suite Done
 
 1. Every top risk for this component maps to a test, at a named level, with an owner. A risk with no test is a documented gap.
-2. Every test you added can fail: you broke the code on purpose and watched the test fail before trusting it to pass.
+2. You have seen every test you added fail against deliberately broken code.
 3. Unit tests run with the race detector and shuffled order in CI, not only locally.
 4. Integration tests are separated mechanically from unit tests and never run by default.
 5. Coverage of changed lines is tracked as a floor, not a global target.

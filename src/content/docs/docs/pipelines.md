@@ -31,7 +31,7 @@ Every CI/CD system uses the same few ideas, under different names:
 | Cache | Files reused between runs to save time, allowed to miss | `actions/cache` | `cache:` | A persistent volume you manage |
 | Secret | A credential injected at run time, kept out of Git | `secrets` context | Masked and protected variables | Kubernetes Secret |
 
-A concrete example: a developer pushes a branch. The trigger fires, a runner checks out the commit, a `build` job compiles the program and saves the binary as an artifact, and a `test` job downloads that binary and runs the test suite. If both pass on the default branch, a `release` job builds a container image, pushes it to a registry and updates a deployment manifest. A GitOps controller then applies that manifest to the cluster. The figure shows this path, numbered in order.
+A concrete example: a developer pushes a branch. The trigger fires, a runner checks out the commit, a `build` job compiles the program and saves the binary as an artifact, and a `test` job downloads that binary and runs the test suite. If both pass on the default branch, a `release` job downloads the same tested binary, copies it unchanged into a container image, pushes the image to a registry and writes the image digest into a deployment manifest. A GitOps controller then applies that manifest to the cluster. The figure shows this path, numbered in order.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/pipelines-light.svg" alt="One push through a CI/CD pipeline. 1: a git push to the repository triggers a run. 2: the build job, on its own runner, compiles the program and uploads the binary to the artifact store. 3: the test job, on a separate runner, downloads that same binary and runs the tests. 4: if the tests pass on the default branch, the release job runs. 5: it builds a container image and pushes it to the registry, and 6: it writes the image digest into the deployment manifest in Git. 7: a GitOps controller in the cluster pulls the manifest from Git and 8: applies it, so the workloads run the new image. The pipeline never connects to the cluster." width="760" height="495" loading="lazy" />
@@ -44,7 +44,7 @@ A concrete example: a developer pushes a branch. The trigger fires, a runner che
 These practices apply in every system. The sections that follow show how GitHub Actions and Tekton express them.
 
 - **Artifacts carry results; caches only save time.** A cache can be empty on any run, so never pass a build output through one.
-- **Build once, promote the same artifact.** Deploy to production the exact image or binary that passed tests, identified by its digest (the content hash of the image), rather than rebuilding it.
+- **Build once, promote the same artifact.** Deploy to production the exact image or binary that passed tests, identified by its digest (the content hash of the image), rather than rebuilding it. When the image wraps a tested binary, as in the example above, copy that binary in unchanged instead of compiling again, and run a smoke test against the image digest before you promote it.
 - **Give each job the least privilege it needs.** Start tokens read-only and grant write access per job.
 - **Never run untrusted code with secrets.** Code from a fork or an outside contributor runs without credentials.
 - **Pin third-party code.** The owner of an action, component or task can point a tag such as `v7` at different code later. Pin by commit SHA (the full hash of a Git commit) or image digest where it matters.
@@ -145,17 +145,25 @@ jobs:
         node: [24, 26]
     steps:
       - uses: actions/checkout@v7
-      - run: ./test.sh ${{ matrix.node }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm test
   deploy:
     needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v7
       - run: ./deploy.sh
       - run: ./notify.sh
         if: always()
         continue-on-error: true
 ```
+
+Each job starts on a fresh runner with an empty workspace, so a checkout in the `test` job does nothing for `deploy`. The `deploy` job checks out the repository again to get `deploy.sh` and `notify.sh`, two scripts that live in your repository. When a deploy job ships build output, it also fetches that output with `actions/download-artifact`, as [Actions: Cache Dependencies, Pass Artifacts and Attest Builds](#actions-cache-dependencies-pass-artifacts-and-attest-builds) shows, rather than building it again.
 
 The keys that cause the most surprises:
 
@@ -201,11 +209,11 @@ $ gh api repos/<owner>/<repo>/actions/runners
 
 ## Deploy Self-Hosted Actions Runners
 
-GitHub Actions itself is a hosted service with nothing to deploy. What you deploy is the fleet of self-hosted runners. The **actions-runner-controller** project (ARC) runs that fleet as Kubernetes pods that start when jobs are queued and stop when the jobs finish. ARC has two parts: a **controller**, which creates and removes the runner pods, and one or more **runner scale sets**, each a named group of runners with its own minimum and maximum size. ARC runs only on Kubernetes.
+GitHub Actions itself is a hosted service with nothing to deploy. What you deploy is the fleet of self-hosted runners. The **actions-runner-controller** project (ARC) runs that fleet as Kubernetes pods that start when jobs are queued and stop when the jobs finish. ARC has two parts: a **controller**, which creates and removes the runner pods, and one or more **runner scale sets**, each a named group of runners with its own minimum and maximum size. ARC runs only on Kubernetes, and Helm is the only install path GitHub documents for it. To run a fixed number of long-lived runners on one host without Kubernetes, register them as ordinary self-hosted runners, as described in [Actions: Choose Where Jobs Run](#actions-choose-where-jobs-run); ARC is not involved.
 
-### On Kubernetes With Helm
+### Install ARC With Helm
 
-Use Helm; it is the only install path GitHub documents for ARC. Two charts split the controller from the runners it manages. Both are published as OCI artifacts (charts stored in a container registry in the Open Container Initiative format) rather than in a traditional chart repository: [`gha-runner-scale-set-controller`](https://github.com/actions/actions-runner-controller/pkgs/container/actions-runner-controller-charts%2Fgha-runner-scale-set-controller) and [`gha-runner-scale-set`](https://github.com/actions/actions-runner-controller/pkgs/container/actions-runner-controller-charts%2Fgha-runner-scale-set), both at version 0.15.1 as of the check date. [The Helm manual](/docs/helm/) covers Helm itself.
+Two charts split the controller from the runners it manages. Both are published as OCI artifacts (charts stored in a container registry in the Open Container Initiative format) rather than in a traditional chart repository: [`gha-runner-scale-set-controller`](https://github.com/actions/actions-runner-controller/pkgs/container/actions-runner-controller-charts%2Fgha-runner-scale-set-controller) and [`gha-runner-scale-set`](https://github.com/actions/actions-runner-controller/pkgs/container/actions-runner-controller-charts%2Fgha-runner-scale-set), both at version 0.15.1 as of the check date. [The Helm manual](/docs/helm/) covers Helm itself.
 
 Install the controller first, in its own namespace:
 
@@ -219,16 +227,28 @@ Confirm the controller pod is running:
 $ kubectl get pods -n arc-systems
 ```
 
-The runner scale set registers itself with GitHub using a token. A personal access token (classic) needs the `repo` scope for repository runners or the `admin:org` scope for organization runners; a GitHub App also works. Store the token in a Kubernetes Secret rather than passing it with `--set`, where it lands in shell history. The Secret must exist in the namespace where you install the scale set, so create that namespace first:
+The runner scale set registers itself with GitHub using a token. A personal access token (classic) needs the `repo` scope for repository runners or the `admin:org` scope for organization runners; a GitHub App also works. Store the token in a Kubernetes Secret, and keep it off every command line: a value passed with `--set` or `--from-literal` lands in shell history and in the process list. The Secret must exist in the namespace where you install the scale set, so create that namespace first:
 
 ```console
 $ kubectl create namespace arc-runners
 ```
 
-Create the Secret. The key name must be `github_token`:
+Write the token to a file that only you can read. The command waits for input without echoing it: paste the token and press Enter. `read` and `printf` are shell builtins, so the token never appears in a process argument list or in your shell history:
 
 ```console
-$ kubectl create secret generic arc-runner-token -n arc-runners --from-literal=github_token=<token>
+$ (umask 077; IFS= read -rs token; printf '%s' "$token" > github_token)
+```
+
+Create the Secret from that file. The key name must be `github_token`:
+
+```console
+$ kubectl create secret generic arc-runner-token -n arc-runners --from-file=github_token=github_token
+```
+
+Delete the plaintext copy once the Secret exists:
+
+```console
+$ rm github_token
 ```
 
 Save the settings a lab changes in `values.yaml`. `githubConfigUrl` is a repository URL for repository runners, or an organization URL (`https://github.com/<org>`) for organization runners. `controllerServiceAccount` points at the controller you installed. The chart derives that name from the controller's release name (`<release>-gha-rs-controller`) and cannot discover it reliably at template time, so set it:
@@ -269,14 +289,6 @@ $ kubectl get pods -n arc-runners --watch
 ```
 
 These installs are a lab starting point. Before production, move the GitHub token into a secret store your cluster already trusts (see [the Secrets manual](/docs/secrets/)), and scope the token or GitHub App to the smallest set of repositories the runner group needs. Set `minRunners` above zero only where the wait for a new runner pod is too long for your jobs.
-
-### On Kubernetes With Manifests
-
-ARC publishes only the two OCI Helm charts above. There is no documented plain-manifest install, so use the Helm path.
-
-### With Docker Compose
-
-Docker Compose does not apply. ARC schedules runner pods on a Kubernetes cluster in response to queued jobs, and a single Compose host has nothing to scale. To run a fixed number of long-lived runners on one host, register them as ordinary self-hosted runners, as described in [Actions: Choose Where Jobs Run](#actions-choose-where-jobs-run); ARC is not involved.
 
 ## Actions: Use and Pin Common Actions
 
@@ -345,10 +357,12 @@ Jobs that deploy or publish need credentials. Secrets reach steps only through t
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v7
       - run: ./deploy.sh
         env:
           API_KEY: ${{ secrets.API_KEY }}
@@ -356,12 +370,13 @@ jobs:
 
 `id-token: write` lets the job request a short-lived **OIDC token** (OpenID Connect, a signed statement of who the job is) that a cloud provider exchanges for temporary credentials. With OIDC, no long-lived cloud keys need to live in secrets. Each major cloud publishes an official login action that does the exchange. The trust policy on the cloud side must match the token's `sub` (subject) claim, which looks like `repo:<owner>/<repo>:ref:refs/heads/main`. [The AWS manual](/docs/aws/), [the Google Cloud manual](/docs/gcp/) and [the Azure manual](/docs/azure/) cover the cloud side.
 
-An **environment** (repository Settings, then Environments) groups its own secrets with protection rules such as required reviewers. A job that sets `environment: production` waits for that approval, then receives the environment's secrets. Its OIDC `sub` claim changes to `repo:<owner>/<repo>:environment:production`, so the cloud trust policy must list that form.
+An **environment** (repository Settings, then Environments) groups its own secrets with protection rules such as required reviewers. A job that sets `environment: production` must pass whatever protection rules that environment has before it starts, then receives the environment's secrets. The name alone adds no approval step: if the environment does not exist yet, GitHub creates it with no protection rules. Configure required reviewers on the environment when you need an approval, and confirm they appear in its settings before you rely on them. Its OIDC `sub` claim changes to `repo:<owner>/<repo>:environment:production`, so the cloud trust policy must list that form.
 
 Never put untrusted input, such as `${{ github.event.pull_request.title }}`, directly inside a `run` script. GitHub inserts the value into the script before the shell runs, so a crafted title becomes shell code. Pass it through an environment variable and use `"$TITLE"` in the script instead:
 
 ```yaml
-- run: echo "Title: $TITLE"
+- run: |
+    printf 'Title: %s\n' "$TITLE"
   env:
     TITLE: ${{ github.event.pull_request.title }}
 ```
@@ -404,18 +419,22 @@ on:
         required: true
 ```
 
-A composite action lives in an `action.yml` file in its own directory or repository:
+A composite action lives in its own repository or directory. In this example the `<owner>/setup-build` repository holds two files at its root: `action.yml`, below, and the `install-tools.sh` script it runs. The calling repository holds only the workflow that uses the action.
 
 ```yaml
 name: setup-build
+description: Install the build tools every repository needs
 runs:
   using: composite
   steps:
-    - run: ./install-tools.sh
-      shell: bash
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        bash "$ACTION_PATH/install-tools.sh"
 ```
 
-Every `run` step in a composite action must declare `shell`. Use the action with `uses: <owner>/setup-build@v1`.
+`name`, `description` and `runs` are required, and every `run` step in a composite action must declare `shell`. A `run` step starts in the caller's working directory, the calling repository's checkout, so `./install-tools.sh` would look for the script there. `github.action_path` is the directory where GitHub downloaded the action; passing it through an environment variable and quoting it finds the packaged script wherever the action lands. Use the action with `uses: <owner>/setup-build@v1`.
 
 ## Actions: Debug a Failed Run
 
@@ -475,15 +494,11 @@ If the failure matches a symptom in [When It Breaks](#when-it-breaks), go there 
 
 ## Deploy Tekton
 
-Tekton is the second system this manual covers. Unlike GitHub Actions, you run it yourself: Tekton turns pipelines into Kubernetes objects, so it runs only on Kubernetes. It needs Kubernetes 1.28 or later.
+Tekton is the second system this manual covers. Unlike GitHub Actions, you run it yourself: Tekton turns pipelines into Kubernetes objects, so it runs only on Kubernetes. It needs Kubernetes 1.28 or later. The official install is a set of plain release manifests that you apply with `kubectl`. The Tekton project maintains no Helm chart and plans none; the Tekton Operator, below, is its answer to managed installs. A third-party chart from the CD Foundation (`cdfoundation/tekton-helm-chart`) exists, but the Tekton project does not maintain it.
 
-### On Kubernetes With Helm
+### Install Tekton From Release Manifests
 
-The Tekton project maintains no official Helm chart. A maintainer confirmed on the project's own issue tracker that no chart is planned; the Tekton Operator, covered in the next subsection, is the project's answer to managed installs. A third-party chart exists from the CD Foundation (`cdfoundation/tekton-helm-chart`), originally built for Jenkins X, but the Tekton project does not maintain it and this manual does not use it.
-
-### On Kubernetes With Manifests
-
-This is the official path. Four releases a year are long-term support (LTS) releases, supported for a year. Other releases are supported for about a month, so pin an LTS release for anything long-lived.
+Four releases a year are long-term support (LTS) releases, supported for a year. Other releases are supported for about a month, so pin an LTS release for anything long-lived.
 
 Install the v1.18.0 LTS release:
 
@@ -509,10 +524,6 @@ Read the Operator's upgrade notes for each component you add before you rely on 
 
 The `tkn` CLI is a single binary from the `tektoncd/cli` releases page, also packaged in Homebrew as `tektoncd-cli`.
 
-### With Docker Compose
-
-Docker Compose does not apply. Tekton runs every Task and Pipeline as pods on a Kubernetes cluster, and the controller has no single-host form to run in a container.
-
 ## Tekton: Define Tasks and Pipelines
 
 With Tekton installed, you describe work as objects. A **Task** is an ordered list of **steps**, each a container, that run in one pod. A **Pipeline** connects tasks and passes data between them. Both are plain Kubernetes objects on `tekton.dev/v1`. Running one creates a **TaskRun** or **PipelineRun** object that records the result.
@@ -525,9 +536,6 @@ kind: Task
 metadata:
   name: build
 spec:
-  params:
-    - name: image
-      type: string
   workspaces:
     - name: source
   steps:
@@ -535,8 +543,10 @@ spec:
       image: golang:1.27
       workingDir: $(workspaces.source.path)
       script: |
-        go build -o app ./...
+        go build -o app ./cmd/app
 ```
+
+The step builds one program, the `main` package in `./cmd/app`, into a binary named `app`. Change that path to the directory of your repository's main package.
 
 Save this Pipeline as `pipeline.yaml`. It clones a repository into a shared workspace, then runs the `build` Task on the same files:
 
@@ -672,7 +682,7 @@ $ tkn pipelinerun describe <run>
 Start a single task:
 
 ```console
-$ tkn task start build --param image=app:dev --workspace name=source,claimName=ci-pvc --showlog
+$ tkn task start build --workspace name=source,claimName=ci-pvc --showlog
 ```
 
 A **Tekton bundle** packages tasks and pipelines as an OCI image in a container registry, so clusters can pull versioned pipeline definitions the same way they pull images. Push a bundle:
@@ -797,7 +807,7 @@ Confirm the pull request came from a fork:
 $ gh pr view <number> --json headRepositoryOwner
 ```
 
-Fix by splitting the work. Build and test untrusted code on `pull_request` with no secrets. Move steps that need secrets to a separate workflow triggered by `workflow_run` (which starts after another workflow finishes), or to a job that runs only after a maintainer adds a label to the pull request and that does not execute the fork's code. `pull_request_target` has secrets because it runs your base branch's workflow, so never check out and run the fork's code under it. `actions/checkout@v7` refuses to check out fork pull request code under `pull_request_target` and `workflow_run` unless you set `allow-unsafe-pr-checkout: true`.
+Fix by splitting the work. Build and test untrusted code on `pull_request` with no secrets. Move steps that need secrets to a separate workflow triggered by `workflow_run` (which starts after another workflow finishes), or to a job that runs only after a maintainer adds a label to the pull request and that does not execute the fork's code. A privileged `workflow_run` follow-up must check the triggering run's repository, commit and conclusion before it acts. Treat that run's artifacts and caches as untrusted input: read them as data, and never execute scripts or binaries from them in a job that holds secrets. The checkout guard below covers only checkout, not what the job does with downloaded artifacts. `pull_request_target` has secrets because it runs your base branch's workflow, so never check out and run the fork's code under it. `actions/checkout@v7` refuses to check out fork pull request code under `pull_request_target` and `workflow_run` unless you set `allow-unsafe-pr-checkout: true`.
 
 ### Action Blocked Because It Is Not Pinned
 

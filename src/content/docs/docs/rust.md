@@ -10,7 +10,7 @@ Download the [Rust PDF](/field-manuals/rust.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers Rust as a systems language: the ownership model that replaces a garbage collector, the type system that rejects invalid states at compile time, traits and generics, and async with Tokio. It then gives hands-on labs you run on one laptop, a tour of a production Rust codebase ([Zenoh](/docs/zenoh/), a pub/sub protocol and runtime), a deployment walkthrough, and offline builds. It ends with failures by symptom and a Quick Reference. It is for an engineer who already ships code in another language, Go most of all, and wants to read Rust fluently and write it to a reviewer's standard; it is not a first programming course. You need a shell and an internet connection for the first install. [The Go Field Manual](/docs/go/) covers the language this manual compares against most, and [the Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section builds on. To set up a machine, go to [The Toolchain](#the-toolchain). To fix a compiler error, go to [When It Breaks](#when-it-breaks). To ship a service, go to [Deploy a Rust Service](#deploy-a-rust-service).
+This manual is for an engineer who already ships code in another language, Go most of all, and wants to read Rust fluently and write it to a reviewer's standard; it is not a first programming course. It explains ownership, types, traits and async with Tokio, then has you build `trackrelay`, a small async TCP service, on one laptop, tour a production Rust codebase ([Zenoh](/docs/zenoh/), a pub/sub protocol and runtime), and deploy and build it offline. You need a shell and an internet connection for the first install. [The Go Field Manual](/docs/go/) covers the language this manual compares against most, and [the Docker Field Manual](/docs/docker/) and [the Kubernetes Field Manual](/docs/kubernetes/) cover the tools the deploy section builds on. To set up a machine, go to [The Toolchain](#the-toolchain). To fix a compiler error, go to [When It Breaks](#when-it-breaks). To ship a service, go to [Deploy a Rust Service](#deploy-a-rust-service).
 
 It was written against **Rust 1.100.1** (released 2026-11-27), the current stable release, and the **Rust 2024** edition, stabilized in Rust 1.85.0 and still the newest edition. The async examples use **Tokio 1.54.2**, the Zenoh tour and lab use **Zenoh 1.10.2**, and the deploy section uses **Axum 0.8.9**. The labs were run with Rust 1.96.0 on macOS arm64; Rust's compatibility guarantee means edition 2024 code written and tested there also builds unchanged on the current stable release. Every version here was checked against the official Rust release notes, crates.io, and the Zenoh project on 2026-12-12.
 
@@ -92,7 +92,7 @@ From inside the package directory, add a dependency from crates.io, the public c
 $ cargo add <crate> --features <feature>
 ```
 
-Dependencies follow SemVer (Semantic Versioning, where `MAJOR.MINOR.PATCH` and only a major bump may break callers). Cargo's resolver picks the newest compatible version and records the exact choice in `Cargo.lock`. That is the opposite of Go's Minimal Version Selection, which picks the oldest version that satisfies the graph. Commit `Cargo.lock` for binaries so a rebuild is reproducible.
+Dependencies follow SemVer (Semantic Versioning, `MAJOR.MINOR.PATCH`). From 1.0 on, a major bump marks an incompatible API change. Before 1.0, Cargo's default requirement keeps the leftmost nonzero component fixed: `0.8.9` allows later 0.8 releases but not 0.9, and `0.0.3` allows nothing newer. Compatibility is a convention package authors follow, not a proof that behavior is unchanged, so test every dependency update. Cargo's resolver picks the newest compatible version and records the exact choice in `Cargo.lock`. That is the opposite of Go's Minimal Version Selection, which picks the oldest version that satisfies the graph. Commit `Cargo.lock` for binaries so a rebuild is reproducible.
 
 A feature is a named compile-time switch, declared under `[features]`, that turns on optional code and dependencies. Features must be additive, because Cargo unifies them across the whole dependency graph: if two crates ask for different features of the same dependency, both are enabled. A feature that removed or changed behavior would break the other crate without warning. To see which features pulled in which crates, print the graph:
 
@@ -160,7 +160,7 @@ println!("{}", ids.len());
 
 `ids` is moved into `consume`, so ownership transfers with it. The next line, `println!("{}", ids.len())`, fails to compile with `error[E0382]: borrow of moved value: ids`.
 
-Small plain values (`i32`, `f64`, `bool`, `char`, and structs you mark `#[derive(Copy, Clone)]`) are `Copy`, so assignment duplicates them instead of moving them. Everything else moves unless you call `.clone()` on purpose. Because a clone is always written out, every expensive copy is visible in the source and in review.
+Small plain values (`i32`, `f64`, `bool`, `char`, and structs you mark `#[derive(Copy, Clone)]`) are `Copy`, so assignment duplicates them instead of moving them. Everything else moves unless you call `.clone()` on purpose. A clone makes type-specific duplication explicit, but its cost depends on the type: cloning an `Arc` only increments a counter, while cloning a large `Vec` allocates and copies. `Copy` values, including large arrays, are duplicated implicitly, and a move can also copy bytes unless the compiler optimizes it away. Review ownership, and profile real copy and allocation costs.
 
 ### Borrowing
 
@@ -175,7 +175,7 @@ println!("{first}");
 
 `first` is a shared borrow of the first element. The call `tracks.push(4)` fails with `error[E0502]: cannot borrow tracks as mutable`, because `push` may reallocate the vector and leave `first` pointing at freed memory.
 
-In Go, the equivalent slice-aliasing bug compiles and reads stale memory without any error. In Rust it is a compile error with a `help:` line that points at the fix.
+Go handles the same situation differently. A Go pointer into a slice stays valid after `append` allocates a new backing array, but it points at the old array, so later writes through the new slice do not reach it. That aliasing compiles without error and can produce silently diverging data. Rust rejects holding the reference across a push that may reallocate, with a `help:` line that points at the fix.
 
 ### Lifetimes
 
@@ -294,7 +294,7 @@ Network services spend most of their time waiting on sockets. Async code lets on
 
 An `async fn` compiles into a state machine that implements the `Future` trait. A future is a value that represents work that finishes later. Futures are lazy: nothing runs until something awaits or spawns them. The Tokio runtime polls futures on a pool of worker threads. A future that cannot make progress returns `Pending`, and Tokio sets it aside until its socket is ready or its timer fires. Tokio learns that a socket is ready from the operating system (through epoll on Linux, kqueue on the BSDs and macOS).
 
-One rule separates working async Rust from a stalled service. Tokio schedules tasks cooperatively, and a task gives up its worker thread only at an `.await`. A tight CPU loop or a blocking call (`std::thread::sleep`, synchronous file or DNS I/O, a heavy parse) keeps the worker thread busy, and every task queued on that thread waits. Goroutines, by contrast, are preemptively scheduled on growable stacks, so Go tolerates blocking that Tokio does not. Move unavoidable blocking or CPU-heavy work to `tokio::task::spawn_blocking` or a dedicated thread.
+One rule separates working async Rust from a stalled service. Tokio schedules tasks cooperatively: a task gives up its worker thread only when it yields, normally by returning `Pending` from a poll. An `.await` on a future that is already ready completes at once without yielding, so a loop full of awaits can still hold the thread. Tokio adds cooperative yield points, a per-task budget, to its own participating operations such as socket reads and channel receives. A tight CPU loop or a blocking call (`std::thread::sleep`, synchronous file or DNS I/O, a heavy parse) keeps the worker thread busy, and every task queued on that thread waits. Goroutines, by contrast, are preemptively scheduled on growable stacks, so Go tolerates blocking that Tokio does not. Move unavoidable blocking or CPU-heavy work to `tokio::task::spawn_blocking` or a dedicated thread, and add an explicit `tokio::task::yield_now().await` to a long loop whose awaits may all complete immediately.
 
 ### The Pieces You Use Daily
 
@@ -317,16 +317,6 @@ The pieces above combine into a few patterns that reviewers expect to see. Each 
 - **Make illegal states unrepresentable.** Reach for an enum before a struct full of `Option` fields and booleans. If a combination cannot occur, do not give the type a way to express it.
 - **Borrow for the call, own for the store.** Accept `&str` and `&[T]` in function signatures so callers do not need to allocate, and store owned `String` and `Vec<T>` in your structs so the data outlives the call.
 - **Scope a guard before an await.** Hold a `std::sync::MutexGuard` only inside a block that ends before the next `.await`. Otherwise the future stops being `Send` and `tokio::spawn` rejects it.
-
-## Bridge From Your Experience
-
-If you already write Go, most Rust ideas have a Go counterpart. This list maps them before you start the labs.
-
-- Go `(T, error)` and `%w` map to `Result<T, E>`, the `?` operator, `thiserror` enums for typed errors you match on, and `anyhow` context for wrapped messages.
-- Go interfaces map to traits, except you write `impl Trait for Type` explicitly. `Box<dyn Trait>` is the dynamic version; generics are the version with no dispatch cost.
-- Goroutines, channels, select, and context map to `tokio::spawn`, `tokio::sync::mpsc`, `tokio::select!`, and `CancellationToken`. The main difference is cooperative scheduling: never block inside a task.
-- A `sync.Mutex` guarding a map becomes `Arc<Mutex<HashMap<..>>>`, where the lock owns the map. Often better is one owning task fed by a channel, as Lab 3 builds.
-- `go mod vendor` maps to `cargo vendor`, which copies all crate sources into the repository for offline builds. [Build Without Network Access](#build-without-network-access) walks through it.
 
 ## Hands-On Labs
 
@@ -565,7 +555,7 @@ async fn store_task(mut rx: mpsc::Receiver<Track>) -> HashMap<String, Track> {
 }
 ```
 
-The bounded channel of 1024 is the back-pressure boundary: when it fills, a flood of clients waits on `send().await` instead of growing memory without limit. The accept loop selects between a shutdown signal and a new connection, and Ctrl-C cancels the token and breaks the loop. Dropping the last original sender, `drop(tx)`, lets `store_task` finish once every connection has drained, because its receive loop ends only when every sender clone is gone. Because one task owns the map, no lock is needed.
+The bounded channel of 1024 is the back-pressure boundary: when it fills, connection tasks wait on `send().await` instead of queueing more tracks. That bounds the queue only. The lab still spawns a task for every connection, reads lines of any length, and keeps every distinct track ID in the map, so process memory is not bounded. A service that faces untrusted clients also needs a connection limit (for example a `tokio::sync::Semaphore`), a maximum line length (for example `tokio_util::codec::LinesCodec::new_with_max_length`, behind tokio-util's `codec` feature), and a cap or eviction policy for retained tracks. The accept loop selects between a shutdown signal and a new connection, and Ctrl-C cancels the token and breaks the loop. Dropping the last original sender, `drop(tx)`, lets `store_task` finish once every connection has drained, because its receive loop ends only when every sender clone is gone. Because one task owns the map, no lock is needed.
 
 The design follows the Go pattern on purpose: one owner of the map, many producers over a bounded channel, and a cancellation token in place of `ctx`. The figure shows how a track moves from a client to the store task, and how Ctrl-C winds the server down.
 
@@ -1099,11 +1089,11 @@ Symptom: the server exits at once with an error such as `Error: Os { code: 98, k
 
 ### All Tasks Stall and Latency Spikes
 
-Symptom: every task on a Tokio runtime stalls at once, and latency rises across the whole service. Cause: a blocking call or a tight CPU loop is running on a runtime worker thread, and Tokio's cooperative scheduler cannot take the thread back until the next `.await`. Search async code for `std::thread::sleep`, `std::fs`, and `std::net` calls and for long loops with no `.await`. Fix: move the work to `tokio::task::spawn_blocking` or a dedicated thread, and use `tokio::time::sleep` instead of `std::thread::sleep` inside async code.
+Symptom: every task on a Tokio runtime stalls at once, and latency rises across the whole service. Cause: a blocking call or a long-running poll is holding a runtime worker thread, and Tokio's cooperative scheduler cannot take the thread back until the task yields. A loop that contains `.await` can still do this when every awaited future is already ready. Search async code for `std::thread::sleep`, `std::fs`, and `std::net` calls and for long loops, with or without `.await`. Fix: move the work to `tokio::task::spawn_blocking` or a dedicated thread, use `tokio::time::sleep` instead of `std::thread::sleep` inside async code, and add `tokio::task::yield_now().await` to a long loop that may never yield.
 
 ### Memory Grows Under Load
 
-Symptom: process memory climbs steadily under load and does not come back down. Cause: an unbounded channel accepts more messages than the consumer can drain, with no back-pressure to slow the producers. Search for `unbounded_channel` in the code. Fix: use a bounded `mpsc::channel(n)` sized to a real limit, and let `send().await` make producers wait once it fills.
+Symptom: process memory climbs steadily under load and does not come back down. Likely causes: an unbounded channel accepts more messages than the consumer can drain; the service spawns a task for every connection with no limit; a reader buffers lines with no maximum length; or a map keeps every distinct key it has seen. Check the connection count, channel depth, buffered bytes per connection and the size of long-lived maps, and search for `unbounded_channel` in the code. Fix: use a bounded `mpsc::channel(n)` sized to a real limit and let `send().await` make producers wait, cap connections with a `Semaphore`, cap line length, and evict or persist old map entries.
 
 ### Production Panics With `called Result::unwrap() on an Err value`
 
@@ -1165,6 +1155,9 @@ Symptom: a patch that passes on your machine fails Zenoh's (or another project's
 - [Tokio tutorial](https://tokio.rs/tokio/tutorial): spawning, shared state, channels, I/O, and select.
 - [Tokio shutdown guide](https://tokio.rs/tokio/topics/shutdown): the `ctrl_c`, `CancellationToken`, and `TaskTracker` pattern.
 - [Tokio API reference](https://docs.rs/tokio/latest/tokio/): including cancellation-safety notes for `select!` and Unix signal handling.
+- [Tokio cooperative scheduling, 1.54.2](https://github.com/tokio-rs/tokio/blob/tokio-1.54.2/tokio/src/task/coop/mod.rs): why an always-ready future can starve the executor, and Tokio's per-task budget.
+- [tokio-util `LinesCodec`, 0.7.20](https://github.com/tokio-rs/tokio/blob/tokio-util-0.7.20/tokio-util/src/codec/lines_codec.rs): `new_with_max_length` and why untrusted input needs a line-length limit.
+- [Specifying dependencies](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#version-requirement-syntax): default requirements and the pre-1.0 compatibility rule.
 - [Zenoh Rust API](https://docs.rs/zenoh/latest/zenoh/): sessions, builders, handlers, and key expressions.
 - [Zenoh project](https://github.com/eclipse-zenoh/zenoh): the source, examples, CI workflow, and contribution rules.
 - [thiserror](https://docs.rs/thiserror/latest/thiserror/): deriving typed error enums for library code.

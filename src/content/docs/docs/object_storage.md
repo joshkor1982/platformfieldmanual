@@ -12,7 +12,7 @@ Download the [Object Storage PDF](/field-manuals/object_storage.pdf) for offline
 
 This manual covers the S3 object storage model and the command-line tools that operate it: `aws s3` and `aws s3api` from the AWS CLI, and the MinIO client `mc`. It then covers access policies, versioning, lifecycle rules, presigned URLs, replication and the self-hosted S3-compatible servers. Bulk transfer tools (`rclone`, `s5cmd`) and end-to-end checksum verification belong to [the Moving Data manual](/docs/moving_data/), and backup strategy to [the Backup and Recovery manual](/docs/backup_recovery/). You need a shell, the AWS CLI v2, and credentials for a bucket on AWS or on a self-hosted store; [the AWS manual](/docs/aws/) covers CLI setup and IAM. Where to go first: to run commands against a bucket, read [Work With Buckets and Objects](#work-with-buckets-and-objects); to get a lab server, read [Deploy RustFS](#deploy-rustfs); to recover a deleted object, read [Recover a Deleted Object](#recover-a-deleted-object); for an error message, go to [When It Breaks](#when-it-breaks).
 
-It was written against the **AWS CLI v2** (2.43 line) and the Amazon S3 User Guide, together with the project pages of each self-hosted server named in [Choosing a Self-Hosted S3 Server](#choosing-a-self-hosted-s3-server) and the [Deploy RustFS](#deploy-rustfs) examples, which pin **RustFS 1.0.7** and its Helm chart, version **1.0.7**, checked on 2026-12-12. Every command works against AWS S3 or any S3-compatible store: add `--endpoint-url` and nothing else changes. Examples use the endpoint `https://s3.example.test` and a bucket named `example-bucket`; replace both with your real values.
+It was written against the **AWS CLI v2** (2.43 line) and the Amazon S3 User Guide, together with the project pages of each self-hosted server named in [Choosing a Self-Hosted S3 Server](#choosing-a-self-hosted-s3-server) and the [Deploy RustFS](#deploy-rustfs) examples, which pin **RustFS 1.0.7** and its Helm chart, version **1.0.7**, checked on 2026-12-12. The examples use AWS S3 semantics. Most object commands also work against an S3-compatible store once you set `--endpoint-url`, its credentials, its region and, where it needs one, path-style addressing. Advanced features (replication, bucket policies, object lock, conditional writes, lifecycle storage classes) vary by server, so check the server's feature list before you apply those examples, and server administration commands are specific to each server. [When It Breaks](#when-it-breaks) covers the common differences. Examples use the endpoint `https://s3.example.test` and a bucket named `example-bucket`; replace both with your real values.
 
 ## What It Is
 
@@ -149,8 +149,8 @@ services:
       volume-permission-helper:
         condition: service_completed_successfully
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
@@ -187,7 +187,7 @@ volumes:
   rustfs_data:
 ```
 
-Port 9000 is the S3 API and port 9001 is the web console. The helper container runs once to make the volume writable by RustFS's non-root user (UID 10001), then exits. The `depends_on` condition holds the RustFS container until the helper finishes.
+Port 9000 is the S3 API and port 9001 is the web console. Both are published on the loopback address `127.0.0.1` only, because the stack starts with well-known lab credentials; without the address, Docker publishes a port on every host address. To serve other machines, set your own credentials, put TLS in front of the server, and publish on a chosen interface behind a firewall. The helper container runs once to make the volume writable by RustFS's non-root user (UID 10001), then exits. The `depends_on` condition holds the RustFS container until the helper finishes.
 
 Start the stack:
 
@@ -244,7 +244,7 @@ Upload a file. Multipart upload starts automatically above the 8 MB threshold:
 $ aws s3 cp backup.tar.zst s3://example-bucket/backups/site1/ --endpoint-url https://s3.example.test
 ```
 
-Preview a mirror of a local directory to a prefix. `--delete` makes it an exact mirror that removes remote objects no longer present locally, and `--dryrun` only prints what would happen. Run it again without `--dryrun` when the preview is correct:
+Preview a mirror of a local directory to a prefix. `sync` uploads a file when it is missing from the destination, differs in size, or has a newer local modification time; `--delete` removes remote objects no longer present locally, and `--dryrun` only prints what would happen. Review the deletion list, then run it again without `--dryrun`. `sync` does not compare contents, so a changed file with the same size and an older timestamp is skipped; when the copy must match byte for byte, verify it with checksums as [the Moving Data manual](/docs/moving_data/) describes:
 
 ```console
 $ aws s3 sync ./reports s3://example-bucket/reports/ --delete --dryrun --endpoint-url https://s3.example.test
@@ -474,7 +474,7 @@ $ curl -o q3.pdf "<presigned-url>"
 
 The default expiry is 3600 seconds and the maximum is 604800 seconds (seven days). `aws s3 presign` creates download (`GET`) URLs only. To let a device upload a report without a stored credential, create a presigned `PUT` URL with an SDK, for example by calling `generate_presigned_url` for `put_object` in the Python SDK (boto3).
 
-Presigned URLs fit one-time access, such as "let this customer download one file". When the same access repeats, grant it with a bucket policy instead. Create URLs per request, keep expiries short, and never write a full URL to a log that is kept longer than the URL is valid.
+Presigned URLs fit temporary access, such as "let this customer download one file this week". A presigned URL is a bearer link: anyone who holds it can use it, as many times as they like, until it expires. A URL signed with temporary credentials also stops working when those credentials expire, whichever comes first. A truly single-use download needs your application to track and redeem the link. When the same access repeats, grant it with a bucket policy instead. Create URLs per request, keep expiries short, and never write a full URL to a log that is kept longer than the URL is valid.
 
 ## Replicate Objects to a Second Bucket
 
@@ -486,7 +486,7 @@ Replication copies objects from one versioned bucket to another, in the same reg
 
 Self-hosted stores implement their own bucket or site replication with the same basic shape.
 
-**Replication is not backup.** It copies your mistakes as faithfully as everything else, including a deletion or a bulk overwrite by a faulty script. Use replication for availability and for keeping a copy in another location. Keep an independent backup for anything you cannot afford to lose; see [the Backup and Recovery manual](/docs/backup_recovery/).
+**Replication is not backup.** It copies new writes, including bad ones, such as a bulk overwrite by a faulty script. Whether deletions follow depends on the configuration: on AWS, a rule in the current configuration format (one with a `Filter` element) replicates delete markers only when you turn on delete-marker replication, an older rule without `Filter` replicates them, and deleting a specific object version is never replicated. In versioned buckets an overwrite adds a new version, so older versions survive on both sides until lifecycle rules expire them. Use replication for availability and for keeping a copy in another location, and design retention, access controls and restore tests separately. Keep an independent backup for anything you cannot afford to lose; see [the Backup and Recovery manual](/docs/backup_recovery/).
 
 ## When It Breaks
 
@@ -645,7 +645,7 @@ Causes, most likely first:
 3. The signer does not have permission for the object, or lost it after signing.
 4. The URL was signed for a different region or endpoint than the one that serves it (this shows as `SignatureDoesNotMatch`).
 
-Read the two query parameters in the URL to check cause 1. Then create a new URL from a long-lived identity that can read the object, with the region and `--endpoint-url` set the same way as for any other command to that store.
+Read the two query parameters in the URL to check cause 1. Then create a new URL from an identity that can read the object, with the region and `--endpoint-url` set the same way as for any other command to that store. If you sign with temporary credentials, renew the session first and choose an expiry that ends before the session does.
 
 ### `helm install` Fails With a Credentials Error
 
@@ -738,6 +738,9 @@ Rows without a product name are Amazon S3 and AWS CLI values; self-hosted stores
 - [Managing delete markers](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ManagingDelMarkers.html): removing a delete marker by version ID to make the previous version current.
 - [S3 Object Ownership](https://docs.aws.amazon.com/AmazonS3/latest/userguide/about-object-ownership.html): ACLs disabled by default on new buckets.
 - [S3 replication](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html): live replication, Batch Replication and the RTC 15-minute SLA.
+- [What S3 replication replicates](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-what-is-isnot-replicated.html): delete-marker replication by configuration version, and version deletes that are not replicated.
+- [Sharing objects with presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html): reuse until expiry and the expiry limit set by temporary credentials.
+- [AWS CLI `s3 sync`](https://docs.aws.amazon.com/cli/latest/reference/s3/sync.html): the size and modification-time rules that select files to upload.
 - [Virtual hosting of buckets](https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html): path-style and virtual-hosted-style URLs and the delayed deprecation.
 - [Data integrity protections for Amazon S3](https://docs.aws.amazon.com/sdkref/latest/guide/feature-dataintegrity.html): default CRC checksums and the `request_checksum_calculation` and `response_checksum_validation` settings.
 - [AWS CLI S3 configuration](https://docs.aws.amazon.com/cli/latest/topic/s3-config.html): `addressing_style` and `multipart_threshold`.

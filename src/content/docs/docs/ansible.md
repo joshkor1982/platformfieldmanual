@@ -72,6 +72,7 @@ regions:
   - us-east-1
 filters:
   tag:Role: web
+  instance-state-name: running
 ```
 
 Pass the file with `-i` like any other inventory. Show the groups and hosts it finds:
@@ -238,7 +239,7 @@ $ ansible all -i inventory.ini -m ansible.builtin.ping
 
 Each host that answers prints `SUCCESS` and `"ping": "pong"`. A host that fails prints `UNREACHABLE` or `FAILED`; see [When It Breaks](#when-it-breaks).
 
-Run a command with no shell involved, so no pipes, redirects or `~` expansion:
+Run a command without a shell, so Ansible does not interpret pipes or redirects. Ansible can still expand environment variables and `~` in the arguments; set `expand_argument_vars: false` on a playbook task when the arguments must stay literal:
 
 ```console
 $ ansible <pattern> -i inventory.ini -m ansible.builtin.command -a 'uptime'
@@ -334,10 +335,10 @@ This play writes the template to each host and restarts the service only when th
 Three rules explain how handlers behave:
 
 - A handler runs only when a task that notifies it reports `changed`. If the file is already correct, the task reports `ok` and the service is not restarted.
-- Notified handlers run once, at the end of the play, even when several tasks notify the same handler.
+- Repeated notifications of the same handler collapse into one run at the next handler flush. Ansible flushes handlers automatically after `pre_tasks`, after the roles and tasks, and after `post_tasks`, so a notification that arrives after a flush can run the handler again.
 - If a later task fails on a host, the play stops for that host before its handlers run. Add `--force-handlers` to the run, or `force_handlers: true` to the play, to run them anyway. [A Handler Did Not Run After a Change](#a-handler-did-not-run-after-a-change) covers the recovery.
 
-To run notified handlers in the middle of a play, for example before a task that needs the restarted service, add this task at that point:
+To add an explicit flush point in the middle of a play, for example before a task that needs the restarted service, add this task at that point:
 
 ```yaml
 - ansible.builtin.meta: flush_handlers
@@ -393,7 +394,7 @@ Do a dry run and show what would change, line by line:
 $ ansible-playbook -i inventory.ini site.yml --check --diff
 ```
 
-A dry run (**check mode**) is only as honest as the modules involved. `command` and `shell` tasks are skipped in check mode unless they set `check_mode: false`, and tasks that depend on their output may then fail or mislead. A clean check run does not prove a clean real run.
+A dry run (**check mode**) is only as honest as the modules involved. `command` and `shell` have partial check-mode support through their `creates` and `removes` arguments; without those guards, check mode skips the command, and tasks that depend on its output may then fail or mislead. Setting `check_mode: false` on a task makes it run for real even during a check run, so use it only for actions that are safe to perform. A clean check run does not prove a clean real run.
 
 List the tasks a run would execute:
 
@@ -617,7 +618,7 @@ Install an exact version:
 $ ansible-galaxy collection install 'community.general:==14.1.0'
 ```
 
-A requirements file pins collections and roles in one place:
+A requirements file declares collections, roles and their version constraints in one place. The example below permits updates within a range and leaves two entries unconstrained; to reproduce a tested environment, pin each entry to the exact version you verified:
 
 ```yaml
 # requirements.yml
@@ -693,13 +694,13 @@ $ ansible-galaxy collection install ./community-general-14.1.0.tar.gz --offline
 
 Ansible configures the machines Terraform provisions; it does not usually reach into a Kubernetes cluster. The exception is a bootstrap playbook that needs a chart installed as one step alongside the nodes it is configuring, so the whole site comes up from one run instead of a playbook plus a separate `helm install`. The `kubernetes.core.helm` module, from the `kubernetes.core` collection, drives Helm for that case. [The Helm manual](/docs/helm/) covers the `helm` command itself, and [the Terraform manual](/docs/terraform/#manage-a-helm-release-from-terraform) covers the same idea for infrastructure already managed in Terraform state.
 
-Install the collection if `ansible-galaxy collection list kubernetes.core` shows nothing:
+Install the pinned collection if `ansible-galaxy collection list kubernetes.core` shows nothing:
 
 ```console
-$ ansible-galaxy collection install kubernetes.core
+$ ansible-galaxy collection install 'kubernetes.core:==7.0.0'
 ```
 
-The module runs on the control node, not on a managed node. It needs the `helm` binary and the PyYAML Python library there, and it talks to the cluster your kubeconfig's current context points at. Set the `kubeconfig` and `context` arguments on the task to choose a different cluster. A task names the release, the chart and its repository, a pinned chart version, and the values to set:
+The module runs Helm on whichever host executes the task. This example runs it on the control node because the play targets `localhost`; in another play, delegate the task to `localhost` or choose the execution host explicitly. That host needs the `helm` binary, the PyYAML Python library and the kubeconfig, and the module talks to the cluster that kubeconfig's current context points at. Set the `kubeconfig` and `context` arguments on the task to choose a different cluster. A task names the release, the chart and its repository, a pinned chart version, and the values to set:
 
 ```yaml
 # deploy_podinfo.yml
@@ -941,7 +942,7 @@ The causes, most likely first:
 
 1. A later task failed on that host, so the play stopped before handlers ran. On the next run the file is already correct, the task reports `ok`, and nothing notifies the handler again. The earlier run's output shows the template task as `changed` and a later task as `failed`.
 2. The file was already correct, so the task reported `ok` and did not notify the handler. This is correct behavior.
-3. The handler ran at the end of the play, but a task earlier in the play needed the restarted service. Add `ansible.builtin.meta: flush_handlers` before that task.
+3. The handler ran at the next automatic flush, but a task before that flush needed the restarted service. Add `ansible.builtin.meta: flush_handlers` before that task.
 
 For cause 1, restart the service by hand once:
 
@@ -1023,13 +1024,13 @@ $ export ANSIBLE_CONFIG="$PWD/ansible.cfg"
 
 Symptom: a `kubernetes.core.helm` task fails immediately with `Failed to find required executable "helm" in paths: ...`, even though `helm version` works in your own shell.
 
-The module runs on the control node, not the managed host, and it searches the `PATH` of the process that runs Ansible. That can differ from your interactive shell: a `helm` added to `PATH` only in your shell profile, a CI job, or a service account with a minimal `PATH`. Confirm what the module sees:
+The module searches the `PATH` of the Ansible process on the host that executes the task, which is the control node when the play targets `localhost` or the task delegates to it. That `PATH` can differ from your interactive shell: a `helm` added to `PATH` only in your shell profile, a CI job, or a service account with a minimal `PATH`. Confirm what the module sees:
 
 ```console
 $ ansible localhost -m ansible.builtin.command -a 'which helm'
 ```
 
-Set `binary_path` on the task to the full path, or fix the control node's `PATH` for the account that runs Ansible.
+Set `binary_path` on the task to the full path, or fix the `PATH` on the executing host for the account that runs Ansible.
 
 ### Collection Version Conflicts
 

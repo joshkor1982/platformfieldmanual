@@ -143,8 +143,9 @@ Print the public key so you can give it to the peer:
 $ sudo cat /etc/wireguard/wg0.pub
 ```
 
-A key is 44 characters of base64 ending in `=`. Copy it exactly. A stray space or a missing
-character produces a different key, and the tunnel fails without an error.
+A key is 44 characters of base64 ending in `=`. Copy the complete key. A key with an invalid
+length or encoding is rejected with an error when the configuration loads. A validly encoded
+key that belongs to the wrong peer loads without complaint and the handshake never completes.
 
 A pre-shared key is an optional, per-peer secret that both sides hold. WireGuard mixes it
 into the handshake as an extra layer of symmetric cryptography. The `wg(8)` page describes
@@ -385,6 +386,10 @@ traffic:
 $ sudo wg show wg0 transfer
 ```
 
+`wg show wg0 dump` and `wg showconf wg0` print the interface's private key and any preshared
+keys. Keep their output out of tickets, chat and ordinary logs. For shared diagnostics, use the
+public fields instead, such as `peers`, `endpoints` and `latest-handshakes`.
+
 Dump the configuration and state as tab-separated fields for scripts:
 
 ```console
@@ -407,11 +412,12 @@ WireGuard is a kernel module plus the `wg` and `wg-quick` tools you already inst
 is no server process to package, so deploying WireGuard means choosing how a host runs
 `wg-quick`. [Bring It Up](#bring-it-up) covers the systemd path, which most hosts use.
 
-This manual has no Helm chart or Kubernetes manifest option. A WireGuard interface belongs
-to the host's network namespace, not to a pod. Larger fleets that need WireGuard between
-Kubernetes nodes run it on the hosts through a coordinator, as described in
-[Choosing a Mesh Coordinator](#choosing-a-mesh-coordinator), not as a workload inside the
-cluster.
+This manual demonstrates host-level deployment and a Compose lab, and has no Helm chart or
+Kubernetes manifest option. WireGuard can also run in a pod's network namespace or in a
+privileged host-network deployment, but that needs its own Kubernetes design for
+capabilities, routing and lifecycle. Larger fleets that need WireGuard between Kubernetes
+nodes usually run it on the hosts through a coordinator, as described in
+[Choosing a Mesh Coordinator](#choosing-a-mesh-coordinator).
 
 ### With Docker Compose
 
@@ -443,7 +449,7 @@ services:
     sysctls:
       - net.ipv4.conf.all.src_valid_mark=1
     healthcheck:
-      test: ["CMD", "wg", "show"]
+      test: ["CMD", "wg", "show", "wg0"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -456,8 +462,10 @@ volumes:
 and the `/lib/modules` mount let the container load the WireGuard and iptables kernel
 modules when the host has not loaded them. The image marks both as optional, so you can
 drop them on a host that already has the modules loaded, as [Install](#install) describes.
-The `PEERS` variable makes the image generate that many peer configurations into the named
-volume on first start. Read them from there rather than writing `[Peer]` blocks by hand
+The health check names `wg0` because `wg show` with no interface exits successfully even
+when no interface exists. It checks only that the interface is up; the handshake and traffic
+checks below verify the tunnel end to end. The `PEERS` variable makes the image generate that
+many peer configurations into the named volume on first start. Read them from there rather than writing `[Peer]` blocks by hand
 inside the container.
 
 Start the container:
@@ -627,10 +635,15 @@ which is not in the RFC 1918 private ranges (`10.0.0.0/8`, `172.16.0.0/12` and
 a relay server, if you use a coordinator). Neither was on the allow list.
 
 An outbound filter on a WireGuard node must allow, at minimum, loopback, established flows,
-the overlay range and the WireGuard port. This `nftables` file shows the shape:
+the overlay range and the WireGuard port. This `nftables` file shows the shape. It replaces
+only its own `egress` table: the first two lines create the table if it is missing and then
+delete it, so reloading the file never duplicates rules. It does not use `flush ruleset`,
+which would also remove the host's input filtering, forwarding policy and NAT rules,
+including rules that Docker or a coordinator added:
 
 ```text
-flush ruleset
+table inet egress
+delete table inet egress
 
 table inet egress {
   chain out {
@@ -734,8 +747,11 @@ $ sudo wg show wg0 listen-port
 ```
 
 Watch for handshake packets that arrive on the far side while you send traffic from the
-near side. If no packets arrive, the cause is the underlay or a firewall. If packets arrive
-and get no reply, the cause is the keys:
+near side. If no packets arrive, check the endpoint and the underlay path. If packets arrive
+and get no reply, check the receiving interface and UDP port, the host firewall's counters
+and the keys: `tcpdump` sees packets before the host firewall does, so a capture alone does
+not prove that WireGuard received them. If the far side sends replies that never reach the
+initiator, check the return path:
 
 ```console
 $ sudo tcpdump -ni any udp port 51820
@@ -837,7 +853,8 @@ unreachable.
 
 Editing the file changes nothing until you apply it. `wg syncconf` updates peers and keys
 but not routes, and `SaveConfig = true` can overwrite your edit on the next shutdown.
-Compare what the kernel holds with what the file says:
+Compare what the kernel holds with what the file says. The output includes the private key, so
+do not paste it anywhere shared:
 
 ```console
 $ sudo wg showconf wg0
@@ -869,12 +886,13 @@ Coordinators solve this with three methods, tried in order:
    enterprise NATs.
 3. **Relay**, when hole punching fails. Traffic passes through a relay server and stays
    encrypted end to end, at the cost of extra latency and relay bandwidth. Hole punching
-   fails behind symmetric NAT (a NAT that picks a new outside port for each destination, so
-   the address the third party saw is useless to the peer), behind carrier-grade NAT, behind
-   strict firewalls, and where UDP is blocked.
+   can fail behind symmetric NAT (a NAT that picks a new outside port for each destination,
+   so the address the third party saw is useless to the peer), with strict filtering, without
+   hairpin support where both peers sit behind the same NAT, and where UDP is blocked.
+   Carrier-grade NAT can add these constraints, but it does not guarantee failure.
 
-Cellular and satellite links commonly sit behind carrier-grade NAT. For those sites, plan
-relays as a normal path, not a rare fallback. [The Networking
+Cellular and satellite links commonly sit behind carrier-grade NAT. Test direct connectivity
+from each such site, and keep relays available as a normal path, not a rare fallback. [The Networking
 manual](/docs/networking/#detecting-carrier-grade-nat) shows how to detect carrier-grade
 NAT.
 
@@ -939,8 +957,8 @@ These commands read state and change nothing:
 | `sudo wg show wg0 public-key` | This interface's own public key |
 | `sudo wg show wg0 allowed-ips` | Prefixes each peer may use |
 | `sudo wg show wg0 persistent-keepalive` | Keepalive interval per peer |
-| `sudo wg show wg0 dump` | Everything, tab separated |
-| `sudo wg showconf wg0` | Live configuration in file format |
+| `sudo wg show wg0 dump` | Everything, tab separated; includes the private and preshared keys |
+| `sudo wg showconf wg0` | Live configuration in file format; includes the private and preshared keys |
 | `ip route get <address>` | Interface the kernel uses for an address |
 | `sudo tcpdump -ni any udp port 51820` | Watch handshake and tunnel packets on the underlay |
 | `ping -M do -s 1472 -c 3 <endpoint>` | Underlay MTU probe for a 1500-byte path |

@@ -10,7 +10,7 @@ Download the [Choosing Your Automation Layer PDF](/field-manuals/automation_laye
 
 ## About This Manual
 
-This manual helps you decide which automation tool owns which layer of a platform, and how the tools pass work to each other. It covers the layers of a platform, the two styles of automation, what each common tool does well and where it causes pain (Terraform and OpenTofu, Pulumi, Ansible, Crossplane, Helm with a GitOps controller, Cluster API, cloud-init and image builders such as Packer), a decision table, a worked example, the hand-off points between tools, anti-patterns, migration paths, and the failures that come from two tools touching the same thing. It does not teach any one tool. Each tool has its own manual, linked at first mention, and this manual sends you there for commands. It is for platform engineers who are building a platform or untangling one that grew without a plan. Read [the Platform Engineering manual](/docs/platform_engineering/) first if layers and reconciliation are new to you. To pick tools now, go to [Pick a Tool for Each Layer](#pick-a-tool-for-each-layer). If two tools are already fighting, go to [When It Breaks](#when-it-breaks).
+Choose one owner for each platform resource, then define how its outputs reach the next layer. This manual compares the tools that can own a layer (Terraform and OpenTofu, Pulumi, Ansible, Crossplane, Helm with a GitOps controller, Cluster API, cloud-init and image builders such as Packer), works through a small site, and shows how to change owners without deleting live resources. It does not teach any one tool: each has its own manual, linked at first mention, and this manual sends you there for commands. It is for platform engineers who are building a platform or untangling one that grew without a plan. Read [the Platform Engineering manual](/docs/platform_engineering/) first if layers and reconciliation are new to you. To pick tools now, go to [Pick a Tool for Each Layer](#pick-a-tool-for-each-layer). If two tools are already fighting, go to [When It Breaks](#when-it-breaks).
 
 It was checked against official documentation, release pages and license files on 2026-12-12, for these versions: **Terraform 1.17.3** (released 2026-12-02), **OpenTofu 1.13.11** (2026-11-30), **Pulumi CLI 3.280.0** (2026-12-09), **ansible-core 2.22.1** (2026-11-30), **Crossplane 2.5.0** (2026-11-24), **Helm 4.3.3** (2026-12-06), **Argo CD 3.6.6** (2026-12-10), **Flux 2.10.2** (2026-12-10), **Cluster API 1.15.0** (2026-12-08), **Packer 1.16.3** (2026-11-25) and **cloud-init 26.2.1** (2026-12-10). CNCF (Cloud Native Computing Foundation) levels on cncf.io that day: Helm, Argo, Flux and Crossplane are graduated, and OpenTofu is sandbox. Cluster API is a Kubernetes subproject. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
@@ -79,7 +79,7 @@ Each tool below gets the same short profile: what it is good at, where it hurts,
 
 - **Good at:** infrastructure with a lot of repetition or logic, written by a team of software engineers. You get loops, functions, type checking and your normal test framework.
 - **Hurts when:** the people who maintain the infrastructure are not programmers, or when a reviewer must understand a program to know what it will create. A preview still shows the result, but the code can hide it behind functions.
-- **State and drift:** like Terraform, with stacks (one deployed copy of a project) and a backend. `pulumi preview --expect-no-changes` fails when changes are pending, and `pulumi refresh --preview-only` reports drift without saving it.
+- **State and drift:** like Terraform, with stacks (one deployed copy of a project) and a backend. `pulumi refresh --preview-only` shows the differences between recorded state and the live resources without saving them, and `pulumi preview --refresh --expect-no-changes` fails when the program would change the refreshed infrastructure.
 - **Skills:** a programming language, its package manager, and Terraform-style state concepts.
 - **License:** the CLI, engine, SDKs and providers are Apache 2.0. Pulumi Cloud, the hosted state and policy service, is commercial. [Licensing](/docs/pulumi/#licensing-what-is-open-source-and-what-is-not) has the full split.
 - **Air-gapped fit:** workable. Use a self-managed backend (a local path or an S3-compatible server), and carry language packages and provider plugins in. You carry two dependency trees: the provider plugins and your language's packages.
@@ -112,7 +112,7 @@ Each tool below gets the same short profile: what it is good at, where it hurts,
 
 - **Good at:** everything inside a cluster: platform services and applications. Git history becomes the deploy history, and a revert is a commit.
 - **Hurts when:** you need ordered, one-time steps such as a database migration, or when the controller must also manage the cluster it runs on before that cluster exists. Something else must create the cluster and install the controller first.
-- **State and drift:** Git holds the desired state. Helm stores each release's history in Secrets in the cluster. The controller compares rendered objects with the cluster and reverts drift when self-heal (Argo CD) or the default apply policy (Flux) is on.
+- **State and drift:** Git holds the desired state. The two controllers use Helm differently. Flux's Helm controller installs real Helm releases, and Helm stores each release's history in Secrets in the cluster. Argo CD only renders the chart with Helm and manages the resulting objects itself through an `Application`, so no Helm release exists. Argo CD corrects live drift when automated self-heal is on. Flux Kustomizations reconcile the fields they manage, but a Flux `HelmRelease` corrects drift in the chart's objects only when you set `spec.driftDetection.mode: enabled`.
 - **Skills:** Kubernetes objects, Helm values, Git workflow, and the controller's own objects (an Argo CD `Application`, a Flux `Kustomization` or `HelmRelease`).
 - **License:** Helm, Argo CD and Flux are Apache 2.0, and all three are CNCF graduated projects.
 - **Air-gapped fit:** good with a Git server and registry inside the network. [The Zarf manual](/docs/zarf/) covers carrying charts and images across the gap.
@@ -176,7 +176,7 @@ This example puts the table to work on one realistic platform, so you can see ea
 | Hypervisor resources | OpenTofu with the `bpg/proxmox` provider | Network bridges, storage pools, API tokens and roles, the management cluster VMs, DNS records | These change rarely, and a reviewed plan protects the whole site |
 | Node image | image-builder (Packer and Ansible) | A cloud-init-enabled VM template with the Kubernetes packages | Cluster API needs a template, and a tested image means nodes start without drift |
 | Clusters | Cluster API with the Proxmox provider, in a small management cluster | The production and staging clusters, their machines and versions | Failed nodes are replaced and upgrades roll without a person running commands |
-| Platform services and applications | Flux with Helm charts from a Git server on the site | Ingress, certificates, monitoring, secrets sync, and every application | Every in-cluster change is a reviewed commit, and Flux reverts hand edits |
+| Platform services and applications | Flux with Helm charts from a Git server on the site | Ingress, certificates, monitoring, secrets sync, and every application | Every in-cluster change is a reviewed commit, and Flux reverts hand edits because each `HelmRelease` sets `spec.driftDetection.mode: enabled` |
 
 The OpenTofu and Ansible runs are one-shot, so the site also runs scheduled drift checks: `tofu plan -detailed-exitcode` every night and `ansible-playbook --check --diff` every week, with an alert on any change. Cluster API and Flux reconcile continuously.
 
@@ -187,7 +187,7 @@ Each arrow in the platform is a hand-off of data, and you can name the format of
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/automation_layer-light.svg" alt="The worked example site, one tool per layer, joined by hand-offs of data. On the hosts, the provisioning system hands the server names to Ansible as a static inventory file. On the hypervisor, OpenTofu hands its outputs to Ansible as an inventory and to Cluster API as a variables file. image-builder hands Cluster API the VM template name. Cluster API stores each new cluster's kubeconfig in a Secret, which a bootstrap job reads once to install Flux. Flux then deploys platform services and applications from Git commits only. Ansible and OpenTofu run one-shot, with weekly and nightly drift checks; Cluster API and Flux reconcile continuously." width="760" height="480" loading="lazy" />
   <img class="fig-d" src="/diagrams/automation_layer-dark.svg" alt="" aria-hidden="true" width="760" height="480" loading="lazy" />
-  <figcaption>Every arrow carries data, such as an inventory file, a variables file, a template name or a Secret, and each layer has exactly one owning tool. The one-shot tools get scheduled drift checks; Cluster API and Flux correct drift on their own.</figcaption>
+  <figcaption>Every arrow carries data, such as an inventory file, a variables file, a template name or a Secret, and each layer has exactly one owning tool. The one-shot tools get scheduled drift checks; Cluster API and Flux reconcile continuously.</figcaption>
 </figure>
 
 | From | To | What Passes | How |
@@ -199,7 +199,7 @@ Each arrow in the platform is a hand-off of data, and you can name the format of
 | Cluster API | Flux | Access to each new workload cluster | Cluster API stores each workload cluster's kubeconfig in a Secret named `<cluster-name>-kubeconfig`; the bootstrap job reads it once to install Flux |
 | Flux | Applications | Everything after bootstrap | Git commits only |
 
-**Secrets never travel through these hand-offs.** OpenTofu stores every value in its state file, and `tofu output -json` prints values marked `sensitive` in plain text. Put secrets in a secret store instead. The tool that creates a secret writes it to the store, and every consumer reads it from the store: OpenTofu through a data source or an ephemeral resource (an ephemeral value never reaches state or plan files; Terraform 1.10 and OpenTofu 1.11 added them), Ansible through a lookup plugin, and clusters through the External Secrets Operator. [The Secrets manual](/docs/secrets/) covers the store and the operator.
+**Keep secret values out of the committed outputs and inventory files.** OpenTofu stores every value in its state file, and `tofu output -json` prints values marked `sensitive` in plain text. The kubeconfig that Cluster API hands to the bootstrap job is itself a credential, so restrict who can read that Secret. Put other secrets in a secret store. The tool that creates a secret writes it to the store, and every consumer reads it from the store: OpenTofu through an ephemeral resource or a write-only argument where the provider supports one (an ephemeral value never reaches state or plan files; Terraform 1.10 and OpenTofu 1.11 added ephemeral resources), Ansible through a lookup plugin, and clusters through the External Secrets Operator. An ordinary data source can read the store too, but OpenTofu saves the value it reads in state, so protect the state wherever that happens. [The Secrets manual](/docs/secrets/) covers the store and the operator.
 
 **The GitOps controller needs exactly one bootstrap.** Something outside the cluster must install Flux or Argo CD the first time. Use one tool for that, one time: `flux bootstrap`, a pipeline job, or a single Terraform `helm_release` as [Manage a Helm Release From Terraform](/docs/terraform/#manage-a-helm-release-from-terraform) shows. After that, the controller manages its own upgrades from Git, and the bootstrapping tool must stop managing it.
 
@@ -209,7 +209,7 @@ On a cloud account, the provider owns the machines and firmware, so the first ro
 
 ## Deploy the Automation Layers
 
-This manual has no software of its own to deploy. It is a set of decisions, and each tool it covers has its own install or deploy section. Kubernetes with Helm, Kubernetes with manifests and Docker Compose do not apply to the manual itself. Deploy each tool from its own manual:
+Use the installation guide linked below for each tool. The lab after the table demonstrates an OpenTofu to Ansible inventory hand-off without a cloud account.
 
 | Tool | Where to Deploy It From |
 | --- | --- |
@@ -375,10 +375,10 @@ The same rule applies to the Cluster API management cluster: build it from outsi
 
 Teams change owners as a platform grows: Ansible-built VMs move to OpenTofu, `helm install` commands move to GitOps, Terraform moves to OpenTofu. Every safe move follows the same four steps, whatever the tools:
 
-1. **Adopt in the new tool without changing anything.** Import the existing resource, or declare it read-only. Confirm the new tool's plan or diff shows no changes.
+1. **Pause the old tool and adopt in the new tool without changing anything.** Stop the old tool's scheduled applies or syncs so only one tool can write. Import the existing resource into the new tool, or declare it read-only, and confirm the new tool's plan or diff shows no changes.
 2. **Hand over the hand-offs.** Point downstream consumers (outputs, inventory, Git paths) at the new tool.
-3. **Release from the old tool without deleting.** Every tool has a "forget" action. Use it, never a delete.
-4. **Run both tools' drift checks.** The old tool shows nothing to manage and the new tool shows no changes.
+3. **Release from the old tool without deleting.** Every tool has a "forget" action. Use it, never a delete, and remove the old declaration in the same reviewed change. A Terraform `removed` block with `destroy = false` does both; `state rm` alone leaves a declaration that the next run creates again. Confirm the old tool's plan neither creates nor deletes the resource.
+4. **Enable writes in the new tool and run both tools' drift checks.** The old tool shows nothing to manage and the new tool shows no changes.
 
 Step 3 is where data is lost. Removing a resource block from Terraform, a Git file from a pruning GitOps controller, or an object from Crossplane deletes the real thing unless you release it first.
 
@@ -386,9 +386,10 @@ Step 3 is where data is lost. Removing a resource block from Terraform, a Git fi
 | --- | --- | --- | --- |
 | Terraform | OpenTofu | `tofu init`, then `tofu plan` shows no changes; the state format is shared | Nothing to release; stop running `terraform`. [The Terraform manual](/docs/terraform/#terraform-and-opentofu) lists the features that block a move back |
 | Terraform or OpenTofu | Pulumi | `pulumi import --from terraform ./terraform.tfstate`; `pulumi convert --from terraform` translates HCL to code | `terraform state rm <addr>` or a `removed` block, as in [Stop Managing a Resource Without Deleting It](/docs/terraform/#stop-managing-a-resource-without-deleting-it) |
-| Terraform or OpenTofu | Crossplane | `crossplane.io/external-name` with `managementPolicies: ["Observe"]`, then `["*"]` | `terraform state rm <addr>` |
+| Terraform or OpenTofu | Crossplane | `crossplane.io/external-name` with `managementPolicies: ["Observe"]`, then `["*"]` | A `removed` block, or `terraform state rm <addr>` and the block's deletion in one change |
 | Ansible cloud modules | OpenTofu | `import` blocks, as in [Adopt an Existing Resource](/docs/terraform/#adopt-an-existing-resource) | Delete the Ansible tasks; Ansible kept no state, so there is nothing else to release |
-| Manual `helm install` or Terraform `helm_release` | Flux or Argo CD | A `HelmRelease` or `Application` with the same release name and namespace | `terraform state rm` for a `helm_release`; nothing for a manual install |
+| Manual `helm install` or Terraform `helm_release` | Flux | A `HelmRelease` with the same release name and namespace, so Flux takes over the existing Helm release | `terraform state rm` for a `helm_release`, with the block deleted in the same change; nothing for a manual install |
+| Manual `helm install` or Terraform `helm_release` | Argo CD | An `Application` with the same values, whose rendered objects match the live ones by kind, name and namespace; `argocd app diff <app>` shows no changes, and you have reviewed how Argo CD runs the chart's Helm hooks | Retire the old Helm owner in a documented change: `terraform state rm` and the block's deletion for a `helm_release`; for a manual install, stop running `helm upgrade`. Do not run `helm uninstall`, which deletes the live objects |
 | Argo CD or Flux | Another owner | The new owner's import or adopt step | `argocd app delete <app> --cascade=false`; in Flux, the `kustomize.toolkit.fluxcd.io/prune: disabled` annotation before you remove the file from Git |
 | Hand-built nodes | Images and Cluster API | New nodes from the image join beside the old ones | Drain and delete the old nodes one at a time |
 
@@ -398,9 +399,9 @@ Move one layer at a time, and finish each move. A half-finished move leaves two 
 
 Once each layer has one owner, operations come down to five habits.
 
-**Check drift on a schedule for every one-shot tool.** The continuous tools report drift in their own status. The one-shot tools report it only when run. Run their dry-run modes from a scheduled pipeline job and alert on any change: `tofu plan -detailed-exitcode` (exit code 2 means changes), `pulumi preview --expect-no-changes`, and `ansible-playbook <playbook>.yml --check --diff`. [Drift: Detect, Then Decide Who Acts](/docs/platform_engineering/#drift-detect-then-decide-who-acts) explains which drift a tool may correct automatically and which a person must review.
+**Check drift on a schedule for every one-shot tool.** The continuous tools report drift in their own status. The one-shot tools report it only when run. Run their dry-run modes from a scheduled pipeline job and alert on any change: `tofu plan -detailed-exitcode` (exit code 2 means changes), `pulumi preview --refresh --expect-no-changes` (fails when the program would change the refreshed infrastructure), and `ansible-playbook <playbook>.yml --check --diff`. To see only how the live resources differ from Pulumi's recorded state, run `pulumi refresh --preview-only` instead. A non-zero exit can also mean an API or credential failure, so read the output before you treat it as drift. [Drift: Detect, Then Decide Who Acts](/docs/platform_engineering/#drift-detect-then-decide-who-acts) explains which drift a tool may correct automatically and which a person must review.
 
-**Upgrade from the bottom up, one layer per change.** A layer's tool can break the layer above it, so change the lower layer first and confirm the layer above still reconciles. For example, upgrade the hypervisor provider in OpenTofu and confirm the plan is empty, then upgrade Cluster API, then the GitOps controller. One change per layer keeps a failure easy to trace.
+**Choose the upgrade order from each component's compatibility matrix and migration guide.** A lower layer's tool can break the layer above it, and an upper-layer controller can also need an upgrade before a lower-layer API changes. A bottom-up order works when the existing upper layers support each intermediate version: for example, upgrade the hypervisor provider in OpenTofu and confirm the plan is empty, then upgrade Cluster API, then the GitOps controller. Change one independently verifiable layer at a time where possible, so a failure stays easy to trace.
 
 **Keep the recovery path below the layer it repairs.** The tool that rebuilds a cluster must not run in that cluster. The OpenTofu state for a network must not live in storage that only that network can reach. The Git server that Flux reads from must not run only in the cluster Flux deploys. Draw the path you would use to rebuild the site from nothing, and check that each step needs only the layers below it.
 
@@ -444,7 +445,7 @@ Find the continuous owner. For a Kubernetes object, the managed-fields command i
 $ kubectl get managed -A
 ```
 
-Fix: make the change in the owner's declaration (a Git commit for Flux or Argo CD, the managed resource for Crossplane) and remove the resource from Terraform with `state rm` or a `removed` block. For an autoscaled field, add it to `ignore_changes` in Terraform.
+Fix: make the change in the owner's declaration (a Git commit for Flux or Argo CD, the managed resource for Crossplane) and remove the resource from Terraform with a `removed` block, or with `state rm` and the block's deletion in the same change. For an autoscaled field, add it to `ignore_changes` in Terraform.
 
 ### A Hand Fix Disappeared After the Next Run
 
@@ -543,7 +544,7 @@ Fix: restore from backup ([the Backup and Recovery manual](/docs/backup_recovery
 | Tool | Command | Drift Signal |
 | --- | --- | --- |
 | OpenTofu or Terraform | `tofu plan -detailed-exitcode` | Exit code 2 |
-| Pulumi | `pulumi preview --expect-no-changes` | Non-zero exit |
+| Pulumi | `pulumi preview --refresh --expect-no-changes` | Non-zero exit; read the output, because API and credential errors also exit non-zero |
 | Ansible | `ansible-playbook <playbook>.yml --check --diff` | `changed` count in the recap |
 | Argo CD | `argocd app diff <app>` | Exit code 1 |
 | Flux | `flux diff kustomization <name> --path <dir>` | Exit code 1 |
@@ -553,7 +554,7 @@ Fix: restore from backup ([the Backup and Recovery manual](/docs/backup_recovery
 
 | Tool | Command or Setting |
 | --- | --- |
-| Terraform or OpenTofu | `tofu state rm <addr>`, or a `removed` block with `lifecycle { destroy = false }` |
+| Terraform or OpenTofu | A `removed` block with `lifecycle { destroy = false }`, or `tofu state rm <addr>` while applies are paused and the block's deletion in the same change |
 | Argo CD | `argocd app delete <app> --cascade=false` |
 | Flux | `kustomize.toolkit.fluxcd.io/prune: disabled` on the object |
 | Crossplane | `managementPolicies` without `Delete`, for example `["Observe"]` |

@@ -9,7 +9,7 @@ sidebar:
 Download the [ADRs and Design Docs PDF](/field-manuals/adrs_design_docs.pdf) for offline use, the [EPUB](/field-manuals/epub/adrs_design_docs.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#architecture-decisions-adrs-and-design-docs-field-manual).
 
 :::tip
-**Write an ADR when** a decision is significant, hard to reverse, affects more than one team, or is likely to be questioned later. Skip it when one pull request can undo the choice.
+**Write an ADR when** a decision is significant, hard to reverse, affects more than one team, or is likely to be questioned later. Skip it for routine choices that an accepted ADR or a coding standard already governs.
 
 **The five-line minimum.** A title, a status, the context, the decision and its consequences:
 
@@ -51,7 +51,7 @@ Too few records and the team forgets; too many and nobody reads them. Write an A
 - **Cross-team.** Other teams must build on it. Which tool owns each platform layer is a typical case ([the Choosing Your Automation Layer manual](/docs/automation_layer/#one-owner-per-resource)).
 - **Likely to be questioned.** It goes against common practice, a new hire would challenge it, or an auditor will ask why.
 
-Skip the ADR when one pull request can reverse the choice, a coding standard already answers it, or no reasonable alternative exists. A formatter setting needs a good commit message, not an ADR.
+Skip a separate ADR when an accepted decision or a coding standard already governs the choice, or no reasonable alternative exists. A formatter setting needs a good commit message, not an ADR. Ease of reverting is not the test on its own: a one-line change to an authentication policy can be undone in one pull request and still deserve a record, because its consequences are significant and reach other teams.
 
 ### Record a Deliberate No
 
@@ -383,7 +383,7 @@ A CI check rejects a deploy manifest whose image has no `@sha256:` digest.
 
 ## Deploy ADRs in a Repository
 
-ADRs are files in a repository, not a running service, so there is no software to deploy, and Kubernetes with Helm, Kubernetes with manifests and Docker Compose do not apply. You set up a folder, a template, a generated index, and a check that fails a pull request when an ADR is not numbered, has no status, or is superseded by a missing ADR. You need Git and Python 3, and for CI, actionlint and a GitHub repository.
+ADRs are files in a repository, not a running service. Add an ADR folder, a template, a generated index and a CI check. The check fails a pull request when an ADR is not numbered, has no status, or is superseded by a missing ADR. You need Git and Python 3; the GitHub Actions example also uses actionlint and a GitHub repository.
 
 ### Lay Out the Repository
 

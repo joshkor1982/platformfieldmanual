@@ -98,8 +98,8 @@ the service is reachable. One does not prove the next.
 Skip this section if you use the hosted service; everything after it works the same against
 either. Self-hosting puts management, signal, relay, the dashboard and the identity provider
 under your control. That matters for a site that must keep working without internet access.
-NetBird's official self-hosting path is Docker Compose. For Kubernetes there is only a
-community Helm chart, and there are no plain manifests.
+NetBird's official self-hosting path is Docker Compose. This manual covers that official
+Compose installer and, for Kubernetes, a community Helm chart.
 
 ### On Kubernetes With Helm
 
@@ -128,12 +128,6 @@ Confirm the pods are running:
 ```console
 $ kubectl -n netbird get pods
 ```
-
-### On Kubernetes With Manifests
-
-There is no manifest install. Neither NetBird nor a community project ships plain Kubernetes
-manifests for the control plane. Use the community Helm chart above or the official Compose
-installer below.
 
 ### With Docker Compose
 
@@ -611,8 +605,9 @@ and the peer groups that should use them (its distribution groups). A nameserver
 **match domains**, such as `example.com`, handles only those domains and their subdomains.
 One without match domains is a **primary** and handles everything else. A peer without a
 primary keeps its original DNS. If the resolver sits on a private network, the clients also
-need a network resource for its address and a policy that allows UDP 53, or they cannot reach
-it.
+need a network resource for its address and a policy that allows both UDP 53 and TCP 53 to
+that address only, or they cannot reach it. DNS falls back to TCP for large answers, so a
+UDP-only policy can pass a simple test and still fail.
 
 Check the resolver choices on a systemd-resolved host:
 
@@ -632,6 +627,12 @@ Ask the lab resolver directly:
 $ dig @192.0.2.53 app.example.com A
 ```
 
+Ask it again over TCP, so a UDP-only success does not hide a missing TCP 53 allowance:
+
+```console
+$ dig +tcp @192.0.2.53 app.example.com A
+```
+
 If the direct query succeeds but normal resolution fails, check the match domains and the
 host's resolver integration. If both fail, check that the client can reach the resolver and
 that the zone holds the record before you change the application. Do not leave a hosts-file
@@ -642,7 +643,8 @@ Linux resolves names, see
 
 ## Tell Direct From Relayed Connections
 
-DNS and policy decide whether traffic is allowed; the connection type decides how it travels.
+DNS resolves the destination, policy controls access, and the connection type shows whether
+the tunnel is direct or relayed.
 A relayed connection is a working path, not a failed policy. Restricted NAT or blocked UDP
 prevents a direct tunnel, and the relay still carries encrypted traffic.
 
@@ -913,9 +915,16 @@ Then ask the resolver directly:
 $ dig @192.0.2.53 app.example.com A
 ```
 
+Repeat the direct query over TCP:
+
+```console
+$ dig +tcp @192.0.2.53 app.example.com A
+```
+
 A direct success points at match domains or the host's resolver integration. A direct failure
-points at resolver reachability (a missing network resource or a UDP 53 policy) or the zone
-itself.
+points at resolver reachability (a missing network resource, or a policy without UDP 53 or
+TCP 53) or the zone itself. A success over UDP with a failure over TCP means the policy lacks
+TCP 53.
 
 ### A Routed Resource Is Unreachable
 
@@ -939,9 +948,10 @@ Established tunnels may keep working for a while. Test them before you assume th
 ### A Setup Key Is Rejected
 
 Confirm the management URL points at the right account. Then check the key's expiry, usage
-limit and revocation state in the dashboard. A key file with a trailing newline, or the wrong
-key copied, produces the same error, so compare it with the dashboard value through your
-secret process.
+limit and revocation state in the dashboard. Confirm that the key file holds the intended key
+and nothing else besides whitespace; this client version strips a normal trailing newline. The
+wrong key copied produces the same error, so compare it with the dashboard value through your
+secret process before you replace the key.
 
 ### The Dashboard Shows Two Peers for One Machine
 
@@ -1033,6 +1043,10 @@ selection or service state need the preparation in their sections.
   masquerading, high availability and the exit-node exception.
 - [Internal DNS servers](https://docs.netbird.io/manage/dns/internal-dns-servers): nameserver
   groups, match domains and resolver reachability.
+- [Implement zero trust: DNS for routed networks](https://docs.netbird.io/use-cases/security/implement-zero-trust#53-dns-for-routed-networks):
+  resolver access over both UDP and TCP 53.
+- [Setup key file loader at v0.85.0](https://github.com/netbirdio/netbird/blob/v0.85.0/client/cmd/root.go#L458):
+  the client trims whitespace from a setup key file.
 - [Ports and firewalls](https://docs.netbird.io/about-netbird/ports-and-firewalls): client
   egress and relay fallback.
 - [Self-hosted quickstart](https://docs.netbird.io/selfhosted/selfhosted-quickstart):

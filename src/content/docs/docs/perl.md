@@ -307,10 +307,10 @@ Join lines that continue on an indented next line. With `-0777` the whole file i
 $ perl -0777 -pe 's/\n\s+/ /g' app.log
 ```
 
-Edit every `.conf` file in the current directory in place, keeping a backup of each:
+Edit every `.conf` file in the current directory in place, keeping a backup of each. The pattern matches the address only as the whole value of a `key value` line, so `127.0.0.10` and comments stay unchanged; [Lab 4](#lab-4-edit-a-file-in-place-with-a-backup) shows why that matters:
 
 ```console
-$ perl -i.bak -pe 's/127\.0\.0\.1/host.example.test/g' *.conf
+$ perl -i.bak -pe 's/^(\w+\s+)127\.0\.0\.1$/${1}host.example.test/' *.conf
 ```
 
 An `END { }` block runs once after the last input line, which is where totals and summaries print. A `BEGIN { }` block runs once before the first line, for a header or a starting value.
@@ -388,13 +388,15 @@ Platform scripts often call other programs. Perl has two common ways to do it. `
 Pass `system` a list of arguments, not one string. With a list, Perl runs the program directly, with no shell. A file name that contains spaces or `;` is passed as one argument and cannot run a second command.
 
 ```perl
-my $rc = system("tar", "-czf", "backup.tar.gz", $dir);
+my $rc = system("tar", "-czf", "backup.tar.gz", "--", $dir);
 if ($rc != 0) {
-    die "tar failed with exit code ", $? >> 8, "\n";
+    die "cannot run tar: $!\n"                  if $rc == -1;
+    die "tar killed by signal ", $rc & 127, "\n" if $rc & 127;
+    die "tar failed with exit code ", $rc >> 8, "\n";
 }
 ```
 
-After `system` or backticks, the variable `$?` holds the raw wait status. Shift it right by eight bits (`$? >> 8`) to get the command's exit code. `system` returns the same value, so `0` means success.
+After `system` or backticks, the variable `$?` holds the raw wait status, and `system` returns the same value, so `0` means success. Decode a failure in order. `-1` means the program never ran, and `$!` says why. Otherwise the low seven bits (`$? & 127`) hold the signal that killed the command, if one did. Only when both are clear does `$? >> 8`, the status shifted right by eight bits, give the command's exit code. A command killed by `SIGTERM` has an exit code field of `0`, so reporting `$? >> 8` alone would print "exit code 0" for a failure. The `--` marks the end of tar's options, so a directory name that starts with `-` is not read as an option.
 
 ```perl
 my $out = `uname -r`;
@@ -418,7 +420,7 @@ REPORT
 
 ### Split, Join and Format Records
 
-`split` turns a string into a list at each match of a pattern. `join` turns a list back into a string with a separator between items. Together they reshape delimited records. `sprintf` formats values into a string with C-style templates, and `printf` prints the formatted result.
+`split` turns a string into a list at each match of a pattern. `join` turns a list back into a string with a separator between items. Together they reshape simple delimited records, such as the unquoted comma-separated line below. Real CSV can quote a field that contains a comma or a newline; for that, use a CSV parser such as `Text::CSV` from CPAN. `sprintf` formats values into a string with C-style templates, and `printf` prints the formatted result.
 
 ```perl
 my $csv = "T1,1.02,2.92,radar";
@@ -427,6 +429,8 @@ my $tsv = join "\t", @f;                   # tab-separated
 
 printf "%-8s %8.3f %8.3f\n", $f[0], $f[1], $f[2];
 ```
+
+Without a third argument, `split` removes trailing empty fields: `split /,/, "a,b,"` returns two fields, not three. Pass a negative limit, `split /,/, $str, -1`, when a blank last field matters. Splitting an empty string returns an empty list.
 
 A third argument limits the number of pieces: `split /,/, $csv, 3` returns at most three fields. In the template, `%-8s` is a string padded to 8 characters and aligned left, and `%8.3f` is a number 8 characters wide with three decimals, so the columns line up.
 
@@ -602,7 +606,7 @@ use v5.36;
 
 my (%count, %latency, $total);
 
-while (my $line = <>) {
+while (my $line = <<>>) {
     next unless $line =~
         /\dZ\s+(?<lvl>\w+)\s+node=(?<node>\w+).*latency_ms=(?<ms>\d+)/;
     $count{ $+{lvl} }++;
@@ -620,7 +624,7 @@ say "latency sum by node:";
 printf "  %-8s %6d ms\n", $_, $latency{$_} for sort keys %latency;
 ```
 
-The empty diamond operator `<>` reads from the files named on the command line, or from standard input when there are none, the same as `sed` and `awk`. One regex with named captures pulls three fields from each line, and `next unless` skips any line that does not match. In the sort block, `$a` and `$b` are the two items being compared. The block orders levels by count, highest first. When two counts are equal, `or $a cmp $b` orders them by name, so the output is the same on every run.
+The double diamond operator `<<>>` reads from the files named on the command line, or from standard input when there are none, the same as `sed` and `awk`. It opens each argument as a literal file name. The older single diamond `<>`, which `perl -n` and `perl -p` use, opens arguments with two-argument `open`, so an argument such as `ls|` runs a command; use `<>` only with file names you trust. With `<<>>`, an argument of `-` is a file named `-`, not standard input. One regex with named captures pulls three fields from each line, and `next unless` skips any line that does not match. In the sort block, `$a` and `$b` are the two items being compared. The block orders levels by count, highest first. When two counts are equal, `or $a cmp $b` orders them by name, so the output is the same on every run.
 
 Run it against the fixture:
 
@@ -641,7 +645,7 @@ latency sum by node:
   bravo       532 ms
 ```
 
-Because the script reads with `<>`, it also works at the end of a pipeline with no change:
+Because the script reads with `<<>>`, it also works at the end of a pipeline with no change:
 
 ```console
 $ grep -v INFO sample.log | perl report.pl
@@ -651,16 +655,16 @@ $ grep -v INFO sample.log | perl report.pl
 
 The `-i` flag rewrites a file as Perl reads it. Keep a backup until you have checked the result.
 
-Create a small config file:
+Create a small config file. It holds two lines to change, an address that only starts with the same digits, and a comment:
 
 ```console
-$ printf 'bind 127.0.0.1\npeer 127.0.0.1\n' > node.conf
+$ printf 'bind 127.0.0.1\npeer 127.0.0.1\nallow 127.0.0.10\n# 127.0.0.1 is loopback\n' > node.conf
 ```
 
-Replace the address in place, keeping the original as `node.conf.bak`:
+A bare `s/127\.0\.0\.1/host.example.test/g` would also rewrite `127.0.0.10` to `host.example.test0` and change the comment. Match the address only as the whole value of a `key value` line instead. Replace it in place, keeping the original as `node.conf.bak`:
 
 ```console
-$ perl -i.bak -pe 's/127\.0\.0\.1/host.example.test/g' node.conf
+$ perl -i.bak -pe 's/^(\w+\s+)127\.0\.0\.1$/${1}host.example.test/' node.conf
 ```
 
 Show the result:
@@ -672,6 +676,8 @@ $ cat node.conf
 ```text
 bind host.example.test
 peer host.example.test
+allow 127.0.0.10
+# 127.0.0.1 is loopback
 ```
 
 Compare the backup with the edited file before you delete the backup:
@@ -688,7 +694,7 @@ The labs ran Perl by hand. This section packages a small Perl service and runs i
 
 ### A Minimal Perl Service
 
-For a real HTTP application, [Mojolicious](https://metacpan.org/dist/Mojolicious) is the common choice: one CPAN distribution with a built-in server, routing and JSON handling. The service below avoids any install. It answers a liveness check and a readiness check using only `IO::Socket::INET`, a core module that ships with every Perl. Save it as `trackhealth.pl`:
+For a real HTTP application, [Mojolicious](https://metacpan.org/dist/Mojolicious) is the common choice: one CPAN distribution with a built-in server, routing and JSON handling. Use it for anything you deploy beyond a lab. The service below is a socket exercise that avoids any install. It answers a liveness check and a readiness check using only `IO::Socket::INET`, a core module that ships with every Perl. Save it as `trackhealth.pl`:
 
 ```perl
 #!/usr/bin/perl
@@ -708,25 +714,47 @@ my $server = IO::Socket::INET->new(
 say "listening on :8080";
 
 while (my $client = $server->accept) {
-    my $request_line = <$client>;
-    while (my $header = <$client>) {
-        last if $header =~ /^\r?\n$/;
-    }
-    my ($path) = $request_line =~ m{^GET\s+(\S+)\s+HTTP};
-    my ($status, $body) =
-        $path eq '/healthz' ? ('200 OK', 'ok')
-      : $path eq '/readyz'  ? ('200 OK', 'ready')
-      :                       ('404 Not Found', 'not found');
+    my ($status, $body) = handle($client);
     print {$client} "HTTP/1.1 $status\r\n",
         "Content-Length: ", length($body), "\r\n",
-        "Connection: close\r\n\r\n", $body;
+        "Connection: close\r\n\r\n", $body
+        if defined $status;
     close $client;
+}
+
+# Read one request with a 5-second deadline and an 8 KiB header limit,
+# so a client that never finishes its headers cannot block the loop.
+sub handle ($client) {
+    my ($request_line, $bytes) = (undef, 0);
+    my $ok = eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm 5;
+        $request_line = <$client>;
+        $bytes = length($request_line // '');
+        while (defined $request_line and my $header = <$client>) {
+            $bytes += length $header;
+            die "too large\n" if $bytes > 8192;
+            last if $header =~ /^\r?\n$/;
+        }
+        alarm 0;
+        1;
+    };
+    alarm 0;
+    return ('408 Request Timeout', 'timeout')       if !$ok and $@ eq "timeout\n";
+    return ('431 Request Header Fields Too Large', 'too large') if !$ok;
+    return if !defined $request_line;              # client closed without a request
+    my ($method, $path) = $request_line =~ m{^(\S+)\s+(\S+)\s+HTTP/};
+    return ('400 Bad Request', 'bad request') if !defined $path;
+    return ('405 Method Not Allowed', 'method not allowed') if $method ne 'GET';
+    return $path eq '/healthz' ? ('200 OK', 'ok')
+         : $path eq '/readyz'  ? ('200 OK', 'ready')
+         :                       ('404 Not Found', 'not found');
 }
 ```
 
 The `$| = 1` line matters in a container. When standard output is not a terminal, Perl holds output in a buffer, and `docker logs` shows nothing until the buffer fills.
 
-This server handles one connection at a time. That is enough for a health endpoint that receives light, periodic probe traffic. An application under real load needs Mojolicious or another server that handles many connections; do not scale this pattern up as written.
+This server handles one connection at a time, and the readiness and liveness probes share that one accept loop. Without a bound, a single client that connects and never finishes its headers would stop the loop from answering the probes. The `handle` subroutine bounds each request: `alarm` gives the read a 5-second deadline, the header total is capped at 8 KiB, a client that closes without sending anything gets no reply, and any method other than `GET` gets `405`. A stalled client can still delay a probe by up to the deadline. Treat this as a loopback protocol exercise; an application under real load needs Mojolicious or another server that handles many connections.
 
 ### Containerize It
 
@@ -908,11 +936,11 @@ If you already work in shell, Python or Go, most Perl idioms have a direct equiv
 | Python list, Go slice | A Perl array `@a`, element `$a[0]` |
 | `len(x)` | Scalar context: `my $n = @a` or `scalar @a` |
 | `"".join(list)` | `join "", @list` |
-| `str.split(",")` | `split /,/, $str` |
+| `str.split(",")` | `split /,/, $str, -1` (keeps trailing empty fields; not exact for an empty string) |
 | f-string `f"{x}"` | Double-quoted string interpolation `"$x"` |
 | Python `re`, Go `regexp` | The native match `$s =~ /.../` and `s///` |
 | `json.loads` | `decode_json(...)` from `JSON::PP` |
-| `subprocess.run([...])` | `system("cmd", @args)`, exit code in `$? >> 8` |
+| `subprocess.run([...])` | `system("cmd", @args)`; check `-1` and the signal in `$? & 127` before the exit code in `$? >> 8` |
 | `print(x)` | `say $x` under `use v5.36` |
 
 The difference that most often surprises a Python or Go programmer is context. An array used where Perl expects a scalar gives its length, not its first element and not an error. When a result surprises you, check which context the expression ran in.

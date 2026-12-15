@@ -137,7 +137,7 @@ asyncio.run(main())
 provider.shutdown()  # flush spans before exit
 ```
 
-Save the consumer as `app/consumer.py`. It continues the trace for `orders.` subjects, which your own services publish, and starts a new trace for `partner.orders`, which stands for another organization:
+Save the consumer as `app/consumer.py`. It continues the trace for `orders.` subjects, which your own services publish, and starts a new trace for `partner.orders`, which stands for another organization. The subject split is a lab convention only: the lab broker has no authentication, so any client can publish to `orders.created`. [Do Not Trust Trace Context From Another Organization](#do-not-trust-trace-context-from-another-organization) shows how to make it a real boundary:
 
 ```python
 # consumer.py SECONDS: process orders; continue trusted traces, restart untrusted ones
@@ -211,7 +211,7 @@ ctx = extract(carrier)
 
 ### What the Header Costs on the Wire
 
-On a slow link with small messages, the header is a real cost. In the lab's raw NATS protocol capture, the header block holding only `traceparent` was 82 bytes of a 174-byte message, 47 percent, because the payload was 92 bytes. `tracestate` can add up to 32 entries, and `baggage` grows with whatever services put in it. On constrained links, set `OTEL_PROPAGATORS=tracecontext` so only `traceparent` travels.
+On a slow link with small messages, the header is a real cost. In the lab's raw NATS protocol capture, the header block holding only `traceparent` was 82 bytes of a 174-byte message, 47 percent, because the payload was 92 bytes. `tracestate` can add up to 32 entries, and `baggage` grows with whatever services put in it. On constrained links, set `OTEL_PROPAGATORS=tracecontext` to drop the baggage propagator. That still sends `traceparent`, and `tracestate` too whenever the span carries one, so count those bytes in the link budget. If your policy requires removing `tracestate`, strip it explicitly at the boundary and test that it is gone.
 
 ## Model Producer and Consumer Spans
 
@@ -466,7 +466,7 @@ services:
 
   nats:
     image: nats:2.15.3-alpine
-    command: ["-m", "8222"]
+    command: ["-m", "8222"]    # lab only: no authentication, any client can publish anywhere
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:8222/healthz"]
       interval: 5s
@@ -655,7 +655,7 @@ The proof of propagation is a consumer span whose parent is the producer span, i
 $ docker compose run -d --name tracelab-consumer app consumer.py 40
 ```
 
-Publish ten orders. Each line prints the `traceparent` the producer injected:
+Publish ten orders. Each line prints the `traceparent` the producer injected. Trace IDs are random, so the IDs in your output differ from this example output:
 
 ```console
 $ docker compose run --rm app producer.py orders.created 10
@@ -667,10 +667,16 @@ order-0000 00-a46730bf519b1e19b825a3e50d055801-13b07d8942ee0fee-03
 order-0009 00-5359ef36d5a12d1c75eb0843c81b6cfa-3eea0b1d0d05730c-03
 ```
 
-Read the first trace from the site store through Jaeger's `/api/v3` HTTP API, which returns OTLP JSON. Kind `4` is `PRODUCER` and `5` is `CONSUMER`:
+Copy the trace ID from your `order-0000` line, the 32 hexadecimal characters after `00-`, into a shell variable:
 
 ```console
-$ curl -s http://127.0.0.1:16702/api/v3/traces/a46730bf519b1e19b825a3e50d055801 | jq -c '.result.resourceSpans[].scopeSpans[].spans[] | {name, kind, spanId, parentSpanId, links: [.links[]?.spanId]}'
+$ TRACE_ID=<trace-id-from-order-0000>
+```
+
+Read that trace from the site store through Jaeger's `/api/v3` HTTP API, which returns OTLP JSON. Kind `4` is `PRODUCER` and `5` is `CONSUMER`. The example output continues the example run above:
+
+```console
+$ curl -s http://127.0.0.1:16702/api/v3/traces/$TRACE_ID | jq -c '.result.resourceSpans[].scopeSpans[].spans[] | {name, kind, spanId, parentSpanId, links: [.links[]?.spanId]}'
 ```
 
 ```text
@@ -682,13 +688,19 @@ The consumer span's parent is the producer span `13b07d8942ee0fee`, and it links
 
 ## Keep Errors and Slow Work With Tail Sampling at the Site
 
-The site store keeps everything; the link carries only what is worth its cost. Tail sampling decides after a trace completes, so it can keep every error; [the OpenTelemetry manual](/docs/opentelemetry/#sample-with-an-explicit-loss-budget) covers the processor. At a site, three rules matter.
+The site store keeps everything; the link carries only what is worth its cost. Tail sampling waits `decision_wait` (10 seconds in `collector.yaml`) and then decides from the spans it has received, so it can keep errors that a head sampler would have dropped; [the OpenTelemetry manual](/docs/opentelemetry/#sample-with-an-explicit-loss-budget) covers the processor. At a site, three rules matter.
 
 **Policies combine with OR.** If any policy says sample, the trace is kept, so a `bytes_limiting` policy on its own adds traces; it does not cap the others. To cap only the baseline, put the limit inside an `and` policy with the probabilistic policy, as `collector.yaml` does. Errors stay uncapped, and the queue absorbs a burst of them.
 
 **The `latency` policy measures the whole trace**, from the earliest span start to the latest span end. For messaging, that includes time spent waiting in the broker. In the lab, a `latency` policy at 1000 ms kept 14 of 20 traces: 2 errors, 2 slow orders, and 10 fast orders that waited behind a slow one. The `keep-slow-span` policy tests each span's own duration instead, and kept 5 or 6 traces per run of 20: the errors, the slow orders and the baseline.
 
-**The decision needs every span.** All spans of a trace must reach the same Collector before `decision_wait` ends. A producer at one site and a consumer at another produce two partial traces, each sampled on its own.
+**The decision sees only the spans that arrived in time.** The error policy keeps errors the Collector received before `decision_wait` ended. A consumer span that arrives later, because the message waited in the broker or the consumer was down, is late. While the Collector still holds the decision for its trace, a late span follows that decision and cannot change it: if the producer span alone did not qualify, the late error span is dropped from the link too. Once the decision has aged out of memory, late spans get a new decision of their own and, if kept, arrive centrally as an incomplete trace. Likewise, a producer at one site and a consumer at another produce two partial traces, each sampled on its own. Count late spans that followed an earlier decision from the Collector's own metrics:
+
+```console
+$ curl -s http://127.0.0.1:18888/metrics | grep otelcol_processor_tail_sampling_sampling_late_span_age
+```
+
+A steady rise means `decision_wait` is shorter than your broker delay. Raise it to cover normal delay, and expect errors behind a long delay to reach the central store incomplete or not at all. The site store keeps every span either way.
 
 Read the per-policy counters to see why traces were kept:
 
@@ -712,10 +724,16 @@ With `allow_all_keys: false`, the `redaction` processor removes every attribute 
 - Span names, status messages and link attributes are not touched. Keep payload out of them.
 - `summary: info` adds `redaction.*` count attributes; `debug` also lists removed key names, which can leak information. Use `info` while tuning and `silent` in production.
 
-Compare one error trace in both stores. At the site, every attribute is present:
+Compare one error trace in both stores. Order 3 of every ten fails, so set the variable to the trace ID printed on your `order-0003` line:
 
 ```console
-$ curl -s http://127.0.0.1:16702/api/v3/traces/b71aba55cbe7ad1b2ec35551a854e042 | jq -c '.result.resourceSpans[].scopeSpans[].spans[] | {name, attrs: [.attributes[].key]}'
+$ TRACE_ID=<trace-id-from-order-0003>
+```
+
+Wait at least 10 seconds after the consumer processes it, so tail sampling has decided and the egress pipeline has exported the trace. At the site, every attribute is present:
+
+```console
+$ curl -s http://127.0.0.1:16702/api/v3/traces/$TRACE_ID | jq -c '.result.resourceSpans[].scopeSpans[].spans[] | {name, attrs: [.attributes[].key]}'
 ```
 
 ```text
@@ -850,17 +868,43 @@ $ docker logs tracelab-consumer
 processed order-0000 trace 3a216fea97cf55ca3061803afdbd9bc4
 ```
 
-The consumer recorded a new trace ID. Read that trace:
+The consumer recorded a new trace ID; yours differs from this example output. Copy the ID from your consumer's `processed` line into the variable:
 
 ```console
-$ curl -s http://127.0.0.1:16702/api/v3/traces/3a216fea97cf55ca3061803afdbd9bc4 | jq -c '.result.resourceSpans[].scopeSpans[].spans[] | {name, traceId, parentSpanId, links: [.links[]? | {traceId, spanId}]}'
+$ TRACE_ID=<trace-id-from-processed-line>
+```
+
+Read that trace:
+
+```console
+$ curl -s http://127.0.0.1:16702/api/v3/traces/$TRACE_ID | jq -c '.result.resourceSpans[].scopeSpans[].spans[] | {name, traceId, parentSpanId, links: [.links[]? | {traceId, spanId}]}'
 ```
 
 ```text
 {"name":"process partner.orders","traceId":"3a216fea97cf55ca3061803afdbd9bc4","parentSpanId":null,"links":[{"traceId":"d5da1690373dc97acf19ecac4ad428f5","spanId":"24a6b2906ab6a8bc"}]}
 ```
 
-Your trace starts at your boundary, and the link lets both sides match the message in a joint investigation. Decide trust by source: a subject prefix, a topic, a listener, or the publisher's authenticated identity.
+Your trace starts at your boundary, and the link lets both sides match the message in a joint investigation.
+
+A subject prefix decides trust only if the broker stops a partner from publishing to your subjects. In production, authenticate every publisher and give each one publish permission only on its own subjects, so partner credentials cannot reach `orders.>`. This NATS server configuration does that with two users; [the NATS manual](/docs/nats/) covers accounts and credentials, and the passwords belong in a store from [the Secrets manual](/docs/secrets/):
+
+```text
+authorization {
+  users = [
+    {user: orders, password: "<orders-password>", permissions: {publish: ["orders.>"], subscribe: ["_INBOX.>"]}}
+    {user: partner, password: "<partner-password>", permissions: {publish: ["partner.orders"], subscribe: ["_INBOX.>"]}}
+  ]
+}
+```
+
+Before you treat a subject as trusted, prove the boundary holds. With the [NATS CLI](https://github.com/nats-io/natscli), publish to a trusted subject with the partner's credentials. Replace `nats.example.test` with your broker:
+
+```console
+$ nats --server nats://nats.example.test:4222 --user partner --password '<partner-password>' pub orders.created test
+nats: error: nats: permissions violation: Permissions Violation for Publish to "orders.created"
+```
+
+A `Published` line instead of the violation means partner credentials can enter your trusted branch.
 
 When you finish with the lab, remove it. This deletes the containers, the network and both volumes, with every stored trace and queued span:
 
@@ -912,11 +956,11 @@ $ docker compose down -v
 
 ### Queued Traces Never Arrive After the Link Returns
 
-**Cause:** a permanent failure, such as a rejected token or certificate, so the exporter drops data. Or the backlog drains slower than new data arrives.
+**Cause:** a failure the exporter does not retry, such as a rejected token, so it drops data. Or a failure it keeps retrying, such as an untrusted certificate. Or the backlog drains slower than new data arrives.
 
-**Check:** read the exporter error in the Collector log. `Unauthenticated` or a certificate error is permanent; `Unavailable` is temporary. A queue size that stays flat for an hour with no errors means the budget is too small.
+**Check:** read the gRPC status and the retry or drop message in the Collector log, not only the error text. `Unauthenticated` is not retried, so that data is gone. `Unavailable` and `DeadlineExceeded` are retried, and a failed TLS handshake, such as `x509: certificate signed by unknown authority`, usually arrives as `Unavailable`: the data waits in the queue. A queue size that stays flat for an hour with no errors means the budget is too small.
 
-**Fix:** correct the credential, or raise the tracing share of the link while it catches up, or lower the baseline percentage.
+**Fix:** correct the credential or the trusted certificates promptly, then confirm the queue size falls. Or raise the tracing share of the link while it catches up, or lower the baseline percentage.
 
 ### Rules or the Allowlist Stop Matching After an Upgrade
 
@@ -947,7 +991,7 @@ Build a site store plus sampled export when people at the site debug locally and
 | Read one trace | `curl -s http://127.0.0.1:16702/api/v3/traces/<trace-id>` |
 | Queue size for the link | `curl -s http://127.0.0.1:18888/metrics \| grep 'otelcol_exporter_queue_size.*central'` |
 | Why traces were kept | `curl -s http://127.0.0.1:18888/metrics \| grep otelcol_processor_tail_sampling_count_traces_sampled` |
-| Propagate only `traceparent` | `OTEL_PROPAGATORS=tracecontext` |
+| Propagate W3C trace context without baggage | `OTEL_PROPAGATORS=tracecontext` |
 | Persistent queue, retry until the link returns | `sending_queue.storage: file_storage/queue`, `retry_on_failure.max_elapsed_time: 0s` |
 | Attribute allowlist | `redaction` with `allow_all_keys: false` |
 
@@ -964,15 +1008,18 @@ Build a site store plus sampled export when people at the site debug locally and
 - [Trace Context: MQTT](https://github.com/w3c/trace-context-mqtt) and [Trace Context: AMQP](https://github.com/w3c/trace-context-amqp): the draft mappings and their abandoned status.
 - [Messaging spans](https://github.com/open-telemetry/semantic-conventions/blob/v1.46.0/docs/messaging/messaging-spans.md) and [Kafka spans](https://github.com/open-telemetry/semantic-conventions/blob/v1.46.0/docs/messaging/kafka.md), semantic conventions v1.46.0: operation types, span kinds, names, links and attributes.
 - [Semantic conventions v1.46.0 release](https://github.com/open-telemetry/semantic-conventions/releases/tag/v1.46.0): release date and the v1.45.0 renames.
+- [OpenTelemetry Python tracecontext propagator, v1.46.1](https://github.com/open-telemetry/opentelemetry-python/blob/v1.46.1/opentelemetry-api/src/opentelemetry/trace/propagation/tracecontext.py): injects `tracestate` whenever the span carries one.
 - [OpenTelemetry propagators API](https://opentelemetry.io/docs/specs/otel/context/api-propagators/) and [trace API](https://opentelemetry.io/docs/specs/otel/trace/api/): carriers, inject, extract and span links.
 - [Kafka message format](https://kafka.apache.org/44/implementation/message-format/): record headers since 0.11.0.
 - [NATS message headers](https://docs.nats.io/learn/core-nats/headers): case-sensitive keys, the `Nats-` prefix and `max_payload`.
+- [NATS authorization](https://docs.nats.io/running-a-nats-service/configuration/securing_nats/authorization): per-user publish and subscribe subject permissions.
 - [MQTT Version 5.0](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html): the User Property of the PUBLISH packet, forwarded unaltered and in order.
 - [RabbitMQ AMQP 0-9-1 concepts](https://www.rabbitmq.com/tutorials/amqp-concepts): message headers set at publish.
 - [Zenoh `Sample` API](https://docs.rs/zenoh/latest/zenoh/sample/struct.Sample.html): the optional attachment.
-- [Tail sampling processor, v0.167.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/README.md): policies and defaults.
+- [Tail sampling processor, v0.167.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/tailsamplingprocessor/README.md): policies, defaults and late-arriving spans.
 - [Redaction processor, v0.167.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/redactionprocessor/README.md): the allowlist and summary attributes.
 - [File storage extension, v0.167.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/extension/storage/filestorage/README.md): `fsync`, `max_size` and compaction.
+- [OTLP exporter source, v0.167.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/exporter/otlpexporter/otlp.go): which gRPC status codes are retried.
 - [Exporter helper, v0.167.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.167.0/exporter/exporterhelper/README.md): sending queue, sizer, batching and retry.
 - [Collector releases, v0.167.0](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0): the pinned release.
 - [`opentelemetry-collector` chart on Artifact Hub](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-collector): chart 0.184.3 and StatefulSet mode.

@@ -10,9 +10,9 @@ Download the [Observability PDF](/field-manuals/observability.pdf) for offline u
 
 ## About This Manual
 
-This manual covers the goals of observability rather than one tool: what to measure, how to turn measurements into service level objectives, how to alert on them so that a page means real user pain, how to probe services from outside, how to query logs, how to control what telemetry costs, and how to know your monitoring still works. It also deploys the pieces no other manual owns: the Loki log store and the blackbox_exporter probe. The tool manuals own the rest: [Prometheus](/docs/prometheus/) for metrics, PromQL (the Prometheus query language), rules and Alertmanager routing; [Grafana](/docs/grafana/) for dashboards; [OpenTelemetry](/docs/opentelemetry/) for instrumentation, traces and the OpenTelemetry Collector. It is for engineers who run services and are on call, or soon will be. If you are on call now, go to [When It Breaks](#when-it-breaks). To add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos), then [Alert on Burn Rate](#alert-on-burn-rate). To install Loki or blackbox_exporter, go to [Deploy the Observability Stack](#deploy-the-observability-stack).
+This manual chooses what to measure, defines service level objectives and turns failures into alerts that page only for real user pain. It also covers outside probes, log queries, telemetry cost and checks that the monitoring pipeline still works. It deploys Loki and blackbox_exporter, which no other manual owns; the [Prometheus](/docs/prometheus/) (metrics, the PromQL query language, rules and Alertmanager), [Grafana](/docs/grafana/) (dashboards) and [OpenTelemetry](/docs/opentelemetry/) (instrumentation, traces and the Collector) manuals cover their own tools. It is for engineers who run services and are on call, or soon will be.
 
-The practices come from Google's Site Reliability Engineering (SRE) book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The deploy steps pin the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules also run unchanged on the Prometheus 3.13 long-term support line. You need a running Prometheus to try the rules; [the Prometheus manual](/docs/prometheus/) sets one up and helps you choose between the two lines, and [the Grafana manual](/docs/grafana/) deploys Grafana. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`.
+The practices come from Google's Site Reliability Engineering (SRE) book and workbook. Examples were checked on 2026-12-09 against the official documentation for **Prometheus 3.16.0**, **Alertmanager 0.35.1**, **Loki 3.7.11**, **node_exporter 1.13.1** and **blackbox_exporter 0.30.0**, the current stable releases that day. The deploy steps pin the [`grafana-community/loki` Helm chart](https://artifacthub.io/packages/helm/grafana-community/loki) version 22.0.1 (app version 3.7.11) and the [`prometheus-community/prometheus-blackbox-exporter` chart](https://artifacthub.io/packages/helm/prometheus-community/prometheus-blackbox-exporter) version 12.1.1 (app version v0.30.0), checked against those charts on 2026-12-12. The rules also run unchanged on the Prometheus 3.13 long-term support line. You need a running Prometheus to try the rules; [the Prometheus manual](/docs/prometheus/) sets one up and helps you choose between the two lines, and [the Grafana manual](/docs/grafana/) deploys Grafana. Example addresses use the documentation range 192.0.2.0/24 and names under `example.org`. If you are on call now, go to [When It Breaks](#when-it-breaks); to add alerting to a service, read [Define SLIs and SLOs](#define-slis-and-slos).
 
 ## What Observability Is
 
@@ -43,7 +43,7 @@ The next section installs the parts of the stack this manual owns. If they alrea
 
 ## Deploy the Observability Stack
 
-This section installs two components. **Loki** is a log store from Grafana Labs; [Query Logs With Loki](#query-logs-with-loki) shows how to search it. **blackbox_exporter** probes your endpoints from outside, the way a user reaches them; [Collect Host and Probe Metrics](#collect-host-and-probe-metrics) shows how Prometheus uses it. The tool manuals install everything else. [The Prometheus manual](/docs/prometheus/) deploys Prometheus and Alertmanager with Helm, Kubernetes manifests or Docker Compose, and [the Grafana manual](/docs/grafana/) deploys Grafana the same three ways. The Kubernetes steps assume a working cluster, `kubectl` and `helm`; [the Kubernetes manual](/docs/kubernetes/) covers the cluster and `kubectl`, and [the Helm manual](/docs/helm/) covers `helm`.
+This section installs two components. **Loki** is a log store from Grafana Labs; [Query Logs With Loki](#query-logs-with-loki) shows how to search it. **blackbox_exporter** probes your endpoints from outside, the way a user reaches them; [Collect Host and Probe Metrics](#collect-host-and-probe-metrics) shows how Prometheus uses it. The Kubernetes steps assume a working cluster, `kubectl` and `helm`; [the Kubernetes manual](/docs/kubernetes/) covers the cluster and `kubectl`, and [the Helm manual](/docs/helm/) covers `helm`.
 
 node_exporter, which reports host metrics, needs no step here: [the Prometheus manual's `kube-prometheus-stack` chart](/docs/prometheus/#on-kubernetes-with-helm) already installs it as a DaemonSet, a workload that runs one pod on every node.
 
@@ -168,7 +168,7 @@ schema_config:
         period: 24h
 ```
 
-The Compose file mounts that configuration over the image's default path and keeps Loki's data in a named volume. It has no `healthcheck` block: the `grafana/loki` image contains only the Loki binary, with no shell, `wget` or `curl` to run a check inside the container. Check readiness from the host instead, as shown after the start command.
+The Compose file mounts that configuration over the image's default path, keeps Loki's data in a named volume, and publishes port 3100 on the loopback address only. Loki has no authentication of its own, and `auth_enabled: false` turns off tenant separation, not a password check, so anyone who reaches the port can read and write every log. It has no `healthcheck` block: the `grafana/loki` image contains only the Loki binary, with no shell, `wget` or `curl` to run a check inside the container. Check readiness from the host instead, as shown after the start command.
 
 ```yaml
 # compose.yaml
@@ -179,7 +179,7 @@ services:
       - ./loki-config.yaml:/etc/loki/local-config.yaml:ro
       - loki-data:/loki
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"   # this host only; Loki has no authentication
     restart: unless-stopped
 
 volumes:
@@ -207,6 +207,12 @@ $ curl -s http://localhost:3100/ready
 ### Before You Run It in Production
 
 Filesystem storage and a single replica are a lab starting point only. With `replication_factor: 1`, losing the one process loses logs that Loki had not yet written to disk. For production, point `loki.storage` at S3, GCS or Azure object storage as the chart's `object_store` settings describe, run more than one replica, and keep storage credentials out of `values.yaml`; [the Secrets manual](/docs/secrets/) covers where those belong.
+
+Because Loki has no authentication layer, the Loki project expects an authenticating reverse proxy in front of it. Before anyone reaches Loki from another host, put an authenticating TLS gateway in front of it, block direct access to port 3100, and decide who may read and write each tenant. Then send a request without credentials through the gateway and confirm that it is refused (`401` or `403`, depending on the gateway). Replace `loki.example.org` with your gateway's name:
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' https://loki.example.org/loki/api/v1/labels
+```
 
 ## Choose What to Measure
 
@@ -302,13 +308,15 @@ You now have metrics; the next step is to decide which ones show user pain. A th
 - A **service level indicator (SLI)** is a measured ratio of good events to valid events. For example, the fraction of checkout requests in the last 30 days that returned without a server error.
 - A **service level objective (SLO)** is the target for an SLI over a window. For example, 99.9 percent of checkout requests succeed, measured over a rolling 30 days.
 - A **service level agreement (SLA)** is a contract with consequences, usually looser than the SLO so you have room to react.
-- The **error budget** is the failure the SLO allows: 100 percent minus the target. A 99.9 percent SLO has a 0.1 percent budget, which is 1 failed request in 1,000, or 43.2 minutes of complete outage in 30 days.
+- The **error budget** is the failure the SLO allows: 100 percent minus the target. A 99.9 percent request-based SLO allows 0.1 percent of valid requests, 1 in 1,000, to fail. A 99.9 percent time-based SLO allows 43.2 minutes of unavailability in 30 days. The two are equivalent only when traffic is constant and an outage fails every request; a minute down at peak traffic spends far more of a request budget than a quiet minute does.
 
 The budget turns reliability into a decision rule. While budget remains, ship features. When it runs out, spend effort on reliability until it recovers. Choose an SLO the service can meet today and that users would notice if the service fell below it. 100 percent is never the right target, because it forbids every change.
 
 Pick SLIs that sit as close to the user as you can measure. Load balancer or ingress metrics are better than application metrics, and a black-box probe catches failures that never reach the application. Count only valid events; health checks and requests rejected for bad input are usually excluded.
 
-To alert on an SLO, Prometheus needs the error ratio over several windows. A **recording rule** computes a query on a schedule and stores the result as a new series, so alerts read it cheaply. The rules below compute the error ratio for a `checkout` job over the five windows that the alerts use. The names follow the Prometheus `level:metric:operations` convention: the labels the result keeps (`job`), the metric, and the operations applied (`ratio_rate5m`). Save the recording rules and alerts together as `slo-checkout.yml`:
+To alert on an SLO, Prometheus needs the error ratio over several windows. A **recording rule** computes a query on a schedule and stores the result as a new series, so alerts read it cheaply. The rules below compute the error ratio for a `checkout` job over the five windows that the alerts use. The names follow the Prometheus `level:metric:operations` convention: the labels the result keeps (`job`), the metric, and the operations applied (`ratio_rate5m`).
+
+Each ratio needs an error series to divide. A service that has never returned a 5xx may expose no `code=~"5.."` series at all, and PromQL arithmetic drops a result when one side has no matching series, so the ratio would vanish instead of reading 0. The `or 0 * ...` line fills the numerator with zero, but only for jobs that have request traffic. Better still, have the application initialize its error counters to zero at startup. Save the recording rules and alerts together as `slo-checkout.yml`:
 
 ```yaml
 groups:
@@ -316,27 +324,47 @@ groups:
     rules:
       - record: job:slo_errors_per_request:ratio_rate5m
         expr: |
-          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[5m]))
+          (
+            sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[5m]))
+            or
+            0 * sum by (job) (rate(http_requests_total{job="checkout"}[5m]))
+          )
           /
           sum by (job) (rate(http_requests_total{job="checkout"}[5m]))
       - record: job:slo_errors_per_request:ratio_rate30m
         expr: |
-          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[30m]))
+          (
+            sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[30m]))
+            or
+            0 * sum by (job) (rate(http_requests_total{job="checkout"}[30m]))
+          )
           /
           sum by (job) (rate(http_requests_total{job="checkout"}[30m]))
       - record: job:slo_errors_per_request:ratio_rate1h
         expr: |
-          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[1h]))
+          (
+            sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[1h]))
+            or
+            0 * sum by (job) (rate(http_requests_total{job="checkout"}[1h]))
+          )
           /
           sum by (job) (rate(http_requests_total{job="checkout"}[1h]))
       - record: job:slo_errors_per_request:ratio_rate6h
         expr: |
-          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[6h]))
+          (
+            sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[6h]))
+            or
+            0 * sum by (job) (rate(http_requests_total{job="checkout"}[6h]))
+          )
           /
           sum by (job) (rate(http_requests_total{job="checkout"}[6h]))
       - record: job:slo_errors_per_request:ratio_rate3d
         expr: |
-          sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[3d]))
+          (
+            sum by (job) (rate(http_requests_total{job="checkout", code=~"5.."}[3d]))
+            or
+            0 * sum by (job) (rate(http_requests_total{job="checkout"}[3d]))
+          )
           /
           sum by (job) (rate(http_requests_total{job="checkout"}[3d]))
   - name: slo-checkout-alerts
@@ -375,7 +403,7 @@ The next section explains where the alert thresholds come from.
 
 ## Alert on Burn Rate
 
-With an SLO in place, alert on how fast you are spending the budget, not on the raw error rate. **Burn rate** is how fast, relative to the SLO, the service consumes its error budget. A burn rate of 1 spends exactly the whole budget by the end of the window. A burn rate of 14.4 on a 30-day window spends 2 percent of the budget in one hour and the whole budget in about two days.
+With an SLO in place, alert on how fast you are spending the budget, not on the raw error rate. **Burn rate** is how fast, relative to the SLO, the service consumes its error budget. A burn rate of 1 spends exactly the whole budget by the end of the window. A burn rate of 14.4 on a 30-day window spends 2 percent of the budget in one hour and the whole budget in about two days, if traffic stays constant.
 
 The SRE workbook compares alerting strategies on four properties:
 
@@ -384,7 +412,7 @@ The SRE workbook compares alerting strategies on four properties:
 - **Detection time**: how long a problem runs before the alert fires.
 - **Reset time**: how long an alert keeps firing after the problem is fixed.
 
-A plain threshold scores badly on at least one of these. The workbook recommends multiwindow, multi-burn-rate alerting, which scores well on all four. For a 99.9 percent SLO over 30 days:
+A plain threshold scores badly on at least one of these. The workbook recommends multiwindow, multi-burn-rate alerting, which scores well on all four. For a 99.9 percent SLO over 30 days, with the budget spent shown for constant traffic:
 
 | Severity | Long Window | Short Window | Burn Rate | Budget Spent When It Fires |
 | --- | --- | --- | --- | --- |
@@ -394,7 +422,14 @@ A plain threshold scores badly on at least one of these. The workbook recommends
 
 Each alert fires only when both windows exceed the threshold. The long window proves the problem is significant. The short window, one twelfth of the long one, proves it is still happening, so the alert resets within minutes of recovery instead of hours. Each threshold is the burn rate times the error budget, which is why the rules above compare against `14.4 * 0.001`. For a different SLO, replace `0.001` with your budget.
 
-Prove the rules work before you rely on them. A `promtool` unit test feeds synthetic series to the rules and checks which alerts fire. This test sends 5 percent errors (a burn rate of 50) and expects a page within 10 minutes. It then sends 0.05 percent errors and expects no alert. Save it beside the rule file as `slo-checkout-test.yml`:
+Prove the rules work before you rely on them. A `promtool` unit test feeds synthetic series to the rules and checks which alerts fire. This test covers four cases:
+
+1. 5 percent errors (a burn rate of 50): a page within 10 minutes.
+2. 0.05 percent errors: no alert.
+3. Successful traffic with no error series at all: the ratio reads 0 and nothing fires.
+4. No traffic: the ratio divides zero by zero, the result is not a number, and nothing fires.
+
+Save it beside the rule file as `slo-checkout-test.yml`:
 
 ```yaml
 rule_files:
@@ -430,6 +465,31 @@ tests:
       - eval_time: 60m
         alertname: CheckoutErrorBudgetSlowBurn
         exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout", code="200"}'
+        values: '0+1000x120'
+    promql_expr_test:
+      - expr: job:slo_errors_per_request:ratio_rate1h
+        eval_time: 60m
+        exp_samples:
+          - labels: 'job:slo_errors_per_request:ratio_rate1h{job="checkout"}'
+            value: 0
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CheckoutErrorBudgetFastBurn
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="checkout", code="200"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CheckoutErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: CheckoutErrorBudgetSlowBurn
+        exp_alerts: []
 ```
 
 Run the test. It prints `SUCCESS` when every expectation holds:
@@ -437,6 +497,8 @@ Run the test. It prints `SUCCESS` when every expectation holds:
 ```console
 $ promtool test rules slo-checkout-test.yml
 ```
+
+Case 4 shows a gap. With no traffic, and with a target that stops reporting altogether, the ratio has nothing to measure and no burn-rate alert fires. Cover those conditions with an `up == 0` alert, the `absent()` alert in [Monitor the Monitoring](#monitor-the-monitoring) and a black-box probe.
 
 Burn-rate alerts need traffic. A service that handles a few requests an hour can burn its whole budget on one failure, so a single error pages. For low-traffic services, add synthetic requests from a black-box probe, combine several small services into one SLO, or lengthen the windows.
 
@@ -500,11 +562,13 @@ Count lines over a window:
 count_over_time({job="app"}[1h])
 ```
 
-`logcli` reads the server address from the `LOKI_ADDR` environment variable. Set it once per shell:
+`logcli` reads the server address from the `LOKI_ADDR` environment variable. Set it once per shell. On the Compose host, Loki listens on the loopback address only:
 
 ```console
-$ export LOKI_ADDR=http://192.0.2.50:3100
+$ export LOKI_ADDR=http://127.0.0.1:3100
 ```
+
+For Loki on another host or in a cluster, use that address instead, for example `http://<loki>:3100`.
 
 List all label names:
 
@@ -721,7 +785,7 @@ $ amtool config routes test --config.file=alertmanager.yml severity=page job=che
 
 The command prints the receiver name. [The Prometheus manual](/docs/prometheus/#alertmanager-routing) covers the rest of `amtool`.
 
-**Pipeline health metrics.** Alert on these failure counters. Each one means alerts or data are being lost:
+**Pipeline health metrics.** Alert on sustained increases in these failure counters. Each one marks a failed evaluation, delivery or ingestion attempt. Some failed attempts are retried, so check queue behavior, retries and the final drop counters to tell whether data is delayed or lost:
 
 | Metric | Meaning |
 | --- | --- |
@@ -843,7 +907,7 @@ Symptom: Prometheus memory and disk use climb, queries slow down, and `prometheu
 topk(10, count by (__name__) ({__name__!=""}))
 ```
 
-Drop the label at scrape time and fix the instrumentation. [Control Metrics Cost and Label Cardinality](#control-metrics-cost-and-label-cardinality) shows how to find the label, drop it with `metric_relabel_configs` and cap each target with `sample_limit`. [The Prometheus manual](/docs/prometheus/) covers the status API of the time series database (TSDB). If the data arrives through the OpenTelemetry Collector, fix the attribute at the source as [the OpenTelemetry manual](/docs/opentelemetry/) describes.
+First stop or roll back the change that added the series. As a stopgap, drop the whole unwanted metric at scrape time; remove only the label instead when you have checked that the remaining labels still tell the series apart, as [Drop Series at Scrape Time](#drop-series-at-scrape-time) explains. Then fix the instrumentation so it aggregates before it exposes the metric. [Control Metrics Cost and Label Cardinality](#control-metrics-cost-and-label-cardinality) shows how to find the label, write the `metric_relabel_configs` rule and cap each target with `sample_limit`. [The Prometheus manual](/docs/prometheus/) covers the status API of the time series database (TSDB). If the data arrives through the OpenTelemetry Collector, fix the attribute at the source as [the OpenTelemetry manual](/docs/opentelemetry/) describes.
 
 ### A Target Shows Down With Sample Limit Exceeded
 
@@ -885,10 +949,10 @@ Set every component that Monolithic mode does not use to zero replicas, confirm 
 
 ### Recent Logs Are Missing From Loki
 
-Symptom: log agents report HTTP 429 and recent logs are absent. Loki's per-tenant ingestion limit rejected them, and the error text includes `ingestion rate limit exceeded`. A **tenant** is a separate set of data in Loki; with `auth_enabled: false`, all logs belong to one tenant. Read the reason from Loki's own metrics:
+Symptom: log agents report HTTP 429 and recent logs are absent. Loki's per-tenant ingestion limit rejected them, and the error text includes `ingestion rate limit exceeded`. A **tenant** is a separate set of data in Loki; with `auth_enabled: false`, all logs belong to one tenant. Read the reason from Loki's own metrics. This uses the address in `LOKI_ADDR`:
 
 ```console
-$ curl -s http://192.0.2.50:3100/metrics | grep loki_discarded_samples_total
+$ curl -s "$LOKI_ADDR/metrics" | grep loki_discarded_samples_total
 ```
 
 A `reason="rate_limited"` count means the tenant limit (default 4 MB/s, burst 6 MB). A `reason="per_stream_rate_limit"` count means one stream exceeded its own limit (default 3 MB/s); splitting the stream with another label fixes that. First, reduce noisy logs at the source. If the volume is legitimate, raise the limits in `limits_config` and restart Loki, or set per-tenant overrides in the runtime configuration file, which Loki rereads every 10 seconds by default:
@@ -911,9 +975,9 @@ $ curl -s http://127.0.0.1:8888/metrics | grep -E 'refused|enqueue_failed|send_f
 
 ## Quick Reference
 
-Error budget for common SLOs over 30 days:
+Error budget for common SLOs over 30 days. The request budget and the time budget match only under constant traffic with full outages:
 
-| SLO | Error Budget | Complete Outage Allowed |
+| SLO | Request Budget (Failed Requests) | Time Budget (Full Outage) |
 | --- | --- | --- |
 | 99% | 1 in 100 | 7.2 hours |
 | 99.5% | 1 in 200 | 3.6 hours |

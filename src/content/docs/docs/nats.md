@@ -10,9 +10,13 @@ Download the [NATS PDF](/field-manuals/nats.pdf) for offline use, the [EPUB](/fi
 
 ## About This Manual
 
-This manual covers operating NATS from a shell: the difference between Core NATS delivery and durable JetStream storage, a single-server lab with a stream and a consumer, restart and backup, deployment on Kubernetes or Docker Compose, subject permissions, a site that keeps working while its uplink is down, and the failures you meet most. It is for an engineer who runs NATS servers, not for client library development. The lab needs three terminals, a writable scratch directory and free loopback ports 4222, 4223, 8222 and 8223; it needs no Kubernetes cluster. [The Networking manual](/docs/networking/) and [the TLS Certificates manual](/docs/tls_certificates/) cover the connection paths and trust stores this manual assumes. New to NATS? Read [What It Is](#what-it-is), then work through the lab from [Install the Server and CLI](#install-the-server-and-cli). Putting a server into service? Go to [Deploy NATS](#deploy-nats), then [Secure Subjects and Operations](#secure-subjects-and-operations). Something is failing now? Go to [When It Breaks](#when-it-breaks).
+This manual is for an engineer who runs NATS servers from a shell, not for client library development. It takes you from Core NATS delivery through durable JetStream storage, acknowledgement and recovery in a single-server lab, then to deployment, subject permissions and a site that keeps working while its uplink is down. [The Networking manual](/docs/networking/) and [the TLS Certificates manual](/docs/tls_certificates/) cover the connection paths and trust stores this manual assumes.
 
 The manual was written against **NATS Server 2.15.3**, released 2026-11-11, and **NATS CLI 0.5.2**, released 2026-11-18, and checked against the official NATS documentation on 2026-12-12. The server (`nats-server`) and the command-line tool (`nats`) are separate programs with separate version numbers; pin both. The Deploy NATS section was checked against NATS Helm chart **2.15.3**, which installs NATS Server 2.15.3 by default, and the `nats:2.15.3-alpine` container image.
+
+- New to NATS? Read [What It Is](#what-it-is), then work through the lab from [Install the Server and CLI](#install-the-server-and-cli).
+- Putting a server into service? Go to [Deploy NATS](#deploy-nats), then [Secure Subjects and Operations](#secure-subjects-and-operations).
+- Something failing now? Go to [When It Breaks](#when-it-breaks).
 
 ## What It Is
 
@@ -124,7 +128,7 @@ The With Docker Compose part of Deploy NATS runs the same server with a volume, 
 
 ## Start a Loopback Lab
 
-With both programs installed, you can run one server bound to the local machine, with JetStream on. You watch delivery, storage and recovery without touching a network. Create a scratch directory, work inside it, and use the same directory for every later exercise.
+With both programs installed, you can run one server bound to the local machine, with JetStream on. You watch delivery, storage and recovery without touching a network or a Kubernetes cluster. The lab needs three terminals and free loopback ports 4222, 4223, 8222 and 8223. Create a writable scratch directory, work inside it, and use the same directory for every later exercise.
 
 Save this configuration as `server.conf`:
 
@@ -510,18 +514,23 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
-          readinessProbe:
-            httpGet:
-              path: /healthz
-              port: 8222
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          livenessProbe:
+          startupProbe:
             httpGet:
               path: /healthz
               port: 8222
             initialDelaySeconds: 10
-            periodSeconds: 20
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /healthz?js-server-only=true
+              port: 8222
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz?js-enabled-only=true
+              port: 8222
+            periodSeconds: 30
       volumes:
         - name: config
           configMap:
@@ -535,6 +544,8 @@ spec:
           requests:
             storage: 10Gi
 ```
+
+The three probes ask different questions, the same split the official Helm chart uses. The startup probe calls the full `/healthz`, which also checks that JetStream has recovered its streams and consumers; `failureThreshold: 90` at a 10-second period gives recovery a 15-minute budget, so size it to how long your store takes to recover. Kubernetes runs the other probes only after the startup probe passes. Readiness uses `?js-server-only=true` and liveness uses `?js-enabled-only=true`, narrower checks that do not depend on every stream being current. A storage or replication delay that the server can recover from should not restart the process, because a restart starts recovery over. Watch full stream health separately: have your monitoring poll the full `/healthz` and alert on it, without restarting anything.
 
 The ConfigMap keeps the lab's `max_file_store: 256MB`, so JetStream uses at most 256 MB of the 10Gi volume. Raise `max_file_store` to match the volume once you have sized your streams.
 
@@ -619,7 +630,7 @@ These three paths are a lab starting point, not a production design. Add TLS to 
 
 Once the server leaves loopback, every client needs an identity and a limited set of subjects. **Authentication** establishes who a client is. **Authorization** decides which subjects it may publish and subscribe to. **Accounts** give groups of users separate subject namespaces, so two teams can both use `orders.>` without seeing each other's messages. TLS protects the connection but does not limit subjects.
 
-A user gets permissions in the `authorization` block. An `allow` list denies everything not on it, and a `deny` entry wins over an `allow`. This example lets one sensor publish only under its own subject and receive replies on its inbox:
+A user gets permissions in the `authorization` block. An `allow` list denies everything not on it, and a `deny` entry wins over an `allow`. This example lets one sensor publish only under its own subject and receive replies only on its own inbox prefix:
 
 ```text
 authorization {
@@ -629,7 +640,7 @@ authorization {
       password: "$2a$11$<bcrypt-hash>"
       permissions: {
         publish: { allow: ["site-a.sensor-01.>"] }
-        subscribe: { allow: ["_INBOX.>"] }
+        subscribe: { allow: ["_INBOX_sensor-01.>"] }
       }
     }
   ]
@@ -642,7 +653,7 @@ Store a bcrypt hash, not the plain password; the server logs a warning when it f
 $ nats server passwd
 ```
 
-A user with no `permissions` block can publish and subscribe to anything. Request and reply needs subscribe permission on the reply inbox, `_INBOX.>` by default. JetStream clients need access to the JetStream API subjects under `$JS.API.>` for the streams they use. A client can connect successfully while every useful operation is rejected, so test four operations for every new user: an allowed publish, a forbidden publish, an allowed subscription and a forbidden subscription. Do not grant broad wildcards to make a health check pass.
+A user with no `permissions` block can publish and subscribe to anything. Request and reply needs subscribe permission on the reply inbox. Clients use the `_INBOX.` prefix by default, and `_INBOX.>` grants every inbox in the account, so a user holding it can read other users' replies. For per-user isolation, give each user its own prefix and narrow subscribe permission, as the example does, and configure the client to use that prefix (the CLI flag is `--inbox-prefix _INBOX_sensor-01`); or put the users in separate accounts. JetStream clients need access to the JetStream API subjects under `$JS.API.>` for the streams they use. A client can connect successfully while every useful operation is rejected, so test four operations for every new user: an allowed publish, a forbidden publish, an allowed subscription and a forbidden subscription, such as another user's inbox. Do not grant broad wildcards to make a health check pass.
 
 Keep application users separate from monitoring and administrative identities, and protect credentials, signing keys and the monitoring port. Plan credential expiry and revocation for sites that run disconnected: an isolated server cannot learn about a revocation until it reconnects, so decide how long stale access may last and what the local emergency procedure is. [The Secrets manual](/docs/secrets/) covers keeping credentials out of configuration files in Git.
 
@@ -802,7 +813,7 @@ Compare the stream's current size with its limits:
 $ nats --server nats://127.0.0.1:4222 stream info LAB
 ```
 
-Find out why consumers or the retention period did not free space. Raise the limit only if the storage arithmetic supports it, or switch to discard old if losing the oldest data is acceptable for this subject.
+LAB uses Limits retention, so acknowledgements and faster consumers do not free space: messages leave only when they age out or a limit removes them. Check the age limit and the configured capacity against the incoming rate. Consumer acknowledgements release messages only under Interest or WorkQueue retention, and changing retention changes the stream's data contract, so treat it as a design decision rather than a fix. Raise the limit only if the storage arithmetic supports it, or switch to discard old if losing the oldest data is acceptable for this subject.
 
 ### The Same Message Is Processed Again and Again
 
@@ -920,6 +931,9 @@ Read the site server's log for the leaf connection error, and check the hub's `/
 - [Leaf nodes](https://docs.nats.io/learn/topologies/leaf-nodes): outbound leaf connections and the default port.
 - [Authorization](https://docs.nats.io/learn/security/authorization): allow and deny lists, inbox permissions and permission violations.
 - [Healthz endpoint reference](https://docs.nats.io/reference/system/monitor/healthz) and [`sync_interval` reference](https://docs.nats.io/reference/config/jetstream/sync_interval): health check options and disk sync behavior.
+- [Retention policies](https://docs.nats.io/learn/jetstream/retention-policies): Limits retention keeps acknowledged messages; Interest and WorkQueue retention release them.
+- [NATS by Example, Private Inbox](https://natsbyexample.com/examples/auth/private-inbox/cli/): another user with `_INBOX.>` can read replies, and the per-user `--inbox-prefix` fix.
+- [NATS Server 2.15.3 health checks](https://github.com/nats-io/nats-server/blob/v2.15.3/server/monitor.go): what the full `/healthz` checks and the `js-enabled-only` and `js-server-only` options; the chart's `values.yaml` above holds its startup, readiness and liveness probe split.
 - [Slow consumers](https://docs.nats.io/learn/resilient-clients/slow-consumers): why subscribers drop messages and how clients report it.
 - [NATS CLI source at v0.5.2](https://github.com/nats-io/natscli/tree/v0.5.2/cli): flags for `stream add`, `consumer add` and `consumer next`, the `nats backup` commands, `nats server check connection`, the `NATS_URL` variable, and the deprecated `nats stream backup` alias.
 - [NATS Helm chart on Artifact Hub](https://artifacthub.io/packages/helm/nats/nats): the official chart's version, app version and install command.

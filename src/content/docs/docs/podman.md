@@ -10,7 +10,7 @@ Download the [Podman PDF](/field-manuals/podman.pdf) for offline use, the [EPUB]
 
 ## About This Manual
 
-This manual covers daemonless containers with Podman: rootless operation, images, pods, SELinux-labeled volumes, networking, secrets, Quadlet units under systemd, Kubernetes YAML, the Podman machine VM, and the places where Podman behaves differently from Docker. It assumes you know what a container, an image and a registry are; the [Docker Field Manual](/docs/docker/) explains them, and most of its `docker` commands work unchanged as `podman`. The [Linux and systemd Field Manual](/docs/linux_systemd/) covers the systemd basics that Quadlet builds on. Podman Desktop and the remote API are not covered in depth. For the common jobs, go first to [Run Containers at Boot With Quadlet](#run-containers-at-boot-with-quadlet) to run a service on a host, [Rootless Essentials](#rootless-essentials) when a rootless container fails on IDs or ports, [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) on a laptop, and [When It Breaks](#when-it-breaks) for an error message.
+This manual covers daemonless containers with Podman: rootless operation, images, pods, SELinux-labeled volumes, networking, secrets, Quadlet units under systemd, Kubernetes YAML, the Podman machine VM, and the places where Podman behaves differently from Docker. It assumes you know what a container, an image and a registry are; the [Docker Field Manual](/docs/docker/) explains them, and most of its `docker` commands work unchanged as `podman`. The [Linux and systemd Field Manual](/docs/linux_systemd/) covers the systemd basics that Quadlet builds on. Podman Desktop and the remote API are not covered in depth. Commands assume a Linux host. On macOS and Windows, `podman` commands run on your computer and act inside a Linux VM, and the systemd sections run inside that VM; [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) explains both. For the common jobs, go first to [Run Containers at Boot With Quadlet](#run-containers-at-boot-with-quadlet) to run a service on a host, [Rootless Essentials](#rootless-essentials) when a rootless container fails on IDs or ports, [Podman Machine on macOS and Windows](#podman-machine-on-macos-and-windows) on a laptop, and [When It Breaks](#when-it-breaks) for an error message.
 
 It was written against **Podman 6.2.1** (released 2026-11-24). Podman 6.0 (released 2026-06-24) removed support for cgroups v1, iptables, CNI and slirp4netns; each removal is noted where it matters. The 5.8 line (5.8.11, released the same day as 6.2.1) still receives fixes for Intel Macs and Windows 10, which Podman 6 no longer supports; where 5.x behaves differently, a one-line note says so. Commands were checked against docs.podman.io and the Podman release notes on 2026-12-12. The `$` is the shell prompt; do not type it. Placeholders sit in angle brackets.
 
@@ -21,13 +21,13 @@ Podman is a container engine. It runs the same OCI (Open Container Initiative, t
 Three consequences shape the rest of this manual:
 
 - **Rootless is the normal case.** Run `podman` as an ordinary user and it runs containers inside a **user namespace**: a kernel feature that maps root inside the container to your own UID on the host, and maps the other container UIDs onto a block of spare host IDs reserved for you (your **subordinate ID range**). The [Docker Field Manual](/docs/docker/#rootful-and-rootless) explains the model. Run `podman` with `sudo` and you get a separate, rootful set of images and containers. For example, an image you pull as yourself does not appear in `sudo podman images`.
-- **systemd supervises long-lived containers.** With no daemon to restart them, Podman hands services to systemd through **Quadlet**, a tool that turns short unit files into ordinary systemd services.
+- **systemd supervises long-lived containers.** Podman supports restart policies such as `--restart=on-failure` without a daemon, but for a service on a host you hand the container to systemd through **Quadlet**, a tool that turns short unit files into ordinary systemd services. systemd then starts it at boot, orders it against other services and restarts it.
 - **Pods are built in.** A **pod** is a group of containers that share one network namespace, the same idea as a Kubernetes pod. Podman reads and writes Kubernetes YAML.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/podman-light.svg" alt="How rootless Podman starts one container, with no daemon. 1: you type podman run, or at boot systemd starts a service that Quadlet generated from a .container file, and that service runs podman. podman runs as your user. It pulls the image from a registry if it is missing and keeps the layers in your own storage under ~/.local/share/containers. 2: podman starts one conmon process for the container and then exits. 3: conmon calls the OCI runtime, crun, which 4: creates the container in your user namespace, where root inside the container is your own UID on the host. conmon stays running to watch the container and collect its exit code." width="760" height="466" loading="lazy" />
   <img class="fig-d" src="/diagrams/podman-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
-  <figcaption>Follow the red path: podman does its work as your user and exits, and only conmon stays behind with the container. Nothing in the path is a root-owned daemon, which is why systemd, not Podman, restarts services.</figcaption>
+  <figcaption>Follow the red path: podman does its work as your user and exits, and only conmon stays behind with the container. Nothing in the path is a root-owned daemon, so a long-lived service is handed to systemd, which starts it at boot and restarts it.</figcaption>
 </figure>
 
 Two related tools share Podman's storage and configuration. **Buildah** builds images; `podman build` uses it. **Skopeo** copies images between registries and archives.
@@ -70,7 +70,7 @@ $ podman info --format '{{.Host.CgroupsVersion}}'
 
 ## Podman Machine on macOS and Windows
 
-Containers need a Linux kernel, so on macOS and Windows Podman runs a small Linux VM, the **Podman machine**, and the `podman` command talks to it over SSH. Create and start the machine before you use any other section of this manual on a Mac or a Windows PC.
+Containers need a Linux kernel, so on macOS and Windows Podman runs a small Linux VM, the **Podman machine**, and the `podman` command talks to it over SSH. Create and start the machine before you use the rest of this manual on a Mac or a Windows PC. After that, `podman` commands run on your computer and act inside the VM. Commands that configure Linux itself, such as `systemctl`, `loginctl` and the Quadlet files under `~/.config/containers/systemd/`, run inside the VM: open a shell there with `podman machine ssh` first. A Quadlet service inside the VM starts when the VM boots; it cannot start a stopped VM, so starting the machine when your computer starts is a separate task.
 
 Each machine runs on a **provider**, the virtualization layer under the VM:
 
@@ -180,7 +180,7 @@ $ sudo dnf install podman-docker
 
 Some tools, such as IDE plugins and test libraries, do not run the `docker` command; they talk to the Docker API over a Unix socket. Podman provides that API through a socket that systemd opens on demand, so no daemon runs between requests.
 
-Start the rootless API socket:
+On a Linux host, start the rootless API socket. On macOS and Windows, skip this step and the next: `podman machine start` forwards the API to your computer and prints the address to use.
 
 ```console
 $ systemctl --user enable --now podman.socket
@@ -216,7 +216,7 @@ If a range is missing, grant one. Pick a range that does not overlap any other u
 $ sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 <user>
 ```
 
-Apply the new mapping to Podman's storage:
+Make Podman pick up the new mapping. Plan an interruption first: `podman system migrate` stops every running container for this user, and the pause process that holds the user namespace, so the namespace is recreated with the new ranges. Stop the user's managed services, run it, check the mapping with the next command, then start them again. It does not rewrite the ownership of existing files.
 
 ```console
 $ podman system migrate
@@ -456,8 +456,8 @@ Containers keep data in volumes and bind mounts, which behave as in Docker. Fedo
 | Suffix | Effect |
 | --- | --- |
 | `:z` | Relabel as shared; several containers may use the path. |
-| `:Z` | Relabel as private; only this container may use the path. |
-| `:U` | Change ownership of the content to the container's effective user. |
+| `:Z` | Relabel as private; only this container may use the path. All containers in one pod share an SELinux label, so they can all use it. |
+| `:U` | Recursively change the owner of the host path to the container's effective user. This changes the files on the host. |
 | `:ro` | Read-only; combine it with the others, separated by commas. |
 
 Mount a host directory labeled privately for one container:
@@ -472,7 +472,7 @@ Mount a directory shared between containers and read-only:
 $ podman run -d -v /srv/config:/etc/app:ro,z <image>
 ```
 
-Fix ownership for a non-root container user at mount time:
+Fix ownership for a non-root container user at mount time. `:U` changes the owner of every file under `/srv/appdata` on the host, so use it only on a directory dedicated to this container; any other user or service that reads the path can lose access:
 
 ```console
 $ podman run -d -v /srv/appdata:/data:Z,U <image>
@@ -562,7 +562,7 @@ $ podman exec <name> getent hosts host.containers.internal
 
 ## Secrets
 
-Before you deploy a real stack, decide how credentials reach the container. A Podman **secret** is a named value that Podman stores once and hands to a container at run time, so the value stays out of images, environment listings and unit files. The [Secrets Field Manual](/docs/secrets/) covers where the values should come from; this section covers getting them into a container.
+Before you deploy a real stack, decide how credentials reach the container. A Podman **secret** is a named value that Podman stores once and hands to a container at run time, so the value stays out of images and unit files. By default it is mounted as a file. With `type=env` it becomes an environment variable instead, which every process in the container, and anything that can read the container's environment, can see; prefer the file. The [Secrets Field Manual](/docs/secrets/) covers where the values should come from; this section covers getting them into a container.
 
 Create a secret from a file:
 
@@ -570,10 +570,16 @@ Create a secret from a file:
 $ podman secret create db_password ./password.txt
 ```
 
-Create one from standard input. The value stays out of a file, but it can land in your shell history:
+Create one from standard input without writing the value to a file or to your shell history. Read the value into a shell variable without echoing it:
 
 ```console
-$ printf '<value>' | podman secret create db_password -
+$ read -rs DB_PASSWORD
+```
+
+Pass it with a fixed `%s` format, so `%` and `\` characters in the value are stored as typed, then run `unset DB_PASSWORD`:
+
+```console
+$ printf '%s' "$DB_PASSWORD" | podman secret create db_password -
 ```
 
 List secrets:
@@ -661,9 +667,9 @@ This stack is a lab starting point. For production, put TLS in front of the serv
 
 ## Run Containers at Boot With Quadlet
 
-Because Podman has no daemon to restart containers, systemd does that job. **Quadlet** is a systemd **generator**: a program that systemd runs at boot and at every `daemon-reload`, which writes unit files. Quadlet reads small declarative files that describe a container, and it writes a full systemd service from each one. It is the supported way to run Podman containers at boot. The older `podman generate systemd` is deprecated and receives only urgent fixes.
+Podman's restart policies restart a container when it exits, but a host service also needs to start at boot, start in the right order and be supervised. systemd does that job, and the Podman documentation says to use systemd's `Restart=` rather than a Podman restart policy for a container that systemd runs. **Quadlet** is a systemd **generator**: a program that systemd runs at boot and at every `daemon-reload`, which writes unit files. Quadlet reads small declarative files that describe a container, and it writes a full systemd service from each one. It is the supported way to run Podman containers at boot. The older `podman generate systemd` is deprecated and receives only urgent fixes.
 
-Quadlet looks for files in these directories, highest precedence first:
+Quadlet runs on a Linux host; with a Podman machine, create the files and run the `systemctl` commands inside the VM after `podman machine ssh`. Quadlet looks for files in these directories, highest precedence first:
 
 | Scope | Directories |
 | --- | --- |
@@ -710,12 +716,12 @@ Subnet=10.89.10.0/24
 Gateway=10.89.10.1
 ```
 
-A pod, `app.pod`. Its member containers carry `Pod=app.pod` in their `[Container]` section:
+A pod, `app.pod`, is an alternative layout for containers that must share one network namespace. Its member containers carry `Pod=app.pod` in their `[Container]` section and leave out their own `PublishPort` and `Network` lines, because the pod owns the network. It publishes port 8081 here so it does not collide with `web.container` above if you install both:
 
 ```ini
 [Pod]
 PodName=app
-PublishPort=8080:8080
+PublishPort=8081:8080
 
 [Install]
 WantedBy=default.target
@@ -872,7 +878,7 @@ If a file has no line for you, grant the ranges:
 $ sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 <user>
 ```
 
-Then tell Podman the mapping changed:
+Then make Podman pick up the new mapping. This stops every running container for the user, so stop the user's services first and start them again after you check the mapping with `podman unshare cat /proc/self/uid_map`:
 
 ```console
 $ podman system migrate
@@ -910,7 +916,7 @@ As a last resort for one container, turn off labeling for that container instead
 $ podman run -d --security-opt label=disable -v /srv/appdata:/data <image>
 ```
 
-If SELinux shows no denial, the cause is ownership. Use `:U`, `--userns=keep-id` or `podman unshare chown`, as [Rootless Essentials](#rootless-essentials) shows.
+If SELinux shows no denial, check ownership and permissions next; some denials are silenced by policy, so an empty result is not proof. Compare the container's user (`podman exec <name> id`) with the owner and mode of the files as the container sees them (`podman unshare ls -ln /srv/appdata`), and check that the mount is not read-only. When ownership is the cause, use `:U`, `--userns=keep-id` or `podman unshare chown`, as [Rootless Essentials](#rootless-essentials) shows. `:U` and `chown` change the files on the host, so apply them only to a path dedicated to this container.
 
 ### Containers Cannot Reach Each Other by Name
 
@@ -1079,7 +1085,7 @@ $ podman system reset
 | Am I rootless? | `podman info --format '{{.Host.Security.Rootless}}'` |
 | cgroups version | `podman info --format '{{.Host.CgroupsVersion}}'` |
 | Subordinate IDs | `grep "^$USER:" /etc/subuid /etc/subgid` |
-| Apply new ID ranges | `podman system migrate` |
+| Apply new ID ranges (stops the user's containers) | `podman system migrate` |
 | Rootless ports below 1024 | `sudo sysctl net.ipv4.ip_unprivileged_port_start=80` |
 | Fix rootless file ownership | `podman unshare chown -R <uid>:<gid> <dir>` |
 | Docker API socket | `systemctl --user enable --now podman.socket` |
@@ -1117,6 +1123,8 @@ $ podman system reset
 - [Podman releases](https://github.com/podman-container-tools/podman/releases) and [release notes](https://github.com/podman-container-tools/podman/blob/main/RELEASE_NOTES.md): versions and dates, the 6.0 removals, the macOS default provider, `podman machine restart` in 6.1, and the volume prune change.
 - [podman-systemd.unit(5)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html) and [podman-container.unit(5)](https://docs.podman.io/en/latest/markdown/podman-container.unit.5.html): Quadlet search paths, unit types, the experimental `.artifact` unit, naming, and the dry-run generator.
 - [podman-auto-update(1)](https://docs.podman.io/en/latest/markdown/podman-auto-update.1.html): auto-update policies, the timer and rollback.
+- [podman-system-migrate(1)](https://docs.podman.io/en/v6.2.1/markdown/podman-system-migrate.1.html): stopping the user's containers and pause process so new ID ranges take effect.
+- [podman-run(1) at 6.2.1](https://docs.podman.io/en/v6.2.1/markdown/podman-run.1.html): restart policies and the advice to use systemd `Restart=` for containers systemd runs, the `:U` recursive ownership change, and the shared SELinux label inside a pod.
 - [podman-generate-systemd(1)](https://docs.podman.io/en/latest/markdown/podman-generate-systemd.1.html): the deprecation in favor of Quadlet.
 - [podman-compose(1)](https://docs.podman.io/en/latest/markdown/podman-compose.1.html): the external Compose provider.
 - [podman-image-scp(1)](https://docs.podman.io/en/latest/markdown/podman-image-scp.1.html): image transfer over SSH.

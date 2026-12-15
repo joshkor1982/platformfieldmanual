@@ -48,10 +48,16 @@ Confirm the compiler version. The output is `libprotoc 37.0`:
 $ protoc --version
 ```
 
-Install the two Go plugins that `protoc` calls to generate Go code, pinned to the versions this manual was checked against:
+`protoc` calls two Go plugins to generate Go code. They live in different modules, so install each with its own `go install`, pinned to the versions this manual was checked against. Install the message generator:
 
 ```console
-$ go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12 google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
+$ go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+```
+
+Install the service generator:
+
+```console
+$ go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
 ```
 
 Install `grpcurl`, the command-line gRPC client this manual uses to test the server:
@@ -60,7 +66,7 @@ Install `grpcurl`, the command-line gRPC client this manual uses to test the ser
 $ go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.4
 ```
 
-`go install` puts these binaries in `$(go env GOPATH)/bin`. Add that directory to your `PATH`, or `protoc` reports that it cannot find the plugins.
+`go install` puts these binaries in `$(go env GOBIN)` when `GOBIN` is set, and otherwise in `$(go env GOPATH)/bin`. Add that directory to your `PATH`, or `protoc` reports that it cannot find the plugins.
 
 Save this as `greeter.proto`. It declares all four method types this manual covers. The deploy section implements all four, and [The Four Call Types](#the-four-call-types) explains each one:
 
@@ -104,7 +110,7 @@ This writes two files to `gen/greeter/v1/`: `greeter.pb.go` holds the message ty
 
 ## Deploy a Sample gRPC Service
 
-With generated code in place, you can write the server, run it on your machine, and then deploy it with Docker Compose or Kubernetes manifests. This series has three deployment methods: Kubernetes with Helm, Kubernetes with plain manifests, and Docker Compose. Helm does not apply here. Helm installs a published chart, and this section deploys a small service you write and build yourself. If you later package your own gRPC service for other teams, [the Helm Field Manual](/docs/helm/) covers writing a chart for it.
+With generated code in place, you can write the server, run it on your machine, and then package it with Docker Compose or Kubernetes manifests. To distribute it as a reusable chart, follow [the Helm Field Manual](/docs/helm/).
 
 This server implements all four `Greeter` methods, registers the gRPC health service, and turns on reflection for debugging. Save it as `main.go` in the project directory:
 
@@ -484,7 +490,7 @@ When a call fails, the caller needs to know why, and the answer is a gRPC status
 | `OUT_OF_RANGE` (11) | The call went past a valid range, such as reading past the end of a result set. |
 | `UNIMPLEMENTED` (12) | The method is not implemented or not enabled on this server. |
 | `INTERNAL` (13) | A serious internal invariant was broken. |
-| `UNAVAILABLE` (14) | The service is down or unreachable, usually transient and safe to retry with backoff. |
+| `UNAVAILABLE` (14) | The service is down or unreachable, usually transient. Retry with backoff only when the call is safe to repeat. |
 | `DATA_LOSS` (15) | Unrecoverable data loss or corruption. |
 | `UNAUTHENTICATED` (16) | The call has no valid credentials. |
 
@@ -507,7 +513,7 @@ if st, ok := status.FromError(err); ok && st.Code() == codes.NotFound {
 }
 ```
 
-By default, retry only `UNAVAILABLE`, with backoff (a growing wait between attempts). Retry `DEADLINE_EXCEEDED` only for calls that are safe to repeat, because the work may have completed. `INVALID_ARGUMENT`, `NOT_FOUND`, and `PERMISSION_DENIED` describe the request, not a temporary condition, so the same request fails the same way again.
+Retry `UNAVAILABLE` with bounded backoff (a growing wait between attempts, with a limit on attempts) only when the operation is safe to repeat, or when the API deduplicates repeats through an idempotency key. A status code alone does not establish that the server performed no work. Retry `DEADLINE_EXCEEDED` under the same condition, because the work may have completed. `INVALID_ARGUMENT`, `NOT_FOUND`, and `PERMISSION_DENIED` describe the request, not a temporary condition, so the same request fails the same way again.
 
 ## Secure Connections With TLS and mTLS
 
@@ -590,13 +596,23 @@ service Health {
 
 `Check` answers once with `SERVING` or `NOT_SERVING`, or fails with the status code `NOT_FOUND` if no status was set for that service name. `Watch` streams each status change instead, so the caller does not need to poll, and it reports `SERVICE_UNKNOWN` for a name with no status. The empty string is a reserved service name for the server's overall status. That is the status `main.go` sets and the status Kubernetes checks in the deploy section.
 
-Set a separate status for each service that has its own readiness, and change each one as that service's dependencies change:
+The deploy manifest points both probes at the overall status, so changing another service's status affects neither probe, and setting the overall status to `NOT_SERVING` fails liveness as well as readiness. To let readiness follow a dependency without restarting the process, give the service its own status. Set it in `main.go` beside the overall status, and change it as that service's dependencies change:
 
 ```go
 healthServer.SetServingStatus("greeter.v1.Greeter", healthpb.HealthCheckResponse_SERVING)
 ```
 
-Set a service to `NOT_SERVING` when a dependency it needs is down, such as a database pool with no live connections. A load balancer or Kubernetes then stops sending it traffic, and the process keeps running so it can recover. Do not change the status for every short error; each change moves traffic, and frequent changes cause more disruption than the errors.
+Then point only the readiness probe at that service name in the Deployment, and leave the liveness probe on the overall status:
+
+```yaml
+          readinessProbe:
+            grpc:
+              port: 50051
+              service: greeter.v1.Greeter
+            initialDelaySeconds: 2
+```
+
+Set `greeter.v1.Greeter` to `NOT_SERVING` when a dependency it needs is down, such as a database pool with no live connections. Kubernetes then removes the Pod from the Service's endpoints, and the process keeps running so it can recover. Keep the overall status for whether this process itself can recover, and do not mark it unhealthy merely because a remote dependency is down. Do not change the status for every short error; each change moves traffic, and frequent changes cause more disruption than the errors.
 
 Three ways exist to run the check:
 
@@ -604,7 +620,7 @@ Three ways exist to run the check:
 - **[`grpc-health-probe`](https://github.com/grpc-ecosystem/grpc-health-probe)** is a small command-line program that calls the same protocol. The Compose health check uses it. It also works on a cluster without the native probe, and against a TLS server with its `-tls`, `-tls-ca-cert`, `-tls-client-cert`, and `-tls-client-key` flags, run as an `exec` probe.
 - **`grpcurl`** calls `grpc.health.v1.Health/Check` by hand, which is how you debug a failing probe. [When It Breaks](#the-health-probe-fails-but-calls-to-the-service-work) shows the command.
 
-A plain TCP or HTTP health check is not a substitute. It cannot tell a server that does real work from one that accepts connections but cannot answer calls.
+A TCP connection check alone proves only that the port accepts connections. An HTTP health endpoint can report application readiness if you implement that logic; the gRPC health protocol gives gRPC-aware clients and probes a standard interface for the same answer.
 
 ## Inspect a Server With Reflection and `grpcurl`
 
@@ -788,7 +804,7 @@ These are the commands and values from the body of the manual that you return to
 
 | Status code | Retry it by default? |
 | --- | --- |
-| `UNAVAILABLE` | Yes, with backoff |
+| `UNAVAILABLE` | With bounded backoff, only for calls known to be safe to repeat |
 | `DEADLINE_EXCEEDED` | Only for calls known to be safe to repeat |
 | `INVALID_ARGUMENT`, `NOT_FOUND`, `PERMISSION_DENIED`, `UNAUTHENTICATED` | No, fix the request or credentials first |
 | `FAILED_PRECONDITION` | No, fix the server-side state first |

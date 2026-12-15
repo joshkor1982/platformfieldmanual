@@ -50,7 +50,7 @@ Print uptime and load averages:
 $ uptime
 ```
 
-The three numbers are the load averaged over 1, 5, and 15 minutes: the count of processes running, waiting for CPU, or waiting in uninterruptible disk I/O. Load is not a percentage. Compare it with the CPU count that `nproc` prints. For example, a load of 12 on a host where `nproc` prints 4 means about 8 processes are waiting at any moment. Sustained load above the CPU count means work is queueing. High load with idle CPUs usually points at storage.
+The three numbers are the load averaged over 1, 5, and 15 minutes: the count of processes running, waiting for CPU, or waiting in uninterruptible disk I/O. Load is not a percentage. Compare it with the CPU count that `nproc` prints. A sustained load above four on a host where `nproc` prints 4 warrants investigation, but load alone cannot count the processes waiting for CPU, because it is a time average that also includes tasks blocked on I/O. Compare the run queue, CPU utilization and blocked tasks in the `vmstat` output shown below to tell CPU contention from I/O waits. High load with idle CPUs usually points at storage.
 
 Print memory in human units:
 
@@ -108,7 +108,7 @@ Two lines of that output answer most questions. The `Loaded:` line shows the uni
 | `activating (auto-restart)` | The process exited and systemd waits to restart it |
 | `failed` | The process exited with an error, or systemd stopped restarting it |
 
-**Enabled** and **started** are separate states. Enabling a unit hooks it into the boot sequence by creating a link under `/etc/systemd/system/<target>.wants/`; it does not start anything now. Starting a unit runs it now; it does not change what happens at the next boot. A unit that is started but not enabled stops running after a reboot.
+**Enabled** and **started** are separate states. Enabling a unit hooks it into the boot sequence by creating a link under `/etc/systemd/system/<target>.wants/`; it does not start anything now. Starting a unit runs it now; it does not arrange any future activation. A unit that is not enabled can still start after a reboot when another unit, a socket, a timer or a manual request activates it.
 
 Start a unit now:
 
@@ -140,7 +140,7 @@ Enable a unit at boot and start it now, in one command:
 $ sudo systemctl enable --now <unit>
 ```
 
-Disable a unit at boot and stop it now:
+Remove a unit's enablement links and stop it now. Other units, sockets or timers can still activate it, so inspect those activation paths, or mask the unit, when it must stay stopped:
 
 ```console
 $ sudo systemctl disable --now <unit>
@@ -223,8 +223,8 @@ What each setting does:
 
 - `Wants=` pulls `network-online.target` into the boot, and `After=` starts the service only after that target is reached, so the network is configured first. `After=` alone sets the order but does not pull the target in.
 - `User=` runs the process as an unprivileged account instead of root.
-- `ExecStart=` takes an absolute path. systemd does not run a shell, so pipes, redirection, and `$VAR` expansion from your login shell do not apply.
-- `Restart=on-failure` restarts the process when it exits with a non-zero exit code, is killed by a signal, or hits a timeout. The default is `Restart=no`.
+- `ExecStart=` names the program to run. Use an absolute path for clarity; a bare executable name is also resolved through systemd's search path, but a relative path containing slashes is not accepted. systemd does not run your login shell, so pipes, redirection, and `$VAR` expansion from your shell do not apply.
+- `Restart=on-failure` restarts the process after an unsuccessful exit code, an abnormal signal, or a timeout. For a long-running service, `SIGHUP`, `SIGINT`, `SIGTERM` and `SIGPIPE` count as clean exits by default and do not trigger a restart. The default is `Restart=no`.
 - `WantedBy=multi-user.target` names the target that `enable` links the unit into, so it starts at boot.
 
 To pass settings to the program, set variables with `Environment=NAME=value` or read them from a file with `EnvironmentFile=/etc/app/app.env`. `ExecStart=` can then use them as `${NAME}`, which systemd replaces with the variable's exact value. Only variables that the unit sets are available; the variables in your login shell are not.
@@ -315,7 +315,7 @@ List the boots the journal holds:
 $ journalctl --list-boots
 ```
 
-If that list shows only the current boot, journald keeps logs in memory under `/run/log/journal/` and loses them at every reboot. Set `Storage=persistent` in a journald drop-in (shown at the end of this section) so logs land in `/var/log/journal/`. The default depends on the systemd release and on how the distribution built it: either `persistent`, or `auto`, which persists only when `/var/log/journal/` exists. Set it explicitly so you know which one applies.
+The number of listed boots alone does not identify the storage mode: a new machine has one boot, and older entries can expire or be vacuumed. If earlier boots you expect are missing, check the effective `Storage=` setting, whether journal files sit in `/run/log/journal/` (memory, lost at reboot) or `/var/log/journal/`, the retention limits, and your permission to read them. To keep logs across reboots, set `Storage=persistent` in a journald drop-in (shown at the end of this section) so logs land in `/var/log/journal/`. The default depends on the systemd release and on how the distribution built it: either `persistent`, or `auto`, which persists only when `/var/log/journal/` exists. Set it explicitly so you know which one applies.
 
 Read kernel messages only, the journal's equivalent of `dmesg` (it implies the current boot):
 
@@ -383,15 +383,15 @@ Follow new kernel messages live:
 $ sudo dmesg -TW
 ```
 
-Classic files under `/var/log` exist only when a syslog daemon such as rsyslog writes them. Debian stopped installing rsyslog by default in Debian 12, so a fresh Debian host has the journal and no `/var/log/syslog`. Where the files exist:
+Files such as `syslog`, `messages`, `auth.log` and `secure` under `/var/log` usually come from a syslog daemon such as rsyslog. Debian stopped installing rsyslog by default in Debian 12, so a fresh Debian host has the journal and no `/var/log/syslog`. Package managers and other applications can write their own files directly even when no syslog daemon runs, so check the owning program's logging configuration as well as the journal. The common files:
 
 | Path | Holds |
 | --- | --- |
-| `/var/log/syslog`, `/var/log/messages` | General system log (Debian family, RHEL family) |
-| `/var/log/auth.log`, `/var/log/secure` | Logins, sudo, ssh (Debian family, RHEL family) |
-| `/var/log/kern.log` | Kernel messages (Debian family) |
-| `/var/log/dpkg.log`, `/var/log/apt/` | Package operations (Debian family) |
-| `/var/log/dnf.log` | Package operations (RHEL family) |
+| `/var/log/syslog`, `/var/log/messages` | General system log, from syslog (Debian family, RHEL family) |
+| `/var/log/auth.log`, `/var/log/secure` | Logins, sudo, ssh, from syslog (Debian family, RHEL family) |
+| `/var/log/kern.log` | Kernel messages, from syslog (Debian family) |
+| `/var/log/dpkg.log`, `/var/log/apt/` | Package operations, written by dpkg and apt themselves (Debian family) |
+| `/var/log/dnf.log` | Package operations, written by dnf itself (RHEL family) |
 
 Minimal and container images often run with no syslog daemon at all; the journal, or the container runtime's log, is then the only log. Shipping logs off the host belongs to [the Fluent Bit manual](/docs/fluent_bit/).
 

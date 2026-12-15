@@ -16,7 +16,7 @@ It was written against **cosign v3.1.6**, released 2026-11-25, a security releas
 
 ## What It Is
 
-Cosign signs software artifacts and checks those signatures. After a build you sign the image *digest* (the `sha256:...` hash that names one exact image manifest). Before a deploy, a cluster, a pipeline or a person verifies the signature. If someone swapped the image in the registry, rebuilt it elsewhere or pushed it from a stolen account, verification fails and the image does not run.
+Cosign signs software artifacts and checks those signatures. After a build you sign the image *digest* (the `sha256:...` hash that names one exact image manifest). Before a deploy, a cluster, a pipeline or a person verifies the signature. Verification rejects an image whose digest or signature does not satisfy the trust policy you configured, so an image swapped in the registry or rebuilt by an identity the policy does not accept does not run. A compromised identity that the policy still accepts can create a valid signature, so protect signing access and watch for unauthorized use.
 
 Cosign is the client for Sigstore, an open source project that runs signing infrastructure as a free public service. Four pieces of Sigstore appear throughout this manual:
 
@@ -91,7 +91,7 @@ $ cosign initialize
 
 ## What a Signature Covers and Where It Is Stored
 
-With cosign installed, look at what it produces before you sign anything. A cosign image signature covers a JSON payload in the *simple signing* format. The payload names the image digest it covers (`critical.image.docker-manifest-digest`), the type `cosign container image signature`, and any annotations you added. The signature therefore binds one manifest digest, not a tag. If you sign a tag, you sign whatever the tag pointed at when you ran the command. If someone later moves the tag, the signature is still valid, but it no longer describes the image the tag serves.
+With cosign installed, look at what it produces before you sign anything. Cosign v3.1.6 normally signs an in-toto statement (a small JSON document that names the artifact it describes) whose subject identifies the image digest, and stores it in a Sigstore bundle. The legacy *simple signing* payload instead names the digest in `critical.image.docker-manifest-digest`, with the type `cosign container image signature` and any annotations you added. Both bind one manifest digest, not a tag. If you sign a tag, you sign whatever the tag pointed at when you ran the command. If someone later moves the tag, the signature is still valid, but it no longer describes the image the tag serves.
 
 Cosign stores the signature in the same registry and repository as the image, as its own OCI manifest. How it is attached depends on the version that signed it:
 
@@ -484,7 +484,7 @@ The older `cosign attach sbom`, which pushed an SBOM as a bare `.sbom` tag with 
 
 This lab signs a real image with a CI identity and verifies it, end to end, with nothing but a GitHub account and cosign on your workstation. You build a throwaway image in GitHub Actions, sign it keylessly, attach provenance, and then verify both from your laptop against the workflow identity. It is the shortest path to seeing a Fulcio certificate, a Rekor entry and an identity check all work together. It was run on 2026-12-12 with cosign v3.1.6.
 
-Two warnings before you start. Keyless signing writes a permanent, public entry to the Rekor transparency log, tied to the workflow identity, which includes your account name. That is fine for a throwaway demo, but do not sign anything sensitive or named after a private system. And you commit only the three files below, never a key or a bundle, so the lab includes a `.gitignore` that blocks them.
+Two warnings before you start. Keyless signing writes a permanent, public entry to the Rekor transparency log, tied to the workflow identity, which includes your account name. That is fine for a throwaway demo, but do not sign anything sensitive or named after a private system. And you commit only the three files below, never a key or a bundle, so the lab includes a `.gitignore` that keeps them out of a routine `git add`.
 
 ### Create the Repository Files
 
@@ -500,7 +500,7 @@ Write a tiny image definition. It does nothing; it exists only to be signed.
 $ printf 'FROM alpine:3.20\nLABEL org.opencontainers.image.title="keyless-lab"\n' > Dockerfile
 ```
 
-Write a `.gitignore` so a wrong `git add` cannot commit a private key or a bundle.
+Write a `.gitignore` so a routine `git add` skips private keys and bundles. It reduces mistakes but is not a guard: `git add -f` still adds an ignored file, and a file that is already tracked stays tracked, so check `git status` before you commit.
 
 ```console
 $ printf '*.key\n*.pem\ncosign.*\n*.tar.zst\n*.sigstore.json\n*.sig\n' > .gitignore
@@ -590,35 +590,39 @@ Create the repository on your account and push. The push to `main` starts the wo
 $ gh repo create keyless-lab --public --source=. --remote=origin --push
 ```
 
-### Grant the Workflow Permission to Push Packages
+### Watch the Workflow Run
 
-A new repository gives its Actions token read-only access by default, so the first run fails at the registry push with `denied` even though the workflow asks for `packages: write`. Raise the repository default to read and write once.
-
-```console
-$ gh api -X PUT repos/$(gh api user --jq .login)/keyless-lab/actions/permissions/workflow -f default_workflow_permissions=write
-```
-
-Re-run the failed workflow.
-
-```console
-$ gh run rerun --repo "$(gh api user --jq .login)/keyless-lab" --failed
-```
-
-Watch it to the end. It should finish green in under a minute.
+Watch the run that the push started. It should finish green in under a minute.
 
 ```console
 $ gh run watch --repo "$(gh api user --jq .login)/keyless-lab"
 ```
 
+The workflow requests `packages: write` itself, and a read-only repository default does not block that explicit grant. If the push still fails with `denied`, look for the specific restriction: the job's effective permissions in the `GITHUB_TOKEN Permissions` group of the run log's setup step, an organization policy that limits workflow permissions, or, when a `keyless-lab` package already exists, whether this repository has write access to it in the package settings. Correct that restriction rather than raising the default for every workflow, then re-run the failed job:
+
+```console
+$ gh run rerun --repo "$(gh api user --jq .login)/keyless-lab" --failed
+```
+
+### Make the Package Readable
+
+GitHub creates a new container package as private, even when the repository is public; the repository's visibility does not make the package public. For this public, throwaway lab, open the `keyless-lab` package's settings on GitHub and change its visibility to public, so cosign can verify it without a registry login. For a private package, log cosign in to `ghcr.io` with a token that can read packages instead.
+
+The `gh api` package lookup in the next step needs a token with the `read:packages` scope. Add the scope to your `gh` login if the lookup fails with a permission error:
+
+```console
+$ gh auth refresh -s read:packages
+```
+
 ### Find the Signed Digest
 
-The registry lists the image, its signature and its attestation as separate versions. The image is the version tagged `latest`; the signature and attestation carry `.sig` and `.att` tags that point at it. Read the image digest from the `latest` tag.
+The registry lists the image, its signature and its attestation as separate versions. The image is the version tagged `latest`. With this lab's cosign v3.1.6 defaults, the signature and attestation are Sigstore bundles attached through OCI referrers, so do not expect legacy `.sig` and `.att` tags. Read the image digest from the `latest` tag.
 
 ```console
 $ gh api user/packages/container/keyless-lab/versions --jq '.[] | select(.metadata.container.tags | index("latest")) | .name'
 ```
 
-Keep that `sha256:...` value. The commands below write it as `<digest>`, and `<owner>` is your account name.
+The command prints `sha256:` followed by a hexadecimal hash. Keep the hexadecimal part after `sha256:` as `<digest>`; the commands below already include the `sha256:` prefix. Replace `<owner>` with your account name.
 
 ### Verify the Signature by Identity
 
@@ -638,7 +642,7 @@ Check the attestation the same way, then read what it claims about the build.
 $ cosign verify-attestation --type slsaprovenance --certificate-identity "https://github.com/<owner>/keyless-lab/.github/workflows/sign.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/<owner>/keyless-lab@sha256:<digest> | tail -1 | python3 -c 'import sys,json,base64; p=json.loads(base64.b64decode(json.load(sys.stdin)["payload"])); c=p["predicate"]["invocation"]["configSource"]; print("source:", c["uri"]); print("commit:", c["digest"]["sha1"])'
 ```
 
-The output names the source repository and the exact commit the image was built from. That is the provenance: a consumer can now require not just a valid signature, but a build from a source they trust.
+The output shows the repository and commit that the verified workflow's signed statement claims. This command displays those fields; it does not enforce expected values. A consumer policy must compare them with the approved source and revision, and decide whether to trust this workflow as the builder, before the provenance protects anything.
 
 ### Prove the Identity Check Bites
 
@@ -652,7 +656,13 @@ Cosign exits non-zero with `none of the expected identities matched what was in 
 
 ### Clean Up
 
-Delete the repository and its package when you are done, so the throwaway image does not linger.
+Remove the lab when you are done, so the throwaway image does not linger. The repository command does not delete the container package. First delete the `keyless-lab` container package from its package settings on GitHub, checking the owner and package name before you confirm.
+
+:::caution
+This command permanently deletes the repository named in it. Check the owner and name before you run it.
+:::
+
+Then delete the repository:
 
 ```console
 $ gh repo delete "$(gh api user --jq .login)/keyless-lab" --yes
@@ -770,6 +780,8 @@ $ cosign verify --certificate-identity "https://github.com/example-org/app/.gith
 
 GitLab creates the job's OIDC token through the `id_tokens` keyword. Cosign reads it from `SIGSTORE_ID_TOKEN` when the token's audience is `sigstore`. The [GitLab Field Manual](/docs/gitlab/) covers the CI file itself.
 
+This example uses GitLab.com and the public Sigstore instance. The public Fulcio accepts tokens only from issuers it trusts, so a self-managed GitLab instance needs a private Sigstore deployment that trusts the instance's issuer, with the signing configuration and trust root that [Air-Gapped and Private Sigstore](#air-gapped-and-private-sigstore) describes.
+
 ```yaml
 sign_image:
   stage: release
@@ -789,10 +801,10 @@ sign_image:
 - `<2>` The variable name is fixed; cosign looks for exactly `SIGSTORE_ID_TOKEN`.
 - `<3>` `IMAGE_DIGEST` comes from the build job, as a dotenv artifact (a `KEY=value` file that GitLab turns into variables for later jobs) or a `docker buildx` output.
 
-Verify an image a GitLab job signed. The identity is the instance URL, the project path, two slashes, the CI file path and the ref:
+Verify an image a GitLab.com job signed. The identity is the instance URL, the project path, two slashes, the CI file path and the ref; replace `<group>` with your GitLab group:
 
 ```console
-$ cosign verify --certificate-identity "https://gitlab.example.test/platform/app//.gitlab-ci.yml@refs/heads/main" --certificate-oidc-issuer https://gitlab.example.test registry.example.test/app@sha256:<digest>
+$ cosign verify --certificate-identity "https://gitlab.com/<group>/app//.gitlab-ci.yml@refs/heads/main" --certificate-oidc-issuer https://gitlab.com registry.gitlab.com/<group>/app@sha256:<digest>
 ```
 
 In either CI system, attach SLSA provenance in the same job with `cosign attest`, as shown in [Attach and Verify Attestations and SBOMs](#attach-and-verify-attestations-and-sboms). Consumers can then require a trusted builder, not only a valid signature.
@@ -845,7 +857,7 @@ Policy-controller is Sigstore's admission webhook for Kubernetes. It is the one 
 
 ### On Kubernetes With Helm
 
-Use Helm; it is the only install path the project documents. The project publishes the official chart, [`sigstore/policy-controller` on Artifact Hub](https://artifacthub.io/packages/helm/sigstore/policy-controller). The [Helm Field Manual](/docs/helm/) covers Helm itself.
+Use Helm; it is the only install path the project documents, and the chart also manages the webhook's TLS certificates. Policy-controller ships no static manifest bundle, and as an admission webhook it has no use outside a Kubernetes cluster. The project publishes the official chart, [`sigstore/policy-controller` on Artifact Hub](https://artifacthub.io/packages/helm/sigstore/policy-controller). The [Helm Field Manual](/docs/helm/) covers Helm itself.
 
 Add the Sigstore chart repository:
 
@@ -947,14 +959,6 @@ In `warn` mode nothing is rejected. The webhook admits the pod and returns the w
 
 This setup enforces one namespace with one authority, and it is a lab starting point. Before you rely on it in production, run more than one webhook replica, set `mode: warn` for the first rollout of any new policy, and keep the signing key or the CI identity that the policy trusts current, as described in [Rotate and Revoke Signing Keys](#rotate-and-revoke-signing-keys). See the [Secrets Management Field Manual](/docs/secrets/) for keeping a key-based authority's secret out of a values file in git.
 
-### On Kubernetes With Manifests
-
-Do not use plain manifests. Policy-controller ships no static manifest bundle with its releases. The Helm chart is the only path the project documents, because it also manages the webhook's TLS certificates.
-
-### With Docker Compose
-
-Docker Compose does not apply. Policy-controller is a Kubernetes admission webhook: the API server calls it over the cluster network as part of every matching pod request, so it has no function outside a Kubernetes cluster.
-
 ## Air-Gapped and Private Sigstore
 
 The public instance assumes the signer and the verifier can reach Fulcio, Rekor and the TUF content delivery network. Disconnected (air-gapped) networks cannot reach them, and some connected organizations must not publish identities to a public log. You have three options, from least to most effort. Moving the images themselves across the gap is covered in the [Zarf Field Manual](/docs/zarf/) and the [Harbor Field Manual](/docs/harbor/).
@@ -963,7 +967,7 @@ The public instance assumes the signer and the verifier can reach Fulcio, Rekor 
 
 Sign with a key and skip Rekor. You keep offline verification and lose the time proof the log gives, so an attacker with a stolen key can create signatures that look old.
 
-In v3, signing services come from a *signing configuration*. Create one that lists no services at all, so cosign signs with your key and contacts nothing:
+In v3, signing services come from a *signing configuration*. Create one that lists no signing services, so cosign signs with your local key without contacting Fulcio, Rekor or a timestamp service. Signing an image still needs access to its registry, because cosign pushes the signature there; signing a local file does not:
 
 ```console
 $ cosign signing-config create --out no-services.json
@@ -1115,7 +1119,7 @@ When a key is compromised, the order changes. Remove the compromised public key 
 $ rekor-cli search --public-key cosign.pub --pki-format x509
 ```
 
-Keyless identities have no key to rotate. To revoke, you change the identity your verifiers accept. A renamed workflow file, a new branch or a new repository changes the certificate identity, and the regular expression in your policy decides whether old signatures still pass. For a compromised account, remove the identity from policy, review the log for signatures by that identity, and re-sign from a clean identity. Fulcio certificates expire in 10 minutes regardless, so an attacker who held a token had a short signing window and left a permanent public record of using it.
+Keyless identities have no key to rotate. To revoke, you change the identity your verifiers accept. A renamed workflow file, a new branch or a new repository changes the certificate identity, and the regular expression in your policy decides whether old signatures still pass. For a compromised account, remove the identity from policy, review the log for signatures by that identity, and re-sign from a clean identity. Each Fulcio certificate is short-lived, but an attacker who keeps access to the identity provider can obtain new certificates, so certificate expiry alone does not end the compromise. Revoke that access and update verifier policy. Every signature the attacker made through the public instance leaves a permanent record in the log.
 
 ## When It Breaks
 

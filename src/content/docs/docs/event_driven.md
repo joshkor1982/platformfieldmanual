@@ -10,9 +10,13 @@ Download the [Event-Driven Architecture PDF](/field-manuals/event_driven.pdf) fo
 
 ## About This Manual
 
-This manual covers the ideas that apply to every broker: the four messaging models, delivery guarantees and idempotent consumers, event contracts, the patterns that keep an event-driven system correct, how to choose a transport, and how to run brokers on Kubernetes or on a single node. It is for an engineer who designs or operates a system where services exchange events. It does not teach any one broker in depth. [The Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/), [the MQTT manual](/docs/mqtt/) and [the Zenoh manual](/docs/zenoh/) own their systems, and [the CloudEvents manual](/docs/cloudevents/) owns the event envelope specification; this manual summarizes them and links to them. You need a working idea of TCP and DNS, which [the Networking manual](/docs/networking/) covers, and for the Kubernetes sections, [the Kubernetes manual](/docs/kubernetes/). For the common jobs, go first to [Choosing a Transport](#choosing-a-transport) to pick a broker, [Transactional Outbox](#transactional-outbox) when a database change must publish an event, [Idempotent Consumers](#idempotent-consumers) when an event is processed twice, and [When It Breaks](#when-it-breaks) when messages are late, missing, duplicated or out of order.
+This manual covers the ideas that apply to every broker: the four messaging models, delivery guarantees and idempotent consumers, event contracts, the patterns that keep an event-driven system correct, how to choose a transport, and how to run brokers on Kubernetes or on a single node. It is for an engineer who designs or operates a system where services exchange events. It helps you choose and operate a transport; the individual broker manuals own installation and product-specific detail. You need a working idea of TCP and DNS, which [the Networking manual](/docs/networking/) covers. Read [the Kubernetes manual](/docs/kubernetes/) before the cluster examples.
 
 This is a concept manual with no single version. The transport comparison and the operator details were checked on 2026-12-09 against each project's own release notes and documentation. Releases current on that date: Zenoh 1.10.2, Mosquitto 2.1.4, EMQX Enterprise 6.3.3, Apache Kafka 4.4.0, Redpanda 26.3.2, NATS Server 2.15.3 with NATS CLI 0.5.2, RabbitMQ 4.4.1, Apache Pulsar 5.0.1, the Strimzi Kafka operator 1.3.1, KEDA 2.21.1, the CloudEvents specification 1.0.2 and the AsyncAPI specification 3.1.0.
+
+:::note[Related manuals and common jobs]
+[The Kafka manual](/docs/kafka/), [the NATS manual](/docs/nats/), [the MQTT manual](/docs/mqtt/) and [the Zenoh manual](/docs/zenoh/) own their systems, and [the CloudEvents manual](/docs/cloudevents/) owns the event envelope specification. To pick a broker, go to [Choosing a Transport](#choosing-a-transport). When a database change must publish an event, see [Transactional Outbox](#transactional-outbox); when an event is processed twice, [Idempotent Consumers](#idempotent-consumers); when messages are late, missing, duplicated or out of order, [When It Breaks](#when-it-breaks).
+:::
 
 ## What It Is
 
@@ -53,13 +57,13 @@ Use a queue for jobs and tasks, where doing the work twice is the failure you wa
 
 ### Pub/Sub: Fan-Out, Usually Not Stored
 
-In publish/subscribe (pub/sub), each message goes to every subscriber that is connected right now. A subscriber that is not connected misses it. MQTT at QoS 0 (Quality of Service level 0, sent once with no acknowledgment), Core NATS (the NATS server without JetStream), Zenoh, DDS (Data Distribution Service, the publish/subscribe standard that ROS 2 robotics software uses) and Redis pub/sub all work this way.
+In publish/subscribe (pub/sub), the transport routes each publication to every matching subscription. In a volatile configuration, only subscribers connected at that moment receive it, and a subscriber that is not connected misses it. Core NATS (the NATS server without JetStream) and Redis pub/sub always work this way. MQTT at QoS 0 (Quality of Service level 0, sent once with no acknowledgment) without retained messages or persistent sessions, Zenoh without storages, and DDS (Data Distribution Service, the publish/subscribe standard that ROS 2 robotics software uses) with volatile durability work this way too.
 
-Use pub/sub for live telemetry and position updates, where the newest value replaces the old one. The limits: a subscriber that joins late sees nothing until the next publish, and a disconnected subscriber loses every message sent while it was away unless something else stores them.
+Use pub/sub for live telemetry and position updates, where the newest value replaces the old one. The limits of a volatile configuration: a subscriber that joins late sees nothing until the next publish, and a disconnected subscriber loses every message sent while it was away. Retained values, persistent sessions and durability settings can serve late or reconnecting subscribers, and each has its own retention limits.
 
 ### Log: Append-Only, Consumer-Tracked Offsets
 
-Messages append to a durable, ordered log. A topic is split into **partitions**, each an ordered log of its own, so several brokers and consumers can share the load. Each consumer tracks its own position in each partition (its **offset**) and can rewind to read again. A **consumer group** is a set of consumer processes that share one subscription; the broker assigns each partition to one member of the group. Kafka, Redpanda, Pulsar, NATS JetStream with limits retention, and Redis Streams implement this model.
+Messages append to a durable, ordered log. A topic is split into **partitions**, each an ordered log of its own, so several brokers and consumers can share the load. Each consumer tracks its own position in each partition (its **offset**) and can rewind to read again. A **consumer group** is a set of consumer processes that share one subscription. Kafka consumer groups assign each partition to one member of the group at a time. Other systems use different sharing and acknowledgment models; a Pulsar Shared subscription, for example, distributes individual messages among its consumers. Choose the subscription model as well as the storage model. Kafka, Redpanda, Pulsar, NATS JetStream with limits retention, and Redis Streams implement this model.
 
 Use a log for replay, audit, rebuilding derived state, and feeding several independent pipelines that read at different speeds. The limits: order holds only within one partition, retention uses disk that you must size and watch, and a log broker needs more memory and disk than one small machine usually has.
 
@@ -67,7 +71,7 @@ Use a log for replay, audit, rebuilding derived state, and feeding several indep
 
 The store holds the current value for each key and pushes each change to every client that watches the key. etcd, NATS KV, Consul and Zenoh storages all do this. MQTT retained messages are a minimal form of it: the broker keeps one stored message per topic and sends it to each new subscriber.
 
-Use key-value with watch for configuration, desired state, presence, and "what is the current value of this." The limit: if a key changes several times quickly, a watcher may see only the last value. That is correct for state and wrong for an audit trail.
+Use key-value with watch for configuration, desired state, presence, and "what is the current value of this." The limit: watch semantics vary. etcd delivers every change in order, as long as the revision a watcher resumes from is still in its retained history; a watcher that falls behind compaction must read the current state again and start a new watch. Other systems keep only the current value, as MQTT retained messages do, or coalesce rapid updates. Latest value is correct for state and wrong for an audit trail, so check the watch API you choose before you use it as a change log.
 
 :::tip[Pick by the question the consumer asks]
 "Do this once" is a queue. "Tell me as it happens" is pub/sub. "Show me everything since Tuesday" is a log. "What is it right now" is key-value with watch. A design that needs two of these usually needs two mechanisms, not one mechanism forced to do both jobs.
@@ -89,7 +93,7 @@ A consumer is **idempotent** when processing the same event twice has the same e
 
 1. Give each event a stable, unique ID at the source, and keep the same ID on every retry.
 2. In the consumer, record each processed ID in the same database transaction as the side effect. When a duplicate arrives, the consumer finds its ID already recorded and skips it.
-3. Where the side effect is keyed by nature (an upsert on an order ID, setting a status), you may not need the ID table.
+3. Where the side effect is naturally idempotent (an upsert on an order ID, setting a status) and every repeated side effect is safe, you may not need the ID table. For state updates, also reject stale entity versions, so a delayed duplicate cannot overwrite a newer status; an upsert key alone does not give that protection. [Events Arrive Out of Order](#events-arrive-out-of-order) shows the version check.
 4. Pass the ID to every downstream call that accepts an idempotency key, such as a payment API.
 
 For example, a `processed_events` table with the event ID as its primary key works for step 2. The consumer inserts the ID and applies the change in one transaction. A duplicate fails the insert, the transaction rolls back, and the consumer acknowledges the message and moves on.
@@ -148,7 +152,7 @@ The outbox is also a durable local queue. If the network path to the broker is d
 
 **Pattern.** **Change data capture** (CDC) reads the database's own replication log (PostgreSQL logical decoding, the MySQL binlog) and turns row changes into events. Debezium is a widely used open source CDC platform. Its outbox event router reads an outbox table and routes each row to a topic, so you can combine the two patterns.
 
-The risk: on PostgreSQL, a stopped CDC consumer leaves its **replication slot** (the server's bookmark for that consumer) in place. The slot keeps write-ahead log (WAL, the database's record of every change) on disk until the volume fills. Treat slot lag as a disk alarm, not a data alarm. Set `max_slot_wal_keep_size` so that a dead consumer loses its slot instead of filling the disk and stopping the database. [The Databases manual](/docs/databases/#check-replication-lag-and-slots) covers replication slots on PostgreSQL.
+The risk: on PostgreSQL, a stopped CDC consumer leaves its **replication slot** (the server's bookmark for that consumer) in place. The slot keeps write-ahead log (WAL, the database's record of every change) on disk until the volume fills. Treat slot lag as a disk alarm. Set `max_slot_wal_keep_size` to bound the WAL a slot can hold. PostgreSQL applies the limit at checkpoints, so leave headroom for WAL written between checkpoints and for anything else on the volume, and alert on disk space and slot progress as well. The limit has a cost: once PostgreSQL removes WAL that the slot still needs, CDC cannot resume from its old position, and you follow the connector's resnapshot or recovery procedure. [The Databases manual](/docs/databases/#check-replication-lag-and-slots) covers replication slots on PostgreSQL.
 
 ### Event Sourcing
 
@@ -162,7 +166,7 @@ The costs: you must evolve the schema of events that are years old, separate pro
 
 **Problem.** A business operation spans several services, each with its own database, and no distributed transaction spans them.
 
-**Pattern.** A **saga** is a sequence of local transactions. Each step publishes an event that triggers the next step, and every step has a **compensating action** (an undo step, such as a refund). There are two ways to run a saga. In **choreography**, each service reacts to the previous event, with no coordinator. In **orchestration**, a coordinator service sends each command and records the saga's current step.
+**Pattern.** A **saga** is a sequence of local transactions. Each step publishes an event that triggers the next step. Decide for each step how it recovers from a failure, and find the point where the operation becomes irreversible (the **pivot**, such as shipping the goods). Steps before the pivot need a **compensating action**: a new business action that offsets the step, such as a refund. A compensation does not necessarily restore the original state. Steps after the pivot cannot be undone, so make them idempotent and retry them, or send them to manual recovery. There are two ways to run a saga. In **choreography**, each service reacts to the previous event, with no coordinator. In **orchestration**, a coordinator service sends each command and records the saga's current step.
 
 Prefer orchestration. With choreography, the flow exists only as the sum of every service's subscriptions, so during an incident no single place shows where a saga stopped.
 
@@ -177,7 +181,7 @@ These smaller patterns appear in almost every event-driven system:
 
 :::danger[Designs that fail in production]
 - **Events used as remote procedure calls.** Publishing a command and waiting for its completion event is request/response with worse failure behavior. If you need the answer now, call the service directly.
-- **The silent publish.** A publish call that returns success into a dead session, or a message that a broker policy refuses without an error, arrives nowhere and leaves no log entry. Build expected-versus-actual counters per topic, at the subscriber, before you depend on the transport.
+- **The silent publish.** A publish call that returns success locally does not prove that any consumer processed the event. A dead session, a policy denial or an unroutable message can arrive nowhere. Check protocol acknowledgments, authorization errors and unroutable-message notifications where the transport offers them, and build expected-versus-actual counters per topic, at the subscriber, before you depend on the transport.
 - **Unbounded queues.** A buffer with no limit fails later instead of now: the disk fills, the process is killed for using too much memory, or a large backlog replays old data for an hour. Give every queue a size or age limit and an explicit drop policy.
 - **Large events that tie every consumer to one schema.** Every consumer breaks when the producer changes a field. Publish versioned, minimal events, as in [Event Contracts](#event-contracts).
 - **A shared database behind the events.** Two services that exchange events and also read each other's tables depend on each other twice. Use one or the other.
@@ -222,8 +226,8 @@ How to read the columns: replay decides most choices. If an offline consumer mus
 
 **Redis Streams** when Redis is already in the stack, volume is modest, and you want a log without adding a system. Use it for convenience, not as the main event backbone of a platform.
 
-:::caution[What none of them do for you]
-None of these transports tell you that a subscriber received nothing. Access policy denials, dead sessions and mismatched topic names all look like success at the publisher. Whichever you pick, build per-topic expected-versus-actual counters at the consumer side.
+:::caution[What a successful publish does not prove]
+A successful local publish call does not prove that the intended consumer processed the event. Where the transport supports them, read protocol acknowledgments, authorization errors and unroutable-message notifications: MQTT 5 acknowledgment reason codes can report an authorization failure or no matching subscribers, and RabbitMQ returns an unroutable message that was published as mandatory. Then monitor consumer progress or application acknowledgments. Per-topic expected-versus-actual counters at the consumer side catch what those signals miss.
 :::
 
 ### Choose in Five Questions
@@ -238,11 +242,11 @@ Answer the first four questions in order, and stop at the first "yes." Then make
 
 ## Run Brokers on Kubernetes
 
-Once you have chosen a transport, you deploy it. Brokers need storage that survives a restart, and their clients depend on stable network addresses. A plain Kubernetes Deployment gives neither. Brokers run well on Kubernetes when you have three things: an operator, stable storage, and a plan for how clients outside the cluster reach each broker. Without those three, Kubernetes reschedules the broker, changes its address and puts it behind address translation.
+Once you have chosen a transport, you deploy it. Brokers need storage that survives a restart, and their clients depend on stable network addresses, so choose storage and addressing to match the broker. A Deployment can mount a PersistentVolumeClaim and sit behind a stable Service, which suits a single broker such as Mosquitto. A replicated broker that needs a distinct identity and volume for each member usually needs a StatefulSet, or an operator that manages one. You also need a plan for how clients outside the cluster reach each broker; without one, clients follow a broker's internal address, which changes when Kubernetes reschedules it.
 
 ### Manage Each Broker With Its Operator
 
-An **operator** is a controller that runs inside the cluster and manages a broker from custom resources. It handles the upgrades, certificates and scaling you would otherwise script yourself.
+An **operator** is a controller that runs inside the cluster and manages a broker from custom resources. It handles the upgrades, certificates and scaling you would otherwise script yourself. It is useful automation, not a prerequisite for every broker.
 
 | System | Operator or chart | What it manages |
 | --- | --- | --- |
@@ -293,7 +297,7 @@ If a client outside the cluster connects and then every produce times out, the c
 
 ### Scale Consumers on Backlog With KEDA
 
-When one consumer cannot keep up, you add replicas. The Horizontal Pod Autoscaler (HPA) scales on CPU and memory, which is the wrong signal for a consumer: a consumer that falls behind is often idle on CPU while its backlog grows. **KEDA** (Kubernetes Event-Driven Autoscaling) scales on the backlog itself: Kafka consumer group lag, NATS JetStream pending messages, RabbitMQ queue length, Redis Streams pending entries and Pulsar backlog, among others. KEDA creates and drives an HPA for you. [The KEDA manual](/docs/keda/) covers installation and tuning in depth.
+When one consumer cannot keep up, you add replicas. CPU alone is the wrong signal for a consumer: a consumer that falls behind is often idle on CPU while its backlog grows. The Horizontal Pod Autoscaler (HPA) supports custom and external metrics as well as CPU and memory, but it needs a metrics adapter to read a broker's backlog. **KEDA** (Kubernetes Event-Driven Autoscaling) supplies that integration and broker-specific scalers, so you scale on the backlog itself: Kafka consumer group lag, NATS JetStream pending messages, RabbitMQ queue length, Redis Streams pending entries and Pulsar backlog, among others. KEDA creates and drives an HPA for you. [The KEDA manual](/docs/keda/) covers installation and tuning in depth.
 
 A `ScaledObject` is the KEDA resource that names the workload to scale and the trigger to scale on. This one scales the `order-archiver` Deployment on Kafka lag. With `lagThreshold: "500"`, KEDA aims for about 500 messages of lag per replica:
 
@@ -338,14 +342,14 @@ These rules keep scaling stable:
 
 ### When Not to Use Kubernetes
 
-Kubernetes is not always the right place for a broker. In these cases, run the broker directly on the host, as the next section shows.
+Kubernetes is not always the right place for a broker. In these cases, consider running the broker directly on the host, as the next section shows.
 
-:::danger[Run the broker outside Kubernetes when]
-- **The site is a single node.** Kubernetes schedules work across machines. With one machine there is nothing to schedule, and you pay for the control plane's memory, certificates and datastore with no failover.
+:::caution[Consider running the broker outside Kubernetes when]
+- **The site is a single node.** A single-node cluster gives no node-failure tolerance, and you still pay for the control plane's memory, certificates and datastore. For a small standalone site, prefer a host service or Quadlet unless Kubernetes' lifecycle and deployment features justify that cost, for example because your team already operates every site as a cluster.
 - **The hardware is constrained.** A small board that runs a broker and a capture process has no spare capacity for a control plane, a CNI plugin (the network plugin that gives pods their addresses) and an ingress controller. Mosquitto or a Zenoh router needs a few megabytes; the platform under it should not need hundreds.
-- **The site is disconnected for long periods.** Expiring certificates, image pulls and operator reconciliation all assume someone is watching. A broker under systemd with a local configuration file keeps running for a year with no one watching.
-- **The path is latency-critical.** Overlay networking, service routing and pod rescheduling add jitter and an occasional gap of several seconds. A path measured in milliseconds belongs on host networking, a fixed node or outside the cluster.
-- **The broker is the bridge between networks.** A router that connects a site LAN and an overlay network needs stable interfaces and addresses on both. Host networking on a pinned pod works, but then the pod is a systemd service with extra layers around it.
+- **The site is disconnected for long periods.** Expiring certificates, image pulls and operator reconciliation all need attention during a long offline period. A broker under systemd with a local configuration file has fewer of these parts. Whichever design you choose, test it for the intended offline period, including certificate validity, local images, storage growth and recovery.
+- **The path is latency-critical.** Overlay networking, service routing and pod rescheduling can add jitter, and a pod that moves can leave a gap of several seconds. Measure the path under load; if it misses its budget, move it to host networking, a fixed node or outside the cluster.
+- **The broker is the bridge between networks.** A router that connects a site LAN and an overlay network needs stable interfaces and addresses on both. Host networking on a pinned pod works; weigh whether the extra layers earn their place over a systemd service.
 :::
 
 ### Run a Single-Node Broker With Quadlet
@@ -482,7 +486,7 @@ Likely causes, in order:
 2. A poison message that is retried instead of dead-lettered. See [One Bad Message Stops a Consumer](#one-bad-message-stops-a-consumer).
 3. Fewer partitions than replicas, so the extra replicas sit idle.
 
-If the lag is high on only one or two partitions, look for a slow or stuck consumer, or a key that receives most of the traffic. If the lag is spread evenly and some replicas show no assigned partitions, the partition count is the limit. Raise the partition count before you add a seventh replica to a six-partition topic. [The Kafka manual](/docs/kafka/) and [the NATS manual](/docs/nats/) cover lag on each system in depth.
+If the lag is high on only one or two partitions, look for a slow or stuck consumer, or a key that receives most of the traffic. If the lag is spread evenly and some replicas show no assigned partitions, the partition count is the limit. Adding partitions is not a transparent fix for a keyed stream: Kafka maps keys across the new partition count, while existing records stay in their old partitions, so events for one entity can span two partitions during the transition and lose their order. Plan the expansion, or a migration to a new topic, before you add consumers, and check how your consumers discover new partitions and where they start reading them. [The Kafka manual](/docs/kafka/) and [the NATS manual](/docs/nats/) cover lag on each system in depth.
 
 ### Messages Published, Nothing Arrives
 
@@ -606,7 +610,7 @@ When the disk that fills is the database's rather than the broker's, check for a
 $ psql -c "SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS retained FROM pg_replication_slots;"
 ```
 
-An inactive slot with a large `retained` value is holding WAL for a consumer that stopped. Restart the consumer, or drop the slot if the consumer is gone for good. Then set `max_slot_wal_keep_size` so it cannot happen again.
+An inactive slot with a large `retained` value is holding WAL for a consumer that stopped. Restart the consumer, or drop the slot if the consumer is gone for good. Then set `max_slot_wal_keep_size` to bound the WAL a slot can hold, as [Change Data Capture](#change-data-capture) describes, and alert on slot progress. A consumer whose slot passes that limit loses WAL it needs and must resnapshot.
 
 ### A Queue Backs Up and Workers Sit Idle
 
@@ -680,7 +684,7 @@ The settings this manual tells you to set or check:
 
 | Setting | System | What it controls |
 | --- | --- | --- |
-| `max_slot_wal_keep_size` | PostgreSQL | Caps the WAL a replication slot can hold, so a dead CDC consumer loses its slot instead of filling the disk |
+| `max_slot_wal_keep_size` | PostgreSQL | Bounds the WAL a replication slot can hold, applied at checkpoints; past it, the CDC consumer loses WAL it needs and must resnapshot |
 | `retention.bytes` | Kafka topic | Size limit for a partition's log, set beside the time limit |
 | `max.poll.interval.ms` | Kafka consumer | Longest time between polls before Kafka removes the consumer from its group; 300000 (five minutes) by default |
 | `max.poll.records` | Kafka consumer | Records returned per poll; lower it when slow batches cause rebalances |
@@ -697,7 +701,7 @@ Use this design checklist before a new event stream goes live:
 - [ ] Database changes that must emit events use an outbox or CDC, never write then publish.
 - [ ] Event schemas change only by adding fields, and the contract is written down.
 - [ ] Every queue has a size or age limit and a dead-letter path.
-- [ ] Every saga step has a deadline and a compensating action.
+- [ ] Every saga step has a deadline and a failure policy: a compensating action, an idempotent retry or manual recovery.
 - [ ] Each topic has an expected-versus-actual counter at the consumer.
 
 ## Sources
@@ -710,6 +714,9 @@ Use this design checklist before a new event stream goes live:
 - [RabbitMQ 4.0.1 release notes](https://github.com/rabbitmq/rabbitmq-server/releases/tag/v4.0.1): removal of classic queue mirroring.
 - [RabbitMQ quorum queues](https://www.rabbitmq.com/docs/quorum-queues): the replicated queue type and its default delivery limit.
 - [Kafka consumer configuration](https://kafka.apache.org/documentation/#consumerconfigs): `max.poll.interval.ms` and `max.poll.records`.
+- [Kafka 4.4 basic operations](https://kafka.apache.org/44/operations/basic-kafka-operations/): adding partitions changes the key-to-partition mapping and does not move existing data.
+- [etcd API guarantees](https://etcd.io/docs/v3.7/learning/api_guarantees/): ordered, reliable watch events within the history window that compaction limits.
+- [Kubernetes Horizontal Pod Autoscaling](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/): resource, custom and external metrics through the metrics APIs.
 - [podman-systemd.unit(5)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html): Quadlet `.container` keys, the `systemd-<name>` container name, and boot start through `[Install]`.
 - [NATS server configuration](https://docs.nats.io/running-a-nats-service/configuration) and [NATS monitoring](https://docs.nats.io/running-a-nats-service/nats_admin/monitoring): the `jetstream` block, the `http` monitoring port and `/healthz`.
 - [Debezium outbox event router](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html): CDC from an outbox table.

@@ -16,14 +16,14 @@ It was checked against Microsoft Learn documentation, Azure Updates and the Azur
 
 ## What It Is
 
-Azure is Microsoft's public cloud: you rent computing, storage, databases and networking from Microsoft through an API, pay for what you use, and never touch the hardware. Every action becomes an authenticated call to **Azure Resource Manager (ARM)**, the single control-plane API (the API that creates, changes and deletes resources) at `management.azure.com` that every service sits behind. A click in the Azure portal, an `az` command and a Terraform apply all end up as the same kind of call.
+Azure is Microsoft's public cloud: you rent computing, storage, databases and networking from Microsoft through an API, pay for what you use, and never touch the hardware. Every resource-management action becomes an authenticated call to **Azure Resource Manager (ARM)**, the control-plane API (the API that creates, changes and deletes resources) at `management.azure.com`. A click in the Azure portal, an `az` command and a Terraform apply that creates a resource all end up as the same kind of call. Data operations, such as reading a blob or querying a database, go to the service's own data-plane endpoint instead and pass that service's authorization checks.
 
 Three ideas carry the rest of this manual. A **subscription** is the container that collects charges and quotas. A **region** is where resources run. **Azure RBAC** (role-based access control) decides which identity may do what, and the identities themselves live in **Microsoft Entra ID**, Microsoft's directory service. For example, "create a virtual machine" means: in subscription "prod-payments", in resource group `rg-payments` (a folder for related resources, explained in the next section), in region `westeurope`, a user holding the Virtual Machine Contributor role asks Resource Manager for a `Microsoft.Compute/virtualMachines` resource. The figure follows that request through Resource Manager.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/azure-light.svg" alt="One request to create a virtual machine on Azure. 1: the portal, the az CLI or Terraform signs in to Microsoft Entra ID and gets a token. 2: it sends the request with that token to Azure Resource Manager at management.azure.com. 3: Resource Manager checks Azure RBAC for a role that allows the action at this scope or a scope above it. 4: it checks Azure Policy and resource locks, which can deny the request whatever the role. 5: it passes the request to the Microsoft.Compute resource provider. 6: the provider creates the VM in its resource group, subscription and region. A missing role, a policy denial or a lock refuses the request with an error that names the cause." width="760" height="466" loading="lazy" />
   <img class="fig-d" src="/diagrams/azure-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
-  <figcaption>Every request, from any tool, passes the same checks in Resource Manager before a resource provider builds anything. A role grants the action, but a policy denial or a lock still refuses it.</figcaption>
+  <figcaption>Every resource-management request, from any tool, passes the same checks in Resource Manager before a resource provider builds anything. A role grants the action, but a policy denial or a lock still refuses it.</figcaption>
 </figure>
 
 If you know AWS or Google Cloud, the subscription plays the role of an AWS account or a Google Cloud project. The [AWS manual](/docs/aws/) and the [Google Cloud manual](/docs/gcp/) cover those platforms, and the service map near the end of this manual lines up all three.
@@ -49,7 +49,7 @@ A typical structure looks like this:
 
 **Azure RBAC** assigns a **role** to a **security principal** (a user, a group, a service principal or a managed identity) at a **scope**: a management group, subscription, resource group or single resource. Assignments add up and inherit downward. For example, Reader on a subscription lets a user read every resource group in it. Role assignments only grant access. To block something no matter what RBAC allows, Azure uses **Azure Policy**, a separate system that can deny a configuration (a disallowed VM size, a region outside the approved list). It does the same job as an AWS service control policy or a Google Cloud organization policy.
 
-**Resource locks** are a third control. A lock (`CanNotDelete` or `ReadOnly`) on a subscription, resource group or resource stops a delete or a change for everyone, whatever their role. Teams put them on shared networking and production data to prevent accidents.
+**Resource locks** are a third control. A lock on a subscription, resource group or resource applies to everyone, whatever their role. `CanNotDelete` blocks deletion but allows changes. `ReadOnly` blocks changes as well. Locks cover only control-plane operations: a lock on a storage account stops someone deleting the account, not deleting the blobs inside it. Teams put locks on shared networking and production resources to prevent accidents, and protect the data itself with the service's own authorization and data-protection features (such as soft delete and versioning).
 
 **Resource providers.** Every resource type belongs to a **resource provider** namespace, such as `Microsoft.Compute` for VMs or `Microsoft.ContainerService` for AKS. A subscription must be registered for a provider before it can create that provider's resources. Many providers register automatically on first use. The rest produce an error that [When It Breaks](#subscription-not-registered-for-a-resource-provider) covers.
 
@@ -67,7 +67,7 @@ $ az vm show --resource-group <resource-group> --name <vm-name> --query id --out
 
 **Tags.** Most resources, resource groups and subscriptions accept **tags**, name-value pairs such as `Environment=Production`, up to 50 per resource. Cost reports and automation scripts can sort and filter resources by tag. Resources do not inherit tags from their resource group or subscription. If you want that, assign an Azure Policy that copies them. Tags are stored as plain text, so never put a secret in one.
 
-**Regions and Availability Zones.** A **region** is a geographic area (`eastus`, `westeurope`). Many regions offer **Availability Zones**, physically separate data centers within the region. Not every region has them, and not every service supports them. Check zone support per region and per service rather than assuming it.
+**Regions and Availability Zones.** A **region** is a geographic area (`eastus`, `westeurope`). Many regions offer **Availability Zones**: separate groups of one or more data centers within the region, each with independent power, cooling and networking. Not every region has them, and not every service supports them. Check zone support per region and per service rather than assuming it.
 
 **Region pairs.** Microsoft pairs some regions with another region in the same geography (East US with West US, North Europe with West Europe). A few services use the pair for geo-replication. Geo-redundant storage (GRS), for example, copies data to the paired region. Many newer regions have no pair and rely on Availability Zones instead. A pair is an input to your disaster recovery design. It does not give you automatic failover.
 
@@ -97,7 +97,9 @@ On an Azure VM or other resource that has a managed identity, sign in as that id
 $ az login --identity
 ```
 
-In a pipeline that runs outside Azure, sign in as a service principal with its application (client) ID, a client secret and the tenant ID. Read the secret from the pipeline's secret store into a variable rather than typing it, so it does not land in shell history:
+In a pipeline that runs outside Azure, prefer **workload identity federation**: the service principal trusts short-lived tokens from the pipeline platform, so no secret exists to leak or expire. [Identity and Secrets](#identity-and-secrets) explains it, and [Delivery](#delivery) shows where pipelines use it.
+
+As a fallback for an integration that cannot use federation, sign in as a service principal with its application (client) ID, a client secret and the tenant ID. The secret expires and needs rotation, and it must stay in the pipeline's protected secret store. Read it from that store into a variable rather than typing it, so it does not land in shell history:
 
 ```console
 $ az login --service-principal --username <app-id> --password "$AZURE_CLIENT_SECRET" --tenant <tenant-id>
@@ -141,7 +143,7 @@ List VMs with their power state and IP addresses (`-d` adds those details):
 $ az vm list -d --output table
 ```
 
-Logs in Azure are queried, not followed live: they live in a **Log Analytics workspace** and you ask for them in Kusto Query Language (KQL). The command comes from the `log-analytics` CLI extension, which the CLI offers to install on first use. Run a query against a workspace by its workspace ID (a GUID, a 36-character globally unique identifier):
+Logs collected in a **Log Analytics workspace** are queried in Kusto Query Language (KQL). Some services also expose live log streams, such as `az webapp log tail` for App Service. The command comes from the `log-analytics` CLI extension, which the CLI offers to install on first use. Run a query against a workspace by its workspace ID (a GUID, a 36-character globally unique identifier). This example reads the `AzureActivity` table, which has data only if the Activity Log is exported to that workspace:
 
 ```console
 $ az monitor log-analytics query --workspace <workspace-id> --analytics-query "AzureActivity | take 50"
@@ -164,7 +166,7 @@ On-demand virtual machines, sized by VM size (CPU, memory, and optionally GPU). 
 Adds and removes VMs to match load or a schedule. Every instance is built from one shared configuration, so new instances come up the same way.
 
 **Azure Spot Virtual Machines**
-Spare Azure capacity sold at a large discount. Azure evicts a Spot VM with 30 seconds' notice when it needs the capacity back or the price rises above your maximum. The default eviction policy, Deallocate, stops the VM but keeps its disks, which still bill and still count against quota. The Delete policy removes the VM and its disks. Use Spot for batch jobs, CI (continuous integration) runners and anything stateless. Never use it for a database or for any job that cannot save its progress and resume.
+Spare Azure capacity sold at a large discount. Azure can evict a Spot VM when it needs the capacity back or the price rises above your maximum. If you opt in to Scheduled Events, the VM gets a best-effort warning up to 30 seconds before eviction; design recovery so it does not depend on receiving that warning. The default eviction policy, Deallocate, stops the VM but keeps its disks, which still bill and still count against quota. The Delete policy removes the VM and its disks. Use Spot for batch jobs, CI (continuous integration) runners and anything stateless. Never use it for a database or for any job that cannot save its progress and resume.
 
 **Azure Dedicated Host**
 A physical server reserved for your VMs. Use it for software licensed by physical core, or when compliance rules forbid sharing hardware with other customers.
@@ -180,7 +182,7 @@ Containers package an application with its dependencies. These services store an
 Managed Kubernetes: Azure runs the control plane, and you run node pools of VMs. Pods reach other Azure services as managed identities through **Microsoft Entra Workload ID**, which maps a Kubernetes service account to a managed identity so the pod needs no stored secret.
 
 **Azure Container Registry**
-Stores container images and other OCI (Open Container Initiative) artifacts, such as Helm charts ([the Helm manual](/docs/helm/) covers charts). AKS pulls from it with a managed identity that holds the `AcrPull` role, so you manage no registry passwords.
+Stores container images and other OCI (Open Container Initiative) artifacts, such as Helm charts ([the Helm manual](/docs/helm/) covers charts). AKS pulls from it with a managed identity that holds a pull role (`AcrPull` in the standard permission mode), so you manage no registry passwords.
 
 **Azure Container Apps**
 Serverless containers: you give it an image, and it runs the container, scales it with traffic (down to zero when idle) and bills for the compute used. Use it for services and jobs that do not need a full Kubernetes cluster. **Azure Container Instances** is the older way to run a single container or a small group, without scaling or ingress features.
@@ -205,7 +207,7 @@ Storage comes in three shapes: objects over HTTP, block devices for one machine,
 | GRS (geo-redundant storage) | LRS in the primary region, plus an asynchronous copy in the paired region | The loss of the primary region, after a failover |
 | GZRS (geo-zone-redundant storage) | ZRS in the primary region, plus an asynchronous copy in the paired region | The loss of one Availability Zone, or of the primary region after a failover |
 
-The secondary copy in GRS and GZRS is asynchronous, so a regional failure can lose the most recent writes. The `RA-` variants (RA-GRS, RA-GZRS) also let you read from the secondary region. Redundancy is not a backup: a delete or an overwrite reaches every copy at once.
+The secondary copy in GRS and GZRS is asynchronous, so a regional failure can lose the most recent writes. The `RA-` variants (RA-GRS, RA-GZRS) also let you read from the secondary region. Redundancy is not a backup: an unwanted delete or overwrite propagates to the replicas too. Use versioning, soft delete, immutability or independent backups, according to how far back you need to recover.
 
 **Azure Blob Storage**
 Object storage for files, backups, logs, static sites and datasets, addressed over HTTP. **Access tiers** (Hot, Cool, Cold, Archive) trade a lower storage price for higher access costs and minimum storage periods. You can set the tier per blob.
@@ -248,7 +250,7 @@ Every resource with a private IP address lives in a network you define. The conc
 **Virtual Network (VNet)**
 Your private network in one region: subnets, route tables and peering (a direct private connection) to other VNets. **Network security groups (NSGs)** filter traffic with allow and deny rules at the subnet or network interface. NSGs are stateful, so return traffic for an allowed connection is allowed automatically. **Azure Firewall** is a separate managed firewall for central filtering. It usually sits in a hub network, a central VNet that the other VNets (the spokes) send their traffic through.
 
-**Outbound internet access.** VNets created after 2026-03-31 have **private subnets** by default. A VM in a private subnet gets no implicit internet access. You must add an explicit outbound method, such as a NAT gateway, a public IP address or load balancer outbound rules. Older VNets keep the earlier "default outbound access" behavior until you change them.
+**Outbound internet access.** The portal, and the network API version released after 2026-03-31, create new VNets with **private subnets** by default. A VM in a private subnet gets no implicit internet access. You must add an explicit outbound method, such as a NAT gateway, a public IP address or load balancer outbound rules. Existing VNets, and templates or tools that pin an earlier API version, keep the earlier "default outbound access" behavior. Check a subnet's `defaultOutboundAccess` setting and its configured outbound path rather than inferring them from the VNet's creation date.
 
 **Azure NAT Gateway**
 Gives resources in a subnet outbound internet access through static public IP addresses, without a public IP on each VM. Nothing on the internet can open a connection back in through it. This is the usual answer to the private-subnet default above.
@@ -511,7 +513,7 @@ $ az vm list-skus --location eastus --size Standard_D --all --output table
 
 Symptom: a VM in a recently created VNet cannot download packages or reach public APIs, while VMs in older VNets work.
 
-VNets created after 2026-03-31 use private subnets by default, so the VM has no outbound path. Check the subnet's setting:
+The subnet is probably private (the default in the portal and in the network API version released after 2026-03-31), so the VM has no outbound path. Check the subnet's setting:
 
 ```console
 $ az network vnet subnet show --resource-group <resource-group> --vnet-name <vnet> --name <subnet> --query defaultOutboundAccess
@@ -541,7 +543,7 @@ The last part of that resource ID is the interface name. List the NSG rules that
 $ az network nic list-effective-nsg --resource-group <resource-group> --name <nic-name>
 ```
 
-NSG rules run in priority order, lowest number first, and the first match wins. Look for a rule that allows TCP 22 (SSH) or 3389 (RDP) from your address with a lower priority number than any deny rule that also matches. If none exists, add a narrow allow rule for your address only; do not open the port to the whole internet.
+Inside each NSG, rules run in priority order, lowest number first, and the first match wins. Azure evaluates the subnet NSG and the interface NSG separately (for inbound traffic, the subnet NSG first), and both must allow the connection: an allow in one cannot override a deny in the other. In each NSG that applies, look for a rule that allows TCP 22 (SSH) or 3389 (RDP) from your address with a lower priority number than any deny rule that also matches. If none exists, add a narrow allow rule for your address only; do not open the port to the whole internet.
 
 ### Key Vault Returns Forbidden Although You Own the Vault
 
@@ -571,19 +573,21 @@ If access is correct and the error persists, check the vault's firewall: a vault
 
 Symptom: pods stay in `ErrImagePull` or `ImagePullBackOff`, and the pod events show `401 Unauthorized` for an `azurecr.io` image.
 
-The usual cause is that the cluster's kubelet identity (the managed identity the nodes pull images with) lacks the `AcrPull` role on the registry. Run the built-in check, which tests authentication and network access from the cluster to the registry:
+The usual cause is that the cluster's kubelet identity (the managed identity the nodes pull images with) lacks a pull role on the registry. Run the built-in check, which tests authentication and network access from the cluster to the registry:
 
 ```console
 $ az aks check-acr --name <cluster-name> --resource-group <resource-group> --acr <registry-name>.azurecr.io
 ```
 
-Attach the registry to the cluster. This assigns `AcrPull` to the kubelet identity, and you need permission to create role assignments (for example, Owner) to run it:
+Check the registry's role assignment permissions mode before you fix it. For a registry in the standard RBAC mode, attach the registry to the cluster. This assigns `AcrPull` to the kubelet identity, and you need permission to create role assignments (for example, Owner) to run it:
 
 ```console
 $ az aks update --name <cluster-name> --resource-group <resource-group> --attach-acr <registry-name>
 ```
 
-If the check passes and pulls still fail, the image name or tag is wrong. [The Kubernetes manual](/docs/kubernetes/#image-will-not-pull-imagepullbackoff) covers image pull failures in general.
+`--attach-acr` does not support a registry in the "RBAC Registry + ABAC Repository Permissions" mode. For that registry, assign the `Container Registry Repository Reader` role, with the repository conditions you intend, to the kubelet identity with `az role assignment create`.
+
+If the check passes and pulls still fail, read the exact error in the pod events with `kubectl describe pod`: it tells you whether the image name or tag is wrong, a repository permission is missing or the network path to the registry is blocked. [The Kubernetes manual](/docs/kubernetes/#image-will-not-pull-imagepullbackoff) covers image pull failures in general.
 
 ### Azure Itself May Be Down
 
@@ -599,7 +603,7 @@ The public Azure status page shows broad incidents by service and region. **Azur
 | Sign in | `az login` |
 | Sign in without a browser | `az login --use-device-code` |
 | Sign in as the resource's managed identity | `az login --identity` |
-| Sign in as a service principal | `az login --service-principal --username <app-id> --password "$AZURE_CLIENT_SECRET" --tenant <tenant-id>` |
+| Sign in as a service principal (client-secret fallback when federation is not available) | `az login --service-principal --username <app-id> --password "$AZURE_CLIENT_SECRET" --tenant <tenant-id>` |
 | List subscriptions | `az account list --output table` |
 | Set the active subscription | `az account set --subscription <subscription-id>` |
 | Who am I | `az account show` |
@@ -641,9 +645,9 @@ The public Azure status page shows broad incidents by service and region. **Azur
 - [Resource provider registration errors](https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider): `MissingSubscriptionRegistration`.
 - [SKU not available errors](https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-sku-not-available): `SkuNotAvailable` and `az vm list-skus`.
 - [VM states and billing](https://learn.microsoft.com/azure/virtual-machines/states-billing): Stopped bills for compute; Stopped (deallocated) does not.
-- [Azure Spot Virtual Machines](https://learn.microsoft.com/azure/virtual-machines/spot-vms): 30-second eviction notice and eviction policies.
+- [Azure Spot Virtual Machines](https://learn.microsoft.com/azure/virtual-machines/spot-vms): best-effort eviction notice of up to 30 seconds through Scheduled Events, and eviction policies.
 - [Azure Storage redundancy](https://learn.microsoft.com/azure/storage/common/storage-redundancy): LRS, ZRS, GRS and GZRS.
-- [Default outbound access](https://learn.microsoft.com/azure/virtual-network/ip-services/default-outbound-access): private subnets by default for new VNets after 2026-03-31.
+- [Default outbound access](https://learn.microsoft.com/azure/virtual-network/ip-services/default-outbound-access): private subnets by default for new VNets in the portal and the API version released after 2026-03-31; earlier API versions keep the old default.
 - [Network security groups](https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview): stateful rules and the NSG flow log retirement.
 - [az network nic](https://learn.microsoft.com/cli/azure/network/nic): `list-effective-nsg`.
 - [az keyvault](https://learn.microsoft.com/cli/azure/keyvault): `set-policy` and the `enableRbacAuthorization` property.
@@ -653,7 +657,12 @@ The public Azure status page shows broad incidents by service and region. **Azur
 - [Azure Functions Consumption plan](https://learn.microsoft.com/azure/azure-functions/consumption-plan): legacy status and the Linux retirement date.
 - [Archive rehydration](https://learn.microsoft.com/azure/storage/blobs/archive-rehydrate-overview): rehydration times and the 180-day minimum.
 - [Key Vault RBAC guide](https://learn.microsoft.com/azure/key-vault/general/rbac-guide): control plane and data plane, data-plane roles, and RBAC as the default from API version 2026-02-01.
-- [Integrate Azure Container Registry with AKS](https://learn.microsoft.com/azure/aks/cluster-container-registry-integration): `--attach-acr`, the `AcrPull` role and `az aks check-acr`.
+- [Integrate Azure Container Registry with AKS](https://learn.microsoft.com/azure/aks/cluster-container-registry-integration): `--attach-acr`, the `AcrPull` role, `az aks check-acr`, and the `Container Registry Repository Reader` role for ABAC-enabled registries.
+- [Control plane and data plane operations](https://learn.microsoft.com/azure/azure-resource-manager/management/control-plane-and-data-plane): which operations go through Resource Manager.
+- [Lock your resources](https://learn.microsoft.com/azure/azure-resource-manager/management/lock-resources): `CanNotDelete` and `ReadOnly`, and their limit to control-plane operations.
+- [How network security groups filter traffic](https://learn.microsoft.com/azure/virtual-network/network-security-group-how-it-works): subnet and interface NSGs are evaluated separately.
+- [What are availability zones?](https://learn.microsoft.com/azure/reliability/availability-zones-overview): a zone is a group of one or more data centers.
+- [az webapp log](https://learn.microsoft.com/cli/azure/webapp/log): `az webapp log tail` for live App Service logs.
 - [Azure DDoS Protection overview](https://learn.microsoft.com/azure/ddos-protection/ddos-protection-overview): tiers and features.
 - [Activity Log](https://learn.microsoft.com/azure/azure-monitor/platform/activity-log): what it records and the 90-day retention.
 - [Azure Monitor Logs cost](https://learn.microsoft.com/azure/azure-monitor/logs/cost-logs): per-GB ingestion and 31 days of included retention.

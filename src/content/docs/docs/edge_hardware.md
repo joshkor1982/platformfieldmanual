@@ -10,7 +10,7 @@ Download the [Edge Hardware PDF](/field-manuals/edge_hardware.pdf) for offline u
 
 ## About This Manual
 
-This manual covers small computers that run outside a data center: single-board computers in the Raspberry Pi class, GPU edge boards in the NVIDIA Jetson class, mini PCs and fanless industrial boxes, and rugged short-depth servers. It covers choosing, storing, powering, imaging, securing, recovering and networking them, joining them to a K3s cluster, replacing failed units, and their common field failures. It leaves out operating system hardening ([the Linux Hardening manual](/docs/linux_hardening/)), cluster node hardening ([the Node Hardening manual](/docs/node_hardening/)), Kubernetes fundamentals ([the Kubernetes manual](/docs/kubernetes/)), network fundamentals ([the Networking manual](/docs/networking/)), switch configuration ([the Network Switches manual](/docs/network_switches/)), rack server BMCs ([the Servers and Out-of-Band Management manual](/docs/servers_oob/)), UPS sizing and site power ([the Power manual](/docs/power/)), tunnels ([the WireGuard manual](/docs/wireguard/)) and packaging for disconnected sites ([the Zarf manual](/docs/zarf/)). It is for platform engineers who buy, build, ship and support edge devices; read the Networking and Kubernetes manuals first if those topics are new. If a device is failing now, go to [When It Breaks](#when-it-breaks). To bring up a new unit, start at [Image and Flash Devices](#image-and-flash-devices), then [Join an Edge Node With K3s](#join-an-edge-node-with-k3s). To swap a dead one, go to [Replace a Failed Unit](#replace-a-failed-unit).
+Choose, image, deploy and recover small computers at remote sites. This manual covers single-board computers in the Raspberry Pi class, GPU edge boards in the NVIDIA Jetson class, mini PCs and fanless industrial boxes, and rugged short-depth servers, including their storage, power, networking and K3s enrollment. It is for platform engineers who buy, build, ship and support these devices. Other manuals own the neighboring topics: [Linux Hardening](/docs/linux_hardening/) and [Node Hardening](/docs/node_hardening/), [Kubernetes](/docs/kubernetes/), [Networking](/docs/networking/) and [Network Switches](/docs/network_switches/), rack server BMCs in [Servers and Out-of-Band Management](/docs/servers_oob/), site power in [Power](/docs/power/), tunnels in [WireGuard](/docs/wireguard/), and packaging for disconnected sites in [Zarf](/docs/zarf/). Read the Networking and Kubernetes manuals first if those topics are new. If a device is failing now, go to [When It Breaks](#when-it-breaks).
 
 Every version, flag and default was checked against vendor and project documentation on 2026-12-12. It was written against **K3s v1.37.3+k3s1** (released 2026-12-02, the current `stable` channel), **Node Feature Discovery v0.20.1** with Helm chart **0.20.1** (released 2026-10-23), **Raspberry Pi Imager 2.0.12** (released 2026-10-08), **JetPack 7.2.2 with Jetson Linux 39.2.2**, and the images `quay.io/prometheus/node-exporter:v1.13.1` and `eclipse-mosquitto:2.1.4-alpine`. K3s is a CNCF Sandbox project, accepted on 2020-08-19; Node Feature Discovery is a Kubernetes SIGs project, not a separate CNCF project. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
@@ -89,13 +89,13 @@ For dust and vibration, prefer fanless designs (fans pull dust in), avoid spinni
 
 ## Store Data So It Survives
 
-Storage fails at the edge more than any other component: flash wears out as you write to it, and a power cut mid-write can leave a filesystem inconsistent. This section picks the medium, shows how to read its wear, then reduces both risks.
+Check storage early when you plan or debug an edge device, because worn flash and interrupted writes can both stop it from booting: flash wears out as you write to it, and a power cut mid-write can leave a filesystem inconsistent. This section picks the medium, shows how to read its wear, then reduces both risks.
 
 ### Pick the Medium
 
 | Medium | Endurance | Health Reporting | Use It For |
 | --- | --- | --- | --- |
-| microSD card | Lowest | None: SD cards report no health data | Boot media on low-write devices, or industrial endurance cards |
+| microSD card | Lowest | Consumer cards usually report no useful wear estimate; some industrial cards expose vendor-specific lifetime and error counters, so check support for the exact card and reader | Boot media on low-write devices, or industrial endurance cards |
 | eMMC (soldered flash) | Moderate | Life-time estimates from eMMC 5.0 on | SBCs and Jetson modules with modest writes |
 | NVMe SSD, consumer | High; rated in TBW (terabytes written) | SMART log with percentage used | Most edge devices with real write loads |
 | SSD with power-loss protection | High | Full SMART log | Servers, databases, anything that must survive power cuts |
@@ -118,7 +118,7 @@ Collect these on a schedule. A drive at 80 percent used is a planned replacement
 
 ### Write Less
 
-Most unplanned writes come from logs. On devices that ship logs elsewhere, keep the systemd journal in RAM with `/etc/systemd/journald.conf.d/60-edge.conf`:
+Measure the device's write sources before you change logging; logs are a common one. On devices that ship logs elsewhere, keep the systemd journal in RAM with `/etc/systemd/journald.conf.d/60-edge.conf`:
 
 ```ini
 [Journal]
@@ -137,7 +137,7 @@ If logs must survive a reboot, keep `Storage=persistent` and cap it with `System
 
 ### Make the Root Filesystem Read-Only
 
-A read-only root cannot be corrupted by a power cut. An overlay filesystem makes it practical: the root stays read-only underneath, and a writable layer in RAM sits on top, so programs write normally and every change vanishes at reboot. Keep data you must keep, such as application state and the K3s agent directory, on a separate writable partition.
+A read-only root reduces filesystem writes and with them the risk of corruption during a power cut. It does not guarantee that the flash or its controller survives every interruption, so test power-cut recovery on the hardware you choose and keep a recoverable image. An overlay filesystem makes a read-only root practical: the root stays read-only underneath, and a writable layer in RAM sits on top, so programs write normally and every change vanishes at reboot. Keep data you must keep, such as application state and the K3s agent directory, on a separate writable partition.
 
 On Raspberry Pi OS, `raspi-config` turns the overlay on (Performance Options, then Overlay File System). Non-interactively, `0` means enable:
 
@@ -232,17 +232,25 @@ With hardware and power settled, you need a repeatable way to put software on a 
 
 A golden image is a tested, versioned disk image for one hardware class, built from a script. It holds the OS, drivers, the container runtime or K3s binary, and your baseline hardening, and nothing unique to one device. cloud-init, the standard Linux tool that configures a machine at first boot from a small data file, then gives each unit its identity.
 
-Strip identity from the image before you capture it. An empty `/etc/machine-id` makes systemd generate a new one at first boot; units that share one confuse DHCP, journald and cluster tools:
+Strip identity from the image in the image-building environment, immediately before you capture it. Units that share a machine ID confuse DHCP, journald and cluster tools. When cloud-init manages first boot, clear its cached state and logs and reset the machine ID so systemd generates a new one on the next boot:
 
 ```console
-$ sudo truncate -s 0 /etc/machine-id
+$ sudo cloud-init clean --logs --machine-id
 ```
 
-Delete the SSH host keys so each unit generates its own at first boot (cloud-init does this by default):
+systemd can copy a D-Bus machine ID into `/etc/machine-id`, so make sure `/var/lib/dbus/machine-id` is absent or a symbolic link to `/etc/machine-id`, not a separate copied file:
+
+```console
+$ ls -l /var/lib/dbus/machine-id
+```
+
+Delete the SSH host keys so each unit generates its own at first boot (cloud-init does this by default), and remove any node credentials, such as a K3s token, that the build left behind:
 
 ```console
 $ sudo rm -f /etc/ssh/ssh_host_*
 ```
+
+Capture the image without booting it again. Then boot two test clones and confirm they report different machine IDs and SSH host keys.
 
 Give each unit its name, network settings and join credentials at first boot from cloud-init user data, not by editing the image. Publish a SHA-256 checksum and a signature with every image version; [the Cosign manual](/docs/cosign/) covers signing.
 
@@ -251,10 +259,10 @@ Give each unit its name, network settings and join credentials at first boot fro
 Flashing writes the golden image to a microSD card, eMMC module or NVMe drive attached to a Linux workstation. Writing to the wrong device destroys its contents, so identify the target first:
 
 ```console
-$ lsblk -o NAME,SIZE,MODEL,TRAN,RM
+$ lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RM,MOUNTPOINTS
 ```
 
-A card reader shows `TRAN` as `usb` and `RM` as `1`; your system disk shows `nvme` or `sata`. Check the download against its published checksum:
+Pick the intended physical device by its known capacity, model and serial number, not by its bus type: a system can boot from SD or USB too, so a `usb` transport or `RM` value of `1` does not make a device safe to overwrite. Check the device's partitions and mount points, exclude the device that backs the running system, and unmount the target's filesystems before you write. Check the download against its published checksum:
 
 ```console
 $ sha256sum -c <image-name>.img.xz.sha256
@@ -284,7 +292,7 @@ $ sudo rpi-eeprom-config --edit
 
 ### Flash GPU Edge Boards From Native Linux
 
-A Jetson board does not boot from a card you write on a workstation. Instead, a Linux host writes the board's storage over USB while the board waits in Force Recovery mode, a USB boot mode built into the module. To enter it on a developer kit: hold Force Recovery, press and release Power, release Force Recovery. Confirm the host sees it; NVIDIA uses USB vendor ID `0955`:
+This section uses the Linux-host flashing procedure for Jetson Linux 39.2.2: a Linux host writes the board's storage over USB while the board waits in Force Recovery mode, a USB boot mode built into the module. To enter it on a developer kit: hold Force Recovery, press and release Power, release Force Recovery. Confirm the host sees it; NVIDIA uses USB vendor ID `0955`:
 
 ```console
 $ lsusb | grep 0955
@@ -298,6 +306,8 @@ $ sudo ./l4t_initrd_flash.sh --erase-all jetson-orin-nano-devkit internal
 
 Run this from a native Linux host, Ubuntu on real hardware, not a virtual machine and not WSL (Windows Subsystem for Linux). During a flash the board disconnects and reconnects on USB several times as it moves between boot stages. USB passthrough into a VM must catch every reconnect and forward every transfer intact; when it misses one the flash stalls, and when a transfer is damaged the flash fails a checksum (often reported as a bad MD5) or the board boots a corrupt image. NVIDIA's SDK Manager does not officially support virtual machines, and its WSL flashing path is deprecated starting with JetPack 7.1. The Jetson Linux 39.2.2 quick start lists Ubuntu 22.04 or 20.04 for the host.
 
+Supported developer kits also have an ISO installation path with firmware prerequisites; follow NVIDIA's guide for your exact kit and release if you use it.
+
 Use a short cable into a port on the host itself, not a hub or front-panel extension. Keep a dedicated flashing machine with the BSP version you ship already installed, so a failed unit can be reflashed on site.
 
 ## Secure Boot and TPM at the Edge
@@ -310,7 +320,7 @@ Support differs sharply by class:
 | --- | --- | --- | --- |
 | x86-64 mini PC or server | Standard UEFI Secure Boot | Usually TPM 2.0 | The mature path: LUKS (Linux Unified Key Setup, the standard Linux disk encryption format) with a TPM-bound key. |
 | Raspberry Pi | Signed boot, set up with the `usbboot` tools | No hardware-protected key store | Signed boot writes OTP (one-time programmable) memory and is irreversible. Raspberry Pi OS does not support an encrypted root filesystem. |
-| Jetson Orin and Thor | Hardware root of trust in fuses, then UEFI Secure Boot | Firmware TPM 2.0 in OP-TEE, a trusted execution environment | Fuse burning is irreversible; after the production-mode fuse is burned, further fuse writes are blocked. |
+| Jetson Orin and Thor | Hardware root of trust in fuses, then UEFI Secure Boot | Firmware TPM 2.0 in OP-TEE, a trusted execution environment | Fuse burning is irreversible. Production mode locks protected fuse writes, with exceptions for specified ODM fuses; follow the fuse specification and production procedure for the exact SoC. |
 
 On x86-64 hosts, confirm Secure Boot is on:
 
@@ -334,16 +344,16 @@ Every remote device eventually stops answering on its primary link. This section
 
 ### Plan an Out-of-Band Path
 
-An out-of-band path reaches a device without going through its OS or primary network. Pick at least one per site:
+Plan both a recovery interface and a secondary network path. An out-of-band path reaches a device without going through its OS or primary network: a BMC or a separately powered console gateway stays reachable when the target OS fails. A cellular modem gives another uplink, but a modem that the target host controls still depends on that host's OS and power. Pick at least one recovery path per site; the last column says which failure each option gets you through:
 
 | Option | Hardware | What It Gives You |
 | --- | --- | --- |
 | BMC with Redfish or IPMI | Servers, some industrial boxes | Power, console, sensors and logs while the OS is down |
-| Intel AMT, management built into some Intel business chipsets | Some business-class x86 mini PCs | Power and console where supported |
-| IP KVM, a small appliance that carries keyboard, video and mouse over the network | Anything with video out and USB in | Keyboard, video and mouse, including firmware screens |
-| Serial console | Nearly every SBC, Jetson board and server | Login prompt and kernel messages |
-| Switched power outlet | Any device | Remote power cycling, the last resort |
-| Cellular modem | Any device with USB or M.2 | A second network path |
+| Intel AMT, management built into some Intel business chipsets | Some business-class x86 mini PCs | Power and console while the OS is down, where supported |
+| IP KVM, a small appliance that carries keyboard, video and mouse over the network | Anything with video out and USB in | Keyboard, video and mouse while the OS is down, including firmware screens |
+| Serial console | Nearly every SBC, Jetson board and server | Login prompt and kernel messages through a broken network configuration or a stuck boot; remote use needs a separately powered console server |
+| Switched power outlet | Any device | Remote power cycling of a hung device, the last resort |
+| Cellular modem | Any device with USB or M.2 | A second network path when the primary link fails; a modem in the target host still depends on that host's OS and power |
 
 Query a BMC through Redfish with its CA certificate, not with TLS checks turned off:
 
@@ -365,7 +375,7 @@ $ picocom -b 115200 /dev/ttyUSB0
 
 ### Add a Secondary Link
 
-A cellular modem gives a site a path that does not share the primary link's failures. ModemManager drives it; show a modem's state, signal and registration:
+A cellular modem gives a site an uplink that does not depend on the primary link's cable, switch or provider. A modem plugged into the target host still fails with that host's OS or power, so put it in a separately powered gateway when it must also serve as the recovery path. ModemManager drives it; show a modem's state, signal and registration:
 
 ```console
 $ mmcli -m 0
@@ -398,7 +408,7 @@ Test rollback first: give a lab unit an image that fails its health check and co
 
 ## Network the Device
 
-A device that is imaged and recoverable still needs a working link and a correct clock before it can join a cluster. Most edge network failures are badly negotiated links and mismatched MTUs, and a wrong clock breaks every TLS connection. [The Networking manual](/docs/networking/) owns addressing and routing, and [the Network Switches manual](/docs/network_switches/) owns the switch side; this section covers the three problems that most often affect small devices.
+A device that is imaged and recoverable still needs a working link and a correct clock before it can join a cluster. When an edge device's network fails, start with the negotiated link settings, the path MTU and the clock: a wrong clock breaks every TLS connection. [The Networking manual](/docs/networking/) owns addressing and routing, and [the Network Switches manual](/docs/network_switches/) owns the switch side; this section covers those three checks on small devices.
 
 **Link negotiation.** Ethernet ports agree on speed and duplex through auto-negotiation. Leave it on at both ends; forcing speed on one side causes a duplex mismatch that collapses throughput. Check the `Speed:`, `Duplex:` and `Auto-negotiation:` lines:
 
@@ -480,7 +490,7 @@ Taint a node that joined before you added `node-taint` to its configuration:
 $ kubectl taint nodes <node-name> edge.example.com/dedicated=true:NoSchedule
 ```
 
-A pod now lands there only if it tolerates the taint and selects the node by label. Every DaemonSet you want on edge nodes, such as logging and monitoring agents, needs the toleration too.
+A matching toleration lets a pod use this tainted node, subject to its other scheduling requirements. It does not send the pod there: add the node selector to workloads that must run on these edge nodes, because a pod with the toleration but no selector can land here or anywhere else. Every DaemonSet you want on edge nodes, such as logging and monitoring agents, needs the toleration too.
 
 ### On Kubernetes With Helm
 
@@ -754,7 +764,9 @@ Prove the exporter answers on the host:
 $ curl --fail -s http://localhost:9100/metrics
 ```
 
-These steps are a lab starting point. For production, put the broker behind TLS and passwords from your secrets store ([the Secrets manual](/docs/secrets/), [the TLS Certificates manual](/docs/tls_certificates/)), run more than one K3s server so the control plane survives losing a box, harden each node as [the Node Hardening manual](/docs/node_hardening/) describes, and run NFD's master with two or more replicas.
+These steps are a lab starting point. For production, put the broker behind TLS and passwords from your secrets store ([the Secrets manual](/docs/secrets/), [the TLS Certificates manual](/docs/tls_certificates/)), harden each node as [the Node Hardening manual](/docs/node_hardening/) describes, and run NFD's master with two or more replicas.
+
+For a control plane that survives losing a box, run at least three K3s servers with embedded etcd, spread across the failure domains you intend to tolerate, and register nodes through an endpoint that survives a server failure. A second server alone does not do it: two etcd members lose quorum when one of them fails.
 
 ## Replace a Failed Unit
 
@@ -876,7 +888,7 @@ Fix airflow first: clean filters, replace the fan, give a fanless chassis space,
 
 Symptom: flashing a GPU edge board stops partway, reports a checksum or MD5 mismatch, or completes but the board will not boot.
 
-Causes, most likely first: flashing through USB passthrough from a VM or WSL; a long cable, hub or front-panel port; a corrupt BSP download; a host Ubuntu release the BSP does not list. Watch the host's kernel log during the flash for USB disconnects and resets:
+Check these causes in this order: flashing through USB passthrough from a VM or WSL; a long cable, hub or front-panel port; a corrupt BSP download; a host Ubuntu release the BSP does not list. Watch the host's kernel log during the flash for USB disconnects and resets:
 
 ```console
 $ sudo dmesg --follow
@@ -981,7 +993,7 @@ The commands and values below are the ones explained in the sections above, grou
 | Task | Command |
 | --- | --- |
 | Write an image with Raspberry Pi Imager | `sudo rpi-imager --cli --cloudinit-userdata user-data <image> /dev/<device>` |
-| Identify the target before flashing | `lsblk -o NAME,SIZE,MODEL,TRAN,RM` |
+| Identify the target before flashing | `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RM,MOUNTPOINTS` |
 | Enable the Raspberry Pi overlay root | `sudo raspi-config nonint do_overlayfs 0` |
 | Flash a Jetson Orin Nano developer kit | `sudo ./l4t_initrd_flash.sh --erase-all jetson-orin-nano-devkit internal` |
 | Show Jetson A/B slots | `sudo nvbootctrl dump-slots-info` |

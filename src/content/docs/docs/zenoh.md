@@ -27,7 +27,7 @@ Unlike an MQTT broker or a NATS server, Zenoh does not need a central server. Pr
 Every piece of data in Zenoh travels on a **key**, a `/`-separated path such as `site-a/sensor-1/readings`. A **key expression** is a pattern that matches a set of keys. Subscribers, queries and access control rules all use key expressions. Four operations cover nearly everything you build on that key space:
 
 - **Put and subscribe.** A publisher puts a value on a key, and every subscriber whose key expression matches receives it. Nothing is stored by default: a subscriber that is not connected when the put happens misses it.
-- **Get and queryable.** A client sends a query on a key expression, and every node that declared a matching **queryable** (a handler that answers queries) replies. This is how you ask "what is the current value" without keeping a log.
+- **Get and queryable.** A client sends a query on a key expression, and nodes that declared a matching **queryable** (a handler that answers queries) can reply. The query's target policy decides which queryables receive it: the default, `BestMatching`, lets Zenoh pick the ones that give the fastest, most complete answer, and `All` sends it to every matching queryable. A matching declaration does not by itself guarantee a reply. This is how you ask "what is the current value" without keeping a log.
 - **Storage.** A plugin in the router that subscribes to a key expression, keeps the latest value for each key, and answers queries for those keys. [Storage and Replay](#storage-and-replay) covers it.
 - **Liveliness tokens.** A node declares a token on a key, and other nodes see the token appear and disappear with that node's session. Use a token for "is this node alive" instead of a heartbeat topic you build yourself.
 
@@ -259,7 +259,7 @@ Four details in this manifest matter:
 
 - **Non-root user.** The image's Dockerfile sets no `USER`, so by default the container runs as root. The `zenohd` binary and its plugin libraries in the image are executable by every user, so `runAsUser: 65534` (the `nobody` account already in the image's `/etc/passwd`) runs the router as a non-root user.
 - **Probes.** The router has no documented HTTP health endpoint, so both probes use a TCP socket check on port 7447. That check only proves the listener accepts a connection, not that mTLS is enforced. [A Pod or Container Is Ready, but mTLS Is Not Enforced](#a-pod-or-container-is-ready-but-mtls-is-not-enforced) shows how to check that.
-- **REST port.** The Service exposes 7447, the TLS listener, and 8000 for the REST plugin. This ConfigMap does not turn the REST plugin on, so nothing answers on 8000 until you add a `plugins.rest` block. The REST plugin has no authentication, so keep the Service `ClusterIP` and never expose port 8000 outside the cluster.
+- **REST port.** The Service exposes 7447, the TLS listener, and 8000 for the REST plugin. This ConfigMap does not turn the REST plugin on, so nothing answers on 8000 until you add a `plugins.rest` block. With the loopback `http_port` from [Router Configuration](#router-configuration), the Service cannot reach it either; use `kubectl port-forward` as [Keep the Latest Value in Memory](#keep-the-latest-value-in-memory) shows. The REST plugin has no authentication, so keep the Service `ClusterIP` and never expose port 8000 outside the cluster.
 - **One replica.** Scale past one router only by connecting the extra routers to each other in their configuration, not by raising `replicas`. Kubernetes load balances across replicas as if they were interchangeable, but two Zenoh routers that do not know about each other do not share subscriptions or routes.
 
 The Secret in the file needs base64 values. To skip the encoding step, delete the Secret from `zenoh-router.yaml` and create it from the certificate files instead, after you create the namespace below.
@@ -326,6 +326,30 @@ services:
 
 The image ships BusyBox, which provides `nc` but no `curl`, so the healthcheck uses `nc -z` as its TCP check. That check opens and closes the connection without completing a TLS handshake, so the router logs a harmless `tls handshake eof` warning each time the healthcheck runs.
 
+The container runs as UID and GID 65534, and OpenSSL creates `router.key` readable only by your own account, so the router cannot read the bind-mounted key as generated. With ordinary rootful Docker on Linux, give group 65534 read access while keeping other users out. Hand the directory and its files to root and group 65534:
+
+```console
+$ sudo chown -R root:65534 tls
+```
+
+Let the group enter the directory:
+
+```console
+$ sudo chmod 0750 tls
+```
+
+Let the group read the key:
+
+```console
+$ sudo chmod 0640 tls/router.key
+```
+
+Rootless Docker and user-namespace remapping map container IDs to different host IDs; grant access to the mapped ID instead. Confirm the configured container user can read the key before you start the router:
+
+```console
+$ docker compose run --rm --no-deps --entrypoint cat zenohd /etc/zenohd/tls/router.key > /dev/null
+```
+
 Check that Compose can read the file:
 
 ```console
@@ -344,19 +368,19 @@ Confirm the container reports healthy:
 $ docker compose ps
 ```
 
-Prove the TLS listener answers with the router's certificate:
+Prove the TLS listener answers with the router's certificate and accepts a valid client, using the `sensor-01` client certificate from the [Certificates](#certificates) step. `-servername` and `-verify_hostname` check the router's name even though you dial `localhost`, and `-verify_return_error` makes a verification failure stop the connection:
 
 ```console
-$ openssl s_client -connect localhost:7447 -CAfile tls/ca.pem -brief </dev/null
+$ openssl s_client -connect localhost:7447 -servername router-01.example.com -verify_hostname router-01.example.com -verify_return_error -CAfile tls/ca.pem -cert sensor-01.pem -key sensor-01.key -brief </dev/null
 ```
 
-The output shows `CONNECTION ESTABLISHED` and `Verification: OK`, the same proof [Run and Verify](#run-and-verify) uses for a packaged install.
+The output shows `CONNECTION ESTABLISHED` and `Verification: OK`. Then run the no-certificate test from [Run and Verify](#run-and-verify) against `localhost` with the same `-servername`, and read the rejection in `docker compose logs zenohd`.
 
 These manifests and this Compose file are a lab starting point. For production, put any storage you add on its own volume, size it and back it up as [the Backup and Recovery manual](/docs/backup_recovery/) describes. Manage the certificate and key material with [the Secrets manual](/docs/secrets/) and [the TLS Certificates manual](/docs/tls_certificates/) instead of checking it into a repository. The configuration in the next section applies the same way whichever way you started the router: mount the same `zenohd.json5` and certificate files at `/etc/zenohd` on a host, as a ConfigMap and Secret in a pod, or as a bind mount in Compose.
 
 ## Secure the Router With mTLS and Access Control
 
-The default configuration, whether installed from the package or run as shown in [Deploy Zenoh](#deploy-zenoh), listens on plain TCP and accepts anyone. This section replaces it with a router that accepts only TLS, requires every client to present a certificate (**mutual TLS**, or mTLS), and allows each client only the keys it needs. You create the certificates, write the router and client configuration, then prove each control works.
+The packaged default configuration listens on plain TCP and accepts anyone. The deployment examples above already require TLS with client certificates (**mutual TLS**, or mTLS) but do not yet restrict which keys each identity may use. This section builds the complete configuration: a router that accepts only TLS, requires every client to present a certificate, and allows each client only the keys it needs. You create the certificates, write the router and client configuration, then prove each control works.
 
 ### Certificates
 
@@ -553,16 +577,16 @@ $ sudo ss -tlnp 'sport = :7447'
 The output shows one `LISTEN` line for `0.0.0.0:7447` owned by `zenohd`. Next, connect with a valid client certificate:
 
 ```console
-$ openssl s_client -connect router-01.example.com:7447 -CAfile ca.pem -cert sensor-01.pem -key sensor-01.key -brief </dev/null
+$ openssl s_client -connect router-01.example.com:7447 -verify_hostname router-01.example.com -verify_return_error -CAfile ca.pem -cert sensor-01.pem -key sensor-01.key -brief </dev/null
 ```
 
-The output shows `CONNECTION ESTABLISHED` and `Verification: OK`. Now connect without a client certificate:
+The output shows `CONNECTION ESTABLISHED` and `Verification: OK`. Now connect without a client certificate. `-ign_eof` keeps the connection open after the empty input so the server's answer can arrive, and `timeout` bounds the wait:
 
 ```console
-$ openssl s_client -connect router-01.example.com:7447 -CAfile ca.pem -brief </dev/null
+$ timeout 10 openssl s_client -connect router-01.example.com:7447 -CAfile ca.pem -brief -ign_eof </dev/null
 ```
 
-With TLS 1.3 this second command can also print `CONNECTION ESTABLISHED`, because the server checks the client's certificate after the client finishes its side of the handshake. The rejection arrives next as an alert, such as `tlsv13 alert certificate required`. A router that is not enforcing mTLS prints no alert, whatever the configuration file says.
+With TLS 1.3 this second command can also print `CONNECTION ESTABLISHED`, because the server checks the client's certificate after the client finishes its side of the handshake. The rejection arrives next as an alert, such as `tlsv13 alert certificate required`, and the command exits. If no alert arrives and `timeout` ends the command instead, the router accepted a client without a certificate. Confirm either result in the router log (`sudo journalctl -u zenohd -n 20`) rather than reading `CONNECTION ESTABLISHED` alone.
 
 The packaged unit restarts `zenohd` on failure, which includes a crash or `SIGKILL`. Test that path with a kill instead of `systemctl restart`, because a clean restart does not exercise it:
 
@@ -608,6 +632,20 @@ Merge the `storage_manager` block into the router's existing `plugins` section, 
 ```console
 $ curl -s 'http://127.0.0.1:8000/site-a/*/readings'
 ```
+
+The REST listener binds to `127.0.0.1:8000` inside the router's network namespace, so this `curl`, and the others in this manual, run as shown on a packaged host. On Kubernetes, forward the port from the pod in one terminal, then run the same `curl` on your workstation:
+
+```console
+$ kubectl port-forward -n zenoh deploy/zenoh-router 8000:8000
+```
+
+Under Compose the port is not published, so send the request from inside the router container with its BusyBox `wget`:
+
+```console
+$ docker compose exec zenohd wget -qO- 'http://127.0.0.1:8000/site-a/*/readings'
+```
+
+Keep the listener on loopback in every layout; these paths reach it without exposing it.
 
 The reply is a JSON array with one object per key, each holding `key`, `value`, `encoding` and `timestamp`. With access control on, a consumer that queries a storage also needs `query` on ingress and `reply` on egress at the router.
 
@@ -785,10 +823,10 @@ Look for lines containing `unauthorized`; each names the remote node, the messag
 
 Symptom: clients log a certificate or handshake error and never open a session.
 
-Likely causes, in order: the client dials an address that is not in the router certificate's SAN, a certificate has no SAN at all, the client configuration lacks `connect_certificate` and `connect_private_key` while the router requires mTLS, or a certificate has expired. Read what the router presents:
+Likely causes, in order: the client dials an address that is not in the router certificate's SAN, a certificate has no SAN at all, the client configuration lacks `connect_certificate` and `connect_private_key` while the router requires mTLS, or a certificate has expired. Read what the router presents, with hostname verification on so a SAN mismatch shows as an error:
 
 ```console
-$ openssl s_client -connect router-01.example.com:7447 -CAfile ca.pem -brief </dev/null
+$ openssl s_client -connect router-01.example.com:7447 -verify_hostname router-01.example.com -verify_return_error -CAfile ca.pem -brief </dev/null
 ```
 
 Then read the SAN and expiry of the certificate on disk:
@@ -839,7 +877,7 @@ If the file is newer than the start time, restart the router with `sudo systemct
 
 Symptom: existing sessions keep working, every new client fails to connect, and the router process stays up.
 
-Likely causes: the router has reached `max_sessions` (1000 by default), or clients that crash and reconnect leave old sessions open until their **lease** expires (10 seconds by default; the lease is how long a silent session stays open). Read the router's own status through the REST plugin, which returns a JSON array of replies, and count the sessions in the first one:
+Likely causes: the router has reached `max_sessions` (1000 by default), or clients that crash and reconnect leave old sessions open until their **lease** expires (10 seconds by default; the lease is how long a silent session stays open). Read the router's own status through the REST plugin, which returns a JSON array of replies, and count the sessions in the first one. On Kubernetes or Compose, reach the REST listener as [Keep the Latest Value in Memory](#keep-the-latest-value-in-memory) shows:
 
 ```console
 $ curl -s http://127.0.0.1:8000/@/local/router | jq '.[0].value.sessions | length'
@@ -927,8 +965,8 @@ Pick Zenoh when the data is live and high-rate, the links are unreliable, nodes 
 | Run in the foreground with a config | `zenohd -c <config.json5>` |
 | Confirm the listener | `sudo ss -tlnp 'sport = :7447'` |
 | Trace access control | `RUST_LOG=zenoh::net::routing::interceptor::access_control=trace zenohd -c <config>` |
-| Prove mTLS | `openssl s_client -connect <host>:7447 -CAfile ca.pem -cert <client>.pem -key <client>.key -brief` |
-| Read router status | `curl -s http://127.0.0.1:8000/@/local/router \| jq` |
+| Prove mTLS | `openssl s_client -connect <host>:7447 -verify_hostname <host> -verify_return_error -CAfile ca.pem -cert <client>.pem -key <client>.key -brief`, then the no-certificate test with `-ign_eof` |
+| Read router status (packaged host; port-forward or `docker compose exec` elsewhere) | `curl -s http://127.0.0.1:8000/@/local/router \| jq` |
 | Count router sessions | `curl -s http://127.0.0.1:8000/@/local/router \| jq '.[0].value.sessions \| length'` |
 | Query a storage | `curl -s 'http://127.0.0.1:8000/<key-expr>'` |
 | Start the MQTT bridge | `sudo systemctl enable --now zenoh-bridge-mqtt` |

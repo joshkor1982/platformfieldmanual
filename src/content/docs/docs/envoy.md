@@ -10,7 +10,7 @@ Download the [Envoy PDF](/field-manuals/envoy.pdf) for offline use, the [EPUB](/
 
 ## About This Manual
 
-This manual covers running Envoy as a standalone proxy from a static configuration file: the listener, filter chain, route and cluster model; routing to more than one backend; terminating TLS; reading the admin interface, access logs and stats; health checks, circuit breakers and outlier detection; and the failures you meet most. It leaves out writing your own dynamic configuration (xDS) control plane, and Envoy as a sidecar inside a service mesh, which [the Istio Field Manual](/docs/istio/) covers for Istio. [When to Move to Envoy Gateway](#when-to-move-to-envoy-gateway) introduces Envoy Gateway, the Kubernetes Gateway API implementation built on Envoy, without teaching it in depth. If you are still choosing an edge proxy, read [Choosing Envoy](#choosing-envoy) and the [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) manuals. You need a Linux or container host, `curl`, and `openssl` for the TLS example. Where to go first: to get a proxy running, read [Deploy Envoy](#deploy-envoy); to find out why requests fail, read [Read Access Logs and Response Flags](#read-access-logs-and-response-flags) and then [When It Breaks](#when-it-breaks).
+This manual runs Envoy as a standalone proxy from a static configuration file. It covers deployment, the listener, route and cluster model, TLS, the admin interface, access logs and stats, health checks, circuit breakers and outlier detection, and the failures you meet most. You need a Linux or container host, `curl`, and `openssl` for the TLS example. It leaves out writing your own dynamic configuration (xDS) control plane and Envoy as a service mesh sidecar, which [the Istio Field Manual](/docs/istio/) covers for Istio. [When to Move to Envoy Gateway](#when-to-move-to-envoy-gateway) introduces Envoy Gateway, the Kubernetes Gateway API implementation built on Envoy, and [Choosing Envoy](#choosing-envoy) compares Envoy with the [nginx](/docs/nginx/), [HAProxy](/docs/haproxy/) and [Traefik](/docs/traefik/) proxies. To get a proxy running, start at [Deploy Envoy](#deploy-envoy); to find out why requests fail, start at [When It Breaks](#when-it-breaks).
 
 Every configuration field, default and command was checked against the official Envoy documentation on 2026-12-12. The manual was written against **Envoy 1.40.2** (released 2026-10-27), the current release in the 1.40 line. On the check date the 1.37, 1.38 and 1.39 lines were also supported. Envoy has been a Cloud Native Computing Foundation (CNCF) **graduated** project since 2018-11-28. Graduated is the highest of the foundation's three maturity levels (sandbox, incubating, graduated). The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
@@ -36,11 +36,11 @@ A concrete example: a request arrives on a **listener** bound to port 10000. The
 Configuration reaches Envoy in one of two ways:
 
 - **Static configuration** is a YAML (or JSON) file that Envoy reads once at startup. This manual uses static configuration everywhere.
-- **Dynamic configuration** comes from a control plane over gRPC. Envoy calls these APIs **xDS**, the family of discovery services: LDS for listeners, RDS for routes, CDS for clusters and EDS for endpoints. With xDS, routes and upstreams change without restarting Envoy. Istio's `istiod` and Envoy Gateway are both xDS control planes, and they drive the same Envoy you configure by hand in this manual.
+- **Dynamic configuration** updates resources through subscriptions to a family of discovery services that Envoy calls **xDS**, delivered as watched files, REST polling or gRPC streams. Control planes such as Istio and Envoy Gateway commonly use gRPC. The discovery services include LDS for listeners, RDS for routes, CDS for clusters and EDS for endpoints. With xDS, routes and upstreams change without restarting Envoy. Istio's `istiod` and Envoy Gateway are both xDS control planes, and they drive the same Envoy you configure by hand in this manual.
 
-Learn the model with static configuration. Move to a control plane when you run more Envoy instances, or change them more often, than hand-edited files and restarts can handle.
+Learn the model with static configuration. Move to a control plane when your automation can no longer generate, distribute and roll static files safely for the number of instances you run and how often they change.
 
-Envoy also has an **admin interface**. It is a plain HTTP server on its own port (9901 in this manual) that shows Envoy's stats, its running configuration and its health. Envoy runs it only when the configuration file has an `admin` block, as every example in this manual does. The admin interface has no authentication, and it can change live behavior, so bind it to loopback (`127.0.0.1`) or a private network only.
+Envoy also has an **admin interface**. It is a plain HTTP server on its own port (9901 in this manual) that shows Envoy's stats, its running configuration and its health. Envoy runs it only when the configuration file has an `admin` block, as every example in this manual does. The admin interface has no authentication, and it can change live behavior. Keep it on loopback (`127.0.0.1`), as every lab here does. If operations require a separate management interface, restrict access to trusted administrators with network controls and an authenticated access path; a private IP address alone provides no access control.
 
 ## Deploy Envoy
 
@@ -257,7 +257,7 @@ Prove it answers the direct response route, which needs no backend. The response
 $ curl --fail --show-error http://127.0.0.1:10000/healthz
 ```
 
-Both deploy paths are lab starting points. For production, add TLS as [Terminate TLS](#terminate-tls) describes, keep certificates out of the image as [the Secrets Management Field Manual](/docs/secrets/) describes, keep the admin interface on a loopback or private address, and move from static configuration to xDS once you run enough Envoy instances that hand-editing files no longer works.
+Both deploy paths are lab starting points. For production, add TLS as [Terminate TLS](#terminate-tls) describes, keep certificates out of the image as [the Secrets Management Field Manual](/docs/secrets/) describes, keep the admin interface on loopback or behind access controls limited to trusted administrators, and move from static configuration to xDS when your automation can no longer distribute static files safely.
 
 ## Read and Change the Configuration Model
 
@@ -279,7 +279,9 @@ The file above has one listener, one virtual host and one cluster. Most real dep
 
 On Kubernetes, a normal Service name resolves to one ClusterIP address, so a `STRICT_DNS` cluster pointed at it has one endpoint. Envoy then cannot balance, health check or eject individual pods; kube-proxy picks the pod instead. To let Envoy see every pod, point the cluster at a headless Service (`clusterIP: None`), whose DNS answer lists every ready pod IP.
 
-**Health checks** under `health_checks` are active checks. Envoy sends a request to each endpoint on a timer and stops sending traffic to an endpoint that fails. In the example, Envoy requests `/healthz` on each backend endpoint every 10 seconds, marks it unhealthy after 3 failures in a row and healthy again after 2 successes. The path must exist on the backend, or every endpoint is marked unhealthy.
+**Health checks** under `health_checks` are active checks. Envoy sends a request to each endpoint on a timer and marks an endpoint that fails as unhealthy. In the example, Envoy requests `/healthz` on each backend endpoint every 10 seconds, marks it unhealthy after 3 failures in a row and healthy again after 2 successes. The path must exist on the backend, or every endpoint is marked unhealthy.
+
+Unhealthy does not always mean excluded. The example keeps Envoy's default **panic threshold** of 50 percent: when fewer than half of a cluster's endpoints are healthy, Envoy enters panic mode, disregards health status and balances across all endpoints, unhealthy ones included. That keeps some requests succeeding when health checks fail across the board. If a service must fail closed instead, set `common_lb_config.zone_aware_lb_config.fail_traffic_on_panic: true` on the cluster, or set `common_lb_config.healthy_panic_threshold` to `0` to disable panic mode, and test the result.
 
 ## Terminate TLS
 
@@ -381,7 +383,7 @@ A `-` in place of the flag means Envoy saw nothing wrong. These are the flags yo
 
 | Flag | Meaning | Typical Status |
 | --- | --- | --- |
-| `UH` | No healthy upstream: every endpoint in the cluster is unhealthy, or DNS returned none | 503 |
+| `UH` | No healthy upstream: the cluster has no endpoint to choose, such as when DNS returned none, or every endpoint is unhealthy and panic mode is disabled or set to fail traffic | 503 |
 | `UF` | Upstream connection failure: Envoy could not connect to the chosen endpoint | 503 |
 | `UO` | Upstream overflow: a circuit breaker limit was reached | 503 |
 | `URX` | Upstream retry limit exceeded: every retry failed | The status of the last attempt, such as 502 or 503 |
@@ -410,9 +412,9 @@ Add the `backend-canary` cluster to `clusters`, pointing at the canary's own end
 
 ## Set Circuit Breakers and Outlier Detection
 
-A cluster with no limits lets Envoy open connections to a struggling backend until the backend, or Envoy itself, runs out of resources. Circuit breakers and outlier detection protect against this from two sides. A **circuit breaker** caps how much load Envoy sends to a cluster. **Outlier detection** removes a single failing endpoint from rotation.
+A struggling backend needs protection from more load than it can take. Circuit breakers and outlier detection provide it from two sides. A **circuit breaker** caps how much concurrent work Envoy sends to a cluster. Envoy applies default circuit-breaker limits even when a cluster has no explicit `circuit_breakers` block, so your job is to tune those limits to the backend's capacity. **Outlier detection** identifies a single failing endpoint and removes it from rotation.
 
-Add circuit breakers to a cluster definition:
+Set circuit breakers explicitly in a cluster definition:
 
 ```yaml
 circuit_breakers:
@@ -426,7 +428,7 @@ circuit_breakers:
 
 The values shown are Envoy's own defaults: 1024 each for `max_connections`, `max_pending_requests` and `max_requests`, and 3 for `max_retries`. Write them out when you intend to change any of them, so the file states the limit and a future reader does not have to look up a default. A connection, request or retry that would go over its threshold fails at once with the `UO` response flag. Envoy also increments a counter in `/stats/prometheus`: `upstream_cx_overflow`, `upstream_rq_pending_overflow`, `upstream_rq_active_overflow` or `upstream_rq_retry_overflow`. A cluster that fails fast at a circuit breaker looks different from one whose endpoints are unhealthy, and these counters tell the two apart.
 
-Outlier detection works from the other side. Instead of limiting load into a cluster, it watches each endpoint's responses and ejects an endpoint that keeps failing, whether or not any circuit breaker is set. Add this to the same cluster definition to eject an endpoint for 30 seconds after 5 consecutive 5xx responses. Both values are the defaults:
+Outlier detection works from the other side. Instead of limiting load into a cluster, it watches each endpoint's responses and ejects an endpoint that keeps failing, whether or not any circuit breaker is set. Add this to the same cluster definition. The values shown are the defaults:
 
 ```yaml
 outlier_detection:
@@ -436,7 +438,7 @@ outlier_detection:
   max_ejection_percent: 10
 ```
 
-`interval` (default 10s) sets how often Envoy runs the ejection analysis. `max_ejection_percent` (default 10) caps how much of a cluster outlier detection may eject at once. The cap stops a widespread backend failure from ejecting every endpoint and leaving the cluster with none. Above the cap, the remaining failing endpoints stay in rotation and keep failing until the backend recovers or you fix it.
+Five consecutive 5xx responses trigger an ejection decision as soon as the fifth one arrives, subject to the ejection cap. The first ejection lasts the 30-second `base_ejection_time`; each repeated ejection of the same endpoint lasts longer, up to the configured maximum. `interval` (default 10s) sets how often Envoy runs its periodic analysis and returns endpoints whose ejection has expired; it does not control when a consecutive-error threshold is noticed. With active health checking enabled, a successful probe can also return an ejected endpoint early. `max_ejection_percent` (default 10) caps how much of a cluster outlier detection may eject at once. The cap stops a widespread backend failure from ejecting every endpoint and leaving the cluster with none. Above the cap, the remaining failing endpoints stay in rotation and keep failing until the backend recovers or you fix it.
 
 ## Reload Configuration Without Dropping New Connections
 
@@ -505,7 +507,7 @@ A `curl: not found` or `executable file not found` message in the output confirm
 
 ### Requests Get a 503 With `no healthy upstream` (Flag `UH`)
 
-Symptom: Envoy answers at once with `503` and the body `no healthy upstream`, and the access log shows `UH`. Cause: the matched cluster has no healthy endpoint. Either an active health check fails on every endpoint, or a `STRICT_DNS` cluster's hostname does not resolve, so the cluster has no endpoints at all. Read the cluster's endpoints and their health:
+Symptom: Envoy answers at once with `503` and the body `no healthy upstream`, and the access log shows `UH`. Cause: the matched cluster has no endpoint Envoy will choose. Either a `STRICT_DNS` cluster's hostname does not resolve, so the cluster has no endpoints at all, or an active health check fails on every endpoint and the cluster's [panic policy](#read-and-change-the-configuration-model) fails traffic instead of routing to unhealthy endpoints. With the default 50 percent panic threshold, failed health checks alone do not produce `UH`: Envoy keeps sending to the unhealthy endpoints, and you see their errors or `UF` instead. Read the cluster's endpoints and their health:
 
 ```console
 $ curl -s http://127.0.0.1:9901/clusters | grep health_flags
@@ -550,17 +552,17 @@ Add the missing host name to `domains`, or reorder the routes so the most specif
 
 ### TLS Handshake Fails or the Wrong Certificate Is Served
 
-Symptom: `openssl s_client` reports a handshake failure, or a client reports a certificate for the wrong name. Likely causes: the certificate and key files do not match; the filter chain's `transport_socket` points at the wrong files; or more than one filter chain on the listener matches the connection by SNI (Server Name Indication, the host name the client sends in the handshake) and the wrong one wins. Show the subject and validity dates of the certificate the listener presents:
+Symptom: `openssl s_client` reports a handshake failure, or a client reports a certificate for the wrong name. Likely causes: the certificate and key files do not match; the filter chain's `transport_socket` points at the wrong files; or, on a listener with several TLS filter chains, SNI (Server Name Indication, the host name the client sends in the handshake) selects a chain you did not intend. Envoy selects at most one filter chain, using the most specific matching `server_names` entry, not the order of the chains, and it sees SNI only when the TLS inspector listener filter extracts it. Show the subject and validity dates of the certificate the listener presents:
 
 ```console
 $ openssl s_client -connect 127.0.0.1:10000 -servername <hostname> </dev/null 2>/dev/null | openssl x509 -noout -subject -dates
 ```
 
-Fix the file paths, or the `filter_chain_match` that selects a filter chain by SNI.
+Compare the presented name with the `server_names` entries and the TLS inspector in the loaded configuration (`/config_dump`). Fix the file paths, or the `filter_chain_match` that selects a filter chain by SNI.
 
 ### Admin Interface Is Reachable From Outside the Host
 
-Symptom: a port scan or an access review finds the admin interface (port 9901 in this manual) reachable from outside the host or pod. Cause: `admin.address` is bound to `0.0.0.0` instead of a loopback or private address, often copied from an example written for a sidecar's private network namespace. Bind it to `127.0.0.1` or a private interface only. Treat any wider exposure as a security finding to close at once, because the admin interface has no authentication and can change live behavior.
+Symptom: a port scan or an access review finds the admin interface (port 9901 in this manual) reachable from outside the host or pod. Cause: `admin.address` is bound to `0.0.0.0` instead of loopback, often copied from an example written for a sidecar's private network namespace. Bind it to `127.0.0.1`. If you need remote access, restrict it to trusted administrators with network controls and an authenticated access path; a private address alone is not access control. Treat any wider exposure as a security finding to close at once, because the admin interface has no authentication and can change live behavior.
 
 ### Configuration Edits Have No Effect
 
@@ -591,12 +593,12 @@ Envoy, nginx, HAProxy and Traefik all terminate TLS, route HTTP and proxy to a p
 | Axis | Envoy | nginx / HAProxy / Traefik |
 | --- | --- | --- |
 | Configuration | A structured API (static YAML or dynamic xDS); no line-oriented directive language | A directive file ([nginx](/docs/nginx/), [HAProxy](/docs/haproxy/)) or labels and dynamic providers ([Traefik](/docs/traefik/)) |
-| Primary use | The data plane under a control plane (a mesh, a Gateway API implementation) or a fleet large enough to need one | A single edge proxy or load balancer configured and reloaded directly |
+| Primary use | The data plane under a control plane (a mesh, a Gateway API implementation), or a proxy whose configuration your own tooling generates | An edge proxy or load balancer configured and reloaded directly, or driven by its own providers and APIs |
 | Observability | Per-cluster and per-listener stats and a live configuration dump built in | Status pages and modules exist, generally with fewer built-in stats than Envoy |
-| Operational model | Expects a control plane at scale; hand-written static configuration does not scale past a modest number of instances | Built to be configured by hand and reloaded directly |
+| Operational model | xDS interfaces suit a control plane; static files remain usable when your automation can distribute and roll them safely | Configured by file or provider and reloaded; compare each proxy's APIs, providers and reload behavior against the same requirements |
 | Where you meet it | Often already running, inside Istio's sidecar or Envoy Gateway, before you configure it directly | Chosen and run directly, as the neighboring manuals teach |
 
-Choose Envoy directly when you build or operate a control plane (a mesh, a custom Gateway API implementation, your own xDS server), or when you need its filters and detailed stats for a proxy you configure from code. Choose nginx, HAProxy or Traefik when you want one configuration file or a small set of labels, reloaded directly, with no control plane in between. Many platforms run Envoy underneath Istio or Envoy Gateway without anyone writing the configuration this manual teaches. Knowing the model still helps you read `config_dump` output when something built on top of Envoy misbehaves.
+Choose based on how configuration is generated, distributed and updated. Choose Envoy directly when you build or operate a control plane (a mesh, a custom Gateway API implementation, your own xDS server), or when you need its filters and detailed stats for a proxy you configure from code. Choose nginx, HAProxy or Traefik when you want one configuration file or a small set of labels, reloaded directly, with no control plane in between. Many platforms run Envoy underneath Istio or Envoy Gateway without anyone writing the configuration this manual teaches. Knowing the model still helps you read `config_dump` output when something built on top of Envoy misbehaves.
 
 ## Quick Reference
 
@@ -614,7 +616,7 @@ Choose Envoy directly when you build or operate a control plane (a mesh, a custo
 
 | Response Flag | Status | Meaning |
 | --- | --- | --- |
-| `UH` | 503 | No healthy endpoint in the cluster |
+| `UH` | 503 | No endpoint Envoy will choose (none resolved, or all unhealthy with panic routing off) |
 | `UF` | 503 | Could not connect to the endpoint |
 | `UO` | 503 | Circuit breaker limit reached |
 | `UT` | 504 | Route timeout expired (15s default) |
@@ -622,16 +624,17 @@ Choose Envoy directly when you build or operate a control plane (a mesh, a custo
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Admin interface address | None; no admin interface unless you set one | Bind to loopback or a private address only, never `0.0.0.0` |
+| Admin interface address | None; no admin interface unless you set one | Bind to loopback; never `0.0.0.0`. A private address alone is not access control |
 | Cluster type `STRICT_DNS` | Resolves DNS continuously | One endpoint per address in the DNS answer; use a headless Service for per-pod endpoints |
 | Cluster type `STATIC` | Fixed address, no resolution | For an address that does not change |
 | Route matching order | First match wins | Specific matches must precede general ones |
+| `common_lb_config.healthy_panic_threshold` | 50 percent | Below it, Envoy routes to all endpoints regardless of health; `0` disables panic mode |
 | Route `timeout` | 15s | Time for the backend to send its full response |
 | Circuit breaker `max_connections`, `max_pending_requests`, `max_requests` | 1024 each | Per-cluster caps before a request fails fast |
 | Circuit breaker `max_retries` | 3 | Outstanding retries across a cluster |
-| Outlier detection `consecutive_5xx` | 5 | 5xx responses before an endpoint is ejected |
-| Outlier detection `interval` | 10s | How often ejection analysis runs |
-| Outlier detection `base_ejection_time` | 30s | How long an ejected endpoint stays out |
+| Outlier detection `consecutive_5xx` | 5 | Consecutive 5xx responses that trigger an ejection decision |
+| Outlier detection `interval` | 10s | How often periodic analysis and unejection run |
+| Outlier detection `base_ejection_time` | 30s | Base for the ejection duration, which grows with repeated ejections |
 | Outlier detection `max_ejection_percent` | 10 | Ceiling on how much of a cluster may be ejected at once |
 | `--drain-time-s` | 600 | Seconds the old process drains during a hot restart |
 | `--parent-shutdown-time-s` | 900 | Seconds before the old process is shut down during a hot restart |
@@ -645,6 +648,7 @@ Choose Envoy directly when you build or operate a control plane (a mesh, a custo
 - [HTTP connection manager](https://www.envoyproxy.io/docs/envoy/v1.40.2/configuration/http/http_conn_man/http_conn_man): route matching order and virtual host configuration.
 - [Service discovery](https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/upstream/service_discovery): `STRICT_DNS` versus `STATIC` clusters, and one endpoint per DNS address.
 - [Health checking](https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/upstream/health_checking): active health checks on cluster endpoints.
+- [Panic threshold](https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/upstream/load_balancing/panic_threshold) and [Cluster API](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/config/cluster/v3/cluster.proto): the 50 percent default, routing to all hosts in panic, `healthy_panic_threshold` and `fail_traffic_on_panic`.
 - [TLS transport socket API](https://www.envoyproxy.io/docs/envoy/v1.40.2/api-v3/extensions/transport_sockets/tls/v3/tls.proto): `DownstreamTlsContext`, terminating TLS and requiring client certificates on a listener.
 - [Administration interface](https://www.envoyproxy.io/docs/envoy/v1.40.2/operations/admin): the `/ready`, `/config_dump`, `/clusters`, `/stats/prometheus` and `/server_info` endpoints used in this manual.
 - [Access logging](https://www.envoyproxy.io/docs/envoy/v1.40.2/configuration/observability/access_log/usage): the `access_log` setting and the default access log format.

@@ -10,7 +10,7 @@ Download the [Node and VM Hardening PDF](/field-manuals/node_hardening.pdf) for 
 
 ## About This Manual
 
-This manual covers hardening machines as a fleet: the Kubernetes nodes and virtual machines a platform team runs by the dozen or the thousand. It covers golden images built with Packer, the choice of node operating system, CIS and STIG baselines applied with ComplianceAsCode and Ansible Lockdown, drift detection, kubelet settings, kube-bench, reboot coordination with kured, unattended disk decryption and boot integrity, application allowlisting with fapolicyd, and VM controls such as cloud-init hygiene and metadata protection. Hardening one host (accounts, SSH, firewall, AppArmor and SELinux, auditd, sysctl, updates, AIDE, time, disk encryption basics) belongs to the [Linux Hardening Field Manual](/docs/linux_hardening/); read it first, because this manual assumes those controls and shows how to apply them at scale. The compliance process belongs to the [Compliance Field Manual](/docs/compliance/), STIG scans and checklists to the [STIGs in Practice Field Manual](/docs/stigs/), cluster RBAC and Pod Security to the [Kubernetes RBAC and Pod Security Field Manual](/docs/kubernetes_security/), image and runtime confinement to the [Container Security Field Manual](/docs/container_security/), and the runtimes to the [containerd Field Manual](/docs/containerd/) and the [CRI-O Field Manual](/docs/cri_o/). You need the [Ansible Field Manual](/docs/ansible/) for remediation roles and a disposable lab cluster. For the common jobs, go first to [Build Golden Images With Packer](#build-golden-images-with-packer) to make a hardened image, [Detect Drift on a Schedule](#detect-drift-on-a-schedule) to find nodes that changed, [Patch the Fleet and Coordinate Reboots](#patch-the-fleet-and-coordinate-reboots) to reboot without an outage, and [When It Breaks](#when-it-breaks) when a node will not build, boot, join or reboot.
+This manual applies a security baseline across Kubernetes nodes and virtual machines, then detects drift and coordinates safe updates. Hardening one host (accounts, SSH, firewall, SELinux, auditd and the rest) belongs to the [Linux Hardening Field Manual](/docs/linux_hardening/); read it first, because this manual assumes those controls and shows how to apply them at scale. You also need the [Ansible Field Manual](/docs/ansible/) for remediation roles, and a disposable lab cluster for the examples. The common entry points are [Build Golden Images With Packer](#build-golden-images-with-packer), [Detect Drift on a Schedule](#detect-drift-on-a-schedule) and [Patch the Fleet and Coordinate Reboots](#patch-the-fleet-and-coordinate-reboots).
 
 Every version, flag, default and command was checked against official documentation, release pages and source on 2026-12-12. Versions: **Packer 1.16.3** (released 2026-11-25) with the QEMU plugin 1.1.8 and Ansible plugin 1.1.6, **kube-bench 0.17.0**, **kured 1.23.0** with Helm chart 6.1.0, **ComplianceAsCode 0.1.83**, **OpenSCAP 1.4.6**, the Ansible Lockdown **UBUNTU24-CIS 1.9.0** role, **Clevis 25**, **Tang 16**, **fapolicyd 2.0.2**, **Kubernetes v1.37**, and **RKE2** and **k3s v1.37.3**. Node operating systems: **RHEL 9.9 and 10.3**, **Ubuntu 24.04 and 26.04 LTS**, **Debian 13.8**, **Talos Linux 1.14.8**, **Flatcar** Stable 4757.2.4 and LTS 4081.3.12, and **Bottlerocket 1.71.0**. kured is a CNCF Sandbox project and Flatcar a CNCF Incubating project; kube-bench and Packer are not CNCF projects. The `$` is the shell prompt; do not type it.
 
@@ -26,10 +26,10 @@ Hardening one host is a checklist you run by hand. Hardening a fleet is a system
 
 **Nodes nobody can touch.** Edge nodes, nodes in a locked cage and nodes on a disconnected network have no person nearby to type a disk passphrase or read a console. They must boot, decrypt, patch and report on their own. The [Edge Hardware Field Manual](/docs/edge_hardware/) covers the devices themselves.
 
-A concrete example: a cluster has 40 workers. During an incident an engineer sets worker 17's kubelet to `authorization.mode: AlwaysAllow` to debug a probe, and forgets to revert it. A one-host checklist never catches this, because nobody reruns it on worker 17. In a fleet model, the nightly scan flags worker 17 as the only node with the wrong mode, and the fix is not to log in and edit it back: you drain worker 17 and replace it with a fresh node from the current image, which cannot carry the change. The figure shows that loop.
+A concrete example: a cluster has 40 workers. During an incident an engineer sets `PermitRootLogin yes` in worker 17's SSH server configuration to debug a login problem, and forgets to revert it. A one-host checklist never catches this, because nobody reruns it on worker 17. In a fleet model, the nightly OS baseline scan flags worker 17 as the only node that allows root login, and the fix is not to log in and edit it back: you drain worker 17 and replace it with a fresh node from the current image, which cannot carry the change. The figure shows that loop.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/node_hardening-light.svg" alt="The fleet hardening loop. 1: the baseline, a CIS or STIG profile with a tailoring file of documented exceptions, lives in git. 2: Packer builds a node image with the baseline baked in. 3: the pipeline signs the image with cosign, and every node boots from that signed version. A node then drifts when someone changes it by hand, such as a kubelet set to AlwaysAllow. 4: a nightly OpenSCAP scan from a systemd timer fails on that node and raises an alert. 5: you drain and delete the drifted node. 6: a fresh node from the current image takes its place, so it cannot carry the change. A change that should last goes back into the code, never onto a node by hand." width="760" height="376" loading="lazy" />
+  <img class="fig-l" src="/diagrams/node_hardening-light.svg" alt="The fleet hardening loop. 1: the baseline, a CIS or STIG profile with a tailoring file of documented exceptions, lives in git. 2: Packer builds a node image with the baseline baked in. 3: the pipeline signs the image with cosign, and every node boots from that signed version. A node then drifts when someone changes it by hand, such as SSH root login turned back on. 4: a nightly OpenSCAP scan from a systemd timer fails on that node and raises an alert. 5: you drain and delete the drifted node. 6: a fresh node from the current image takes its place, so it cannot carry the change. A change that should last goes back into the code, never onto a node by hand." width="760" height="376" loading="lazy" />
   <img class="fig-d" src="/diagrams/node_hardening-dark.svg" alt="" aria-hidden="true" width="760" height="376" loading="lazy" />
   <figcaption>Notice that no arrow returns from the drifted node to the fleet: a node that fails the nightly scan is drained and replaced from the signed image, never repaired by hand.</figcaption>
 </figure>
@@ -54,7 +54,7 @@ An **immutable node OS** (Talos Linux, Flatcar, Bottlerocket) ships the system a
 
 ### Immutable Node Operating Systems
 
-**Talos Linux** exists only to run Kubernetes. It has no shell, no SSH and no passwords; you manage it through a declarative API with `talosctl`. It runs from a signed SquashFS image that is never modified, and its writable partitions hold only reconstructable state. It supports Secure Boot through a Unified Kernel Image (UKI: one signed file holding the kernel, initramfs and command line) and encrypts its state partitions with TPM-sealed or network-held keys. You give up anything outside Kubernetes on the node and every host tool that assumes a shell, including the node checks of kube-bench (the CIS Kubernetes Benchmark scanner that [Deploy Node Hardening Checks](#deploy-node-hardening-checks) sets up).
+**Talos Linux** exists only to run Kubernetes. It has no shell, no SSH and no passwords; you manage it through a declarative API with `talosctl`. It runs from a signed SquashFS image that is never modified, while writable storage holds machine and Kubernetes state, including etcd on control-plane nodes and kubelet and containerd data under `/var`. An immutable OS image does not make all node data disposable: back up persistent data and follow the Talos reset and recovery procedures. It supports Secure Boot through a Unified Kernel Image (UKI: one signed file holding the kernel, initramfs and command line) and encrypts its state partitions with TPM-sealed or network-held keys. You give up anything outside Kubernetes on the node and every host tool that assumes a shell, including the node checks of kube-bench (the CIS Kubernetes Benchmark scanner that [Deploy Node Hardening Checks](#deploy-node-hardening-checks) sets up).
 
 **Flatcar Container Linux** is a minimal container host and the successor to CoreOS Container Linux. `/usr` is read-only and verified with dm-verity (a kernel feature that checks every block against a signed hash tree). There are two `/usr` partitions: updates land on the inactive one and a reboot swaps them, so a bad update rolls back by booting the other side. You configure it at first boot with Ignition, a provisioning tool that runs once in early boot and writes disks, files and users from a JSON configuration. You add software as systemd system extensions, images that overlay extra files onto the read-only `/usr`. It runs Docker and containerd, with or without Kubernetes.
 
@@ -362,7 +362,7 @@ $ sudo systemctl enable --now oscap-drift.timer
 
 ## Harden the Kubelet
 
-The OS baseline does not cover Kubernetes. The kubelet, the agent on every node that starts pods, serves an API on port 10250 that reads logs and runs commands in containers; a kubelet that accepts anonymous or unauthorized requests gives any caller control of every pod on the node. The [Kubernetes RBAC and Pod Security Field Manual](/docs/kubernetes_security/) lists the flags to check; this section sets them across a fleet and proves they stayed set.
+The OS baseline does not cover Kubernetes. The kubelet, the agent on every node that starts pods, serves an API on port 10250 that reads logs and runs commands in containers; a kubelet that accepts anonymous or unauthorized requests gives any caller control of every pod on the node. The [Kubernetes RBAC and Pod Security Field Manual](/docs/kubernetes_security/) lists the flags to check; this section sets them across a fleet and proves they stayed set. Container runtime settings belong to the [containerd Field Manual](/docs/containerd/) and the [CRI-O Field Manual](/docs/cri_o/).
 
 Configure the kubelet through a `KubeletConfiguration` file rather than command-line flags, most of which are deprecated:
 
@@ -394,7 +394,7 @@ tlsMinVersion: VersionTLS12
 | `rotateCertificates` | `false` | Renews the kubelet's client certificate before it expires. |
 | `serverTLSBootstrap` | `false` | Gets the serving certificate from the cluster CA instead of self-signing. |
 | `protectKernelDefaults` | `false` | Exits if kernel settings differ from what the kubelet expects, instead of changing them. |
-| `seccompDefault` | `false` | Runs every container with the runtime's default seccomp profile. |
+| `seccompDefault` | `false` | Uses the runtime's default seccomp profile (`RuntimeDefault`) when a workload does not specify one. An explicit profile, including `Unconfined`, overrides it; use admission policy to reject unwanted overrides. |
 
 Two caveats. These safe defaults belong to the file; the old flags default to anonymous access on, `AlwaysAllow` and read-only port 10255, so a kubelet started with flags and no file is open. And `serverTLSBootstrap` creates certificate signing requests that core Kubernetes deliberately never approves for serving certificates; turn it on only with an approver that checks each request comes from the node it names, or `kubectl logs` and `kubectl exec` fail on new nodes ([`kubectl logs` and `kubectl exec` Fail on New Nodes](#kubectl-logs-and-kubectl-exec-fail-on-new-nodes) shows the fix). The [TLS and Certificates Field Manual](/docs/tls_certificates/) explains signing requests.
 
@@ -456,7 +456,7 @@ configuration:
   rebootDays: [mo, tu, we, th]
   # One node at a time. Higher values reboot several nodes with no workload safeguards.
   concurrency: 1
-  # Give up on a drain that takes longer than this, and leave the node cordoned.
+  # Cancel a reboot attempt whose drain takes longer than this; kured uncordons and retries later.
   drainTimeout: "30m"
   forceReboot: false
   # Do not reboot a node that runs pods with this label.
@@ -671,7 +671,7 @@ The safeguards in the values file are the ones that matter:
 - **The window.** `startTime`, `endTime`, `rebootDays` and `timeZone` confine reboots. The defaults are every day, all day, in UTC.
 - **Blocking pods.** `blockingPodSelector` skips any node running a matching pod.
 - **Blocking alerts.** With `prometheusUrl` set, any active alert blocks reboots. If you alert on pending reboots, exclude that alert with `alertFilterRegexp`, or it blocks the reboot that would clear it.
-- **Drain timeout.** A PodDisruptionBudget (a limit on how many replicas may be down at once) can stall a drain forever. `drainTimeout` gives up and leaves the node cordoned; `forceReboot: true` reboots anyway, defeating the budget.
+- **Drain timeout.** A PodDisruptionBudget (a limit on how many replicas may be down at once) can stall a drain forever. With `forceReboot: false`, a failed or timed-out drain (`drainTimeout`) cancels that reboot attempt: kured releases its lock, tries to uncordon the node and retries on a later pass. If the node stays cordoned, read the uncordon error in the kured log before you intervene. `forceReboot: true` reboots anyway, defeating the budget.
 
 RHEL-family nodes create no sentinel file. Set `rebootSentinelCommand`, which kured runs on the host, treating exit status 0 as "reboot needed"; `needs-restarting --reboothint` exits 1 when a reboot is needed, so the documented command inverts it.
 
@@ -801,7 +801,7 @@ On AWS, IMDSv2 requires a session token obtained with a `PUT` request, which mos
 $ aws ec2 modify-instance-metadata-options --instance-id <instance-id> --http-tokens required --http-put-response-hop-limit 1 --http-endpoint enabled
 ```
 
-Confirm nothing still uses IMDSv1 first; the CloudWatch metric `MetadataNoToken` counts those calls. AWS suggests a hop limit of 2 for containers that need metadata; prefer giving those pods their own cloud identity and keeping 1. Set the same options in launch templates and on the image (`imds_support = "v2.0"` in Packer's `amazon-ebs` builder) so no node starts open. On clouds without a token mechanism, block pod egress to the address with a NetworkPolicy in each workload namespace:
+Confirm nothing still uses IMDSv1 first; the CloudWatch metric `MetadataNoToken` counts those calls. AWS suggests a hop limit of 2 for containers that need metadata; prefer giving those pods their own cloud identity and keeping 1. Mark the image IMDSv2-only with `imds_support = "v2.0"` in Packer's `amazon-ebs` builder, and set `HttpTokens=required` and `HttpPutResponseHopLimit=1` explicitly in the launch template or the account's default metadata options, so no node starts open. The image setting by itself supplies a hop limit of 2. Check the effective options on a newly launched node with `aws ec2 describe-instances --instance-ids <instance-id> --query 'Reservations[].Instances[].MetadataOptions'`. On clouds without a token mechanism, block pod egress to the address with a NetworkPolicy in each workload namespace:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -944,7 +944,7 @@ A PodDisruptionBudget allows zero disruptions, usually because a single-replica 
 $ kubectl get pdb -A
 ```
 
-A budget with `0` under `ALLOWED DISRUPTIONS` is the blocker. Scale the workload to two replicas or fix the budget; do not force a drain on stateful workloads. If kured timed out, uncordon the node once the budget is fixed.
+A budget with `0` under `ALLOWED DISRUPTIONS` is the blocker. Scale the workload to two replicas or fix the budget; do not force a drain on stateful workloads. After a timed-out drain, kured releases its lock, tries to uncordon the node and retries later. If the node stays `SchedulingDisabled`, read the uncordon error with `kubectl -n kured logs <kured-pod>`, fix its cause, and uncordon the node once the budget is fixed.
 
 ### Node Hangs at Boot Waiting for a Passphrase
 

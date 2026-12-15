@@ -4,13 +4,14 @@ from pfmfig import Flow
 
 def build():
     f = Flow(760, alt=(
-        "One AWS API call that creates a virtual machine in account 111122223333. "
-        "1: the AWS CLI on your machine asks the regional AWS STS endpoint to assume a role and gets temporary credentials. "
-        "2: the CLI signs a RunInstances call with those credentials and sends it over HTTPS to the "
-        "regional EC2 endpoint in eu-west-1. 3: the endpoint asks IAM, a global service, whether the "
-        "role's policies and any SCP allow the call. 4: if they do, EC2 launches the instance in one "
-        "Availability Zone, eu-west-1a. A second zone, eu-west-1b, is a separate data center in the "
-        "same Region where you can run a copy to survive the loss of the first."),
+        "One AWS API call that creates a virtual machine in account 111122223333. 1: the AWS CLI "
+        "on your machine asks the regional AWS STS endpoint to assume a role and gets temporary "
+        "credentials. 2: the CLI signs a RunInstances call with those credentials and sends it "
+        "over HTTPS to the regional EC2 endpoint in eu-west-1. 3: the endpoint asks IAM, a global"
+        " service, whether the role's policies and any SCP allow the call. 4: if they do, EC2 "
+        "launches the instance in one Availability Zone, eu-west-1a. A second zone, eu-west-1b, "
+        "is a separate Availability Zone in the same Region where you can run a copy to survive "
+        "the loss of the first."),
         cell_w=190, cell_h=100, top=34)
     f.lane(0, "Your machine")
     f.lane(1, "Global")

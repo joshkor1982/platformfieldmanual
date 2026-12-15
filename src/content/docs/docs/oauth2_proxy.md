@@ -10,9 +10,9 @@ Download the [oauth2-proxy PDF](/field-manuals/oauth2_proxy.pdf) for offline use
 
 ## About This Manual
 
-This manual shows you how to put oauth2-proxy in front of a web application that has no login of its own. It covers connecting the proxy to an OpenID Connect (OIDC) identity provider, choosing a deployment mode, deploying it, setting cookies and sessions, deciding who gets in, trusting identity headers safely, wiring it into nginx and Traefik, and fixing the failures you meet most. It leaves out the providers that do not speak OIDC and the alpha YAML configuration format. You need the OAuth 2.0 and OIDC terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines, a working identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS (the encryption behind HTTPS), Docker or another container runtime, and `curl` and `jq`. To set up a new proxy, read [What It Is](#what-it-is) and then follow the sections in order. To test a running proxy, use [Check That Login Works](#check-that-login-works). To fix a login that fails or loops, go to [When It Breaks](#when-it-breaks).
+This manual adds OpenID Connect (OIDC) login to a web application that has no login of its own, using oauth2-proxy. It covers deployment, session settings, access rules, identity-header trust and login failures. It leaves out the providers that do not speak OIDC and the alpha YAML configuration format. You need a working OIDC identity provider, a gateway such as [nginx](/docs/nginx/) or [Traefik](/docs/traefik/) that terminates TLS (the encryption behind HTTPS), and the OAuth 2.0 and OIDC terms (issuer, client, scopes, tokens) that the [Keycloak Field Manual](/docs/keycloak/#how-oauth-20-and-openid-connect-work) defines.
 
-Every flag, default, endpoint and log message was checked on 2026-12-12 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). [Deploy oauth2-proxy](#deploy-oauth2-proxy) pins the project's official Helm chart, **`oauth2-proxy/oauth2-proxy` 10.7.4**, whose `appVersion` matches v7.15.6 exactly. Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
+Every flag, default, endpoint and log message was checked on 2026-12-12 against the official documentation and the source of **oauth2-proxy v7.15.6** (released 2026-11-05). [Deploy oauth2-proxy](#deploy-oauth2-proxy) pins the project's official Helm chart, **`oauth2-proxy/oauth2-proxy` 10.7.4**, whose `appVersion` matches v7.15.6 exactly. Examples protect `https://app.example.org` with a Keycloak realm whose issuer is `https://auth.example.org/realms/demo`; substitute your own issuer. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders. If a login fails or loops, go to [When It Breaks](#when-it-breaks).
 
 ## What It Is
 
@@ -84,7 +84,7 @@ In either mode, prefer one proxy per application: its own container, its own cli
 
 ## Configure the Provider
 
-With the mode chosen, connect the proxy to your IdP. oauth2-proxy reads every flag from an environment variable named `OAUTH2_PROXY_` plus the flag name in capitals with underscores. Flags that take a list use the plural: `--email-domain` becomes `OAUTH2_PROXY_EMAIL_DOMAINS`.
+With the mode chosen, connect the proxy to your IdP. The commands here and in the deployment sections need Docker or another container runtime, `curl` and `jq`. oauth2-proxy reads every flag from an environment variable named `OAUTH2_PROXY_` plus the flag name in capitals with underscores. Flags that take a list use the plural: `--email-domain` becomes `OAUTH2_PROXY_EMAIL_DOMAINS`.
 
 First, register a confidential client at the IdP with these settings:
 
@@ -361,7 +361,7 @@ $ kubectl apply -f oauth2-proxy.yaml
 
 ### With Docker Compose
 
-Choose Compose for a lab or a single host without Kubernetes. The default image has no shell, `curl` or `wget`, so a healthcheck that runs a command inside the container needs the `-alpine` variant of the same release. This `compose.yaml` reuses `proxy.env` and `client-secret` from [Configure the Provider](#configure-the-provider) and adds a Redis session store, so a restart does not force every user to sign in again ([Move Sessions to a Store Instead of the Cookie](#move-sessions-to-a-store-instead-of-the-cookie) explains the store):
+Choose Compose for a lab or a single host without Kubernetes. The default image has no shell, `curl` or `wget`, so a healthcheck that runs a command inside the container needs the `-alpine` variant of the same release. This `compose.yaml` reuses `proxy.env` and `client-secret` from [Configure the Provider](#configure-the-provider) and adds a Redis session store, which keeps large sessions out of browser cookies and lets sign-out delete the session on the server ([Move Sessions to a Store Instead of the Cookie](#move-sessions-to-a-store-instead-of-the-cookie) explains the store). Cookie-backed sessions also survive a proxy restart when the cookie secret and the related settings stay the same, so Redis is not needed for that, and it adds a dependency that needs its own persistence and availability plan:
 
 ```yaml
 services:
@@ -464,12 +464,12 @@ With a store, `/ready` also checks Redis. If Redis is down, nobody can sign in o
 
 ## Decide Who Gets In
 
-After a user signs in successfully, the proxy runs its authorization checks. A user passes only if every configured check passes.
+After a user signs in successfully, the proxy runs its authorization checks. The email gate is one check that accepts a match in either list: an email whose domain is in `--email-domain`, or an email listed in `--authenticated-emails-file`. A user must then also pass each group or role check you configure.
 
 | Flag | Check |
 | --- | --- |
 | `--email-domain` | The email's domain is in the list. `*` accepts any email. Required unless `--authenticated-emails-file` is set. |
-| `--authenticated-emails-file` | The email is one of the lines in the file. |
+| `--authenticated-emails-file` | The email is one of the lines in the file. An alternative to the domain list, not a further restriction on it. |
 | `--allowed-group` | At least one of the user's groups (from `--oidc-groups-claim`) is in the list. |
 | `--allowed-role` | With `keycloak-oidc` only: the user holds the realm role, or `<client-id>:<role>` for a client role. |
 | `--htpasswd-file` | Also accept basic-auth users from a bcrypt htpasswd file. |
@@ -480,6 +480,14 @@ The email check is mandatory. Leave it out, even with `--allowed-group` set, and
 OAUTH2_PROXY_EMAIL_DOMAINS=*
 OAUTH2_PROXY_ALLOWED_GROUPS=platform-admin,iam-admin
 ```
+
+Because the domain list and the email file are alternatives, `EMAIL_DOMAINS=*` with an email file still admits every signed-in user. To admit only the people in the file, remove `OAUTH2_PROXY_EMAIL_DOMAINS` from `proxy.env`, mount the file into the container, and set only the file, one email per line:
+
+```ini
+OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE=/etc/oauth2-proxy/emails.txt
+```
+
+With `alice@example.org` in the file, Alice gets in and `bob@example.org` gets `403`. Test the combination you choose with one allowed and one denied user. Group and role checks have their own rules, which follow.
 
 The proxy compares group names as exact strings, and case matters. Keycloak writes full group paths (`/platform-admin`) unless its group mapper has full path turned off; match whatever the token carries.
 
@@ -566,13 +574,13 @@ server {
 }
 ```
 
-The upstream receives exactly the headers nginx sets, nothing else. The named location `@oauth2_signin` turns the `401` into a real `302` redirect, which every browser follows. Older guides use `error_page 401 =403 /oauth2/sign_in;`. That returns a `403` carrying a `Location` header, which browsers do not follow, so with `--skip-provider-button` the user sees a bare "Found." link. For API paths that should get a plain `401` instead of a redirect, use a separate `location` with `auth_request` and no `error_page`.
+nginx overwrites `X-User`, `X-Email` and `X-Groups` with the authentication result, but other request headers from the client still pass through. Configure the application to trust only those three identity headers, and block direct access that bypasses nginx. The named location `@oauth2_signin` turns the `401` into a real `302` redirect, which every browser follows. Older guides use `error_page 401 =403 /oauth2/sign_in;`. That returns a `403` carrying a `Location` header, which browsers do not follow, so with `--skip-provider-button` the user sees a bare "Found." link. For API paths that should get a plain `401` instead of a redirect, use a separate `location` with `auth_request` and no `error_page`.
 
 nginx copies only the first `Set-Cookie` header from the subrequest. When a large session splits into `_oauth2_proxy` and `_oauth2_proxy_1`, the second part is lost and the user loops back to login. The project's nginx guide shows how to copy the second part. The simpler fix is a Redis session store or `--session-cookie-minimal`.
 
 ## Protect an App With Traefik forwardAuth
 
-With Traefik, the `forwardAuth` middleware asks oauth2-proxy for a verdict on each request. Point `forwardAuth` at the proxy's root, not at `/oauth2/auth`, and run the proxy with `--upstream=static://202` and `--reverse-proxy`. `static://202` tells the proxy to answer every authenticated request itself with a `202` instead of forwarding it. An authenticated request then gets a `202` and passes. An anonymous one gets the proxy's normal `302` to the IdP, which Traefik hands to the browser.
+With Traefik, the `forwardAuth` middleware asks oauth2-proxy for a verdict on each request. Point `forwardAuth` at the proxy's root, not at `/oauth2/auth`, and run the proxy with `--upstream=static://202`, `--reverse-proxy` and `--skip-provider-button=true` (`OAUTH2_PROXY_SKIP_PROVIDER_BUTTON=true` in the environment file). `static://202` tells the proxy to answer every authenticated request itself with a `202` instead of forwarding it. An authenticated request then gets a `202` and passes. With `--skip-provider-button`, an anonymous one gets a `302` to the IdP, which Traefik hands to the browser. Without it, the proxy answers with its sign-in page and a `403`, and the user clicks the provider button to continue.
 
 ```yaml
 http:
@@ -608,7 +616,7 @@ The project also documents another pattern: `address` set to `/oauth2/auth` plus
 
 ## Check That Login Works
 
-After the proxy runs behind your gateway, in either mode, check each stage from the command line before you send users to it. Start with what an anonymous visitor gets. Expect a `302` and a redirect URL at the IdP or at `/oauth2/sign_in`:
+After the proxy runs behind your gateway, in either mode, check each stage from the command line before you send users to it. Start with what an anonymous visitor gets. Behind nginx, or behind Traefik with `--skip-provider-button`, expect a `302` and a redirect URL at the IdP or at `/oauth2/sign_in`. Behind Traefik without that flag, a `403` with the sign-in page is the expected answer, not a fault:
 
 ```console
 $ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://app.example.org/
@@ -727,13 +735,15 @@ The user signed in at the IdP, but the callback returns `403` and the log reads 
 
 ### Login Succeeds, Then 403
 
-The IdP login works and the proxy answers `403`. The log line is `[AuthFailure] Invalid authentication via OAuth2: unauthorized` whatever rule failed, so test each one. The most common cause is a missing groups claim: the IdP does not put groups in the token. Check what the session holds, with the cookie value from [Check That Login Works](#check-that-login-works):
+The IdP login works and the proxy answers `403`. The log line is `[AuthFailure] Invalid authentication via OAuth2: unauthorized` whatever rule failed, so test each one. The most common cause is a missing groups claim: the IdP does not put groups in the token.
+
+A user rejected at the callback has no proxy session, because the proxy saves the session only after authorization succeeds. Inspect the claims at the IdP instead, with its token preview for that user and client; in Keycloak, that is the client's Client scopes tab, Evaluate. [Put Groups in the Token](/docs/keycloak/#put-groups-in-the-token) shows the mapper. No `groups` claim means the fix is at the IdP (add a group mapper and allow the `groups` scope), not in a proxy flag. A `groups` claim with `/platform-admin` where you configured `platform-admin` means the IdP sends full group paths, and the proxy matches the exact string.
+
+When the user does hold a valid proxy session and a later request is refused, read what the session holds, with the cookie value from [Check That Login Works](#check-that-login-works):
 
 ```console
 $ curl -s -b '_oauth2_proxy=<cookie-value>' https://app.example.org/oauth2/userinfo
 ```
-
-No `groups` key means the fix is at the IdP (add a group mapper and allow the `groups` scope), not in a proxy flag. A `groups` key with `/platform-admin` where you configured `platform-admin` means the IdP sends full group paths.
 
 ### Login Page Shows an Invalid Scope Error
 

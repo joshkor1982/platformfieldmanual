@@ -10,7 +10,7 @@ Download the [Network Switches PDF](/field-manuals/network_switches.pdf) for off
 
 ## About This Manual
 
-This manual covers the Ethernet switches a platform engineer owns when the stack runs on their own hardware: what a switch does at layer 2 and layer 3, VLANs and trunks, link aggregation and multi-chassis pairs, spanning tree, MTU, LLDP, access-port protection, management access, switch operating systems, configuration as code with NetBox and Ansible, and a top-of-rack design for a small Kubernetes cluster. It leaves out addressing, routing, BGP and DNS, which the [Networking Field Manual](/docs/networking/) owns; read it first. It also leaves out wireless, campus design and EVPN-VXLAN fabrics. The [Cilium Field Manual](/docs/cilium/) covers the cluster side of BGP and the [Ansible Field Manual](/docs/ansible/) covers Ansible. You need console or management access to a lab switch you are allowed to break. If something is failing now, go to [When It Breaks](#when-it-breaks). To bring up a new switch, start at [Reach the Switch](#reach-the-switch), then [VLANs, Access Ports and Trunks](#vlans-access-ports-and-trunks). To build a rack for a cluster, read [Design a Top-of-Rack Pair for a Small Kubernetes Cluster](#design-a-top-of-rack-pair-for-a-small-kubernetes-cluster).
+Use this manual to bring up and run the Ethernet switches under your own hardware: reach a new switch, carve VLANs, bundle links, stop loops, set MTU, protect access ports and build a top-of-rack pair for a small Kubernetes cluster. An optional part shows how to keep switch configuration in NetBox and push it with Ansible. You need console or management access to a lab switch you are allowed to break, and the [Networking Field Manual](/docs/networking/), which owns addressing, routing, BGP and DNS; read it first. Wireless, campus design and EVPN-VXLAN fabrics are out of scope. If something is failing now, go to [When It Breaks](#when-it-breaks).
 
 Everything here was checked against the IEEE standards pages, vendor documentation and project releases on 2026-12-12. The behavior described follows **IEEE 802.1Q-2022** (bridges and VLANs, which also carries RSTP and MSTP), **IEEE 802.1AX-2020** (link aggregation and LACP) and **IEEE 802.1AB-2026** (LLDP). Vendor examples use Arista EOS syntax, checked against Arista Validated Designs (AVD 6.5.0, Arista's own configuration generator) and Arista's ANTA test framework, and community SONiC syntax from the **SONiC 202605** release and its command reference. The deploy section pins **NetBox 4.7.7** (released 2026-12-08), the **`netbox/netbox` Helm chart 8.4.7**, **netbox-docker 5.1.2** with the image `netboxcommunity/netbox:v4.7.7-5.1.2`, and the Ansible collections **netbox.netbox 3.24.0**, **ansible.netcommon 8.8.0**, **arista.eos 12.3.0** and **dellemc.enterprise_sonic 4.1.0**. NAPALM is **5.2.0**. None of these is a CNCF project: SONiC is hosted by the Linux Foundation, and NetBox is maintained by its community and NetBox Labs. The `$` is the shell prompt; do not type it.
 
@@ -62,7 +62,7 @@ What matters when you pick SONiC:
 - SONiC was built for routed data centers, so its layer 3 features are mature. Spanning tree (PVST and MSTP, explained in [Stop Loops With Spanning Tree](#stop-loops-with-spanning-tree)) arrived as **Alpha** quality in 202505; test it on your exact build before depending on it.
 - Vendors sell supported "enterprise SONiC" distributions whose CLIs and Ansible collections can differ from the community build.
 
-Labeled blocks show **Arista EOS** syntax for a vendor OS and **community SONiC** syntax for an open NOS. Other OSes use different keywords for the same ideas.
+Labeled blocks show **Arista EOS** syntax for a vendor OS and **community SONiC** syntax for an open NOS. Other OSes use different keywords for the same ideas. If you are still buying switches, [Choosing a Switch Operating System](#choosing-a-switch-operating-system) weighs the two kinds.
 
 ## Reach the Switch
 
@@ -98,10 +98,22 @@ interface Management1
 ip route vrf MGMT 0.0.0.0/0 192.0.2.1
 ```
 
-The same task on community SONiC takes the interface name, address and gateway in one command:
+On community SONiC, the management VRF is a separate setting. Run this from the serial console, not over SSH: enabling it moves `eth0` into a VRF named `mgmt` and restarts the switch's networking service, which drops any session on the management port:
+
+```console
+$ sudo config vrf add mgmt
+```
+
+Give `eth0` its address and gateway in one command:
 
 ```console
 $ sudo config interface ip add eth0 192.0.2.12/24 192.0.2.1
+```
+
+Confirm the management VRF is enabled and holds `eth0`, then check its routing table with `show mgmt-vrf routes`:
+
+```console
+$ show mgmt-vrf
 ```
 
 **SSH.** Log in over SSH with the account the vendor documents for first boot, set a password or key, and save. The [SSH Field Manual](/docs/ssh/) covers keys; [Lock Down the Management Plane](#lock-down-the-management-plane) restricts who can connect.
@@ -245,10 +257,15 @@ Repeat for the second member. Then put the VLANs on the PortChannel, not on its 
 $ sudo config vlan member add -m 20,30 PortChannel0010
 ```
 
-For an EOS MLAG pair, both switches carry a peer VLAN (4094 here, used only for the traffic between the two switches) over the peer-link port-channel, and an `mlag configuration` block names the domain, local interface, peer address and peer link. Each host-facing port-channel gets the same `mlag` ID on both switches:
+For an EOS MLAG pair, both switches carry a peer VLAN (4094 here, used only for the traffic between the two switches) over the peer-link port-channel, and an `mlag configuration` block names the domain, local interface, peer address and peer link. The peer link here is two ports, `Ethernet49` and `Ethernet50`, cabled straight to the same ports on the other switch. The `peer-address heartbeat` line sends a second keepalive to the peer's management address in the `MGMT` VRF from [Reach the Switch](#reach-the-switch), and `dual-primary detection` shuts the secondary's ports if the peer link fails while that heartbeat still answers. Each host-facing port-channel gets the same `mlag` ID on both switches:
 
 ```text
 ! Arista EOS, switch tor-a (tor-b mirrors it with the addresses swapped)
+interface Ethernet49
+   channel-group 1000 mode active
+interface Ethernet50
+   channel-group 1000 mode active
+!
 vlan 4094
    name mlag-peer
    trunk group MLAG
@@ -267,6 +284,8 @@ mlag configuration
    local-interface Vlan4094
    peer-address 10.255.255.1
    peer-link Port-Channel1000
+   peer-address heartbeat 192.0.2.12 vrf MGMT
+   dual-primary detection delay 10 action errdisable all-interfaces
 !
 interface Port-Channel10
    mlag 10
@@ -278,7 +297,7 @@ Community SONiC runs MCLAG in the `iccpd` container, which is disabled by defaul
 $ sudo config feature state iccpd enabled
 ```
 
-An MCLAG domain takes an ID, the local and peer addresses and the peer link:
+The MCLAG domain needs a peer link that already exists: create `PortChannel1000` and add its member ports on both switches the same way as `PortChannel0010` above, and give each switch its local address (10.255.255.0 and 10.255.255.1 here) on a link both can reach. The MCLAG keepalive runs between those two addresses, so route them over a path other than the peer link if you want the keepalive to survive a peer-link failure; check your build's MCLAG documentation for the options it supports. An MCLAG domain takes an ID, the local and peer addresses and the peer link:
 
 ```console
 $ sudo config mclag add 1 10.255.255.0 10.255.255.1 PortChannel1000
@@ -308,7 +327,7 @@ On the host, both bond links must report the same LACP partner system MAC, the p
 $ cat /proc/net/bonding/bond0
 ```
 
-Two rules keep a pair healthy. First, the peer link carries traffic when a host loses a link, so bundle at least two ports and size it like an uplink. Second, send the keepalive over a separate path, usually the management network. If the peer link fails while the keepalive still works, each switch knows the other is alive and they do not both act as primary (a failure called split brain).
+Two rules keep a pair healthy. First, the peer link carries traffic when a host loses a link, so bundle at least two ports and size it like an uplink. Second, send the keepalive over a separate path, usually the management network. If the peer link fails while the keepalive still works, each switch knows the other is alive and they do not both act as primary (a failure called split brain). Before you attach any host bundle, confirm the peer link is up with all its members and that each switch reaches the other's keepalive address over the separate path; on EOS, `show mlag detail` reports the heartbeat state.
 
 ### Let a Bonded Node Boot From the Network
 
@@ -435,7 +454,7 @@ Some platforms pass jumbo frames on switched ports by default and apply `mtu` on
 $ ping -c 3 -M do -s 8972 198.51.100.12
 ```
 
-If it fails while `-s 1472` succeeds, some hop is still at 1500.
+If it fails while `-s 1472` succeeds, the larger packet does not cross this path. That does not prove the limit is exactly 1500: read the error ping prints, check interface MTUs and error counters along the path, and narrow the size between the two probes to find the real threshold.
 
 ## Find What Is Plugged Where With LLDP
 
@@ -471,7 +490,7 @@ Shut down and describe every unused port and park it in an unused VLAN, so a str
 
 ## Deploy NetBox as the Network Source of Truth
 
-So far you have typed configuration into each switch by hand. With more than a few switches, the hand-typed copies drift apart, and nobody can say which one is correct. A **source of truth** fixes this: one system records what the network should look like, and automation makes the switches match it.
+This section and [Manage Switch Configuration as Code](#manage-switch-configuration-as-code) are optional: if you configure a few switches by hand, skip to [Design a Top-of-Rack Pair for a Small Kubernetes Cluster](#design-a-top-of-rack-pair-for-a-small-kubernetes-cluster). So far you have typed configuration into each switch by hand. With more than a few switches, the hand-typed copies drift apart, and nobody can say which one is correct. A **source of truth** fixes this: one system records what the network should look like, and automation makes the switches match it.
 
 Switches are configured over SSH or an API, not installed with Helm or Compose, so this section deploys that source of truth: **NetBox**, an open source application for documenting and modeling networks. NetBox records racks, devices, interfaces, cables, VLANs and IP addresses, and serves them over REST and GraphQL APIs. For example, a VLAN exists because someone added it to NetBox; a playbook makes the switches match.
 
@@ -553,7 +572,9 @@ $ curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: netbox.example.test' http:/
 
 ### On Kubernetes With Manifests
 
-The project ships no hand-written manifests; the chart is its Kubernetes path. If your GitOps tooling applies plain YAML, render the chart and commit the output, so the reviewed file is what runs:
+The project ships no hand-written manifests; the chart is its Kubernetes path. If your GitOps tooling applies plain YAML, render the chart and commit the output, so the reviewed file is what runs. With the lab `values.yaml` above, the render contains credentials: the chart writes the generated session key, API token pepper, administrator password and API token into Secret manifests as base64, which anyone who can read the repository can decode, and a later render generates new random values. Before you render for Git, create those Secrets outside Git and point the chart at them with `existingSecret` (keys `secret_key` and `api_token_peppers`) and `superuser.existingSecret`. Use an external database and Valkey with `externalDatabase.existingSecretName`, `tasksDatabase.existingSecretName` and `cachingDatabase.existingSecretName`, or the bundled subcharts' own existing-Secret settings. If Secrets must live in Git, encrypt them with your GitOps tooling's approved mechanism (the [Secrets Field Manual](/docs/secrets/) compares the options). Rotate credentials as a separate, deliberate change, not as a side effect of re-rendering.
+
+Render the chart:
 
 ```console
 $ helm template netbox netbox/netbox --version 8.4.7 --namespace netbox -f values.yaml > netbox-rendered.yaml
@@ -577,7 +598,7 @@ Apply it to the namespace when the dry run is clean:
 $ kubectl apply -n netbox -f netbox-rendered.yaml
 ```
 
-Re-render and review the diff after every values or chart change; the [Argo CD Field Manual](/docs/argocd/) covers GitOps delivery.
+Before you commit, search the rendered file for `kind: Secret` and confirm no credential data remains. Re-render and review the diff after every values or chart change; the [Argo CD Field Manual](/docs/argocd/) covers GitOps delivery.
 
 ### With Docker Compose
 
@@ -826,14 +847,32 @@ The playbook reads the group's active VLANs from NetBox once, then merges them o
       arista.eos.eos_vlans:
         config: "{{ intended_vlans }}"
         state: merged
+      register: eos_vlan_result
       when: ansible_network_os == 'arista.eos.eos'
 
     - name: Merge VLANs on Enterprise SONiC
       dellemc.enterprise_sonic.sonic_vlans:
         config: "{{ intended_vlans_sonic }}"
         state: merged
+      register: sonic_vlan_result
       when: ansible_network_os == 'dellemc.enterprise_sonic.sonic'
+
+    - name: Save the running configuration on Arista EOS
+      arista.eos.eos_config:
+        save_when: always
+      when:
+        - ansible_network_os == 'arista.eos.eos'
+        - eos_vlan_result is changed
+
+    - name: Save the running configuration on Enterprise SONiC
+      dellemc.enterprise_sonic.sonic_config:
+        save: true
+      when:
+        - ansible_network_os == 'dellemc.enterprise_sonic.sonic'
+        - sonic_vlan_result is changed
 ```
+
+The last two tasks copy the running configuration to the startup configuration, so the VLANs survive a reboot. They run only when the merge changed something, so an unchanged run stays unchanged. A save also keeps any other unsaved change someone made on that switch, so review the `--diff` output first. Reload a lab switch once and confirm the VLANs come back before you trust the save on a platform.
 
 The lookup reads the NetBox URL and token from the environment. Set the URL:
 
@@ -859,7 +898,7 @@ Run it for real:
 $ ansible-playbook -i inventory.yml push_vlans.yml
 ```
 
-A second run reports `changed=0` on every switch: the switches match NetBox.
+A second run reports `changed=0` on every switch. That confirms every VLAN in the NetBox group exists on the switches with the right name. It does not prove the switches hold no extra VLANs, because `state: merged` never removes any, or that the rest of their configuration matches NetBox.
 
 These steps are a lab starting point. For production, run PostgreSQL outside the stack with backups you have restored (the [Databases Field Manual](/docs/databases/) and [Backup and Recovery Field Manual](/docs/backup_recovery/)), put TLS in front (the [TLS Certificates Field Manual](/docs/tls_certificates/)), keep passwords, keys and tokens in a secret store (the [Secrets Field Manual](/docs/secrets/)), and run two or more web replicas on Kubernetes.
 
@@ -1184,6 +1223,9 @@ The commands and values below are the ones explained in the body, gathered for q
 - [netbox-docker](https://github.com/netbox-community/netbox-docker): the project-maintained Compose setup, image tag scheme and environment variables.
 - [NetBox releases](https://github.com/netbox-community/netbox/releases) and [NetBox documentation](https://netboxlabs.com/docs/netbox/): version 4.7.7, API tokens and filters.
 - [netbox.netbox collection](https://github.com/netbox-community/ansible_modules): the `nb_lookup` plugin.
+- [Arista EOS multi-chassis link aggregation](https://www.arista.com/en/um-eos/eos-multi-chassis-link-aggregation): MLAG peer link, heartbeat and dual-primary detection.
+- [SONiC 202605 management VRF commands](https://github.com/sonic-net/sonic-utilities/blob/202605/doc/Command-Reference.md#management-vrf-config-commands): `config vrf add mgmt`, the networking restart it causes, and `show mgmt-vrf`.
+- [NetBox chart 8.4.7 Secret template](https://github.com/netbox-community/netbox-chart/blob/netbox-8.4.7/charts/netbox/templates/secret.yaml) and [values](https://github.com/netbox-community/netbox-chart/blob/netbox-8.4.7/charts/netbox/values.yaml): generated credentials and the `existingSecret` settings.
 - [Arista configuration sessions](https://www.arista.com/en/um-eos/eos-configuration-sessions-overview): `configure session` and `commit timer`.
 - [arista.eos](https://galaxy.ansible.com/ui/repo/published/arista/eos/), [dellemc.enterprise_sonic](https://galaxy.ansible.com/ui/repo/published/dellemc/enterprise_sonic/) and [ansible.netcommon](https://galaxy.ansible.com/ui/repo/published/ansible/netcommon/) collections: `eos_vlans`, `sonic_vlans`, `network_cli` and `cli_backup`.
 - [NAPALM support matrix](https://napalm.readthedocs.io/en/latest/support/index.html): core drivers and configuration operations.

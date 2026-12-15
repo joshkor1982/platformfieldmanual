@@ -5,12 +5,13 @@ from pfmfig import Flow
 def build():
     f = Flow(760, alt=(
         "How the two Lulas check a control. Current Lula: a pull request edits code wrapped in "
-        "@lulaStart and @lulaEnd comments; lula2 crawl compares each annotated block at the base and "
-        "head commits and posts a GitHub review that requests changes, so a person judges the change. "
-        "Lula 1: a component definition claims control sc-8 and links to a validation; lula validate "
-        "runs the validation's file domain and OPA provider and appends a satisfied or not-satisfied "
-        "result to assessment-results.yaml, exiting 0 either way; lula evaluate compares the newest "
-        "result with the threshold result and exits 1 when the control got worse, which fails CI."),
+        "@lulaStart and @lulaEnd comments; lula2 crawl compares each annotated block at the base "
+        "and head commits and posts a GitHub review that requests changes, so a person judges the"
+        " change. Lula 1: a component definition claims control sc-8 and links to a validation; "
+        "lula validate runs the validation's file domain and OPA provider and appends a satisfied"
+        " or not-satisfied result to assessment-results.yaml, exiting 0 either way when the run "
+        "completes; lula evaluate compares the newest result with the threshold result and exits "
+        "1 when the control got worse, which fails CI."),
         cell_w=200, cell_h=100, top=34)
     f.lane(0, "Current Lula")
     f.lane(1, "Lula 1", rows=2)

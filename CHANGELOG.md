@@ -12,6 +12,38 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.6.0] - 2026-12-15
+
+An accuracy and clarity pass over every manual, and a kubeconfig section in the
+Kubernetes manual.
+
+### Added
+
+- Kubernetes Field Manual: set up and edit a kubeconfig. Keep a cluster's
+  credentials in their own protected file, add or change clusters, users and
+  contexts, choose and merge files with `KUBECONFIG`, and confirm what access a
+  context grants before you use it.
+- Software Factory Field Manual: People and the Culture, the team habits that
+  keep a factory in use.
+
+### Changed
+
+- All 131 manuals: technical corrections checked against each project's own
+  documentation and source. Examples include the scope of signing and
+  verification guarantees in the Cosign and software factory guides,
+  quorum-safe etcd probes, the Velero migration order (stop writes, back up,
+  verify, restore, then move traffic), the Linux Hardening firewall, audit,
+  boot and logging boundaries, and valid, runnable workflows in the Pipelines
+  manual.
+- Opinions that read as settled fact now read as reasoned advice with their
+  limits named.
+- Shorter openings, less repetition, and prerequisites placed before the
+  commands that need them.
+- Figures for SRE, Node Hardening, Secrets, Cryptography, Terraform, Need
+  Kubernetes, nginx, CNCF Landscape, AWS, Backup and Recovery, Coding Agent
+  Teams, Linux Hardening, Lula and Regex redrawn or relabeled to match the
+  corrected text.
+
 ## [1.5.0] - 2026-12-14
 
 A capstone pocket guide on the Start Here shelf.

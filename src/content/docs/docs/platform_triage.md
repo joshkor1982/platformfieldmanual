@@ -178,7 +178,7 @@ A `Forbidden` answer from a diagnostic endpoint means your role lacks access, no
 
 ## Tell Pending Pods From Crashing Pods
 
-With the nodes understood, look at the workload. A **Pending** pod was never started on a node. A **crashing** container started and then exited. They have different causes, so name which one you have before you go further. [The Kubernetes manual](/docs/kubernetes/#debug-a-pod) routes each pod status to its fix.
+With the nodes understood, look at the workload. A **Pending** pod has at least one container that is not yet running: it may have no node yet, or it may be scheduled and still pulling images, mounting volumes or running init containers. A **crashing** container started and then exited. They have different causes, so name which one you have before you go further. For a Pending pod, the `NODE` column below and the events tell you which: no node means a scheduling problem, and a node means an image, mount or startup problem. [The Kubernetes manual](/docs/kubernetes/#debug-a-pod) routes each pod status to its fix.
 
 List the namespace's pods with their nodes and restart counts:
 
@@ -224,7 +224,7 @@ Events expire after one hour by default, and repeated events are merged into one
 
 ## Follow a Service to Its Endpoints
 
-A pod can be healthy while traffic still fails to reach it. A **Service** gives a stable name and address to a set of pods chosen by a label selector. **EndpointSlices** are the objects that list the ready pod addresses behind a Service. A Service can exist and select no ready pods, which breaks routing with no ingress or DNS fault at all. [The Kubernetes manual](/docs/kubernetes/#check-services-and-network-paths) covers Services in depth.
+A pod can be healthy while traffic still fails to reach it. A **Service** gives a stable name and address to a set of pods chosen by a label selector. **EndpointSlices** are the objects that list the pod addresses behind a Service, each with conditions that say whether it is ready to take traffic. A Service can exist and select no ready pods, which breaks routing with no ingress or DNS fault at all. [The Kubernetes manual](/docs/kubernetes/#check-services-and-network-paths) covers Services in depth.
 
 Read the Service definition:
 
@@ -232,11 +232,19 @@ Read the Service definition:
 $ kubectl -n <namespace> get service <service> -o yaml
 ```
 
-List the EndpointSlices behind it. An empty list means no ready backends:
+List the EndpointSlices behind it. This finds the slices; it does not prove there are usable backends, because a slice can exist with no endpoints or with only unready ones:
 
 ```console
 $ kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service> -o wide
 ```
+
+Read each endpoint's addresses and its `ready`, `serving` and `terminating` conditions:
+
+```console
+$ kubectl -n <namespace> get endpointslices -l kubernetes.io/service-name=<service> -o yaml
+```
+
+Traffic normally goes only to endpoints with `ready: true`. On a Service with `publishNotReadyAddresses: true`, `ready` is always true, so it says nothing about the application; check the pods' readiness instead. These steps apply to a Service with a selector. A Service without one has slices that someone manages by hand, so check whoever writes them.
 
 Compare the Service's selector with the pods' labels and readiness. Check that the Service's `targetPort` matches the port the application listens on. Test from the same network position as the failing caller. A ready endpoint does not prove a network policy allows that caller. Test from a source you know is allowed, so you can tell selection, transport, and policy apart.
 
@@ -538,13 +546,13 @@ Symptom: the service recovered, but three engineers restarted, scaled, and edite
 
 Cause: no single person owned changes, so effects overlapped and the cause cannot be reconstructed. The fault may return with no record of what cured it.
 
-Check: list the rollout history of each affected workload:
+Check: list the rollout history of each affected workload. It shows only changes to the pod template, such as a new image or environment variable:
 
 ```console
 $ kubectl -n <namespace> rollout history deployment/<deployment>
 ```
 
-Compare those revisions and the events for the same time window with the changes in the incident note. A change that appears in the cluster but not in the note is one that nobody announced.
+Scaling, deleting a pod and editing a separate ConfigMap create no revision, so an empty or short history does not mean nobody changed anything. Compare the revisions with the events still retained for the same time window, the API server audit log if your cluster keeps one, and the release or GitOps history, then with the changes in the incident note. A change that appears in those records but not in the note is one that nobody announced.
 
 Fix: name one person who approves every change during the incident (often called the incident commander). Announce each change before you make it, and log it with a timestamp. Everyone else observes and reports.
 
@@ -564,11 +572,13 @@ Symptom: by the time someone looks, the crashed pod is replaced, the events have
 
 Cause: the first actions destroyed state: a deleted pod, a rolled-out deployment, or a reboot on a host that keeps its journal only in memory.
 
-Check: list the boots the host's journal still holds. If only the current boot appears on a host that has rebooted before, the journal is kept only in memory:
+Check: list the boots the host's journal still holds:
 
 ```console
 $ journalctl --list-boots
 ```
+
+If only the current boot appears on a host that has rebooted before, no older boot is visible in the journals you can read. That fits a journal kept only in memory, but retention limits, a vacuum, or missing read permission give the same result. Check the `Storage=` setting (`systemd-analyze cat-config systemd/journald.conf` prints every file that sets it), whether `/var/log/journal` exists, and the retention settings before you conclude the journal is volatile.
 
 Fix: save the first error before any restart, as step 2 of [the first five minutes](#spend-the-first-five-minutes-in-this-order) says. Copy `describe` output, previous logs, and events into the incident note first. Before the next incident, configure persistent journals and central log shipping; see [Read the Journal](/docs/linux_systemd/#read-the-journal) in the Linux and systemd manual.
 
@@ -637,7 +647,7 @@ The first command for each question:
 | Is the host under pressure | `uptime`, `free -h`, `df -h`, `df -i` |
 | What failed on the host | `systemctl --failed --no-pager` |
 | Did the kernel log errors | `sudo journalctl -k --since -15min --no-pager` |
-| Does the journal survive reboots | `journalctl --list-boots` |
+| Which boots remain in the journal | `journalctl --list-boots` |
 | Are nodes ready | `kubectl get nodes -o wide` |
 | Is the API server ready | `kubectl get --raw='/readyz?verbose'` |
 | What is wrong with this pod | `kubectl -n <namespace> describe pod <pod>` |
@@ -652,13 +662,14 @@ The first command for each question:
 | Bypass DNS for one request | `curl --resolve <name>:443:<address> https://<name>/` |
 | Is a claim stuck | `kubectl -n <namespace> describe pvc <claim>` |
 | Is the clock right | `chronyc tracking`, or `timedatectl timesync-status` with systemd-timesyncd |
-| What changed in this workload | `kubectl -n <namespace> rollout history deployment/<deployment>` |
+| Which pod-template revisions exist | `kubectl -n <namespace> rollout history deployment/<deployment>` |
 
 ## Sources
 
 - [Debug Pods](https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/): Pending and crashing pod diagnosis.
+- [Pod lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-phase): the Pending phase covers both waiting for a node and setting up containers.
 - [Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/): selectors, endpoints, and port checks.
-- [EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/): the `kubernetes.io/service-name` label and the Endpoints deprecation.
+- [EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/): the `kubernetes.io/service-name` label, the Endpoints deprecation, and the `ready`, `serving` and `terminating` conditions.
 - [Debugging DNS Resolution](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/): in-cluster resolver tests.
 - [kubectl events](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_events/): `--for`, `--types`, and `--watch`.
 - [kubectl reference](https://kubernetes.io/docs/reference/kubectl/kubectl/): the global `--request-timeout` flag.
@@ -668,6 +679,7 @@ The first command for each question:
 - [kube-apiserver reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/): `--event-ttl` default of one hour.
 - [Persistent Volumes](https://kubernetes.io/docs/concepts/storage/persistent-volumes/): claims, binding, and reclaim policy.
 - [journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html): kernel and unit queries with relative times, and `--list-boots`.
+- [journald.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html): `Storage=` and the retention settings that remove old journal files.
 - [chronyc 4.9](https://chrony-project.org/doc/4.9/chronyc.html): `tracking` and `sources` output.
 - [timedatectl(1)](https://www.freedesktop.org/software/systemd/man/latest/timedatectl.html): `timesync-status` for hosts that use systemd-timesyncd.
 - [PostgreSQL 19 cumulative statistics views](https://www.postgresql.org/docs/19/monitoring-stats.html): `pg_stat_activity`, `pg_stat_replication`, and who can see other sessions.

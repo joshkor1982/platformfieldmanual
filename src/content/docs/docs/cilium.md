@@ -39,7 +39,7 @@ The figure shows where each part runs and which side opens each connection.
   <figcaption>Every node runs its own agent, and pod traffic between nodes passes through the eBPF programs each agent loads. Hubble Relay dials every agent on TCP 4244, so a blocked 4244 on one node hides that node's flows.</figcaption>
 </figure>
 
-Policy in Cilium is built on identity, not addresses. Cilium groups pods that share the same security-relevant labels into a numeric security identity, and it writes policy decisions against that identity. For example, every pod labeled `app=client` in namespace `shop` shares one identity, so a rule that allows `app=client` follows those pods to any node. The result: when you change a pod's labels, you can change what it may reach, even when its address stays the same. Treat deployment labels as part of your security rules.
+Policy in Cilium is built on identity, not addresses. Cilium groups pods that share the same complete set of security-relevant labels into a numeric security identity, and it writes policy decisions against that identity. Two pods labeled `app=client` in namespace `shop` share an identity only if their other security-relevant labels match too, so a selector for `app=client` can match several identities. Either way, a rule that allows `app=client` follows the matching pods to any node. The result: when you change a pod's labels, you can change what it may reach, even when its address stays the same. Treat deployment labels as part of your security rules.
 
 Network rules are described by the layer of the network they read. L3 (layer 3) is the IP address. L4 (layer 4) is the protocol and port, such as TCP 8080. L7 (layer 7) is the application request, such as an HTTP `GET /` on a path. Cilium and a service mesh overlap at these layers:
 
@@ -158,7 +158,7 @@ Save a `values.yaml` with only the settings you change. Keep this file in versio
 
 ```yaml
 # values.yaml
-kubeProxyReplacement: "false"   # leave kube-proxy in place; required when running beside Istio
+kubeProxyReplacement: "false"   # keep kube-proxy for this lab; see the Istio section for full replacement settings
 hubble:
   relay:
     enabled: true                # deploy Hubble Relay for `hubble observe`
@@ -392,7 +392,25 @@ Apply it:
 $ kubectl apply -f l7.yaml
 ```
 
-A `GET /` from the client succeeds. Any other method or path gets an HTTP `403 Forbidden` from the proxy instead of a timeout. Use that difference in diagnosis: a timeout means an L3 or L4 drop, and a 403 means an L7 denial. Cilium cannot read L7 traffic that is already encrypted end to end, such as Istio mTLS; see [Running Cilium Beside Istio](#running-cilium-beside-istio).
+The `server-ingress` NetworkPolicy from the previous section still allows the client to reach TCP 8080 with any request. Policies are additive, and an L4 allow that overlaps an L7 rule makes the L7 restriction ineffective, so the old policy must go. Delete it, which leaves `server-l7` as the only policy that allows this traffic:
+
+```console
+$ kubectl delete networkpolicy server-ingress -n pfm-net
+```
+
+Test with a new request each time. Repeat the baseline `GET /`; it succeeds. Then request another path:
+
+```console
+$ kubectl exec -n pfm-net client -- curl --fail --max-time 5 http://server:8080/other
+```
+
+Then send another method to the allowed path:
+
+```console
+$ kubectl exec -n pfm-net client -- curl --fail --max-time 5 -X POST http://server:8080/
+```
+
+Both get an HTTP `403 Forbidden` from the proxy instead of a timeout, so `curl --fail` exits with code 22, and `hubble observe --namespace pfm-net --type l7` in the next section shows them as denied. In this controlled lab, the L4 drop earlier timed out and the L7 rejection returns 403. In a real incident, applications return 403 for their own reasons and timeouts have many causes, so match the request to Hubble's policy verdict and the proxy or application logs before you blame Cilium. Cilium cannot read L7 traffic that is already encrypted end to end, such as Istio mTLS; see [Running Cilium Beside Istio](#running-cilium-beside-istio).
 
 Keep the `pfm-net` namespace for the next section, which watches these same requests with Hubble.
 
@@ -514,19 +532,25 @@ Two faults look like policy problems more often than any other: name resolution 
 
 ### Test DNS Apart From the Service
 
-A request by name depends on the client reaching its resolver, usually CoreDNS through the `kube-dns` Service. Compare a request by name with a request to the Service's ClusterIP (its fixed virtual address inside the cluster). Find the ClusterIP:
+A request by name depends on the client reaching its resolver, usually CoreDNS through the `kube-dns` Service. Compare the same request with and without DNS. Requesting the bare address is not a fair comparison, because it also changes the HTTP `Host` header and, for HTTPS, the TLS server name the certificate must match. Instead, keep the URL and tell `curl` which address to use for the name. Find the Service's ClusterIP (its fixed virtual address inside the cluster):
 
 ```console
 $ kubectl get service -n <namespace> <service>
 ```
 
-Request the Service by that address:
+Request the same URL normally:
 
 ```console
-$ kubectl exec -n <namespace> <client-pod> -- curl --fail --max-time 5 http://<cluster-ip>:<port>/
+$ kubectl exec -n <namespace> <client-pod> -- curl --fail --max-time 5 http://<service>.<namespace>.svc.cluster.local:<port>/
 ```
 
-If the request by address works and the request by name fails, the fault is DNS. Check the pod's `/etc/resolv.conf` and the CoreDNS pods, as the [CoreDNS Field Manual](/docs/coredns/) describes. Two Cilium details matter here:
+Request it again with `--resolve`, which skips DNS for that name and port and keeps the scheme, host, port and path unchanged:
+
+```console
+$ kubectl exec -n <namespace> <client-pod> -- curl --fail --max-time 5 --resolve <service>.<namespace>.svc.cluster.local:<port>:<cluster-ip> http://<service>.<namespace>.svc.cluster.local:<port>/
+```
+
+If only the normal request fails, inspect the DNS answer and the resolver path. Check the pod's `/etc/resolv.conf` and the CoreDNS pods, as the [CoreDNS Field Manual](/docs/coredns/) describes. Two Cilium details matter here:
 
 - Any egress policy that selects a pod must allow UDP and TCP port 53 to the DNS pods.
 - Cilium DNS rules and FQDN rules (`toFQDNs`, rules by fully qualified domain name such as `api.example.com`) send DNS through Cilium's DNS proxy. A name that resolved earlier can map to different addresses after its TTL (time to live, how long an answer stays valid) expires.
@@ -796,10 +820,16 @@ Fix the image source or kernel, remove the leftover CNI configuration from `/etc
 
 ### Policy Applied but Traffic Still Flows
 
-Symptom: you applied a deny and the request still succeeds. Likely causes: another policy allows the traffic, the selector does not match the pod's labels, you reused an existing connection, or the enforcement mode is `never`. List every policy in the namespace:
+Symptom: you applied a deny and the request still succeeds. Likely causes: another policy allows the traffic, the selector does not match the pod's labels, you reused an existing connection, or the enforcement mode is `never`. List the namespaced policies:
 
 ```console
 $ kubectl get networkpolicy,ciliumnetworkpolicy -n <namespace>
+```
+
+Cluster-wide policies can select the same pods, so list those too and read the selectors of any that might match the endpoint. The effective policy is the sum of both scopes:
+
+```console
+$ kubectl get ciliumclusterwidenetworkpolicies
 ```
 
 Check the endpoint's enforcement state on its node:
@@ -822,7 +852,7 @@ Add an egress allow for UDP and TCP 53 to the `kube-dns` pods, as the `allow-dns
 
 ### Requests Return 403 Forbidden After an L7 Policy
 
-Symptom: requests that worked before now get HTTP `403 Forbidden`, not a timeout. Cause: an L7 rule in a CiliumNetworkPolicy allows only some methods or paths, and this request is not one of them. Show the L7 flows with their method, path and verdict:
+Symptom: requests that worked before now get HTTP `403 Forbidden`, not a timeout. Likely cause: an L7 rule in a CiliumNetworkPolicy allows only some methods or paths, and this request is not one of them. The application itself can also return 403, so confirm the verdict before you change policy. Show the L7 flows with their method, path and verdict; a Cilium denial appears as a denied or dropped L7 flow for that request:
 
 ```console
 $ hubble observe --namespace <namespace> --type l7
@@ -914,8 +944,8 @@ Cilium suits teams that can operate Linux networking and keep node kernels curre
 | Does the Service have backends? | EndpointSlices and pod readiness |
 | Where is traffic dropped? | Hubble verdicts and drop reasons |
 | Is it only cross-node? | Paired same-node and cross-node tests |
-| Is it L4 or L7? | Timeout (L3 or L4 drop) versus HTTP 403 (L7 denial) |
-| Is it DNS? | Request by name fails, request by ClusterIP works |
+| Is it L4 or L7? | Hubble's verdict for the request: a dropped L3 or L4 flow, or a denied L7 flow; a timeout or a 403 alone does not say which |
+| Is it DNS? | The normal request fails and the same URL with `curl --resolve <name>:<port>:<cluster-ip>` works |
 
 | Helm Value | Default | Meaning |
 | --- | --- | --- |

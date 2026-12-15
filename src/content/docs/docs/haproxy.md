@@ -484,19 +484,37 @@ HAProxy 3.4 adds named `healthcheck` sections. Servers in several backends can s
 
 ## Terminate TLS at HAProxy
 
-**TLS termination** means HAProxy holds the certificate and decrypts the traffic, so HTTP rules also work on HTTPS traffic. The [TLS and Certificates Field Manual](/docs/tls_certificates/) covers certificate files and private certificate authorities (CAs). Here you need one **PEM** file (the Base64 text format for certificates and keys) that contains the server certificate, its intermediate certificates and the private key, in that order. Make it readable only by root and the HAProxy user.
+**TLS termination** means HAProxy holds the certificate and decrypts the traffic, so HTTP rules also work on HTTPS traffic. The [TLS and Certificates Field Manual](/docs/tls_certificates/) covers certificate files and private certificate authorities (CAs). Here you need one **PEM** file (the Base64 text format for certificates and keys) that contains the server certificate, its intermediate certificates and the private key, in that order. The file holds the private key, so only root and the HAProxy group may read it.
 
-Create the directory for TLS files if it does not exist:
-
-```console
-$ sudo mkdir -p /etc/haproxy/tls
-```
-
-Build the PEM file from separate files, in that order:
+Create the directory for TLS files, owned by root and the `haproxy` group that distribution packages create, with no access for other users:
 
 ```console
-$ sudo sh -c 'cat server.crt intermediate.crt server.key > /etc/haproxy/tls/server.pem'
+$ sudo install -d -m 0750 -o root -g haproxy /etc/haproxy/tls
 ```
+
+Build the PEM file from separate files, in that order. The `umask 077` makes a new file private from the moment it exists:
+
+```console
+$ sudo sh -c 'umask 077; cat server.crt intermediate.crt server.key > /etc/haproxy/tls/server.pem'
+```
+
+The umask does not change the mode of a file that already existed. Set the owner and mode explicitly:
+
+```console
+$ sudo chown root:haproxy /etc/haproxy/tls/server.pem
+```
+
+```console
+$ sudo chmod 0640 /etc/haproxy/tls/server.pem
+```
+
+Confirm the owner, group and mode (`-rw-r-----`) before HAProxy loads the file:
+
+```console
+$ sudo ls -l /etc/haproxy/tls/server.pem
+```
+
+In a container, use the UID and group the container runs as instead of the package's `haproxy` group.
 
 This frontend terminates client TLS and sends requests to the pool from [Add a Backend Pool](#add-a-backend-pool):
 
@@ -585,7 +603,13 @@ For HTTP, the `X-Forwarded-For` header carries it. `option forwardfor` in a fron
 option forwardfor
 ```
 
-A backend must trust that header only on connections that come from HAProxy, because any client can send its own `X-Forwarded-For`.
+HAProxy appends its value after any `X-Forwarded-For` header the client already sent, and any client can send one. A connection from HAProxy alone does not make those earlier values trustworthy. When clients connect to HAProxy directly, configure the backend to use only the last `X-Forwarded-For` value, which HAProxy added. Alternatively, replace whatever the client sent with the address HAProxy sees:
+
+```haproxy
+http-request set-header X-Forwarded-For %[src]
+```
+
+In both cases, restrict backend access so that only HAProxy can connect.
 
 For any TCP protocol, the **PROXY protocol** sends a short preamble with the original addresses before the application data. Both ends must agree to use it. A receiver that does not expect the preamble reads it as broken data, and a receiver that expects it rejects ordinary clients. This server option sends version 2 of the preamble:
 
@@ -665,7 +689,7 @@ Runtime changes live only in the running process. A reload or restart returns se
 
 ## Drain a Server Before Maintenance
 
-Draining stops sending new work to a server while its current sessions finish. A server has three administrative states:
+Draining takes a server out of ordinary load balancing while its current sessions finish. A server has three administrative states:
 
 - `ready`: normal service.
 - `drain`: the server leaves load balancing, but still gets health checks and new connections from clients already persisted to it.
@@ -679,7 +703,15 @@ The next command changes how traffic is distributed. Put the server in drain sta
 $ echo 'set server field_apps/app1 state drain' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
 ```
 
-Watch the server's current sessions (the third column of the filtered `show stat` command in [Protect and Use the Runtime Socket](#protect-and-use-the-runtime-socket)) until they reach zero, rather than waiting a fixed time.
+Watch the server's current sessions (the third column of the filtered `show stat` command in [Protect and Use the Runtime Socket](#protect-and-use-the-runtime-socket)) fall, rather than waiting a fixed time. In `drain`, clients persisted to the server can still open new connections, so the count can rise again after it touches zero.
+
+Before you start maintenance, put the server in `maint` so it admits no new connections at all:
+
+```console
+$ echo 'set server field_apps/app1 state maint' | sudo socat stdio unix-connect:/run/haproxy/admin.sock
+```
+
+Neither state closes established sessions. Confirm the current sessions reach zero and stay there before you stop the application. To cut off sessions that will not finish, `shutdown sessions server field_apps/app1` terminates them, and their clients see the connection drop.
 
 After maintenance, test the server directly, then return it to service:
 
@@ -803,6 +835,18 @@ Fix the name or the DNS path first. If the server may legitimately be missing at
 ```haproxy
 default-server init-addr last,libc,none
 ```
+
+This permits startup, but it does not make HAProxy retry DNS. Without more configuration, the server stays down until you reload HAProxy after DNS is repaired. For automatic recovery, add a `resolvers` section and reference it on the server line. This example reads the name servers from `/etc/resolv.conf`:
+
+```haproxy
+resolvers sysdns
+    parse-resolv-conf
+
+backend field_apps
+    server app1 app.example.internal:8080 check resolvers sysdns init-addr last,libc,none
+```
+
+HAProxy then resolves the name at run time and brings the server up once the name resolves and its health check passes.
 
 ### The Configuration Check Fails After an Upgrade or a Copy
 
@@ -933,7 +977,7 @@ The commands and settings below are explained in the sections above.
 | `show sess` | Current sessions |
 | `show table <name>` | Stick-table entries and counters |
 | `set server <backend>/<server> state drain` | Stop new load-balanced traffic |
-| `set server <backend>/<server> state maint` | Stop all traffic and checks |
+| `set server <backend>/<server> state maint` | Stop all new connections and checks; established sessions continue |
 | `set server <backend>/<server> state ready` | Return to service |
 
 | Setting | Default |

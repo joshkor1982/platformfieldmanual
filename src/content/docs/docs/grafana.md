@@ -10,7 +10,7 @@ Download the [Grafana PDF](/field-manuals/grafana.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers running Grafana as a platform operator: a first server, deploying it with Helm or Docker Compose, API access with service accounts, data sources and dashboards provisioned as code, the dashboard JSON model, variables, dashboard design, Grafana-managed alerting, running behind a reverse proxy, and backing up Grafana's own database. It owns dashboards, data sources and provisioning for the series. PromQL and Prometheus alerting rules belong to [the Prometheus manual](/docs/prometheus/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl` and `jq` (see [the jq and yq manual](/docs/jq_yq/)). If a dashboard is broken now, go to [When It Breaks](#when-it-breaks). To install Grafana, start at [Deploy Grafana](#deploy-grafana). To manage dashboards in Git, start at [Provision Grafana From Files](#provision-grafana-from-files).
+This manual covers running Grafana as a platform operator: a first server, deploying it with Helm or Docker Compose, API access with service accounts, data sources and dashboards provisioned as code, the dashboard JSON model, variables, dashboard design, Grafana-managed alerting, running behind a reverse proxy, and backing up Grafana's own database. It owns dashboards, data sources and provisioning for the series. PromQL and Prometheus alerting rules belong to [the Prometheus manual](/docs/prometheus/), and the wider metrics, logs and traces stack belongs to [the Observability manual](/docs/observability/). You need a shell, `curl`, `jq` (see [the jq and yq manual](/docs/jq_yq/)) and a working data source; the Kubernetes path also needs Helm and a cluster.
 
 It was written against **Grafana 13.4.0** (released 2026-12-08), the current stable release; the same day brought patch releases for the 13.3, 13.2, 13.1, 13.0 and 12.4 lines. The Deploy Grafana section pins the [`grafana-community/grafana` Helm chart](https://artifacthub.io/packages/helm/grafana-community/grafana) version 15.0.0, which installs that same 13.4.0 app version. Every setting, endpoint and command was checked against the official Grafana documentation, that chart and GitHub releases on 2026-12-12. Examples use documentation addresses (192.0.2.0/24) and the name `grafana.example.org`; placeholders sit in angle brackets.
 
@@ -217,7 +217,7 @@ What each setting does:
 - `editable: false` stops an admin from hand-editing a data source that the file overwrites anyway.
 - `timeInterval` tells Grafana the Prometheus scrape interval, so Grafana never picks a query step smaller than the data.
 
-Keep credentials out of the file. Provisioning files expand environment variables written as `$VAR` or `${VAR}` (write `$$` for a literal dollar sign). Secrets go under `secureJsonData`, which Grafana encrypts in its database:
+Keep credentials out of the file. Provisioning files expand environment variables written as `$VAR` or `${VAR}` (write `$$` for a literal dollar sign). Grafana expands `${VAR}` first and then makes a second `$VAR` pass, so a password that contains a `$` is cut short in the braced form. Use the unbraced form for secrets, so dollar signs in the value survive. Secrets go under `secureJsonData`, which Grafana encrypts in its database:
 
 ```yaml
 apiVersion: 1
@@ -231,7 +231,7 @@ datasources:
     basicAuth: true
     basicAuthUser: grafana
     secureJsonData:
-      basicAuthPassword: ${PROMETHEUS_PASSWORD}
+      basicAuthPassword: $PROMETHEUS_PASSWORD
 ```
 
 Removing an entry from the file does not remove the data source from Grafana. To remove data sources you no longer declare, list them by name under `deleteDatasources`. Grafana runs the deletes before the inserts and updates in the same file:
@@ -388,7 +388,7 @@ Provisioning makes dashboards reproducible; these rules make them useful when so
 
 ## Alert With Grafana-Managed Rules
 
-Grafana alerting evaluates rules inside Grafana against any data source, then sends notifications through its own contact points and notification policy tree. It is the only alerting engine since Grafana 11, which removed legacy dashboard alerting. It can also forward alerts to an external Alertmanager. For what makes an alert worth sending, see [the Observability manual](/docs/observability/).
+Grafana alerting evaluates rules inside Grafana against data sources that support alerting, then sends notifications through its own contact points and notification policy tree. Check that a data source plugin supports alerting before you design a rule on it. It is the only alerting engine since Grafana 11, which removed legacy dashboard alerting. It can also forward alerts to an external Alertmanager. For what makes an alert worth sending, see [the Observability manual](/docs/observability/).
 
 ### Choose Where Alert Rules Live
 
@@ -396,7 +396,7 @@ For alerts on Prometheus data, decide first where the rules live. Prometheus rul
 
 ### Provision an Alert Rule
 
-Every Grafana alerting resource can be provisioned from `provisioning/alerting/`. An alert rule has queries (`refId` A, B and so on) and server-side **expressions**, which are calculations Grafana runs on the query results. `condition` names the step that decides whether the rule fires. A step with `datasourceUid: __expr__` is an expression, not a data source query. Here query A computes the error ratio over the last 10 minutes (`relativeTimeRange` is in seconds), and expression C is a threshold on A:
+Every Grafana alerting resource can be provisioned from `provisioning/alerting/`. An alert rule has queries (`refId` A, B and so on) and server-side **expressions**, which are calculations Grafana runs on the query results. `condition` names the step that decides whether the rule fires. A step with `datasourceUid: __expr__` is an expression, not a data source query. A threshold needs one number per series, so query A is an instant query (`instant: true`, `range: false`): it returns the current five-minute error ratio, because both `rate` windows are `[5m]`. `relativeTimeRange` (in seconds) sets the time range Grafana passes to the query; it does not change those PromQL windows. Expression C is a threshold on A, and `for: 10m` requires the ratio to stay above it at every evaluation for ten minutes:
 
 ```yaml
 # provisioning/alerting/rules.yaml
@@ -420,6 +420,8 @@ groups:
             datasourceUid: prometheus-main
             model:
               expr: sum(rate(http_requests_total{code=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
+              instant: true
+              range: false
               refId: A
           - refId: C
             datasourceUid: __expr__
@@ -563,19 +565,51 @@ Provisioning files rebuild data sources, provisioned dashboards and provisioned 
 
 SQLite is a single file, `grafana.db` in the data directory. The Grafana documentation does not recommend SQLite for production. Use MySQL or PostgreSQL once more than a few people edit dashboards or alerting load grows.
 
+The commands in this section are for a package install, where systemd runs `grafana-server` and the data directory is `/var/lib/grafana`. For the Docker Compose deployment, see [SQLite in a Docker Compose Install](#sqlite-in-a-docker-compose-install).
+
+Create the backup directory, readable only by root:
+
+```console
+$ sudo install -d -m 700 /var/backups/grafana
+```
+
+Set the backup path once, so the backup and the check use the same file:
+
+```console
+$ BACKUP=/var/backups/grafana/grafana-$(date +%F).db
+```
+
 Do not copy `grafana.db` with `cp` while Grafana runs, because a copy taken mid-write can be inconsistent. SQLite's `.backup` command takes a consistent snapshot of a live database:
 
 ```console
-$ sudo sqlite3 /var/lib/grafana/grafana.db ".backup /var/backups/grafana/grafana-$(date +%F).db"
+$ sudo sqlite3 /var/lib/grafana/grafana.db ".backup $BACKUP"
 ```
 
-Check the copy before you rely on it. A good copy prints `ok`:
+Check the copy before you rely on it. Open it read-only, so a wrong path fails with `unable to open database` instead of creating an empty database. A good copy prints `ok`:
 
 ```console
-$ sudo sqlite3 /var/backups/grafana/grafana-2026-12-09.db "PRAGMA integrity_check;"
+$ sudo sqlite3 -readonly "$BACKUP" "PRAGMA integrity_check;"
 ```
 
-To restore, stop Grafana, replace the file, and start it again.
+To restore, choose the backup on purpose, check it, stop Grafana, replace the file, and start Grafana again.
+
+List the backups and pick the one taken before the change you are undoing:
+
+```console
+$ sudo ls -l /var/backups/grafana
+```
+
+Set the path to the backup you chose:
+
+```console
+$ RESTORE=/var/backups/grafana/grafana-<yyyy-mm-dd>.db
+```
+
+Check that backup the same way. Continue only if it prints `ok`:
+
+```console
+$ sudo sqlite3 -readonly "$RESTORE" "PRAGMA integrity_check;"
+```
 
 Stop the service:
 
@@ -586,7 +620,7 @@ $ sudo systemctl stop grafana-server
 Warning: the next command overwrites the live database with the backup.
 
 ```console
-$ sudo cp /var/backups/grafana/grafana-2026-12-09.db /var/lib/grafana/grafana.db
+$ sudo cp "$RESTORE" /var/lib/grafana/grafana.db
 ```
 
 Give the file back to the `grafana` user:
@@ -601,6 +635,44 @@ Start the service:
 $ sudo systemctl start grafana-server
 ```
 
+### SQLite in a Docker Compose Install
+
+In the Docker Compose deployment, `grafana.db` lives in the `grafana-data` volume. Copy it while the container is stopped, so the copy is consistent, and keep its owner with `cp -p`, so a restored file stays writable by Grafana. Run these commands from the directory that holds `compose.yaml`.
+
+Create the backup directory on the host:
+
+```console
+$ sudo install -d -m 700 /var/backups/grafana
+```
+
+Stop the container:
+
+```console
+$ docker compose stop grafana
+```
+
+Copy the database from the volume into the backup directory, using a one-off container from the same service:
+
+```console
+$ docker compose run --rm --no-deps --user 0 -v /var/backups/grafana:/backup --entrypoint cp grafana -p /var/lib/grafana/grafana.db /backup/grafana-$(date +%F).db
+```
+
+Start the container again:
+
+```console
+$ docker compose start grafana
+```
+
+Check the copy on the host with `sudo sqlite3 -readonly <file> "PRAGMA integrity_check;"`, as in the package procedure. To restore, stop the container, check the backup you chose, and copy it back the other way.
+
+Warning: the next command overwrites the live database in the volume with the backup.
+
+```console
+$ docker compose run --rm --no-deps --user 0 -v /var/backups/grafana:/backup --entrypoint cp grafana -p /backup/grafana-<yyyy-mm-dd>.db /var/lib/grafana/grafana.db
+```
+
+Then start the container with `docker compose start grafana`.
+
 ### PostgreSQL
 
 Dump with the standard PostgreSQL tools; nothing about it is Grafana-specific (see [the Databases manual](/docs/databases/)):
@@ -612,7 +684,7 @@ $ pg_dump -h 192.0.2.40 -U grafana -F c -f grafana-$(date +%F).dump grafana
 Warning: `--clean` drops existing objects in the target database before restoring. Stop Grafana first.
 
 ```console
-$ pg_restore -h 192.0.2.40 -U grafana -d grafana --clean grafana-2026-12-09.dump
+$ pg_restore -h 192.0.2.40 -U grafana -d grafana --clean grafana-<yyyy-mm-dd>.dump
 ```
 
 ### Back Up the Files and the Secret Key Too
@@ -681,7 +753,7 @@ The dashboard comes from a file. With `allowUiUpdates: false`, the UI refuses to
 
 Symptom: a `query` variable shows no options.
 
-Run the variable's query directly against the data source. A `label_values()` call that returns nothing upstream returns nothing in the dropdown. The cause is usually on the data source side: a wrong metric name, or no samples in the dashboard's time range.
+Inspect the variable query in Grafana, then check the matching metric selector in Prometheus. `label_values()` is Grafana's variable syntax, not a PromQL function, so you cannot send it to Prometheus as written. For `label_values(up{env=~"$env"}, instance)`, replace `$env` with its current value, query the resulting `up{...}` selector in Explore or in Prometheus, and look at the `instance` labels it returns. On a panel that uses the variable, Query Inspector shows the request Grafana actually sent. A selector that returns nothing upstream returns nothing in the dropdown. The cause is usually on the data source side: a wrong metric name, or no samples in the dashboard's time range.
 
 Next, check whether the variable depends on another variable whose value no longer matches anything. The empty result passes down to every dependent variable without an error. A chained query that uses `=` with a multi-value parent also matches nothing; use `=~`.
 
@@ -821,11 +893,14 @@ SQLite allows one writer at a time. As more people edit and alerting writes more
 
 - [`grafana-community/grafana` on Artifact Hub](https://artifacthub.io/packages/helm/grafana-community/grafana): the current Helm chart, its values and the `grafana-community/helm-charts` repository it replaced `grafana/helm-charts` with.
 - [Helm repository migration announcement](https://community.grafana.com/t/helm-repository-migration-grafana-community-charts/160983): why the chart moved and the new repository URL.
-- [Provisioning reference](https://grafana.com/docs/grafana/latest/administration/provisioning/): data sources, dashboard providers, environment variables, `prune` and folder depth.
+- [Provisioning reference](https://grafana.com/docs/grafana/latest/administration/provisioning/): data sources, dashboard providers, environment variables and the `$VAR` versus `${VAR}` expansion order, `prune` and folder depth.
 - [Dashboard JSON model](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/view-dashboard-json-model/): the classic and v2 dashboard shapes.
 - [What's new in Grafana 13](https://grafana.com/docs/grafana/latest/whatsnew/whats-new-in-v13/whats-new-in-v13-0/): dynamic dashboards, Git Sync and the `/api` deprecation.
 - [HTTP API structure](https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/apis/): `/apis` paths and namespaces.
 - [Admin HTTP API](https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/admin/): basic authentication as a server administrator for `/api/admin/` and the provisioning reload endpoints.
+- [Alert rule queries and conditions](https://grafana.com/docs/grafana/latest/alerting/fundamentals/alert-rules/queries-conditions/): Grafana-managed rules query only data sources with alerting enabled, and a threshold compares single numbers.
+- [Prometheus template variables](https://grafana.com/docs/grafana/latest/datasources/prometheus/template-variables/): `label_values()` as Grafana's classic variable query syntax.
+- [SQLite command-line shell](https://www.sqlite.org/cli.html): the `.backup` command and the `-readonly` option.
 - [Alerting file provisioning](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/): rules, contact points, notification policies and the `noDataState` and `execErrState` defaults.
 - [Configure Grafana](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/): server, database and paths settings, and environment variables.
 - [Grafana CLI](https://grafana.com/docs/grafana/latest/cli/): `grafana cli admin reset-admin-password`, `--homepath` and `--password-from-stdin`.

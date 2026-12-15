@@ -53,7 +53,7 @@ These terms appear in every section:
 - **UDP (User Datagram Protocol).** Transport without a connection: no handshake and no delivery guarantee. DNS, WireGuard and most streaming protocols use it.
 - **ICMP (Internet Control Message Protocol).** The network's error and diagnostic messages. `ping`, "destination unreachable" and "fragmentation needed" are all ICMP.
 
-Proxies, load balancers and service meshes work at the application layer, in front of the programs. This manual stops where they begin, and the manuals listed in About This Manual continue from there.
+Proxies, load balancers and service meshes sit in front of the programs. Some relay transport connections, such as a TCP proxy; others read the application protocol, such as an HTTP load balancer. This manual covers the host and network checks underneath them, and the manuals listed in About This Manual continue from there.
 
 ## Install the Tools
 
@@ -469,9 +469,9 @@ With addressing, routing and names in place, you can test a connection one layer
 4. Test the port.
 5. Test the protocol.
 
-Run the tests in that order. The first test that fails names the broken layer.
+Run the tests in that order, and use the first test that fails to choose the next check.
 
-Many hosts and cloud networks drop ICMP. A failed ping does not prove that a host is down. If the gateway answers but the target does not, continue to the port test before you decide.
+Many hosts and cloud networks drop ICMP. A failed ping does not prove that a host is down or that the later layers are broken. If the gateway answers but the target does not, continue to the port test before you decide.
 
 ### Read Common Error Messages
 
@@ -697,7 +697,7 @@ Read with ASCII payloads, for plain-text protocols:
 $ tcpdump -nAr capture.pcap 'port 80'
 ```
 
-Keep only the first 128 bytes of each packet when you need headers only. The default snapshot length, 262144 bytes, keeps whole packets:
+Keep only the first 128 bytes of each packet to make a capture smaller. The default snapshot length, 262144 bytes, keeps whole packets. A short snapshot is not a redaction control: Ethernet, IPv4 and TCP headers can take as little as 54 bytes, so a 128-byte snapshot can still hold application data, and it can cut off longer headers. Treat the file as sensitive:
 
 ```console
 $ sudo tcpdump -ni eth0 -s 128 -w headers.pcap
@@ -939,7 +939,7 @@ Each entry starts from the symptom you see, then gives the likely causes, the co
 
 ### Link Up but No Connectivity
 
-Symptom: the interface shows `UP` and nothing on the network answers. Likely causes, most likely first: no address or a failed DHCP lease, a wrong or missing default route, a link-layer problem (VLAN, switch port, cable), or a fault beyond the gateway. Run the [connectivity ladder](#test-a-connection-layer-by-layer) in order. The first test that fails names the layer.
+Symptom: the interface shows `UP` and nothing on the network answers. Likely causes, most likely first: no address or a failed DHCP lease, a wrong or missing default route, a link-layer problem (VLAN, switch port, cable), or a fault beyond the gateway. Run the [connectivity ladder](#test-a-connection-layer-by-layer) in order, and use the first test that fails to choose the next check.
 
 Check the link state:
 
@@ -1035,7 +1035,7 @@ Read the listen address:
 $ ss -ltn
 ```
 
-A listener on `127.0.0.1:<port>` serves only the host itself. Configure the service to listen on `0.0.0.0` or on the service address. If it listens on `0.0.0.0` and remote tests time out, a firewall drops the traffic. Look for drop rules:
+A listener on `127.0.0.1:<port>` serves only the host itself. Configure the service to listen on `0.0.0.0` or on the service address. If it listens on `0.0.0.0` and remote tests still time out, find where the requests or the replies stop: a firewall that drops them is the most common cause, but a wrong route on either side gives the same symptom. Capture on both ends with `tcpdump`, as in [Packet Capture](#packet-capture), and check the route back to the client with `ip route get <client-address>`. Look for drop rules:
 
 ```console
 $ sudo nft list ruleset | grep -B 4 drop
@@ -1047,13 +1047,21 @@ Then add an accept rule for the port, as shown in [Firewalls](#firewalls). If a 
 
 Symptom: ping works, the SSH banner appears and small requests succeed, but large transfers or TLS handshakes hang. A link in the path has a smaller MTU, and a firewall blocks the ICMP "fragmentation needed" messages that would tell the sender. This is called an MTU black hole.
 
+First check which interface the probe will use:
+
+```console
+$ ip route get 10.20.30.40
+```
+
+If the route leaves through a physical interface (`dev eth0`), the probe measures the underlay path. If it leaves through a tunnel (`dev wg0`), it measures the inner packet size the tunnel already carries. To size a tunnel, probe the peer's outer endpoint (the address in its `Endpoint` setting) over the physical route instead.
+
 Test downward with don't-fragment pings until one passes (1472, then 1452, 1392, 1252):
 
 ```console
 $ ping -c 3 -M do -s 1472 10.20.30.40
 ```
 
-The largest passing payload plus 28 is the path MTU over IPv4. On a plain interface, set the MTU to that value. A tunnel's MTU must leave space for its own headers, so subtract the tunnel's overhead from the underlying path MTU. For example, if 1432 is the largest passing payload, the path MTU is 1460. WireGuard's largest overhead is 80 bytes, so the tunnel MTU is 1380. [The WireGuard manual](/docs/wireguard/#mtu) gives the WireGuard details. Set the tunnel MTU:
+The largest passing payload plus 28 is the path MTU over IPv4 for the route the probe took. On a plain interface, set the MTU to that value. A tunnel's MTU must leave space for its own headers, so subtract the tunnel's overhead from the underlay path MTU you measured to the peer's outer endpoint. If the probe ran through `wg0`, the payload plus 28 is already the inner packet size the tunnel supports; do not subtract the overhead again. For example, if 1432 is the largest passing payload, the path MTU is 1460. WireGuard's largest overhead is 80 bytes, so the tunnel MTU is 1380. [The WireGuard manual](/docs/wireguard/#mtu) gives the WireGuard details. Set the tunnel MTU:
 
 ```console
 $ sudo ip link set dev wg0 mtu 1380
@@ -1183,6 +1191,7 @@ Subnet sizes to remember:
 - [iproute2 release archive](https://mirrors.edge.kernel.org/pub/linux/utils/net/iproute2/): iproute2 7.3.0 release date.
 - [networkctl(1)](https://www.freedesktop.org/software/systemd/man/latest/networkctl.html) and [nmcli(1)](https://networkmanager.dev/docs/api/latest/nmcli.html): listing managed links and renewing a DHCP lease.
 - [tcpdump(1)](https://www.tcpdump.org/manpages/tcpdump.1.html) and [pcap-filter(7)](https://www.tcpdump.org/manpages/pcap-filter.7.html): capture options, `--print`, the default snapshot length and filter primitives; the [tcpdump home page](https://www.tcpdump.org/) lists the current release.
+- [HAProxy TCP mode](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/protocol-support/tcp/): a load balancer relaying TCP streams without reading the application protocol.
 - [tshark(1)](https://www.wireshark.org/docs/man-pages/tshark.html): capture and display filters, field extraction and conversation statistics.
 - [nftables wiki](https://wiki.nftables.org/) and the [nftables downloads page](https://www.netfilter.org/projects/nftables/downloads.html): rule syntax, MSS clamping and the 1.1.7 release.
 - [conntrack-tools](https://conntrack-tools.netfilter.org/): the `conntrack` command.

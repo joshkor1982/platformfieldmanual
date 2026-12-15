@@ -167,7 +167,7 @@ Post the customer update on a status page that does not run on the platform that
 Most incidents follow a change, so the first mitigation to consider is undoing the most recent change:
 
 - **Roll back the deploy.** With a GitOps workflow, revert the promotion commit; [Stage 10: Roll Back](/docs/golden_path/#stage-10-roll-back) in the Golden Path manual shows how and lists what a rollback does not undo. On a plain Kubernetes Deployment, [Roll Out and Roll Back a Change](/docs/kubernetes/#roll-out-and-roll-back-a-change) shows `kubectl rollout undo`.
-- **Turn off the feature flag.** A feature flag is a setting that turns a feature on or off without a deploy. [The Software Teams manual](/docs/software_teams/#feature-flags-make-trunk-based-development-safe) covers them.
+- **Turn off the feature flag.** A feature flag is a setting that turns a feature on or off without a deploy. [The Software Teams manual](/docs/software_teams/#feature-flags-separate-deploy-from-release) covers them.
 - **Fail over or shift traffic** to a healthy replica, zone or region.
 - **Add capacity or shed load** if the system is overloaded.
 
@@ -234,16 +234,18 @@ Some incidents have no scribe. Rebuild the timeline from records that kept their
 | --- | --- |
 | Chat history in the incident channel | Who said what, and when the response started |
 | Alert and paging history | When each alert fired, who was paged, and when they acknowledged |
-| Deploy records and the environment repository's Git history | What changed in production, and when |
+| Deploy records, GitOps sync history and the environment repository's Git history | Candidate changes (commits), and when each one actually rolled out (sync and deploy events) |
 | Audit logs (Kubernetes API audit logs, cloud provider audit logs, identity provider logs) | Who changed what, including manual changes nobody announced |
 | Metrics and dashboards | When the symptom started and ended |
 | System and application logs | Errors, restarts and recoveries |
 
-For a GitOps environment repository, list production changes in the incident window. Add `UTC` to both times; without it, Git reads them in your local time zone:
+For a GitOps environment repository, list the candidate configuration commits in the incident window. Add `UTC` to both times; without it, Git reads them in your local time zone. `TZ=UTC` with `--date=iso-strict-local` prints each commit date in UTC too; the plain `%ci` format keeps each commit's own time zone:
 
 ```console
-$ git log --since='<YYYY-MM-DD HH:MM> UTC' --until='<YYYY-MM-DD HH:MM> UTC' --format='%h %ci %an %s' -- envs/prod/
+$ TZ=UTC git log --since='<YYYY-MM-DD HH:MM> UTC' --until='<YYYY-MM-DD HH:MM> UTC' --date=iso-strict-local --format='%h %cd %an %s' -- envs/prod/
 ```
+
+A commit time is not a deployment time. For each commit, find when it merged, when the GitOps controller synced it, and when the rollout finished, in the controller's sync history and the audit logs. Keep those four times separate in the timeline.
 
 Rebuild the timeline soon. Kubernetes events expire after one hour by default, as [Keep Events in Their Time Window](/docs/platform_triage/#keep-events-in-their-time-window) explains, and chat and log retention may be short. Check that each source's clock was correct before you merge entries from several sources.
 
@@ -324,7 +326,7 @@ AND
     +-- Dashboard showed weekly full backups only  <- happened
 ```
 
-Read it this way. An alert on archive age breaks the lower AND branch for every cause of a stopped archive, including the two that did not happen this time. Templating the configuration fixes only one OR branch. Both are worth doing, and the tree shows why the alert removes more risk.
+Read it this way. An alert on archive failures and archive backlog breaks the lower AND branch for every cause of a stopped archive, including the two that did not happen this time. Templating the configuration fixes only one OR branch. Both are worth doing, and the tree shows why the alert removes more risk.
 
 ### Ask How and What Made Sense, Not Who
 
@@ -350,11 +352,7 @@ Ask them in private interviews before the review meeting as well as in the meeti
 - Why did nothing catch it before it reached users?
 - Have other people done the same thing without harm?
 
-If a person typed the wrong command, the useful findings are that the command had no confirmation step, that the production and test hosts had similar names, or that the person had been working for fourteen hours. Those are things you can change. A person's carefulness is not.
-
-### Look for the Second Story
-
-The **first story** is the obvious explanation: "the engineer forgot to copy the file." The **second story** is what made that outcome likely: "the rebuild runbook said to restore host-specific files but did not list them; five of six nodes needed no files; the pipeline reported success; nothing checked backups after a rebuild." The first story ends with a person. The second story ends with conditions you can fix. Allspaw's "The Infinite Hows" uses this distinction, which comes from safety research. A postmortem is finished when it tells the second story.
+The answers turn the **first story**, the obvious explanation that ends with a person ("the engineer forgot to copy the file"), into the **second story**: the conditions that made the outcome likely, which you can change. Allspaw's "The Infinite Hows" uses this distinction, which comes from safety research. If a person typed the wrong command, the second story is that the command had no confirmation step, the production and test hosts had similar names, or the person had been working for fourteen hours. A person's carefulness is not something you can change. [A Worked Example: Backups Stopped After a Host Rebuild](#a-worked-example-backups-stopped-after-a-host-rebuild) tells a full second story. A postmortem is finished when it tells the second story.
 
 ### Find the Latent Conditions
 
@@ -540,10 +538,11 @@ WAL archiving failed from Day 0 09:12 UTC. PostgreSQL kept the unarchived
 WAL locally, and the WAL volume filled at about 0.6 GiB per hour. A disk
 alert paged the on-call engineer at Day 3 03:20 UTC, about 16 hours
 before the database would have stopped accepting writes. The team
-restored the configuration, archiving caught up, and a restore test
-confirmed a complete recovery chain. No data was lost and no user saw
+restored the configuration and archiving caught up. A restore test from
+the last pre-incident base backup replayed the archived WAL across the
+67-hour gap, which confirmed the recovery chain. No data was lost and no user saw
 an error. The main change: rebuilt hosts now fail provisioning if
-backups do not work, and an alert watches archive age on every node.
+backups do not work, and alerts watch archive failures and archive backlog on every node.
 
 ## Impact
 
@@ -574,8 +573,8 @@ All times UTC. Day 0 is the day of the rebuild.
 | Day 3 04:05 | Operations lead finds the backup agent configuration file missing on edge-db-3. The other five edge nodes have it. Decision: do not delete WAL files; they are the only copy of 67 hours of changes. |
 | Day 3 04:18 | Operations lead writes the configuration from another node's copy, with this node's values. The agent's own check passes. Archiving resumes. Mitigated. |
 | Day 3 06:35 | Archive has caught up. WAL volume back to 3 GiB. |
-| Day 3 06:50 to 07:40 | Fresh full backup taken. |
-| Day 3 08:30 | Restore test into an isolated instance recovers to 08:00 with matching row counts. |
+| Day 3 06:50 to 07:40 | Fresh full backup taken, as a separate recovery asset. |
+| Day 3 08:30 | Restore test into an isolated instance from the last weekly full backup before the rebuild, replaying archived WAL through the 67-hour gap. It recovers to 08:00 with matching row counts. |
 | Day 3 08:45 | Incident closed. Final update sent. Postmortem owner assigned. |
 
 ## Contributing Factors
@@ -634,7 +633,7 @@ All times UTC. Day 0 is the day of the rebuild.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Render the backup agent configuration for every edge node from the configuration repository | Prevent | Engineer A | Day 14 | All six nodes render the file from the repository; a CI diff check passes |
 | 2 | Add a post-provisioning check that runs the backup agent's check and archives one WAL file; fail the pipeline if it fails | Prevent | Engineer B | Day 14 | A test rebuild with the file removed fails the pipeline |
-| 3 | Alert when archiving has failed, or the newest archived WAL is older than 15 minutes | Detect | Engineer C | Day 7 | A forced archive failure in staging pages on-call within 20 minutes |
+| 3 | Alert on any failed archive attempt, and when a completed WAL segment has waited more than 5 minutes to be archived; set `archive_timeout` to 5 minutes so a quiet database still completes a segment that often | Detect | Engineer C | Day 7 | A forced archive failure in staging pages on-call within 5 minutes |
 | 4 | Show the age of the newest restorable point per database on the backup dashboard | Detect | Engineer C | Day 21 | The dashboard shows the value for all six nodes |
 | 5 | Ship PostgreSQL logs from edge nodes to the central log store | Detect | Engineer D | Day 30 | Archive errors from every edge node are searchable centrally |
 | 6 | Remove the "restore host-specific files" step from the rebuild runbook | Prevent | Engineer A | After item 1 | The runbook has no manual file steps |
@@ -653,7 +652,7 @@ need for it.
   next rebuild. Find the other hand-placed files before the next rebuild.
 ```
 
-Notice three things in the example. The severity reflects risk, not only user impact. Every contributing factor is a condition that can be changed. And action items 2 and 3 remove a class of failure (any rebuild that breaks backups, and any cause of stopped archiving), not only this one cause. [Testing Restores on a Schedule](/docs/backup_recovery/#testing-restores-on-a-schedule) explains why the restore test before closing matters.
+Notice three things in the example. The severity reflects risk, not only user impact. (The archive alert in item 3 watches failures and backlog rather than the age of the newest archived file: PostgreSQL archives only completed segments, so on a quiet database an old archive timestamp is normal, and a 15-minute age threshold could not protect a 5-minute RPO.) Every contributing factor is a condition that can be changed. And action items 2 and 3 remove a class of failure (any rebuild that breaks backups, and any cause of stopped archiving), not only this one cause. [Testing Restores on a Schedule](/docs/backup_recovery/#testing-restores-on-a-schedule) explains why the restore test before closing matters.
 
 ## Make Action Items Get Done
 
@@ -673,7 +672,7 @@ Compare these:
 
 | Bad | Good |
 | --- | --- |
-| Improve monitoring | Alert when the newest archived WAL is older than 15 minutes; done when a forced failure in staging pages within 20 minutes |
+| Improve monitoring | Alert on any failed WAL archive attempt or a 5-minute archive backlog; done when a forced failure in staging pages within 5 minutes |
 | Be more careful during rebuilds | Fail the rebuild pipeline if the backup agent's check fails |
 | Investigate the database | Find why connections leak under load; done when a written explanation and a reproduction exist |
 | Team to review runbooks | Remove the three manual steps from the rebuild runbook that item 1 automates |
@@ -949,16 +948,16 @@ To run these checks on every pull request, add them to the repository's checks a
 
 ### Track Open Action Items From the Command Line
 
-The fixed review from [Review Open Items on a Fixed Schedule](#review-open-items-on-a-fixed-schedule) starts with a list. List open action items, oldest first, with their owners:
+The fixed review from [Review Open Items on a Fixed Schedule](#review-open-items-on-a-fixed-schedule) starts with a list. List open action items, oldest first, with their owners. `--limit 1000` replaces the CLI's default of 30 results:
 
 ```console
-$ gh issue list --label postmortem-action --state open --search "sort:created-asc" --json number,title,assignees,createdAt
+$ gh issue list --label postmortem-action --state open --limit 1000 --search "sort:created-asc" --json number,title,assignees,createdAt
 ```
 
 List open action items that have no owner:
 
 ```console
-$ gh issue list --label postmortem-action --state open --search "no:assignee"
+$ gh issue list --label postmortem-action --state open --limit 1000 --search "no:assignee"
 ```
 
 An item with no assignee has no owner, so assign one in the review or close it with a reason.
@@ -1002,10 +1001,10 @@ $ grep -ril '<service-or-symptom>' docs/incidents/postmortems/
 
 **Cause:** items have no single owner or due date, nobody reviews them on a schedule, or planning gives them no time.
 
-**Check:** list the open items, oldest first, and count how many are past their due date:
+**Check:** count the open items that are past their due date. The issue form stores the due date in the issue body under `### Due date`, so the command reads the body, takes a `YYYY-MM-DD` date from it, and compares it with today's date in UTC. It counts items with a missing or malformed date separately, because those cannot be overdue or on time until someone fixes them. `--limit 1000` replaces the CLI's default of 30 results; raise it if you have more open items:
 
 ```console
-$ gh issue list --label postmortem-action --state open --search "sort:created-asc" --json number,title,assignees,createdAt
+$ gh issue list --label postmortem-action --state open --limit 1000 --json number,title,body --jq '.[] | "\(.number)\t\((.body | capture("### Due date\\s+(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})").d) // "missing")\t\(.title)"' | awk -F'\t' -v today="$(date -u +%F)" '$2 == "missing" {m++; next} $2 < today {o++} END {print "overdue: " o+0 ", missing or invalid due date: " m+0}'
 ```
 
 **Fix:** add the review from [Review Open Items on a Fixed Schedule](#review-open-items-on-a-fixed-schedule) to a meeting that already happens. Give every item one owner. Report open and overdue counts to the people who set priorities, so the cost of not doing the work is visible.
@@ -1068,7 +1067,7 @@ $ gh issue list --label postmortem-action --state open --search "sort:created-as
 
 **Check:** for each factor that names a person's action, ask whether the postmortem explains what made that action reasonable at the time. If it does not, the review stopped early.
 
-**Fix:** go back to [Treat "Human Error" as the Start of the Questions](#treat-human-error-as-the-start-of-the-questions) and [Look for the Second Story](#look-for-the-second-story). Interview the people involved with the "how" questions. Replace training items with system changes.
+**Fix:** go back to [Treat "Human Error" as the Start of the Questions](#treat-human-error-as-the-start-of-the-questions) and find the second story. Interview the people involved with the "how" questions. Replace training items with system changes.
 
 ### The Fix Was "Add a Step to the Runbook" and It Failed Again
 
@@ -1117,7 +1116,7 @@ Summary, Impact, Timeline, Contributing Factors, Detection and Response, What We
 
 | Bad | Good |
 | --- | --- |
-| Improve monitoring | Alert when the newest archived WAL is older than 15 minutes |
+| Improve monitoring | Alert on any failed WAL archive attempt or a 5-minute archive backlog |
 | Be more careful | Fail the pipeline when the check fails |
 | Add a runbook step | Automate the step, or check that it was done |
 | Owner: the team | Owner: one person, with a due date |
@@ -1157,4 +1156,7 @@ Summary, Impact, Timeline, Contributing Factors, Detection and Response, What We
 - [DORA, Software delivery performance metrics](https://dora.dev/guides/dora-metrics/): the five current delivery metrics and the definition of failed deployment recovery time.
 - [GitHub Docs, Syntax for issue forms](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms) and [Syntax for GitHub's form schema](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-githubs-form-schema): top-level keys, element types, `required` enforced only in public repositories, labels that must already exist, and the public preview status.
 - [check-jsonschema on PyPI](https://pypi.org/project/check-jsonschema/): the schema checker and its built-in `vendor.github-issue-forms` schema.
-- [GitHub CLI manual: gh label create](https://cli.github.com/manual/gh_label_create) and [gh issue list](https://cli.github.com/manual/gh_issue_list): the label and issue listing commands, including the `no:assignee` and `sort:created-asc` search qualifiers.
+- [GitHub CLI manual: gh label create](https://cli.github.com/manual/gh_label_create) and [gh issue list](https://cli.github.com/manual/gh_issue_list): the label and issue listing commands, including the `no:assignee` and `sort:created-asc` search qualifiers, and the default limit of 30 results.
+- [Git pretty formats](https://git-scm.com/docs/pretty-formats): `%ci` as the committer date in its own time zone, and `%cd` following `--date`.
+- [PostgreSQL 19, Write Ahead Log configuration](https://www.postgresql.org/docs/19/runtime-config-wal.html#GUC-ARCHIVE-TIMEOUT): archiving of completed segments and `archive_timeout` for quiet databases.
+- [PostgreSQL 19, Continuous Archiving and Point-in-Time Recovery](https://www.postgresql.org/docs/19/continuous-archiving.html): a restore needs a base backup plus an unbroken WAL sequence from it.

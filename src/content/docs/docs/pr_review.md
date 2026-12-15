@@ -16,36 +16,36 @@ Commands were checked against **Git 2.56**, **GitHub CLI (`gh`) 2.106.1** (relea
 
 ## What a Review Is For
 
-A pull request (PR) is a proposal to merge one branch (the **head**) into another (the **base**, usually `main`). GitHub shows the commits, the diff, the **checks**, and the **reviews**. Checks are the continuous integration (CI) jobs, the automated builds and tests that ran on the head commit; a green check passed and a red check failed. Each review is an approval, a request for changes, or a comment, tied to the commit the reviewer saw. The repository's rules decide which checks are **required** and whose approval counts; a `CODEOWNERS` file names the people who must approve changes to particular paths.
+A pull request (PR) is a proposal to merge one branch (the **head**) into another (the **base**, usually `main`). GitHub shows the commits, the diff, the **checks**, and the **reviews**. Checks are the continuous integration (CI) jobs, the automated builds and tests that ran on some commit for the pull request; a green check passed and a red check failed. Which commit depends on the workflow: an ordinary `pull_request` workflow tests a merge of the head into the base as the base stood when the run started, while a `push` workflow or a step that checks out the head explicitly tests the branch alone. Each review is an approval, a request for changes, or a comment, tied to the commit the reviewer saw. The repository's rules decide which checks are **required** and whose approval counts; a `CODEOWNERS` file names the people who must approve changes to particular paths.
 
 A review answers one question: is this change still needed, and is it safe to merge into today's `main`? Everything a pull request shows you is a claim. The description says what the change does, a green check says some tests passed on some commit, and an approval says someone accepted some version of the code. Each can be out of date or wrong.
 
 Here is a typical case. A pull request titled "fix: reject an empty config file" has green checks and one approval. Since it was opened, `main` has gained 40 commits, one of which fixed the same bug another way, and the author pushed a new commit after the approval. None of that shows on the pull request page; each fact takes one command to find. This manual gives you those commands and the order to run them in.
 
-Three terms come up throughout. The **merge base** is the newest commit that `main` and the pull request branch share; the pull request's own changes are everything after it. The **merged tree** is what `main` will contain after the merge: today's `main` plus the change, which is not the same as the branch the checks ran on. The **blast radius** is everything outside the diff that changes when the pull request merges and deploys: services that restart, data that migrates, other teams that call the changed code.
+Three terms come up throughout. The **merge base** is the newest commit that `main` and the pull request branch share; the pull request's own changes are everything after it. The **merged tree** is what `main` will contain after the merge: today's `main` plus the change. The checks ran on the branch, or on a merge with an older `main`, so they may not have seen it. The **blast radius** is everything outside the diff that changes when the pull request merges and deploys: services that restart, data that migrates, other teams that call the changed code.
 
 The figure shows the typical case above as commits: the approval and the green checks each point at a commit on the branch, and neither points at the merged tree.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/pr_review-light.svg" alt="Where a pull request's claims come from and what actually lands. The pull request branch starts at the merge base, the newest commit it shares with main. A reviewer approved an early commit on the branch; the author then pushed again, and the CI checks ran on that newer head commit. Meanwhile main gained 40 commits of its own. Merging combines main today with the pull request's changes into the merged tree, which no check and no reviewer has seen yet, so that merged tree is what you build and test." width="760" height="366" loading="lazy" />
   <img class="fig-d" src="/diagrams/pr_review-dark.svg" alt="" aria-hidden="true" width="760" height="366" loading="lazy" />
-  <figcaption>The approval and the CI checks each describe an older commit on the branch. Only the merged tree, main today plus the change, is what lands, so that is what you build and test.</figcaption>
+  <figcaption>The approval and the CI checks each describe an older state. The figure shows checks on the branch head; an ordinary pull_request workflow tests a merge with main as it stood when the run started. Only the merged tree, main today plus the change, is what lands, so that is what you build and test.</figcaption>
 </figure>
 
 ## The Review Loop
 
-Review in this order. Each step can end the review early, so the cheap steps come first.
+Review in this order. Each step can end the review early, so the cheap steps come first. This table is the one review sequence in the manual; each step links to the section that does it.
 
 | Step | Question | Ends the review when |
 | --- | --- | --- |
-| 1. Intake | What does it claim, who reviewed which commit, what is red? | It is a draft nobody is working on |
-| 2. Already on main? | Did this change, or an equivalent, land another way? | Yes: close it and cite the commit |
-| 3. Still valid? | Does the problem still exist on today's `main`? | No: close it as stale |
-| 4. Read the diff | Does the code do what the description claims? | A claim has no code behind it |
-| 5. Test the merged tree | Do the repository's checks pass on `main` plus this change? | A check fails |
-| 6. Blast radius | What restarts, migrates or breaks for other consumers? | The risk needs an owner's decision |
-| 7. Security | Secrets, workflow triggers, new dependencies, images? | Any finding |
-| 8. Verdict | Merge, fix, decide or close? | Always: write it down |
+| 1. [Intake](#intake-read-the-claims-before-the-code) | What does it claim, who reviewed which commit, what is red? | It is a draft nobody is working on |
+| 2. [Already on main?](#find-work-that-already-landed) | Did this change, or an equivalent, land another way? | You confirmed it did: close it and cite the commit |
+| 3. [Still valid?](#check-the-problem-still-exists) | Does the problem still exist on today's `main`? | No: close it as stale |
+| 4. [Read the diff](#read-the-diff-against-the-code) | Does the code do what the description claims? | A claim has no code behind it |
+| 5. [Test the merged tree](#test-the-merged-tree) | Do the repository's checks pass on `main` plus this change? | A check fails because of the change |
+| 6. [Blast radius](#check-the-blast-radius) | What restarts, migrates or breaks for other consumers? | The risk needs an owner's decision |
+| 7. [Security](#security-and-dependencies) | Secrets, workflow triggers, new dependencies, images? | Any finding |
+| 8. [Verdict](#write-the-verdict-and-the-comment) | Merge, fix, decide or close? | Always: write it down |
 
 ### Keep Five Rules
 
@@ -57,7 +57,7 @@ Review in this order. Each step can end the review early, so the cheap steps com
 
 ### Review One Pull Request in Ten Minutes
 
-This pass runs steps 1 to 5 with raw commands; later sections explain each one in depth.
+This pass is a first look, not a complete review. It covers steps 1, 2 and 4 with raw commands and stops before anything runs the pull request's code. Record its result as incomplete until you finish steps 3 and 5 to 8.
 
 Clone the repository; every later command runs inside the clone:
 
@@ -80,7 +80,7 @@ $ gh pr view <n> -R <owner>/<repo>
 List each review with the commit it was made on:
 
 ```console
-$ gh api repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[] | [.submitted_at, .user.login, .state, .commit_id[0:10]] | @tsv'
+$ gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[] | [.submitted_at, .user.login, .state, .commit_id[0:10]] | @tsv'
 ```
 
 Test-merge the pull request into `main` in memory, without touching your checkout; the command prints the tree the merge would produce:
@@ -101,7 +101,7 @@ Read the change from where it branched:
 $ git diff origin/main...refs/pr/<n>
 ```
 
-Then build the merged tree and run the checks there, as [Test the Merged Tree](#test-the-merged-tree) shows.
+Stop here and note what is still open. The next step, building the merged tree and running its checks, runs the pull request's code; [Test the Merged Tree](#test-the-merged-tree) shows how to do that safely.
 
 :::tip
 The three dots in `origin/main...refs/pr/<n>` diff from the merge base, so you see only the pull request's own changes. Two dots would also show everything `main` gained since, reversed.
@@ -109,7 +109,7 @@ The three dots in `origin/main...refs/pr/<n>` diff from the merge base, so you s
 
 ### Wrap the Repeated Steps in Scripts
 
-Once you review often, put the repeated command sequences in small scripts on your `PATH`. The examples in this manual use the seven scripts below. Each one is listed in full in [Install the Review Scripts](#install-the-review-scripts), after the review chapters. All of them are read-only: they read from GitHub and your local clone and never push, comment, or merge. You can follow every section without them; each section also shows the raw commands.
+Once you review often, put the repeated command sequences in small scripts on your `PATH`. The examples in this manual use the seven scripts below. Each one is listed in full in [Install the Review Scripts](#install-the-review-scripts), after the review chapters. None of them pushes, comments or merges. Five only read from GitHub and fetch refs into your clone. `pr-merged-tree.sh` creates a worktree, and `pr-regress.sh` creates worktrees and runs the pull request's code, so run it only where [Run the Repository's Own Checks](#run-the-repositorys-own-checks) says. You can follow every section without them; each section also shows the raw commands.
 
 | Script | What it does | Built from |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ Once you review often, put the repeated command sequences in small scripts on yo
 | `pr-intake.sh` | One-screen summary: metadata, mergeability, reviews and their commits | `gh pr view --json`, the reviews API |
 | `pr-superseded.sh` | Looks for the same work already on `main` | `git log`, `gh pr list --state merged --search`, `git grep` |
 | `pr-merged-tree.sh` | Builds `main` plus the change in a worktree and prints its path | `git worktree add`, `git merge --no-commit` |
-| `pr-regress.sh` | Runs the same checks on `main` and on the merged tree, side by side | Your test runners |
+| `pr-regress.sh` | Runs the same checks on the base branch and on the merged tree, side by side | Your test runners |
 | `pr-probes.sh` | Runs every mechanical probe in [Run the Same Probes Every Time](#run-the-same-probes-every-time) | All of the above |
 
 ## Triage a Backlog
@@ -192,7 +192,7 @@ Give every pull request in the backlog one of these five verdicts. Only the "Val
 
 | Verdict | Use when |
 | --- | --- |
-| Already on main | `NOOP`, or the search in [Find Work That Already Landed](#find-work-that-already-landed) finds the equivalent commit. Close and cite it |
+| Already on main | `NOOP`, or the search in [Find Work That Already Landed](#find-work-that-already-landed) finds a commit that you confirmed does the same thing, including deletions, call sites and configuration. Close and cite it |
 | Stale | The code it changes is gone, a later design replaced it, or a draft has sat untouched for weeks. Close with the reason, or ask the author |
 | Valid, ready | Still needed, merges cleanly, checks pass on the merged tree, right reviewers |
 | Valid, needs work | Still needed; name the exact rebase, fix or test |
@@ -254,12 +254,14 @@ $ gh run list -R <owner>/<repo> --branch main --limit 10 \
 
 ### Check Every Commit Is Signed and Verified
 
-A signed commit carries a cryptographic signature that proves which key made it. Many repositories require signed commits on `main`, so an unverified commit can block the merge. GitHub checks each commit's signature and records a verification reason. List the reason for every commit in the pull request:
+A signed commit carries a cryptographic signature that proves which key made it. Many repositories require signed commits on `main`, so an unverified commit can block the merge. GitHub checks each commit's signature and records a verification reason. List the reason for every commit in the pull request; `--paginate` fetches every page, not only the first:
 
 ```console
-$ gh api repos/<owner>/<repo>/pulls/<n>/commits \
+$ gh api --paginate repos/<owner>/<repo>/pulls/<n>/commits \
     --jq '.[] | [.sha[0:10], .commit.author.email, .commit.verification.reason] | @tsv'
 ```
+
+This endpoint lists at most 250 commits. Compare the number of lines with the pull request's commit count, `git rev-list --count origin/main..refs/pr/<n>`; for a longer pull request, check the remaining commits through the repository's commits API and say which range you covered.
 
 `valid` is the only good answer. `unsigned`, `unknown_key` and `bad_email` each name what the author must fix; [When It Breaks](#a-signed-commit-shows-bad_email-or-unknown_key) covers the last two.
 
@@ -287,7 +289,7 @@ b444a6f fix(install): verify the downloaded archive checksum (#43)
   3 of 3 distinctive added lines are already on main
 ```
 
-All added lines on `main` plus a matching merged pull request means close it. None on `main` means the work is still outstanding. A count in between means part of the work landed: read the listed commits to see which part.
+Every count here is a lead, not proof. All added lines on `main` plus a matching merged pull request is a strong lead that the work landed. Before you close, compare the complete behavior: deletions, call sites and configuration as well as added lines, because the same lines in another function do not make the behavior equivalent. Only a `NOOP` test merge, where the merged tree equals `main`'s tree, proves the pull request changes nothing. None on `main` means the work is probably still outstanding. A count in between means part of the work may have landed: read the listed commits to see which part.
 
 ### Search Main by Hand
 
@@ -340,7 +342,7 @@ $ git diff --name-only --diff-filter=M origin/main...refs/pr/<n> |
     while read -r f; do git cat-file -e "origin/main:$f" 2>/dev/null || echo "gone: $f"; done
 ```
 
-Reproduce the bug on `main` when it is cheap: run the pull request's new test against `main`'s code, as [Prove the Test Fails Without the Fix](#prove-the-test-fails-without-the-fix) shows. A test that passes on `main` shows the bug is already fixed there.
+Reproduce the bug on `main` when it is cheap: run the pull request's new test against `main`'s code, as [Prove the Test Fails Without the Fix](#prove-the-test-fails-without-the-fix) shows. A test that passes on `main` is inconclusive until you show that it reproduces the original failure on an affected revision, such as the pull request's merge base.
 
 ## Read the Diff Against the Code
 
@@ -448,7 +450,31 @@ For each claim on your list from [List the Claims](#list-the-claims), find the l
 
 ## Test the Merged Tree
 
-Reading tells you what the code should do; running it tells you what it does. The pull request's checks ran on its branch. What ships is `main` plus the branch, so test that.
+Reading tells you what the code should do; running it tells you what it does. What ships is today's `main` plus the branch, and the pull request's checks may have tested something else. Find out which tree a run tested before you trust it. Print the run's trigger event and the head commit it was for:
+
+```console
+$ gh run view <run-id> -R <owner>/<repo> --json event,headSha
+```
+
+For a `pull_request` run, the checkout step tested a merge commit GitHub made, and the step's log names it:
+
+```console
+$ gh run view <run-id> -R <owner>/<repo> --log | grep -m1 'HEAD is now at'
+```
+
+Fetch that commit, if GitHub still has it:
+
+```console
+$ git fetch origin <merge-sha>
+```
+
+Print its parents, the base commit and the head commit it combined:
+
+```console
+$ git log -1 --format='%P' <merge-sha>
+```
+
+If the first parent is not today's `origin/main`, or the second is not the current head, the run tested an older combination; rerun the checks, or test the merged tree yourself as this section shows. This section uses `main` as the base. For a pull request that targets another branch, such as a release branch, use that branch everywhere `main` appears.
 
 ### Build Main Plus the Change
 
@@ -473,6 +499,12 @@ $ git merge --no-commit --no-ff refs/pr/<n>
 On a conflict, `git status` lists the conflicted files; record them as a finding, then run `git merge --abort`. If the worktree already exists from an earlier review, `git worktree add` refuses; see [A Worktree Path Already Exists](#a-worktree-path-already-exists).
 
 ### Run the Repository's Own Checks
+
+Running a check runs the pull request's code: its tests, build scripts and generators. A worktree is a separate checkout, not a security boundary, so code from an untrusted author can read anything your account can.
+
+:::caution
+Before you run checks on code from someone you do not already trust, move to a disposable, restricted environment, such as a throwaway virtual machine or container. Give it no workstation credentials: no GitHub token, no SSH agent socket, no cloud credentials, no host directory mounts and no privileged container runtime or Docker socket. Fetch metadata with `gh` outside that environment, and copy out only the logs you need.
+:::
 
 Run what CI runs for the files the change touches, inside the merged worktree. Read the workflow file to find the exact commands (the file name varies by repository):
 
@@ -518,11 +550,11 @@ $ <generator> --check
 
 ### Separate Regressions From Old Failures
 
-A failing test is not always the pull request's fault. Run the same checks on `main` and on the merged tree, and compare. A regression script can print:
+A failing test is not always the pull request's fault. Run the same checks on `main` and on the merged tree, and compare. A regression script can print the comparison; its `BASE` column is the pull request's base branch, `main` here:
 
 ```console
 $ pr-regress.sh <n>
-CHECK                     MAIN    MERGED  VERDICT
+CHECK                     BASE    MERGED  VERDICT
 unittest api              PASS    PASS    ok
 cargo test core           PASS    PASS    ok
 ```
@@ -533,14 +565,16 @@ Such a script picks checks from the touched files (a test runner per package or 
 $ pr-regress.sh <n> -- make check
 ```
 
-| Main | Merged | Meaning |
+| Base | Merged | Meaning |
 | --- | --- | --- |
-| PASS | FAIL | Regression: the pull request broke it |
-| FAIL | FAIL | Already broken on `main`; not this pull request's fault |
-| FAIL | PASS | The pull request fixes it |
+| PASS | FAIL | Candidate regression: read the log to confirm the pull request caused the failure |
+| FAIL | FAIL | Both runs failed. Compare the individual failures in the two logs: equal exit statuses do not mean the same failure, and the merged tree can fail an old test and a new one. Unresolved until you compare |
+| FAIL | PASS | The failure no longer reproduces. Confirm the cause before you credit the pull request: a skipped assertion or a flaky dependency can also pass |
 | ABSENT | PASS | The check's directory is new in this pull request, and its check passes |
 | ABSENT | FAIL | The check's directory is new, and its check fails: this pull request's problem |
 | SKIPPED | SKIPPED | The tool is missing; install it, the result is unknown |
+
+Assign a cause only when both logs show the same identified failure over the same test scope. Exit status alone does not establish cause.
 
 :::caution
 A missing tool or library can look exactly like a failing test. Read the log behind every `FAIL` before you report it.
@@ -548,7 +582,7 @@ A missing tool or library can look exactly like a failing test. Read the log beh
 
 ### Prove the Test Fails Without the Fix
 
-Put the pull request's test on `main`'s code. It should fail; if it passes, the test does not test the fix.
+Put the pull request's test on `main`'s code. It should fail. If it passes, either `main` already fixed the bug or the test does not reproduce it; run the same test on the merge base, where the bug existed, to tell the two apart.
 
 Add a worktree at `main`:
 
@@ -568,7 +602,7 @@ Copy in only the pull request's test file:
 $ git checkout refs/pr/<n> -- <path/to/test>
 ```
 
-Then run that one test with the project's test runner. A failure that names the bug is the result you want. A pass means the test does not cover the fix; ask the author for a test that fails on `main`. A failure for another reason, such as a missing helper the pull request also adds, means you need to copy that helper too, or that the test is coupled to the change in a way worth questioning.
+Then run that one test with the project's test runner. A failure that names the bug is the result you want. If it passes on `main` and fails on the merge base, `main` fixed the bug some other way. If it passes on both, the test does not reproduce the bug; ask the author for one that fails without the fix. A failure for another reason, such as a missing helper the pull request also adds, means you need to copy that helper too, or that the test is coupled to the change in a way worth questioning.
 
 ### Clean Up
 
@@ -748,7 +782,7 @@ Find what pulls a Rust crate in:
 $ cargo tree -i <crate> --depth 3
 ```
 
-A vulnerable package that arrives through another project's dependency cannot be fixed with a version bump here. Name the upstream that must move.
+Trace the dependency and read the version constraints on the path to it. A compatible fixed version may be selectable here: Go builds use the highest version any module requires, so a requirement in this `go.mod` can raise it, and `cargo update -p <crate>` can move a crate in `Cargo.lock` within the ranges its dependents allow. If an upstream constraint blocks the fixed version, name the upstream change, replacement or other mitigation that is needed.
 
 ### Compare an Image Before and After
 
@@ -782,7 +816,7 @@ A "dependency bump" that brings thousands of lines of new behavior needs a runti
 
 ## Run the Same Probes Every Time
 
-The sections above each hold a probe: a cheap, mechanical check. Run all of them on every pull request, in the same order, whether or not you suspect anything; the problems you do not suspect are the ones a selective review misses. The table below lists each finding, the signal that reveals it, and the probe that finds it. A probe script can run ten of these probes in one pass and print leads (output trimmed to the flagged lines):
+The sections above each hold a probe: a cheap, mechanical check. Run all of them on every pull request, whether or not you suspect anything; the problems you do not suspect are the ones a selective review misses. The table below indexes them by finding, the signal that reveals it, and the section or command that finds it. A probe script can run ten of these probes in one pass and print leads (output trimmed to the flagged lines):
 
 ```console
 $ pr-probes.sh <owner>/<repo> <n>
@@ -804,9 +838,9 @@ Every `[!]` line is a lead, not a verdict. Read the code behind it, write down w
 | Stale approval | The approved commit is not the current head | The reviews API's `commit_id` |
 | Description does not match the diff | "Test only" or "docs" with code or dozens of files; commits from someone else's branch | `git diff --stat`, `git log --oneline origin/main..refs/pr/<n>` |
 | Green check that never ran the change | Edits to a `pull_request_target` workflow; skipped jobs; a test job that collected zero tests | [Check Changes to CI Workflows](#check-changes-to-ci-workflows); `gh run view <id> --log \| grep -iE 'collected 0\|no test files'` |
-| Test that does not test the fix | The new test also passes on `main`'s code | [Prove the Test Fails Without the Fix](#prove-the-test-fails-without-the-fix) |
+| Test that does not test the fix | The new test also passes on `main`'s code and on the merge base | [Prove the Test Fails Without the Fix](#prove-the-test-fails-without-the-fix) |
 | Check that can pass itself | The pull request edits the checker that judges it, and CI runs the pull request's copy | [Check Changes to CI Workflows](#check-changes-to-ci-workflows) |
-| Regression | A check passes on `main` and fails on the merged tree | [Separate Regressions From Old Failures](#separate-regressions-from-old-failures) |
+| Candidate regression | A check passes on `main` and fails on the merged tree | [Separate Regressions From Old Failures](#separate-regressions-from-old-failures) |
 | Semantic conflict | Clean merge, but `main` changed or moved what the change relies on | [See What Main Changed Under It](#see-what-main-changed-under-it) |
 | Removed thing still used | A deleted function, file or setting still named on `main` | `git grep -nw <name> origin/main` |
 | Pattern bug | A match that also hits longer words: `grep healthy` matches `unhealthy` | Feed it the near miss: `echo unhealthy \| grep -q healthy && echo matched` |
@@ -893,7 +927,7 @@ $ gh api "repos/<owner>/<repo>/dependabot/alerts?state=open&per_page=100" --jq l
 
 ## Install the Review Scripts
 
-The review steps above repeat for every pull request, so this section gives the seven scripts this manual uses, in full. Each one runs inside a clone of the repository you review, uses `gh` for GitHub, and only reads: nothing here pushes, comments, approves, or merges. They run in bash on macOS and Linux; you can call them from zsh, because each script starts bash itself.
+The review steps above repeat for every pull request, so this section gives the seven scripts this manual uses, in full. Each one runs inside a clone of the repository you review and uses `gh` for GitHub. Nothing here pushes, comments, approves, or merges. `pr-regress.sh` runs the pull request's code, so run it only in the restricted environment that [Run the Repository's Own Checks](#run-the-repositorys-own-checks) describes. Each script's header says what its output means; the review sections explain each result and its limits. They run in bash on macOS and Linux; you can call them from zsh, because each script starts bash itself.
 
 You need bash, git 2.38 or later, and the GitHub CLI signed in. `pr-probes.sh` also needs `jq`.
 
@@ -917,15 +951,17 @@ $ chmod +x ~/bin/pr-*.sh
 
 ### pr-sweep.sh
 
-Test-merges every open pull request against `main` and prints one row each, oldest first. It needs git 2.38 or later for `git merge-tree --write-tree`:
+Test-merges every open pull request that targets `main` (or the base branch you name) and prints one row each, oldest first. It needs git 2.38 or later for `git merge-tree --write-tree`:
 
 ```bash title="pr-sweep.sh"
 #!/usr/bin/env bash
 # pr-sweep.sh: one line per open pull request, oldest first, showing whether it
 # still applies to main. Needs git 2.38 or later (merge-tree --write-tree).
 #
-#   pr-sweep.sh <owner>/<repo>        run inside a clone of that repository
+#   pr-sweep.sh <owner>/<repo> [<base-branch>]   run inside a clone of that repository
 #
+# Lists only pull requests that target <base-branch> (default main), so each
+# one is compared with the branch it would merge into.
 # Columns: PR, age in days, commits main gained since the PR's base, files the
 # PR touches, how many of those main has changed since, and the test merge:
 #   NOOP           merging changes nothing: the work is already on main
@@ -933,14 +969,19 @@ Test-merges every open pull request against `main` and prints one row each, olde
 #   CONFLICT:N     N conflict messages from the test merge
 set -euo pipefail
 
-repo="${1:?usage: pr-sweep.sh <owner>/<repo>}"
-git fetch --quiet origin main '+refs/pull/*/head:refs/pr/*'
-main=$(git rev-parse origin/main)
+repo="${1:?usage: pr-sweep.sh <owner>/<repo> [<base-branch>]}"
+base_branch="${2:-main}"
+case "$(git remote get-url origin)" in
+  *"/$repo" | *"/$repo.git" | *":$repo" | *":$repo.git") ;;
+  *) echo "origin is not $repo; run this inside a clone of it" >&2; exit 2 ;;
+esac
+git fetch --quiet origin "$base_branch" '+refs/pull/*/head:refs/pr/*'
+main=$(git rev-parse "origin/$base_branch")
 main_tree=$(git rev-parse "${main}^{tree}")
 now=$(date +%s)
 
 printf 'PR\tAGE\tBEHIND\tFILES\tMAIN_TOUCHED\tTEST_MERGE\tTITLE\n'
-gh pr list -R "$repo" --state open --limit 1000 \
+gh pr list -R "$repo" --state open --base "$base_branch" --limit 1000 \
   --json number,createdAt,title \
   --jq 'sort_by(.createdAt)[] | [.number, .createdAt, .title] | @tsv' |
 while IFS=$'\t' read -r n created title; do
@@ -1008,7 +1049,7 @@ Prints the one-screen summary you read before any code: metadata, reviews and th
 ```bash title="pr-intake.sh"
 #!/usr/bin/env bash
 # pr-intake.sh: everything you need before reading a pull request's code, on
-# one screen. Read-only.
+# one screen. Read-only on GitHub.
 #
 #   pr-intake.sh <owner>/<repo> <pr-number>
 set -euo pipefail
@@ -1026,7 +1067,7 @@ mergeable \(.mergeable)   state \(.mergeStateStatus)   review \(.reviewDecision 
 
 echo
 echo "== Reviews (a review on an older head may not cover the current code)"
-gh api "repos/$repo/pulls/$n/reviews" \
+gh api --paginate "repos/$repo/pulls/$n/reviews" \
   --jq '.[] | "\(.submitted_at[0:16])  \(.user.login)  \(.state)  on \(.commit_id[0:10])"'
 
 echo
@@ -1057,21 +1098,24 @@ Checks whether a pull request's work already landed on `main`, by commit history
 #!/usr/bin/env bash
 # pr-superseded.sh: is this pull request's work already on main? Lists what main
 # did to the same files since the PR branched, merged PRs with similar titles,
-# and which of the PR's added lines main already contains. Read-only.
+# and which of the PR's added lines main already contains. Every result is a
+# lead to read, not proof. Read-only on GitHub.
 #
 #   pr-superseded.sh <owner>/<repo> <pr-number>     run inside a clone
 set -euo pipefail
 
 repo="${1:?usage: pr-superseded.sh <owner>/<repo> <pr-number>}"
 n="${2:?usage: pr-superseded.sh <owner>/<repo> <pr-number>}"
-git fetch --quiet origin main "+refs/pull/$n/head:refs/pr/$n"
+base_ref=$(gh pr view "$n" -R "$repo" --json baseRefName --jq .baseRefName)
+git fetch --quiet origin "$base_ref" "+refs/pull/$n/head:refs/pr/$n"
+target="origin/$base_ref"
 head="refs/pr/$n"
-base=$(git merge-base origin/main "$head")
+base=$(git merge-base "$target" "$head")
 
 echo "== Commits on main since the PR's base that touch its files"
 files=()
 while IFS= read -r f; do files+=("$f"); done < <(git diff --name-only "$base" "$head")
-git log --oneline --no-merges "$base..origin/main" -- "${files[@]}" | head -25
+git log --oneline --no-merges "$base..$target" -- "${files[@]}" | head -25
 
 echo
 echo "== Merged pull requests with words from this title"
@@ -1087,7 +1131,7 @@ total=0; found=0
 while IFS= read -r line; do
   [ "${#line}" -ge 25 ] || continue          # skip short, generic lines
   total=$((total + 1))
-  if git grep -qF -- "$line" origin/main -- "${files[@]}" 2>/dev/null; then
+  if git grep -qF -- "$line" "$target" -- "${files[@]}" 2>/dev/null; then
     found=$((found + 1))
   fi
 done < <(git diff "$base" "$head" | sed -n 's/^+[[:space:]]*//p' | grep -v '^++' | sort -u)
@@ -1101,7 +1145,7 @@ Builds `main` plus the pull request in a throwaway worktree and prints the path.
 ```bash title="pr-merged-tree.sh"
 #!/usr/bin/env bash
 # pr-merged-tree.sh: build the tree you would get if the pull request merged
-# into today's main, in a throwaway worktree, so you test what will actually
+# into today's base branch (usually main), in a throwaway worktree, so you test what will actually
 # ship. The merge is staged, not committed, so no signing prompt. Prints the
 # worktree path. Remove it with:
 #   git worktree remove --force <path>
@@ -1111,10 +1155,11 @@ set -euo pipefail
 
 n="${1:?usage: pr-merged-tree.sh <pr-number> [<dir>]}"
 dir="${2:-${TMPDIR:-/tmp}/pr-$n-merged}"
-git fetch --quiet origin main "+refs/pull/$n/head:refs/pr/$n"
-git worktree add --quiet --detach "$dir" origin/main
+base_ref=$(gh pr view "$n" --json baseRefName --jq .baseRefName)
+git fetch --quiet origin "$base_ref" "+refs/pull/$n/head:refs/pr/$n"
+git worktree add --quiet --detach "$dir" "origin/$base_ref"
 if ! git -C "$dir" merge --quiet --no-ff --no-commit "refs/pr/$n" >/dev/null 2>&1; then
-  echo "CONFLICT: the PR does not merge into main; conflicted files:" >&2
+  echo "CONFLICT: the PR does not merge into $base_ref; conflicted files:" >&2
   git -C "$dir" diff --name-only --diff-filter=U >&2
   git -C "$dir" merge --abort
   git worktree remove --force "$dir"
@@ -1125,14 +1170,15 @@ echo "$dir"
 
 ### pr-regress.sh
 
-Runs the same checks on `main` and on the merged tree and compares them. It detects Go, Rust, Python, and shell checks from the touched files, or runs the command you pass after `--`:
+Runs the same checks on the pull request's base branch and on the merged tree and compares them. It detects Go, Rust, Python, and shell checks from the touched files, or runs the command you pass after `--`. It passes file paths and your command's arguments to each tool as separate arguments, so paths with spaces work, and it writes each run to a new directory instead of reusing an old one:
 
 ```bash title="pr-regress.sh"
 #!/usr/bin/env bash
-# pr-regress.sh: run the same checks on main and on main plus the pull request,
-# then compare. A check that fails only with the pull request is a regression.
-# A check that fails on both was already broken; the pull request does not own
-# it. Read-only on GitHub; builds two throwaway worktrees.
+# pr-regress.sh: run the same checks on the pull request's base branch and on
+# the base plus the pull request, then compare. Every verdict is a lead; see
+# "Separate Regressions From Old Failures" for what each one means. This runs
+# the pull request's code, so use it only in a disposable environment that
+# holds none of your credentials.
 #
 #   pr-regress.sh <pr-number>                       detect checks from the touched files
 #   pr-regress.sh <pr-number> -- <command> [args]   run your own command on both trees
@@ -1140,31 +1186,53 @@ Runs the same checks on `main` and on the merged tree and compares them. It dete
 # Detected checks, one per touched area:
 #   Go      go vet, then go test, for each touched package
 #   Rust    cargo test --locked in each touched crate
-#   Python  pytest in each touched directory that holds tests
+#   Python  pytest (or unittest) in each touched directory that holds tests
 #   Shell   shellcheck -S warning on each touched script
-# Logs go to $TMPDIR/pr-<n>-regress/.
+# Each run gets a new directory under $TMPDIR (or /tmp) holding the logs and the
+# repository, base and head IDs. The two worktrees are removed on exit.
+# Exit status: 0 nothing flagged, 1 a candidate regression, a new failing check
+# or a merge conflict, 2 incomplete (no checks found, a tool missing, a check
+# failing on both trees, or a setup error). 0 is not an approval.
 set -uo pipefail
 
-n="${1:?usage: pr-regress.sh <pr-number> [-- <command>]}"
+n="${1:?usage: pr-regress.sh <pr-number> [-- <command> [args]]}"
+case "$n" in '' | *[!0-9]*) echo "not a pull request number: $n" >&2; exit 2 ;; esac
 shift
 custom=()
 if [ "${1:-}" = "--" ]; then shift; custom=("$@"); fi
 
-git fetch --quiet origin main "+refs/pull/$n/head:refs/pr/$n" || exit 1
-work="${TMPDIR:-/tmp}/pr-$n-regress"
-rm -rf "$work"; git worktree prune; mkdir -p "$work/logs"
-git worktree add --quiet --detach "$work/main" origin/main
-git worktree add --quiet --detach "$work/merged" origin/main
-cleanup() { git worktree remove --force "$work/main"; git worktree remove --force "$work/merged"; }
+base_ref=$(gh pr view "$n" --json baseRefName --jq .baseRefName) || exit 2
+git fetch --quiet origin "$base_ref" "+refs/pull/$n/head:refs/pr/$n" || exit 2
+base_sha=$(git rev-parse --verify "origin/$base_ref^{commit}") || exit 2
+head_sha=$(git rev-parse --verify "refs/pr/$n^{commit}") || exit 2
+work=$(mktemp -d "${TMPDIR:-/tmp}/pr-$n-regress.XXXXXX") || exit 2
+mkdir "$work/logs"
+printf 'repo %s\nbase %s %s\nhead %s\n' \
+  "$(git remote get-url origin)" "$base_ref" "$base_sha" "$head_sha" | tee "$work/ids.txt"
+
+created=()
+cleanup() {
+  local t
+  for t in ${created[@]+"${created[@]}"}; do git worktree remove --force "$t"; done
+}
 trap cleanup EXIT
-if ! git -C "$work/merged" merge --quiet --no-ff --no-commit "refs/pr/$n" >/dev/null 2>&1; then
+for t in base merged; do
+  git worktree add --quiet --detach "$work/$t" "$base_sha" || exit 2
+  created+=("$work/$t")
+done
+if ! git -C "$work/merged" merge --quiet --no-ff --no-commit "$head_sha" >/dev/null 2>&1; then
   echo "CONFLICT: resolve the merge first; conflicted files:"
   git -C "$work/merged" diff --name-only --diff-filter=U
   exit 1
 fi
 
-# Build the list of checks: "label|directory|command".
-checks=()
+# The checks, as parallel arrays: label, kind, directory, path argument.
+labels=(); kinds=(); dirs=(); args=()
+add_check() { # label kind dir arg; skips a label already listed
+  local i
+  for ((i = 0; i < ${#labels[@]}; i++)); do [ "${labels[$i]}" = "$1" ] && return; done
+  labels+=("$1"); kinds+=("$2"); dirs+=("$3"); args+=("$4")
+}
 nearest() { # nearest ancestor directory of $2 (in tree $1) that holds file $3
   local d; d=$(dirname "$2")
   while :; do
@@ -1174,74 +1242,88 @@ nearest() { # nearest ancestor directory of $2 (in tree $1) that holds file $3
   done
 }
 if [ "${#custom[@]}" -gt 0 ]; then
-  checks+=("custom|.|${custom[*]}")
+  add_check "custom: ${custom[*]}" custom . ""
 else
-  changed=$(git -C "$work/merged" diff --cached --name-only --diff-filter=AMR origin/main)
-  while IFS= read -r f; do
+  while IFS= read -r -d '' f; do
     case "$f" in
-      *.go|*/go.mod|go.mod)
+      *.go | */go.mod | go.mod)
         mod=$(nearest "$work/merged" "$f" go.mod) || continue
         pkg=$(dirname "${f#"$mod"/}"); [ "$mod" = "." ] && pkg=$(dirname "$f")
         case "$f" in *go.mod) pkg=".";; esac
-        checks+=("go vet $mod/$pkg|$mod|go vet ./$pkg/..." "go test $mod/$pkg|$mod|go test ./$pkg/...") ;;
-      *.rs|*Cargo.toml|*Cargo.lock)
+        add_check "go vet $mod/$pkg" govet "$mod" "./$pkg/..."
+        add_check "go test $mod/$pkg" gotest "$mod" "./$pkg/..." ;;
+      *.rs | *Cargo.toml | *Cargo.lock)
         crate=$(nearest "$work/merged" "$f" Cargo.toml) || continue
-        checks+=("cargo test $crate|$crate|cargo test --locked -q") ;;
+        add_check "cargo test $crate" cargo "$crate" "" ;;
       *.py)
-        dir=$(dirname "$f")
-        if compgen -G "$work/merged/$dir/test_*.py" >/dev/null ||
-           compgen -G "$work/merged/$dir/*_test.py" >/dev/null ||
-           [ -d "$work/merged/$dir/tests" ]; then
+        dir=$(dirname "$f"); has_tests=no
+        for t in "$work/merged/$dir"/test_*.py "$work/merged/$dir"/*_test.py; do
+          [ -e "$t" ] && { has_tests=yes; break; }
+        done
+        [ -d "$work/merged/$dir/tests" ] && has_tests=yes
+        if [ "$has_tests" = yes ]; then
           if python3 -m pytest --version >/dev/null 2>&1; then
-            checks+=("pytest $dir|$dir|python3 -m pytest -q")
+            add_check "pytest $dir" pytest "$dir" ""
           else
-            checks+=("unittest $dir|$dir|python3 -m unittest discover -s . -p 'test_*.py'")
+            add_check "unittest $dir" unittest "$dir" ""
           fi
         fi ;;
       *.sh)
-        checks+=("shellcheck $f|.|shellcheck -S warning $f") ;;
+        add_check "shellcheck $f" shellcheck . "./$f" ;;
     esac
-  done <<<"$changed"
+  done < <(git -C "$work/merged" diff --cached -z --name-only --diff-filter=AMR "$base_sha")
 fi
-if [ "${#checks[@]}" -eq 0 ]; then
+if [ "${#labels[@]}" -eq 0 ]; then
   echo "No checks detected for the touched files. Pass one: pr-regress.sh $n -- <command>"
-  exit 0
+  exit 2
 fi
 
-log_of() { echo "$work/logs/$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')-$2.log"; }
-run() { # tree label dir command -> prints PASS, FAIL, SKIPPED or ABSENT; writes a log
-  local tree=$1 label=$2 dir=$3 cmd=$4 log tool
-  log=$(log_of "$label" "$tree")
-  tool=${cmd%% *}
-  if ! command -v "$tool" >/dev/null 2>&1; then echo "$tool is not installed" >"$log"; echo SKIPPED; return; fi
-  if [ ! -d "$work/$tree/$dir" ]; then echo "ABSENT"; return; fi
-  if (cd "$work/$tree/$dir" && bash -c "$cmd") >"$log" 2>&1; then echo PASS; else echo FAIL; fi
+run() { # tree index -> prints PASS, FAIL, SKIPPED or ABSENT; writes a log
+  local tree=$1 i=$2 log="$work/logs/$2-$1.log" tool=""
+  case "${kinds[$i]}" in
+    govet | gotest) tool=go ;; cargo) tool=cargo ;;
+    pytest | unittest) tool=python3 ;; shellcheck) tool=shellcheck ;;
+  esac
+  if [ -n "$tool" ] && ! command -v "$tool" >/dev/null 2>&1; then
+    echo "$tool is not installed" >"$log"; echo SKIPPED; return
+  fi
+  if [ ! -d "$work/$tree/${dirs[$i]}" ]; then echo ABSENT; return; fi
+  if (
+    cd "$work/$tree/${dirs[$i]}" || exit 1
+    case "${kinds[$i]}" in
+      govet) go vet "${args[$i]}" ;;
+      gotest) go test "${args[$i]}" ;;
+      cargo) cargo test --locked -q ;;
+      pytest) python3 -m pytest -q ;;
+      unittest) python3 -m unittest discover -s . -p 'test_*.py' ;;
+      shellcheck) shellcheck -S warning "${args[$i]}" ;;
+      custom) "${custom[@]}" ;;
+    esac
+  ) >"$log" 2>&1; then echo PASS; else echo FAIL; fi
 }
 
-printf '%-50s %-7s %-7s %s\n' CHECK MAIN MERGED VERDICT
-regressions=0
-for c in $(printf '%s\n' "${checks[@]}" | sort -u | tr ' ' '\037'); do
-  c=$(tr '\037' ' ' <<<"$c")
-  IFS='|' read -r label dir cmd <<<"$c"
-  before=$(run main "$label" "$dir" "$cmd")
-  after=$(run merged "$label" "$dir" "$cmd")
+printf '%-50s %-7s %-7s %s\n' CHECK BASE MERGED VERDICT
+regressions=0; incomplete=0
+for ((i = 0; i < ${#labels[@]}; i++)); do
+  before=$(run base "$i"); after=$(run merged "$i")
   case "$before/$after" in
-    PASS/PASS)   verdict="ok" ;;
-    PASS/FAIL)   verdict="REGRESSION"; regressions=$((regressions + 1)) ;;
-    ABSENT/FAIL) verdict="NEW CHECK FAILS"; regressions=$((regressions + 1)) ;;
-    FAIL/PASS)   verdict="fixed by this PR" ;;
-    FAIL/FAIL)   verdict="already failing on main" ;;
+    PASS/PASS) verdict="ok" ;;
     ABSENT/PASS) verdict="new, passes" ;;
-    SKIPPED/*)   verdict="not run: $(head -1 "$(log_of "$label" main)")" ;;
-    *)           verdict="$before/$after" ;;
+    PASS/FAIL) verdict="candidate regression"; regressions=$((regressions + 1)) ;;
+    ABSENT/FAIL) verdict="new check fails"; regressions=$((regressions + 1)) ;;
+    FAIL/PASS) verdict="no longer fails: confirm the cause" ;;
+    FAIL/FAIL) verdict="both fail: compare the logs"; incomplete=$((incomplete + 1)) ;;
+    SKIPPED/*) verdict="not run: $(head -1 "$work/logs/$i-base.log")"; incomplete=$((incomplete + 1)) ;;
+    *) verdict="$before/$after"; incomplete=$((incomplete + 1)) ;;
   esac
-  printf '%-50s %-7s %-7s %s\n' "${label:0:50}" "$before" "$after" "$verdict"
+  printf '%-50s %-7s %-7s %s\n' "${labels[$i]:0:50}" "$before" "$after" "$verdict"
   if [ "$after" = FAIL ]; then
-    printf '%52s %s\n' "why:" "$(grep -v '^[[:space:]]*$' "$(log_of "$label" merged)" | tail -1 | cut -c1-90)"
+    printf '%52s %s\n' "why:" "$(grep -v '^[[:space:]]*$' "$work/logs/$i-merged.log" | tail -1 | cut -c1-90)"
   fi
 done
-echo "Logs: $work/logs"
-[ "$regressions" -eq 0 ]
+echo "Logs and IDs: $work"
+[ "$regressions" -eq 0 ] || exit 1
+[ "$incomplete" -eq 0 ] || exit 2
 ```
 
 ### pr-probes.sh
@@ -1259,20 +1341,27 @@ set -euo pipefail
 
 repo="${1:?usage: pr-probes.sh <owner>/<repo> <pr-number>}"
 n="${2:?usage: pr-probes.sh <owner>/<repo> <pr-number>}"
-git fetch --quiet origin main "+refs/pull/$n/head:refs/pr/$n"
-main=$(git rev-parse origin/main)
+case "$(git remote get-url origin)" in
+  *"/$repo" | *"/$repo.git" | *":$repo" | *":$repo.git") ;;
+  *) echo "origin is not $repo; run this inside a clone of it" >&2; exit 2 ;;
+esac
+pr_json=$(gh pr view "$n" -R "$repo" --json baseRefName,headRefOid,isDraft,updatedAt)
+base_ref=$(jq -r .baseRefName <<<"$pr_json")
+git fetch --quiet origin "$base_ref" "+refs/pull/$n/head:refs/pr/$n"
+main=$(git rev-parse "origin/$base_ref")
 head=$(git rev-parse "refs/pr/$n")
 base=$(git merge-base "$main" "$head")
 flag() { printf '  [!] %s\n' "$*"; }
 ok() { printf '  ok  %s\n' "$*"; }
+printf 'base %s %s\nhead %s\n' "$base_ref" "$main" "$head"
 
-pr_json=$(gh pr view "$n" -R "$repo" --json headRefOid,files,isDraft,updatedAt)
-reviews=$(gh api "repos/$repo/pulls/$n/reviews")
+# --paginate fetches every page; --slurp and add combine them into one array.
+reviews=$(gh api --paginate --slurp "repos/$repo/pulls/$n/reviews" | jq 'add // []')
 
 echo "== 1. Does it still change anything? (test merge into main)"
 if out=$(git merge-tree --write-tree "$main" "$head" 2>/dev/null); then
   if [ "$(head -1 <<<"$out")" = "$(git rev-parse "$main^{tree}")" ]; then
-    flag "NOOP: merging changes nothing. The work is already on main."
+    flag "NOOP: merging changes nothing. The work is already on $base_ref."
   else
     ok "merges cleanly and still changes $(git diff --name-only "$main" "$(head -1 <<<"$out")" | wc -l | tr -d ' ') files"
   fi
@@ -1298,8 +1387,14 @@ stale=$(jq -r --arg h "$head" '.[] | select(.state == "APPROVED" and .commit_id 
 if [ -n "$stale" ]; then flag "approval on an older commit: $stale"; else ok "no stale approvals"; fi
 
 echo "== 4. Is every commit signed and verified?"
-bad=$(gh api "repos/$repo/pulls/$n/commits" --jq '.[] | select(.commit.verification.reason != "valid") | "\(.sha[0:10]) \(.commit.verification.reason)"')
-if [ -n "$bad" ]; then flag "unverified: $bad"; else ok "all commits verified"; fi
+bad=$(gh api --paginate "repos/$repo/pulls/$n/commits" --jq '.[] | select(.commit.verification.reason != "valid") | "\(.sha[0:10]) \(.commit.verification.reason)"')
+count=$(git rev-list --count "$base..$head")
+[ -n "$bad" ] && flag "unverified: $bad"
+if [ "$count" -gt 250 ]; then
+  flag "$count commits; the API lists only the first 250, so check the rest another way"
+elif [ -z "$bad" ]; then
+  ok "all $count commits verified"
+fi
 
 echo "== 5. Did CI run the code it changes?"
 for wf in $(printf '%s\n' "${files[@]}" | grep -E '^\.github/workflows/.*\.ya?ml$' || true); do
@@ -1546,7 +1641,7 @@ The commands below appear in the sections above, in review order. Replace `<owne
 | Fetch every PR head | `git fetch origin main '+refs/pull/*/head:refs/pr/*'` |
 | Local head versus GitHub's | `git rev-parse refs/pr/<n>`, then `gh pr view <n> --json headRefOid` |
 | Backlog, oldest first | `gh pr list --state open --json number,createdAt,title --jq 'sort_by(.createdAt)[]'` |
-| Reviews and their commit | `gh api repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[] \| [.user.login, .state, .commit_id]'` |
+| Reviews and their commit | `gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[] \| [.user.login, .state, .commit_id]'` |
 | Test-merge one PR | `git merge-tree --write-tree origin/main refs/pr/<n>` |
 | Main's tree, to compare | `git rev-parse 'origin/main^{tree}'` |
 | Commits ahead of main by patch | `git cherry -v origin/main refs/pr/<n>` |
@@ -1565,7 +1660,7 @@ The commands below appear in the sections above, in review order. Replace `<owne
 | Merge state (`BEHIND`, `DIRTY`, `BLOCKED`, `CLEAN`) | `gh pr view <n> --json mergeStateStatus` |
 | Why a check failed | `gh run view <run-id> --log-failed` |
 | Ruleset rules on main | `gh api repos/<owner>/<repo>/rules/branches/main` |
-| Commit verification | `gh api repos/<owner>/<repo>/pulls/<n>/commits --jq '.[].commit.verification.reason'` |
+| Commit verification (first 250 commits) | `gh api --paginate repos/<owner>/<repo>/pulls/<n>/commits --jq '.[].commit.verification.reason'` |
 | Code owners | `git show origin/main:.github/CODEOWNERS` |
 | Secrets in the commits | `gitleaks git --log-opts="origin/main..refs/pr/<n>" .` |
 | Privileged triggers | `grep -lE 'pull_request_target\|workflow_run' .github/workflows/*.yml` |

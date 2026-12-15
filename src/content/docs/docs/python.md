@@ -107,7 +107,7 @@ Commit `uv.lock` so that a rebuild on another machine, or offline on an edge dev
 
 ### Run Command-Line Tools With `pipx` and `uvx`
 
-A command-line tool written in Python, such as a linter or a formatter, is not a dependency of your project. It is a program you run. If you install it into your project environment, its dependencies can conflict with your project's. `pipx` installs each tool into its own environment and puts only the tool's command on your `PATH`. `uvx` (short for `uv tool run`) does the same on demand: it downloads the tool, caches it and runs it once.
+A command-line tool written in Python, such as a linter or a formatter, is not a dependency of your project. It is a program you run. If you install it into your project environment, its dependencies can conflict with your project's. `pipx` installs each tool into its own environment and puts only the tool's command on your `PATH`. `uvx` (short for `uv tool run`) does the same on demand: it downloads the tool, caches it and runs it. Later runs reuse the cached or installed version rather than checking for a newer one; `uvx <tool>@latest` asks for the newest release, and `uvx <tool>@<version>` for a specific one.
 
 Install `ruff` so it stays on your `PATH`:
 
@@ -182,7 +182,7 @@ with Path("data.json").open(encoding="utf-8") as f:
 # f is closed here, even if read() raised
 ```
 
-You can write your own with the `contextmanager` decorator. The code before `yield` is the setup, and the code after it is the cleanup.
+You can write your own with the `contextmanager` decorator. The code before `yield` is the setup. When the `with` block raises, the exception is raised again at the `yield`, so code that merely follows the `yield` is skipped. Put cleanup that must always run in a `finally` block around the `yield`:
 
 ```python
 from contextlib import contextmanager
@@ -190,8 +190,10 @@ from contextlib import contextmanager
 @contextmanager
 def tag(name):
     print(f"<{name}>", end="")
-    yield
-    print(f"</{name}>", end="")
+    try:
+        yield
+    finally:
+        print(f"</{name}>", end="")
 ```
 
 ### Stream Large Inputs With Generators
@@ -555,15 +557,16 @@ def summarize(path: Path, top: int) -> Report:
     levels: Counter[str] = Counter()
     messages: Counter[str] = Counter()
     unparsed = 0
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        m = LINE.match(line)
-        if m is None:
-            unparsed += 1
-            continue
-        levels[m["level"]] += 1
-        messages[m["msg"]] += 1
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            if not line.strip():
+                continue
+            m = LINE.match(line)
+            if m is None:
+                unparsed += 1
+                continue
+            levels[m["level"]] += 1
+            messages[m["msg"]] += 1
     return Report(
         file=str(path),
         levels=dict(levels.most_common()),
@@ -602,7 +605,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 ```
 
-A regular expression with named groups pulls the level and the message out of each line. A line that does not match is counted as unparsed; it does not stop the run. `Counter.most_common()` returns entries from highest count to lowest, so the output is already sorted. A missing file prints a message to stderr and returns exit code 1 instead of a traceback. `raise SystemExit(main())` makes the return value of `main` the process exit code, so the shell and any supervisor see success or failure.
+The file is read one line at a time, as in [Stream Large Inputs With Generators](#stream-large-inputs-with-generators), so a log of several gigabytes never sits in memory as a whole. Streaming bounds the input, not the totals: the `messages` counter keeps one entry per distinct message, so a log full of unique messages, such as ones that embed request IDs, still grows it. A regular expression with named groups pulls the level and the message out of each line. A line that does not match is counted as unparsed; it does not stop the run. `Counter.most_common()` returns entries from highest count to lowest, so the output is already sorted. A missing file prints a message to stderr and returns exit code 1 instead of a traceback. `raise SystemExit(main())` makes the return value of `main` the process exit code, so the shell and any supervisor see success or failure.
 
 Create a sample log to test against:
 
@@ -683,8 +686,10 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import http.client
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
@@ -706,13 +711,36 @@ def fetch(url: str, timeout: float) -> Result:
         return Result(url, None, 0, error=str(exc.reason))
     except OSError as exc:
         return Result(url, None, 0, error=str(exc))
+    except http.client.HTTPException as exc:
+        return Result(url, None, 0, error=f"bad HTTP response: {exc!r}")
+
+
+def http_url(value: str) -> str:
+    parts = urllib.parse.urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise argparse.ArgumentTypeError(f"not an http or https URL: {value!r}")
+    return value
+
+
+def positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more: {value}")
+    return number
+
+
+def positive_float(value: str) -> float:
+    number = float(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError(f"must be greater than 0: {value}")
+    return number
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Concurrent URL fetcher.")
-    parser.add_argument("urls", nargs="+", help="URLs to fetch")
-    parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--timeout", type=float, default=5.0)
+    parser.add_argument("urls", nargs="+", type=http_url, help="http or https URLs to fetch")
+    parser.add_argument("--workers", type=positive_int, default=8)
+    parser.add_argument("--timeout", type=positive_float, default=5.0)
     args = parser.parse_args(argv)
 
     start = time.perf_counter()
@@ -734,7 +762,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 ```
 
-`urllib.error.URLError` covers a refused connection and an HTTP error status such as 404, because `HTTPError` is a subclass of it. The second `except` catches `OSError` for failures that `urlopen` does not wrap in `URLError`, such as a server that accepts the connection and then never answers, which raises `TimeoutError`. Every failure becomes a `Result` with an error message instead of a crash. `submit` schedules each fetch and returns a future, an object that holds the result when the work finishes. The dict maps each future back to its URL, and `as_completed` returns futures in the order they finish, not the order they were submitted. Because that order changes from run to run, the results are sorted by URL before printing.
+`urllib.error.URLError` covers a refused connection and an HTTP error status such as 404, because `HTTPError` is a subclass of it. The second `except` catches `OSError` for failures that `urlopen` does not wrap in `URLError`, such as a server that accepts the connection and then never answers, which raises `TimeoutError`. The third catches `http.client.HTTPException`, raised when a server sends a response that is not valid HTTP. Those expected network and protocol failures become a `Result` with an error message. Bad input is stopped earlier: the `http_url`, `positive_int` and `positive_float` functions check each argument as `argparse` reads it, so a malformed URL or a zero worker count ends the run with a usage message before any fetch starts. Anything else, such as a bug in the code, still raises, because hiding it in a `Result` would hide the bug. `submit` schedules each fetch and returns a future, an object that holds the result when the work finishes. The dict maps each future back to its URL, and `as_completed` returns futures in the order they finish, not the order they were submitted. Because that order changes from run to run, the results are sorted by URL before printing.
 
 To make the run repeatable, serve three local files and request them plus one that does not exist. Create a directory to serve:
 
@@ -786,7 +814,22 @@ ERR   http://127.0.0.1:18080/missing.txt  File not found
 4 urls in 0.012s
 ```
 
-The four result lines are the same on every run. The time on the last line depends on your machine and the server. The fetches overlap, so the total is close to the time of the slowest fetch, not the sum of all four. Fetch the same URLs one at a time in a plain loop and the total is close to the sum. Because one URL failed, the exit code is 1; check it with `echo $?`. Press Ctrl-C in the first terminal to stop the server.
+The four result lines are the same on every run. The time on the last line depends on your machine and the server. The fetches overlap, so the total is close to the time of the slowest fetch, not the sum of all four. Fetch the same URLs one at a time in a plain loop and the total is close to the sum. Because one URL failed, the exit code is 1; check it with `echo $?`.
+
+Now pass an argument that is not a URL:
+
+```console
+$ python3 fetch.py http://127.0.0.1:18080/a.txt not-a-url
+```
+
+`argparse` rejects it before fetching anything and exits with code 2:
+
+```text
+usage: fetch.py [-h] [--workers WORKERS] [--timeout TIMEOUT] urls [urls ...]
+fetch.py: error: argument urls: not an http or https URL: 'not-a-url'
+```
+
+Press Ctrl-C in the first terminal to stop the server.
 
 :::note
 The thread pool helps here because the threads spend their time waiting on the network, and a waiting thread releases the GIL. For CPU-bound Python, replace `ThreadPoolExecutor` with `ProcessPoolExecutor`, which runs the work in separate processes on separate cores.
@@ -796,10 +839,10 @@ The thread pool helps here because the threads spend their time waiting on the n
 
 Copy `track.py` and `test_track.py` from [Test With `pytest`](#test-with-pytest) into the project directory.
 
-Run the test suite:
+Run the test suite with the `pytest` that Lab 1 recorded in `uv.lock`:
 
 ```console
-$ uvx pytest -q
+$ uv run pytest -q
 ```
 
 The four tests pass:
@@ -809,10 +852,10 @@ The four tests pass:
 4 passed in 0.01s
 ```
 
-Type-check the three modules in strict mode:
+Type-check the three modules in strict mode, with the locked `mypy`:
 
 ```console
-$ uvx mypy --strict track.py summarize.py fetch.py
+$ uv run mypy --strict track.py summarize.py fetch.py
 ```
 
 The checker finds no issues:
@@ -821,7 +864,7 @@ The checker finds no issues:
 Success: no issues found in 3 source files
 ```
 
-`uvx` runs the newest release of each tool. To run the versions that Lab 1 recorded in `uv.lock`, use `uv run pytest -q` and `uv run mypy --strict track.py summarize.py fetch.py` instead; the output is the same.
+`uv run` uses the versions in `uv.lock`, so every machine that runs the lab gets the same tools. `uvx pytest` and `uvx mypy` would instead run each tool in its own environment, separate from the lock: the first time, the newest release, and after that, whatever version is already cached, until you ask for another with `uvx mypy@latest` or a pinned version such as `uvx mypy@<version>`.
 
 Passing tests and a clean strict type check are what a reviewer expects before this code merges.
 
@@ -1044,19 +1087,21 @@ On the connected machine, export the locked runtime dependencies from `uv.lock` 
 $ uv export --format requirements.txt --no-dev -o requirements.txt
 ```
 
-Download every wheel the file lists into a `wheels` directory:
+Download a wheel for every package the file lists into a `wheels` directory. Run this in an environment that matches the target. `--only-binary=:all:` refuses source distributions, which would need a compiler and build dependencies on the disconnected host:
 
 ```console
-$ python3 -m pip download -d wheels -r requirements.txt
+$ python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt
 ```
 
-Copy `requirements.txt` and the `wheels` directory to the disconnected host with whatever transfer your site approves. On that host, create and activate a virtual environment as in [Use a Virtual Environment, Not the System Python](#use-a-virtual-environment-not-the-system-python), then install from the directory only, without contacting any index:
+If a package has no compatible wheel, the command fails and names it. Build that wheel on the connected build host (`python3 -m pip wheel --no-deps -w wheels <package>==<version>`), test it, and record its hash in the requirements file you approve, since it is not the artifact the lock describes.
+
+Rehearse the install on a machine with networking turned off before you carry the bundle in. Copy `requirements.txt` and the `wheels` directory to the disconnected host with whatever transfer your site approves. On that host, create and activate a virtual environment as in [Use a Virtual Environment, Not the System Python](#use-a-virtual-environment-not-the-system-python), then install from the directory only, without contacting any index:
 
 ```console
 $ python -m pip install --no-index --find-links wheels -r requirements.txt
 ```
 
-The exported file pins each package to a hash, so `pip` refuses a wheel that does not match the one you tested. [The Moving Data manual](/docs/moving_data/) covers getting files onto a disconnected network.
+The exported file pins each package to the hashes the lock accepted, so `pip` refuses a wheel that does not match one of them. A hash proves the file is one the lock allows, not that you tested it; test the bundle itself. [The Moving Data manual](/docs/moving_data/) covers getting files onto a disconnected network.
 
 ## When It Breaks
 
@@ -1205,7 +1250,7 @@ Fix: pass `flush=True` to `print` for lines that must appear at once, set `PYTHO
 | `uv add <pkg>`, `uv add --dev <tool>` | Add a runtime or dev dependency and update `uv.lock` |
 | `pipx install <tool>`, `uvx <tool>` | Install a command-line tool in its own environment, or run one on demand |
 | `uv export --format requirements.txt --no-dev -o requirements.txt` | Export locked runtime dependencies for an offline install |
-| `python3 -m pip download -d wheels -r requirements.txt` | Download wheels on a connected machine |
+| `python3 -m pip download --only-binary=:all: -d wheels -r requirements.txt` | Download wheels only, no source distributions, on a connected machine |
 | `python -m pip install --no-index --find-links wheels -r requirements.txt` | Install from local wheels only, inside the venv |
 | `python3 -m http.server`, `python3 -m json.tool` | Serve the current directory, format JSON |
 | `python3 -c "<code>"` | Run code passed as an argument |
@@ -1219,8 +1264,8 @@ Fix: pass `flush=True` to `print` for lines that must appear at once, set `PYTHO
 | `subprocess.run([...], check=True, text=True)` | Run a command without a shell, raise on failure |
 | `logging.basicConfig(...)`, `log.info("%s", v)` | Leveled, timestamped output for unattended runs |
 | `list[str]`, `str \| None`, `TypedDict` | Type hints that `mypy --strict` checks |
-| `uvx mypy --strict <files>` | Type-check in strict mode |
-| `uvx pytest -q`, `@pytest.mark.parametrize`, `tmp_path` | Run tests, write table tests, get a temporary directory |
+| `uv run mypy --strict <files>` | Type-check in strict mode with the locked `mypy` |
+| `uv run pytest -q`, `@pytest.mark.parametrize`, `tmp_path` | Run tests with the locked `pytest`, write table tests, get a temporary directory |
 | `ThreadPoolExecutor` (I/O), `ProcessPoolExecutor` (CPU) | Pick threads for waiting, processes for CPU work |
 | `asyncio.run(main())`, `async with asyncio.TaskGroup()` | Start the event loop, run tasks with structured concurrency |
 | `python3 -u`, `PYTHONUNBUFFERED=1` | Turn off output buffering |

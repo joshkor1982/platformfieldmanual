@@ -9,7 +9,7 @@ sidebar:
 Download the [Systems Engineering for Platform Engineers PDF](/field-manuals/systems_engineering.pdf) for offline use, the [EPUB](/field-manuals/epub/systems_engineering.epub) for an e-reader, or read every manual in one volume in [The Complete Field Manual](/docs/complete/#systems-engineering-for-platform-engineers-field-manual).
 
 :::tip[Fast answers]
-- **Requirement**: one statement of what the system must do or how well, with "shall", a number, and a named way to check it. See [Write a Testable Requirement](#write-a-testable-requirement).
+- **Requirement**: one unambiguous statement of what the system must do or how well, with "shall", a defined pass or fail criterion (a number and unit when the property is quantitative), and a named way to check it. See [Write a Testable Requirement](#write-a-testable-requirement).
 - **Quality attribute**: a "how well" requirement, such as availability, performance, security, operability or maintainability. Also called a non-functional requirement.
 - **Interface**: any place where two components or two teams exchange something: an API (application programming interface), a message, a file, a network port, shared storage. See [Define Interfaces and Contracts](#define-interfaces-and-contracts).
 - **Trade study**: a recorded comparison of options against weighted criteria taken from the requirements. See [Choose Between Options With a Trade Study](#choose-between-options-with-a-trade-study).
@@ -75,7 +75,7 @@ A **functional requirement** says what the system does: "The site store shall de
 
 ### Write a Testable Requirement
 
-A testable requirement uses **"shall"**, so readers can tell it from goals and comments. It is **measurable**, with a number, a unit and the condition under which it applies. It holds **one idea**, so it passes or fails as a unit. It states what is needed, not how to build it, and it carries a short rationale. The NASA handbook uses "shall" for a requirement, "will" for a statement of fact and "should" for a goal. ISO/IEC/IEEE 29148, the requirements engineering standard, lists similar characteristics, including necessary, unambiguous, singular, feasible and verifiable.
+A testable requirement uses **"shall"**, so readers can tell it from goals and comments. It is **verifiable**: it has a defined pass or fail method and the operating conditions under which it applies. When the property is quantitative, that means a number and a unit; when it is qualitative, it means explicit permitted or prohibited behavior, or inspection criteria, such as REQ-005's refusal of unsigned images or REQ-007's required runbook procedure in [Write the Requirements File](#write-the-requirements-file). It holds **one idea**, so it passes or fails as a unit. It states what is needed, not how to build it, and it carries a short rationale. The NASA handbook uses "shall" for a requirement, "will" for a statement of fact and "should" for a goal. ISO/IEC/IEEE 29148, the requirements engineering standard, lists similar characteristics, including necessary, unambiguous, singular, feasible and verifiable.
 
 | Bad Requirement | Problem | Testable Version |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ A **stakeholder** is anyone who uses, pays for, runs, secures or depends on the 
 
 ### Let a Quality Attribute Shape the Design
 
-Some quality attributes decide the architecture before anyone compares products. Take the need "each site keeps working during a long network split." A database or message cluster stretched across sites needs a **quorum**, a majority of its members, to accept writes. During a split, the sites on the minority side lose quorum and stop accepting writes. So the requirement rules out a stretched cluster, and the design becomes one independent cluster per site that replicates to the hub.
+Some quality attributes decide the architecture before anyone compares products. Take the need "each site keeps working during a long network split," for a store that must keep one consistent copy of each message. Many databases and message clusters use majority consensus: they need a **quorum**, a majority of their members, to accept writes. Stretched across sites, such a store splits badly: the sites on the minority side lose quorum and stop accepting writes. For the majority-consensus store considered here, the requirement rules out a stretched cluster, and the design becomes one independent cluster per site, each with its own local write authority, that replicates to the hub. Not every store works this way: some replicate with several writers and tunable consistency, and keep accepting writes on both sides of a split at the cost of conflicts to resolve afterward. Compare the data loss, conflict resolution and consistency trade-offs of each design before you generalize the choice.
 
 Record that decision with its reason and a **reopen trigger**, the condition that makes the team look at it again: "reopen if sites get two independent links with an agreed outage limit under 5 minutes."
 
@@ -200,7 +200,7 @@ A trade study records why you chose one option, so the reasoning survives the me
 
 ### Screen Options Against Hard Requirements First
 
-Some requirements are pass or fail. An option that fails one is out, however well it scores elsewhere, so screen first and score only what passes. In the message store example, five options were proposed: a cluster stretched across all sites, a hosted service in a central region, and three ways to run an independent store at each site. The network split requirement removes the stretched cluster (it loses quorum) and the central service (sites cannot reach it during a split). Three options remain: A, a three-node cluster per site; B, one node plus a warm standby (a second node kept up to date that takes over when the first fails); and C, two nodes plus a witness (a small third member that only votes, so the pair keeps quorum when one node stops).
+Some requirements are pass or fail. An option that fails one is out, however well it scores elsewhere, so screen first and score only what passes. In the message store example, five options were proposed: a cluster stretched across all sites, a hosted service in a central region, and three ways to run an independent store at each site. The network split requirement removes the stretched majority-consensus cluster (its minority sites lose quorum) and the central service (sites cannot reach it during a split). Three options remain: A, a three-node cluster per site; B, one node plus a warm standby (a second node kept up to date that takes over when the first fails); and C, two nodes plus a witness (a small third member that only votes, so the pair keeps quorum when one node stops).
 
 ### Define and Weight the Criteria
 
@@ -216,10 +216,11 @@ Take criteria from the quality attributes and constraints. Agree on the weights,
 
 ### Score the Options: A Worked Example
 
-Score each option from 1 (poor) to 5 (best) on each criterion, with one sentence of evidence per score. Formula: `total = sum(weight x score)` and `normalized = total / sum(weights)`, which keeps the result on the 1 to 5 scale.
+Score each option from 1 (poor) to 5 (best) on each criterion, with one sentence of evidence per score. The scores below are teaching assumptions for hypothetical designs, not measurements; their basis follows the table. Formula: `total = sum(weight x score)` and `normalized = total / sum(weights)`, which keeps the result on the 1 to 5 scale.
 
 | Criterion (Weight) | A: Three-Node Cluster | B: One Node and a Warm Standby | C: Two Nodes and a Witness |
 | --- | --- | --- | --- |
+| Screening: hard requirements (network split, REQ-002) | Pass | Pass | Pass |
 | Availability (30) | 5 | 3 | 4 |
 | Operating effort (25) | 3 | 4 | 3 |
 | Hardware cost (20) | 2 | 4 | 3 |
@@ -232,11 +233,17 @@ Score each option from 1 (poor) to 5 (best) on each criterion, with one sentence
 - B: 30 x 3 + 25 x 4 + 20 x 4 + 15 x 2 + 10 x 3 = 90 + 100 + 80 + 30 + 30 = 330
 - C: 30 x 4 + 25 x 3 + 20 x 3 + 15 x 4 + 10 x 3 = 120 + 75 + 60 + 60 + 30 = 345
 
-Option A wins with 380.
+Option A wins with 380. The basis for each assumed score:
+
+- **Availability**: A keeps writing with any one node stopped (5); C keeps quorum through the witness but stops after a second loss (4); B pauses writes while the standby takes over (3).
+- **Operating effort**: B has one active node to run (4); A and C both run quorum members (3).
+- **Hardware cost**: B and C need two full nodes, and C adds a small witness (4 and 3); A needs three full nodes (2).
+- **Recovery time**: A and C rebuild a lost member while still serving (5 and 4, C with less spare capacity); B must rebuild its standby with a full copy (2).
+- **Upgrade effort**: A upgrades one node at a time with no failover (4); B and C need a failover or a degraded window (3).
 
 ### Check Whether the Winner Holds When Weights Change
 
-A **sensitivity check** asks how far a weight must move before another option ties or wins. If a small change flips the result, the decision is close: say so and collect better evidence. Change one weight at a time and keep the others fixed. For hardware cost, A scores 2 and B scores 4, so each extra point of weight x adds 2 to A and 4 to B. B ties when 380 + 2x = 330 + 4x, which gives x = 50 / 2 = 25: at a weight of 45, both totals are 430. The [trade study calculator](#run-the-trade-study-calculator) runs the same check for every criterion. B ties or wins only if availability falls from 30 to 5, operating effort rises from 25 to 75, or hardware cost rises from 20 to 45. No weight for recovery time or upgrade effort from 0 to 100 changes the winner. Every flip needs a change of 25 points or more, so the choice of A holds.
+A **sensitivity check** asks how far a weight must move before another option ties or wins. If a small change flips the result, the decision is close: say so and collect better evidence. Change one weight at a time and keep the others fixed. For hardware cost, A scores 2 and B scores 4, so each extra point of weight x adds 2 to A and 4 to B. B ties when 380 + 2x = 330 + 4x, which gives x = 50 / 2 = 25: at a weight of 45, both totals are 430. The [trade study calculator](#run-the-trade-study-calculator) runs the same check for every criterion. B ties or wins only if availability falls from 30 to 5, operating effort rises from 25 to 75, or hardware cost rises from 20 to 45. No weight for recovery time or upgrade effort from 0 to 100 changes the winner. Every flip needs a change of 25 points or more, so the ranking is not sensitive to any single weight. That check holds the scores fixed and changes one weight at a time. It does not test uncertain scores, several weights changing together, or whether A suits the sites in operation, so record those limits with the decision.
 
 ### Record the Result as a Decision
 
@@ -373,7 +380,7 @@ The US Department of Defense Systems Engineering Guidebook calls these reviews e
 
 | Review | Entry Criteria | Exit Criteria |
 | --- | --- | --- |
-| Requirements | Each requirement has an ID, "shall", a number and a method; the traceability check passes | No open "cannot test" items; stakeholders agree their needs are covered |
+| Requirements | Each requirement has an ID, "shall", a pass or fail criterion (with a number and unit when quantitative) and a method; the traceability check passes | No open "cannot test" items; stakeholders agree their needs are covered |
 | Design | ADRs for key decisions, ICDs for cross-team interfaces, FMEA for stateful parts, risk register | Every requirement assigned to a component; top risks have owners |
 | Test readiness | Acceptance table final; test environment matches the product baseline | Approval to start, with known deviations listed |
 
@@ -391,7 +398,7 @@ The checklist: Does each requirement in scope have a verification method? Is eve
 
 ### Invite Reviewers Who Try to Break the Design
 
-A review where everyone agrees has found nothing. Give one or two reviewers the explicit job of breaking the design: one looks for failures (this node, link or certificate is gone; now what?), another for security and operations problems. Record each issue and what changed in the design because of it. That record shows the review did work and tells the next engineer why the design looks the way it does. [PR Review](/docs/pr_review/) applies the same habit to code.
+Agreement alone does not show how hard a review looked. Give one or two reviewers the explicit job of breaking the design: one looks for failures (this node, link or certificate is gone; now what?), another for security and operations problems. Record each issue and what changed in the design because of it, or why the team decided no change was needed. That record shows what the review covered and tells the next engineer why the design looks the way it does. [PR Review](/docs/pr_review/) applies the same habit to code.
 
 ## Track Risks in a Short Register
 
@@ -437,7 +444,7 @@ Systems engineering is a practice, not software, so Helm, Kubernetes manifests a
 | `systems/test_inventory.txt` | The tests that exist, collected from the test runner |
 | `systems/trade_site_store.json` | Criteria, weights and scores for one trade study |
 | `systems/fmea_backup.csv` | The FMEA worksheet for the backup job |
-| `scripts/check_trace.py` | Fails when a requirement is untestable or traces to nothing |
+| `scripts/check_trace.py` | Structural traceability check: fails on missing fields, vague wording or missing evidence |
 | `scripts/trade_study.py` | Weighted totals and the sensitivity check |
 | `scripts/fmea.py` | Sorted RPNs with high-severity rows flagged |
 
@@ -449,21 +456,33 @@ $ mkdir -p systems scripts
 
 ### Write the Requirements File
 
-Each row is one requirement. `method` holds one of the four verification methods. `evidence` holds test names for the test method, or a document path for the other three; separate several entries with semicolons, and quote a field that contains a comma. Save this as `systems/requirements.csv`:
+Each row is one requirement. `method` holds one of the four verification methods. `evidence` holds full pytest node IDs for the test method, or a repository-relative document path for the other three; separate several entries with semicolons, and quote a field that contains a comma. A node ID without a `[parameter]` suffix covers every parametrized case of that test. Save this as `systems/requirements.csv`:
 
 ```text
 id,need,text,method,evidence
-REQ-001,NEED-1,The site store shall deliver messages between clients at the same site while the link to the hub is down.,test,test_local_delivery_during_partition
-REQ-002,NEED-1,The site store shall accept writes with any one of its three nodes stopped.,test,test_writes_with_one_node_down
-REQ-003,NEED-1,The site store shall deliver 95 percent of messages to a site client within 500 ms at 2000 messages per second.,test,test_delivery_latency_p95
-REQ-004,NEED-1,The site store shall forward all messages queued during a link outage of up to 24 hours within 2 hours after the link returns.,test,test_backlog_drain_after_outage
-REQ-005,NEED-3,The site cluster shall refuse to start a container image that has no valid signature from the release key.,test,test_unsigned_image_rejected
+REQ-001,NEED-1,The site store shall deliver messages between clients at the same site while the link to the hub is down.,test,tests/test_partition.py::test_local_delivery_during_partition
+REQ-002,NEED-1,The site store shall accept writes with any one of its three nodes stopped.,test,tests/test_availability.py::test_writes_with_one_node_down
+REQ-003,NEED-1,The site store shall deliver 95 percent of messages to a site client within 500 ms at 2000 messages per second.,test,tests/test_performance.py::test_delivery_latency_p95
+REQ-004,NEED-1,The site store shall forward all messages queued during a link outage of up to 24 hours within 2 hours after the link returns.,test,tests/test_partition.py::test_backlog_drain_after_outage
+REQ-005,NEED-3,The site cluster shall refuse to start a container image that has no valid signature from the release key.,test,tests/test_admission.py::test_unsigned_image_rejected
 REQ-006,NEED-2,The site store disks shall hold 7 days of messages at the planned peak write rate with 25 percent of capacity free.,analysis,docs/analysis/disk_sizing.md
 REQ-007,NEED-2,The operations runbook shall contain a procedure to replace a failed store node.,inspection,docs/reviews/runbook_inspection.md
 REQ-008,NEED-2,The node replacement procedure shall restore a three-node site store to full redundancy within 60 minutes.,demonstration,docs/evidence/node_replacement_demo.md
 ```
 
-The test inventory lists the tests that exist; with pytest, `pytest --collect-only -q` prints one test ID per line. Save this example as `systems/test_inventory.txt`:
+The check requires the three evidence documents the non-test rows name. Create them with real content; for the example, create the directories:
+
+```console
+$ mkdir -p docs/analysis docs/reviews docs/evidence
+```
+
+Then create empty placeholder files so the example runs:
+
+```console
+$ touch docs/analysis/disk_sizing.md docs/reviews/runbook_inspection.md docs/evidence/node_replacement_demo.md
+```
+
+The test inventory lists the tests that exist, as full node IDs; with pytest, `pytest --collect-only -q` prints one node ID per line. [Run the Checks in CI](#run-the-checks-in-ci) generates it in the pipeline. Save this example as `systems/test_inventory.txt`:
 
 ```text
 tests/test_partition.py::test_local_delivery_during_partition
@@ -475,23 +494,31 @@ tests/test_admission.py::test_unsigned_image_rejected
 
 ### Write the Traceability Check
 
-The check fails on a duplicate ID, a missing need, a missing "shall", a vague word, an unknown method, and missing or broken evidence. It warns about tests that trace to no requirement. Save this as `scripts/check_trace.py`:
+The check is structural. It fails on wrong columns, an empty file, an empty or duplicate ID, a need that is not a need ID, a missing "shall", a vague word, an unknown method, a test node ID that is not in the inventory, and an evidence file that does not exist. It warns about tests that trace to no requirement. It compares full node IDs, so two tests with the same name in different files or classes stay separate. Passing proves only that the structure is complete. It does not prove that a requirement is testable in practice, that the evidence shows it is met, or that any test passed: a person reviews the acceptance criteria and the evidence content, and the verification results come from the test runs themselves. Run it from the repository root. Save this as `scripts/check_trace.py`:
 
 ```python
 #!/usr/bin/env python3
-"""Check that every requirement is testable and traces to evidence.
+"""Check the structure of requirement traceability.
 
 Usage: check_trace.py REQUIREMENTS_CSV TEST_INVENTORY
 
-REQUIREMENTS_CSV columns: id, need, text, method, evidence.
-TEST_INVENTORY holds one collected test per line, for example the
-output of `pytest --collect-only -q`. Exit status 1 means errors.
+Run it from the repository root. REQUIREMENTS_CSV columns: id, need,
+text, method, evidence. TEST_INVENTORY holds one collected pytest node ID
+per line, for example the output of `pytest --collect-only -q`.
+A test evidence entry is a full node ID; an entry without a [parameter]
+suffix covers every parametrized case of that test. Evidence for the
+other methods is a repository-relative file path that must exist.
+Passing proves structure only, not that any requirement is met.
+Exit status 1 means errors.
 """
 import csv
+import os
 import re
 import sys
 
+COLUMNS = ["id", "need", "text", "method", "evidence"]
 METHODS = {"test", "analysis", "inspection", "demonstration"}
+NEED_ID = re.compile(r"^NEED-\d+$")
 VAGUE = re.compile(
     r"\b(fast|quick|quickly|easy|user-friendly|adequate|appropriate"
     r"|as needed|flexible|etc|and/or)\b",
@@ -500,20 +527,28 @@ VAGUE = re.compile(
 
 
 def load_inventory(path):
-    """Return test names; 'tests/x.py::test_a' becomes 'test_a'."""
+    """Return the full node IDs, such as 'tests/x.py::TestY::test_a[1]'."""
     with open(path, encoding="utf-8") as handle:
         lines = [line.strip() for line in handle]
-    return {line.split("::")[-1] for line in lines
+    return {line for line in lines
             if line and not line.startswith("#") and "::" in line}
 
 
-def main(req_path, inv_path):
-    tests = load_inventory(inv_path)
+def matching_tests(entry, tests):
+    """Return the node IDs an evidence entry covers."""
+    return {t for t in tests if t == entry or t.split("[")[0] == entry}
+
+
+def check_rows(rows, tests):
     errors, traced, seen = [], set(), set()
-    with open(req_path, newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-    for row in rows:
+    if not rows:
+        errors.append("the requirements file has no rows")
+    for number, raw in enumerate(rows, start=2):
+        row = {c: (raw.get(c) or "") for c in COLUMNS}
         rid = row["id"].strip()
+        if not rid:
+            errors.append(f"line {number}: empty requirement ID")
+            rid = f"line {number}"
         text = row["text"].strip()
         method = row["method"].strip().lower()
         evidence = [e.strip() for e in row["evidence"].split(";")
@@ -521,8 +556,9 @@ def main(req_path, inv_path):
         if rid in seen:
             errors.append(f"{rid}: duplicate requirement ID")
         seen.add(rid)
-        if not row["need"].strip():
-            errors.append(f"{rid}: no stakeholder need")
+        if not NEED_ID.match(row["need"].strip()):
+            errors.append(f"{rid}: need '{row['need'].strip()}' is not a "
+                          "need ID such as NEED-1")
         if " shall " not in f" {text} ":
             errors.append(f"{rid}: no 'shall' in the requirement text")
         for word in sorted({m.lower() for m in VAGUE.findall(text)}):
@@ -532,13 +568,30 @@ def main(req_path, inv_path):
                           + ", ".join(sorted(METHODS)))
         if not evidence:
             errors.append(f"{rid}: no verification evidence")
-        if method == "test":
-            for name in evidence:
-                if name in tests:
-                    traced.add(name)
+        for entry in evidence:
+            if method == "test":
+                found = matching_tests(entry, tests)
+                if found:
+                    traced |= found
                 else:
-                    errors.append(f"{rid}: test '{name}' is not in "
+                    errors.append(f"{rid}: test '{entry}' is not in "
                                   "the test inventory")
+            elif method in METHODS and not os.path.isfile(entry):
+                errors.append(f"{rid}: evidence file '{entry}' does "
+                              "not exist")
+    return errors, traced
+
+
+def main(req_path, inv_path):
+    tests = load_inventory(inv_path)
+    with open(req_path, newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames != COLUMNS:
+            print(f"ERROR   columns are {reader.fieldnames}, "
+                  f"expected {COLUMNS}")
+            return 1
+        rows = list(reader)
+    errors, traced = check_rows(rows, tests)
     orphans = sorted(tests - traced)
     for err in errors:
         print(f"ERROR   {err}")
@@ -557,27 +610,29 @@ if __name__ == "__main__":
 
 ### Run the Traceability Check
 
-Run the check against the good example. It exits 0:
+Run the check against the good example from the repository root. It exits 0:
 
 ```console
 $ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory.txt
 8 requirements, 5 tests, 0 errors, 0 warnings
 ```
 
-To see what it catches, copy both files to a `bad/` directory and make four common mistakes: rewrite REQ-003 as "The site store shall be fast under load.", point REQ-005 at a renamed test, `test_unsigned_image_blocked`, set REQ-007's method to `review`, and empty REQ-008's evidence. Add an untraced test to the inventory, `tests/test_metrics.py::test_dashboard_loads`. Run the check on the copy:
+To see what it catches, copy both files to a `bad/` directory and make five common mistakes: rewrite REQ-003 as "The site store shall be fast under load.", point REQ-005 at a renamed test, `tests/test_admission.py::test_unsigned_image_blocked`, point REQ-006 at a misspelled path, `docs/analysis/disk_size.md`, set REQ-007's method to `review`, and empty REQ-008's evidence. Add two untraced tests to the inventory: `tests/test_metrics.py::test_dashboard_loads`, and `tests/test_legacy.py::test_local_delivery_during_partition`, which has the same name as a traced test in another file. Run the check on the copy:
 
 ```console
 $ python3 scripts/check_trace.py bad/requirements.csv bad/test_inventory.txt
 ERROR   REQ-003: vague word 'fast' cannot be tested
-ERROR   REQ-005: test 'test_unsigned_image_blocked' is not in the test inventory
+ERROR   REQ-005: test 'tests/test_admission.py::test_unsigned_image_blocked' is not in the test inventory
+ERROR   REQ-006: evidence file 'docs/analysis/disk_size.md' does not exist
 ERROR   REQ-007: method 'review' is not one of analysis, demonstration, inspection, test
 ERROR   REQ-008: no verification evidence
-WARNING test 'test_dashboard_loads' traces to no requirement
-WARNING test 'test_unsigned_image_rejected' traces to no requirement
-8 requirements, 6 tests, 4 errors, 2 warnings
+WARNING test 'tests/test_admission.py::test_unsigned_image_rejected' traces to no requirement
+WARNING test 'tests/test_legacy.py::test_local_delivery_during_partition' traces to no requirement
+WARNING test 'tests/test_metrics.py::test_dashboard_loads' traces to no requirement
+8 requirements, 7 tests, 5 errors, 3 warnings
 ```
 
-It exits 1, so a CI job that runs it fails. The last warning shows a common pattern: when a requirement points to a renamed test, the real test also shows up as untraced.
+It exits 1, so a CI job that runs it fails. The first warning shows a common pattern: when a requirement points to a renamed test, the real test also shows up as untraced. The second shows why the check keeps full node IDs: compared by name alone, the legacy test would collapse into the traced one and hide.
 
 ### Run the Trade Study Calculator
 
@@ -806,7 +861,7 @@ F-6 ranks last by RPN and is flagged by severity, which is why the flag exists.
 
 ### Run the Checks in CI
 
-Run the traceability check in the pipeline that runs your tests. First write the inventory in the job:
+Run the traceability check in the pipeline that runs your tests. First write the inventory in the job. Let the job stop if this command fails: pytest exits non-zero on a collection error, and a test that fails to collect is missing from the inventory:
 
 ```console
 $ pytest --collect-only -q > systems/test_inventory.txt
@@ -826,7 +881,7 @@ Each entry names the symptom, the likely causes, how to tell them apart, and the
 
 ### Nobody Can Say How to Test a Requirement
 
-**Cause**: the requirement has no number, holds two ideas, or describes an activity or a solution. Less often, only analysis or demonstration can verify it and nobody chose a method.
+**Cause**: the requirement has no pass or fail criterion (or no number for a quantitative property), holds two ideas, or describes an activity or a solution. Less often, only analysis or demonstration can verify it and nobody chose a method.
 
 **Tell them apart**: run the traceability check. A vague word or a missing "shall" points to the wording; a missing or unknown method points to the method.
 
@@ -834,7 +889,7 @@ Each entry names the symptom, the likely causes, how to tell them apart, and the
 $ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory.txt
 ```
 
-**Fix**: rewrite it with a number, a unit and a condition, one idea per row ([Write a Testable Requirement](#write-a-testable-requirement)). If no test is practical, choose analysis, inspection or demonstration and name the evidence. If nobody can say what counts as passing, take it back to the stakeholder as a need.
+**Fix**: rewrite it with a pass or fail criterion and a condition, one idea per row, adding a number and unit when the property is quantitative ([Write a Testable Requirement](#write-a-testable-requirement)). If no test is practical, choose analysis, inspection or demonstration and name the evidence. If nobody can say what counts as passing, take it back to the stakeholder as a need.
 
 ### Integration Fails at the End Because Interfaces Were Never Written Down
 
@@ -848,7 +903,7 @@ $ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory
 
 **Cause**: weights were set or changed after someone saw the scores, criteria were written to describe one option, or strong options were never included.
 
-**Tell them apart**: read the history of the input file. Weights that changed after the scores were added mean the result was tuned.
+**Tell them apart**: read the history of the input file. Weights that changed after the scores were added need an explanation: new evidence can justify a change, and an unexplained change is a sign the result was tuned.
 
 ```console
 $ git log --follow -p -- systems/trade_site_store.json
@@ -872,21 +927,21 @@ $ git log -1 --format='%cs %s' -- systems/fmea_backup.csv
 
 **Cause**: with no entry criteria, reviewers meet the design in the meeting and either approve to save time or block because they cannot judge it. With no exit criteria, every opinion becomes a condition.
 
-**Tell them apart**: read the last few review records. If none recorded a design change, reviews approve without checking. If most ended with "review again" and no conditions, they block without deciding.
+**Tell them apart**: read the last few review records and check what each covered. Records that list no issues, no rationale and no design change are a prompt to look at review coverage; a sound design can pass, so look for the recorded reasoning rather than for changes. If most ended with "review again" and no conditions, they block without deciding.
 
-**Fix**: send the design two working days ahead, use the checklist in [A One-Hour Design Review](#a-one-hour-design-review), sort issues into fix before build, fix during build or accepted risk, assign reviewers whose job is to break the design, and record what changed.
+**Fix**: send the design two working days ahead, use the checklist in [A One-Hour Design Review](#a-one-hour-design-review), sort issues into fix before build, fix during build or accepted risk, assign reviewers whose job is to break the design, and record what changed or why nothing needed to.
 
 ### The Documents No Longer Match the System
 
 **Cause**: requirements, ICDs and design documents live in a wiki or shared drive, so code changes never touch them.
 
-**Tell them apart**: compare recent changes to the code with recent changes to the documents that describe it. Many commits under `src/` and none under `docs/icd/` mean the documents have drifted.
+**Tell them apart**: compare recent changes to the code with recent changes to the documents that describe it. Many commits under `src/` and none under `docs/icd/` are a prompt to check, not proof of drift, because implementation-only changes can leave an interface as it was. Compare the interface's actual behavior with what the document says.
 
 ```console
 $ git log --since="90 days ago" --oneline -- src/ docs/icd/
 ```
 
-**Fix**: move the documents into the repository next to the code, in plain text, add them to the code owners file, and require a document change in the same pull request as an interface or requirement change. Make the traceability check a required CI gate so at least the requirements cannot drift from the tests.
+**Fix**: move the documents into the repository next to the code, in plain text, add them to the code owners file, and require a document change in the same pull request as any change to an interface or requirement. Make the traceability check a required CI gate so at least the requirements cannot drift from the tests.
 
 ## Quick Reference
 
@@ -900,13 +955,13 @@ $ git log --since="90 days ago" --oneline -- src/ docs/icd/
 
 | Item | Remember |
 | --- | --- |
-| Requirement wording | "shall" = requirement, "will" = fact, "should" = goal; one idea, a number, a condition |
+| Requirement wording | "shall" = requirement, "will" = fact, "should" = goal; one idea, a pass or fail criterion (a number and unit when quantitative), a condition |
 | Verification methods | Test, analysis, inspection, demonstration |
 | Baselines | Functional (requirements), allocated (per component), product (exact built versions) |
 | Review gates | SRR, PDR, CDR, TRR, each with entry and exit criteria |
 | RPN rule | Sort by RPN; act on every severity 9 or 10 whatever its RPN |
 
-Check that every requirement traces to evidence:
+Check the structure of requirement traceability:
 
 ```console
 $ python3 scripts/check_trace.py systems/requirements.csv systems/test_inventory.txt

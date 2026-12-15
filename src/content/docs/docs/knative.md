@@ -76,7 +76,7 @@ Use these rules to pick one:
 - Choose **Contour** when the cluster already uses it for every other Ingress and you do not want two ingress controllers.
 - Choose **Kourier** when Knative is the only reason the cluster needs a networking layer. This is the common case in a lab or a cluster that runs only Knative.
 
-Whichever layer you choose, the `ingress-class` key in the `config-network` ConfigMap tells Knative which one to use. Its default value names Istio, so you must set it for any other layer. If a cluster has two networking layers installed, Knative ignores the one that `ingress-class` does not name.
+Whichever layer you choose, the `ingress-class` key in the `config-network` ConfigMap tells Knative which one to use. Its default value names Istio, so you must set it for any other layer. The ConfigMap supplies the default ingress class; an individual Service can select another installed networking layer with its `networking.knative.dev/ingress.class` annotation. When you diagnose routing, inspect both the cluster default and the affected Service.
 
 ### On Kubernetes With The Knative Operator
 
@@ -397,17 +397,25 @@ Two rules apply to this list:
 - The `percent` values must add up to 100, or Knative rejects the update. Knative does not adjust a partial split for you.
 - A `tag` creates an extra hostname for that one target, in the form `<tag>-<route>.<namespace>.<domain>`. In this lab that is `canary-hello.pfm-knative.example.com`. A target with `percent: 0` and a tag is the usual way to test a Revision before it gets any live traffic.
 
-Prove the split through the same port-forward. The `Server` response header shows the nginx version, which differs between the two Revisions. This loop sends ten requests:
+Prove the split through the same port-forward. The nginx version in the `Server` response header differs between the two Revisions, but by default Kourier's Envoy gateway replaces that header with its own, so every response says `envoy`. Tell Kourier to pass the application's `Server` header through:
 
 ```console
-$ for i in $(seq 1 10); do curl -sI -H "Host: hello.pfm-knative.example.com" http://127.0.0.1:8080 | grep ^Server; done
+$ kubectl patch configmap/config-kourier --namespace knative-serving --type merge --patch '{"data":{"disable-envoy-server-header":"true"}}'
+```
+
+After an Operator install, set the same key under `spec.config.kourier` in the `KnativeServing` object instead, so the Operator keeps it. Give the gateway a few seconds to pick up the change. HTTP header names are case-insensitive, so the commands below match `server:` with `grep -i`. This loop sends ten requests:
+
+```console
+$ for i in $(seq 1 10); do curl -sI -H "Host: hello.pfm-knative.example.com" http://127.0.0.1:8080 | grep -i '^server:'; done
 ```
 
 About eight lines show `nginx/1.29.8` and about two show `nginx/1.27.5`; with only ten requests, the count varies. Prove that the tagged URL always reaches the second Revision:
 
 ```console
-$ curl -sI -H "Host: canary-hello.pfm-knative.example.com" http://127.0.0.1:8080 | grep ^Server
+$ curl -sI -H "Host: canary-hello.pfm-knative.example.com" http://127.0.0.1:8080 | grep -i '^server:'
 ```
+
+If every line still says `envoy`, the gateway has not applied the setting; check it before you trust the count. For your own canaries, prefer a marker the application controls, such as a version field in the response body, over a header a gateway can rewrite.
 
 To return to the default behavior, where each new Revision takes all traffic as soon as it is ready, replace the `traffic` list with one entry:
 
@@ -676,16 +684,24 @@ Record the pod state first, so you can compare it after the upgrade:
 $ kubectl get pods -n knative-serving
 ```
 
-With plain manifests, apply every file you installed again at the next minor version: `serving-core.yaml`, `eventing-core.yaml`, `in-memory-channel.yaml`, `mt-channel-broker.yaml` and Kourier's `kourier.yaml`, all at the same tag. The core files include the CRDs. This command upgrades Serving core; replace `<next-version>` with the release you are upgrading to, in the same form as `1.24.2`:
+With plain manifests, apply every file you installed again at a compatible release in the next minor series. Serving, Eventing and Kourier are released from separate repositories and do not always publish the same patch tag; the install section, for example, uses Serving and Kourier 1.24.2 with Eventing 1.24.1. Choose the published patch tag for each component separately, and check each release's files and upgrade notes before you apply the first component:
+
+| Component | Files | Version Placeholder |
+| --- | --- | --- |
+| Serving | `serving-core.yaml` | `<serving-version>` |
+| Eventing | `eventing-core.yaml`, `in-memory-channel.yaml`, `mt-channel-broker.yaml` | `<eventing-version>` |
+| Kourier | `kourier.yaml` | `<kourier-version>` |
+
+The core files include the CRDs. This command upgrades Serving core; replace `<serving-version>` with the Serving release you are upgrading to, in the same form as `1.24.2`:
 
 ```console
-$ kubectl apply -f https://github.com/knative/serving/releases/download/knative-v<next-version>/serving-core.yaml
+$ kubectl apply -f https://github.com/knative/serving/releases/download/knative-v<serving-version>/serving-core.yaml
 ```
 
 When the release notes say a resource moved to a new API version, run the post-install jobs from the same release. They migrate stored objects to the new version. The jobs use generated names, so you must use `kubectl create`; `kubectl apply` refuses them:
 
 ```console
-$ kubectl create -f https://github.com/knative/serving/releases/download/knative-v<next-version>/serving-post-install-jobs.yaml
+$ kubectl create -f https://github.com/knative/serving/releases/download/knative-v<serving-version>/serving-post-install-jobs.yaml
 ```
 
 Eventing publishes the equivalent file, `eventing-post-install.yaml`, in its release. Confirm that each job completed before you move to the next version:
@@ -856,7 +872,7 @@ $ kubectl get knativeserving,knativeeventing -A
 
 Knative Serving is worth its extra objects when a workload is idle most of the time or receives traffic in bursts, and an occasional cold start of a few hundred milliseconds to a few seconds is acceptable.
 
-A plain Kubernetes Deployment with a HorizontalPodAutoscaler (HPA), covered in [the Kubernetes manual](/docs/kubernetes/#scaling), is simpler to run and has no cold starts. It also never scales below the minimum you set, so it always uses some CPU and memory. If the smallest useful pod count for a workload is zero, Knative's Revision and activator model is worth it. If it is one, a Deployment and an HPA do the same job with one less control plane to run. If the work arrives from a queue rather than as HTTP requests, [KEDA](/docs/keda/) can scale an ordinary Deployment to zero based on queue length.
+A plain Kubernetes Deployment with a HorizontalPodAutoscaler (HPA), covered in [the Kubernetes manual](/docs/kubernetes/#scaling), is simpler to run, and with at least one ready replica it never wakes the whole service from zero. New replicas still take time to start and pass readiness checks during a scale-out, a replacement or a rollout, so compare the warm capacity and request buffering your workload needs. A Deployment also never scales below the minimum you set, so it always uses some CPU and memory. If the smallest useful pod count for a workload is zero, Knative's Revision and activator model is worth it. If it is one, a Deployment and an HPA do the same job with one less control plane to run. If the work arrives from a queue rather than as HTTP requests, [KEDA](/docs/keda/) can scale an ordinary Deployment to zero based on queue length.
 
 Knative is also close to a managed function-as-a-service (FaaS) platform: both scale code to zero and cost little while idle. The difference is who runs the infrastructure. With a FaaS platform you run none of it. With Knative you run a Kubernetes cluster, a networking layer and the Serving or Eventing controllers all the time, even when every Revision is at zero. Choose Knative when you need it to run the same way on any Kubernetes cluster, and you accept running that infrastructure yourself.
 

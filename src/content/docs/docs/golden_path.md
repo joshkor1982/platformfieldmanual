@@ -408,7 +408,7 @@ Four design choices in this file matter more than the rest:
 - **No job asks for more permissions than the caller grants.** A called workflow can keep or lower the `GITHUB_TOKEN` permissions its caller grants, never raise them. The `build` and `sign` jobs inherit the caller's grant, and `deploy-dev` lowers it to `contents: read`, because it writes with a separate token.
 - **The image is built once and pushed after it passes.** Unit tests, the integration test, the scan and the SBOM all run against the one local image. Only then does the job push it, and the digest the registry reports becomes the job's output.
 - **Pull requests stop before the push.** With `publish: false`, the run builds, tests and scans, then ends. Code from a pull request never reaches the registry.
-- **The deploy is a Git commit, not a cluster call.** `deploy-dev` gets a token from a GitHub App that can write to one repository for one hour. It updates the dev overlay through the GitHub contents API rather than `git push`. GitHub signs commits that an app creates through the API, so the environment repository can require signed commits.
+- **The deploy is a Git commit, not a cluster call.** `deploy-dev` gets a token from a GitHub App that can write to one repository for one hour. It updates the dev overlay through the GitHub contents API rather than `git push`. GitHub signs commits that an app creates through the API, so the environment repository can require signed commits. A direct commit to `main` does not satisfy a required pull request, so [Stage 1](#stage-1-commit-and-pull-request) explains how the environment repository's rules account for it.
 
 ### Write the Caller Workflow
 
@@ -650,7 +650,7 @@ jobs:
         with:
           cosign-release: v3.1.6
 
-      - name: Read the digest that passed the previous environment
+      - name: Read the digest the previous environment's overlay names
         id: src
         run: |
           echo "image=$(yq '.images[0].newName' "envs/$SOURCE/kustomization.yaml")" >> "$GITHUB_OUTPUT"
@@ -862,10 +862,10 @@ Verify the SBOM attestation the same way:
 $ cosign verify-attestation --key cosign.pub --insecure-ignore-tlog --type spdxjson "localhost:5000/hello@$DIGEST"
 ```
 
-Now prove why the path never rebuilds. Build the same commit again without the cache, under another tag:
+Now see why the path never rebuilds. Build the same commit again without the cache, with the same build argument and label, under another tag:
 
 ```console
-$ docker build --no-cache --build-arg VERSION="$(git rev-parse HEAD)" --tag localhost:5000/hello:rebuilt .
+$ docker build --no-cache --build-arg VERSION="$(git rev-parse HEAD)" --label org.opencontainers.image.revision="$(git rev-parse HEAD)" --tag localhost:5000/hello:rebuilt .
 ```
 
 Push it:
@@ -874,7 +874,7 @@ Push it:
 $ docker push localhost:5000/hello:rebuilt
 ```
 
-Verify the rebuilt image. The digest differs from the signed one, and verification fails with `no signatures found` and exit code 10:
+Verify the rebuilt image. Compare the digest in the command's output with `$DIGEST`. A build without fixed timestamps usually produces a different digest, and then verification fails with `no signatures found` and exit code 10. If the digests are equal, the build is reproducible and the existing signature applies, which is the goal of the reproducible-build steps in [Stage 2](#stage-2-build-once):
 
 ```console
 $ cosign verify --key cosign.pub --insecure-ignore-tlog "$(docker inspect --format '{{index .RepoDigests 0}}' localhost:5000/hello:rebuilt)"
@@ -918,7 +918,7 @@ To run the path for real, do the following in a test organization first. None of
 
 1. Push the three repositories. Tag the template `v1.2.0` and protect `v*` tags with a tag ruleset that blocks updates and deletion.
 2. If `platform-workflows` is private or internal, open its Settings, then Actions, then General, and under **Access** allow workflows in other repositories of the organization to use it.
-3. Create a GitHub App with **Contents: Read and write** permission, install it on `hello-deploy` only, and store its client ID as the `DEPLOY_APP_CLIENT_ID` variable and its private key as the `DEPLOY_APP_PRIVATE_KEY` secret.
+3. Create a GitHub App with **Contents: Read and write** permission, install it on `hello-deploy` only, and store its client ID as the `DEPLOY_APP_CLIENT_ID` variable and its private key as the `DEPLOY_APP_PRIVATE_KEY` secret. If `hello-deploy` requires pull requests on `main`, choose between a pull request flow and an App bypass as [Stage 1](#stage-1-commit-and-pull-request) describes.
 4. In `hello-deploy`, create the `staging` and `prod` environments with protection rules, as [Stage 8](#stage-8-promote-the-same-digest-to-staging-and-production) describes.
 5. Install Argo CD in each cluster ([Deploy Argo CD](/docs/argocd/#deploy-argo-cd)), give it read access to `hello-deploy`, and apply that cluster's Application once.
 6. Make the `check / build` status required on `hello`'s `main` branch, as [Stage 1](#stage-1-commit-and-pull-request) describes.
@@ -929,7 +929,7 @@ These steps are a lab starting point. Before production, store the GitHub App ke
 
 Every change starts as a pull request against `main`. This stage proves that a known person wrote the change, another person reviewed it, and the required checks passed on the exact commit that merges. The repository host enforces it, not the pipeline: a failing CI job is advice until a branch rule makes it required.
 
-Set these rules on `main` in every repository on the path, with a GitHub ruleset or classic branch protection:
+Set these rules on `main` in every application repository on the path, with a GitHub ruleset or classic branch protection:
 
 | Rule | Why the Path Needs It |
 | --- | --- |
@@ -941,6 +941,8 @@ Set these rules on `main` in every repository on the path, with a GitHub ruleset
 
 Jobs from a reusable workflow report their status as `<caller job> / <called job>`. In this setup the pull request check is `check / build`; copy the exact name from a pull request's checks list before you make it required. [Make the Gate Required on GitHub](/docs/executable_standards/#make-the-gate-required-on-github) in the Executable Standards manual shows the full ruleset as JSON and the `gh api` command that applies it. [Protect the Rules With CODEOWNERS](/docs/executable_standards/#protect-the-rules-with-codeowners) explains why the files that define the gate need their own owners. Commit signing is set up in [Sign Commits With an SSH Key](/docs/git/#sign-commits-with-an-ssh-key), and the review itself is the subject of [the Reviewing Pull Requests manual](/docs/pr_review/).
 
+The environment repository needs a decision of its own. `deploy-dev` and `promote.yml` commit directly to `main` through the contents API, and a rule that requires pull requests refuses those commits even from an app with write access; an API-generated signature satisfies the signing rule, not review or required checks. Choose one of two designs. Either change the jobs to open a pull request that passes the environment repository's own checks and code owners, and merge that pull request as the deploy. Or add the deploy GitHub App as the only bypass actor on the environment repository's ruleset, and accept that its commits skip pull request review, required checks and `CODEOWNERS`, so the GitHub Environment approvals in [Stage 8](#stage-8-promote-the-same-digest-to-staging-and-production) become the production control. Do not require the `check / build` status there: the environment repository never reports it.
+
 For private repositories, some of these rules depend on your GitHub plan, so confirm each one appears in the repository settings before you rely on it. [The GitLab manual](/docs/gitlab/) covers the equivalent protected-branch settings on GitLab.
 
 ## Stage 2: Build Once
@@ -951,7 +953,7 @@ The build stage turns one commit into one image and gives that image a name that
 
 **Deploy by digest.** A tag is still a pointer that someone can move. The digest, `sha256:...`, is the hash of the image manifest. The template records it from the push and every later stage uses `image@sha256:...`.
 
-**Never rebuild for a later environment.** A rebuild from the same commit can pick up newer packages and usually gets new timestamps, so it produces a new digest. The local validation above showed it: the rebuilt image had a different digest and no signature. If staging and production each rebuild, production runs an image that nobody tested.
+**Never rebuild for a later environment.** A rebuild from the same commit can pick up newer packages and usually gets new timestamps, so it produces a new digest. The local validation above shows how to check: a rebuilt image with a different digest has no signature. Promotion copies the tested digest, so the path does not depend on the build being reproducible. If staging and production each rebuild, production can run an image that nobody tested.
 
 **Pin the inputs.** Pin base images by digest, pin the toolchain version, and keep dependency lock files (`go.sum`, `package-lock.json`) in Git. Renovate or Dependabot then proposes updates as reviewed pull requests instead of the build picking them up silently.
 
@@ -989,7 +991,7 @@ Order the tests by cost: the fastest and most likely to fail run first, so a bro
 
 Scanning proves the image has no known vulnerability above your threshold that you could fix today. Published vulnerabilities carry a CVE (Common Vulnerabilities and Exposures) ID, such as `CVE-2026-00000`. The SBOM records what is inside the image, so that when a new vulnerability is published next month you can find every affected image without pulling it again.
 
-The template runs Trivy with `--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`. In words: fail on high and critical findings that have a fixed version available. A finding with no fix yet does not block, because the team cannot act on it; it still appears in the report. [Exit Codes and Pipeline Gates](/docs/trivy/#exit-codes-and-pipeline-gates) in the Trivy manual covers the filters and a second, report-only run that uploads every finding to GitHub's Security tab.
+The template runs Trivy with `--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`. In words: fail on high and critical findings that have a fixed version available. This gate omits unfixed findings from its report entirely. To track them, add a separate report-only scan without `--ignore-unfixed` and keep its output; [Exit Codes and Pipeline Gates](/docs/trivy/#exit-codes-and-pipeline-gates) in the Trivy manual covers the filters and shows such a run that uploads every finding to GitHub's Security tab. Not blocking on an unfixed finding is a risk decision: with no patched release, you can still remove the component, turn off the affected feature or apply another mitigation.
 
 **Exceptions have an owner and an end date.** When a finding must ship anyway, for example because the vulnerable code is never called, record it in `.trivyignore` with `exp:<date>`. Trivy reports it again from that date. Because `CODEOWNERS` assigns `.trivyignore` to the security team, every exception is a reviewed pull request. [Ignoring Findings](/docs/trivy/#ignoring-findings) shows the YAML form, which scopes an exception to one package and records the reason.
 
@@ -1046,7 +1048,9 @@ Use one approach per application. Two writers to the same overlay produce commit
 
 ## Stage 8: Promote the Same Digest to Staging and Production
 
-Promotion moves a digest that passed one environment into the next. It proves three things: the digest is the one that already ran, the template signed it, and an authorized person approved the move. Promotion copies a digest. It never builds.
+Promotion moves a digest from one environment into the next. The workflow proves three things: the digest is the one the previous environment's overlay names, the template signed it, and an authorized person approved the move. Promotion copies a digest. It never builds.
+
+Reading the overlay does not prove that the previous environment deployed and verified that digest. In this workflow the approver supplies that evidence: before approving, check in Argo CD that the previous environment's Application synced the source revision with an operation phase of `Succeeded`, that its PostSync smoke test succeeded for that revision, and that the observation period passed without SLO alerts ([Stage 9](#stage-9-verify-in-production) shows the checks). To make the evidence automatic without giving CI cluster credentials, have the controller publish the result, or use a promotion controller such as Kargo, which promotes only Freight that an upstream Stage has verified.
 
 ### Promote With a Workflow and GitHub Environments
 
@@ -1058,7 +1062,7 @@ Configure the environments in `hello-deploy` under Settings, then Environments:
 | --- | --- | --- |
 | Required reviewers | Optional | Up to six people or teams; one approval releases the job |
 | Prevent self-review | Off | On: the person who started the promotion cannot approve it |
-| Wait timer | Off | For example 15 minutes, to watch staging after approval; allowed range 1 to 43,200 minutes (30 days) |
+| Wait timer | Off | For example 15 minutes; allowed range 1 to 43,200 minutes (30 days). The timer counts from the job's initial trigger, not from approval or from staging becoming healthy, so enforce the staging observation interval separately |
 | Deployment branches and tags | `main` | `main` |
 | Environment secrets | `DEPLOY_APP_PRIVATE_KEY` | `DEPLOY_APP_PRIVATE_KEY`, so the key is released only after approval |
 
@@ -1120,10 +1124,16 @@ A sync that finishes does not prove users are served. This stage checks, in orde
 $ kubectl rollout status deployment/hello -n hello-prod --timeout=5m
 ```
 
-2. **Argo CD health and sync.** Argo CD combines the health of every resource in the Application and the result of the PostSync smoke test. Wait for both:
+2. **Argo CD sync, health and operation.** These are three separate checks. Sync status compares the cluster with the desired state in Git, health aggregates the Application's resources (hooks such as the PostSync smoke test are not part of it), and the operation records how the last sync, including its hooks, ended. Wait for all three:
 
 ```console
-$ argocd app wait hello-prod --health --sync --timeout 300
+$ argocd app wait hello-prod --health --sync --operation --timeout 300
+```
+
+Waiting for the operation to finish does not check how it ended. Print the operation phase and the synced revision; require `Succeeded` and the revision you promoted, and treat `Failed` or `Error` as a failed deploy:
+
+```console
+$ kubectl get application hello-prod -n argocd -o jsonpath='{.status.operationState.phase} {.status.operationState.syncResult.revision}{"\n"}'
 ```
 
 3. **Smoke test.** The PostSync Job calls `/healthz` from inside the cluster after every sync. A real service adds one or two requests that exercise a dependency, such as a read from its database.
@@ -1259,15 +1269,15 @@ A golden path exists to make delivery faster and safer, so measure both. DORA, t
 
 | Metric | Definition | Where the Path Records It |
 | --- | --- | --- |
-| Change lead time | Time from a commit in version control to that change running in production | The commit time in `hello`, and the time of the `prod:` promotion commit that names that commit's digest |
-| Deployment frequency | Number of production deployments in a period | Commits to `envs/prod/kustomization.yaml` |
-| Failed deployment recovery time | Time to recover from a deployment that fails and needs immediate intervention | Time from a bad `prod:` commit to its revert |
-| Change fail rate | Share of deployments that need immediate intervention | Reverts and hotfixes divided by `prod:` commits |
+| Change lead time | Time from a commit in version control to that change running in production | The commit time in `hello`, joined to the time Argo CD reports that digest synced and healthy in production; the `prod:` promotion commit marks only the intended change |
+| Deployment frequency | Number of production deployments in a period | Completed production syncs in Argo CD's history for `hello-prod`; commits to `envs/prod/kustomization.yaml` count promotions, which a delayed or failed sync can outrun |
+| Failed deployment recovery time | Time to recover from a deployment that fails and needs immediate intervention | Time from the failed deployment to restored service in your SLO signals; the revert commit marks only when the fix was requested |
+| Change fail rate | Share of deployments that need immediate intervention | Reverts and hotfixes divided by completed production deployments |
 | Deployment rework rate | Share of deployments that are unplanned and caused by a production incident | Promotions linked to an incident |
 
 Older material names four metrics and calls the recovery measure "time to restore service." The current set replaces it with failed deployment recovery time and adds deployment rework rate. [The DORA Metrics](/docs/software_teams/#the-dora-metrics) in the Software Teams manual owns the definitions and pitfalls.
 
-Because every production change is a commit, the environment repository already holds the raw data. Count production deployments per day over the last 30 days:
+The environment repository holds the promotion record. Count promotion commits to production per day over the last 30 days. This is a useful activity measure, not deployment frequency, until you join each commit and digest to the controller's deployment records and your service's recovery signals:
 
 ```console
 $ git log --since='30 days ago' --format='%cs' -- envs/prod/kustomization.yaml | sort | uniq -c
@@ -1367,7 +1377,7 @@ Check whether the old pods start at all:
 $ kubectl get pods -n hello-prod
 ```
 
-`ImagePullBackOff` means the digest is gone: restore it from a backup registry or rebuild from the old commit as an emergency step, and fix the retention policy. Pods that run but fail on data point to a migration: roll forward with a fix instead, and adopt expand-then-contract migrations. Errors about missing settings point to configuration outside the overlay.
+`ImagePullBackOff` has several causes: a deleted digest, an invalid reference, missing registry credentials, or a network or TLS failure. Read the pull error in the pod's events with `kubectl describe pod`, and test access to the exact digest. Repair authentication, trust or connectivity when those failed. If the digest was deleted, restore it from a retained copy such as a backup registry, and fix the retention policy. Rebuild from the old commit, then re-sign and re-verify, only when no copy exists, and record that emergency change. Pods that run but fail on data point to a migration: roll forward with a fix instead, and adopt expand-then-contract migrations. Errors about missing settings point to configuration outside the overlay.
 
 ### A Template Change Broke Every Team
 
@@ -1409,7 +1419,8 @@ A 409 means another commit changed the file after the job read it, usually two m
 | Validate rendered manifests | `kustomize build envs/<env> \| docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.37.0 -` |
 | Compare two environments | `diff <(kustomize build envs/staging) <(kustomize build envs/prod)` |
 | Promote | `gh workflow run promote.yml --repo example-org/hello-deploy --field target=<staging or prod>` |
-| Wait for production health | `argocd app wait hello-prod --health --sync --timeout 300` |
+| Wait for production sync, health and operation | `argocd app wait hello-prod --health --sync --operation --timeout 300` |
+| Check the last sync's phase and revision | `kubectl get application hello-prod -n argocd -o jsonpath='{.status.operationState.phase} {.status.operationState.syncResult.revision}'` |
 | Production deploy history | `git log --format='%h %cs %s' -- envs/prod/kustomization.yaml` |
 | Roll back | `git revert --no-edit <sha>`, then push |
 | Package for an air gap | `zarf package create . --signing-key ./cosign.key --signing-key-pass <password> --confirm` |

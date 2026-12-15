@@ -159,7 +159,7 @@ $ rsync -avP --delete --exclude=logs/ src/ user@dst.example.org:/srv/data/
 
 ### Copy Between Two Local Paths
 
-When neither argument has a `host:` part, the copy is local. rsync then skips the delta transfer and copies whole files (`--whole-file` is the default for local transfers). That is correct and fast. `-z` and `--bwlimit` have no useful effect on a local copy, because there is no network link for them to act on.
+When neither argument has a `host:` part, the copy is local. rsync then skips the delta transfer and copies whole files (`--whole-file` is the default for local transfers). That is correct and fast. `-z` usually adds CPU work without helping a local copy. `--bwlimit` still works: it caps the rate of rsync's own data stream, which can reduce pressure on shared storage, but it does not limit every disk operation on the system.
 
 ## scp and sftp, in Brief
 
@@ -237,7 +237,7 @@ Set the level when the default uses too much CPU for your machine, or compresses
 $ rsync -avP -z --compress-level=1 src/ user@dst.example.org:/srv/data/
 ```
 
-When both ends run rsync 3.2.0 or later, they negotiate the algorithm: they pick the first one in the order zstd, lz4, zlib that both ends support. rsync also skips compression for files whose suffix marks them as already compressed (`.gz`, `.zst`, `.jpg`, `.mp4` and others; see `--skip-compress`). Compression saves a lot on text, logs and source trees. It saves nothing on JPEG, video, most container image layers, and anything already compressed with gzip or zstd.
+When both ends run rsync 3.2.0 or later, they negotiate the algorithm: they pick the first one in the order zstd, lz4, zlib that both ends support. Do not rely on filename suffixes to avoid recompressing data: the rsync manual states that `--skip-compress` currently has no effect, because no compression method supports per-file changes. Omit `-z` for an already-compressed dataset, or send compressible and compressed files as separate transfers with different settings. Compression saves a lot on text, logs and source trees. It saves nothing on JPEG, video, most container image layers, and anything already compressed with gzip or zstd.
 
 SSH can compress too (`ssh -C`). Do not combine it with rsync's `-z`: compressing data that is already compressed uses CPU and saves nothing.
 
@@ -326,10 +326,10 @@ $ sha256sum -c SHA256SUMS
 backup-2026-12-09.tar.gz: OK
 ```
 
-A mismatch prints `FAILED` for the file and exits nonzero, so a script can stop on it:
+A mismatch prints `FAILED` for the file and exits nonzero, so a script can stop on it. Keep the failure status when you add a message; a plain `|| echo` would make the line succeed. In a script, write the check like this:
 
-```console
-$ sha256sum -c SHA256SUMS || echo "transfer corrupt, do not proceed"
+```bash
+sha256sum -c SHA256SUMS || { echo "transfer corrupt, do not proceed" >&2; exit 1; }
 ```
 
 On macOS, `shasum -a 256` writes and checks the same manifest format (`shasum -a 256 -c SHA256SUMS`).
@@ -433,7 +433,7 @@ Some transfers cross a gap with no network at all: a site with no internet conne
 
 ### Write to Media That Cannot Change
 
-Write data once to media that cannot be changed afterward: write-once optical media, or a drive that you mount read-only immediately after writing. Treat anything carried across the gap as untrusted until you verify it. With write-once media, nothing on the receiving side, malicious or accidental, can change what was written before it is read. Ordinary removable storage used read-write does not give you that protection.
+When the transfer needs protection against later writes, use write-once media, such as write-once optical discs, or attach the drive through a trusted hardware write blocker. Treat anything carried across the gap as untrusted until you verify it. With write-once media, nothing on the receiving side, malicious or accidental, can change what was written before it is read. Mounting an ordinary drive read-only reduces accidental writes on that one host, but it does not make the drive immutable: the mount can be changed to read-write, and another host can mount the drive however it likes. Verify the signed manifest after every transfer.
 
 ### Verify After Every Copy
 
@@ -471,17 +471,27 @@ Verify the joined file against a checksum taken before splitting. A correct chec
 
 ### Stream Many Small Files Through tar
 
-Many small files transfer slowly because each one carries its own overhead. Send a directory tree as one stream instead, with no archive file written to disk:
+Many small files transfer slowly because each one carries its own overhead. Send a directory tree as one stream instead, with no archive file written to disk.
+
+A shell pipeline normally reports only the status of its last command, so a `tar` that fails partway through can still look like a success. In Bash, turn on `pipefail` first, so the pipeline fails when any stage fails:
+
+```console
+$ set -o pipefail
+```
+
+Stream the tree:
 
 ```console
 $ tar -cf - large-dir/ | ssh user@dst.example.org 'tar -xf - -C /srv/data/'
 ```
 
-Add compression inside the pipeline. Then you never need disk space for an archive and a compressed archive at the same time. The receiving host needs `zstd` installed:
+Add compression inside the pipeline. Then you never need disk space for an archive and a compressed archive at the same time. The receiving host needs `zstd` and Bash installed. The remote side is a pipeline too, so run it in a remote Bash with `pipefail` set:
 
 ```console
-$ tar -cf - large-dir/ | zstd -T0 | ssh user@dst.example.org 'zstd -d | tar -xf - -C /srv/data/'
+$ tar -cf - large-dir/ | zstd -T0 | ssh user@dst.example.org 'bash -o pipefail -c "zstd -d | tar -xf - -C /srv/data/"'
 ```
+
+Treat a nonzero exit from either command as a failed transfer. A zero exit is still not proof: check the destination against a manifest, as in [Write and Check a SHA-256 Manifest](#write-and-check-a-sha-256-manifest), before you rely on the copy.
 
 A stream cannot resume. If it breaks, it starts over, so prefer rsync for large trees on unreliable links.
 
@@ -636,7 +646,7 @@ Fix: always pass `-P` or `--partial-dir`, and remove `--whole-file` from network
 
 Symptom: `sha256sum -c` reports `FAILED` on a file that `rsync` or `scp` copied without error.
 
-The corruption happened somewhere the transfer tool's own checks did not cover. That points at storage or hardware, not the network protocol: a failing USB drive, a bad sector, or memory errors on one of the hosts. Check the source against its own manifest first, as in [Verify at the Source Before You Send](#verify-at-the-source-before-you-send). Then copy to a different destination path or different media instead of retrying in place. If the mismatch happens again on the same hardware, stop trusting that hardware until it is tested.
+First rule out a legitimate change. Confirm that the manifest belongs to the exact version you copied, and that the source did not change between hashing and transfer; a file that is still being written, such as a growing log, changes without any fault. Stop the writer or copy from a snapshot when you need a stable source. Then check the source against its own manifest, as in [Verify at the Source Before You Send](#verify-at-the-source-before-you-send). If a stable source still produces a mismatch, the corruption happened somewhere the transfer tool's own checks did not cover: a failing USB drive, a bad sector, or memory errors on one of the hosts. Then copy to a different destination path or different media instead of retrying in place. If the mismatch happens again on the same hardware, stop trusting that hardware until it is tested.
 
 ### sha256sum Reports "No such file or directory"
 
@@ -722,7 +732,8 @@ rsync exit codes you meet most often:
 
 ## Sources
 
-- [rsync manual page](https://download.samba.org/pub/rsync/rsync.1): archive mode, itemize codes, delete modes, `--bwlimit` units, `--append-verify`, `--partial-dir`, `--inplace`, `--modify-window`, `--rsync-path`, whole-file defaults and exit values.
+- [rsync manual page](https://download.samba.org/pub/rsync/rsync.1): archive mode, itemize codes, delete modes, `--bwlimit` units, `--skip-compress` having no effect, `--append-verify`, `--partial-dir`, `--inplace`, `--modify-window`, `--rsync-path`, whole-file defaults and exit values.
+- [Bash manual: Pipelines](https://www.gnu.org/software/bash/manual/html_node/Pipelines.html): a pipeline's exit status and the `pipefail` option.
 - [rsync error codes](https://github.com/RsyncProject/rsync/blob/master/errcode.h): exit code 127 for a remote command that is not found.
 - [rsync release notes](https://download.samba.org/pub/rsync/NEWS): 3.5.2 release date and the 3.5.0 security fixes.
 - [OpenSSH release notes](https://www.openssh.com/releasenotes.html): current release and scp's switch to the SFTP protocol in 9.0.

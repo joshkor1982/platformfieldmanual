@@ -47,14 +47,14 @@ Licenses fall into two families. A permissive license lets downstream users do a
 | | Permissive (Apache-2.0, MIT, BSD) | Copyleft (GPL, AGPL) |
 | --- | --- | --- |
 | Downstream may ship it inside closed software | Yes | No; the derived work must stay open |
-| Downstream must publish their changes | No | Yes, when they distribute (or, under AGPL, serve over a network) |
-| Best when you want | Wide adoption, reuse by any vendor | Every improvement to stay open for everyone |
+| Downstream must offer source for their changes | No | Yes, to the people who receive a copy (and, under AGPL, to users of a modified version over a network) |
+| Best when you want | Wide adoption, reuse by any vendor | Recipients to keep the covered source and redistribution rights |
 
 **MIT**, in plain words: do almost anything with this code, including put it in a closed product, as long as you keep the copyright and permission notice. It does not mention patents.
 
-**Apache-2.0**, in plain words: the same freedom as MIT, plus two things MIT leaves out. The first is an explicit patent grant: each contributor licenses to users any of their patents that their contribution needs, and anyone who sues claiming the work infringes a patent loses the patent license the work gave them. The second is a `NOTICE` mechanism: a defined file for copyright lines and attributions that must survive redistribution. The cost is small (keep a `LICENSE` and a `NOTICE` file, mark files you changed), and this legal clarity is why Apache-2.0 is a common default for projects that want wide adoption.
+**Apache-2.0**, in plain words: the same freedom as MIT, plus two things MIT leaves out. The first is an explicit patent grant: each contributor licenses to users any of their patents that their contribution needs, and anyone who sues claiming the work infringes a patent loses the patent license the work gave them. The second is a `NOTICE` mechanism: when a work includes a `NOTICE` file, the applicable copyright lines and attributions in it must survive redistribution. The cost is small (include the license, preserve applicable notices, mark files you changed), and this legal clarity is why Apache-2.0 is a common default for projects that want wide adoption.
 
-**AGPL** (GNU Affero General Public License), in plain words: the GPL rule extended to network use. Under the plain GPL, running a modified version as a service for others is not distribution, so the obligation to share changes never applies. AGPL adds that case: if you modify the program and let users interact with it over a network, you must offer those users the corresponding source. It is the strongest copyleft license in common use, and some commercial and government adopters avoid it for that reason. Choose it when you want every network deployment's changes to stay public, and accept that fewer organizations will adopt the project.
+**AGPL** (GNU Affero General Public License), in plain words: the GPL rule extended to network use. Under the plain GPL, the obligation to provide source applies when you convey copies; running a modified version as a service for others is not conveying, so it does not apply. AGPL adds that case: if you modify the program and let users interact with it over a network, you must offer those users the corresponding source. Neither license requires you to publish private modifications to the general public. AGPL is the strongest copyleft license in common use, and some commercial and government adopters avoid it for that reason. Choose it when you want users of a modified network service to be able to get its source, and accept that fewer organizations will adopt the project.
 
 :::tip
 Mixing a copyleft dependency into a permissive project is a common licensing mistake. The Free Software Foundation's GPL FAQ treats programs that link together as one combined work. Separate programs that communicate only through pipes, sockets or command-line arguments usually stay separate works. Decide where your boundary is, write it down, and get legal advice when a product depends on the answer.
@@ -78,7 +78,7 @@ SPDX (Software Package Data Exchange) is a standard list of license identifiers 
 // SPDX-License-Identifier: Apache-2.0
 ```
 
-You need both: the `LICENSE` file holds the terms, and the per-file header points at them. Also keep a generated list of every dependency's license (a tool that reads your lockfile, such as `cargo-about` for Rust, builds it for you) and a `NOTICE` file with your own copyright plus any attribution a dependency's license requires you to reproduce. Vendored code (a third-party file copied into your tree) keeps its original license and notice, unmodified.
+You need both: the `LICENSE` file holds the terms, and the per-file header points at them. Also keep a generated list of every dependency's license (a tool that reads your lockfile, such as `cargo-about` for Rust, builds it for you). If a dependency ships `NOTICE` attributions, reproduce the applicable ones; section 4(d) of Apache-2.0 lets you carry them in a `NOTICE` file, in the documentation or in a display the software generates. An original project may keep its own `NOTICE` file for its copyright lines, but Apache-2.0 does not require you to create one. Vendored code (a third-party file copied into your tree) keeps its original license and notice, unmodified.
 
 ## Contributor Sign-Off: DCO Versus CLA
 
@@ -110,7 +110,7 @@ Enforce it with a DCO check (for example, the DCO GitHub App) set as a required 
 
 ### Require Signed Commits Too
 
-A sign-off is a line anyone can type. A signed commit carries a cryptographic signature that GitHub checks against a key registered to the author's account. GitHub marks the commit **Verified** when the signature matches. Require both: the sign-off records consent to the license, and the signature records identity. [The Git manual](/docs/git/) owns signing setup with SSH and GPG keys.
+A sign-off is a line anyone can type. A signed commit carries a cryptographic signature that GitHub verifies against the signer's registered key and marks **Verified** when it matches. The signer may be the committer, or GitHub itself for a commit made in the web interface, rather than the recorded author. Keep the three records distinct: the author field records who wrote the change, the sign-off records the author's DCO certification, and the signature records who created the commit. Require both sign-off and signature. [The Git manual](/docs/git/) owns signing setup with SSH and GPG keys.
 
 Sign and sign off a commit in one step:
 
@@ -221,10 +221,10 @@ A signed tag proves who cut the release, but the user still needs proof about th
 
 A manifest is one file that lists every release artifact and its hash. Signing the manifest covers every file in it with one signature.
 
-Write the manifest:
+Write the manifest from inside `dist/`, so it lists bare file names that match the release asset names users download:
 
 ```console
-$ sha256sum dist/* > SHA256SUMS
+$ (cd dist && sha256sum *) > SHA256SUMS
 ```
 
 Sigstore is a free, public signing service. Keyless signing through Sigstore exchanges an OIDC (OpenID Connect) identity token, usually the one your CI provider issues to the running job, for a short-lived certificate. Sigstore then records the signature in a public transparency log. There is no long-lived private key to leak or rotate. In GitHub Actions, the job that signs needs the `id-token: write` permission to request that token.
@@ -244,7 +244,7 @@ $ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
     SHA256SUMS
 ```
 
-Then the user checks each downloaded file against the verified manifest. `--ignore-missing` skips manifest lines for files they did not download:
+Then the user puts the downloaded assets and the verified `SHA256SUMS` in one directory and checks them from that directory. Each asset they intend to use must show `OK`. `--ignore-missing` skips manifest lines for files that are not in the directory, so it verifies nothing about an asset they did not download:
 
 ```console
 $ sha256sum --check --ignore-missing SHA256SUMS
@@ -573,10 +573,28 @@ Rewritten commits replace the ones on the pull request branch, so push them with
 $ git push --force-with-lease
 ```
 
-For an email mismatch, set the right address with `git config user.email <address>` first. Then set the author to that address and add a matching sign-off on every commit since `main`, and push with `--force-with-lease` again:
+For an email mismatch, fix only the affected commits, and keep other contributors' authorship and sign-offs. List each commit since `main` with its author and its sign-off lines, and find the ones where they disagree:
 
 ```console
-$ git rebase --exec 'git commit --amend --no-edit --reset-author -s' origin/main
+$ git log --format='%h %an <%ae>%n%(trailers:key=Signed-off-by)' origin/main..HEAD
+```
+
+Set the right address with `git config user.email <address>`. Start an interactive rebase and change `pick` to `edit` on each of your own commits that needs fixing:
+
+```console
+$ git rebase -i origin/main
+```
+
+At each stop, set the author to your corrected identity and add a matching sign-off. Use `--reset-author` only on commits you wrote yourself, because it replaces the author with the current committer:
+
+```console
+$ git commit --amend --no-edit --reset-author -s
+```
+
+Continue to the next stop, then push with `--force-with-lease` again:
+
+```console
+$ git rebase --continue
 ```
 
 ### A Vulnerability Report Arrives as a Public Issue
@@ -691,7 +709,8 @@ Run this checklist before the first public push. People can read, clone and mirr
 | Sign and sign off a commit | `git commit -S -s -m "<message>"` |
 | Add a missing sign-off to the last commit | `git commit --amend --no-edit -s` |
 | Add sign-offs to every commit since `main` | `git rebase --signoff origin/main` |
-| Fix author email and sign-off since `main` | `git rebase --exec 'git commit --amend --no-edit --reset-author -s' origin/main` |
+| List authors and sign-offs since `main` | `git log --format='%h %an <%ae>%n%(trailers:key=Signed-off-by)' origin/main..HEAD` |
+| Fix your own author email and sign-off at a rebase stop | `git commit --amend --no-edit --reset-author -s` |
 | Check a commit's signature | `git log -1 --show-signature` |
 | Create a signed tag | `git tag -s <tag> -m "<tag>"` |
 | Verify a tag's signature | `git tag -v <tag>` |
@@ -702,10 +721,10 @@ Run this checklist before the first public push. People can read, clone and mirr
 | Publish a draft release | `gh release edit <tag> --draft=false` |
 | Verify a release attestation | `gh release verify <tag> -R <owner>/<repo>` |
 | List a release's assets | `gh release view <tag> --json assets --jq '.assets[].name'` |
-| Hash every release artifact | `sha256sum dist/* > SHA256SUMS` |
+| Hash every release artifact | `(cd dist && sha256sum *) > SHA256SUMS` |
 | Sign a manifest, keyless | `cosign sign-blob --yes --bundle <file>.sigstore.json <file>` |
 | Verify a keyless signature | `cosign verify-blob --bundle <file>.sigstore.json --certificate-identity <identity> --certificate-oidc-issuer <issuer> <file>` |
-| Check downloaded files against the manifest | `sha256sum --check --ignore-missing SHA256SUMS` |
+| Check downloaded files against the manifest (assets and manifest in one directory) | `sha256sum --check --ignore-missing SHA256SUMS` |
 | Verify build provenance | `gh attestation verify <file> --repo <owner>/<repo>` |
 | Resolve a tag to its digest | `crane digest <registry>/<image>:<tag>` |
 | List ruleset rules on `main` | `gh api repos/<owner>/<repo>/rules/branches/main` |
@@ -719,9 +738,9 @@ Run this checklist before the first public push. People can read, clone and mirr
 
 ## Sources
 
-- [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0): patent grant, patent termination and the `NOTICE` file.
+- [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0): patent grant, patent termination, and the section 4(d) `NOTICE` conditions.
 - [GNU Affero General Public License v3.0](https://www.gnu.org/licenses/agpl-3.0.html): the remote network interaction clause.
-- [GNU GPL FAQ](https://www.gnu.org/licenses/gpl-faq.html): when linked and separate programs form one work.
+- [GNU GPL FAQ](https://www.gnu.org/licenses/gpl-faq.html): when linked and separate programs form one work, and why private modifications need not be published.
 - [Developer Certificate of Origin](https://developercertificate.org): the DCO 1.1 text.
 - [DCO GitHub App](https://github.com/dcoapp/app): the sign-off check and its author email match.
 - [Semantic Versioning 2.0.0](https://semver.org) and [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): version and commit message rules, including major version zero.

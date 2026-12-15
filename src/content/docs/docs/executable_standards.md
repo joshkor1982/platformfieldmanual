@@ -10,7 +10,7 @@ Download the [Executable Engineering Standards PDF](/field-manuals/executable_st
 
 ## About This Manual
 
-This manual shows how to turn a team's written rules (style guides, `CONTRIBUTING` files, review checklists, and instruction files for coding agents such as `AGENTS.md`) into checks that stop a change that breaks them. It covers how to audit the rules you have, which kind of check to use for each rule, where each check runs, how to protect the checks themselves, how to keep rules as versioned code with owners and expiring overrides, and how to roll out a new rule without breaking teams. It ends with a working setup you can copy: pre-commit hooks, two custom checks, a Conftest policy with tests, a GitHub Actions gate, a `CODEOWNERS` file and a repository ruleset. It leaves out how to review a pull request ([the PR Review manual](/docs/pr_review/)), how to design a test suite ([the Testing manual](/docs/testing/)), CI design in general ([the CI/CD Pipelines manual](/docs/pipelines/)), and Kubernetes admission control ([the Kyverno manual](/docs/kyverno/) and [the Open Policy Agent manual](/docs/opa/)). Read [the Git manual](/docs/git/) first if hooks and refs are new to you. If a rule keeps getting broken, start at [Audit the Rules You Already Have](#audit-the-rules-you-already-have). If CI passed and a bad change merged anyway, start at [When It Breaks](#when-it-breaks). To build the setup now, go to [Deploy Executable Standards in a Repository](#deploy-executable-standards-in-a-repository).
+This manual shows how to turn a team's written rules (style guides, `CONTRIBUTING` files, review checklists, and instruction files for coding agents such as `AGENTS.md`) into checks that stop a change that breaks them, and how to protect those checks from the changes they judge. It ends with a working setup you can copy into a repository, in [Deploy Executable Standards in a Repository](#deploy-executable-standards-in-a-repository). Read [the Git manual](/docs/git/) first if hooks and refs are new to you. Pull request review, test suite design, CI design in general and Kubernetes admission control belong to [the PR Review manual](/docs/pr_review/), [the Testing manual](/docs/testing/), [the CI/CD Pipelines manual](/docs/pipelines/), and [the Kyverno manual](/docs/kyverno/) and [the Open Policy Agent manual](/docs/opa/).
 
 The setup was written against **pre-commit 4.7.0**, **pre-commit-hooks 6.0.0**, **Gitleaks 8.30.1**, **actionlint 1.7.12**, **shellcheck-py 0.11.0.1**, **Conftest 0.71.1** (which embeds OPA 1.21.1), and the GitHub Actions `actions/checkout` 7.0.1 and `actions/setup-python` 7.1.0. The output in the deploy section comes from running these versions in a test repository. GitHub and GitLab feature names, plan limits and API fields were checked against their official documentation on 2026-12-12. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
@@ -88,7 +88,7 @@ Once you know which rules to enforce, choose how. The ladder below orders the op
 The strongest enforcement removes the option to break the rule. Nothing needs to check a mistake that nobody can write.
 
 - **Types and language rules.** A function that takes a `Duration` instead of an integer cannot receive seconds where it expects milliseconds. In Go, a package under an `internal/` directory can only be imported by code in the tree rooted at its parent, and the compiler refuses any other import.
-- **Schemas.** A JSON Schema or a typed configuration loader rejects a misspelled key at load time instead of ignoring it.
+- **Schemas.** A JSON Schema or a typed configuration loader can reject a misspelled key at load time instead of ignoring it, but only when you configure it to: JSON Schema allows unknown properties by default, and loaders differ. For a simple JSON Schema object, set `additionalProperties: false` at the intended levels, declare the required properties, and test a misspelled-key example.
 - **Generated code with a check mode.** When code is generated from a source file, give the generator a mode that regenerates in memory and fails if the result differs from the committed files (`terraform fmt -check` works the same way for formatting). The rule "regenerate after you change the schema" then enforces itself in CI.
 - **Templates and golden paths.** A golden path is the supported, ready-made way to do a common task, such as a repository template that already contains the pipeline, the hooks and the `CODEOWNERS` file. [The Platform Engineering manual](/docs/platform_engineering/#make-the-right-thing-the-easy-thing) covers golden paths.
 
@@ -396,6 +396,13 @@ for file in "$@"; do
         echo "$id $file:${line%%:*}: $message"
       done <<< "$matches"
       status=1
+    else
+      # grep exits 1 for no match; any other status is an invalid pattern or an unreadable file.
+      rc=$?
+      if [ "$rc" -ne 1 ]; then
+        echo "$id $file: check error (grep exit $rc); fix the pattern or the file" >&2
+        exit "$rc"
+      fi
     fi
   done < "$patterns"
 done
@@ -403,7 +410,7 @@ done
 exit "$status"
 ```
 
-Dates in `YYYY-MM-DD` form sort as text in date order, so the script compares them as strings. ShellCheck, which runs as a hook, finds no issues in this script.
+Dates in `YYYY-MM-DD` form sort as text in date order, so the script compares them as strings. The `else` branch matters: grep exits 0 for a match, 1 for no match and 2 for an error, so without it a malformed pattern such as `[` or a file grep cannot read would pass as a clean scan. ShellCheck, which runs as a hook, finds no issues in this script, but ShellCheck does not test runtime behavior. Prove the error path yourself: add a line `STD-999|[|test` to the patterns file, run the script on any file, confirm it exits with status 2, and remove the line.
 
 ### Write a Check That Fails When Tests Disappear
 
@@ -881,7 +888,7 @@ Where your host allows it, define the gate outside the repository it judges. On 
 
 Two outside standards measure the same properties. OpenSSF Scorecard, the Open Source Security Foundation's automated repository checker, scores a repository on checks such as `Branch-Protection`, `Code-Review`, `Pinned-Dependencies` and `Token-Permissions`; [the Open Source Repos manual](/docs/open_source_repos/#harden-ci-workflows) shows how to run it. The SLSA (Supply-chain Levels for Software Artifacts) 1.2 source track asks, at Source Level 3, that the source control system enforce an organization's technical controls continuously on protected branches, and at Source Level 4, that two trusted people review every change to them.
 
-Never let the same change both need the gate and change the gate. When a rule is wrong, fix the rule in its own pull request, reviewed by its owners, merge it, and then rebase the change that needed it.
+Never let the same change both need the gate and change the gate. When a rule is wrong, fix the rule in its own pull request, reviewed by its owners, merge it, and then rebase the change that needed it. `CODEOWNERS` requires the owners' review of gate changes; it does not stop an owner from approving a pull request that changes both the gate and the code. To enforce the separation, add a trusted check that fails when one pull request touches both gate paths and other paths, or keep the gate in an externally managed workflow. Otherwise, treat it as a reviewer policy.
 
 ## Keep Rules as Versioned Code
 
@@ -903,7 +910,7 @@ Every rule meets a case where it is wrong, or where the fix takes longer than th
 - **Narrow**: one rule, one path.
 - **Approved**: it lives in a file owned in `CODEOWNERS` by the rule's owner, so adding one needs their review.
 - **Explained**: it records the owner and the reason.
-- **Expiring**: it has an end date, and the check fails again after that date, with a message that names the expired override.
+- **Expiring**: it has an end date, and after that date the check stops honoring it, with a message that names the expired override.
 
 In the scratch repository, an override with an end date in the future lets the deleted test file through, and the same override dated in the past fails:
 
@@ -911,6 +918,14 @@ In the scratch repository, an override with an end date in the future lets the d
 STD-003 tests/test_orders.py: override expired on 2026-12-01
 STD-003 tests/test_orders.py: test file deleted. Restore the test, or add a dated override to standards/overrides.txt for review by its code owners.
 ```
+
+Know the limit of that example. The forbidden-pattern check rescans file contents, so an expired override fails again on the next run over that file. The test-removal check reads only the diff between the base and `HEAD`, so it enforces expiry only while the deletion is still in the compared diff. Once an approved deletion has merged, a later branch has no deletion to find, and an expired override prints its message and passes. Close that gap with a scheduled job over `main` that fails on any expired, unremoved override, so its owner either removes it or renews it in a reviewed change:
+
+```console
+$ awk -F'|' -v today="$(date +%F)" '!/^#/ && NF >= 5 && $3 < today { print "expired override: " $0; bad = 1 } END { exit bad }' standards/overrides.txt
+```
+
+The command prints each expired entry and exits 1, or exits 0 when none has expired. Test it with one entry dated in the past.
 
 Count open overrides per rule each month. A rule with many overrides is either wrong or under-supported; talk to the teams before adding more.
 
@@ -945,12 +960,10 @@ Kyverno has its own staged mode for cluster policies; [the Kyverno manual](/docs
 
 ## Work With Coding Agents
 
-Coding agents produce changes faster than people can read them, so the checks carry more of the load. The rules for working with agents are the same rules as for people, applied without exceptions:
+Coding agents produce changes faster than people can read them, so the checks carry more of the load. The short instruction file and the single check command from [Run Every Check With One Command](#run-every-check-with-one-command), and the gate protections in [Guard the Guards](#guard-the-guards), apply to agents unchanged. What differs is permissions and review:
 
-- **Keep instruction files short.** List the one command that checks the work, the paths the agent must not edit, and where the rules live. Move every rule that a program can check out of the instruction file and into a check. In a short file, each remaining rule is a larger share of what the model reads.
-- **Give the agent one command that runs every check.** `scripts/check_all.sh` in the deploy section is that command. An agent that can run the gate locally finds its own mistakes before a reviewer does.
 - **Hold agent output to the same gates.** No separate, lighter path for agent pull requests. The repository host should not know or care who wrote the change.
-- **Never let an agent change a gate in the change that needs it.** `CODEOWNERS` on the rule files enforces this. Tell the agent to stop and report when a rule looks wrong, instead of editing it.
+- **Keep the agent out of the gate.** Tell the agent to stop and report when a rule looks wrong, instead of editing it, and keep gate changes in their own reviewed pull request as [Guard the Guards](#guard-the-guards) describes.
 - **Never let an agent approve or merge its own work.** Require approval from someone other than the last person to push (the ruleset's `require_last_push_approval`), and give the agent a token that cannot merge. [The LLMs and Agents manual](/docs/llms_agents/#least-privilege-is-the-control-that-holds) explains why a written request does not hold against a confused or manipulated agent, and [the Harnesses manual](/docs/agent_harnesses/) and [the MCP manual](/docs/mcp_agents/) cover tool permissions.
 - **Read the test diff first.** When an agent's pull request touches tests, review those changes before the code. A test whose expected values changed in the same commit as the code it tests needs a stated reason.
 
@@ -1068,7 +1081,7 @@ Count overrides per rule:
 $ grep -v '^#' standards/overrides.txt | cut -d'|' -f1 | sort | uniq -c | sort -rn
 ```
 
-Fix: for the rule with the most overrides, talk to the teams that need them and change the rule or the golden path. Make sure every check reads overrides with their dates, as both scripts in the deploy section do. Refuse overrides without an end date.
+Fix: for the rule with the most overrides, talk to the teams that need them and change the rule or the golden path. Make sure every check reads overrides with their dates, as both scripts in the deploy section do, and run the scheduled expired-override check from [Overrides Are Visible and Expire](#overrides-are-visible-and-expire) over `main`. Refuse overrides without an end date.
 
 ### A Command Like `git show "$BASE:path"` Fails Only in Zsh
 

@@ -412,52 +412,56 @@ Sharing across two different Unix accounts takes more care. tmux 3.3 and later k
 
 You can control tmux from a script: create sessions, split panes and type commands into them. Use this to rebuild a standard working layout with one command instead of a dozen keystrokes.
 
-Panes are addressed with a **target** of the form `session:window.pane`. For example, `work:main.1` is pane 1 of window `main` in session `work`. Any part you leave out means the current or active one.
-
-Type a command into a pane and press `Enter`. `send-keys` treats `Enter` as a key name and everything else as text:
+Panes are addressed with a **target** of the form `session:window.pane`. For example, `work:main.1` is pane 1 of window `main` in session `work`; with `pane-base-index 1` from the recommended configuration, that is the first pane, and pane 0 does not exist. Any part you leave out means the current or active one. Every pane also has a stable **pane ID**, such as `%3`, that does not change when panes are renumbered, so scripts should prefer it. List the panes of a window with their index and ID:
 
 ```console
-$ tmux send-keys -t work:main.0 'systemctl status app' Enter
+$ tmux list-panes -t work:main -F '#{pane_index} #{pane_id}'
+```
+
+Type a command into a pane and press `Enter`. `send-keys` interprets recognized key names, such as `Enter` and `C-c`, as keys; other arguments become text:
+
+```console
+$ tmux send-keys -t work:main.1 'systemctl status app' Enter
 ```
 
 Send a control key, here `Ctrl-c` to stop whatever is running in the pane:
 
 ```console
-$ tmux send-keys -t work:main.0 C-c
+$ tmux send-keys -t work:main.1 C-c
 ```
 
 Send text exactly as written, even if it is also a key name, with `-l`:
 
 ```console
-$ tmux send-keys -t work:main.0 -l 'Enter'
+$ tmux send-keys -t work:main.1 -l 'Enter'
 ```
 
-This script builds a two-pane layout. It is idempotent: running it a second time attaches to the existing session instead of creating another one.
+This script builds a two-pane layout. It is idempotent: running it a second time attaches to the existing session instead of creating another one. It captures each new pane's ID with `-P -F '#{pane_id}'` and targets those IDs, so it works whatever `pane-base-index` is set to, and it stops if tmux cannot create a pane.
 
 ```sh
 #!/bin/sh
 # dev-layout.sh: create the "work" session once, then attach to it.
 if ! tmux has-session -t work 2>/dev/null; then
-  tmux new-session -d -s work -n main
-  tmux split-window -h -t work:main
-  tmux send-keys -t work:main.0 'htop' Enter
-  tmux send-keys -t work:main.1 'tail -f /var/log/syslog' Enter
+  first_pane=$(tmux new-session -d -P -F '#{pane_id}' -s work -n main) || exit 1
+  second_pane=$(tmux split-window -h -P -F '#{pane_id}' -t "$first_pane") || exit 1
+  tmux send-keys -t "$first_pane" 'htop' Enter
+  tmux send-keys -t "$second_pane" 'tail -f /var/log/syslog' Enter
 fi
 exec tmux attach -t work
 ```
 
 `new-session -d` creates the session without attaching a client, which is what a setup script needs. `has-session` exits with a nonzero status when the session does not exist.
 
-A script can also read what a pane shows, for example to check a command's output. `capture-pane -p` prints the visible screen to standard output:
+A script can also read what a pane shows, for example to check a command's output. `capture-pane -p` prints the visible screen to standard output. Use a pane index or a pane ID from `tmux list-panes`:
 
 ```console
-$ tmux capture-pane -p -t work:main.0
+$ tmux capture-pane -p -t work:main.1
 ```
 
 Capture the pane's whole scrollback history, not only the visible screen, by starting at line `-`:
 
 ```console
-$ tmux capture-pane -p -S - -t work:main.0
+$ tmux capture-pane -p -S - -t work:main.1
 ```
 
 ## When It Breaks
@@ -480,7 +484,19 @@ List the sockets that exist for your user:
 $ ls -la /tmp/tmux-$(id -u)/
 ```
 
-If the directory is empty or missing, no server is running and your sessions are gone. Start a new one with `tmux new -s work`. If the server belongs to another account, attach as that account. If you find a socket with another name, attach to it explicitly:
+A missing default socket does not prove that the server exited: the server may use a custom socket path, or its socket file may have been deleted. Check for a tmux server process running as you:
+
+```console
+$ ps -u "$(id -u)" -o pid=,args= | grep '[t]mux'
+```
+
+If you have positively identified your running server and its socket was removed, recreate any missing parent directory with its original permissions (`700`), then send `SIGUSR1` to that server's process ID so it recreates the socket:
+
+```console
+$ kill -USR1 <server-pid>
+```
+
+If no server process exists, the server has exited and its sessions cannot be reattached. Start a new one with `tmux new -s work`. If the server belongs to another account, attach as that account. If you find a socket with another name, attach to it explicitly:
 
 ```console
 $ tmux -L <socket-name> attach
@@ -605,7 +621,7 @@ set -g default-terminal "tmux-256color"
 set -as terminal-features ",xterm-256color:RGB"
 ```
 
-Restart the tmux server for `default-terminal` to apply to new panes. If the host has no `tmux-256color` terminfo entry, which is common on older systems, use `screen-256color` instead.
+`default-terminal` applies to windows and panes created after it is set, so you do not need to restart the server. Reload the configuration with `tmux source-file ~/.tmux.conf`, then create a new window or pane and check its `TERM` with `echo $TERM`. Existing shells keep their current environment. If the host has no `tmux-256color` terminfo entry, which is common on older systems, use `screen-256color` instead.
 
 ### The Mouse Wheel Scrolls Shell History Instead of Output
 
@@ -641,13 +657,13 @@ Causes, most likely first:
 Send the interrupt:
 
 ```console
-$ tmux send-keys -t work:main.0 C-c
+$ tmux send-keys -t work:main.1 C-c
 ```
 
 If the program still does not respond, kill the pane. This stops the program in it, and any unsaved work in that program is lost:
 
 ```console
-$ tmux kill-pane -t work:main.0
+$ tmux kill-pane -t work:main.1
 ```
 
 ### Copy Mode Does Not Reach the System Clipboard
@@ -660,7 +676,13 @@ Check whether tmux is sending OSC 52 to your terminal:
 $ tmux show-options -s set-clipboard
 ```
 
-If it is `external` or `on`, your terminal emulator is ignoring the request. Enable clipboard access in the emulator's settings, or set `copy-command` to a local helper as [Send a Copy to the System Clipboard](#send-a-copy-to-the-system-clipboard) shows. If it is `off`, set it back to `external`.
+If it is `external` or `on`, check that tmux knows your terminal can receive clipboard data, which it records as the `Ms` capability:
+
+```console
+$ tmux info | grep Ms:
+```
+
+If the line shows `[missing]`, add the `clipboard` feature for your outer terminal's `TERM` with `set -as terminal-features ',<outer-term>:clipboard'`, as the [tmux Clipboard wiki page](https://github.com/tmux/tmux/wiki/Clipboard) describes. If it shows an escape string, the capability is present and the emulator is refusing or ignoring OSC 52: enable clipboard access in the emulator's settings, or set `copy-command` to a local helper as [Send a Copy to the System Clipboard](#send-a-copy-to-the-system-clipboard) shows. If it is `off`, set it back to `external`.
 
 ### The Window Is Smaller Than the Terminal, Bordered by Dots
 

@@ -10,7 +10,7 @@ Download the [Generative AI on Kubernetes PDF](/field-manuals/genai_kubernetes.p
 
 ## About This Manual
 
-This manual covers running generative AI as a platform on Kubernetes: scheduling and sharing GPUs, sizing a GPU machine you own, serving models with vLLM, KServe and llm-d, routing with the Gateway API Inference Extension, autoscaling on queue depth, storing model weights, a retrieval stack, fine-tuning jobs, monitoring, quotas, model supply-chain security, and running disconnected. It does not teach how a language model works, prompting, choosing a model or the basic single-server deploy; [the LLMs and Agents manual](/docs/llms_agents/) owns those, so read it first. Tool servers belong to [the MCP Agents manual](/docs/mcp_agents/) and agent loops to [the Harnesses, Graphs, and Loops manual](/docs/agent_harnesses/). It is for platform engineers who give other teams a model endpoint they can depend on. You need [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/) at working level and admin access to a lab cluster with an NVIDIA GPU node. To stand up a first model endpoint, start at [Deploy a GPU Inference Stack](#deploy-a-gpu-inference-stack). If a model server is failing now, go to [When It Breaks](#when-it-breaks). To pick between vLLM, KServe and llm-d, read [Choosing a Serving Stack](#choosing-a-serving-stack).
+This manual builds and operates a Kubernetes platform for GPU model serving. It covers scheduling, deployment, scaling, model storage, retrieval and operations, with worked examples using vLLM and KServe; optional sections cover llm-d, fine-tuning jobs and running disconnected. It does not teach how a language model works, prompting, choosing a model or the basic single-server deploy; [the LLMs and Agents manual](/docs/llms_agents/) owns those, so read it first. Tool servers belong to [the MCP Agents manual](/docs/mcp_agents/) and agent loops to [the Harnesses, Graphs, and Loops manual](/docs/agent_harnesses/). It is for platform engineers who give other teams a model endpoint they can depend on. You need working [Kubernetes](/docs/kubernetes/) and [Helm](/docs/helm/) knowledge and administrator access to a lab cluster with an NVIDIA GPU node.
 
 Everything here was checked against official documentation and release pages on 2026-12-12, against Kubernetes 1.37, the **NVIDIA GPU Operator v26.7.3** (2026-11-17, bundling device plugin v0.20.2 and DCGM Exporter 4.9.0), **vLLM v0.35.0** (2026-12-08), **KServe v0.21.0**, **llm-d v1.1.0**, the **Gateway API Inference Extension v1.6.2**, **KEDA 2.21.1**, **Kueue 0.21.1**, **Kubeflow Trainer 2.4.0**, **KubeRay 1.8.0**, **pgvector 1.0.0** on **CloudNativePG 1.31.0**, **Qdrant 1.20.3** and Sigstore **`model-signing` 1.1.1**. On the Cloud Native Computing Foundation (CNCF) maturity ladder (sandbox, incubating, graduated), checked on cncf.io the same day, KServe is **incubating** (since 2025-09-29), llm-d is **sandbox** (since 2026-03-12), and Kubeflow and KEDA are **graduated**. The `$` is the shell prompt; do not type it.
 
@@ -541,7 +541,7 @@ GPU pods then carry a matching toleration, as the manifests here do. The operato
 
 ### Share One GPU: MIG and Time-Slicing
 
-A 7-billion-parameter model on an 80 GB GPU wastes most of the card. Two sharing methods fix that with opposite trade-offs.
+A small model with low concurrency may leave a large GPU underused. Check memory use, token throughput and latency under representative load before you choose a sharing method; the KV cache for concurrent requests can fill memory that the weights alone leave free. Two sharing methods exist, with opposite trade-offs.
 
 **Multi-Instance GPU (MIG)** partitions a supported data-center GPU into up to seven hardware-isolated instances, each with its own memory and compute. One tenant's crash cannot touch another's. The cost is rigidity: you choose from fixed profiles, and changing the layout interrupts the node. A profile name such as `all-1g.10gb` means "split every GPU on the node into the smallest slice, each with 10 GB of memory". The profiles available depend on the GPU model; NVIDIA's MIG guide lists them.
 
@@ -690,15 +690,15 @@ Check the quality of a quantized model before you buy hardware around it. Run yo
 
 ### Memory Bandwidth Sets Generation Speed
 
-Once the model fits, its speed depends on two different properties of the GPU. Prefill, reading the prompt, is limited by compute: how many operations per second the GPU performs. Decode, writing the answer one token at a time, is limited by memory bandwidth: how many bytes per second the GPU can read from its own memory. For a dense model, the GPU reads every weight once for each output token.
+Once the model fits, its speed depends on two different properties of the GPU. Prefill, reading the prompt, is limited by compute: how many operations per second the GPU performs. Decode, writing the answer one token at a time, is limited by memory bandwidth: how many bytes per second the GPU can read from its own memory. In ordinary decoding of a dense model, with one active sequence and one output token per pass through the model, the GPU reads every weight once for each output token.
 
-That gives a useful upper bound for one request:
+That gives a useful idealized estimate for one request:
 
 ```text
 maximum tokens per second for one request = memory bandwidth / size of the weights
 ```
 
-For example, a GPU with 1,000 GB/s of memory bandwidth and 41.4 GiB (44.5 GB) of 4-bit weights can produce at most about 22 tokens per second for one user. The same GPU with the 4.7 GB 4-bit 7.6-billion-parameter model can produce at most about 215. Real numbers come in lower. Batching several users shares each read of the weights, so total throughput rises with users while each user's speed stays at or below this bound.
+For example, a GPU with 1,000 GB/s of memory bandwidth and 41.4 GiB (44.5 GB) of 4-bit weights can produce at most about 22 tokens per second for one user. The same GPU with the 4.7 GB 4-bit 7.6-billion-parameter model can produce at most about 215. Real numbers come in lower, because attention work, caches, kernels and communication also take time. Speculative decoding, which drafts several tokens and verifies them in one pass, changes this model, so treat the formula as a sizing approximation and benchmark your serving configuration. Batching several users shares each read of the weights, so total throughput rises with users while each user's speed stays at or below this bound.
 
 Two rules follow. When people complain that answers appear slowly, compare memory bandwidth between candidate GPUs before you compare compute. When people complain that the first token takes long with large documents in the prompt, compute matters more.
 
@@ -741,7 +741,7 @@ Wall draw = 950 W / 0.92             = about 1,033 W
 Heat      = 1,033 W x 3.412          = about 3,525 BTU/h
 ```
 
-That fits the 1,440 VA planning limit of a 120 V, 15 A circuit with little room for anything else. A third GPU does not. [The Power manual](/docs/power/#the-power-budget-is-the-cooling-budget) covers measuring real draw and the 80 percent rule, and [the Capacity Math manual](/docs/capacity_math/#power-and-heat) has the formulas.
+The two-GPU estimate is about 1,033 W. Watts are real power, the part that becomes heat; a circuit is sized on volt-amperes (VA), which also include the power factor. Compare measured input current or VA, including other loads on the circuit, with the circuit's continuous-load limit, such as the 1,440 VA planning limit of a 120 V, 15 A circuit. The same assumptions give about 1,413 W for three GPUs, which leaves almost no margin even at a power factor of one. The arithmetic alone does not establish that an installation is suitable. [The Power manual](/docs/power/#the-power-budget-is-the-cooling-budget) covers measuring real draw and the 80 percent rule, and [the Capacity Math manual](/docs/capacity_math/#power-and-heat) has the formulas.
 
 You can lower a GPU's power limit to fit a circuit or a cooling budget. The limit must sit between the minimum and maximum that the power report shows. The speed you lose depends on the model and the GPU, so measure tokens per second before and after. Setting the limit needs root:
 
@@ -790,7 +790,7 @@ llm-d ships each of these as a "well-lit path": its name for a tested, documente
 
 ### The Gateway API Inference Extension
 
-A plain Service sends requests to model-server pods in turn, without knowing which pod is busy. The Gateway API Inference Extension is the Kubernetes project that turns a Gateway API gateway into an **inference gateway**, which picks the pod for each request. Its `InferencePool` (API `inference.networking.k8s.io/v1`) is a label-selected set of model-server pods used as an `HTTPRoute` backend in place of a Service. For each request the gateway asks an **endpoint picker (EPP)** which pod should answer. The picker is a separate service that the gateway calls for every request, and it reads each server's queue depth and KV cache usage.
+A plain Service distributes network connections across model-server pods without knowing their queue depth or cache contents, and several HTTP requests on a reused connection can reach the same pod. The Gateway API Inference Extension is the Kubernetes project that turns a Gateway API gateway into an **inference gateway**, which picks the pod for each request. Its `InferencePool` (API `inference.networking.k8s.io/v1`) is a label-selected set of model-server pods used as an `HTTPRoute` backend in place of a Service. For each request the gateway asks an **endpoint picker (EPP)** which pod should answer. The picker is a separate service that the gateway calls for every request, and it reads each server's queue depth and KV cache usage.
 
 Release v1.6.0 narrowed the project to specifications, CRDs and conformance tests. The full endpoint picker and the alpha `InferenceObjective` resource moved to llm-d; the project keeps only a small reference picker for conformance tests. Implementing gateways include Envoy Gateway ([the Envoy manual](/docs/envoy/) introduces it), kgateway and GKE Gateway.
 
@@ -838,7 +838,9 @@ spec:
 
 With requests routed, the next question is how many replicas to run. CPU-based autoscaling fails here: a model server's CPU stays low while its GPU saturates and its queue grows. Scale on what users feel, requests waiting.
 
-vLLM exports `vllm:num_requests_waiting`, the requests queued because the running batch is full, labeled with `model_name`. A rising queue is the earliest sign that TTFT will climb. KEDA (Kubernetes Event-driven Autoscaling), which [the KEDA manual](/docs/keda/) covers, scales a Deployment on any Prometheus query. The query returns data only when Prometheus scrapes the vLLM pods' `/metrics` endpoint, which the API key does not protect; [the Prometheus manual](/docs/prometheus/) shows how to add the scrape target. Save this as `scaledobject.yaml`, and change `serverAddress` to your Prometheus Service:
+vLLM exports `vllm:num_requests_waiting`, the requests queued because the running batch is full, labeled with `model_name`. A rising queue is the earliest sign that TTFT will climb. KEDA (Kubernetes Event-driven Autoscaling), which [the KEDA manual](/docs/keda/) covers, scales a Deployment on any Prometheus query. The query returns data only when Prometheus scrapes the vLLM pods' `/metrics` endpoint, which the API key does not protect; [the Prometheus manual](/docs/prometheus/) shows how to add the scrape target. Before you scale past one replica, check the cache. Every replica of the `qwen` Deployment mounts the same `ReadWriteOnce` claim, and a `ReadWriteOnce` volume attaches to one node at a time. Several replicas on that node can share it if the application and storage driver support that, but a replica scheduled to another GPU node cannot mount it. Before scaling across GPU nodes, choose a shared cache, per-node storage, or the image-volume model in [Store, Cache and Pre-Pull Model Weights](#store-cache-and-pre-pull-model-weights).
+
+Save this as `scaledobject.yaml`, and change `serverAddress` to your Prometheus Service:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -852,7 +854,11 @@ spec:
   minReplicaCount: 1
   maxReplicaCount: 4
   pollingInterval: 15
-  cooldownPeriod: 600
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 600
   triggers:
     - type: prometheus
       metadata:
@@ -876,7 +882,7 @@ $ kubectl -n llm get scaledobject qwen
 
 `threshold: "5"` means one replica per five waiting requests; tune it in a load test to the queue depth where TTFT crosses your target. Two more signals work as additional triggers: `vllm:kv_cache_usage_perc` near 1.0, and `rate(vllm:generation_tokens_total[2m])` compared with what one replica can produce.
 
-`cooldownPeriod: 600` waits ten minutes before removing a replica that took minutes to start. Above one replica, switch the Deployment from `Recreate` to a rolling update and keep a spare GPU for the extra pod that a rolling update starts.
+KEDA hands scaling between one and four replicas to a Horizontal Pod Autoscaler (HPA). `stabilizationWindowSeconds: 600` makes the HPA use the highest replica recommendation from the last ten minutes when it scales down, so a replica that took minutes to start is not removed after a short lull; tune it, and the HPA scaling policies, in a load test. KEDA's `cooldownPeriod` applies only to scaling to zero, which `minReplicaCount: 1` rules out. Above one replica, switch the Deployment from `Recreate` to a rolling update and keep a spare GPU for the extra pod that a rolling update starts.
 
 ### Scale to Zero and Its Trade-Offs
 
@@ -892,7 +898,7 @@ Every starting replica must load tens of gigabytes of weights. Where they come f
 
 Downloading from a public hub at start time, as most examples do, is the worst option for a platform. It is slow, it breaks when egress fails, and a moved tag changes the model without warning. Use one of three better patterns.
 
-**A PVC cache.** Mount a PersistentVolumeClaim at the Hugging Face cache, as the vLLM manifest does; the first pod downloads and later pods start from disk. `ReadWriteOnce` suits one replica; several need `ReadWriteMany` or a volume per node. Once populated, set `HF_HUB_OFFLINE=1` so the server never reaches out.
+**A PVC cache.** Mount a PersistentVolumeClaim at the Hugging Face cache, as the vLLM manifest does; the first pod downloads and later pods start from disk. `ReadWriteOnce` attaches the volume to one node, so it suits replicas on a single node; replicas on several nodes need `ReadWriteMany` or a volume per node. Once populated, set `HF_HUB_OFFLINE=1` so the server never reaches out.
 
 **Weights as OCI artifacts.** Push the model directory to your registry as an OCI artifact or image. The registry then gives the weights the same digests, signatures, mirroring and access control that your container images already have; [the Harbor manual](/docs/harbor/) covers the registry. Kubernetes mounts it read-only as an **image volume**, stable since 1.36 and needing a container runtime that supports it:
 
@@ -940,7 +946,7 @@ The embedding model runs on the same stack; vLLM serves `/v1/embeddings`, and a 
 
 ### pgvector on CloudNativePG
 
-Start with PostgreSQL unless you have measured a reason not to. pgvector is a PostgreSQL extension that adds a `vector` type, distance operators and approximate nearest-neighbor indexes. An approximate index finds close vectors quickly without comparing every row, at the cost of sometimes missing one. With pgvector, chunks, metadata and access rules share one database and its backups; [the Databases manual](/docs/databases/) covers PostgreSQL and the CloudNativePG operator. Its main index type is HNSW (Hierarchical Navigable Small World), a graph of vectors that a search walks toward the nearest matches. pgvector 1.0.0 enables iterative HNSW index scans by default, so filtered queries no longer return fewer rows than their `LIMIT`.
+Start with PostgreSQL unless you have measured a reason not to. pgvector is a PostgreSQL extension that adds a `vector` type, distance operators and approximate nearest-neighbor indexes. An approximate index finds close vectors quickly without comparing every row, at the cost of sometimes missing one. With pgvector, chunks, metadata and access rules share one database and its backups; [the Databases manual](/docs/databases/) covers PostgreSQL and the CloudNativePG operator. Its main index type is HNSW (Hierarchical Navigable Small World), a graph of vectors that a search walks toward the nearest matches. pgvector 1.0.0 enables iterative HNSW index scans by default, so a filtered query searches further for qualifying rows. Results can still fall short of `LIMIT` when the scan reaches `hnsw.max_scan_tuples` or its memory limit, or when too few rows match the filter. Measure recall with your real filters.
 
 CloudNativePG's `standard` images include pgvector. Create the namespace for the database:
 
@@ -994,7 +1000,7 @@ CREATE TABLE chunks (
 CREATE INDEX chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops);
 ```
 
-Fetch the five nearest chunks with the `<=>` cosine distance operator, passing the question's embedding:
+Your application fetches the five nearest chunks with the `<=>` cosine distance operator. This is application SQL: the client library binds `$1` to the question's embedding, a 1,024-value vector from the same model, so it does not run as typed in the `psql` session:
 
 ```sql
 SELECT source, body
@@ -1033,7 +1039,20 @@ Fine-tuning, evaluation and bulk embedding are jobs that run on many GPUs and th
 $ helm upgrade --install kubeflow-trainer oci://ghcr.io/kubeflow/charts/kubeflow-trainer --version 2.4.0 --namespace kubeflow-system --create-namespace --set runtimes.defaultEnabled=true
 ```
 
-This job runs on two nodes with four GPUs each and waits in a Kueue queue, which [Share the Platform](#share-the-platform-multi-tenancy-and-quotas) sets up. Save it as `trainjob.yaml`:
+The example job runs on two nodes with four GPUs each and waits in a Kueue queue until GPUs are free. It needs these in place before you submit it:
+
+- The `team-a` namespace.
+- Kueue installed with its TrainJob integration enabled, which is off by default; the [Kueue TrainJob guide](https://kueue.sigs.k8s.io/docs/tasks/run/trainjobs/) covers both.
+- The `ResourceFlavor`, `ClusterQueue` and `LocalQueue` from [Share the Platform](#share-the-platform-multi-tenancy-and-quotas), applied first, with a namespace `ResourceQuota` that admits eight GPUs.
+- A training image of your own in place of `registry.example.test/ml/finetune:1.4.0`.
+
+Create the namespace:
+
+```console
+$ kubectl create namespace team-a
+```
+
+Save the job as `trainjob.yaml`:
 
 ```yaml
 apiVersion: trainer.kubeflow.org/v1alpha1
@@ -1061,7 +1080,7 @@ Submit it:
 $ kubectl apply -f trainjob.yaml
 ```
 
-Check its status. The job stays suspended until Kueue admits it:
+Check its status. With the queues in place, the job stays suspended until Kueue admits it:
 
 ```console
 $ kubectl -n team-a get trainjob finetune-qwen
@@ -1107,7 +1126,7 @@ Older dashboards use `vllm:gpu_cache_usage_perc`, now `vllm:kv_cache_usage_perc`
 
 ### Work Out the Cost per Million Tokens
 
-Cost per million tokens lets you compare a self-hosted model with a hosted API and spot idle replicas. Divide hourly GPU cost by tokens produced per hour. If a one-GPU node costs 4.00 an hour and sustains 1,500 output tokens per second, it makes 5.4 million tokens an hour, about 0.74 per million. Keep the price as a recording rule or dashboard constant and divide by `vllm:generation_tokens_total`. An idle replica still costs 4.00 an hour and makes nothing.
+Cost per million tokens lets you compare a self-hosted model with a hosted API and spot idle replicas. Divide hourly GPU cost by tokens produced per hour. If a one-GPU node costs 4.00 an hour and sustains 1,500 output tokens per second, it makes 5.4 million tokens an hour, about 0.74 per million. Keep the price as a recording rule or dashboard constant. For throughput, take a rate of `vllm:generation_tokens_total` over a representative interval, summed across the same replicas the cost covers, then compute hourly cost / (tokens per second x 3,600 / 1,000,000). An idle replica still costs 4.00 an hour and makes nothing, so treat zero throughput as an undefined unit cost, not zero.
 
 ### Trace Requests With OpenTelemetry
 
@@ -1127,7 +1146,7 @@ metadata:
   namespace: team-a
 spec:
   hard:
-    requests.nvidia.com/gpu: "4"
+    requests.nvidia.com/gpu: "8"
 ```
 
 Apply it:
@@ -1142,7 +1161,7 @@ Check how much of the quota the team uses:
 $ kubectl -n team-a describe resourcequota gpu-quota
 ```
 
-A pod over quota is rejected at creation, which suits serving workloads with a fixed budget.
+A pod over quota is rejected at creation, which suits serving workloads with a fixed budget. The limit of eight here admits the eight-GPU training job in [Run Fine-Tuning and Batch Jobs](#run-fine-tuning-and-batch-jobs), and any serving pods in `team-a` count against the same eight.
 
 **Kueue for queued work.** Training jobs should wait, not be rejected. Kueue (v0.21.1) admits whole jobs from queues when quota is free. A `ResourceFlavor` names a kind of node, a `ClusterQueue` holds the quota, and each team's `LocalQueue` points at it. `namespaceSelector: {}` lets every namespace use the `ClusterQueue`. Save this as `kueue.yaml`:
 
@@ -1188,7 +1207,7 @@ Apply it:
 $ kubectl apply -f kueue.yaml
 ```
 
-Jobs opt in with the `kueue.x-k8s.io/queue-name` label. A cohort is a group of `ClusterQueue` objects that can borrow each other's unused quota.
+Jobs opt in with the `kueue.x-k8s.io/queue-name` label. Kueue admission does not override a Kubernetes ResourceQuota: a job Kueue admits still fails to create pods past the namespace quota, so align both budgets before you submit a distributed job. A cohort is a group of `ClusterQueue` objects that can borrow each other's unused quota.
 
 **Isolation.** A quota does not stop one team's pod from hurting another's on a shared GPU. Give tenants who do not trust each other whole GPUs or MIG slices, never time-sliced replicas. Give each team its own namespace with network policy ([the Kubernetes Security manual](/docs/kubernetes_security/)) and its own gateway key, so you can attribute and revoke usage per team.
 
@@ -1516,7 +1535,7 @@ The serving options overlap, and the right one depends on how many models you ru
 | A few models in a cluster, full control | vLLM with plain manifests, plus KEDA | Every object visible and reviewable | Repetitive YAML per model; you build canaries yourself |
 | Many models, many teams, a standard way to declare them | KServe `InferenceService` | One resource per model; runtimes, storage and canaries built in | Another control plane to upgrade; Knative mode adds Knative |
 | Large models or high traffic where cache reuse and prefill load dominate | llm-d (or KServe `LLMInferenceService`) | Cache-aware routing, prefill and decode split, multi-node | Newer and faster-moving; needs an inference gateway |
-| Smarter load balancing in front of any of the above | Gateway API Inference Extension with an endpoint picker | Routes on queue depth and KV cache instead of round robin | Needs a gateway that implements it |
+| Smarter load balancing in front of any of the above | Gateway API Inference Extension with an endpoint picker | Picks a pod for each request from queue depth and KV cache, not per connection | Needs a gateway that implements it |
 | Hosted model APIs only | No serving stack; a gateway with keys and egress control | Nothing to run on GPUs | Data leaves your network; see the LLMs and Agents manual |
 
 A sensible path for most platforms: start with vLLM manifests and KEDA for the first models, move to KServe when a third or fourth team asks, and add llm-d or an inference gateway when metrics show replicas unevenly loaded or prefill work slowing decode.
@@ -1608,7 +1627,7 @@ The commands and settings from this manual that you return to.
 | KV cache per token | 2 x layers x KV heads x head dimension x bytes per value |
 | Cost per million output tokens | hourly GPU cost / (output tokens per second x 3,600 / 1,000,000) |
 | Quantized weights | parameters x bits per weight / 8 (about 8.5 bits for `Q8_0`, 4.9 for `Q4_K_M`) |
-| Upper bound on decode speed for one request | memory bandwidth / size of the weights |
+| Idealized decode speed for one request (ordinary decoding, one token per pass) | memory bandwidth / size of the weights |
 | Wall power of a GPU host | (GPU power limits + rest of host) / power supply efficiency |
 | Heat | watts x 3.412 = BTU per hour |
 
@@ -1630,6 +1649,8 @@ The commands and settings from this manual that you return to.
 - [Gateway API Inference Extension](https://gateway-api-inference-extension.sigs.k8s.io/) and its [v1.6.0 release notes](https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/tag/v1.6.0): InferencePool, the endpoint picker, implementing gateways and the move of components to llm-d.
 - [KEDA Prometheus scaler](https://keda.sh/docs/latest/scalers/prometheus/) and the [KEDA HTTP add-on](https://github.com/kedacore/http-add-on): the trigger fields and request-holding scale to zero.
 - [Kueue documentation](https://kueue.sigs.k8s.io/docs/) and [releases](https://github.com/kubernetes-sigs/kueue/releases): ResourceFlavor, ClusterQueue, LocalQueue and v0.21.1.
+- [Kueue TrainJob guide](https://kueue.sigs.k8s.io/docs/tasks/run/trainjobs/): the TrainJob prerequisites and the integration that must be enabled in Kueue.
+- [KEDA ScaledObject specification](https://keda.sh/docs/2.21/reference/scaledobject-spec/): `cooldownPeriod` applying only to scale to zero, and `advanced.horizontalPodAutoscalerConfig.behavior` for scale-down stabilization.
 - [Kubeflow Trainer v2.4.0 release](https://github.com/kubeflow/trainer/releases/tag/v2.4.0): the Helm install, TrainJob API and breaking changes.
 - [KubeRay](https://github.com/ray-project/kuberay) and its [Helm charts](https://github.com/ray-project/kuberay-helm): RayJob, RayCluster, RayService and chart 1.8.0.
 - [NVIDIA DCGM Exporter releases](https://github.com/NVIDIA/dcgm-exporter/releases): the 4.9.0 and 4.10.0 metric renames, units and default counters.

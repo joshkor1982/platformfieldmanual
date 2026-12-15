@@ -21,7 +21,7 @@ AWS is a public cloud: you rent computing, storage, databases and networking fro
 Three ideas carry the rest of this manual. An **account** is the container that owns resources and receives the bill. A **Region** is the geographic location where those resources run. **IAM** (Identity and Access Management) decides which identity may call which API on which resource. For example, "create a virtual machine" means: in account 111122223333, in Region `eu-west-1`, an IAM role that is allowed `ec2:RunInstances` calls the EC2 API. The figure follows that call from your terminal to a running instance.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/aws-light.svg" alt="One AWS API call that creates a virtual machine in account 111122223333. 1: the AWS CLI on your machine asks the regional AWS STS endpoint to assume a role and gets temporary credentials. 2: the CLI signs a RunInstances call with those credentials and sends it over HTTPS to the regional EC2 endpoint in eu-west-1. 3: the endpoint asks IAM, a global service, whether the role's policies and any SCP allow the call. 4: if they do, EC2 launches the instance in one Availability Zone, eu-west-1a. A second zone, eu-west-1b, is a separate data center in the same Region where you can run a copy to survive the loss of the first." width="760" height="466" loading="lazy" />
+  <img class="fig-l" src="/diagrams/aws-light.svg" alt="One AWS API call that creates a virtual machine in account 111122223333. 1: the AWS CLI on your machine asks the regional AWS STS endpoint to assume a role and gets temporary credentials. 2: the CLI signs a RunInstances call with those credentials and sends it over HTTPS to the regional EC2 endpoint in eu-west-1. 3: the endpoint asks IAM, a global service, whether the role's policies and any SCP allow the call. 4: if they do, EC2 launches the instance in one Availability Zone, eu-west-1a. A second zone, eu-west-1b, is a separate Availability Zone in the same Region where you can run a copy to survive the loss of the first." width="760" height="466" loading="lazy" />
   <img class="fig-d" src="/diagrams/aws-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
   <figcaption>Notice that the CLI never sends a password: it trades its sign-in for temporary credentials from STS, and the regional EC2 endpoint checks those against IAM before it creates anything. Global services such as IAM serve every Region, while the instance lives in a single Availability Zone.</figcaption>
 </figure>
@@ -34,7 +34,7 @@ Every AWS resource belongs to exactly one account, so start with accounts. This 
 
 ### Accounts and AWS Organizations
 
-An **account** is the hard isolation boundary. It has its own bill, its own service quotas (limits on how much of each resource you can create), and its own **blast radius**: how far the damage spreads when something goes wrong. A mistake or a leaked credential in one account does not reach resources in another. For this reason, most teams use many accounts: one for shared networking, one per environment, and often one per team or workload.
+An **account** is the main isolation boundary. It has its own bill, its own service quotas (limits on how much of each resource you can create), and its own **blast radius**: how far the damage spreads when something goes wrong. The boundary holds only as far as cross-account access allows: a leaked credential still reaches every other account whose roles trust it or whose resource policies allow it, as [Work in Another Account by Assuming a Role](#work-in-another-account-by-assuming-a-role) shows. Most teams still use many accounts, so a mistake in one account stays there unless access to the others was granted: one for shared networking, one per environment, and often one per team or workload.
 
 **AWS Organizations** ties accounts together. An organization has one **root**, under which you create **organizational units (OUs)**, folders that hold accounts. **Service control policies (SCPs)** attach to the root, an OU or an account and set the maximum permissions any IAM user or role in the affected accounts can have. SCPs never grant access; they only limit it. For example, an SCP on the production OU can deny every action outside two approved Regions, and no IAM policy inside those accounts can override it. SCPs do not apply to the management account, the account that owns the organization, which is one more reason to run nothing there.
 
@@ -49,7 +49,7 @@ A **landing zone** is a standard account layout plus baseline guardrails, so a n
 
 ### Regions and Availability Zones
 
-A **Region** is an independent geographic area such as `us-east-1` or `eu-west-1`. Each Region contains several **Availability Zones (AZs)**: physically separate data centers with independent power and networking, three or more in most Regions. AZ names add a letter to the Region name, such as `eu-west-1a`.
+A **Region** is an independent geographic area such as `us-east-1` or `eu-west-1`. Each Region contains several **Availability Zones (AZs)**: isolated groups of one or more data centers, each with redundant power, networking and connectivity, three or more in most Regions. Spread replicas across AZs so the loss of one zone does not take down the workload. AZ names add a letter to the Region name, such as `eu-west-1a`.
 
 Services exist at three levels:
 
@@ -209,7 +209,7 @@ On-demand virtual machines, called instances, sized by instance type (CPU, memor
 Adds and removes EC2 instances to match load or a schedule, within a group you define. It pairs with a launch template so new instances come up configured the same way.
 
 **EC2 Spot Instances**
-Spare EC2 capacity sold at a large discount. AWS can reclaim it with a two-minute interruption notice. Use it for batch jobs, CI runners and anything stateless that tolerates being stopped mid-run. Never use it for a database or for a job that cannot save its progress and resume.
+Spare EC2 capacity sold at a large discount. AWS can reclaim it at any time. EC2 normally sends a two-minute warning before it stops or terminates a Spot Instance, but the notice is best effort, and hibernation starts immediately with no warning. Design for abrupt loss and save progress during normal operation instead of waiting for the notice. Use it for batch jobs, CI runners and anything stateless that tolerates being stopped mid-run. Never use it for a database or for a job that cannot save its progress and resume.
 
 **Savings Plans and Reserved Instances**
 Lower prices in exchange for a one-year or three-year commitment. A Savings Plan commits to a steady amount of compute spend per hour; Compute Savings Plans also cover Fargate and Lambda. A Reserved Instance commits to a specific instance configuration. Buy them for the baseline load that runs all the time, and leave the variable part On-Demand or on Spot.
@@ -255,7 +255,7 @@ Serverless compute for containers under ECS or EKS. You set CPU and memory for a
 Functions run small pieces of code in response to events, with no server for you to keep running.
 
 **AWS Lambda**
-Runs your code on a trigger (an HTTP request, a queue message, a schedule, an S3 upload) and bills per request and execution time. A single invocation can run for at most 15 minutes. A function that has been idle pays a **cold start** on its next call: a delay while AWS prepares a new environment to run it. Use Lambda for event-driven code that connects services, and for APIs with sudden, uneven traffic.
+Runs your code on a trigger (an HTTP request, a queue message, a schedule, an S3 upload) and bills per request and execution time. The longest one invocation can run depends on how the function runs and how it is called: the general function timeout quota is 30 minutes, and functions on Lambda Managed Instances can run up to 90 minutes for asynchronous and most event source mapping invocations. Check the Lambda quotas page for your function's mode before you design around a number. A function that has been idle pays a **cold start** on its next call: a delay while AWS prepares a new environment to run it. Use Lambda for event-driven code that connects services, and for APIs with sudden, uneven traffic.
 
 **Amazon API Gateway**
 Puts a managed HTTP API in front of Lambda functions or any backend: routing, throttling, authentication and request validation without a web server of your own. It is the usual entry point for a Lambda-based API.
@@ -303,7 +303,7 @@ A columnar data warehouse for SQL analytics over large volumes. Use it for dashb
 
 ## Networking
 
-Every resource that has an IP address lives inside a network you define. The concepts (CIDR, routing, NAT) are in [the Networking manual](/docs/networking/); this section gives the AWS names.
+You define the network for resources such as EC2 instances and most database deployments: a VPC, described below. Other managed services, Lambda among them, run in networks AWS operates and expose service endpoints; whether they can reach into your VPC privately depends on the service. The concepts (CIDR, routing, NAT) are in [the Networking manual](/docs/networking/); this section gives the AWS names.
 
 **Amazon VPC (Virtual Private Cloud)**
 Your private, isolated network in one Region: subnets (each in one AZ), route tables and gateways. Each Region of a new account has a **default VPC** with a public subnet in each AZ, so a resource you launch without choosing a network lands there. Two firewall layers apply. **Security groups** are stateful and attach to individual resources, so return traffic is allowed automatically. **Network ACLs** are stateless and attach to a subnet, so you must allow both directions. Most teams filter with security groups and leave network ACLs at their permissive default.
@@ -460,11 +460,11 @@ Data leaving AWS for the internet is billed per GB; data coming in is free. A pu
 
 ### NAT Gateway Hours and Processing
 
-Each NAT gateway bills per hour in every AZ where you deploy one, plus a per-GB processing charge. One NAT gateway per AZ is the right design for production. In a development account, it is often a cost you do not need. Gateway VPC endpoints for S3 and DynamoDB carry that traffic with no NAT gateway and no endpoint charge, and interface endpoints cover other AWS services.
+Each NAT gateway bills per hour in every AZ where you deploy one, plus a per-GB processing charge. With zonal NAT gateways, route each AZ through its own gateway in production, so one zone's failure does not cut off the others. A newer regional availability mode gives one NAT gateway resource that expands across the AZs where your workloads run; compare availability, routing and cost for each mode before you choose. In a development account, it is often a cost you do not need. Gateway VPC endpoints for S3 and DynamoDB carry that traffic with no NAT gateway and no endpoint charge, and interface endpoints cover other AWS services.
 
 ### Traffic Between Availability Zones
 
-Data between AZs in the same Region is charged on both sides: once as it leaves one resource and again as it arrives at the other. Services spread across AZs for availability pay this on every call between replicas. Same-AZ traffic over private IP addresses is free. For this reason, services that call each other very often are sometimes kept in one AZ, accepting lower availability.
+Data between AZs in the same Region is charged on both sides: once as it leaves one resource and again as it arrives at the other. Many cross-AZ paths pay this, but exceptions depend on the service: for example, replication traffic for an RDS Multi-AZ deployment is free. Same-AZ traffic over private IP addresses is free. Price the actual client, load balancer, replica and storage paths before you change an availability design to save transfer costs.
 
 ### Idle Load Balancers
 
@@ -660,7 +660,7 @@ Add the missing inbound rule to the security group. If the instance has no publi
 
 Symptom: `ThrottlingException`, `Throttling` or `Rate exceeded`, usually from a script that makes many calls in a loop with no pause between them.
 
-This is a per-second request-rate limit on the API, separate from the resource quotas above. AWS SDKs and the CLI retry with exponential backoff by default. If a loop still fails, slow it down, or batch the work: one `describe-instances` call with filters is better than one call per instance. The CLI retry behavior is set by `retry_mode` and `max_attempts` in `~/.aws/config`. For example, this profile retries up to 10 times and slows its own request rate when AWS throttles it:
+This is a per-second request-rate limit on the API, separate from the resource quotas above. AWS SDKs and the CLI retry with exponential backoff by default. If a loop still fails, slow it down, or batch the work: one `describe-instances` call with filters is better than one call per instance. The CLI retry behavior is set by `retry_mode` and `max_attempts` in `~/.aws/config`. For example, this profile makes up to 10 attempts in total, counting the first request, and slows its own request rate when AWS throttles it:
 
 ```ini
 [profile <profile>]
@@ -767,7 +767,12 @@ The AWS Health Dashboard shows two views: events affecting your own account's re
 - [CloudTrail event history](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html): 90 days of management events per Region, at no charge.
 - [CloudWatch Logs log groups and retention](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html): log data is kept indefinitely by default.
 - [AWS Cost Explorer pricing](https://aws.amazon.com/aws-cost-management/aws-cost-explorer/pricing/): USD 0.01 per API request.
-- [Spot Instance interruption notices](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-instance-termination-notices.html): the two-minute warning.
+- [Spot Instance interruption notices](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-instance-termination-notices.html): the two-minute warning, best-effort delivery and immediate hibernation.
+- [Lambda quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html): the 30-minute function timeout and the 90-minute limit for Lambda Managed Instances.
+- [Regions and Availability Zones](https://docs.aws.amazon.com/global-infrastructure/latest/regions/aws-regions-availability-zones.html): an AZ is one or more discrete data centers.
+- [NAT gateway regional availability](https://aws.amazon.com/about-aws/whats-new/2025/11/aws-nat-gateway-regional-availability/): the regional availability mode, announced November 2025.
+- [Amazon RDS pricing](https://aws.amazon.com/rds/pricing/): free data transfer for Multi-AZ replication.
+- [AWS CLI retries](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-retries.html): `max_attempts` counts the initial request.
 - [Amazon FSx](https://aws.amazon.com/fsx/): the four FSx file system types.
 - [Engine versions in ElastiCache](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/engine-versions.html): Valkey, Redis OSS and Memcached support.
 - [Aurora DSQL general availability](https://aws.amazon.com/about-aws/whats-new/2025/05/amazon-aurora-dsql-generally-available): GA in May 2025.

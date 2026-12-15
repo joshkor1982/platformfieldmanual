@@ -321,7 +321,7 @@ Check that the broker answers. The image holds the same CLI scripts as the tarba
 $ docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
 ```
 
-These steps are a lab starting point, not a production design. For production on Strimzi, scale the `KafkaNodePool` to three or more replicas and add a TLS listener with SASL or mutual TLS authentication. Keep the entity operator's topic and user operators on, so that Strimzi manages topics and access rules ([Access Control](#access-control) explains them) from files in Git instead of by hand; [the TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the certificate and credential side. The Compose file above has no authentication at all, so keep it off any network you do not control.
+These steps are a lab starting point, not a production design. For production on Strimzi, scale the `KafkaNodePool` to three or more replicas and add a TLS listener with SASL or mutual TLS authentication. Then carry the three-copy design from [What It Is](#what-it-is) into the configuration: in `spec.kafka.config`, set `default.replication.factor: 3`, `min.insync.replicas: 2`, `offsets.topic.replication.factor: 3`, `transaction.state.log.replication.factor: 3` and `transaction.state.log.min.isr: 2`. Those settings are defaults for topics created afterward. Topics that already exist, including Kafka's internal offsets and transaction topics, keep one copy per partition until you reassign each partition to three brokers with a plan that lists three replicas, as in [Move Partitions Between Brokers](#move-partitions-between-brokers), and set `min.insync.replicas=2` on each topic. More brokers alone do not add copies. Keep the entity operator's topic and user operators on, so that Strimzi manages topics and access rules ([Access Control](#access-control) explains them) from files in Git instead of by hand; [the TLS Certificates manual](/docs/tls_certificates/) and [the Secrets manual](/docs/secrets/) cover the certificate and credential side. The Compose file above has no authentication at all, so keep it off any network you do not control.
 
 ## Topics and Partitions
 
@@ -347,13 +347,13 @@ Read a topic's configuration overrides, the settings that differ from the broker
 $ bin/kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name site-a.readings --describe
 ```
 
-Time-based retention defaults to seven days (`retention.ms=604800000`) with no size limit. Add a size limit so a traffic spike cannot fill the disk. `retention.bytes` applies **per partition**, so the topic's total is this value times the partition count: 10 GiB on a six-partition topic allows up to 60 GiB per replica. Set both limits on the topic:
+Time-based retention defaults to seven days (`retention.ms=604800000`) with no size limit. Add a size limit to bound the retained log approximately. `retention.bytes` applies **per partition** and only under the `delete` cleanup policy, and Kafka deletes whole segments, so it is a cleanup threshold, not a disk quota. On a six-partition topic, 10 GiB targets about 60 GiB of retained log per replica; budget extra for the active segments, cleanup delay, indexes and other topics, and monitor disk headroom separately. Set both limits on the topic:
 
 ```console
 $ bin/kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name site-a.readings --alter --add-config retention.bytes=10737418240,retention.ms=604800000
 ```
 
-Switch a topic to compaction, which keeps only the latest record per key. Warning: compaction permanently removes older records that share a key with a newer one:
+Switch a topic to compaction, which keeps only the latest record per key. This replaces the `delete` policy, so the size and time limits above stop applying, and a compact-only topic keeps growing as the number of distinct keys grows. Use `cleanup.policy=compact,delete` only when time or size expiry fits the data contract. Warning: compaction permanently removes older records that share a key with a newer one:
 
 ```console
 $ bin/kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name site-a.readings --alter --add-config cleanup.policy=compact
@@ -451,6 +451,8 @@ Alert on **lag growth per group**, not on process liveness (a check that only as
 
 The quick start lets any client read and write any topic. Access control fixes that in two steps: authentication proves who a client is, and authorization decides what it may do. Kafka authorizes with **ACLs** (access control lists): rules that allow or deny a **principal** (an authenticated identity, written `User:<name>`) an operation on a resource such as a topic or a consumer group. ACLs need an authenticated listener (SASL or mutual TLS); on the plaintext quick start listener, every client is anonymous.
 
+Set up authentication first. It is configured on the broker's listeners. For SASL/SCRAM, the broker needs a `SASL_SSL` listener, such as the `EXTERNAL` listener on port 9094 in [Connects, Then Every Produce Times Out](#connects-then-every-produce-times-out), and `sasl.enabled.mechanisms=SCRAM-SHA-256`. [Authentication using SASL](https://kafka.apache.org/44/security/authentication-using-sasl/) gives the full broker configuration. Brokers and controllers also connect to each other, and once the authorizer is on, those connections need a principal that is a super user or holds the cluster ACLs it needs. On a plaintext listener that principal is `User:ANONYMOUS`, so secure the inter-broker and controller listeners before you enable the authorizer, or the cluster denies its own traffic.
+
 KRaft clusters authorize with the `StandardAuthorizer`. Set it on every broker and controller, and name at least one super user that bypasses ACLs for administration:
 
 ```properties
@@ -460,9 +462,7 @@ super.users=User:admin
 
 With the authorizer on, a resource that has no ACL is reachable only by super users. Kafka keeps that closed default unless you set `allow.everyone.if.no.acl.found=true`, which the documentation advises against in production. Grant access explicitly.
 
-Authentication is set on the broker's listeners. For SASL/SCRAM, the broker needs a `SASL_SSL` listener, such as the `EXTERNAL` listener in [Connects, Then Every Produce Times Out](#connects-then-every-produce-times-out), and `sasl.enabled.mechanisms=SCRAM-SHA-256`. [Authentication using SASL](https://kafka.apache.org/44/security/authentication-using-sasl/) gives the full broker configuration.
-
-The commands below connect as an administrator. `admin.properties` holds that client's security settings. For a SASL/SCRAM listener with TLS, it looks like this:
+The commands below connect as an administrator to the authenticated listener, `broker-01.example.com:9094` in the example configuration, and pass `--command-config admin.properties`. On the lab's unauthenticated `localhost:9092` listener, the same commands work without `--command-config`, but only because every client is anonymous there. `admin.properties` holds the administrator's security settings. For a SASL/SCRAM listener with TLS, it looks like this:
 
 ```properties
 security.protocol=SASL_SSL
@@ -475,7 +475,7 @@ When the broker certificate comes from a private certificate authority, also set
 Create SCRAM credentials for an application user. Credentials apply to new connections without a broker restart:
 
 ```console
-$ bin/kafka-configs.sh --bootstrap-server localhost:9092 --command-config admin.properties --alter --add-config 'SCRAM-SHA-256=[iterations=8192,password=<app-password>]' --entity-type users --entity-name app-1
+$ bin/kafka-configs.sh --bootstrap-server broker-01.example.com:9094 --command-config admin.properties --alter --add-config 'SCRAM-SHA-256=[iterations=8192,password=<app-password>]' --entity-type users --entity-name app-1
 ```
 
 Credentials that brokers use to talk to each other must exist before the brokers start. Add them when you format storage, with the `--add-scram` option of `kafka-storage.sh format`, for example `--add-scram 'SCRAM-SHA-256=[name="admin",password="<admin-password>"]'`.
@@ -483,19 +483,19 @@ Credentials that brokers use to talk to each other must exist before the brokers
 Grant a producer write access to a topic. `--producer` adds the Write, Describe and Create permissions a producer needs:
 
 ```console
-$ bin/kafka-acls.sh --bootstrap-server localhost:9092 --command-config admin.properties --add --allow-principal User:app-1 --producer --topic site-a.readings
+$ bin/kafka-acls.sh --bootstrap-server broker-01.example.com:9094 --command-config admin.properties --add --allow-principal User:app-1 --producer --topic site-a.readings
 ```
 
 Grant a consumer read access. A consumer needs Read on the topic **and** on its consumer group; `--consumer` with `--group` grants both:
 
 ```console
-$ bin/kafka-acls.sh --bootstrap-server localhost:9092 --command-config admin.properties --add --allow-principal User:app-2 --consumer --topic site-a.readings --group archive
+$ bin/kafka-acls.sh --bootstrap-server broker-01.example.com:9094 --command-config admin.properties --add --allow-principal User:app-2 --consumer --topic site-a.readings --group archive
 ```
 
 List the ACLs on a topic:
 
 ```console
-$ bin/kafka-acls.sh --bootstrap-server localhost:9092 --command-config admin.properties --list --topic site-a.readings
+$ bin/kafka-acls.sh --bootstrap-server broker-01.example.com:9094 --command-config admin.properties --list --topic site-a.readings
 ```
 
 Quote any `*` wildcard you pass to `--topic` or `--group` (`--topic '*'`), or the shell expands it before Kafka sees it.
@@ -504,7 +504,7 @@ Quote any `*` wildcard you pass to `--topic` or `--group` (`--topic '*'`), or th
 
 Even with access control in place, one authorized client can send so fast that every other client slows down. Kafka can cap how fast each client produces or consumes. By default, clients have no quota. A client ID is the `client.id` setting each client sends; it names the application, not the user.
 
-Set a byte-rate quota for one client ID:
+The quota and reassignment commands below use the lab listener. On a secured cluster, run them against the authenticated listener with `--command-config admin.properties`, as in [Access Control](#access-control). Set a byte-rate quota for one client ID:
 
 ```console
 $ bin/kafka-configs.sh --bootstrap-server localhost:9092 --entity-type clients --entity-name app-1 --alter --add-config 'producer_byte_rate=1048576,consumer_byte_rate=2097152'
@@ -522,7 +522,7 @@ Rates are bytes per second and apply **per broker**, not across the cluster. A c
 
 When you add a broker, it holds no partitions until you move some to it. When you retire a broker, you must move its partitions away first. `kafka-reassign-partitions.sh` does both, in three steps: generate a plan, run it with a throttle, and verify it.
 
-List the topics to move in a file called `topics.json`:
+As with quotas, run these commands against the authenticated listener with `--command-config admin.properties` on a secured cluster. List the topics to move in a file called `topics.json`:
 
 ```json
 {
@@ -533,7 +533,7 @@ List the topics to move in a file called `topics.json`:
 }
 ```
 
-Generate a plan that spreads those topics over brokers 1, 2 and 3. The command changes nothing. It prints the current assignment, which you save as a rollback file, and a proposed assignment, which you save as `reassign.json`:
+Generate a plan that spreads those topics over brokers 1, 2 and 3. The command changes nothing, and it keeps each partition's current replica count; to raise the replication factor, edit `reassign.json` so each partition lists the new number of brokers. It prints the current assignment, which you save as a rollback file, and a proposed assignment, which you save as `reassign.json`:
 
 ```console
 $ bin/kafka-reassign-partitions.sh --bootstrap-server localhost:9092 --topics-to-move-json-file topics.json --broker-list "1,2,3" --generate
@@ -557,9 +557,9 @@ If a move takes too long, see [Reassignment Looks Stuck](#reassignment-looks-stu
 
 With the cluster running, two design limits cause problems that no setting fixes: how far Kafka's exactly-once guarantee reaches, and how clients behave across a network link that drops.
 
-Kafka transactions give exactly-once processing (each record affects the result one time, even after retries) from Kafka topic to Kafka topic. A consumer that writes its result to a database or calls an external API gets only at-least-once delivery from that point on: after a crash, it can process the same record again. That downstream write must be idempotent on its own, which means writing it twice gives the same result as writing it once. Use an upsert (insert, or update if the row exists) keyed on the record, not a plain insert. [The Event-Driven Architecture manual](/docs/event_driven/) covers the transactional outbox and idempotent consumer patterns.
+Exactly-once processing (each record affects the result one time, even after retries) depends on commit order. For Kafka-to-Kafka processing, use a transaction that commits the output records and the consumed offsets atomically, and read the output with `isolation.level=read_committed` consumers. For a write to a database or an external API, the order of the two commits decides what a crash does. Committing the external effect before the Kafka offset permits replay after a crash, so the same record can be processed again; committing the offset first can lose the effect. Commit the effect first and make that write idempotent, which means writing it twice gives the same result as writing it once, or store the offset in the same destination transaction as the effect. Use an upsert (insert, or update if the row exists) keyed on the record, not a plain insert. [The Event-Driven Architecture manual](/docs/event_driven/) covers the transactional outbox and idempotent consumer patterns.
 
-Producers and consumers both expect a stable path to the brokers. Across a link that drops for minutes at a time, do not point a producer at a remote cluster directly. Put a local buffer on the producer's side (a local broker, a file spool, an outbox table) and forward to the remote cluster when the link is up. At small or disconnected sites, a lighter transport such as [MQTT](/docs/mqtt/), [NATS](/docs/nats/) or [Zenoh](/docs/zenoh/) usually does that job better, with a bridge into Kafka at the hub (the central site that runs the Kafka cluster).
+Producers and consumers both expect a stable path to the brokers. Across a link that drops for minutes at a time, do not point a producer at a remote cluster directly. Put a local buffer on the producer's side (a local broker, a file spool, an outbox table) and forward to the remote cluster when the link is up. [Choosing Kafka](#choosing-kafka) covers when a lighter transport at the site, bridged into Kafka at the central site, fits better.
 
 ## When It Breaks
 
@@ -632,7 +632,7 @@ Causes, most likely first: the client has no ACL for the topic; a consumer has R
 List the ACLs on the topic, and check the principal names exactly, including case:
 
 ```console
-$ bin/kafka-acls.sh --bootstrap-server localhost:9092 --command-config admin.properties --list --topic site-a.readings
+$ bin/kafka-acls.sh --bootstrap-server broker-01.example.com:9094 --command-config admin.properties --list --topic site-a.readings
 ```
 
 A `GroupAuthorizationException` means the group ACL is missing. Grant it with `--consumer --group`, as in [Access Control](#access-control). If the ACLs look right, confirm which user name the client sends in its `sasl.jaas.config`, or which subject its TLS certificate carries.
@@ -655,7 +655,7 @@ See which partitions use the space, per broker and directory. The output is JSON
 $ bin/kafka-log-dirs.sh --bootstrap-server localhost:9092 --describe --topic-list site-a.readings
 ```
 
-Set `retention.bytes` alongside `retention.ms` on every high-rate topic, as in [Topics and Partitions](#topics-and-partitions), and remember that it applies per partition. Alert on disk use well before it is full, for example at 70 percent.
+Set `retention.bytes` alongside `retention.ms` on every high-rate topic that uses the `delete` policy, as in [Topics and Partitions](#topics-and-partitions), and remember that it applies per partition and only approximately bounds the log. Compacted topics need their own headroom. Alert on disk use well before it is full, for example at 70 percent.
 
 ### Consumer Lag Keeps Growing
 
@@ -763,7 +763,7 @@ $ docker compose down -v
 
 ## Choosing Kafka
 
-Kafka is one of several messaging systems this library covers, and the choice depends on where it runs and what you need from it. Choose Kafka at a central or regional site with the power, disk and staff to operate it, when you need the stored log itself: archive, audit, reprocessing, change data capture (streaming every change from a database as records), stream processing, or many independent consumer groups reading the same data at their own pace. Redpanda is an alternative that speaks the Kafka wire protocol without a JVM (Java Virtual Machine). Avoid Kafka on a small node with little memory or disk, or across a link that drops often; use [MQTT](/docs/mqtt/), [Zenoh](/docs/zenoh/) or [NATS with JetStream](/docs/nats/) there, and bridge into Kafka at the hub. [The Event-Driven Architecture manual](/docs/event_driven/) compares the options side by side.
+Kafka is one of several messaging systems this library covers, and the choice depends on where it runs and what you need from it. Choose Kafka at a central or regional site with the power, disk and staff to operate it, when you need the stored log itself: archive, audit, reprocessing, change data capture (streaming every change from a database as records), stream processing, or many independent consumer groups reading the same data at their own pace. Redpanda is an alternative that speaks the Kafka wire protocol without a JVM (Java Virtual Machine). At a small or disconnected site, decide by four criteria: the memory and disk the site can give a broker, how long the link stays down, whether the site itself needs to replay stored data, and the operational budget for running a cluster there. When the site has little storage, no local replay need and no staff to run brokers, a lighter transport such as [MQTT](/docs/mqtt/), [Zenoh](/docs/zenoh/) or [NATS with JetStream](/docs/nats/) can carry the data to the hub (the central site that runs the Kafka cluster), bridged into Kafka there, with a local buffer sized for the longest outage as [Delivery Guarantees and Unreliable Links](#delivery-guarantees-and-unreliable-links) describes. [The Event-Driven Architecture manual](/docs/event_driven/) compares the options side by side.
 
 ## Quick Reference
 

@@ -97,11 +97,11 @@ Use the static bundle where Helm is not available. The project attaches it to ev
 $ kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml
 ```
 
-Confirm the API is ready the same way as after a Helm install, with `cmctl check api --wait=2m`. There is no values file, so every setting you would otherwise pass with `--set` is a manifest edit instead. An upgrade means downloading and reapplying the new version's bundle. Move to Helm before your first upgrade across minor versions.
+Confirm the API is ready the same way as after a Helm install, with `cmctl check api --wait=2m`. There is no values file, so every setting you would otherwise pass with `--set` is a manifest edit instead. To upgrade, follow the version-specific upgrade instructions and reapply the new version's bundle with your reviewed customizations. If you choose to move the installation to Helm, plan and test that migration separately from a minor-version upgrade.
 
 ### With Docker Compose
 
-Docker Compose does not apply. cert-manager's controller, webhook, and cainjector talk to the Kubernetes API server and to each other over its admission and conversion webhooks, so none of them can run outside a Kubernetes cluster. Use one of the two methods above.
+Docker Compose does not apply. This manual deploys cert-manager into Kubernetes with the chart or the static bundle, and Docker Compose alone does not provide the Kubernetes API and webhook integration the installation requires.
 
 ## Issuing From a Private CA
 
@@ -232,7 +232,7 @@ Read the status of the Certificate and the resources it created in one screen:
 $ cmctl status certificate service -n pki-lab
 ```
 
-Export only the public certificate from the Secret. The command never reads `tls.key`:
+Export only the public certificate from the Secret. The command prints only `tls.crt` and does not write the private key to the output file, but the caller still needs read access to the whole Secret, including its key. To give public material to people who must not have that access, publish it separately, for example the CA certificate through a trust-manager Bundle, as [Distributing Trust With trust-manager](#distributing-trust-with-trust-manager) shows:
 
 ```console
 $ kubectl get secret service-tls -n pki-lab -o jsonpath='{.data.tls\.crt}' | base64 --decode > service.pem
@@ -246,7 +246,7 @@ $ openssl x509 -in service.pem -noout -subject -issuer -dates -ext subjectAltNam
 
 The subject alternative name (SAN, the list of names the certificate is valid for) contains `service.example.test`, and the issuer is the lab root. Read the dates rather than assuming them: an issuer can return a shorter lifetime than you asked for.
 
-Export the CA certificate, again without the key:
+Export the CA certificate; again, only the public part reaches the file:
 
 ```console
 $ kubectl get secret lab-root-key -n pki-lab -o jsonpath='{.data.tls\.crt}' | base64 --decode > root.pem
@@ -264,21 +264,21 @@ Verify a wrong name fails; a check that never fails proves nothing:
 $ openssl verify -CAfile root.pem -purpose sslserver -verify_hostname wrong.example.test service.pem
 ```
 
-These checks prove the Secret is correct, not that the application serves it. To prove the application serves it, compare serial numbers. A serial number identifies one certificate, and every renewal gets a new one.
+These checks prove the Secret is correct, not that the application serves it. To prove the application serves it, compare the certificate in the Secret with the one the application presents. A serial number identifies a certificate only within its issuing CA, and every renewal gets a new one, so compare the issuer and serial together, or the SHA-256 fingerprint of the whole certificate.
 
-Print the serial number of the certificate in the Secret:
-
-```console
-$ openssl x509 -in service.pem -noout -serial
-```
-
-Print the serial number of the certificate the application presents. Run this from a host that can reach the application on port 443:
+Print the issuer, serial number and fingerprint of the certificate in the Secret:
 
 ```console
-$ openssl s_client -connect service.example.test:443 -servername service.example.test </dev/null 2>/dev/null | openssl x509 -noout -serial
+$ openssl x509 -in service.pem -noout -issuer -serial -fingerprint -sha256
 ```
 
-The two serials match when the application serves the current certificate. The [TLS and Certificates Field Manual](/docs/tls_certificates/#probing-a-live-server) covers probing live servers in more depth.
+Print the same fields for the certificate the application presents. Run this from a host that can reach the application on port 443:
+
+```console
+$ openssl s_client -connect service.example.test:443 -servername service.example.test </dev/null 2>/dev/null | openssl x509 -noout -issuer -serial -fingerprint -sha256
+```
+
+The fingerprints match when the application serves the current certificate. These checks prove identity only; the chain and hostname checks above remain separate. The [TLS and Certificates Field Manual](/docs/tls_certificates/#probing-a-live-server) covers probing live servers in more depth.
 
 ## Issuing From Let's Encrypt With ACME
 
@@ -493,7 +493,7 @@ Run a renewal drill on each consumer. Force a renewal:
 $ cmctl renew service -n pki-lab
 ```
 
-Then record three serial numbers with the commands in [Issuing and Inspecting a Certificate](#issuing-and-inspecting-a-certificate): the old serial, the new serial in the Secret, and the serial a new TLS connection presents. The drill fails if the application still serves the old serial after the interval you allow, even though the Certificate is Ready.
+Then record three fingerprints with the commands in [Issuing and Inspecting a Certificate](#issuing-and-inspecting-a-certificate): the old certificate's, the new one in the Secret, and the one a new TLS connection presents. The drill fails if the application still serves the old certificate after the interval you allow, even though the Certificate is Ready.
 
 ## Monitoring Certificates
 
@@ -505,22 +505,29 @@ Metrics are on by default (`prometheus.enabled: true`). If you run the Prometheu
 $ helm upgrade cert-manager oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 --namespace cert-manager --reuse-values --set prometheus.servicemonitor.enabled=true
 ```
 
-This rule fires for any certificate expiring within seven days:
+A seven-day expiry warning suits certificates whose normal renewal leaves more than seven days of validity, such as the 90-day default. The 24-hour lab certificate and six-day `shortlived` ACME certificates never have seven days left, so a seven-day rule fires for them from the moment they are issued. The first rule below therefore excludes the lab issuer through the `issuer_name` label; extend that matcher for your own short-lived issuers, or give them a separate rule with a shorter threshold. The second rule covers every lifetime: it fires when a certificate's planned renewal time passed more than an hour ago:
 
 ```yaml
 groups:
   - name: cert-manager
     rules:
       - alert: CertificateExpiringSoon
-        expr: certmanager_certificate_expiration_timestamp_seconds - time() < 7 * 24 * 3600
+        expr: certmanager_certificate_expiration_timestamp_seconds{issuer_name!="lab-ca"} - time() < 7 * 24 * 3600
         for: 1h
         labels:
           severity: warning
         annotations:
           summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires within 7 days"
+      - alert: CertificateRenewalOverdue
+        expr: time() - certmanager_certificate_renewal_timestamp_seconds > 3600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} missed its renewal time"
 ```
 
-Add a second rule on `certmanager_certificate_ready_status{condition="False"} == 1`. Separately, probe the certificate each application actually serves, because a Ready Certificate does not prove the application reloaded. The [Prometheus Field Manual](/docs/prometheus/) covers rules and alert routing.
+Test the rules against one normal renewal and one failed renewal before you rely on them. Add a third rule on `certmanager_certificate_ready_status{condition="False"} == 1`. Separately, probe the certificate each application actually serves, because a Ready Certificate does not prove the application reloaded. The [Prometheus Field Manual](/docs/prometheus/) covers rules and alert routing.
 
 ## Upgrading cert-manager
 
@@ -536,7 +543,7 @@ Then confirm the API answers with `cmctl check api --wait=2m`. Since 1.15, `helm
 
 ## Rotating a CA Issuer
 
-A CA certificate expires too, and cert-manager does not replace it for you. A CA issuer does not rotate the CA in its Secret, and it does not check a leaf's lifetime against the CA's: it can issue a leaf that outlives its CA. Track the expiry of every certificate in the chain, not only the leaves.
+A CA certificate expires too. A CA issuer does not rotate the CA certificate or key in the Secret it references. If a Certificate resource manages that Secret, as the lab root's does, the Certificate controller renews and rotates it on its own schedule, so coordinate that renewal with trust distribution; neither resource gives you a safe trust-anchor rotation. A CA issuer also does not check a leaf's lifetime against the CA's: it can issue a leaf that outlives its CA. Track the expiry of every certificate in the chain, not only the leaves.
 
 Replacing the CA safely is a trust-anchor rotation: clients must trust the new CA before any server presents a certificate from it. The general procedure lives in the [mTLS and X.509 Field Manual](/docs/mtls_x509/#rotating-trust-without-an-outage). With cert-manager, the steps map like this:
 
@@ -631,10 +638,16 @@ Read the solver's own reason:
 $ kubectl describe challenge <challenge-name> -n <namespace>
 ```
 
-Fetch the token URL from outside the cluster; the response body must be the token:
+Fetch the challenge URL from outside the cluster. Its final path component is the Challenge's token. Expect HTTP 200 and a body that matches the Challenge's key authorization (`spec.key`), not the token by itself:
 
 ```console
 $ curl -v http://portal.example.com/.well-known/acme-challenge/<token>
+```
+
+Print the token and the expected body for comparison:
+
+```console
+$ kubectl get challenge <challenge-name> -n <namespace> -o jsonpath='{.spec.token}{"\n"}{.spec.key}{"\n"}'
 ```
 
 If the outside fetch fails, fix the ingress class, firewall or DNS. If the outside fetch works and only the in-cluster self-check fails, fix in-cluster DNS or hairpin routing.
@@ -655,7 +668,7 @@ Ask one of them for the TXT record directly:
 $ dig +short TXT _acme-challenge.portal.example.com @<authoritative-server>
 ```
 
-No record means the solver never wrote it: check the credentials and the Challenge events. A record that exists while the self-check still fails means the cluster resolver is the problem. Point the self-check at public resolvers with the controller flags `--dns01-recursive-nameservers-only` and `--dns01-recursive-nameservers=<ip>:53`, set through the chart's `extraArgs` in your values file:
+Compare the answer with the value the Challenge expects, which `kubectl get challenge <challenge-name> -n <namespace> -o jsonpath='{.spec.key}'` prints. If you delegate `_acme-challenge` names with a CNAME, follow the CNAME and ask the authoritative servers of the target zone. A missing or wrong value points to a write, zone, delegation or propagation problem: check the credentials and the Challenge events. If the authoritative servers consistently return the correct value but the self-check still fails, investigate caching or filtering in the cluster resolver. Then point the self-check at public resolvers with the controller flags `--dns01-recursive-nameservers-only` and `--dns01-recursive-nameservers=<ip>:53`, set through the chart's `extraArgs` in your values file:
 
 ```yaml
 extraArgs:
@@ -717,7 +730,7 @@ If the renewal time is already in the past for a certificate that was just issue
 
 ### The Application Still Serves the Old Certificate
 
-Symptom: the Certificate is Ready with a new expiry, and clients see the old certificate. The application has not reloaded. Compare the serial number in the Secret with the one the application serves, using the commands in [Issuing and Inspecting a Certificate](#issuing-and-inspecting-a-certificate). Then reload or restart the consumer, and fix its reload mechanism as [Making Applications Pick Up Renewed Certificates](#making-applications-pick-up-renewed-certificates) describes.
+Symptom: the Certificate is Ready with a new expiry, and clients see the old certificate. The application has not reloaded. Compare the fingerprint of the certificate in the Secret with the one the application serves, using the commands in [Issuing and Inspecting a Certificate](#issuing-and-inspecting-a-certificate). Then reload or restart the consumer, and fix its reload mechanism as [Making Applications Pick Up Renewed Certificates](#making-applications-pick-up-renewed-certificates) describes.
 
 ### Helm Upgrade Fails Schema Validation
 
@@ -742,8 +755,8 @@ These are the commands and fields you return to most. The sections above explain
 | Renew all in a namespace | `cmctl renew --all -n <namespace>` |
 | Wait for Ready | `kubectl wait -n <namespace> --for=condition=Ready certificate/<name> --timeout=120s` |
 | Export the public certificate | `kubectl get secret <secret> -n <namespace> -o jsonpath='{.data.tls\.crt}' \| base64 --decode` |
-| Serial number in a file | `openssl x509 -in <file>.pem -noout -serial` |
-| Serial number a server presents | `openssl s_client -connect <host>:443 -servername <host> </dev/null 2>/dev/null \| openssl x509 -noout -serial` |
+| Issuer, serial and fingerprint in a file | `openssl x509 -in <file>.pem -noout -issuer -serial -fingerprint -sha256` |
+| Issuer, serial and fingerprint a server presents | `openssl s_client -connect <host>:443 -servername <host> </dev/null 2>/dev/null \| openssl x509 -noout -issuer -serial -fingerprint -sha256` |
 | Restart after adding Gateway API CRDs | `kubectl rollout restart deployment cert-manager -n cert-manager` |
 
 | Certificate Field | Default or Meaning |

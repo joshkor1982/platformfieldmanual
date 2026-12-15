@@ -10,7 +10,11 @@ Download the [Secrets PDF](/field-manuals/secrets.pdf) for offline use, the [EPU
 
 ## About This Manual
 
-This manual covers storing and delivering credentials on a Kubernetes platform: finding where secrets leak, hardening Kubernetes Secrets, and running the tools that keep plaintext out of git and etcd. Those tools are Sealed Secrets, SOPS with age, External Secrets Operator, OpenBao and HashiCorp Vault (which share a command surface), the Secrets Store CSI Driver and Reloader. It assumes you know [Kubernetes](/docs/kubernetes/) objects and [Helm](/docs/helm/). Signing keys for container images are covered in the [Cosign Field Manual](/docs/cosign/), TLS certificate issuance in the [cert-manager Field Manual](/docs/cert_manager/), and replacing static credentials with workload identity in the [SPIRE Field Manual](/docs/spire/). If a secret has leaked, go first to [A Secret Was Committed to Git](#a-secret-was-committed-to-git). To pick a tool, start at [Choose a Delivery Pattern](#choose-a-delivery-pattern); if Flux or Argo CD applies your configuration from Git, continue to [Choose a Pattern When Your Configuration Lives in Git](#choose-a-pattern-when-your-configuration-lives-in-git). If an application still uses an old value, go to [Pod Gets a Stale Secret](#pod-gets-a-stale-secret).
+This manual covers storing and delivering credentials on a Kubernetes platform: where secrets leak, how to harden Kubernetes Secrets, and the tools that keep plaintext out of Git, from Sealed Secrets and SOPS to External Secrets Operator, OpenBao and Vault. It assumes you know [Kubernetes](/docs/kubernetes/) objects and [Helm](/docs/helm/). Image signing keys, TLS certificate issuance and workload identity have their own manuals: [Cosign](/docs/cosign/), [cert-manager](/docs/cert_manager/) and [SPIRE](/docs/spire/).
+
+- If a secret has leaked, go first to [A Secret Was Committed to Git](#a-secret-was-committed-to-git).
+- To pick a tool, start at [Choose a Delivery Pattern](#choose-a-delivery-pattern).
+- If an application still uses an old value, go to [Pod Gets a Stale Secret](#pod-gets-a-stale-secret).
 
 It was written against **External Secrets Operator v2.15.0** (released 2026-11-10, Helm chart 2.15.0), **Sealed Secrets v0.41.2** (2026-10-26, Helm chart 2.22.0), **SOPS v3.13.3** (2026-07-23), **age v1.4.0** (2026-12-01), **OpenBao v2.7.3** (2026-11-19, Helm chart 0.30.8), **Vault 2.2.2** (2026-11-12, Helm chart 0.35.0), **Secrets Store CSI Driver v1.6.2** (2026-11-05, Helm chart 1.6.2) and **Reloader v1.4.25** (2026-11-20, Helm chart 2.2.21). Every command, flag and configuration key was checked against each project's official documentation and repository on 2026-12-12. Every value shown as `<password>`, `<token>` or `<api-key>` is a placeholder. The `$` is the shell prompt; do not type it.
 
@@ -98,7 +102,7 @@ Prefer files mounted from a volume over environment variables when the applicati
 
 Debug logging that prints configuration, access logs with tokens in query strings, and crash dumps all capture secrets. Review what your applications log before you trust a log pipeline with production traffic.
 
-Helm stores every value you ever passed in a release Secret named `sh.helm.release.v1.<release>.v<n>`. Anyone who can read that Secret can run `helm get values <release> --all` and see every password you set. Keep passwords out of values files in one of two ways: reference a Secret that the chart does not create, or encrypt the values file with SOPS before it enters git.
+Helm stores every value you ever passed in a release Secret named `sh.helm.release.v1.<release>.v<n>`. Anyone who can read that Secret can run `helm get values <release> --all` and see every password you set. To keep a credential out of the release record, pass the chart a reference to a Secret managed outside the chart. SOPS keeps a values file encrypted in Git, but a value decrypted for Helm still lands in the release record and needs the same access protection.
 
 ## How Kubernetes Secrets Work
 
@@ -201,48 +205,42 @@ Grant `get` on named Secrets through a Role with `resourceNames`. Do not grant `
 
 ## Choose a Delivery Pattern
 
-Kubernetes Secrets alone leave two gaps: the value must come from somewhere, and it must not sit in git as plain text. Every secrets setup for Kubernetes closes those gaps in one of three ways. Choose by where the plaintext may live and by what the application can read. The figure shows the path the value takes in each pattern.
+Kubernetes Secrets alone leave two gaps: the value must come from somewhere, and it must not sit in git as plain text. Every secrets setup for Kubernetes closes those gaps in one of three ways. Choose by where the value may be stored and by what the application can read. The figure shows the path the value takes in each pattern.
 
 <figure class="pfm-fig">
-  <img class="fig-l" src="/diagrams/secrets-light.svg" alt="The three ways a secret reaches a Pod on Kubernetes. Encrypt in git: git holds only ciphertext, a SealedSecret or a SOPS file; GitOps applies it and a controller (Sealed Secrets or Flux with SOPS) decrypts it into a Kubernetes Secret, so the plaintext sits in etcd. Pull from a store: the value lives in a store such as OpenBao or a cloud secrets manager; External Secrets Operator reads it on a refresh interval and writes a Kubernetes Secret, so the plaintext sits in the store and in etcd. Inject at runtime: the Secrets Store CSI Driver or a Vault or OpenBao agent fetches the value when the Pod starts and writes it as files on a memory-backed volume inside the Pod, so it never reaches etcd unless syncing is turned on." width="760" height="422" loading="lazy" />
+  <img class="fig-l" src="/diagrams/secrets-light.svg" alt="The three ways a secret reaches a Pod on Kubernetes. Encrypt in git: git holds only ciphertext, a SealedSecret or a SOPS file; GitOps applies it and a controller (Sealed Secrets or Flux with SOPS) decrypts it into a Kubernetes Secret stored in etcd. Pull from a store: the value lives in a store such as OpenBao or a cloud secrets manager; External Secrets Operator reads it on a refresh interval and writes a Kubernetes Secret, so the value is stored in the store and in etcd. Inject at runtime: the Secrets Store CSI Driver or a Vault or OpenBao agent fetches the value when the Pod starts and writes it as files on a memory-backed volume inside the Pod, so it never reaches etcd unless syncing is turned on." width="760" height="422" loading="lazy" />
   <img class="fig-d" src="/diagrams/secrets-dark.svg" alt="" aria-hidden="true" width="760" height="422" loading="lazy" />
-  <figcaption>Only inject at runtime keeps the readable value out of etcd. The other two patterns both end in an ordinary Kubernetes Secret, so the access rules on Secrets still decide who can read it.</figcaption>
+  <figcaption>Only inject at runtime avoids creating a Kubernetes Secret. The other two patterns both end in an ordinary Kubernetes Secret, stored in etcd (encrypted when API encryption is on), so the access rules on Secrets still decide who can read it.</figcaption>
 </figure>
 
-| Pattern | Tools | Plaintext Lives In |
-| --- | --- | --- |
-| Encrypt in git | Sealed Secrets, SOPS with age | etcd, after the controller decrypts; git holds only ciphertext |
-| Pull from a store | External Secrets Operator (ESO) | The store and etcd; ESO copies values into a Kubernetes Secret |
-| Inject at runtime | Secrets Store CSI Driver, Vault Agent Injector, `bao agent` | A memory-backed volume in the Pod; etcd only if you turn on syncing |
+| Pattern | Tools | Where the Value Is Stored or Exposed | Choose It When |
+| --- | --- | --- | --- |
+| Encrypt in git | Sealed Secrets, SOPS with age | Git holds only ciphertext; the controller writes a Kubernetes Secret | You have no central store, the cluster is disconnected, or a small team wants a rotation to be a commit |
+| Pull from a store | External Secrets Operator (ESO) | The store, and the Kubernetes Secret ESO writes | Several clusters or non-Kubernetes consumers share credentials, the store rotates them, or you need one audit trail |
+| Inject at runtime | Secrets Store CSI Driver, Vault Agent Injector, `bao agent` | The store and a memory-backed volume in the Pod; a Kubernetes Secret only if you turn on syncing | The value must never be a Kubernetes Secret, and the application reads files |
 
-**Encrypt in git** when you have no central store, when the cluster is disconnected, or when a small team wants a rotation to be a commit. Sealed Secrets ties the ciphertext to one cluster's key. SOPS ties it to people's age keys and also works outside Kubernetes.
+A Kubernetes Secret is stored in etcd, encrypted there when API encryption is enabled as [Encrypt Secrets in etcd](#encrypt-secrets-in-etcd) shows, and readable by any authorized API client either way. Sealed Secrets ties the ciphertext to one cluster's key; SOPS ties it to people's age keys and also works outside Kubernetes. A store-backed Secret still works for Ingress TLS, `imagePullSecrets` and environment variables. Runtime injection makes Pod startup depend on the store being reachable. The Secrets Store CSI Driver is a Container Storage Interface (CSI) driver: a volume plugin that fetches values from the store and mounts them as files.
 
 **Ansible Vault** is an encrypt-in-git tool for the secrets that Ansible playbooks use, not for Kubernetes Secrets. It is a feature of Ansible and is not related to HashiCorp Vault. It encrypts a whole file, or one value with `ansible-vault encrypt_string`, with AES256 under a password. Everyone who runs the playbook needs that password, while SOPS lets each person decrypt with their own key. Ansible decrypts the values only while the playbook runs. [Encrypt Secrets With Vault](/docs/ansible/#encrypt-secrets-with-vault) in the Ansible manual shows the commands.
-
-**Pull from a store** when several clusters or non-Kubernetes consumers share credentials, when the store rotates them, or when you need one audit trail. The result is still a Kubernetes Secret, so Ingress TLS, `imagePullSecrets` and environment variables all work.
-
-**Inject at runtime** when the secret must never sit in etcd. This pattern requires that the application reads files, and it makes Pod startup depend on the store being reachable. The Secrets Store CSI Driver is a Container Storage Interface (CSI) driver: a volume plugin that fetches values from the store and mounts them as files.
 
 Most platforms run two patterns: a store with ESO for most credentials, and encrypt-in-git for the bootstrap secrets that the store itself needs before it can start.
 
 ## Choose a Pattern When Your Configuration Lives in Git
 
-GitOps is the practice of keeping the desired state of a cluster in a Git repository and letting a controller, such as [Flux](/docs/flux/) or [Argo CD](/docs/argocd/), apply what Git holds. Everything the cluster runs must then come from Git, including the reference to every secret. Git must never hold a secret as plain text, because every clone keeps every commit forever. So each pattern answers one question differently: what goes into Git in place of the secret?
+GitOps is the practice of keeping the desired state of a cluster in a Git repository and letting a controller, such as [Flux](/docs/flux/) or [Argo CD](/docs/argocd/), apply what Git holds. Everything the cluster runs must then come from Git, including the reference to every secret, and Git must never hold a secret as plain text, because every clone keeps every commit forever. This section compares the tools for that case, tool by tool, and adds what each costs to rotate and recover. Each row links to the section that sets the tool up. The terms used in the tables:
 
-This section compares the tools in this manual for that case. Each row links to the section that sets the tool up. The terms used in the tables:
-
-- **What Git holds**: the file you commit.
-- **Plaintext lives in**: every place the readable value exists while the system runs.
+- **What Git holds**: the file you commit, in place of the secret.
+- **Stored or exposed in**: every place the value is stored or can be read while the system runs. A Kubernetes Secret here means etcd, encrypted when API encryption is enabled.
 - **Who can decrypt**: who can turn what Git holds, or what the cluster holds, back into the value.
 
-| Pattern | What Git Holds | Plaintext Lives In | Who Can Decrypt |
+| Pattern | What Git Holds | Stored or Exposed In | Who Can Decrypt |
 | --- | --- | --- | --- |
-| [Sealed Secrets](#sealed-secrets) | A `SealedSecret`: ciphertext for one cluster | etcd, as a Kubernetes Secret | The controller, with its private key; anyone holding a key backup; anyone who can read the resulting Secret |
-| [SOPS decrypted by Flux](#decrypt-sops-files-in-flux) | Manifests with encrypted values | etcd, as a Kubernetes Secret | Every age recipient: the people listed in `.sops.yaml` and the cluster's identity |
-| SOPS with the helm-secrets plugin | Encrypted Helm values files | The machine that runs `helm upgrade`, the Helm release Secret, and etcd | Every age recipient; anyone who can read the release Secret with `helm get values` |
-| [SOPS or other plugins in Argo CD](#decrypt-sops-files-in-argo-cd) | Encrypted files, or placeholders a plugin fills | The Argo CD repo server and its Redis cache, and etcd | Every recipient; the repo server; anyone with access to the repo server's API or its Redis cache |
-| [External Secrets Operator](#external-secrets-operator) with a store | An `ExternalSecret` that names a store path; no secret material | The store and etcd | Anyone the store's policies allow; ESO's service account; anyone who can read the resulting Secret |
-| [Secrets Store CSI Driver](#secrets-store-csi-driver) | A `SecretProviderClass` that names a store path | The store and a memory-backed volume in the Pod; etcd only if syncing is on | Anyone the store's policies allow; anyone who can run `kubectl exec` in the Pod |
+| [Sealed Secrets](#sealed-secrets) | A `SealedSecret`: ciphertext for one cluster | A Kubernetes Secret | The controller, with its private key; anyone holding a key backup; anyone who can read the resulting Secret |
+| [SOPS decrypted by Flux](#decrypt-sops-files-in-flux) | Manifests with encrypted values | A Kubernetes Secret | Every age recipient: the people listed in `.sops.yaml` and the cluster's identity |
+| SOPS with the helm-secrets plugin | Encrypted Helm values files | The machine that runs `helm upgrade`, the Helm release Secret, and the Kubernetes Secret | Every age recipient; anyone who can read the release Secret with `helm get values` |
+| [SOPS or other plugins in Argo CD](#decrypt-sops-files-in-argo-cd) | Encrypted files, or placeholders a plugin fills | The Argo CD repo server and its Redis cache, and the Kubernetes Secret | Every recipient; the repo server; anyone with access to the repo server's API or its Redis cache |
+| [External Secrets Operator](#external-secrets-operator) with a store | An `ExternalSecret` that names a store path; no secret material | The store and the Kubernetes Secret | Anyone the store's policies allow; ESO's service account; anyone who can read the resulting Secret |
+| [Secrets Store CSI Driver](#secrets-store-csi-driver) | A `SecretProviderClass` that names a store path | The store and a memory-backed volume in the Pod; a Kubernetes Secret only if syncing is on | Anyone the store's policies allow; anyone who can run `kubectl exec` in the Pod |
 | [Vault or OpenBao Agent injection](#inject-secrets-with-an-agent-sidecar) | Pod annotations that name a role and a store path | The store and a memory-backed volume in the Pod | Anyone the store's policies allow; anyone who can run `kubectl exec` in the Pod |
 
 The helm-secrets plugin decrypts SOPS-encrypted values files at the moment Helm reads them, for example `helm upgrade <release> <chart> -f secrets://secrets.yaml`. Under Helm 4 it installs as three signed plugins (`secrets`, `secrets-getter` and `secrets-post-renderer`), version 4.7.11 on 2026-12-12; its installation page lists the URLs. Because Helm stores every value in the release Secret, a value decrypted this way also sits in that Secret, as [Secrets in Logs and Helm Releases](#secrets-in-logs-and-helm-releases) explains.
@@ -254,7 +252,7 @@ The second table compares what each pattern costs to run:
 | Sealed Secrets | Seal the new value and commit it | Restore the sealing key backup first, or every `SealedSecret` in Git is lost | Works fully offline |
 | SOPS with Flux or helm-secrets | `sops set` or `sops edit`, then commit | Keep at least two people's identities and a backup of the cluster identity; Git holds everything else | Works fully offline |
 | SOPS or plugins in Argo CD | The same as SOPS, plus a sync | The same as SOPS, plus the plugin setup on the repo server | Works offline; the plugin images must be mirrored |
-| External Secrets Operator | Write the store; the Secret changes within `refreshInterval` | Restore the store from its backup; Git rebuilds the `ExternalSecret` objects | Needs a store inside the network and mirrored images |
+| External Secrets Operator | Write the store; the Secret changes at the next successful refresh, normally within `refreshInterval` | Restore the store from its backup; Git rebuilds the `ExternalSecret` objects | Needs a store inside the network and mirrored images |
 | Secrets Store CSI Driver | Write the store; files change only if rotation is on, after `rotationPollInterval` | Restore the store from its backup | Needs a store inside the network and mirrored images; Pods cannot start while the store is down |
 | Agent injection | Write the store; the agent renders static secrets again every 5 minutes by default and renews leased ones before they expire | Restore the store from its backup | Needs a store inside the network and mirrored images; Pods cannot start while the store is down |
 
@@ -264,7 +262,7 @@ How to choose:
 
 - **One cluster, small team, no store:** Sealed Secrets or SOPS with Flux. Choose SOPS when people need to read or edit values offline, or when the same files serve more than one cluster. Choose Sealed Secrets when nobody should be able to decrypt outside the cluster.
 - **Several clusters, or credentials that other systems also use:** External Secrets Operator with a store. Git then holds no secret material at all, and the store keeps one audit trail.
-- **A value must never sit in etcd:** the CSI driver or agent injection, and only for applications that read files.
+- **A value must never be stored as a Kubernetes Secret:** the CSI driver without syncing, or agent injection, and only for applications that read files.
 - **Argo CD:** prefer a pattern that creates the Secret in the cluster (Sealed Secrets, ESO or the CSI driver). Argo CD's own documentation recommends against plugins that decrypt while it renders manifests, because the rendered plaintext stays in its cache.
 - **A disconnected network:** Sealed Secrets and SOPS need nothing outside the cluster. ESO, the CSI driver and agent injection need a store inside the network, as [Run Without Internet Access](#run-without-internet-access-air-gapped) describes.
 
@@ -438,6 +436,14 @@ $ age-keygen -y keys.txt
 
 SOPS looks for identities in `$XDG_CONFIG_HOME/sops/age/keys.txt`. When that variable is not set, it uses `~/.config/sops/age/keys.txt` on Linux and `~/Library/Application Support/sops/age/keys.txt` on macOS. Override the location with `SOPS_AGE_KEY_FILE` (a path) or `SOPS_AGE_KEY` (the identity itself).
 
+The identity you generated is in `keys.txt` in the current directory, where SOPS does not look. Either move it to the default location for your system, or point SOPS at it for this shell with an absolute path:
+
+```console
+$ export SOPS_AGE_KEY_FILE="$PWD/keys.txt"
+```
+
+Keep `keys.txt` out of the repository. The `sops decrypt` step below confirms that SOPS can find and use the identity.
+
 Tell SOPS which recipients to use for which files with a `.sops.yaml` at the repository root:
 
 ```yaml
@@ -512,7 +518,7 @@ If you rotate the real values first, the old identity can read the new values. T
 
 Flux is a GitOps tool that applies what is in git to the cluster. Its kustomize-controller decrypts SOPS files itself, given an age identity in a Secret in the `flux-system` namespace. kustomize-controller v1.10.2 embeds SOPS 3.13.3, so post-quantum identities work. The [Flux Field Manual](/docs/flux/) covers Kustomizations.
 
-Create a cluster identity with `age-keygen -o age.agekey` and add its recipient to `.sops.yaml`. Then store the identity where Flux reads it:
+Create a cluster identity with `age-keygen -o age.agekey` and add its recipient to `.sops.yaml`. Files that are already encrypted do not pick up the new recipient on their own. Run `sops updatekeys -y <file>` on every encrypted file the cluster must decrypt, as [Add or Remove People and Rotate the Data Key](#add-or-remove-people-and-rotate-the-data-key) describes, and commit the result. Then store the identity where Flux reads it:
 
 ```console
 $ cat age.agekey | kubectl create secret generic sops-age --namespace=flux-system --from-file=age.agekey=/dev/stdin
@@ -616,7 +622,7 @@ Compose does not apply. ESO reconciles Kubernetes custom resources against the A
 
 ## Sync Secrets From a Store With ESO
 
-With ESO running, you connect it to a store and then map store entries to Kubernetes Secrets. The `refreshInterval` on each mapping sets the longest time a changed value takes to reach the Kubernetes Secret. For example, if you must replace a leaked password everywhere within 15 minutes, a `1h` interval is too long.
+With ESO running, you connect it to a store and then map store entries to Kubernetes Secrets. The `refreshInterval` on each mapping sets the normal polling cadence. It is not a guaranteed maximum: propagation also depends on the controller and the store being available and the reconciliation succeeding, and the application must still pick up the new value. Even so, if you must replace a leaked password everywhere within 15 minutes, a `1h` interval is too long. Monitor the last successful refresh and application uptake. For an emergency rotation, force a refresh and check every consumer before you revoke the old credential.
 
 ### Connect ESO to a Store
 
@@ -817,7 +823,43 @@ Confirm the Pods exist. Every replica stays `0/1` ready until you initialize and
 $ kubectl -n openbao get pods
 ```
 
-Initialize and unseal each Pod as [Initialize and Unseal](#initialize-and-unseal) describes, running `bao` through `kubectl exec` instead of a local shell.
+Raft keeps one replicated store, so initialize only one Pod. Initializing each Pod would create separate clusters. With the release name `bao`, the chart names the Pods `bao-openbao-0`, `bao-openbao-1` and `bao-openbao-2`, and its default configuration serves plain HTTP inside the Pod network and sets no `retry_join`, so you join the other Pods by hand. Initialize the first Pod, as [Initialize and Unseal](#initialize-and-unseal) describes:
+
+```console
+$ kubectl -n openbao exec -ti bao-openbao-0 -- bao operator init -key-shares=5 -key-threshold=3
+```
+
+Unseal it with three of the shares. Run this command once per share:
+
+```console
+$ kubectl -n openbao exec -ti bao-openbao-0 -- bao operator unseal
+```
+
+Join the second Pod to the first through the chart's headless `bao-openbao-internal` Service:
+
+```console
+$ kubectl -n openbao exec -ti bao-openbao-1 -- bao operator raft join http://bao-openbao-0.bao-openbao-internal:8200
+```
+
+Unseal it with the same cluster's shares, once per share:
+
+```console
+$ kubectl -n openbao exec -ti bao-openbao-1 -- bao operator unseal
+```
+
+Repeat the join and unseal for `bao-openbao-2`. Then log in with the root token:
+
+```console
+$ kubectl -n openbao exec -ti bao-openbao-0 -- bao login
+```
+
+Confirm all three peers and exactly one leader before you store any credential:
+
+```console
+$ kubectl -n openbao exec -ti bao-openbao-0 -- bao operator raft list-peers
+```
+
+For production, enable TLS on the listener and add `retry_join` blocks to the chart's Raft configuration, as the server configuration earlier shows, so that Pods rejoin without manual steps.
 
 ### On Kubernetes With Manifests
 
@@ -837,7 +879,7 @@ services:
     environment:
       BAO_DEV_ROOT_TOKEN_ID: ${BAO_DEV_ROOT_TOKEN_ID}
     ports:
-      - "8200:8200"
+      - "127.0.0.1:8200:8200"   # loopback only; dev mode has no TLS
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8200/v1/sys/health?standbyok=true"]
       interval: 30s
@@ -852,6 +894,12 @@ Generate a root token and keep it in `.env`, which Compose reads for substitutio
 $ echo "BAO_DEV_ROOT_TOKEN_ID=$(openssl rand -hex 16)" > .env
 ```
 
+Make the file readable only by you, and keep it out of Git:
+
+```console
+$ chmod 600 .env
+```
+
 Start it:
 
 ```console
@@ -864,7 +912,7 @@ Confirm it answers. Dev mode always starts unsealed:
 $ curl -s http://127.0.0.1:8200/v1/sys/health
 ```
 
-Dev mode keeps everything in memory, so anything you write is gone on restart. Never make it reachable from outside your workstation. Before anything except a lab depends on it, replace it with Raft storage and a real seal, as [Dev Mode Versus a Production Server](#dev-mode-versus-a-production-server) and [Initialize and Unseal](#initialize-and-unseal) describe. The [cert-manager Field Manual](/docs/cert_manager/) covers issuing the TLS certificate a production listener needs.
+Dev mode keeps everything in memory, so anything you write is gone on restart. The port mapping binds to `127.0.0.1` because Docker otherwise publishes on every host address; never make dev mode reachable from outside your workstation. A server that other machines reach is a production setup with TLS. Before anything except a lab depends on it, replace it with Raft storage and a real seal, as [Dev Mode Versus a Production Server](#dev-mode-versus-a-production-server) and [Initialize and Unseal](#initialize-and-unseal) describe. The [cert-manager Field Manual](/docs/cert_manager/) covers issuing the TLS certificate a production listener needs.
 
 ## Initialize and Configure OpenBao
 
@@ -989,7 +1037,28 @@ Create a role that binds a service account in a namespace to a policy, with an e
 $ bao write auth/kubernetes/role/payments bound_service_account_names=payments bound_service_account_namespaces=payments policies=payments-read audience=vault ttl=1h
 ```
 
-Test a login by hand from inside a Pod with `bao write auth/kubernetes/login role=payments jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token`. A successful login prints a token and the policies attached to it.
+The role checks the token's audience, and the token Kubernetes mounts by default is issued for the API server, not for `vault`, so a login with it fails. Give the Pod a separate projected service account token with the `vault` audience and a bounded lifetime, at its own path:
+
+```yaml
+spec:
+  serviceAccountName: payments
+  containers:
+    - name: app
+      volumeMounts:
+        - name: vault-token
+          mountPath: /var/run/secrets/vault
+          readOnly: true
+  volumes:
+    - name: vault-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: vault
+              expirationSeconds: 600
+              path: token
+```
+
+Test a login by hand from inside that Pod with `bao write auth/kubernetes/login role=payments jwt=@/var/run/secrets/vault/token`. A successful login prints a token and the policies attached to it. Each client must present a token with the same audience: ESO sets it under `audiences` as [Connect ESO to a Store](#connect-eso-to-a-store) shows, the Vault CSI provider takes an `audience` parameter in the `SecretProviderClass`, and the Vault Agent Injector reads a projected token volume named in `vault.hashicorp.com/agent-service-account-token-volume-name`. Keep the role's audience check on.
 
 ### Inject Secrets With an Agent Sidecar
 
@@ -1265,11 +1334,19 @@ Turn on the audit log with these API server flags, set the same way as the encry
 --audit-log-maxsize=100
 ```
 
-Pull every read of one Secret out of the log:
+Pull the successful named reads of one Secret out of the log. The filter matches the namespace as well as the name, because another namespace can hold a Secret with the same name, and keeps only completed `get` requests that succeeded:
 
 ```console
-$ sudo jq -c 'select(.objectRef.resource=="secrets" and .objectRef.name=="db-credentials") | {t: .requestReceivedTimestamp, user: .user.username, verb: .verb}' /var/log/kubernetes/audit/audit.log
+$ sudo jq -c 'select(.stage=="ResponseComplete" and .objectRef.resource=="secrets" and .objectRef.namespace=="<namespace>" and .objectRef.name=="db-credentials" and .verb=="get" and .responseStatus.code==200) | {t: .requestReceivedTimestamp, user: .user.username}' /var/log/kubernetes/audit/audit.log
 ```
+
+A `list` or `watch` returns Secret values without naming the object, so report successful collection reads that cover the namespace separately, as potential exposure. A cluster-wide request has no namespace in its record; the request URI shows any selector:
+
+```console
+$ sudo jq -c 'select(.stage=="ResponseComplete" and .objectRef.resource=="secrets" and (.verb=="list" or .verb=="watch") and (.objectRef.namespace=="<namespace>" or .objectRef.namespace==null) and .responseStatus.code==200) | {t: .requestReceivedTimestamp, user: .user.username, verb: .verb, uri: .requestURI}' /var/log/kubernetes/audit/audit.log
+```
+
+Together these show recorded API access, not everyone who used the value. Reads from a mounted volume, a cache, or a copy taken earlier do not appear in the API audit log.
 
 A Pod that mounts a Secret appears as the node's kubelet (`system:node:<node>`), not as the application. ESO appears as its own service account. Combine the audit log with RBAC to learn who *could* read a Secret, and with the store's audit log to learn who *did*.
 
@@ -1488,7 +1565,7 @@ Settings to remember:
 
 - [Kubernetes Secrets](https://kubernetes.io/docs/concepts/configuration/secret/) (Secret types, size limit, immutability, update propagation)
 - [Encrypting Confidential Data at Rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/) (providers and their ratings, EncryptionConfiguration, key rotation, etcd verification)
-- [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/) (audit policy and API server flags)
+- [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/) (audit policy, API server flags, audit event stages and fields)
 - [Sealed Secrets](https://github.com/bitnami/sealed-secrets) (README, controller flags, Helm repository address; v0.41.2, 2026-10-26)
 - [Sealed Secrets v0.41.2 release](https://github.com/bitnami/sealed-secrets/releases/tag/v0.41.2) (`controller.yaml` manifest install, `kubeseal` client install)
 - [`sealed-secrets/sealed-secrets` on Artifact Hub](https://artifacthub.io/packages/helm/sealed-secrets/sealed-secrets) (the official chart)
@@ -1503,7 +1580,11 @@ Settings to remember:
 - [`external-secrets/external-secrets` on Artifact Hub](https://artifacthub.io/packages/helm/external-secrets-operator/external-secrets) (the official chart)
 - [OpenBao documentation](https://openbao.org/docs/) and [releases](https://github.com/openbao/openbao/releases) (server, operator, kv, policies, Kubernetes auth, audit, raft, seals, agent; v2.7.3, 2026-11-19)
 - [Vault documentation](https://developer.hashicorp.com/vault/docs) (Kubernetes auth roles and audience, CSI provider installation and parameters, agent injector annotations; 2.2.2, 2026-11-12)
-- [OpenBao Helm chart](https://github.com/openbao/openbao-helm) (chart repository and values)
+- [OpenBao Helm chart](https://github.com/openbao/openbao-helm) (chart repository and values; the 0.30.8 `values.yaml` default Raft configuration without `retry_join`, and the `<release>-openbao` naming)
+- [`bao operator raft`](https://openbao.org/docs/commands/operator/raft/) (`join` and `list-peers`)
+- [Projected volumes](https://kubernetes.io/docs/concepts/storage/projected-volumes/) (`serviceAccountToken` with `audience` and `expirationSeconds`)
+- [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/) (published ports bind to all host addresses unless you give `127.0.0.1`)
+- [Helm storage backends](https://helm.sh/docs/topics/advanced/#storage-backends) (release records hold the chart and values)
 - [Vault Helm chart](https://github.com/hashicorp/vault-helm) (`server.enabled`, `injector.enabled` and `csi.enabled` values)
 - [OpenBao CSI provider](https://github.com/openbao/openbao-csi-provider) (the `openbao` provider name and its accepted parameters)
 - [Secrets Store CSI Driver](https://secrets-store-csi-driver.sigs.k8s.io/) (Helm and YAML installation, rotation, sync as Kubernetes Secret, troubleshooting; v1.6.2, 2026-11-05)

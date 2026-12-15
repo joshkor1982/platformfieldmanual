@@ -10,7 +10,7 @@ Download the [Multus and SR-IOV PDF](/field-manuals/multus_sriov.pdf) for offlin
 
 ## About This Manual
 
-This manual shows how to give a Kubernetes pod more than one network interface with Multus, and how to give a pod its own hardware slice of a network card with SR-IOV. It covers the secondary network types (macvlan, ipvlan, bridge, host-device and VLAN), address management, MTU, multicast, the SR-IOV Network Operator, RKE2 and K3s settings, upstream installs on any cluster, security, and the failures you meet most. It leaves out the primary cluster network, which [the Cilium manual](/docs/cilium/) covers; switch configuration, which [the Network Switches manual](/docs/network_switches/) covers; and firmware settings, which [the Servers and Out-of-Band Management manual](/docs/servers_oob/) covers. Read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. Where to go first: if a pod is stuck or an interface is missing, go to [When It Breaks](#when-it-breaks). To install, go to [Deploy Multus and SR-IOV](#deploy-multus-and-sr-iov). To decide whether you need any of this, read [Decide Whether a Pod Needs a Second Interface](#decide-whether-a-pod-needs-a-second-interface).
+This manual shows how to give a Kubernetes pod more than one network interface with Multus, and how to give a pod its own hardware slice of a network card with SR-IOV, then how to secure, upgrade and troubleshoot both. It leaves out the primary cluster network, which [the Cilium manual](/docs/cilium/) covers; switch configuration, which [the Network Switches manual](/docs/network_switches/) covers; and firmware settings, which [the Servers and Out-of-Band Management manual](/docs/servers_oob/) covers. Read [the Networking manual](/docs/networking/) and [the Kubernetes manual](/docs/kubernetes/) first. Start with [Decide Whether a Pod Needs a Second Interface](#decide-whether-a-pod-needs-a-second-interface), install with [Deploy Multus and SR-IOV](#deploy-multus-and-sr-iov), or go to [When It Breaks](#when-it-breaks) if a pod is stuck or an interface is missing.
 
 It was written against **Multus CNI 4.3.2** (released 2026-11-05), the **CNI reference plugins 1.10.0** (2026-11-09), **Whereabouts 0.9.4** (2026-06-03) and the **SR-IOV Network Operator 1.7.0** (2026-11-26), which installs the SR-IOV device plugin 3.11.0 and SR-IOV CNI 2.10.0. The RKE2 parts use **RKE2 v1.37.3+rke2r1** (2026-12-02), which ships the `rke2-multus` chart 4.3.208; the K3s example uses `rke2-multus` and `rke2-multus-crd` 4.3.214 (2026-12-10). The CNI specification is at version 1.1.0. CNI is a CNCF incubating project; Multus, Whereabouts and the SR-IOV components come from the Kubernetes Network Plumbing Working Group (NPWG) and are not CNCF projects. Every version, flag, chart value and command was checked against the official documentation and release pages on 2026-12-12. The `$` is the shell prompt; do not type it.
 
@@ -59,7 +59,7 @@ A second interface adds a network that Kubernetes does not manage. Before you ad
 | The pod must sit on a physical VLAN and talk to devices there at layer 2 | Yes, macvlan or SR-IOV | Devices expect a neighbor on their segment, with its own MAC and IP address. |
 | The pod must receive multicast from sensors | Yes, macvlan or SR-IOV | Most cluster networks do not carry multicast between nodes. See [Receive Multicast on a Secondary Interface](#receive-multicast-on-a-secondary-interface). |
 | Storage or replication traffic must stay off the cluster network | Yes, any type | A separate VLAN keeps bulk traffic away from pod traffic. |
-| The pod needs line-rate packet I/O or DPDK | Yes, SR-IOV | Only a VF bypasses the kernel path. |
+| The pod needs line-rate packet I/O or DPDK | Yes, SR-IOV or a dedicated NIC | SR-IOV shares one physical port among pods as VFs. A VF bound to a userspace driver such as `vfio-pci` supports DPDK, and so does a whole physical device, at the cost of dedicating the port. A VF in netdevice mode skips the node's software switching but still uses the kernel network stack inside the pod. Choose by device sharing, driver support and measured requirements. |
 | Clients outside the cluster must reach a pod over TCP or HTTP | No | Use a Service of type `LoadBalancer` or `NodePort`, or an ingress. |
 | The pod needs the node's own addresses | Usually no | `hostNetwork: true` is simpler, but it shares the node's ports and removes network isolation. |
 
@@ -67,7 +67,7 @@ Every secondary network has costs. Weigh them before you commit:
 
 - **No NetworkPolicy.** Kubernetes NetworkPolicy and the primary CNI's policy engine apply to `eth0` only. Traffic on `net1` is not filtered unless you add something. See [Secure Secondary Networks](#secure-secondary-networks).
 - **You own the addresses.** Kubernetes does not allocate or record secondary addresses. You choose and reserve a range, and you keep it free of other devices.
-- **No Services and no DNS.** A Service never selects a secondary address. Clients on the VLAN must find the pod by a fixed address.
+- **No automatic Services or DNS.** A Service's pod selector uses each pod's primary address, and Multus does not make secondary addresses Service endpoints or DNS records. When clients need discovery, manage it yourself: a Service without a selector with EndpointSlices you maintain, a headless Service that publishes those endpoints in DNS, or reserved fixed addresses. Check that the clients, and the Service data path if you use one, can actually reach the secondary network.
 - **Less visibility.** Tools such as Hubble see only the cluster network. Capture on `net1` yourself, as [the Networking manual](/docs/networking/#packet-capture) shows.
 
 ## Pick a Secondary Network Type
@@ -564,13 +564,24 @@ NAME           AGE
 
 ### Run the Lab in kind
 
-You can run every step above, except SR-IOV, on a laptop with kind (Kubernetes in Docker). Create the cluster with its own kubeconfig file, so your default context does not change:
+You can run every step above, except SR-IOV, on a laptop with kind (Kubernetes in Docker). Work in an empty directory. Save this cluster configuration there as `kind-config.yaml`; it defines one control-plane node and two workers:
+
+```yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
+```
+
+Create the cluster from that file, with its own kubeconfig file in the same directory, so your default context does not change:
 
 ```console
 $ kind create cluster --name pfm-multus --config kind-config.yaml --kubeconfig ./kind.kubeconfig
 ```
 
-Use a `kind-config.yaml` with one control-plane node and two workers. Point `kubectl` and `helm` at the lab only:
+Point `kubectl` and `helm` at the lab only:
 
 ```console
 $ export KUBECONFIG=$PWD/kind.kubeconfig
@@ -749,7 +760,7 @@ Watch the sync status until every node reports `Succeeded`:
 $ kubectl -n sriov-network-operator get sriovnetworknodestates -w
 ```
 
-Confirm the node now advertises the VFs. The value is the number of free VFs:
+Confirm the node now advertises the VFs. The value is the healthy VF capacity offered to pods, including VFs already assigned to pods; [Pods Pending on an SR-IOV Resource](#pods-pending-on-an-sr-iov-resource) shows how to compare it with what is allocated:
 
 ```console
 $ kubectl get node <node> -o jsonpath='{.status.allocatable.example\.com/sensorvfs}'
@@ -758,6 +769,18 @@ $ kubectl get node <node> -o jsonpath='{.status.allocatable.example\.com/sensorv
 By default, the operator changes one node at a time (`maxUnavailable: 1`). A `SriovNetworkPoolConfig` with a higher `maxUnavailable` lets more nodes change at once. Some changes, such as switching RDMA mode, reboot the node.
 
 ### Publish the Network and Request a VF
+
+The workload runs in a `sensors` namespace, and the operator creates the network's NAD there, so create that namespace first:
+
+```console
+$ kubectl create namespace sensors
+```
+
+Label it so the admission policy in [Secure Secondary Networks](#secure-secondary-networks) allows secondary networks there:
+
+```console
+$ kubectl label namespace sensors networks.example.com/secondary=allowed
+```
 
 Save the network as `sriov-network.yaml`. The operator creates a NAD with the same name in `networkNamespace`. The VF tags its traffic with VLAN 100, so the node needs no VLAN sub-interface:
 
@@ -788,7 +811,13 @@ Apply it:
 $ kubectl apply -f sriov-network.yaml
 ```
 
-A pod asks for the network in the annotation and for one VF in its resources. Requests and limits for the VF must be equal:
+Confirm that the operator created the NAD in `sensors` before you create a pod that uses it:
+
+```console
+$ kubectl -n sensors get network-attachment-definitions sensor-vlan100
+```
+
+A pod asks for the network in the annotation and for one VF in its resources. Requests and limits for the VF must be equal. Replace `registry.example.test/sensor-reader:1.0.0` with your own workload image:
 
 ```yaml
 apiVersion: v1
@@ -847,9 +876,9 @@ A secondary interface connects a pod directly to a physical network, outside eve
 
 **Decide who may create NADs.** A NAD that names a parent interface gives every pod that uses it a presence on that VLAN. Let only platform administrators create or edit NADs, with RBAC on `network-attachment-definitions` in the `k8s.cni.cncf.io` group; [Grant Permissions With RBAC](/docs/kubernetes_security/#grant-permissions-with-rbac) covers roles.
 
-**Keep pods on their own namespace's NADs.** By default a pod can name a NAD in any namespace with `<namespace>/<name>`. Multus can refuse that: set `"namespaceIsolation": true` in the Multus daemon configuration (the `multus-daemon-config` ConfigMap for the thick plugin), and list shared namespaces in `globalNamespaces`.
+**Keep pods on their own namespace's NADs.** By default a pod can name a NAD in any namespace with `<namespace>/<name>`. Multus can refuse that: set `"namespaceIsolation": true` in the Multus daemon configuration (the `multus-daemon-config` ConfigMap for the thick plugin), and list shared namespaces in `globalNamespaces`. Multus applies this check after it parses the annotation, so it sees the namespace however the annotation writes it. Use it rather than a text match at admission: a substring test on the annotation wrongly rejects a valid same-namespace address such as `198.51.100.20/24`, and misses a JSON namespace key written with a Unicode escape. If admission itself must judge the selection, either use a validator that parses the JSON, or allow only the short text form and reject JSON altogether.
 
-**Gate the annotation at admission.** A ValidatingAdmissionPolicy, built into Kubernetes since v1.30, can reject pods that ask for secondary networks outside approved namespaces, and pods that reach into another namespace. This policy allows the annotation only in namespaces labeled `networks.example.com/secondary=allowed`:
+**Gate the annotation at admission.** A ValidatingAdmissionPolicy, built into Kubernetes since v1.30, can reject pods that ask for secondary networks outside approved namespaces. This policy allows the annotation only in namespaces labeled `networks.example.com/secondary=allowed`:
 
 ```yaml
 apiVersion: admissionregistration.k8s.io/v1
@@ -877,10 +906,6 @@ spec:
          'networks.example.com/secondary' in namespaceObject.metadata.labels &&
          namespaceObject.metadata.labels['networks.example.com/secondary'] == 'allowed')
       message: "This namespace may not attach secondary networks."
-    - expression: >-
-        !variables.networks.contains('/') &&
-        !variables.networks.contains('"namespace"')
-      message: "Reference a NetworkAttachmentDefinition in the pod's own namespace."
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -1082,7 +1107,8 @@ Start with macvlan and Whereabouts. Move to ipvlan when the network limits MAC a
 | Whereabouts allocations | `kubectl -n kube-system get ippools.whereabouts.cni.cncf.io -o yaml` |
 | CNI files on a node | `sudo ls /etc/cni/net.d` and `ls /opt/cni/bin` |
 | SR-IOV node state | `kubectl -n sriov-network-operator get sriovnetworknodestates` |
-| Free VFs on a node | `kubectl get node <node> -o jsonpath='{.status.allocatable}'` |
+| VF capacity on a node (free plus assigned) | `kubectl get node <node> -o jsonpath='{.status.allocatable}'` |
+| VFs requested by pods on a node | `kubectl describe node <node> \| grep -A 12 'Allocated resources'` |
 | VF limits on a node | `cat /sys/class/net/<pf>/device/sriov_totalvfs` |
 | Multicast memberships | `cat /proc/net/igmp` inside the pod |
 
@@ -1120,4 +1146,7 @@ Start with macvlan and Whereabouts. Move to ipvlan when the network limits MAC a
 - [Kubernetes Topology Manager](https://kubernetes.io/docs/tasks/administer-cluster/topology-manager/) and [CPU management policies](https://kubernetes.io/docs/tasks/administer-cluster/cpu-management-policies/): `single-numa-node`, `topologyManagerScope` and the static CPU policy.
 - [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/): the built-in admission policy used to gate the networks annotation.
 - [KubeVirt interfaces and networks](https://kubevirt.io/user-guide/network/interfaces_and_networks/): Multus secondary networks for VMs and SR-IOV live migration.
-- [DPDK Linux drivers guide](https://doc.dpdk.org/guides/linux_gsg/linux_drivers.html): binding devices to `vfio-pci`.
+- [DPDK Linux drivers guide](https://doc.dpdk.org/guides/linux_gsg/linux_drivers.html): binding whole network devices or VFs to `vfio-pci` for DPDK.
+- [Kubernetes device plugins](https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/): how a device plugin advertises healthy devices as node capacity and allocatable resources.
+- [Kubernetes Services without selectors](https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors): Services backed by EndpointSlices that you manage yourself.
+- [kind configuration](https://kind.sigs.k8s.io/docs/user/configuration/): the `Cluster` configuration file and its `nodes` roles.

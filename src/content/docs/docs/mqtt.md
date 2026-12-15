@@ -87,7 +87,7 @@ Three facts about the image shape every example below:
 
 - **Paths.** The broker reads its configuration from `/mosquitto/config/mosquitto.conf`, stores persistent data in `/mosquitto/data` and writes logs to `/mosquitto/log`. The shipped 2.1 configuration listens on plain port 1883 with `allow_anonymous true` and also serves an unauthenticated HTTP dashboard on port 9883. Every example below replaces that configuration.
 - **Tags.** Docker Hub has no plain `2.1.4` tag. The current release is published as `2.1.4-alpine`, the same build also tagged `latest`, `alpine`, `2.1-alpine` and `2`. Pin `2.1.4-alpine` everywhere, not a tag that moves to a new release.
-- **User.** The image creates a `mosquitto` user and group at UID and GID 1883. Its Dockerfile has no `USER` instruction, and its entrypoint script never switches user, so the container runs as root unless you set the user yourself. Each method below sets it to 1883.
+- **User.** The image creates a `mosquitto` user and group at UID and GID 1883. Its Dockerfile has no `USER` instruction, so the entrypoint starts as root by default; the broker then drops to its configured runtime user (`user`, which defaults to `mosquitto`) during startup. Each method below sets the user to 1883 so the container never starts as root at all. The trade-off: an entrypoint that does not start as root cannot fix the data volume's ownership for you, so the volume must already be writable by UID 1883.
 
 ### Prepare the Password, ACL and Certificate Files
 
@@ -519,11 +519,12 @@ $ docker compose down
 
 ### Before You Run It in Production
 
-These three methods are a lab starting point. Before production, make three changes:
+These three methods are a lab starting point. Before production, make these changes and decisions:
 
 - Move the password, ACL and certificate material into the system your platform uses for [secrets](/docs/secrets/), instead of local files.
 - Raise the PVC size and the resource limits to fit your real traffic.
-- Decide whether one broker replica is enough, or whether the site needs a bridge to a hub, as [Bridge a Site Broker to a Hub](#bridge-a-site-broker-to-a-hub) covers.
+- Decide how the site's clients recover when the local broker fails, including how you recover its storage. Mosquitto has no clustering; if the site needs more than one broker node, see [Choosing MQTT](#choosing-mqtt) for EMQX and HiveMQ.
+- Separately, decide which topics the site forwards to a hub, and size the bridge's offline queue, as [Bridge a Site Broker to a Hub](#bridge-a-site-broker-to-a-hub) covers. A bridge forwards messages; it does not give site devices another broker to connect to.
 
 The configuration in the rest of this manual works the same way in a container or pod. Where a section edits a file under `/etc/mosquitto/`, put the same content in your ConfigMap, Secret or `config/` directory instead, and restart the container or pod.
 
@@ -888,7 +889,7 @@ Symptom: a client with a persistent session comes back online and gets nothing, 
 Causes, most likely first:
 
 - The queue overflowed. The broker queues at most `max_queued_messages` QoS 1 and 2 messages for each offline client, 1000 by default, and drops new messages once the queue is full. It does not queue QoS 0 messages at all unless `queue_qos0_messages true` is set.
-- The client did not ask for a persistent session, so the broker discarded its session when it disconnected. In the `New client connected` log line, `c1` means the client asked for a clean session and `c0` means it asked to keep its session.
+- The client did not ask for a persistent session, so the broker discarded its session when it disconnected. The `New client connected` log line shows the protocol as `p4` (MQTT 3.1.1) or `p5` (MQTT 5.0), and the clean flag as `c0` or `c1`; read the protocol before you interpret the flag. For MQTT 3.1.1, `c1` means the client asked for a clean session and `c0` means it asked to keep its session. For MQTT 5.0, `c` is the Clean Start flag only: `c0` resumes saved state, but the session survives a disconnect only if the client also sets a nonzero Session Expiry Interval.
 
 Check the configured limit:
 
@@ -896,7 +897,7 @@ Check the configured limit:
 $ grep -r max_queued_messages /etc/mosquitto/
 ```
 
-Set the limit deliberately, and add `max_queued_bytes` if message sizes vary. Set message expiry on MQTT 5.0 publishers. Decide for each topic whether a returning client needs the backlog (commands, which need every message) or only the newest value (telemetry, which suits QoS 0 or a retained message instead of a queue). If the log shows `c1`, fix the client's session setting.
+Set the limit deliberately, and add `max_queued_bytes` if message sizes vary. Set message expiry on MQTT 5.0 publishers. Decide for each topic whether a returning client needs the backlog (commands, which need every message) or only the newest value (telemetry, which suits QoS 0 or a retained message instead of a queue). If the log shows `c1`, or `c0` with MQTT 5.0 and no session expiry, fix the client's session settings.
 
 ### A Client Disconnects on Large Payloads
 
@@ -935,18 +936,32 @@ A TLS or "not authorised" error names the first two causes; fix them as in the e
 
 Symptom: a container exits right after it starts, or a Kubernetes pod never reaches Ready, and the log shows a permission or database error from the persistence file. `docker compose ps` shows repeated restarts, or `kubectl -n <namespace> get pods` shows `CrashLoopBackOff`.
 
-Cause: the official image runs as root unless you set the user yourself, and its entrypoint changes the owner of the data volume only when it starts as root. Once you set the user to UID 1883, with `user: "1883:1883"` in Compose or a Kubernetes `securityContext` with `runAsUser: 1883`, the mounted data volume must already be writable by that UID.
+Cause: the image's entrypoint changes the owner of the data volume only when it starts as root. Once you set the user to UID 1883, with `user: "1883:1883"` in Compose or a Kubernetes `securityContext` with `runAsUser: 1883`, the mounted data volume must already be writable by that UID.
 
-Confirm the volume's ownership:
+Fix: in Kubernetes, add `fsGroup: 1883` to the pod's `securityContext` so the volume plugin gives the PVC to that group before the container starts.
+
+In Compose, the broker container does not stay up long enough for `docker compose exec`, so work through a one-off container that mounts the same volumes. Stop the failing service:
 
 ```console
-$ docker compose exec --user root mosquitto ls -la /mosquitto/data
+$ docker compose stop mosquitto
 ```
 
-Fix: in Kubernetes, add `fsGroup: 1883` to the pod's `securityContext` so the volume plugin gives the PVC to that group before the container starts. In Compose, change the owner of the volume once as root and restart:
+Confirm the volume's ownership as root, from a one-off container:
 
 ```console
-$ docker compose exec --user root mosquitto chown -R 1883:1883 /mosquitto/data
+$ docker compose run --rm --no-deps --user root --entrypoint ls mosquitto -la /mosquitto/data
+```
+
+Change the owner of the volume once:
+
+```console
+$ docker compose run --rm --no-deps --user root --entrypoint chown mosquitto -R 1883:1883 /mosquitto/data
+```
+
+Start the service again:
+
+```console
+$ docker compose up -d mosquitto
 ```
 
 ## Choosing MQTT
@@ -1003,7 +1018,8 @@ Choose something else in these cases:
 - [`mosquitto` broker reference](https://mosquitto.org/man/mosquitto-8.html): command-line options and the `$SYS` topic list.
 - [`mosquitto_sub` reference](https://mosquitto.org/man/mosquitto_sub-1.html) and [`mosquitto_pub` reference](https://mosquitto.org/man/mosquitto_pub-1.html): client flags, output formats and default configuration files.
 - [`mosquitto_passwd` reference](https://mosquitto.org/man/mosquitto_passwd-1.html): creating and updating password files.
-- [Mosquitto source repository](https://github.com/eclipse-mosquitto/mosquitto): the client connection log line, client error messages and the systemd unit's reload command.
+- [Mosquitto source repository](https://github.com/eclipse-mosquitto/mosquitto): the client connection log line and its protocol numbers, privilege dropping at startup, the container entrypoint's volume ownership fix, client error messages and the systemd unit's reload command.
+- [`docker compose run` reference](https://docs.docker.com/reference/cli/docker/compose/run/): one-off containers with a service's volumes, `--user` and `--entrypoint`.
 - [OASIS MQTT 5.0 specification](https://docs.oasis-open.org/mqtt/mqtt/v5.0/mqtt-v5.0.html): reason codes, session expiry, shared subscriptions and topic aliases.
 - [OASIS MQTT 3.1.1 specification](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html): QoS levels, retained messages and clean sessions.
 - [Debian mosquitto package](https://tracker.debian.org/pkg/mosquitto) and [Ubuntu mosquitto package](https://launchpad.net/ubuntu/+source/mosquitto): the versions shipped by each distribution release.

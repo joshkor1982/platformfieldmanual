@@ -12,11 +12,11 @@ Download the [Software Factory PDF](/field-manuals/software_factory.pdf) for off
 
 A software factory is the standardized, automated system that turns a code change into a running, trusted workload, the same way every time. This manual is the map: what the factory is made of, which function each part performs, and the technology that staffs it. It does not re-teach each tool; it shows how they fit, and points you to the field manual for each.
 
-Read it when you are standing up delivery for an organization and need to see the whole shape before you pick tools, when you have a pile of tools and want to know what you are still missing, or when you want one picture that shows a leader how the parts connect. If you want the single pipeline that runs one change end to end through this factory, that is the [Golden Path to Production Field Manual](/docs/golden_path/); this manual is the factory the golden path runs inside.
+Read it when you design delivery for an organization, check an existing toolchain for gaps, or explain to a leader how the parts connect.
 
 ## What a Software Factory Is
 
-Two ideas get confused, so separate them. The **golden path** is one product moving down one line: a commit becomes a signed artifact, gets deployed, and is verified. The **software factory** is the whole plant: the stations, the technology at each, and the rules that run across all of them. The golden path is what one change does; the factory is what makes that path repeatable for every team.
+Two ideas get confused, so separate them. A **golden path** takes one change from commit to signed artifact, deployment and verification; the [Golden Path to Production Field Manual](/docs/golden_path/) follows that sequence. A **software factory** supplies the shared tools, policies and operating practices that make the path repeatable across teams: the stations, the technology at each, and the rules that run across all of them.
 
 A factory has two planes. The **build plane** makes a trustworthy artifact: it takes source, builds it, scans it, signs it, and stores it. The **run plane** delivers that exact artifact and watches it: it pulls the signed artifact, packages it for the target, runs it, and observes it. Between them is one hand-off that defines the whole factory: the run plane deploys the artifact the build plane signed, by its digest, and nothing else. Across both planes run two shared services, policy and identity, that every station obeys.
 
@@ -35,7 +35,7 @@ Every factory needs these functions. The technology column gives common, open ch
 | Source | Version control on a trunk, pull requests, reviews | Git, Gitea, GitLab | [git](/docs/git/), [gitlab](/docs/gitlab/) |
 | CI build | Build once, run tests, produce one artifact | GitHub Actions, Tekton, GitLab CI | [pipelines](/docs/pipelines/) |
 | Scan and SBOM | Find known vulnerabilities, list what is inside | Trivy, Grype, Syft | [trivy](/docs/trivy/) |
-| Sign and attest | Prove who built it and that it is unchanged | Cosign, Sigstore | [cosign](/docs/cosign/) |
+| Sign and attest | Authenticate the signer and bind the artifact digest; attach build claims for verification | Cosign, Sigstore | [cosign](/docs/cosign/) |
 | Registry | Store immutable artifacts, addressable by digest | Harbor, GHCR, Zot | [harbor](/docs/harbor/) |
 | Deliver | Reconcile the cluster to Git, by digest | Argo CD, Flux | [argocd](/docs/argocd/), [flux](/docs/flux/) |
 | Package | Carry the artifact to a target, including air gaps | Zarf, UDS | [zarf](/docs/zarf/), [uds](/docs/uds/) |
@@ -69,7 +69,7 @@ Think of three kinds of team. A **platform team** builds and runs the factory as
 
 Four cultural commitments make the factory real.
 
-- **The paved road is offered, not mandated.** You win adoption by making the standard path the easiest path, not by forcing it. The truest measure of a factory is not how advanced it is but how many teams choose it when they could route around it. A mandate with low adoption is a failed factory wearing a policy memo.
+- **Make the paved road the path teams choose.** Make the standard path easy enough that teams pick it when they could route around it. Measure adoption and investigate every workaround, because each one shows where the path costs more than it gives. Where the organization mandates a control or a delivery path, state that requirement separately, and give teams a supported exception process.
 - **Security is built in, not bolted on.** The scan, the signature and the policy gate live inside the line, not in a review board at the end. Security is a property every station carries, and a shared responsibility, not a team that says no after the work is done. A gate that only ever appears at the finish is theater, and people learn to route around it.
 - **Shared ownership, small batches, and trust.** Trunk-based development, daily integration and deploy-on-green only work when teams trust each other not to break the main line, and own what they ship into production. That trust is a cultural asset you build with blameless postmortems and small, reversible changes, not a tool you install.
 - **Guardrails buy autonomy.** Policy and compliance as code are not there to slow teams down; they are what lets you give a team freedom within a frame. When the rules are enforced automatically, a team can move fast without asking permission, because the factory already refuses the dangerous move. Autonomy and control stop being opposites.
@@ -83,7 +83,7 @@ You do not stand up eleven tools in a quarter, and you should not try. Build the
 1. **Source and CI build.** Trunk-based development and a pipeline that builds once and tests. Without this, nothing else has anything trustworthy to act on.
 2. **Registry and GitOps delivery.** Store the artifact by digest and deploy it by reconciling Git. Now you have a repeatable path to production.
 3. **Scan, SBOM, sign and attest.** Attach the evidence. Now the artifact carries proof, not just bytes.
-4. **Policy.** Enforce the evidence at admission. Now the proof is required, not optional. This is the step most factories skip, and skipping it makes every earlier step theater.
+4. **Policy.** Enforce the evidence at admission. Now the proof is required, not optional. Without admission enforcement, signatures alone do not prevent an unsigned artifact from being deployed.
 5. **Observability.** See what the factory ships once it is running.
 6. **Packaging, identity and compliance** as your targets, your users and your auditors demand them.
 
@@ -91,15 +91,25 @@ Each step is usable on its own, and each makes the next one worth more. A factor
 
 ## When It Breaks
 
-**The factory signs artifacts nobody verifies.** You have a build plane producing signatures and no policy enforcing them at admission. Add the admission gate ([kyverno](/docs/kyverno/)); until a cluster refuses an unsigned or unknown-identity image, the signing station is decoration.
+### The Factory Signs Artifacts Nobody Verifies
 
-**Every team built a different factory.** The point of a factory is one standard path, not one per team. Offer it as a paved road teams want to use, not eleven tools they each wire up differently; the [Platform Engineering Field Manual](/docs/platform_engineering/) covers running it as a product.
+You have a build plane producing signatures and no policy enforcing them at admission. Add the admission gate ([kyverno](/docs/kyverno/)); until a cluster refuses an unsigned or unknown-identity image, the signing station is decoration.
 
-**It works in the data center and falls apart at the edge.** The run plane assumed it could pull live from the internet. Add the packaging station ([zarf](/docs/zarf/), [uds](/docs/uds/)) so the artifact and its dependencies travel as one unit into a disconnected target.
+### Every Team Built a Different Factory
 
-**Compliance is a document, not a control.** The factory enforces nothing the auditor asked for. State the controls as code and let the policy station prove them ([lula](/docs/lula/), [compliance](/docs/compliance/)), so an audit reads the factory instead of a spreadsheet.
+The point of a factory is one standard path, not one per team. Offer it as a paved road teams want to use, not eleven tools they each wire up differently; the [Platform Engineering Field Manual](/docs/platform_engineering/) covers running it as a product.
 
-**The platform team became a ticket queue.** A factory run as a gatekeeper, where teams file requests and wait, is slower than the manual process it replaced and nobody chooses it. Run it as a product with self-service and support, not a service desk; a factory people route around is not a factory. See [The People and the Culture](#the-people-and-the-culture).
+### It Works in the Data Center and Falls Apart at the Edge
+
+The run plane assumed it could pull live from the internet. Add the packaging station ([zarf](/docs/zarf/), [uds](/docs/uds/)) so the artifact and its dependencies travel as one unit into a disconnected target.
+
+### Compliance Is a Document, Not a Control
+
+The factory enforces nothing the auditor asked for. State the controls as code and let the policy station prove them ([lula](/docs/lula/), [compliance](/docs/compliance/)), so an audit reads the factory instead of a spreadsheet.
+
+### The Platform Team Became a Ticket Queue
+
+A factory run as a gatekeeper, where teams file requests and wait, is slower than the manual process it replaced and nobody chooses it. Run it as a product with self-service and support, not a service desk; a factory people route around is not a factory. See [The People and the Culture](#the-people-and-the-culture).
 
 ## Quick Reference
 
@@ -120,4 +130,5 @@ Each step is usable on its own, and each makes the next one worth more. A factor
 - The [Golden Path to Production Field Manual](/docs/golden_path/) for the single pipeline that runs one change through this factory, and the [Platform Engineering Field Manual](/docs/platform_engineering/) for running the factory as a product.
 - The [DORA research program](https://dora.dev/) for the delivery and reliability outcomes a factory is built to improve.
 - The [SLSA framework](https://slsa.dev/) for the supply-chain evidence the build plane attaches, and [Sigstore](https://www.sigstore.dev/) for the signing underneath it.
+- [SLSA: verifying artifacts](https://slsa.dev/spec/v1.2/verifying-artifacts) for why a signature identifies the signer while provenance checks the builder and its inputs.
 - Each station's own field manual, linked in the table above, for the technology that staffs it.

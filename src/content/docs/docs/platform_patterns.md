@@ -10,9 +10,9 @@ Download the [Platform Patterns and Anti-Patterns PDF](/field-manuals/platform_p
 
 ## About This Manual
 
-This manual is a quick-reference catalog. Each card names one platform pattern (a practice that works) or one anti-pattern (a common practice that causes harm), says how to recognize it, and links to the manual section that teaches it in depth. It does not re-teach those ideas: [the Platform Engineering manual](/docs/platform_engineering/) owns the principles, and the tool manuals own the commands. There is nothing to deploy here. To build what a card recommends, use the deploy sections of [the Golden Path](/docs/golden_path/#deploy-the-golden-path), [Executable Standards](/docs/executable_standards/#deploy-executable-standards-in-a-repository), [Automation Layer](/docs/automation_layer/#deploy-the-automation-layers), [Argo CD](/docs/argocd/#deploy-argo-cd), [Flux](/docs/flux/#deploy-flux), [Observability](/docs/observability/#deploy-the-observability-stack) and [Secrets](/docs/secrets/#deploy-external-secrets-operator) manuals.
+This manual is a quick-reference catalog. Each card names one platform pattern (a practice that works) or one anti-pattern (a common practice that causes harm), says how to recognize it, and links to the manual section that teaches it in depth. It does not re-teach those ideas: [the Platform Engineering manual](/docs/platform_engineering/) owns the principles, and each card links to its implementation manual.
 
-It is for engineers who design, review or repair a shared platform. If something hurts now, scan the anti-pattern cards for the symptom you see, then follow the link to the pattern. If you are reviewing a design, go to [Use This Catalog in a Design Review](#use-this-catalog-in-a-design-review). The cards cite the CNCF Platforms White Paper v1.0 and the CNCF Platform Engineering Maturity Model v1.0 (CNCF is the Cloud Native Computing Foundation), OpenGitOps v1.0.0, and SLSA v1.2 (Supply-chain Levels for Software Artifacts). Every source was checked against its published page on 2026-12-13.
+It is for engineers who design, review or repair a shared platform. If you are reviewing a design, go to [Use This Catalog in a Design Review](#use-this-catalog-in-a-design-review). The cards cite the CNCF Platforms White Paper v1.0 and the CNCF Platform Engineering Maturity Model v1.0 (CNCF is the Cloud Native Computing Foundation), OpenGitOps v1.0.0, and SLSA v1.2 (Supply-chain Levels for Software Artifacts). Every source was checked against its published page on 2026-12-13.
 
 ## Why This Exists
 
@@ -34,7 +34,7 @@ The figure follows one symptom through both kinds of card, from the anti-pattern
 
 ## Index of Every Card
 
-Find a card by name or category. Each name links to its card.
+If something hurts now, scan the anti-pattern cards for the symptom you see, then follow the link to the pattern. Otherwise, find a card by name or category. Each name links to its card.
 
 **Patterns**
 
@@ -52,7 +52,7 @@ Find a card by name or category. Each name links to its card.
 | [Signed Packages for Disconnected Sites](#signed-packages-for-disconnected-sites) | Local Git and registry; signed updates | Delivery |
 | [Expand and Contract](#expand-and-contract) | Add new, move users, remove old | Architecture and Layering |
 | [Mechanism Separate From Policy](#mechanism-separate-from-policy) | Code says how; data says what | Architecture and Layering |
-| [Operators Only Where Needed](#operators-only-where-needed) | Controllers only for stateful operations | Architecture and Layering |
+| [Operators Only Where Needed](#operators-only-where-needed) | Controllers only for operations charts cannot express | Architecture and Layering |
 | [Design From Who Dials Whom](#design-from-who-dials-whom) | Map real connections first | Architecture and Layering |
 | [Sites That Keep Working Alone](#sites-that-keep-working-alone) | A link failure degrades, not stops | Architecture and Layering |
 | [Compatibility Contract Between Client and Service](#compatibility-contract-between-client-and-service) | State which versions work together | Architecture and Layering |
@@ -193,7 +193,7 @@ These patterns cover how a change travels from a commit to running software, at 
 
 **Pattern.** Build each commit once, deploy by image digest (the content hash, `sha256:...`), and promote that digest through every environment. Keep environment differences in configuration.
 
-**Why it works.** The content behind a digest cannot change. Signatures and build provenance (a signed record of how the artifact was built) attach to it.
+**Why it works.** The content behind a digest cannot change. Build provenance, a record of how the artifact was built, identifies it by digest, and signatures attach to that digest. Signed, verified provenance adds evidence about who produced the artifact; the digest alone does not establish that trust.
 
 **When not to use it.** Do not skip it for any deployable artifact.
 
@@ -267,11 +267,11 @@ These patterns decide how parts depend on each other, and so how far a fault or 
 
 **Problem.** A stateful system needs backups, failover and upgrades that manifests cannot express.
 
-**Pattern.** Use an operator (a controller plus a custom resource that encodes how to run one application) for that system, preferably one the project maintains. Use charts or manifests for the rest.
+**Pattern.** Prefer standard workloads and charts when they express the lifecycle you need. Adopt an operator (a controller plus a custom resource that encodes how to run one application), preferably one the project maintains, for specific recurring operations such as a stateful system's backups and failover, when that automation is worth the operator's maintenance and permissions.
 
 **Why it works.** The operator runs the steps a skilled human would, the same way every time.
 
-**When not to use it.** Stateless services; a Deployment already describes them.
+**When not to use it.** When a Deployment, chart or manifest already covers every recurring operation, which is common for stateless services. Some stateless systems still need rollout, certificate or topology coordination that an operator automates.
 
 **Learn more.** [An Operator Made Day 1 Easy and Day 2 Hard](/docs/cncf_landscape/#an-operator-made-day-1-easy-and-day-2-hard).
 
@@ -321,7 +321,7 @@ These patterns keep configuration readable, reviewed and owned, so the running s
 
 **Pattern.** Keep per-environment values to what really differs: replicas, resources, hostnames, the digest. Put the rest in chart defaults, validate with a schema, and version chart and values together.
 
-**Why it works.** A short diff is reviewable, and a schema rejects a misspelled key.
+**Why it works.** A short diff is reviewable, and a schema can reject a misspelled key when it disallows unexpected properties: set `additionalProperties: false` at the object levels you mean to close, mark required fields, and test with a misspelled-key fixture.
 
 **When not to use it.** None. A chart that needs many settings per environment needs splitting.
 
@@ -437,7 +437,7 @@ These patterns limit what one stolen credential, one forgotten account or one ru
 
 **Pattern.** Give each workload and person its own identity with only the permissions it needs. Prefer credentials that expire in minutes or hours, such as workload tokens and OIDC (OpenID Connect) logins from CI. Rotate the rest, and at once on suspected compromise.
 
-**Why it works.** A stolen short-lived credential expires before it is useful.
+**Why it works.** A short lifetime limits how long a stolen credential can be used, and narrow permissions limit what it can do in that window. Misuse inside the window still needs detection and containment.
 
 **When not to use it.** Break-glass access (the locked, audited emergency path); store it offline and audit each use.
 
@@ -449,7 +449,7 @@ These patterns limit what one stolen credential, one forgotten account or one ru
 
 **Pattern.** Choose one authoritative identity provider. Other systems trust it through federation (OIDC, or SAML, the Security Assertion Markup Language) or a one-way copy. Grant access to groups, not individuals.
 
-**Why it works.** One removal ends access everywhere.
+**Why it works.** One source makes removal consistent. Each integration must still propagate the removal and revoke or expire its own sessions and tokens, so test deprovisioning across every relying service and record the longest time access remains.
 
 **When not to use it.** Break-glass accounts that must work when the provider is down; keep them few and audited.
 
@@ -661,7 +661,7 @@ These anti-patterns let a change or a fault spread further than it should.
 
 **Why it happens.** Writing an operator feels like the native Kubernetes approach.
 
-**The fix.** Replace operators for stateless workloads with charts or manifests.
+**The fix.** For each operator, list the recurring operations it automates. Where a chart or manifest covers all of them, replace the operator with the chart or manifest.
 
 **The pattern to use instead.** [Operators Only Where Needed](#operators-only-where-needed).
 

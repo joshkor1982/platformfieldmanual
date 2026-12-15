@@ -10,7 +10,7 @@ Download the [Sharing Data Across Unreliable Networks PDF](/field-manuals/unreli
 
 :::tip[Fast answers]
 - **Retry after a failure**: exponential backoff with full jitter and a cap. Never a fixed interval.
-- **Queue during an outage**: cap it by bytes and by age, drop the oldest low-priority data first, and count every drop.
+- **Queue during an outage**: cap it by bytes and by age, drop the oldest loss-tolerant data first, reserve room for must-deliver data, and count every drop.
 - **Duplicates after reconnect**: give every message a unique ID and make consumers ignore IDs they have seen.
 - **Ping works, large messages hang**: the path carries smaller packets than the sender uses. Clamp the TCP maximum segment size on the tunnel or router.
 - **Timeouts**: measure the round trip under your worst link profile and size timeouts from that, never from a LAN.
@@ -82,7 +82,7 @@ These cards cover the connection: reconnecting, packet size, waiting and sharing
 
 **Why it happens.** Every client disconnected at the same moment and retries on the same fixed interval, so attempts arrive in waves that never thin out.
 
-**The fix.** Use exponential backoff with full jitter: wait a random time between zero and a cap that doubles after each failure, and reset after success. The gRPC specification uses 1 second, a 1.6 multiplier, 20 percent jitter and a 120-second maximum. Server rate limits only contain a storm; a fast rejection can make clients retry faster.
+**The fix.** Use exponential backoff with full jitter: wait a random time between zero and a cap that doubles after each failure, and reset after success. gRPC's connection backoff is a different, bounded form of jitter: it starts at 1 second, multiplies by 1.6 after each failure, randomizes each wait by plus or minus 20 percent and caps at 120 seconds, so it never retries at once. The two have different shortest waits and retry rates, so check which algorithm your client library implements before you set its parameters. Server rate limits only contain a storm; a fast rejection can make clients retry faster.
 
 **How to test for it.** [Demonstration 1](#demonstration-1-a-reconnect-storm-then-jittered-backoff).
 
@@ -106,7 +106,7 @@ These cards cover the connection: reconnecting, packet size, waiting and sharing
 
 **Why it happens.** A 500 ms timeout always fails on a 600 ms round trip. Linux TCP keepalive first probes after 2 hours, but a NAT may forget an idle UDP flow after 2 minutes, the RFC 4787 minimum. Loss-based congestion control such as CUBIC (RFC 9438) reads radio loss as congestion.
 
-**The fix.** Set timeouts to several measured round trips plus the time to send the largest payload at the narrowest rate. Detect dead peers with application heartbeats, no more often than every 15 seconds and with jitter (RFC 8085). Compare congestion control algorithms under your real loss.
+**The fix.** Set timeouts to several measured round trips plus the time to send the largest payload at the narrowest rate. Detect dead peers with application heartbeats whose interval and deadline come from how fast you must notice a failure and from the measured link. Keeping NAT state alive is a separate job: for UDP keepalives that refresh a middlebox, RFC 8085 recommends sending no more often than every 15 seconds and less often where possible. Add jitter so clients do not send in step, and compare the NAT timeout for the transport you actually use, because TCP mappings usually last far longer than UDP ones. Compare congestion control algorithms under your real loss.
 
 **How to test for it.** [Demonstration 2](#demonstration-2-a-lan-timeout-over-a-satellite-link).
 
@@ -134,7 +134,7 @@ When the link is down, data waits somewhere, and some of it arrives twice.
 
 **Why it happens.** The queue has no limit, and many defaults are unlimited: a NATS JetStream stream sets no byte or age limit, and the Mosquitto MQTT broker's `max_queued_bytes` defaults to 0, no maximum.
 
-**The fix.** Bound every queue by bytes and age (write rate x message size x longest planned outage), on its own volume. At the cap, drop the oldest low-priority data first. Count every drop and record the missing time range.
+**The fix.** Bound every queue by bytes and age (write rate x message size x longest planned outage), on its own volume. Decide in advance what happens at the cap, by class of data. Evict loss-tolerant data, such as telemetry, oldest first. Never evict must-deliver data, such as transactions, alarms and audit records, silently: reserve capacity for it, and when the reserve fills, apply backpressure, refuse new work, or enter a degraded mode you agreed on in advance. No bounded queue survives an outage of any length, so size the reserve for the longest outage you plan for. Count every drop and record the missing time range.
 
 **How to test for it.** [Demonstration 3](#demonstration-3-an-outage-queue-fills-the-disk).
 
@@ -174,7 +174,7 @@ Consumers need different things from the same data.
 
 **Why it happens.** Every topic was treated as every-value, although for status only the latest value matters.
 
-**The fix.** Classify each topic. **Every-value** topics (transactions, alarms, audit) are delivered in full. **Latest-value** topics (position, status) keep one value per key, such as an MQTT retained message or a NATS key-value bucket. **Live-only** topics, such as high-rate telemetry, are routed but never stored.
+**The fix.** Classify each topic. **Every-value** topics (transactions, alarms, audit) are delivered in full, within the reserved capacity that [Outage Queues That Fill the Disk](#outage-queues-that-fill-the-disk) describes. **Latest-value** topics (position, status) keep one value per key, such as an MQTT retained message or a NATS key-value bucket, so a new subscriber gets the current value at once. A retained message does not clear what a broker already queued for a disconnected subscriber with a persistent session. For those subscribers, give queued messages an expiry (MQTT 5 has one), or have the consumer start a clean session, read the latest values, then subscribe for changes. A NATS key-value watch works that way: it delivers the latest value for each key first, then updates. **Live-only** topics, such as high-rate telemetry, are routed but never stored.
 
 **How to test for it.** Cut the link for 10 minutes, restore it, and time how long current state takes to appear.
 
@@ -346,7 +346,7 @@ These cards cover changing, rebuilding and running short.
 
 **Why it happens.** Nobody decided in advance which services matter most.
 
-**The fix.** Write a shedding order by blast radius (how much else breaks): demos first, dashboards next, alerting last, never the data path or audit. Stop containers rather than remove them, so a restart needs no registry.
+**The fix.** Write a shedding order by blast radius (how much else breaks): demos first, dashboards next, alerting last, never the data path or audit, whose own capacity rules are in [Outage Queues That Fill the Disk](#outage-queues-that-fill-the-disk). Stop containers rather than remove them, so a restart needs no registry.
 
 **How to test for it.** Shed and restore every tier on a lab site with the uplink blocked.
 
@@ -726,7 +726,7 @@ $ docker exec unrel-site python spool.py 5000 6000000
 queued=1480 bytes=5997809 alarms_kept=500 dropped={'alarm': 0, 'telemetry': 3520}
 ```
 
-The spool stops at the cap, keeps every alarm and reports what it dropped. In production, also record the missing time range and alert on every drop.
+The spool stops at the cap, keeps every alarm and reports what it dropped. Its policy is a lab policy: if alarms alone filled the cap, the script would start dropping the oldest alarm. For must-deliver data in production, stop accepting new records and alert at the reserve limit instead, as [Outage Queues That Fill the Disk](#outage-queues-that-fill-the-disk) describes. Also record the missing time range and alert on every drop.
 
 ### Demonstration 4: A Large-Message Stall Through a Narrow Path
 
@@ -901,8 +901,8 @@ The commands and defaults you come back for.
 | Geostationary round trip floor | about 480 ms |
 | Linux TCP keepalive | first probe after 2 hours |
 | NAT idle UDP mapping (RFC 4787) | at least 2 minutes |
-| Keepalive interval (RFC 8085) | no more often than every 15 s, with jitter |
-| gRPC connection backoff | 1 s, x1.6, 20 percent jitter, 120 s maximum |
+| UDP middlebox keepalive (RFC 8085) | no more often than every 15 s, longer where possible |
+| gRPC connection backoff | 1 s, x1.6, plus or minus 20 percent jitter, 120 s maximum |
 | nats.go reconnect limit | 60 attempts |
 | JetStream duplicate window | 2 minutes |
 | Mosquitto `max_queued_bytes` | 0, no maximum; drops silently at a set limit |
@@ -915,7 +915,7 @@ The commands and defaults you come back for.
 - [iptables-extensions(8)](https://man7.org/linux/man-pages/man8/iptables-extensions.8.html): the `TCPMSS` target, `--clamp-mss-to-pmtu` and `--set-mss`.
 - [RFC 2923](https://www.rfc-editor.org/rfc/rfc2923): TCP problems with path MTU discovery, including black holes.
 - [RFC 4821](https://www.rfc-editor.org/rfc/rfc4821): packetization layer path MTU discovery.
-- [RFC 8085](https://www.rfc-editor.org/rfc/rfc8085): UDP usage guidelines, the 15-second keepalive floor and jitter.
+- [RFC 8085](https://www.rfc-editor.org/rfc/rfc8085): UDP usage guidelines and the 15-second floor for UDP keepalives that refresh middlebox state.
 - [RFC 4787](https://www.rfc-editor.org/rfc/rfc4787): the 2-minute minimum NAT UDP mapping timer.
 - [RFC 9438](https://www.rfc-editor.org/rfc/rfc9438): CUBIC as loss-based congestion control.
 - [RFC 8915](https://www.rfc-editor.org/rfc/rfc8915): Network Time Security key establishment over TLS.
@@ -925,6 +925,7 @@ The commands and defaults you come back for.
 - [gRPC connection backoff](https://github.com/grpc/grpc/blob/master/doc/connection-backoff.md): backoff parameters.
 - [nats.go v1.56.0 source](https://github.com/nats-io/nats.go/blob/v1.56.0/nats.go): the reconnect attempt limit.
 - [NATS documentation, Streams](https://docs.nats.io/nats-concepts/jetstream/streams): default stream limits and the 2-minute duplicate window.
+- [MQTT 5.0 specification, section 3.3.2.3.3](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html): the Message Expiry Interval that removes undelivered queued copies.
 - [NATS Server v2.15.3](https://github.com/nats-io/nats-server/releases/tag/v2.15.3) and [nats-py 2.17.0](https://pypi.org/project/nats-py/2.17.0/): the versions the lab ran.
 - [mosquitto.conf(5)](https://mosquitto.org/man/mosquitto-conf-5.html): `max_queued_messages`, `max_queued_bytes` and silent drops.
 - [Zenoh 1.10.2 default configuration](https://github.com/eclipse-zenoh/zenoh/blob/1.10.2/DEFAULT_CONFIG.json5): multicast scouting defaults.

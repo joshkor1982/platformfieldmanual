@@ -16,7 +16,7 @@ Commands, configuration keys and defaults were checked on 2026-12-12 against the
 
 ## What It Is
 
-Every running program writes logs: lines of text that record what happened. On a server, those lines sit in files. The files are lost when a container restarts or a node is replaced, and you do not want to log in to each node to read them. Fluent Bit solves this problem. It reads log data where programs write it, processes it, and sends it to a central store where you can search it. Fluent Bit is one compiled program written in C, so it starts fast and uses little memory.
+Every running program writes logs: lines of text that record what happened. On a server, those lines sit in files. Local log files have limited retention: they disappear when files rotate, pods are evicted or nodes are replaced. Kubernetes normally keeps the logs of one previous container instance, but that is not a durable, searchable archive, and you do not want to log in to each node to read them. Fluent Bit solves this problem. It reads log data where programs write it, processes it, and sends it to a central store where you can search it. Fluent Bit is one compiled program written in C, so it starts fast and uses little memory.
 
 On Kubernetes, Fluent Bit usually runs as a DaemonSet. Each Fluent Bit pod reads the container log files that the node's container runtime already writes to disk. On a plain Linux host or a virtual machine, the same program runs as a standalone agent. It reads application log files, or it receives logs that another process forwards to it over the network. In both cases, the applications do not change. Fluent Bit collects what they already write.
 
@@ -110,6 +110,8 @@ Each part of this file does one job:
 - `config.pipeline.outputs` replaces the chart's whole default output list, so `stdout` is no longer used.
 - `alias` gives the output a readable name in Fluent Bit's own log and metrics.
 
+Disk storage preserves queued data across pod restarts; it does not change the output's retry limit. This output keeps the default `retry_limit` of `1`, so it discards a chunk after one failed retry. To ride out a backend outage, also set `retry_limit: no_limits` and an explicit `storage.total_limit_size` on the output, as [Buffer Data and Handle a Slow Backend](#buffer-data-and-handle-a-slow-backend) and [Control How Long Fluent Bit Retries](#control-how-long-fluent-bit-retries) explain.
+
 Install the chart into its own namespace, pinned to the version you verified:
 
 ```console
@@ -132,7 +134,7 @@ This command reads one pod that the DaemonSet selects. To read the pod on a spec
 
 ### On Kubernetes With Manifests
 
-This manual does not write raw manifests. The chart already templates the DaemonSet, the ConfigMap that holds the pipeline, and the ServiceAccount, ClusterRole and ClusterRoleBinding that the `kubernetes` filter needs to read pod and namespace metadata. Writing those five resources by hand repeats RBAC (role-based access control, the Kubernetes permission system) that the chart already sets correctly. If your process requires plain manifests, render them from the chart with `helm template` and keep the chart as the source. If you need a field the chart does not expose, open an issue against [the chart repository](https://github.com/fluent/helm-charts) instead of keeping a separate copy.
+This manual uses the official Helm chart. If your deployment process consumes plain manifests, render that chart with `helm template` and review the generated RBAC (role-based access control, the Kubernetes permission system) and volume mounts before you apply them.
 
 ### With Docker Compose
 
@@ -296,7 +298,7 @@ These settings matter most in practice:
 | `refresh_interval` | `60` | Seconds between scans for new files that match `path` |
 | `skip_long_lines` | `false` | Skip a line longer than `buffer_max_size` instead of stopping reading that file |
 
-The `db` setting lets Fluent Bit restart without reading lines twice or skipping them. It stores two values per file in a small SQLite database: the file's inode (the number the filesystem uses to identify a file, which stays the same when the file is renamed) and the byte offset Fluent Bit last read. After a restart, the input resumes from the stored offset. After a crash, the stored offset can be slightly behind what Fluent Bit already sent, so a few lines can arrive twice. This is at-least-once delivery: each record arrives one or more times. Give every `tail` input its own `db` file, as the documentation recommends.
+The `db` setting lets Fluent Bit restart without reading lines twice or skipping them. It stores two values per file in a small SQLite database: the file's inode (the number the filesystem uses to identify a file, which stays the same when the file is renamed) and the byte offset Fluent Bit last read. After a restart, the input resumes from the stored offset. After a crash, the stored offset can be slightly behind what Fluent Bit already sent, so a few lines can arrive twice. The database records only how far the input has read; it avoids starting every file over after a restart, but it does not prove delivery to the backend. Reliable delivery also depends on persistent chunks, retry behavior, storage capacity and the output's acknowledgements, and a crash can cause duplicates or loss. Test the whole pipeline's failure behavior before you promise a delivery guarantee. Give every `tail` input its own `db` file, as the documentation recommends.
 
 Without `db`, Fluent Bit keeps read positions only in memory, and a restart loses them. With the default `read_from_head: false`, the restarted agent starts at the end of each file and skips lines written while it was down. With `read_from_head: true`, as the Helm chart sets, it reads each file from the start and sends duplicates. In a DaemonSet, put `db` on a hostPath volume (a node directory mounted into the pod) so it outlives the pod. The chart does this when you set `storage.enabled: true`.
 
@@ -396,7 +398,24 @@ pipeline:
       multiline.parser: java
 ```
 
-Fluent Bit ships built-in multiline parsers for common stack trace formats, including `java`, `go` and `python`. It also ships `docker` and `cri` for the runtime-level splitting described in [Read Container Logs With the Tail Input](#read-container-logs-with-the-tail-input). You can list more than one parser, separated by commas, such as `multiline.parser: cri, java`. Fluent Bit tries each in order.
+Fluent Bit ships built-in multiline parsers for common stack trace formats, including `java`, `go` and `python`. It also ships `docker` and `cri` for the runtime-level splitting described in [Read Container Logs With the Tail Input](#read-container-logs-with-the-tail-input). You can list more than one parser, separated by commas, such as `multiline.parser: docker, cri`. Fluent Bit uses the first parser that matches the log; it does not run the parsers one after another, so a list cannot rebuild both runtime fragments and an application stack trace.
+
+For container logs that contain application stack traces, rebuild the runtime fragments at the input with `cri`, then join the trace lines with one buffered `multiline` filter on the `log` field. Put that filter before any other filter: it sends each assembled record back to the start of the pipeline, so filters ahead of it would run twice:
+
+```yaml
+pipeline:
+  inputs:
+    - name: tail
+      path: /var/log/containers/*.log
+      multiline.parser: cri
+
+  filters:
+    - name: multiline
+      match: "*"
+      multiline.key_content: log
+      multiline.parser: java
+      buffer: on
+```
 
 For a format no built-in parser covers, define your own with named states. Each rule has a `state`, a `regex` and a `next_state`. The first rule's state is always `start_state`, and its regex matches the first line of an entry. Later rules match continuation lines:
 
@@ -519,7 +538,7 @@ Keep the label set small and stable, such as namespace, cluster and job. Loki in
 
 ### Send Logs to Kafka
 
-[Kafka](/docs/kafka/) stores records in topics until consumers read them, so a slow consumer does not slow Fluent Bit. The output plugin name is `kafka`, and it uses the librdkafka client library:
+[Kafka](/docs/kafka/) retains records in topics according to each topic's retention and cleanup policy, whether or not a consumer has read them. A slow consumer does not slow Fluent Bit, but it must catch up before the records it needs expire. The output plugin name is `kafka`, and it uses the librdkafka client library:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -540,7 +559,7 @@ pipeline:
       rdkafka.request.required.acks: "1"
 ```
 
-`rdkafka.request.required.acks` sets how many broker replicas must confirm a write before Kafka tells Fluent Bit it is accepted. The value `1`, which the Fluent Bit documentation recommends, waits only for the partition leader. The value `-1` (or `all`) waits for every in-sync replica. Use `-1` when you cannot accept losing a record if a broker fails; each write then takes longer. [The Kafka manual](/docs/kafka/) covers operating the brokers this output depends on.
+`rdkafka.request.required.acks` sets how many broker replicas must confirm a write before Kafka tells Fluent Bit it is accepted. The value `1`, which the Fluent Bit documentation recommends, waits only for the partition leader. The value `-1` (or `all`) waits for every in-sync replica, and each write then takes longer. When you cannot accept losing a record if a broker fails, use `-1` together with a topic replication factor and a minimum in-sync replica count (`min.insync.replicas`, default `1`) chosen for the failures you must tolerate: for example, replication factor 3 with `min.insync.replicas` 2. This broker setting alone is not an end-to-end no-loss guarantee; the output's buffering and retry settings in [Buffer Data and Handle a Slow Backend](#buffer-data-and-handle-a-slow-backend) also decide what survives an outage. [The Kafka manual](/docs/kafka/) covers operating the brokers this output depends on.
 
 ### Send Logs to an OpenTelemetry Collector
 
@@ -764,7 +783,7 @@ Symptom: one application log entry, often a stack trace, appears at the backend 
 $ kubectl get configmap -n logging fluent-bit-collector-config -o yaml
 ```
 
-Add `multiline.parser: cri` for runtime-level splitting. Add a language parser such as `java`, or a custom multiline parser, for application-level splitting, as shown in [Join Multi-Line Records With a Multiline Parser](#join-multi-line-records-with-a-multiline-parser).
+Add `multiline.parser: cri` on the input for runtime-level splitting. For application-level splitting, add a separate `multiline` filter with a language parser such as `java`, or a custom multiline parser, as shown in [Join Multi-Line Records With a Multiline Parser](#join-multi-line-records-with-a-multiline-parser); listing both parsers on the input does not work, because the input uses only the first that matches.
 
 ### Logs Are Duplicated or Missing After a Restart
 
@@ -772,7 +791,7 @@ Symptom: after a pod restart, the backend receives old lines a second time, or l
 
 1. The `tail` input has no `db` file, so read positions were lost. With the chart, this happens when `storage.enabled` is not `true`; the chart's `read_from_head: true` then sends every file again.
 2. The `db` file is on a volume that does not outlive the pod, such as the container's own filesystem.
-3. You are seeing the small number of duplicates that at-least-once delivery allows after a crash.
+3. You are seeing the small number of duplicates a crash causes when the stored read offset lags behind what Fluent Bit already sent.
 
 Check whether the release turns on storage. The command prints only the values you set, so if `storage` is absent, storage is off:
 
@@ -806,7 +825,7 @@ Set `mem_buf_limit` on memory-buffered inputs, well below the container's memory
 
 ## Choosing Fluent Bit
 
-Fluent Bit is the right choice when you need a small, fast agent on every node of a large fleet, with Kubernetes metadata built in. Fluentd, from the same CNCF project, has a larger plugin catalog and a more flexible Ruby runtime, but it uses more memory. A team that depends on a plugin only Fluentd has, or that runs a central aggregation tier instead of a per-node agent, may prefer Fluentd, and the two can forward to each other during a gradual move. An OpenTelemetry Collector follows the same input, process, output pattern for logs, traces and metrics in one process. Choose it when a team wants one agent and one configuration format for all three kinds of data. Choose Fluent Bit when the job is collecting container logs on each node with the least resource use.
+Fluent Bit fits when you need a small agent on every node of a large fleet, with Kubernetes metadata built in. Fluentd, from the same CNCF project, has a larger plugin catalog and a more flexible Ruby runtime, but it uses more memory. A team that depends on a plugin only Fluentd has, or that runs a central aggregation tier instead of a per-node agent, may prefer Fluentd, and the two can forward to each other during a gradual move. An OpenTelemetry Collector follows the same input, process, output pattern for logs, traces and metrics in one process. Choose it when a team wants one agent and one configuration format for all three kinds of data. Before you choose, compare Fluent Bit's plugins, processing needs and measured resource use with the Collector or Fluentd on a representative log stream.
 
 ## Quick Reference
 

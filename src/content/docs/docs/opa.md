@@ -10,7 +10,7 @@ Download the [Open Policy Agent PDF](/field-manuals/opa.pdf) for offline use, th
 
 ## About This Manual
 
-This manual covers Open Policy Agent (OPA), a general-purpose policy engine. It teaches Rego, the policy language; testing Rego with `opa test`; running OPA as a standalone decision service behind a REST API; and Gatekeeper, the Kubernetes admission controller built on OPA's engine. An admission controller is a component that the Kubernetes API server asks before it stores an object, so it can reject or change that object. The manual leaves out OPA as an Envoy or Istio authorization plugin, its partial evaluation and SQL data-filtering features, and commercial products built around OPA. You need Docker and Docker Compose for the standalone sections and a disposable Kubernetes cluster for the Gatekeeper sections. [The Kubernetes Security manual](/docs/kubernetes_security/) explains the admission path that Gatekeeper plugs into, and [the Kyverno manual](/docs/kyverno/) covers the other common Kubernetes policy engine. To write your first policy, start at [What It Is](#what-it-is). To block bad Kubernetes objects, go to [Gatekeeper: ConstraintTemplates and Constraints](#gatekeeper-constrainttemplates-and-constraints). If something fails, go to [When It Breaks](#when-it-breaks).
+This manual is for engineers who need policy decisions in their platform. It follows two tracks on one engine, Open Policy Agent (OPA): writing and testing Rego policy and running OPA as a standalone decision service, and enforcing policy on Kubernetes with Gatekeeper. It leaves out OPA as an Envoy or Istio authorization plugin, partial evaluation and commercial products built around OPA. You need Docker and Docker Compose for the standalone track and a disposable Kubernetes cluster for Gatekeeper. To write your first policy, start at [What It Is](#what-it-is); if something fails, go to [When It Breaks](#when-it-breaks).
 
 Commands, flags and defaults were checked against the official OPA and Gatekeeper documentation on 2026-12-12, for **OPA 1.23.2** and **Gatekeeper 3.24.0** with its Helm chart, also 3.24.0. Both releases came out on 2026-12-09. The Rego examples and their output were run against OPA 1.23.2 in a container. OPA is a Graduated project of the Cloud Native Computing Foundation (CNCF), the foundation that also hosts Kubernetes. Graduated is the CNCF's highest maturity level, and OPA reached it on 2021-01-29. Gatekeeper lives in the same `open-policy-agent` GitHub organization and community, but the CNCF does not list it as a separate project.
 
@@ -58,12 +58,12 @@ These terms appear in every later section:
 - **Rule**: a named piece of logic that produces a value. `allow := false` is a **complete rule**: it has one value. `deny contains msg if { ... }` is a **partial rule**: it produces a set of values, one for each way its body matches.
 - **Input and data**: `input` is the document you send with each query. `data` is everything else OPA already knows, including other rules and any reference data you loaded with the policy.
 - **Decision**: the value OPA returns. A decision can be a boolean (`allow`), a set of violation messages, or any other JSON value a rule computes.
-- **Undefined**: the result when no rule body matches and the rule has no `default`. Undefined is not `false`; [Rego Basics](#rego-basics) shows the difference.
+- **Undefined**: the result of a complete rule when no rule body matches and the rule has no `default`. Undefined is not `false`; [Rego Basics](#rego-basics) shows the difference. A partial set rule with no members is an empty set, not undefined.
 - **Bundle**: a compressed archive (a `.tar.gz` file) of Rego files and data, with a version, that OPA downloads and loads as one unit. A bundle can be signed so OPA verifies it before loading it.
 
 ## Rego Basics
 
-This section shows how to write rules that collect every problem, why `default` matters, and how to keep files formatted and valid. Since OPA 1.0, OPA parses policy as **Rego v1** by default. Rego v1 requires the `if` keyword before a rule body and the `contains` keyword for a partial set rule, as in `authz.rego` above and the `deny` rules below. Check which Rego version your binary uses:
+This section shows how to write rules that collect every problem, how to turn them into one decision, why `default` matters, and how to keep files formatted and valid. Since OPA 1.0, OPA parses policy as **Rego v1** by default. Rego v1 requires the `if` keyword before a rule body and the `contains` keyword for a partial set rule, as in `authz.rego` above and the `deny` rules below. Check which Rego version your binary uses:
 
 ```console
 $ opa version
@@ -71,9 +71,17 @@ $ opa version
 
 A 1.23.2 binary prints `Rego Version: v1` in that output. Policy written before OPA 1.0 is often **Rego v0**, which has no `if` or `contains` keywords. OPA 1.x refuses to load a v0 file unless you pass `--v0-compatible`. A file that already starts with `import rego.v1` was written in v1 syntax and loads without the flag. [OPA Rejects an Older Policy With a Parse Error](#opa-rejects-an-older-policy-with-a-parse-error) shows how to convert an old file.
 
-Add these two rules to `authz.rego`. Each one adds a message to the `deny` set, so the caller sees every problem at once instead of only the first one:
+The `allow` rule above is an **allow list**: it says yes only to what it names. A policy can instead collect the reasons to say no in a **deny set**, so the caller sees every problem at once instead of only the first one. OPA does not connect a rule named `allow` to a rule named `deny`; the names mean nothing to it. Your caller reads one decision, so define that decision once, with an explicit precedence. Replace the contents of `authz.rego` with this version, in which `allow` is true only when the `deny` set is empty:
 
 ```rego
+package authz
+
+default allow := false
+
+allow if {
+	count(deny) == 0
+}
+
 deny contains msg if {
 	input.method == "DELETE"
 	not input.user.is_admin
@@ -81,14 +89,25 @@ deny contains msg if {
 }
 
 deny contains msg if {
-	count(input.path) == 0
+	not input.path
 	msg := "path is required"
+}
+
+deny contains msg if {
+	input.path
+	not is_array(input.path)
+	msg := "path must be an array"
+}
+
+deny contains msg if {
+	count(input.path) == 0
+	msg := "path must not be empty"
 }
 ```
 
-A query for `data.authz.deny` against a request that breaks both rules returns a set with both messages. The caller allows the request only when the set is empty (`count(deny) == 0`). Note that the second rule fires only when `path` is present and empty. When the input has no `path` at all, `count(input.path)` is undefined and the rule body stops there without adding a message. Gatekeeper uses the same "collect every violation" pattern, as [Gatekeeper: ConstraintTemplates and Constraints](#gatekeeper-constrainttemplates-and-constraints) shows.
+The caller reads `data.authz.allow` and treats only `true` as permission; `data.authz.deny` tells it why a request was refused. A query for `data.authz.deny` against a request that breaks several rules returns a set with every message. Each requirement on the input needs its own rule. `count(input.path) == 0` alone fires only when `path` is present and empty: when the input has no `path`, `count(input.path)` is undefined and the rule body stops there without adding a message. That is why the missing and wrong-type cases have rules of their own. Gatekeeper uses the same "collect every violation" pattern, as [Gatekeeper: ConstraintTemplates and Constraints](#gatekeeper-constrainttemplates-and-constraints) shows.
 
-Give a rule a `default` when the caller needs a value every time. Without a default, a rule that no body satisfies is undefined, not `false`. To see this, add a rule with no default to `authz.rego`:
+Give a complete rule a `default` when the caller needs a value every time. Without a default, a complete rule that no body satisfies is undefined, not `false`. To see this, add a rule with no default to `authz.rego`:
 
 ```rego
 is_get if {
@@ -102,7 +121,7 @@ With `{"method": "POST"}` in `input.json`, query the new rule:
 $ opa eval -d authz.rego -i input.json -f pretty 'data.authz.is_get'
 ```
 
-The command prints `undefined`, while the same query for `data.authz.allow` prints `false`. Over the REST API the difference is larger: an undefined decision returns `{}` with no `result` key at all, so a caller that reads `result` gets nothing. Use a `default` on every rule a caller reads directly.
+The command prints `undefined`, while the same query for `data.authz.allow` prints `false`. Over the REST API the difference is larger: an undefined decision returns `{}` with no `result` key at all, so a caller that reads `result` gets nothing. Use an explicit default on a complete decision such as `allow` when the caller requires `true` or `false`. A partial set such as `deny` is different: with no members it evaluates to an empty set, so do not give it a conflicting complete default. Defaults cover only evaluation inside OPA. Decide separately how the caller treats a missing result, an evaluation error and a failed connection to OPA; refusing the request is the safe choice for an authorization check.
 
 Format a file in Rego's standard style before you commit it. `opa fmt` does for Rego what `gofmt` does for Go: it rewrites spacing and layout to one standard form. List the files that would change:
 
@@ -132,36 +151,60 @@ package authz_test
 import data.authz
 
 test_delete_denied_for_non_admin if {
+	not authz.allow with input as {
+		"method": "DELETE",
+		"user": {"is_admin": false},
+		"path": ["x"],
+	}
 	authz.deny["only admins may delete"] with input as {
 		"method": "DELETE",
 		"user": {"is_admin": false},
+		"path": ["x"],
 	}
 }
 
 test_delete_allowed_for_admin if {
-	count(authz.deny) == 0 with input as {
+	authz.allow with input as {
 		"method": "DELETE",
 		"user": {"is_admin": true},
 		"path": ["x"],
 	}
 }
+
+test_get_denied_without_path if {
+	not authz.allow with input as {"method": "GET"}
+}
+
+test_get_denied_with_empty_path if {
+	not authz.allow with input as {"method": "GET", "path": []}
+}
+
+test_get_denied_with_malformed_path if {
+	not authz.allow with input as {"method": "GET", "path": "x"}
+}
 ```
 
-`with input as {...}` replaces the input for that one expression, so a test needs no separate input file. Run every test in the directory:
+Each test checks `allow`, the decision the caller reads, not only the `deny` set behind it, and the last three cover the missing, empty and wrong-type `path` cases. `with input as {...}` replaces the input for that one expression, so a test needs no separate input file. Run every test in the directory:
 
 ```console
 $ opa test . -v
 ```
 
-Against the policy and tests above, the command prints this output. Each `PASS` line also ends with the run time in parentheses, left out here because it changes from run to run. The two tests can also print in the other order:
+Against the policy and tests above, the command prints this output. Each `PASS` line also ends with the run time in parentheses, left out here because it changes from run to run. The tests can also print in a different order:
 
 ```text
 authz_test.rego:5:
 data.authz_test.test_delete_denied_for_non_admin: PASS
-authz_test.rego:12:
+authz_test.rego:18:
 data.authz_test.test_delete_allowed_for_admin: PASS
+authz_test.rego:26:
+data.authz_test.test_get_denied_without_path: PASS
+authz_test.rego:30:
+data.authz_test.test_get_denied_with_empty_path: PASS
+authz_test.rego:34:
+data.authz_test.test_get_denied_with_malformed_path: PASS
 --------------------------------------------------------------------------------
-PASS: 2/2
+PASS: 5/5
 ```
 
 The runner reports one of four results for each test:
@@ -183,13 +226,13 @@ The JSON report lists the covered and not-covered lines for each file and an ove
 $ opa test --coverage --threshold 80 .
 ```
 
-Against the files in this manual, the command fails with `Code coverage threshold not met: got 69.57 instead of 80.00`, because no test evaluates `allow` or `is_get`, and no test input makes the `path is required` rule fire. Add tests that reach those rules to raise the coverage.
+Against the files in this manual, coverage is 95.24 percent, so the command passes and prints the report. The `not_covered` list for `authz.rego` names the two lines of `is_get`, the one rule no test reaches. With `--threshold 99`, the same run fails with `Code coverage threshold not met: got 95.24 instead of 99.00`. Add a test that reaches a rule before you rely on it.
 
 Run `opa check`, `opa test` and `opa fmt -l --fail` in CI on every policy change. None of them needs a server or a cluster, so run them before any step that does.
 
 ## Deploy OPA and Gatekeeper
 
-After the policy passes its tests, run it where other systems can ask it for decisions. This manual covers two ways to run OPA: a standalone decision service you call over HTTP, and Gatekeeper, which puts the same engine inside a Kubernetes admission webhook. Docker Compose fits the standalone service, because OPA has no dependency on Kubernetes and runs as one ordinary container. Compose does not fit Gatekeeper. Gatekeeper is a Kubernetes admission controller with its own custom resources, so it runs only on a cluster, the same as [Cilium](/docs/cilium/) or Kyverno.
+After the policy passes its tests, run it where other systems can ask it for decisions. This manual covers two ways to run OPA: a standalone decision service you call over HTTP, and Gatekeeper, which puts the same engine inside a Kubernetes admission webhook. An **admission controller** is a component that the Kubernetes API server asks before it stores an object, so it can reject or change that object; [the Kubernetes Security manual](/docs/kubernetes_security/) explains that path. Docker Compose fits the standalone service, because OPA has no dependency on Kubernetes and runs as one ordinary container. Compose does not fit Gatekeeper. Gatekeeper is a Kubernetes admission controller with its own custom resources, so it runs only on a cluster, the same as [Cilium](/docs/cilium/) or [Kyverno](/docs/kyverno/), the other common Kubernetes policy engine.
 
 ### OPA as a Standalone Service With Docker Compose
 
@@ -207,7 +250,7 @@ allow if {
 }
 ```
 
-Write `compose.yaml`. The command runs OPA as a server and loads every policy under `/policies` at startup. OPA listens on `localhost:8181` by default, which a published container port cannot reach, so the command sets `--addr=0.0.0.0:8181` to listen on every interface:
+Write `compose.yaml`. The command runs OPA as a server and loads every policy under `/policies` at startup. OPA listens on `localhost:8181` by default, which a published container port cannot reach, so the command sets `--addr=0.0.0.0:8181` to listen on every interface inside the container. The `ports` entry publishes it on the host's loopback address only, so only clients on this host can reach it:
 
 ```yaml
 services:
@@ -215,7 +258,7 @@ services:
     image: openpolicyagent/opa:1.23.2-debug
     command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-level=info", "/policies"]
     ports:
-      - "8181:8181"
+      - "127.0.0.1:8181:8181"
     volumes:
       - ./policies:/policies:ro
     healthcheck:
@@ -226,7 +269,7 @@ services:
     restart: unless-stopped
 ```
 
-This server has no authentication. Any client that reaches port 8181 can read, replace or delete its policy. Outside a lab, bind it to a private network and turn on the `--authentication` and `--authorization` options of `opa run`, described in the OPA security documentation.
+This server has no authentication. Any client that reaches port 8181 can read, replace or delete its policy, which is why the lab publishes it on loopback only. Before any remote client calls it, design secured access: turn on the `--authentication` and `--authorization` options of `opa run`, serve it over TLS, and restrict the network path, as the OPA security documentation describes.
 
 Start the service:
 
@@ -270,7 +313,7 @@ Refresh the local index:
 $ helm repo update
 ```
 
-The chart's defaults already suit a small production cluster: three webhook replicas and an audit every 60 seconds. Write them into `values.yaml` so you can see and pin them instead of trusting a default you have not read:
+These values illustrate the chart's defaults: three webhook replicas and an audit every 60 seconds. They are a starting point, not a production design: validate placement, capacity, the webhook failure policy and recovery for your cluster. Write them into `values.yaml` so you can see and pin them instead of trusting a default you have not read:
 
 ```yaml
 # values.yaml
@@ -364,10 +407,10 @@ bundles:
       max_delay_seconds: 120
 ```
 
-`persist: true` makes OPA save each bundle it activates to local disk (under `$PWD/.opa` unless you set `persistence_directory`). After a restart, OPA loads the saved bundle even when the bundle server is unreachable. Start the server with the configuration file:
+`persist: true` makes OPA save each bundle it activates to local disk (under `$PWD/.opa` unless you set `persistence_directory`). After a restart, OPA loads the saved bundle even when the bundle server is unreachable. Start the server with the configuration file, listening on this host's loopback address only:
 
 ```console
-$ opa run --server --addr=0.0.0.0:8181 --config-file=config.yaml
+$ opa run --server --addr=127.0.0.1:8181 --config-file=config.yaml
 ```
 
 OPA logs `Starting bundle loader.` at startup and logs each download or download error after that. To sign bundles and have OPA verify them, see the OPA bundle documentation listed in [Sources](#sources); [the Pipelines manual](/docs/pipelines/) covers the CI side of building and publishing artifacts.
@@ -554,6 +597,8 @@ spec:
 
 Sync every kind a Constraint reads and nothing more. Each synced kind is extra memory in every Gatekeeper pod.
 
+A referential rule compares against Gatekeeper's replicated inventory, which can lag the API server. Two concurrent requests can both pass a uniqueness check before either object appears in the cache. Use audit to find conflicts that slipped through, and when uniqueness must be guaranteed, use a separate allocation or reconciliation mechanism rather than admission alone.
+
 ## Running Disconnected
 
 Some sites have no internet access. A standalone OPA server needs no network once its image and policy are local. The healthcheck, the Data API and `opa test` all use what is already on disk. A disconnected site needs the image, mirrored to a local registry, and the policy bundle, carried in like any other artifact. If OPA polls a bundle server, that server must be reachable from the disconnected side. When a download fails, OPA keeps the bundle it already has in memory and logs the error. After a restart, OPA has that bundle only if you set `persist: true`, as shown in [Load Policy From a Bundle Server](#load-policy-from-a-bundle-server). Test a restart with the bundle server down before you rely on it.
@@ -568,7 +613,7 @@ Choose Gatekeeper when policy already exists, or will exist, outside Kubernetes.
 
 Choose Kyverno when policy only ever needs to reason about Kubernetes objects, and the team writing it knows Kubernetes YAML better than it knows, or wants to learn, a new query language. Kyverno's `ValidatingPolicy` uses CEL (Common Expression Language), which reads close to a Kubernetes validation rule. Kyverno ships a ready-made Pod Security Standards policy library, and it can generate new objects from a trigger and mutate existing objects. Gatekeeper does not generate objects. Its mutation is limited to four mutator kinds: `Assign`, `AssignMetadata`, `ModifySet` (add or remove list entries) and `AssignImage` (change parts of an image reference). Kyverno also has Envoy and JSON modes for input that does not come from Kubernetes, which the Kyverno manual does not cover. For OPA, the standalone decision service shown in [Deploy OPA and Gatekeeper](#deploy-opa-and-gatekeeper) is the main design rather than an add-on.
 
-Many platforms run both: Kyverno for Kubernetes-only rules (labels, resource quotas, Pod Security) and standalone OPA for policy that spans more than one system. Once a platform has more than one kind of policy to enforce, that split usually serves it better than choosing only one.
+Some platforms run both: Kyverno for Kubernetes-only rules (labels, resource quotas, Pod Security) and standalone OPA for policy that spans more than one system. Consider that split when distinct policy owners or integration needs justify it, and weigh the cost: two policy languages, two release cycles and two systems to debug in an incident.
 
 ## When It Breaks
 
@@ -722,8 +767,8 @@ Fix the Rego syntax or add the missing `type` declarations. If you moved to v1 s
 | Run tests with a coverage report | `opa test --coverage --format=json <dir>` |
 | Fail when coverage is below a percentage | `opa test --coverage --threshold 80 <dir>` |
 | Build a bundle | `opa build -b <dir> -o bundle.tar.gz` |
-| Run OPA as a server | `opa run --server --addr=0.0.0.0:8181 <policy-dir>` |
-| Run OPA with a bundle configuration | `opa run --server --addr=0.0.0.0:8181 --config-file=config.yaml` |
+| Run OPA as a server on this host only | `opa run --server --addr=127.0.0.1:8181 <policy-dir>` |
+| Run OPA with a bundle configuration | `opa run --server --addr=127.0.0.1:8181 --config-file=config.yaml` |
 | Query the Data API | `curl -X POST http://<host>:8181/v1/data/<path> -d '{"input": {...}}'` |
 | Push a policy module | `curl -X PUT http://<host>:8181/v1/policies/<id> --data-binary @<file.rego>` |
 | Remove a pushed policy module | `curl -X DELETE http://<host>:8181/v1/policies/<id>` |

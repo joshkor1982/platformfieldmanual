@@ -16,7 +16,7 @@ The manual was checked against the official documentation at git-scm.com on 2026
 
 ## What It Is
 
-Git is a version control system: it records snapshots of a set of files over time, so you can see what changed, when, by whom and why, and go back to any earlier state. Git is distributed, which means every clone holds the full history. You can commit, branch, read the log and recover mistakes with no server at all. The network matters only when you exchange work with another copy.
+Git is a version control system: it records snapshots of a set of files over time, so you can see what changed, when, by whom and why, and go back to any earlier state. Git is distributed: a normal full clone holds the repository's fetched history and objects locally, so you can commit, branch, read the log and recover mistakes with no server at all. Shallow clones omit older history, and partial clones may fetch omitted objects on demand. Before you rely on these workflows offline, prepare a full clone and initialize any submodules you need. After that, the network matters only when you exchange work with another copy.
 
 A small set of ideas explains every command in this manual:
 
@@ -95,13 +95,13 @@ Git 2.x still names the first branch of a new repository `master` and prints a h
 $ git config --global init.defaultBranch main
 ```
 
-The next four settings change defaults that most teams want. Make `git pull` rebase your local commits on top of the remote's commits instead of creating a merge commit. [Rewrite Local History With Rebase](#rewrite-local-history-with-rebase) explains what a rebase does.
+The next four settings describe one common workflow, not a universal default. Read [Rewrite Local History With Rebase](#rewrite-local-history-with-rebase) and check your team's conventions before you apply them, and use repository-local settings (drop `--global` inside the repository) when projects need different pull or push behavior. The first makes `git pull` rebase your local commits on top of the remote's commits instead of creating a merge commit.
 
 ```console
 $ git config --global pull.rebase true
 ```
 
-Stash uncommitted changes automatically before a rebase and restore them after it:
+Stash uncommitted changes automatically before a rebase and restore them after it. Restoring the stash can conflict with the rebased code; Git then keeps the stash in the stash list so you can resolve it by hand:
 
 ```console
 $ git config --global rebase.autostash true
@@ -140,6 +140,20 @@ Point Git at your public key:
 ```console
 $ git config --global user.signingkey ~/.ssh/id_ed25519.pub
 ```
+
+When `user.signingkey` names the public key, Git signs through a running SSH agent, so the matching private key must be loaded there. List the keys the agent holds:
+
+```console
+$ ssh-add -l
+```
+
+Load your signing key if it is missing:
+
+```console
+$ ssh-add ~/.ssh/id_ed25519
+```
+
+If your signing workflow deliberately does not use an agent, set `user.signingkey` to the private key path instead.
 
 Sign every commit without typing `-S`:
 
@@ -472,7 +486,7 @@ Move a branch from one base to another, taking only its own commits:
 $ git rebase --onto <new-base> <old-base> <branch>
 ```
 
-When one branch is built on another (a stack), rebase the top branch and move every branch in the stack with it (Git 2.38 and later):
+When one branch is built on another (a stack), rebase the top branch and update the branch names that point to the commits being rebased (Git 2.38 and later). Branches checked out in another worktree are not updated, so check `git worktree list` and the resulting branch graph before you assume the whole stack moved:
 
 ```console
 $ git rebase --update-refs main
@@ -594,13 +608,13 @@ $ git shortlog -sn
 
 When you know what changed but not where or when, search the diffs, the files or the commit messages.
 
-Find commits that added or removed a string anywhere in their diff:
+Find commits that change the number of occurrences of a literal string in a file. A commit that moves or replaces a line but keeps the same count does not match:
 
 ```console
 $ git log -S"<string>" --oneline
 ```
 
-Find commits whose diff matches a regular expression:
+Find commits whose added or removed lines match a regular expression, even when the count stays the same:
 
 ```console
 $ git log -G"<regex>" --oneline
@@ -680,7 +694,7 @@ $ git reset HEAD~1
 ```
 
 :::caution
-`reset --hard` destroys uncommitted work in tracked files with no undo. Commit or stash first if anything in the working tree matters.
+`reset --hard` discards changes to tracked files with no undo, and can delete untracked files or directories that obstruct paths restored from the target commit. Back up work you need first. Plain `git stash` skips untracked files; use `git stash -u` to include them, and copy ignored files separately when they matter.
 :::
 
 Discard the last commit and all uncommitted changes:
@@ -1079,13 +1093,15 @@ $ git reset --hard HEAD~1
 
 A password, token or key is in a commit. What to do depends on whether you pushed it.
 
-Check whether the commit is already on the remote. If your commit appears in this list, it is not pushed yet:
+Start by comparing your branch with its locally recorded upstream. If your commit appears in this list, it has not reached that one upstream branch:
 
 ```console
 $ git log --oneline @{upstream}..HEAD
 ```
 
-If it is not pushed and it is the last commit, remove the file from the index, keeping it on disk. Add the path to `.gitignore` so it is not staged again:
+This comparison does not prove that the secret was never published. It cannot see a push to another branch or remote, or a push followed by a rewrite. Check your push history and every relevant remote and branch. If publication is known or uncertain, rotate the credential first. Use the local amend below only when you can establish that the credential stayed local.
+
+If it is local only and it is the last commit, remove the file from the index, keeping it on disk. Add the path to `.gitignore` so it is not staged again:
 
 ```console
 $ git rm --cached <path>
@@ -1097,7 +1113,7 @@ Rewrite the last commit without the file:
 $ git commit --amend --no-edit
 ```
 
-If the secret is one line in a file you must keep tracking, delete the line, stage the file with `git add <path>`, and amend the same way. If the secret is in an earlier commit that is not pushed, mark that commit `edit` in an interactive rebase (see [Rewrite Local History With Rebase](#rewrite-local-history-with-rebase)), remove the secret at the stop, amend, and run `git rebase --continue`.
+If the secret is one line in a file you must keep tracking, delete the line, stage the file with `git add <path>`, and amend the same way. If the secret is in an earlier local-only commit, mark that commit `edit` in an interactive rebase (see [Rewrite Local History With Rebase](#rewrite-local-history-with-rebase)), remove the secret at the stop, amend, and run `git rebase --continue`.
 
 If you already pushed it, treat the value as public: rotate the credential first, then clean the history. Deleting the file in a new commit does not help, because the old commit still holds the value. [A Secret Was Committed to Git](/docs/secrets/#a-secret-was-committed-to-git) in the Secrets manual gives the full procedure.
 
@@ -1267,7 +1283,7 @@ With GPG signing, the usual cause is that the agent cannot find a terminal to as
 $ export GPG_TTY=$(tty)
 ```
 
-Other causes, in order: `user.signingkey` names a key that is not in your keyring (check with `gpg --list-secret-keys --keyid-format=long`), or the key has expired. With SSH signing, check that `user.signingkey` points at a file that exists.
+Other causes, in order: `user.signingkey` names a key that is not in your keyring (check with `gpg --list-secret-keys --keyid-format=long`), or the key has expired. With SSH signing, check that `user.signingkey` points at a file that exists and, when it names a public key, that `ssh-add -l` lists the matching private key in a running agent; load it with `ssh-add <private-key-path>`.
 
 ### I Reset Hard to the Wrong Commit
 
@@ -1313,19 +1329,25 @@ $ git stash store -m "recovered" <sha>
 
 Symptom: `fatal: index file corrupt`, `error: bad signature 0x00000000`, or `index file smaller than expected`. The index is a cache of the staging area; your commits and working files are intact.
 
-Move the corrupt index aside:
+Before you rebuild, copy the working tree somewhere safe if it holds work you cannot recreate. Then resolve the index path. In a linked worktree `.git` is a file, not a directory, so do not hard-code `.git/index`:
 
 ```console
-$ mv .git/index .git/index.bak
+$ index_path=$(git rev-parse --git-path index)
 ```
 
-Rebuild it from HEAD, leaving the working tree alone:
+Move the corrupt index to a unique backup name:
+
+```console
+$ mv "$index_path" "$index_path.corrupt.$(date +%Y%m%d%H%M%S)"
+```
+
+Rebuild it from HEAD, leaving the working files as they are:
 
 ```console
 $ git reset
 ```
 
-Everything you had staged now shows as unstaged; stage it again and continue.
+Your working-tree edits now show as unstaged; stage them again and continue. A version you staged and then edited further in the working tree is not restored by the rebuild. If such a version matters, inspect the backup index and the dangling blobs that `git fsck --dangling` lists, and read one with `git show <sha>`.
 
 ## Quick Reference
 
@@ -1340,7 +1362,7 @@ Everything you had staged now shows as unstaged; stage it again and continue.
 | Commits not yet pushed | `git log --oneline @{upstream}..HEAD` |
 | Graph of all branches | `git log --oneline --graph --decorate --all` |
 | What a branch changed since it split from main | `git diff main...<branch>` |
-| Find commits that added or removed a string | `git log -S"<string>" --oneline` |
+| Find commits that change how often a string occurs | `git log -S"<string>" --oneline` |
 | Who changed these lines | `git blame -L <start>,<end> <path>` |
 | Unstage a file | `git restore --staged <path>` |
 | Discard changes to a file | `git restore <path>` |

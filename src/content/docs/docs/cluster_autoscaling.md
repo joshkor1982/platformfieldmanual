@@ -10,7 +10,7 @@ Download the [Cluster Autoscaling PDF](/field-manuals/cluster_autoscaling.pdf) f
 
 ## About This Manual
 
-This manual covers node autoscaling: adding Kubernetes nodes when pods cannot be placed and removing them when they are not needed. It covers the Cluster Autoscaler, Karpenter, the managed options on AWS, Google Cloud and Azure, Cluster API on owned hardware, scaling to zero and GPU nodes. Pod autoscaling belongs to [the Kubernetes manual](/docs/kubernetes/#scaling) and [the KEDA manual](/docs/keda/), building clusters on owned hardware to [the Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/), and node count arithmetic to [the Capacity Math manual](/docs/capacity_math/#how-many-nodes). Read the Kubernetes manual first, and the [AWS](/docs/aws/), [Google Cloud](/docs/gcp/) or [Azure](/docs/azure/) manual for your cloud. To install an autoscaler, go to [Deploy Cluster Autoscaler and Karpenter](#deploy-cluster-autoscaler-and-karpenter). To see node autoscaling work on a laptop, go to [Watch Node Autoscaling in a Local Simulation](#watch-node-autoscaling-in-a-local-simulation). If pods are stuck or nodes will not go away, go to [When It Breaks](#when-it-breaks).
+This manual covers node autoscaling: adding Kubernetes nodes when pods cannot be placed and removing them when they are not needed, with the Cluster Autoscaler, Karpenter, the managed options on AWS, Google Cloud and Azure, and Cluster API on owned hardware. It also covers scaling to zero and GPU nodes. It assumes you can operate a Kubernetes cluster, as [the Kubernetes manual](/docs/kubernetes/) teaches, and know the [AWS](/docs/aws/), [Google Cloud](/docs/gcp/) or [Azure](/docs/azure/) basics for your cloud. A local simulation shows the scaling decisions before the cloud and Cluster API examples. Pod autoscaling belongs to [the Kubernetes manual](/docs/kubernetes/#scaling) and [the KEDA manual](/docs/keda/), building clusters on owned hardware to [the Bare Metal and Hypervisors manual](/docs/bare_metal_hypervisors/), and node count arithmetic to [the Capacity Math manual](/docs/capacity_math/#how-many-nodes).
 
 It was written against **Kubernetes v1.37.4** (released 2026-12-09), **Cluster Autoscaler 1.37.0** (released 2026-11-06) with its official Helm chart **9.61.0** (released 2026-11-30), **Karpenter 1.15.4** for AWS with its official chart at the same version (released 2026-12-07), and **Vertical Pod Autoscaler 1.8.1**. The local simulation uses **kind v0.33.0** and **KWOK v0.8.0**. Every version, flag and default was checked against official documentation on 2026-12-12. Cluster Autoscaler and Karpenter are subprojects of Kubernetes SIG Autoscaling (special interest group), so they fall under Kubernetes, a Cloud Native Computing Foundation (CNCF) **graduated** project; neither has its own CNCF maturity level. The `$` is the shell prompt; do not type it. Replace angle-bracketed placeholders.
 
@@ -34,18 +34,18 @@ Pod autoscalers never create capacity. They only ask for pods. A node autoscaler
 
 ### How a Burst Moves Through the Layers
 
-Here is a concrete example. A web shop runs a Deployment of 4 pods, each requesting 1 CPU, on 2 nodes with 4 CPUs each. A sale starts:
+Here is a concrete example. A web shop runs a Deployment of 4 pods, each requesting 1 CPU, on 2 nodes with 4 CPUs each. In this example, system reservations and DaemonSets leave 3 CPUs per node for the shop, so the 2 nodes hold 6 of its pods. A sale starts:
 
 1. CPU use rises. The HPA raises the replica count from 4 to 10.
 2. The scheduler places 2 more pods on the existing nodes. The other 4 stay `Pending` with `Insufficient cpu`.
-3. The node autoscaler sees the pending pods, works out that 2 more nodes of the same type hold them, and asks the cloud for 2 instances.
+3. The node autoscaler sees the pending pods, works out that 2 more nodes of the same shape hold them (3 usable CPUs each), and asks the cloud for 2 instances. A different node shape or overhead gives a different count.
 4. The instances boot, join the cluster and report `Ready`. The scheduler places the waiting pods.
 5. The sale ends. The HPA scales back to 4 pods. After a waiting period, the node autoscaler sees that 2 nodes are nearly empty, moves their pods, and deletes the nodes.
 
 <figure class="pfm-fig">
   <img class="fig-l" src="/diagrams/cluster_autoscaling-light.svg" alt="A burst moving through the autoscaling layers, numbered like the steps in the text. 1: the HorizontalPodAutoscaler raises a Deployment from 4 to 10 replicas. 2: the scheduler places 2 new pods on the existing nodes and marks the other 4 Pending with Insufficient cpu. 3: the node autoscaler sees the pending pods, simulates them on a template node and asks the infrastructure, such as a cloud API, for 2 more instances. 4: the instances boot, join the cluster and report Ready, which takes minutes, and the scheduler places the waiting pods. Steps 1 and 2 take seconds. Pod autoscalers only ask for pods; only the node autoscaler adds capacity." width="760" height="466" loading="lazy" />
   <img class="fig-d" src="/diagrams/cluster_autoscaling-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
-  <figcaption>The HPA only asks for pods. Nothing gets a new machine until a pod sits in Pending and the node autoscaler turns that signal into a request to the infrastructure.</figcaption>
+  <figcaption>The HPA only asks for pods. In this burst, nothing gets a new machine until a pod sits in Pending and the node autoscaler turns that signal into a request to the infrastructure.</figcaption>
 </figure>
 
 The figure shows steps 1 to 4 with the same numbers. Steps 1 and 2 take seconds. Step 4 takes minutes, because the instance must boot, join the cluster and pull images. Much of this manual is about that gap.
@@ -55,13 +55,13 @@ The figure shows steps 1 to 4 with the same numbers. Steps 1 and 2 take seconds.
 Four ideas apply to every tool in this manual:
 
 - **Requests, not usage, drive node autoscaling.** A node autoscaler adds a node when a pod's resource requests do not fit, and removes a node when the requests on it are low. Real CPU use does not matter. A pod with no requests looks free to the autoscaler. [The Capacity Math manual](/docs/capacity_math/#requests-limits-and-page-cache) explains requests and limits.
-- **A pending pod is the only scale-up signal.** The scheduler marks a pod unschedulable; the node autoscaler reacts to that mark. If a pod stays `Pending` for a reason a new node cannot fix (a missing volume, a node selector no node type can satisfy), no node is added.
+- **A pending pod is the usual scale-up signal.** The scheduler marks a pod unschedulable; the node autoscaler reacts to that mark. Every demand-based example in this manual works this way. Karpenter static NodePools, capacity buffers and node replacement can add nodes without it. If a pod stays `Pending` for a reason a new node cannot fix (a missing volume, a node selector no node type can satisfy), no node is added.
 - **Scale-down moves pods.** Removing a node means evicting its pods so their controllers recreate them elsewhere, the same as a drain in [the Kubernetes manual](/docs/kubernetes/#maintain-nodes). A PodDisruptionBudget (PDB), an object that limits how many pods of an application may be down at once, can slow or block that eviction on purpose.
 - **Bin packing.** The autoscaler simulates the scheduler to decide where pods would land. Packing pods tightly onto few nodes saves money; spreading them leaves room for bursts. Most settings in this manual choose a point between the two.
 
 ## Deploy Cluster Autoscaler and Karpenter
 
-Both node autoscalers are Kubernetes controllers that call an infrastructure API, so they run only inside a cluster: Docker Compose does not apply. Both projects publish an official Helm chart, and that is the supported install path for each. Kubernetes with plain manifests applies only by rendering the official chart, because the example manifests in the Cluster Autoscaler repository pin an older release. Install one node autoscaler per set of nodes. Cluster Autoscaler and Karpenter can share a cluster only when each manages different nodes, for example during a migration.
+Both node autoscalers are Kubernetes controllers that call an infrastructure API. This manual installs both into the cluster they manage with their official Helm charts. If your deployment pipeline requires plain YAML, render the pinned chart and review the result, because the example manifests in the Cluster Autoscaler repository pin an older release. Docker Compose alone does not provide the cluster or infrastructure API these controllers manage. Install one node autoscaler per set of nodes. Cluster Autoscaler and Karpenter can share a cluster only when each manages different nodes, for example during a migration.
 
 The examples below target Amazon EKS (Elastic Kubernetes Service), because both tools support it. Both need cloud permissions before they work: an IAM (Identity and Access Management) role that lets the controller change instance counts, and for Karpenter also a node role, an SQS (Simple Queue Service) queue for interruption events, and tagged subnets and security groups. The Karpenter getting started guide creates these with a CloudFormation template; follow it for your account. The examples use IAM Roles for Service Accounts (IRSA), which links a Kubernetes service account to an IAM role through an annotation; if you use EKS Pod Identity instead, leave out the `eks.amazonaws.com/role-arn` annotation and create a Pod Identity association. [The AWS manual](/docs/aws/) explains IAM roles. [The Helm manual](/docs/helm/) covers Helm itself.
 
@@ -166,7 +166,13 @@ controller:
       memory: 1Gi
 ```
 
-Install the chart into `kube-system`, the namespace the Karpenter documentation uses:
+Karpenter's CRDs (custom resource definitions, the API types such as NodePool) ship in two places: the controller chart's `crds/` directory and a separate `karpenter-crd` chart. Helm installs a chart's `crds/` directory only once and never upgrades it, so on a new cluster install the CRDs from the separate chart first, into `kube-system`, the namespace the Karpenter documentation uses:
+
+```console
+$ helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd --version 1.15.4 --namespace kube-system --create-namespace
+```
+
+Then install the controller chart into the same namespace. Helm skips the CRDs in its `crds/` directory because they already exist:
 
 ```console
 $ helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.15.4 --namespace kube-system --create-namespace -f values.yaml
@@ -198,7 +204,7 @@ Apply the rendered file:
 $ kubectl apply -f cluster-autoscaler.yaml
 ```
 
-The rendered file pins `registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0` and contains the ServiceAccount, RBAC (role-based access control) rules, Service, PodDisruptionBudget and Deployment. The same method works for Karpenter, but its CRDs (custom resource definitions) live in the chart's `crds/` directory, which `helm template` leaves out unless you add `--include-crds`.
+The rendered file pins `registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0` and contains the ServiceAccount, RBAC (role-based access control) rules, Service, PodDisruptionBudget and Deployment. The same method works for Karpenter, but its CRDs live in the `karpenter-crd` chart and in the controller chart's `crds/` directory, which `helm template` leaves out unless you add `--include-crds`.
 
 These steps are a lab starting point. For production, scope the cloud role to the node groups and resources the autoscaler manages, review the cluster permissions the chart grants as [the Kubernetes RBAC and Pod Security manual](/docs/kubernetes_security/#grant-permissions-with-rbac) describes, keep credentials out of the values file as [the Secrets manual](/docs/secrets/) describes, scrape its metrics as [Watch the Autoscaler](#watch-the-autoscaler) shows, and test a scale-up and a scale-down in a staging cluster before you depend on either.
 
@@ -485,7 +491,7 @@ Karpenter uses three kinds of resource. NodePool and NodeClaim are in the `karpe
 - A **NodeClass** holds the cloud-specific settings: on AWS an `EC2NodeClass` (`karpenter.k8s.aws/v1`) names the image, subnets, security groups and IAM role; on Azure an `AKSNodeClass`.
 - A **NodeClaim** is Karpenter's record of one node it launched. You do not write these; you read them.
 
-Save this NodePool as `nodepool.yaml`. It allows current general purpose, compute and memory instance families on either architecture, prefers Spot capacity, caps the pool at 200 CPUs, and blocks consolidation of busy nodes during business hours:
+Save this NodePool as `nodepool.yaml`. It allows current general purpose, compute and memory instance families on either architecture, prefers Spot capacity, sets provisioning limits of 200 CPUs and 800 GiB, and blocks consolidation of busy nodes during business hours:
 
 ```yaml
 apiVersion: karpenter.sh/v1
@@ -515,6 +521,7 @@ spec:
       # Replace every node after 30 days so it picks up new images.
       expireAfter: 720h
   # Stop launching nodes once the pool holds this much in total.
+  # Rapid parallel scale-out can overrun these limits for a short time.
   limits:
     cpu: "200"
     memory: 800Gi
@@ -532,7 +539,7 @@ spec:
         duration: 10h
 ```
 
-Allow `arm64` only when every image in the cluster is published for it. Otherwise pods land on ARM nodes and fail with `exec format error`.
+Every workload and DaemonSet that can run on these ARM nodes needs an image published for `arm64`. Otherwise its pods land on ARM nodes and fail with `exec format error`. Keep AMD64-only workloads on AMD64 nodes with a node selector or affinity on `kubernetes.io/arch`, or publish multi-architecture images.
 
 Save the matching `ec2nodeclass.yaml`. The `alias` selects an Amazon Linux 2023 image; pin a version instead of `latest`, so images change only when you change this file:
 
@@ -593,7 +600,7 @@ To keep Karpenter's graceful methods away from one workload, annotate its pod te
 
 ### Mix Spot and On-Demand Capacity
 
-Spot instances are spare cloud capacity sold at a discount that the cloud can reclaim with a two-minute warning on AWS. The `karpenter.sh/capacity-type` requirement takes `spot`, `on-demand` and `reserved` (capacity reservations). When a NodePool allows several, Karpenter prefers `reserved`, then `spot`, then `on-demand`, and falls back to on-demand when no Spot offering fits. A Spot-only NodePool never falls back: its pods wait until Spot capacity appears.
+Spot instances are spare cloud capacity sold at a discount that the cloud can reclaim. AWS normally gives a two-minute notice before it stops or terminates a Spot instance, but the notice is best effort, and hibernation starts immediately. Design workloads to survive an abrupt loss as well as a graceful drain. The `karpenter.sh/capacity-type` requirement takes `spot`, `on-demand` and `reserved` (capacity reservations). When a NodePool allows several, Karpenter prefers `reserved`, then `spot`, then `on-demand`, and falls back to on-demand when no Spot offering fits. A Spot-only NodePool never falls back: its pods wait until Spot capacity appears.
 
 Three practices keep Spot usable:
 
@@ -605,7 +612,15 @@ With the Cluster Autoscaler, the same mix takes separate node groups: one or mor
 
 ### Upgrade Karpenter and Its CRDs
 
-Helm installs the CRDs from a chart's `crds/` directory only on the first install and never updates them. Karpenter changes its CRDs between minor releases (1.15 added `Unhealthy` to the budget reasons), so upgrade them with the separate `karpenter-crd` chart before the controller:
+Helm installs the CRDs from a chart's `crds/` directory only on the first install and never updates them. Karpenter changes its CRDs between minor releases (1.15 added `Unhealthy` to the budget reasons), so upgrade them with the separate `karpenter-crd` chart before the controller.
+
+If the CRDs on your cluster came from the controller chart or from `kubectl`, Helm rejects the `karpenter-crd` release with an `invalid ownership metadata` error. Check who owns them before you upgrade. A CRD that the `karpenter-crd` release owns carries the label `app.kubernetes.io/managed-by: Helm` and the annotations `meta.helm.sh/release-name: karpenter-crd` and `meta.helm.sh/release-namespace: kube-system`:
+
+```console
+$ kubectl get crd nodepools.karpenter.sh -o jsonpath='{.metadata.labels}{"\n"}{.metadata.annotations}{"\n"}'
+```
+
+When they are missing or name another release, follow the ownership steps in the [Karpenter troubleshooting guide](https://karpenter.sh/docs/troubleshooting/#helm-error-when-installing-the-karpenter-crd-chart) for your version, with the namespace you install Karpenter into, for every Karpenter CRD. Do not overwrite ownership that belongs to a release you still use. Then upgrade the CRDs:
 
 ```console
 $ helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd --version 1.15.4 --namespace kube-system --create-namespace
@@ -687,9 +702,9 @@ Scaling to zero means no pods, and then no nodes, while there is no work. It sav
 
 Each layer has its own way down to zero:
 
-- **Pods.** KEDA scales a workload to zero and back, as [the KEDA manual](/docs/keda/) shows. In Kubernetes v1.37 the HPA feature gate `HPAScaleToZero` is beta and on by default, which allows `minReplicas: 0` on an HPA that uses custom or external metrics.
+- **Pods.** KEDA scales a workload to zero and back, as [the KEDA manual](/docs/keda/) shows. In Kubernetes v1.37 the HPA feature gate `HPAScaleToZero` is beta and on by default, which allows `minReplicas: 0` on an HPA with at least one `Object` or `External` metric. A custom metric of the `Pods` type does not by itself meet that requirement.
 - **Cluster Autoscaler node groups.** Set the group's minimum size to 0. Scale-up from zero works only when the template node is right, because there is no real node to copy: tag the AWS Auto Scaling group with its labels and taints, or add the Cluster API capacity annotations.
-- **Karpenter.** A NodePool has no minimum size. When its last pod leaves, consolidation removes the empty node after `consolidateAfter`.
+- **Karpenter.** A dynamic NodePool, one without `spec.replicas`, has no minimum size. When its last pod leaves, consolidation removes the empty node after `consolidateAfter`, subject to the NodePool's disruption settings. A static NodePool keeps its `spec.replicas` node count regardless of pods.
 
 A self-managed node autoscaler cannot take the whole cluster to zero nodes. The autoscaler itself, CoreDNS and other system pods need a small fixed node group (or, for Karpenter on EKS, Fargate) that no autoscaler removes. The first request after zero waits for node boot, image pull and application start in sequence, often several minutes. Use scale to zero where that wait is acceptable, and keep at least one node or placeholder for anything a user waits on.
 
@@ -702,7 +717,7 @@ GPU nodes cost many times more than CPU nodes, so mistakes in GPU autoscaling ar
 - **Scale down GPUs on their own threshold.** The Cluster Autoscaler measures GPU nodes against `--scale-down-gpu-utilization-threshold`, separate from the CPU and memory threshold.
 - **Prefer removing empty GPU nodes over repacking.** Moving a running training or inference pod throws away its work or its loaded model. In Karpenter, give GPUs their own NodePool with `consolidationPolicy: WhenEmpty`.
 
-This Karpenter NodePool launches only NVIDIA GPU instances, on demand, taints them, and caps the pool at 8 GPUs:
+This Karpenter NodePool launches only NVIDIA GPU instances, on demand, taints them, and sets a provisioning limit of 8 GPUs, which rapid parallel scale-out can overrun for a short time:
 
 ```yaml
 apiVersion: karpenter.sh/v1
@@ -816,7 +831,7 @@ Any row with `ALLOWED DISRUPTIONS` of `0` blocks every node its pods run on. For
 $ kubectl -n kube-system logs deploy/cluster-autoscaler --tail=500
 ```
 
-For Karpenter, describe the NodePool and look at its `disruption` block: `consolidationPolicy: WhenEmpty`, `consolidateAfter: Never`, or a budget of `nodes: "0"` all stop consolidation. Fix the PDB so it allows at least one disruption, add a PDB for `kube-system` workloads, lower inflated requests, or remove annotations that no longer serve a purpose.
+For Karpenter, describe the NodePool and look at its `disruption` block: `consolidationPolicy: WhenEmpty` restricts consolidation to nodes Karpenter classifies as empty, which means running only pods with no disruption cost, such as DaemonSet pods. `consolidateAfter: Never` disables consolidation. A budget of `nodes: "0"` blocks the reasons it lists (all reasons when it lists none) while its schedule is active. Check whether the node and the reason you expect meet those conditions. Then fix the PDB so it allows at least one disruption, add a PDB for `kube-system` workloads, lower inflated requests, or remove annotations that no longer serve a purpose.
 
 ### Scale-Down Evicted a Pod It Should Not Have
 
@@ -852,7 +867,7 @@ Slow the HPA's scale-down with a stabilization window, as [the KEDA manual](/doc
 
 ### Karpenter Launches the Wrong Instance Types
 
-Symptom: nodes are much larger or smaller than expected, of an unexpected family, on Spot when you expected on-demand, or on ARM when your images are AMD64 only. Cause: Karpenter picks the cheapest type that satisfies the pending pods and the NodePool requirements, so it may pick any type the requirements allow. Show what it launched and from which NodePool:
+Symptom: nodes are much larger or smaller than expected, of an unexpected family, on Spot when you expected on-demand, or on ARM when your images are AMD64 only. Cause: Karpenter chooses among the types that satisfy the pending pods and the NodePool requirements, so it may pick any type the requirements allow. Price matters, but capacity type, availability and the provider's allocation strategy also affect the choice; for Spot, AWS uses a price and capacity strategy that can skip the lowest-priced type because of interruption risk. Show what it launched and from which NodePool:
 
 ```console
 $ kubectl get nodeclaims -o wide
@@ -903,7 +918,7 @@ Do not run two autoscalers over the same nodes. When you migrate from the Cluste
 | `helm repo add autoscaler https://kubernetes.github.io/autoscaler` | Add the Cluster Autoscaler chart repository |
 | `helm upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler --version 9.61.0 --namespace kube-system --create-namespace -f values.yaml` | Install or upgrade the Cluster Autoscaler |
 | `helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.15.4 --namespace kube-system --create-namespace -f values.yaml` | Install or upgrade Karpenter |
-| `helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd --version 1.15.4 --namespace kube-system --create-namespace` | Upgrade Karpenter CRDs before the controller |
+| `helm upgrade --install karpenter-crd oci://public.ecr.aws/karpenter/karpenter-crd --version 1.15.4 --namespace kube-system --create-namespace` | Install or upgrade Karpenter CRDs before the controller |
 | `kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml` | Cluster Autoscaler health and node group sizes |
 | `kubectl -n kube-system logs deploy/cluster-autoscaler --tail=500` | Cluster Autoscaler decisions, per node and pod |
 | `kubectl get events --field-selector reason=TriggeredScaleUp` | Pods that caused a scale-up |
@@ -946,7 +961,7 @@ Do not run two autoscalers over the same nodes. When you migrate from the Cluste
 | `spec.disruption.consolidateAfter` | `0s` | Quiet time before a node is considered; `Never` disables |
 | `spec.disruption.budgets` | `nodes: 10%` | Most nodes disrupted at once, optionally by reason and schedule |
 | `spec.template.spec.expireAfter` | `720h` | Node lifetime before forced replacement |
-| `spec.limits` | none | Total CPU, memory, GPU or node count the pool may hold |
+| `spec.limits` | none | Provisioning limit on total CPU, memory, GPU or node count; rapid scale-out can briefly exceed it |
 | `spec.weight` | `0` | Preference when several NodePools match |
 
 ## Sources

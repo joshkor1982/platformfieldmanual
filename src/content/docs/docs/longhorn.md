@@ -528,7 +528,7 @@ To restore a backup that was not made through a VolumeSnapshot, such as one take
 
 A manual backup proves the path; a recurring job runs it every day. A RecurringJob is a Longhorn resource with a cron schedule, a task and a retention rule. You apply it to volumes by group or by label.
 
-Save this as `nightly-backup.yaml`. It backs up every volume in the `default` group at 02:00, keeps 14 backups per volume, and runs on at most 2 volumes at a time (`concurrency`):
+Save this as `nightly-backup.yaml`. At 02:00 it backs up the attached volumes in the `default` group, keeps 14 backups per volume, and runs on at most 2 volumes at a time (`concurrency`):
 
 ```yaml
 apiVersion: longhorn.io/v1beta2
@@ -548,6 +548,12 @@ spec:
 
 The `task` field takes `backup`, `snapshot`, `snapshot-cleanup`, `snapshot-delete`, `filesystem-trim` and a few variants. New in v1.13.0, `retentionPolicy: age-based` with `retainAge: 720h` keeps backups by age instead of count; durations take only `h`, `m` and `s` units, so 30 days is `720h`. Longhorn adds a volume to the `default` group automatically when the volume has no other recurring job.
 
+A detached volume, such as one whose workload is scaled to zero, is skipped by default, because the `allow-recurring-job-while-volume-detached` setting defaults to `false`. If detached volumes must also be protected, enable that setting deliberately. Longhorn then attaches each detached volume for the job, and a workload that starts during the job waits until the job finishes. Show the current value:
+
+```console
+$ kubectl -n longhorn-system get settings.longhorn.io allow-recurring-job-while-volume-detached
+```
+
 Create the job:
 
 ```console
@@ -560,7 +566,11 @@ To attach a job to one specific volume instead of a group, label the volume:
 $ kubectl -n longhorn-system label volumes.longhorn.io <volume-name> recurring-job.longhorn.io/nightly-backup=enabled
 ```
 
-Alert on backup age, not only on job failures. If a job stops running without an error, the live volume stays healthy while the last good backup gets older every night.
+Alert on backup age, not only on job failures. If a job stops running without an error, or skips a detached volume, the live volume stays healthy while the last good backup gets older every night. Show each volume's state beside the time of its last backup, and check detached volumes in particular:
+
+```console
+$ kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns=NAME:.metadata.name,STATE:.status.state,LAST_BACKUP:.status.lastBackupAt
+```
 
 ## Grow a Volume
 
@@ -628,10 +638,16 @@ The share manager is one pod on one node. If that node fails, every client waits
 
 Operating system patches and hardware work need a node empty of workloads. `kubectl drain` evicts the pods, and Longhorn decides whether to let its own instance manager pod go, based on the `node-drain-policy` setting. The default, `block-if-contains-last-replica`, blocks the drain while the node has the last healthy replica of any volume. That protects you from taking the only good copy offline.
 
-Before you start, check that every volume is `healthy`, so no node holds a last replica:
+Before you start, check each volume's robustness and its requested replica count. `healthy` means every requested replica works, so a healthy volume with one replica still has only one copy, and the default policy blocks the drain if that copy is on this node:
 
 ```console
-$ kubectl -n longhorn-system get volumes.longhorn.io
+$ kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns=NAME:.metadata.name,ROBUSTNESS:.status.robustness,REPLICAS:.spec.numberOfReplicas
+```
+
+Then list where the replicas of a volume run. Make sure each volume has another healthy replica on a node that stays online:
+
+```console
+$ kubectl -n longhorn-system get replicas.longhorn.io -l longhornvolume=<volume-name>
 ```
 
 Drain the node. `--ignore-daemonsets` is required, because Longhorn runs DaemonSets on every node:
@@ -656,15 +672,78 @@ A drain is a planned outage; a node failure is not. Replication is worth its cos
 Powering off a storage node interrupts workloads on it, and can lose data if replicas are misplaced or fencing (the mechanism that stops a failed node from writing) is missing. Run this only on a disposable cluster with a verified backup.
 :::
 
-Before the test, confirm every replica of the test volume is healthy and on a different node:
+The `writer` pod from [Write and Verify Test Data](#write-and-verify-test-data) is a bare pod, and no controller recreates a bare pod when its node fails. Replace it with a one-replica Deployment that uses the same claim. The `Recreate` strategy stops the old pod before it starts a new one, which a ReadWriteOnce volume needs. Save this as `writer-deployment.yaml`:
 
-```console
-$ kubectl -n longhorn-system get replicas.longhorn.io
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writer
+  namespace: pfm-storage
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: writer
+  template:
+    metadata:
+      labels:
+        app: writer
+    spec:
+      containers:
+        - name: writer
+          image: <utility-image>
+          command: ["sh", "-c", "sleep 86400"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: evidence
 ```
 
-Power off one node through the hypervisor or lab power control, then watch what happens. Kubernetes marks the node `NotReady` after about a minute and, after about five minutes, marks its pods for deletion. Those pods then stay `Terminating`, and a ReadWriteOnce volume stays attached to the failed node, so the replacement pod waits in `ContainerCreating`. Kubernetes does this on purpose: it cannot prove the old pod stopped writing, so it does not let a second pod write to the same volume.
+Delete the bare pod. The claim and its data stay:
 
-Longhorn can release the volume for you. The `nodeDownPodDeletionPolicy` setting (default `do-nothing`) can force-delete StatefulSet pods, Deployment pods or both on a node that is down, which releases the volume. Turn it on only when you are certain a node marked down cannot still write, because a node that is `NotReady` is not necessarily powered off. It may only have lost its network.
+```console
+$ kubectl delete pod writer -n pfm-storage
+```
+
+Create the Deployment:
+
+```console
+$ kubectl apply -f writer-deployment.yaml
+```
+
+Wait for it to become available:
+
+```console
+$ kubectl rollout status deployment/writer -n pfm-storage --timeout=180s
+```
+
+Record the node the pod runs on; that is the node you power off:
+
+```console
+$ kubectl get pods -n pfm-storage -l app=writer -o wide
+```
+
+Confirm the checksum still matches the one you recorded:
+
+```console
+$ kubectl exec -n pfm-storage deploy/writer -- sha256sum /data/evidence.txt
+```
+
+Confirm every replica of the test volume is healthy and on a different node:
+
+```console
+$ kubectl -n longhorn-system get replicas.longhorn.io -l longhornvolume=<volume-name>
+```
+
+Power off the writer's node through the hypervisor or lab power control, then watch what happens. Kubernetes marks the node `NotReady` after about a minute and, after about five minutes, marks its pods for deletion. Those pods then stay `Terminating`, and a ReadWriteOnce volume stays attached to the failed node, so the replacement pod waits in `ContainerCreating`. Kubernetes does this on purpose: it cannot prove the old pod stopped writing, so it does not let a second pod write to the same volume.
+
+Longhorn can release the volume for you. The `nodeDownPodDeletionPolicy` setting (default `do-nothing`) can force-delete StatefulSet pods, Deployment pods or both on a node that is down, which releases the volume. It applies only to pods a StatefulSet or Deployment manages; a bare pod is not recreated anywhere, and you recreate it by hand after you confirm the node is off and delete the old pod. Turn it on only when you are certain a node marked down cannot still write, because a node that is `NotReady` is not necessarily powered off. It may only have lost its network.
 
 Meanwhile the volume reports `degraded`. Longhorn waits up to 600 seconds (the `replica-replenishment-wait-interval` setting) for the failed replica to return before it builds a new one on another node, because reusing old data is faster than copying all of it.
 
@@ -794,7 +873,7 @@ Start with evidence, not deletion. Collect PVC events, Longhorn volume condition
 
 Symptom: the claim stays `Pending` and no Longhorn volume appears, or the volume never becomes schedulable.
 
-Likely causes, in order: no node has a schedulable disk with enough free space; the StorageClass name is wrong; the requested replica count is higher than the number of eligible nodes.
+Likely causes, in order: no node has a schedulable disk with enough free space; the StorageClass name is wrong; no replica can be placed on any eligible node. If only some replicas can be placed, the claim does not stay `Pending`: the `allow-volume-creation-with-degraded-availability` setting defaults to `true`, so the claim binds while the Longhorn volume stays `degraded`. A `Bound` claim does not prove the requested redundancy exists, so check the volume's robustness as well as the claim's phase.
 
 Read the claim's events:
 
@@ -806,6 +885,12 @@ Check disk scheduling and free space per node:
 
 ```console
 $ kubectl -n longhorn-system get nodes.longhorn.io
+```
+
+Check the volume's robustness and scheduling conditions:
+
+```console
+$ kubectl -n longhorn-system describe volumes.longhorn.io <volume-name>
 ```
 
 Correct the StorageClass name if the events say it does not exist. Otherwise free disk space or add a disk. Lowering the replica count removes the error only by removing the redundancy you asked for.
@@ -856,11 +941,13 @@ A degraded volume usually rebuilds by itself once a node with free space is avai
 
 Symptom: a node's disk shows as unschedulable, or writes fail on the host.
 
-Likely causes: accumulated snapshots, replica rebuilds landing on the disk, or a data path that fell back to the root file system. Check where `/var/lib/longhorn` is mounted; if the output shows the root file system (`/`) as the source, the data disk did not mount:
+Likely causes: accumulated snapshots, replica rebuilds landing on the disk, or a data path that fell back to the root file system. Show which file system contains `/var/lib/longhorn`. `--target` finds the containing file system even when the path is not a mount point itself:
 
 ```console
-$ findmnt /var/lib/longhorn
+$ findmnt --target /var/lib/longhorn --output TARGET,SOURCE,FSTYPE
 ```
+
+Compare `TARGET` and `SOURCE` with the dedicated mount you configured. If `TARGET` is `/` and `SOURCE` is the root device, the data path is on the root file system and the data disk did not mount. A separate `/var` mount as `TARGET` is another possible fallback.
 
 Add a `snapshot-cleanup` or `snapshot-delete` recurring job, move replicas off the disk by evicting it, or add capacity. The 25% free-space minimum exists so rebuilds have room; do not lower it to fix a full disk.
 
@@ -880,13 +967,13 @@ Likely causes: wrong credentials or endpoint in the Secret, a certificate the no
 
 Symptom: `kubectl drain` keeps retrying the eviction of an `instance-manager` pod in `longhorn-system` and reports that the eviction would violate the pod's disruption budget.
 
-Likely causes, in order: the node holds the last healthy replica of a degraded volume; a volume was attached manually through the UI rather than by a pod, so Kubernetes cannot move it. List the volumes and look for `degraded` robustness or an attachment to this node:
+Likely causes, in order: the node holds the last healthy replica of a volume, either a degraded volume or a healthy volume with only one replica; a volume was attached manually through the UI rather than by a pod, so Kubernetes cannot move it. List the volumes with their robustness and requested replica count, and look for `degraded` robustness, a count of `1`, or an attachment to this node:
 
 ```console
-$ kubectl -n longhorn-system get volumes.longhorn.io
+$ kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns=NAME:.metadata.name,ROBUSTNESS:.status.robustness,REPLICAS:.spec.numberOfReplicas,NODE:.status.currentNodeID
 ```
 
-Let degraded volumes rebuild to `healthy` on other nodes, and detach manually attached volumes, then run the drain again. Do not change `node-drain-policy` to `always-allow` to finish the drain; that setting allows data loss.
+Let degraded volumes rebuild to `healthy` on other nodes, give single-replica volumes a second replica on another node or accept their downtime, and detach manually attached volumes, then run the drain again. Do not change `node-drain-policy` to `always-allow` to finish the drain; that setting allows data loss.
 
 ### Pod Stuck After a Node Failure
 
