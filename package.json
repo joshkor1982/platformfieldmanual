@@ -19,5 +19,8 @@
   },
   "devDependencies": {
     "opentype.js": "^2.0.0"
+  },
+  "overrides": {
+    "css-what": "^8.1.0"
   }
 }
