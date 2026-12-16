@@ -28,6 +28,8 @@ One new manual on the Start Here shelf.
   section gives the first commands to run by symptom. A build script checks
   every command against the manual it came from, so the bible cannot teach a
   command its manual has dropped.
+- The front page shows the Command Bible beside the Complete Field Manual, with
+  links to read it online and to download the PDF or EPUB.
 
 ## [1.7.0] - 2026-12-15
 

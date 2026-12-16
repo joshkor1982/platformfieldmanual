@@ -334,6 +334,7 @@ body.pfm {
 .pfm .vol-actions a:hover { background: var(--btn-primary-bg-hi); color: var(--btn-primary-ink); transform: translateY(-1px); }
 
 /* The complete-edition card at the head of the manuals shelf */
+.pfm .editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-5); }
 .pfm .complete {
   display: flex; gap: var(--space-6); align-items: center;
   background: var(--bg-surface); border: 1px solid var(--line-color);

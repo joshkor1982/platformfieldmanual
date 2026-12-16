@@ -19,6 +19,10 @@ const tiles = CATEGORIES.filter((c) => !c.featured).map((c) => ({
   count: c.slugs.filter((s) => bySlug.has(s)).length,
 }));
 const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: 'complete-field-manual' };
+const editions = [
+  { ...library, title: 'The Complete Field Manual', text: 'Every manual in one bound edition, in reading order, with a single index. The whole library offline.' },
+  { url: '/docs/command_bible/', pdf: '/field-manuals/command_bible.pdf', epub: '/field-manuals/epub/command_bible.epub', cover: 'command_bible', title: 'The Command Bible', text: 'The everyday commands from across the library, grouped by tool and topic, with the prose taken out. Look one up and run it.' },
+];
 
 const title = 'Platform Field Manual';
 const description = 'The field manual library for platform engineers: one manual per tool, organized by CNCF category, readable online or as PDFs.';
@@ -80,18 +84,22 @@ const description = 'The field manual library for platform engineers: one manual
           </div>
         </section>
 
-        <section class="band" aria-labelledby="completeHeading">
-          <div class="complete">
-            <Cover slug={library.cover} />
-            <div class="complete-text">
-              <h3 id="completeHeading">The Complete Field Manual</h3>
-              <p>Every manual in one bound edition, in reading order, with a single index. The whole library offline.</p>
-              <div class="complete-actions">
-                <a class="btn btn-primary btn-small" href={library.url}>Read Online</a>
-                <a class="btn btn-primary btn-small" href={library.pdf} download>Download PDF</a>
-                <a class="btn btn-primary btn-small" href={library.epub} download>Download EPUB</a>
+        <section class="band" aria-label="Complete editions">
+          <div class="editions">
+            {editions.map((e) => (
+              <div class="complete">
+                <Cover slug={e.cover} />
+                <div class="complete-text">
+                  <h3>{e.title}</h3>
+                  <p>{e.text}</p>
+                  <div class="complete-actions">
+                    <a class="btn btn-primary btn-small" href={e.url} aria-label={`Read ${e.title} online`}>Read Online</a>
+                    <a class="btn btn-primary btn-small" href={e.pdf} aria-label={`Download ${e.title} as a PDF`} download>Download PDF</a>
+                    <a class="btn btn-primary btn-small" href={e.epub} aria-label={`Download ${e.title} as an EPUB`} download>Download EPUB</a>
+                  </div>
+                </div>
               </div>
-            </div>
+            ))}
           </div>
         </section>
       </div>
