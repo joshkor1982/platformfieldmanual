@@ -12,6 +12,23 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [1.8.0] - 2026-12-16
+
+One new manual on the Start Here shelf.
+
+### Added
+
+- Command Bible Field Manual: the everyday commands from every manual in the
+  library, with the prose taken out. Each command sits under a short label
+  that says what it does, with placeholders such as `<pod>` for your own
+  values and a warning before anything destructive. Shelves and tools follow
+  the library's order, and inside each tool the commands sit under topics,
+  such as Contexts and Namespaces or Troubleshooting, in the order you use the
+  tool. Each tool links its full manual, and a When It Breaks
+  section gives the first commands to run by symptom. A build script checks
+  every command against the manual it came from, so the bible cannot teach a
+  command its manual has dropped.
+
 ## [1.7.0] - 2026-12-15
 
 One new manual on the Provisioning shelf.

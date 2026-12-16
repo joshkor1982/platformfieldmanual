@@ -36,6 +36,26 @@ Rebuild the complete edition (`complete.md`), every manual in category order:
 $ python3 scripts/build_complete.py
 ```
 
+## Regenerate the Command Bible
+
+The Command Bible (`command_bible.md`) is generated from the curated list in
+`src/data/command_bible.json`, where each tool holds a list of topics and each topic its
+commands. Edit the list, never the page. The PDF adds `print-assets/command_bible.css`,
+which sets the topic headings apart from the command labels; any manual can carry its own
+`print-assets/<slug>.css` the same way. The script checks every
+command against the manual it came from and exits 1, naming the entry, when a manual no
+longer teaches it. CI runs it on every push. Rebuild the page:
+
+```console
+$ python3 scripts/build_command_bible.py
+```
+
+Check the list against the manuals without writing the page:
+
+```console
+$ python3 scripts/build_command_bible.py --check
+```
+
 ## Build the Books
 
 CI builds the PDFs and EPUBs on every push, before the site deploys. To build one
