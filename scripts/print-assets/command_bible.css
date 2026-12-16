@@ -1,0 +1,9 @@
+/* Command Bible: each tool's commands sit under topic headings (h4).
+   Set the topics apart from the bold command labels beneath them. */
+h4 {
+  font-size: 10.5pt;
+  color: var(--rule);
+  margin: 16pt 0 6pt;
+  padding-bottom: 2pt;
+  border-bottom: 1px solid var(--panel-border);
+}

@@ -125,7 +125,8 @@ def render_css(tmp_dir: Path) -> Path:
     return out
 
 
-def html_from_markdown(md_path: Path, title: str, tmp_dir: Path, css_path: Path) -> Path:
+def html_from_markdown(md_path: Path, title: str, tmp_dir: Path, css_path: Path,
+                       extra_css: Path | None = None) -> Path:
     html_out = tmp_dir / "page.html"
     cmd = [
         PANDOC,
@@ -134,6 +135,7 @@ def html_from_markdown(md_path: Path, title: str, tmp_dir: Path, css_path: Path)
         "--to=html5",
         "--standalone",
         f"--css={css_path}",
+        *([f"--css={extra_css}"] if extra_css else []),
         f"--metadata=title:{title}",
         f"--metadata=subtitle:{edition.label()}",
         "-o",
@@ -215,7 +217,10 @@ def build_one(slug: str, css_path: Path) -> bool:
         tmp_md = tmp_dir / f"{slug}.md"
         tmp_md.write_text(body, encoding="utf-8")
 
-        html_path = html_from_markdown(tmp_md, title, tmp_dir, css_path)
+        # a manual may add print-assets/<slug>.css on top of the shared stylesheet
+        extra = CSS_TEMPLATE.parent / f"{slug}.css"
+        html_path = html_from_markdown(tmp_md, title, tmp_dir, css_path,
+                                       extra if extra.exists() else None)
         pdf_from_html(html_path, out_path, tmp_dir)
 
     insert_cover(out_path, cover_path)

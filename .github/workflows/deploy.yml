@@ -29,6 +29,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check the Command Bible against its manuals
+        run: python3 scripts/build_command_bible.py && git diff --exit-code -- src/content/docs/docs/command_bible.md
       - name: Install the book toolchain
         run: |
           sudo apt-get update -q

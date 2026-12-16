@@ -6,8 +6,8 @@ export const CATEGORIES = [
   {
     key: 'start',
     title: 'Start Here',
-    blurb: 'What a platform is and how to run it as a product, whether you need Kubernetes at all, the patterns that work, how to record decisions, and the systems engineering underneath. Read these first.',
-    slugs: ['platform_engineering', 'software_factory', 'need_kubernetes', 'platform_patterns', 'adrs_design_docs', 'systems_engineering'],
+    blurb: 'What a platform is and how to run it as a product, whether you need Kubernetes at all, the patterns that work, how to record decisions, and the systems engineering underneath, and a command bible of the everyday commands from every manual. Read these first.',
+    slugs: ['platform_engineering', 'software_factory', 'need_kubernetes', 'platform_patterns', 'adrs_design_docs', 'systems_engineering', 'command_bible'],
     featured: true,
   },
   {
