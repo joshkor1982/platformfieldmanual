@@ -310,7 +310,7 @@ body.pfm {
 .pfm .vol { display: flex; flex-direction: column; min-width: 0; }
 .pfm .vol-cover {
   display: block; border-radius: var(--radius-m); overflow: hidden;
-  border: 1.5px solid var(--line-color);
+  border: 2.5px solid var(--line-color);
   background: var(--bg-surface);
   box-shadow: var(--cover-shadow);
   transition: transform var(--speed), border-color var(--speed), box-shadow var(--speed);
@@ -344,7 +344,7 @@ body.pfm {
   flex-wrap: wrap;
 }
 .pfm .complete .cover { width: 148px; flex: 0 0 auto; }
-.pfm .complete .cover img { width: 100%; height: auto; border-radius: var(--radius-s); border: 1px solid var(--line-soft); box-shadow: var(--cover-shadow); }
+.pfm .complete .cover img { width: 100%; height: auto; border-radius: var(--radius-s); border: 2.5px solid var(--line-color); box-shadow: var(--cover-shadow); }
 .pfm .complete-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 .pfm .complete .complete-text { flex: 1; min-width: 240px; }
 .pfm .complete h3 { margin: 0 0 var(--space-2); color: var(--fg-strong); font-size: 20px; font-family: var(--font-display); }
