@@ -30,6 +30,8 @@ Editions use semantic versioning, applied to a library:
 
 - Buttons and cards across the site are shaped like keycaps that lift and
   press, with backlit icons on the cards, in light and dark.
+- The A to Z keys on the All Manuals page stay in view while you scroll, as one
+  swipeable row on phones.
 - The front page background is calmer: the moving glows are gone, and the icons
   drift at one slow speed and fade out around the book.
 - Button hover color and the copy icon in light mode have better contrast.

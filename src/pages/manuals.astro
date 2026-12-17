@@ -91,11 +91,35 @@ let n = 0;
       </div>
     </main>
     <SiteFooter />
+    <script>
+      // Tell the styles how tall the pinned header and key row are, at any width.
+      const nav = document.querySelector<HTMLElement>('.topnav');
+      const keys = document.querySelector<HTMLElement>('.az-jump');
+      if (nav && keys) {
+        const measure = () => {
+          const pinned = getComputedStyle(nav).position === 'sticky';
+          const root = document.documentElement.style;
+          root.setProperty('--nav-h', `${pinned ? nav.offsetHeight : 0}px`);
+          root.setProperty('--keys-h', `${keys.offsetHeight}px`);
+        };
+        measure();
+        const sizes = new ResizeObserver(measure);
+        sizes.observe(nav);
+        sizes.observe(keys);
+      }
+    </script>
   </body>
 </html>
 
 <style>
-  .az-jump { display: flex; flex-wrap: wrap; gap: 10px 8px; margin: 4px 0 26px; }
+  /* The letter keys stay under the site header while the shelf scrolls. --nav-h is the
+     header's height, measured by the script above; the groups stop just below the keys. */
+  .az-jump {
+    display: flex; flex-wrap: wrap; gap: 10px 8px;
+    position: sticky; top: var(--nav-h, 58px); z-index: 20;
+    margin: -6px -12px 16px; padding: 10px 12px 14px;
+    background: var(--bg-page); border-bottom: 1px solid var(--line-soft);
+  }
   .az-jump a, .az-jump span {
     display: inline-flex; align-items: center; justify-content: center;
     width: 34px; height: 34px; padding: 0 0 2px; border-radius: 8px;
@@ -104,9 +128,16 @@ let n = 0;
   .az-jump a { text-decoration: none; }
   .az-jump a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .az-jump span { color: var(--fg-muted); opacity: .45; border: 1px solid var(--line-color); }
-  .az-group { scroll-margin-top: 80px; margin-bottom: 34px; }
+  .az-group { scroll-margin-top: calc(var(--nav-h, 58px) + var(--keys-h, 59px) + 18px); margin-bottom: 34px; }
   .az-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
   .az-head h3 { margin: 0; font-family: var(--font-display); font-size: 28px; color: var(--accent); min-width: 1.2em; }
   .az-head .rule { flex: 1; height: 2px; background: var(--line-color); }
   .az-count { color: var(--fg-muted); font-size: 14px; white-space: nowrap; }
+  /* Phones: the site header scrolls away, and the keys become one row to swipe. */
+  @media (max-width: 760px) {
+    :global(.pfm .topnav) { position: static; }
+    .az-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .az-jump::-webkit-scrollbar { display: none; }
+    .az-jump a, .az-jump span { flex: none; }
+  }
 </style>
