@@ -12,6 +12,17 @@ Editions use semantic versioning, applied to a library:
 - **Patch** (1.0.1): corrections, version updates inside a manual, and figure
   or layout fixes.
 
+## [Unreleased]
+
+### Added
+
+- Carvel Field Manual, on the App Definition and Delivery shelf: template with
+  ytt, pin images with kbld, deploy with kapp, carry bundles across an airgap
+  with imgpkg, vendor upstream files with vendir, and reconcile and publish
+  packages with kapp-controller and kctrl. With a figure of the path from
+  repository to cluster.
+- Command Bible: the everyday Carvel commands.
+
 ## [1.8.0] - 2026-12-16
 
 One new manual on the Start Here shelf.

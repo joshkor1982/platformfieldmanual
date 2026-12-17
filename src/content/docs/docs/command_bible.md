@@ -10,7 +10,7 @@ Download the [Command Bible PDF](/field-manuals/command_bible.pdf) for offline u
 
 ## About This Manual
 
-This manual is the library with the prose taken out: 1,656 everyday commands from 127 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
+This manual is the library with the prose taken out: 1,688 everyday commands from 128 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
 
 Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.8.0, verified against those manuals on 2026-12-16. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
@@ -7330,6 +7330,220 @@ $ kubectl logs -n <namespace> <pod> -c daprd --previous --tail=50
 
 ```console
 $ kubectl describe pod -n <namespace> <pod>
+```
+
+### Carvel
+
+The full [Carvel manual](/docs/carvel/) explains each of these.
+
+#### Install and Verify
+
+**Verify a Signed Checksum List**
+
+```console
+$ cosign verify-blob checksums.txt --certificate checksums.txt.pem --signature checksums.txt.sig --certificate-identity-regexp='^https://github.com/carvel-dev/' --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+```
+
+**Check a Download Against the List**
+
+```console
+$ sha256sum -c checksums.txt --ignore-missing
+```
+
+#### Templates and Values
+
+**Render a Template Directory**
+
+```console
+$ ytt -f config/
+```
+
+**Render With a Values File**
+
+```console
+$ ytt -f config/ --data-values-file <file>
+```
+
+**Show the Final Data Values**
+
+```console
+$ ytt -f config/ --data-values-inspect
+```
+
+**Show the Accepted Inputs**
+
+```console
+$ ytt -f config/ --data-values-schema-inspect
+```
+
+#### Images and Bundles
+
+**Pin Image Tags to Digests**
+
+```console
+$ ytt -f config/ | kbld -f -
+```
+
+**Write an Images Lock**
+
+```console
+$ ytt -f config/ | kbld -f - --imgpkg-lock-output <file>
+```
+
+**Push a Bundle**
+
+```console
+$ imgpkg push -b <registry>/<bundle>:<tag> -f .
+```
+
+**List What a Bundle References**
+
+```console
+$ imgpkg describe -b <registry>/<bundle>:<tag>
+```
+
+**Write a Bundle to a Tar File**
+
+```console
+$ imgpkg copy -b <registry>/<bundle>:<tag> --to-tar <file>
+```
+
+**Load a Tar File Into a Registry**
+
+```console
+$ imgpkg copy --tar <file> --to-repo <registry>/<bundle>
+```
+
+**Pull a Bundle**
+
+```console
+$ imgpkg pull -b <registry>/<bundle>:<tag> -o <directory>
+```
+
+#### Vendored Files
+
+**Fetch Declared Files**
+
+```console
+$ vendir sync
+```
+
+**Fetch Exactly What Was Locked**
+
+```console
+$ vendir sync --locked
+```
+
+#### Deploy and Inspect
+
+**Preview a Deploy**
+
+```console
+$ ytt -f config/ | kapp deploy -a <app> -n <namespace> -f - --diff-changes --diff-run
+```
+
+**Deploy an Application**
+
+```console
+$ ytt -f config/ | kapp deploy -a <app> -n <namespace> -f - -y
+```
+
+**List Applications**
+
+```console
+$ kapp ls -n <namespace>
+```
+
+**Show an Application's Objects**
+
+```console
+$ kapp inspect -a <app> -n <namespace> --tree
+```
+
+**Follow Application Logs**
+
+```console
+$ kapp logs -a <app> -n <namespace> -f
+```
+
+**List Past Deployments**
+
+```console
+$ kapp app-change ls -a <app> -n <namespace>
+```
+
+**Delete an Application**
+
+Warning: Deletes every object the application owns, including volume claims in your files.
+
+```console
+$ kapp delete -a <app> -n <namespace>
+```
+
+#### In-Cluster Apps and Packages
+
+**Install the Controller**
+
+```console
+$ kapp deploy -a kc -f https://github.com/carvel-dev/kapp-controller/releases/download/<version>/release.yml
+```
+
+**Watch an App Reconcile**
+
+```console
+$ kctrl app status -a <app> -n <namespace>
+```
+
+**Reconcile an App Now**
+
+```console
+$ kctrl app kick -a <app> -n <namespace>
+```
+
+**Pause an App**
+
+```console
+$ kctrl app pause -a <app> -n <namespace>
+```
+
+**List Available Packages**
+
+```console
+$ kctrl package available list -n <namespace>
+```
+
+**Install a Package**
+
+```console
+$ kctrl package install -i <name> -p <package> --version <version> -n <namespace> --values-file <file> --service-account-name <serviceaccount>
+```
+
+**List Installed Packages**
+
+```console
+$ kctrl package installed list -n <namespace>
+```
+
+**Uninstall a Package**
+
+Warning: Removes the package and everything it deployed.
+
+```console
+$ kctrl package installed delete -i <name> -n <namespace>
+```
+
+#### Troubleshooting
+
+**Read an App's Error**
+
+```console
+$ kubectl get app <name> -n <namespace> -o jsonpath='{.status.usefulErrorMessage}'
+```
+
+**Check a Service Account's Permission**
+
+```console
+$ kubectl auth can-i update configmaps --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>
 ```
 
 ## Cloud Providers

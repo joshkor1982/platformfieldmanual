@@ -8826,5 +8826,172 @@
     }
    ]
   }
+ ],
+ "carvel": [
+  {
+   "topic": "Install and Verify",
+   "commands": [
+    {
+     "label": "Verify a Signed Checksum List",
+     "cmd": "cosign verify-blob checksums.txt --certificate checksums.txt.pem --signature checksums.txt.sig --certificate-identity-regexp='^https://github.com/carvel-dev/' --certificate-oidc-issuer=https://token.actions.githubusercontent.com"
+    },
+    {
+     "label": "Check a Download Against the List",
+     "cmd": "sha256sum -c checksums.txt --ignore-missing"
+    }
+   ]
+  },
+  {
+   "topic": "Templates and Values",
+   "commands": [
+    {
+     "label": "Render a Template Directory",
+     "cmd": "ytt -f config/"
+    },
+    {
+     "label": "Render With a Values File",
+     "cmd": "ytt -f config/ --data-values-file <file>"
+    },
+    {
+     "label": "Show the Final Data Values",
+     "cmd": "ytt -f config/ --data-values-inspect"
+    },
+    {
+     "label": "Show the Accepted Inputs",
+     "cmd": "ytt -f config/ --data-values-schema-inspect"
+    }
+   ]
+  },
+  {
+   "topic": "Images and Bundles",
+   "commands": [
+    {
+     "label": "Pin Image Tags to Digests",
+     "cmd": "ytt -f config/ | kbld -f -"
+    },
+    {
+     "label": "Write an Images Lock",
+     "cmd": "ytt -f config/ | kbld -f - --imgpkg-lock-output <file>"
+    },
+    {
+     "label": "Push a Bundle",
+     "cmd": "imgpkg push -b <registry>/<bundle>:<tag> -f ."
+    },
+    {
+     "label": "List What a Bundle References",
+     "cmd": "imgpkg describe -b <registry>/<bundle>:<tag>"
+    },
+    {
+     "label": "Write a Bundle to a Tar File",
+     "cmd": "imgpkg copy -b <registry>/<bundle>:<tag> --to-tar <file>"
+    },
+    {
+     "label": "Load a Tar File Into a Registry",
+     "cmd": "imgpkg copy --tar <file> --to-repo <registry>/<bundle>"
+    },
+    {
+     "label": "Pull a Bundle",
+     "cmd": "imgpkg pull -b <registry>/<bundle>:<tag> -o <directory>"
+    }
+   ]
+  },
+  {
+   "topic": "Vendored Files",
+   "commands": [
+    {
+     "label": "Fetch Declared Files",
+     "cmd": "vendir sync"
+    },
+    {
+     "label": "Fetch Exactly What Was Locked",
+     "cmd": "vendir sync --locked"
+    }
+   ]
+  },
+  {
+   "topic": "Deploy and Inspect",
+   "commands": [
+    {
+     "label": "Preview a Deploy",
+     "cmd": "ytt -f config/ | kapp deploy -a <app> -n <namespace> -f - --diff-changes --diff-run"
+    },
+    {
+     "label": "Deploy an Application",
+     "cmd": "ytt -f config/ | kapp deploy -a <app> -n <namespace> -f - -y"
+    },
+    {
+     "label": "List Applications",
+     "cmd": "kapp ls -n <namespace>"
+    },
+    {
+     "label": "Show an Application's Objects",
+     "cmd": "kapp inspect -a <app> -n <namespace> --tree"
+    },
+    {
+     "label": "Follow Application Logs",
+     "cmd": "kapp logs -a <app> -n <namespace> -f"
+    },
+    {
+     "label": "List Past Deployments",
+     "cmd": "kapp app-change ls -a <app> -n <namespace>"
+    },
+    {
+     "label": "Delete an Application",
+     "cmd": "kapp delete -a <app> -n <namespace>",
+     "warn": "Deletes every object the application owns, including volume claims in your files."
+    }
+   ]
+  },
+  {
+   "topic": "In-Cluster Apps and Packages",
+   "commands": [
+    {
+     "label": "Install the Controller",
+     "cmd": "kapp deploy -a kc -f https://github.com/carvel-dev/kapp-controller/releases/download/<version>/release.yml"
+    },
+    {
+     "label": "Watch an App Reconcile",
+     "cmd": "kctrl app status -a <app> -n <namespace>"
+    },
+    {
+     "label": "Reconcile an App Now",
+     "cmd": "kctrl app kick -a <app> -n <namespace>"
+    },
+    {
+     "label": "Pause an App",
+     "cmd": "kctrl app pause -a <app> -n <namespace>"
+    },
+    {
+     "label": "List Available Packages",
+     "cmd": "kctrl package available list -n <namespace>"
+    },
+    {
+     "label": "Install a Package",
+     "cmd": "kctrl package install -i <name> -p <package> --version <version> -n <namespace> --values-file <file> --service-account-name <serviceaccount>"
+    },
+    {
+     "label": "List Installed Packages",
+     "cmd": "kctrl package installed list -n <namespace>"
+    },
+    {
+     "label": "Uninstall a Package",
+     "cmd": "kctrl package installed delete -i <name> -n <namespace>",
+     "warn": "Removes the package and everything it deployed."
+    }
+   ]
+  },
+  {
+   "topic": "Troubleshooting",
+   "commands": [
+    {
+     "label": "Read an App's Error",
+     "cmd": "kubectl get app <name> -n <namespace> -o jsonpath='{.status.usefulErrorMessage}'"
+    },
+    {
+     "label": "Check a Service Account's Permission",
+     "cmd": "kubectl auth can-i update configmaps --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>"
+    }
+   ]
+  }
  ]
 }
