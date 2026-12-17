@@ -18,11 +18,12 @@ const BULGE = 0.13;            // how far the spine rounds out
 const CORNER = 0.09;           // corner radius on the opening side
 const SHEETS = 22;
 
+// The same materials as the keycaps in pro.css: warm white by day, slate by night, white pages.
 const THEMES = {
-  light: { glass: '#c2473f', edge: '#a8322c', glow: '#ffffff', sheet: '#9a8d7c', paper: '#ffffff', logo: '/pfm-logo-ink.png',
-    faceAlpha: 0.13, edgeAlpha: 0.86, gloss: 0.5, sheetFill: 0.034, sheetLine: 0.36, print: 0.16, lift: 0, shadow: '#2a1715', shadowAlpha: 0.34, tint: 0.16 },
-  dark: { glass: '#e0483d', edge: '#e8665b', glow: '#fff1ee', sheet: '#f1e9dd', paper: '#ffd5cd', logo: '/pfm-logo-new.png',
-    faceAlpha: 0.13, edgeAlpha: 0.88, gloss: 0.34, sheetFill: 0.005, sheetLine: 0.3, print: 0.5, lift: 0.6, shadow: '#000000', shadowAlpha: 0.6, tint: 0.3 },
+  light: { glass: '#f6f1ea', edge: '#a8988a', glow: '#ffffff', sheet: '#b9b5af', paper: '#ffffff', logo: '/pfm-logo-ink.png',
+    faceAlpha: 0.6, edgeAlpha: 0.95, gloss: 0.5, sheetFill: 0.1, sheetLine: 0.85, print: 0.1, ink: '#0a1017', shadow: '#3a2a20', shadowAlpha: 0.34, tint: 0.1 },
+  dark: { glass: '#34404c', edge: '#73869a', glow: '#dfe8f2', sheet: '#ffffff', paper: '#ffffff', logo: '/pfm-logo-new.png',
+    faceAlpha: 0.58, edgeAlpha: 0.95, gloss: 0.22, sheetFill: 0.012, sheetLine: 0.8, print: 0.45, ink: '#ffffff', shadow: '#000000', shadowAlpha: 0.6, tint: 0.3 },
 };
 
 // Centre line of the case seen from above: front cover, hinge, spine, hinge, back cover.
@@ -140,13 +141,13 @@ const SHEET_FRAGMENT = `
     gl_FragColor = vec4(uPaper * f * (1.0 - l) + uColor * l, l + f * (1.0 - l));
   }`;
 const PRINT_FRAGMENT = `
-  uniform sampler2D uMap; uniform float uAlpha, uShade, uLift; varying vec2 vUv; varying float vFacing;
+  uniform sampler2D uMap; uniform vec3 uInk; uniform float uAlpha, uShade; varying vec2 vUv; varying float vFacing;
   void main() {
     vec4 t = texture2D(uMap, vUv);
     t.rgb /= max(t.a, 0.001);
     float a = t.a * uAlpha * smoothstep(0.02, 0.22, vFacing);
-    float grey = 1.0 - smoothstep(0.1, 0.3, max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b)));
-    vec3 ink = mix(t.rgb, vec3(1.0), uLift * grey); // keeps the small lettering readable on dark glass
+    float grey = 1.0 - smoothstep(0.16, 0.34, max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b)));
+    vec3 ink = mix(t.rgb, uInk, grey); // lettering takes the heading color; the red line stays
     gl_FragColor = vec4(mix(ink, vec3(0.0), uShade) * a, a);
   }`;
 const SHADOW_FRAGMENT = `
@@ -223,15 +224,15 @@ export async function createGlassBook(canvas) {
     face.rotation.y = turn;
     book.add(face);
     const cx = turn ? -0.06 : 0.06;
-    const shade = shader(FLAT_VERTEX, PRINT_FRAGMENT, { uMap: null, uAlpha: 0, uShade: 1, uLift: 0 }, FrontSide);
+    const shade = shader(FLAT_VERTEX, PRINT_FRAGMENT, { uMap: null, uAlpha: 0, uShade: 1, uInk: new Color() }, FrontSide);
     const shadeMesh = add(face, new PlaneGeometry(1.5, 0.75), shade, 4);
     shadeMesh.position.set(cx + 0.025, 0.06, HALF_D - 0.05);
-    const ink = shader(FLAT_VERTEX, PRINT_FRAGMENT, { uMap: null, uAlpha: 1, uShade: 0, uLift: 0 }, FrontSide);
+    const ink = shader(FLAT_VERTEX, PRINT_FRAGMENT, { uMap: null, uAlpha: 1, uShade: 0, uInk: new Color() }, FrontSide);
     const inkMesh = add(face, new PlaneGeometry(1.5, 0.75), ink, 5);
     inkMesh.position.set(cx, 0.1, HALF_D + T / 2 + 0.002);
     printed.push(ink); shades.push(shade);
   }
-  const spineInk = shader(FLAT_VERTEX, PRINT_FRAGMENT, { uMap: null, uAlpha: 1, uShade: 0, uLift: 0 }, FrontSide);
+  const spineInk = shader(FLAT_VERTEX, PRINT_FRAGMENT, { uMap: null, uAlpha: 1, uShade: 0, uInk: new Color() }, FrontSide);
   const spineMesh = add(book, new PlaneGeometry(0.72, 0.36), spineInk, 5);
   spineMesh.position.set(-W / 2 - BULGE - T / 2 - 0.002, 0, 0);
   spineMesh.rotation.set(0, -Math.PI / 2, 0);
@@ -250,7 +251,7 @@ export async function createGlassBook(canvas) {
       }
       for (const { uniforms: u } of sheets) { u.uColor.value.set(t.sheet); u.uPaper.value.set(t.paper); u.uFill.value = t.sheetFill; u.uLine.value = t.sheetLine; }
       const m = marks[name] ?? marks.light;
-      for (const { uniforms: u } of printed) { u.uMap.value = m.sharp; u.uLift.value = t.lift; }
+      for (const { uniforms: u } of printed) { u.uMap.value = m.sharp; u.uInk.value.set(t.ink); }
       for (const { uniforms: u } of shades) { u.uMap.value = m.soft; u.uAlpha.value = t.print; }
       shadow.uniforms.uColor.value.set(t.shadow); shadow.uniforms.uTint.value.set(t.glass);
       shadow.uniforms.uAlpha.value = t.shadowAlpha; shadow.uniforms.uTintA.value = t.tint;

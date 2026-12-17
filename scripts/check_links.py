@@ -31,10 +31,10 @@ def anchors(text: str) -> set[str]:
 
 pages = {p.stem: p.read_text() for p in DOCS.glob("*.md")}
 index = {k: anchors(v) for k, v in pages.items()}
+# /docs/complete/ is src/pages/docs/complete.astro: one anchor per manual, from its title.
+index["complete"] = {slugify(m.group(1)) for v in pages.values() if (m := re.search(r'^title: "(.*)"$', v, re.M))}
 bad = []
 for stem, text in pages.items():
-    if stem == "complete":
-        continue
     body = re.sub(r"```.*?```", "", text, flags=re.S)
     for target in re.findall(r"\]\(((?:/docs/[^)\s]*)|(?:#[^)\s]+))\)", body):
         if target.startswith("#"):
@@ -45,7 +45,7 @@ for stem, text in pages.items():
                 bad.append((stem, target, "unparsed"))
                 continue
             slug, anchor = m.group(1), m.group(2)
-        if slug not in pages:
+        if slug not in index:
             bad.append((stem, target, "no such manual"))
         elif anchor and anchor not in index[slug]:
             bad.append((stem, target, "no such heading"))

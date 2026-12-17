@@ -7,7 +7,7 @@
     "render:readme": "node scripts/readme/render.mjs",
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro build",
+    "build": "astro build --force",
     "preview": "astro preview",
     "astro": "astro"
   },

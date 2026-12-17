@@ -7,14 +7,13 @@
 :root {
   /* Primitives: paper + ink (the light surfaces and text) */
   --c-paper-0:   #ffffff;
-  --c-paper-50:  #f6f8fb;
-  --c-paper-100: #eef2f7;
-  --c-paper-200: #e4eaf1;
-  --c-paper-line:#d4dde6;
+  --c-paper-100: #f3f0eb;
+  --c-paper-200: #e9e4dd;
+  --c-paper-line:#dcd5cc;
   --c-ink-950:   #0a1017;
-  --c-ink-900:   #16202b;
-  --c-ink-700:   #35424f;
-  --c-ink-500:   #51606e;
+  --c-ink-900:   #14181d;
+  --c-ink-700:   #363532;
+  --c-ink-500:   #4d4a46;
   --c-ink-300:   #aab6c1;
 
   /* Primitives: slate (the dark surfaces and text) */
@@ -24,7 +23,7 @@
   --c-slate-800: #1a222c;
   --c-slate-700: #26323f;
   --c-slate-600: #3a4a59;
-  --c-slate-400: #9aa7b2;
+  --c-slate-400: #c4c9ce;
   --c-slate-200: #c3ccd4;
   --c-slate-100: #e6ebf0;
   --c-white:     #ffffff;
@@ -42,7 +41,7 @@
   --radius-s: 4px; --radius-m: 8px; --radius-l: 12px; --radius-xl: 18px;
 
   /* Semantic: the light theme is the default */
-  --bg-page:    var(--c-paper-50);
+  --bg-page:    var(--c-paper-0);
   --bg-surface: var(--c-paper-0);
   --bg-raised:  var(--c-paper-100);
   --bg-hover:   var(--c-paper-100);
@@ -57,26 +56,24 @@
   --rule-gold:     var(--c-gold-rule);   /* decorative bars and ticks */
   --brand-gold:    var(--c-gold-deep);   /* gold-toned text (kickers) */
 
-  --btn-primary-bg:    var(--c-gold-rule);    /* the gold key action, both themes */
-  --btn-primary-bg-hi: #c54f48;
-  --btn-primary-ink: #ffffff;
 
-  --cover-shadow: 0 10px 24px rgb(10 16 23 / .14), 0 14px 34px -14px rgb(184 69 63 / .22);
+  --cover-edge:   var(--c-paper-line); /* the keycap edge color */
+  --cover-shadow: 0 10px 24px rgb(70 50 40 / .14), 0 14px 34px -14px rgb(70 50 40 / .20);
   --card-shadow:  0 1px 2px rgb(10 16 23 / .05), 0 6px 20px rgb(10 16 23 / .05), 0 16px 36px -18px rgb(184 69 63 / .20);
   /* Keycaps: the top, the sloped edge around it, the side from near to deep, the soft shadow */
-  --btn-top:    linear-gradient(180deg, #c1504a, #b8453f);
-  --btn-body:   linear-gradient(180deg, #b4433d, #a13a34 55%, #8a2f2a 82%, #5f1e1b);
-  --btn-cast:   0 2px 3px rgb(70 20 17 / .20), 0 5px 10px rgb(70 20 17 / .16), 0 10px 20px rgb(70 20 17 / .08);
-  --card-top:   linear-gradient(180deg, #ffffff, #f7f9fb);
-  --card-slope: linear-gradient(180deg, #c9564f, #b8453f 60%, #a43b35); /* a red key with a white or slate top */
-  --card-cap:   1px 1.5px 2px;
-  --lit:        #d02a20;  /* backlit icons: the lit color, its glow, and the glow on hover */
-  --lit-glow:   drop-shadow(0 0 2px rgb(232 62 48 / .50)) drop-shadow(0 0 7px rgb(232 62 48 / .42));
-  --lit-hot:    drop-shadow(0 0 2px rgb(232 62 48 / .75)) drop-shadow(0 0 9px rgb(232 62 48 / .70));
-  --card-near:  #a43b35; /* same as the end of the slope, so edge and side are one piece */
-  --card-deep:  #5f1e1b;
-  --card-lip:   #ffffff;
-  --card-cast:  rgb(60 24 21 / .16);
+  /* Keycaps: warm white by day, slate by night. The side runs near to deep. */
+  --key-top:    linear-gradient(180deg, #fdfcfa, #f3f0eb);
+  --key-hot:    linear-gradient(180deg, #ffffff, #f8f6f2);
+  --key-slope:  linear-gradient(180deg, #e9e4dd, #dcd5cc);
+  --key-near:   #c9c0b5;
+  --key-deep:   #a89d90;
+  --key-lip:    #ffffff;
+  --key-ink:    #15191e;
+  --key-text:   #4d4a46;
+  --key-cast:   0 2px 3px rgb(70 50 40 / .16), 0 5px 10px rgb(70 50 40 / .12), 0 10px 20px rgb(70 50 40 / .07);
+  --lit:        #c62a20;  /* backlit icons: the lit color, its glow, and the glow on hover */
+  --lit-glow:   drop-shadow(0 0 2px rgb(232 62 48 / .6)) drop-shadow(0 0 8px rgb(232 62 48 / .5));
+  --lit-hot:    drop-shadow(0 0 2px rgb(232 62 48 / .9)) drop-shadow(0 0 11px rgb(232 62 48 / .9));
   --hero-dot:     rgba(10, 16, 23, 0.05);
 
   --font-sans: 'Saira', ui-sans-serif, system-ui, sans-serif;
@@ -89,16 +86,18 @@
 
 /* Dark theme: swap the semantic values, same token names. */
 :root[data-theme='dark'] {
-  --btn-cast:   0 2px 3px rgb(0 0 0 / .40), 0 5px 10px rgb(0 0 0 / .30), 0 10px 20px rgb(0 0 0 / .18);
-  --card-top:   linear-gradient(180deg, #252f3a, #1d252e);
-  --card-slope: linear-gradient(180deg, #b0453e, #a03c36 60%, #8c322d);
+  --key-top:    linear-gradient(180deg, #2d3742, #252e38);
+  --key-hot:    linear-gradient(180deg, #36414d, #2d3742);
+  --key-slope:  linear-gradient(180deg, #212932, #1a2129);
+  --key-near:   #141a20;
+  --key-deep:   #090c10;
+  --key-lip:    rgb(255 255 255 / .12);
+  --key-ink:    #ffffff;
+  --key-text:   #c9ced3;
+  --key-cast:   0 2px 3px rgb(0 0 0 / .40), 0 5px 10px rgb(0 0 0 / .30), 0 10px 20px rgb(0 0 0 / .18);
   --lit:        #ff8073;
-  --lit-glow:   drop-shadow(0 0 2px rgb(255 92 76 / .75)) drop-shadow(0 0 8px rgb(255 72 56 / .60));
-  --lit-hot:    drop-shadow(0 0 2px rgb(255 120 104 / 1)) drop-shadow(0 0 10px rgb(255 72 56 / .95)) drop-shadow(0 0 18px rgb(255 72 56 / .45));
-  --card-near:  #8c322d;
-  --card-deep:  #4a1613;
-  --card-lip:   rgb(255 255 255 / .09);
-  --card-cast:  rgb(0 0 0 / .34);
+  --lit-glow:   drop-shadow(0 0 2px rgb(255 72 56 / .6)) drop-shadow(0 0 8px rgb(255 72 56 / .5));
+  --lit-hot:    drop-shadow(0 0 2px rgb(255 72 56 / .9)) drop-shadow(0 0 11px rgb(255 72 56 / .9));
   --bg-page:    var(--c-slate-950);
   --bg-surface: var(--c-slate-900);
   --bg-raised:  var(--c-slate-850);
@@ -114,26 +113,35 @@
   --rule-gold:     var(--c-gold);
   --brand-gold:    var(--c-gold);
 
-  --btn-primary-bg:    var(--c-gold-rule);
-  --btn-primary-bg-hi: #c54f48;
-  --btn-primary-ink: #ffffff;
 
-  --cover-shadow: 0 10px 26px rgb(0 0 0 / .5), 0 14px 40px -12px rgb(224 85 73 / .20);
+  --cover-edge:   var(--line-color);
+  --cover-shadow: 0 10px 26px rgb(0 0 0 / .5), 0 14px 40px -12px rgb(0 0 0 / .45);
   --card-shadow:  0 1px 2px rgb(0 0 0 / .4), 0 16px 40px -16px rgb(224 85 73 / .18);
   --hero-dot:     rgba(232, 237, 242, 0.05);
 }
 
 /* ---------- Starlight mapping (docs pages inherit the same palette) ---------- */
 :root {
-  --sl-color-accent-low: #d6ebf8;
+  --sl-color-accent-low: #f3e4e1;
   --sl-color-accent: var(--c-blue-deep);
-  --sl-color-accent-high: #0a4f78;
-  --doc-code-bg: #f4f7fa;
-  --doc-code-edge: var(--c-paper-line);
+  --sl-color-accent-high: var(--c-blue-700);
+  --sl-color-white: var(--fg-strong);
+  --sl-color-gray-1: var(--fg-body);
+  --sl-color-gray-2: var(--c-ink-700);
+  --sl-color-gray-3: var(--fg-muted);
+  --sl-color-gray-4: #85817b;
+  --sl-color-gray-5: #cfc8be;
+  --sl-color-gray-6: #efebe5;
+  --sl-color-gray-7: #f8f6f2;
+  --sl-color-black: var(--c-white);
+  --sl-color-hairline: var(--line-soft);
+  --sl-color-bg-nav: var(--c-white); /* the header is the same color as the page */
+  --doc-code-bg: #f8f6f2;
+  --doc-code-edge: var(--cover-edge);
 }
 :root[data-theme='dark'] {
-  --sl-color-accent-low: #10303f;
-  --sl-color-accent: #1f82b8;
+  --sl-color-accent-low: #3a1c1a;
+  --sl-color-accent: var(--c-gold-rule);
   --sl-color-accent-high: var(--c-blue);
   --sl-color-white: var(--fg-strong);
   --sl-color-gray-1: var(--fg-body);
@@ -143,7 +151,7 @@
   --sl-color-gray-5: #232c36;
   --sl-color-gray-6: var(--c-slate-900);
   --sl-color-black: var(--c-slate-950);
-  --sl-color-bg-nav: var(--c-slate-900);
+  --sl-color-bg-nav: var(--c-slate-950);
   --sl-color-bg-sidebar: var(--c-slate-950);
   --sl-color-hairline: var(--line-soft);
   --doc-code-bg: var(--c-slate-900);
@@ -198,7 +206,7 @@ body.pfm {
 .pfm .brand span { font-size: 15.5px; }
 .pfm .topnav nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; flex-wrap: wrap; }
 .pfm .topnav nav a {
-  color: var(--fg-muted); text-decoration: none; font-size: 14.5px; font-weight: 500;
+  color: var(--fg-strong); text-decoration: none; font-size: 14.5px; font-weight: 500;
   padding: var(--space-2) var(--space-3); border-radius: var(--radius-s);
   transition: color var(--speed), background var(--speed);
 }
@@ -216,7 +224,7 @@ body.pfm {
   display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 30px; padding: 0;
   background: transparent; border: 0; border-left: 1px solid var(--line-color);
-  color: var(--fg-muted); cursor: pointer;
+  color: var(--fg-strong); cursor: pointer;
   transition: color var(--speed), background var(--speed);
 }
 .theme-seg button:first-child { border-left: 0; }
@@ -266,7 +274,7 @@ body.pfm {
   font-size: clamp(18px, 2.4vw, 22px);
   line-height: 1.4;
   font-weight: 500;
-  color: var(--fg-muted);
+  color: var(--fg-strong);
   letter-spacing: .005em;
 }
 .pfm .hero .cta {
@@ -296,7 +304,7 @@ body.pfm {
   letter-spacing: .005em; font-family: var(--font-display);
 }
 .pfm .band-head .rule { flex: 1; height: 2.5px; background: var(--rule-gold); min-width: 60px; border-radius: 1px; opacity: .85; }
-.pfm .band-head .band-link { color: var(--fg-muted); font-size: 14px; text-decoration: none; }
+.pfm .band-head .band-link { color: var(--fg-strong); font-size: 14px; text-decoration: none; }
 .pfm .band-head .band-link:hover { color: var(--accent); }
 .pfm .band-sub { color: var(--fg-muted); margin: calc(-1 * var(--space-3)) 0 var(--space-5); max-width: 660px; }
 
@@ -309,7 +317,7 @@ body.pfm {
 .pfm .vol { display: flex; flex-direction: column; min-width: 0; }
 .pfm .vol-cover {
   display: block; border-radius: var(--radius-m); overflow: hidden;
-  border: 2.5px solid var(--line-color);
+  border: 2.5px solid var(--cover-edge);
   background: var(--bg-surface);
   box-shadow: var(--cover-shadow);
   transition: transform var(--speed), border-color var(--speed), box-shadow var(--speed);
@@ -338,7 +346,7 @@ body.pfm {
   flex-wrap: wrap;
 }
 .pfm .complete .cover { width: 148px; flex: 0 0 auto; }
-.pfm .complete .cover img { width: 100%; height: auto; border-radius: var(--radius-s); border: 2.5px solid var(--line-color); box-shadow: var(--cover-shadow); }
+.pfm .complete .cover img { width: 100%; height: auto; border-radius: var(--radius-s); border: 2.5px solid var(--cover-edge); box-shadow: var(--cover-shadow); }
 .pfm .complete-actions { display: flex; gap: var(--space-4); flex-wrap: wrap; }
 .pfm .complete .complete-text { flex: 1; min-width: 240px; }
 .pfm .complete h3 { margin: 0 0 var(--space-2); color: var(--fg-strong); font-size: 20px; font-family: var(--font-display); }
@@ -386,19 +394,17 @@ body.pfm {
 /* ---------- Footer ---------- */
 .pfm footer.site {
   border-top: 1px solid var(--line-soft);
-  padding: var(--space-6) 0 var(--space-7);
-  color: var(--fg-muted); font-size: 13.5px;
+  padding: var(--space-5) 0;
+  color: var(--fg-strong); font-size: 13.5px;
 }
 .pfm footer.site .foot-inner {
   max-width: var(--page-max); margin: 0 auto; padding: 0 var(--space-5);
   display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap;
 }
-.pfm footer.site a { color: var(--fg-muted); text-decoration: none; display: inline-block; padding: 5px 2px; }
+.pfm footer.site a { color: var(--fg-strong); text-decoration: none; display: inline-block; padding: 5px 2px; }
 .pfm footer.site a:hover { color: var(--accent); }
 .pfm footer.site .foot-links { display: flex; gap: var(--space-4); flex-wrap: wrap; }
-.pfm footer.site .foot-meta { width: 100%; display: flex; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;
-  border-top: 1px solid var(--line-soft); margin-top: var(--space-3); padding-top: var(--space-3); font-size: 12.5px; }
-.pfm footer.site .foot-meta code { font-family: var(--font-mono); font-size: 12px; background: none; padding: 0; }
+.pfm footer.site code { font-family: var(--font-mono); font-size: 12px; background: none; padding: 0; }
 
 /* ---------- Motion ---------- */
 @media (prefers-reduced-motion: reduce) {
@@ -431,7 +437,7 @@ body.pfm {
 .pfm .tile p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; flex: 1; }
 
 /* ---------- Breadcrumb ---------- */
-.pfm .crumb { padding: var(--space-5) 0 0; color: var(--fg-muted); font-size: 14px; }
+.pfm .crumb { padding: var(--space-5) 0 0; color: var(--fg-strong); font-size: 14px; }
 .pfm .crumb a { color: var(--accent); text-decoration: none; }
 .pfm .crumb a:hover { text-decoration: underline; }
 .pfm .crumb span { margin: 0 6px; color: var(--fg-muted); }
@@ -499,8 +505,14 @@ body.pfm {
 /* Book cards in a row share one height, so their action buttons line up. */
 .pfm .shelf-grid { align-items: stretch; }
 
-/* ---------- Docs pages: every button uses the red style ---------- */
-:root .pagination-links a * { color: var(--btn-primary-ink); }
+/* ---------- Docs pages ---------- */
+:root .pagination-links a * { color: var(--key-ink); }
+/* The manual you are reading: a neutral row with a red edge, not a red block. */
+:root nav.sidebar a[aria-current='page'], :root nav.sidebar a[aria-current='page']:hover, :root nav.sidebar a[aria-current='page']:focus {
+  background: var(--key-top); color: var(--key-ink); font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--cover-edge);
+}
+:root nav.sidebar a[aria-current='page'] span { color: inherit; }
 
 
 /* ---------- Docs header: same shape as the site header ---------- */
@@ -519,10 +531,15 @@ body.pfm {
 .header .social-icons { gap: 0; }
 .docs-nav { display: flex; align-items: center; gap: var(--space-1); }
 .docs-nav a {
-  color: var(--fg-muted); text-decoration: none; font-size: 14.5px; font-weight: 500;
+  color: var(--fg-strong); text-decoration: none; font-size: 14.5px; font-weight: 500;
   padding: var(--space-2) var(--space-3); border-radius: var(--radius-s);
   transition: color var(--speed), background var(--speed);
 }
+.docs-nav a { white-space: nowrap; }
+/* Tablet widths: keep the two main links and the theme switch. The logo leads to the rest. */
+@media (max-width: 1079px) { .docs-nav a:is([href='/#categories'], [href='/about/'], [href='/changelog/']) { display: none; } }
+@media (max-width: 920px) { .docs-nav a.nav-github { display: none; } }
+@media (max-width: 1300px) { .docs-nav { gap: 0; } .docs-nav a { padding-inline: 7px; font-size: 14px; } }
 .docs-nav a:hover { color: var(--fg-strong); background: var(--bg-hover); }
 .docs-nav .nav-github { display: inline-flex; align-items: center; gap: 6px; }
 .docs-nav .nav-github svg { width: 17px; height: 17px; fill: currentColor; }
@@ -541,63 +558,81 @@ body.pfm {
    Each key is two layers behind its own text. ::after is the body, whose color fades from
    near to deep and ends in a soft shadow. ::before is the cap: its border is the sloped edge
    and its padding box is the top, so both share one smooth outline with no seams.
-   --d is the height of the side. Hover raises the key and a press sinks it. */
-.pfm .tile, .pfm .pick, .pfm .complete, .pfm .btn-primary, .pfm .vol-actions a, .pfm .az-jump a, .pfm .d-copy, :root .pagination-links a {
-  background: none; border: 0; border-radius: var(--r); isolation: isolate;
+   --d is the height of the side. Hover raises a key and a press sinks it. Every key is
+   neutral, and the backlit icons carry the red. */
+:is(.pfm :is(.tile, .pick, .complete, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button) {
+  --d: 4px; --r: 8px; --cap: 2px 3px 3px 3px;
+  --top: var(--key-top); --slope: var(--key-slope); --near: var(--key-near); --deep: var(--key-deep); --lip: var(--key-lip);
+  --fg-strong: var(--key-ink); --fg-muted: var(--key-text);
+  color: var(--key-ink); background: none; border: 0; border-radius: var(--r); isolation: isolate;
   transition: translate var(--speed);
 }
-.pfm .tile, .pfm .pick, .pfm .complete, .pfm .btn-primary, .pfm .vol-actions a, .pfm .az-jump a, :root .pagination-links a { position: relative; }
-.pfm .tile::before, .pfm .pick::before, .pfm .complete::before, .pfm .btn-primary::before, .pfm .vol-actions a::before, .pfm .az-jump a::before, .pfm .d-copy::before, :root .pagination-links a::before, .pfm .tile::after, .pfm .pick::after, .pfm .complete::after, .pfm .btn-primary::after, .pfm .vol-actions a::after, .pfm .az-jump a::after, .pfm .d-copy::after, :root .pagination-links a::after { content: ''; position: absolute; pointer-events: none; }
-.pfm .tile::before, .pfm .pick::before, .pfm .complete::before, .pfm .btn-primary::before, .pfm .vol-actions a::before, .pfm .az-jump a::before, .pfm .d-copy::before, :root .pagination-links a::before {
+:is(.pfm :is(.tile, .pick, .complete, .btn, .vol-actions a, .az-jump a), :root .pagination-links a) { position: relative; }
+:is(.pfm :is(.tile, .pick, .complete, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a)::before {
+  content: ''; position: absolute; pointer-events: none;
   inset: 0; z-index: -1; border-radius: var(--r); border: solid transparent; border-width: var(--cap);
   background: var(--top) padding-box, var(--slope) border-box;
   box-shadow: inset 0 1px 0 var(--lip);
 }
-.pfm .tile::after, .pfm .pick::after, .pfm .complete::after, .pfm .btn-primary::after, .pfm .vol-actions a::after, .pfm .az-jump a::after, .pfm .d-copy::after, :root .pagination-links a::after { z-index: -2; transition: inset var(--speed), box-shadow var(--speed); }
-
-/* Cards and buttons are seen from the same angle, straight on: the side sits directly below. */
-.pfm .tile, .pfm .pick, .pfm .complete { --d: 8px; --r: var(--radius-l); --cap: var(--card-cap); --top: var(--card-top); --slope: var(--card-slope); --lip: var(--card-lip); }
-.pfm .pick { --d: 6px; --r: 10px; }
-.pfm .tile::after, .pfm .pick::after, .pfm .complete::after {
-  inset: 6px 0 calc(var(--d) * -1); border-radius: var(--r);
-  background: linear-gradient(0deg, var(--card-deep), var(--card-near) calc(var(--d) + 2px));
-  box-shadow: 0 2px 4px var(--card-cast), 0 8px 16px var(--card-cast);
+:is(.pfm :is(.tile, .pick, .complete, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a)::after {
+  content: ''; position: absolute; pointer-events: none;
+  inset: 0 0 calc(var(--d) * -1); z-index: -2; border-radius: var(--r);
+  background: linear-gradient(0deg, var(--deep), var(--near) calc(var(--d) * 2));
+  box-shadow: var(--key-cast); transition: inset var(--speed);
 }
-.pfm .tile:hover { --d: 11px; translate: 0 -3px; }
-.pfm .tile:active { --d: 2px; translate: 0 6px; }
-.pfm .pick:hover { --d: 8px; translate: 0 -2px; }
-.pfm .pick:active { --d: 2px; translate: 0 4px; }
+:is(.pfm :is(.tile, .pick, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button):hover { --d: 5px; --top: var(--key-hot); color: var(--key-ink); translate: 0 -1px; }
+:is(.pfm :is(.tile, .pick, .btn, .vol-actions a, .az-jump a, .d-copy), :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button):active { --d: 1px; translate: 0 3px; }
+
+/* Sizes */
+.pfm .tile, .pfm .complete { --d: 6px; --r: var(--radius-l); --cap: 3px 4px 5px; }
+.pfm .pick { --d: 5px; --r: 10px; --cap: 2px 3px 4px; }
+.pfm .vol-actions a { --d: 3px; }
+.pfm .tile:hover { --d: 8px; translate: 0 -2px; }
+.pfm .tile:active { --d: 1px; translate: 0 5px; }
+.pfm .pick:hover { --d: 6px; }
+.pfm .pick:active { --d: 1px; translate: 0 4px; }
+.pfm .vol-actions a:hover { --d: 4px; }
+.pfm .vol-actions a:active { --d: 1px; translate: 0 2px; }
 
 /* Backlight: the icon on a key glows steadily, and brightens under the pointer. */
 .pfm :is(.tile, .pick) .tile-icon { color: var(--lit); }
 .pfm :is(.tile, .pick) .tile-icon svg { overflow: visible; filter: var(--lit-glow); transition: filter var(--speed); }
 .pfm :is(.tile, .pick):is(:hover, :focus-visible) .tile-icon svg { filter: var(--lit-hot); }
 
-/* Buttons */
-.pfm .btn-primary, .pfm .vol-actions a, .pfm .az-jump a, .pfm .d-copy, :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button {
-  --d: 4px; --r: 8px; --cap: 2px 3px 3px 3px; --top: var(--btn-top); --slope: linear-gradient(180deg, #b4433d, #a43b35); --lip: rgb(255 255 255 / .2);
-  color: var(--btn-primary-ink);
-}
-.pfm .btn-primary::after, .pfm .vol-actions a::after, .pfm .az-jump a::after, .pfm .d-copy::after, :root .pagination-links a::after {
-  inset: 0 0 calc(var(--d) * -1); border-radius: var(--r);
-  background: var(--btn-body); box-shadow: var(--btn-cast);
-}
-.pfm .vol-actions a { --d: 3px; }
-.pfm .btn-primary:hover, .pfm .vol-actions a:hover, .pfm .az-jump a:hover, .pfm .d-copy:hover, :root .pagination-links a:hover, :root starlight-menu-button button:hover, :root .expressive-code .copy button:hover { --top: linear-gradient(180deg, #cb5a53, #c04b45); color: var(--btn-primary-ink); translate: 0 -1px; }
-.pfm .btn-primary:hover, .pfm .vol-actions a:hover, .pfm .az-jump a:hover, .pfm .d-copy:hover, :root .pagination-links a:hover { --d: 5px; }
-.pfm .vol-actions a:hover { --d: 4px; }
-.pfm .btn-primary:active, .pfm .vol-actions a:active, .pfm .az-jump a:active, .pfm .d-copy:active, :root .pagination-links a:active, :root starlight-menu-button button:active, :root .expressive-code .copy button:active { --d: 1px; translate: 0 3px; }
-.pfm .vol-actions a:active { translate: 0 2px; }
-:root .expressive-code .copy button::after { background-color: var(--btn-primary-ink); }
-/* These two already use their own ::before, so the same fade is drawn with shadows. */
+/* These two already use their own ::before, so the same key is drawn with shadows. */
 :root starlight-menu-button button, :root .expressive-code .copy button {
-  background: var(--top); border: 0; border-radius: var(--r); transition: translate var(--speed);
-  box-shadow: inset 0 0 0 2px #a83d37, 0 1px 0 #8a2f2a, 0 2px 0 #742622, 0 3px 0 #5f1e1b, var(--btn-cast);
+  background: var(--top);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--near) 45%, transparent), 0 1px 0 var(--near), 0 3px 0 var(--deep), var(--key-cast);
 }
+:root .expressive-code .copy button::after { background-color: var(--key-ink); }
 .pfm .btn:focus-visible { outline-offset: 3px; }
 .pfm .btn { padding-bottom: 2px; }
 .pfm .tiles, .pfm .start-row, .pfm .editions { gap: 26px 20px; }
 .pfm .start-row { margin-bottom: 26px; }
+
+/* ---------- Callouts in manuals ----------
+   The same warm white or slate as the keys, but flat, because they are not buttons. Only the
+   edge, icon and title carry a color, so a warning still reads as a warning. */
+.starlight-aside {
+  --tone: #4d4a46; --sl-color-asides-text-accent: var(--tone); --sl-color-asides-border: var(--tone);
+  padding: 1rem 1.15rem; border: 1px solid var(--cover-edge); border-inline-start: 4px solid var(--tone); border-radius: 10px;
+  background: var(--key-top); color: var(--fg-body);
+}
+.starlight-aside--tip { --tone: var(--accent); }
+.starlight-aside--caution { --tone: #94560f; }
+.starlight-aside--danger { --tone: #b3261e; }
+:root[data-theme='dark'] .starlight-aside { --tone: #a9b8c6; }
+:root[data-theme='dark'] .starlight-aside--tip { --tone: #ff8073; }
+:root[data-theme='dark'] .starlight-aside--caution { --tone: #e5ac5c; }
+:root[data-theme='dark'] .starlight-aside--danger { --tone: #ff8073; }
+/* Danger shares the tip's red, so it also fills the panel. */
+.starlight-aside--danger { background: color-mix(in srgb, #b3261e 9%, #fdfcfa); border-color: color-mix(in srgb, #b3261e 35%, #fdfcfa); border-inline-start-color: var(--tone); }
+:root[data-theme='dark'] .starlight-aside--danger { background: #3a2226; border-color: #6b3230; border-inline-start-color: var(--tone); }
+/* A lightbulb for tips, in place of the default rocket. */
+.starlight-aside--tip .starlight-aside__icon { background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18h6M10 21.5h4M8.7 14.8A6.5 6.5 0 1 1 15.3 14.8C14.6 15.4 14.5 16 14.5 18h-5c0-2-.1-2.6-.8-3.2Z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18h6M10 21.5h4M8.7 14.8A6.5 6.5 0 1 1 15.3 14.8C14.6 15.4 14.5 16 14.5 18h-5c0-2-.1-2.6-.8-3.2Z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.starlight-aside--tip .starlight-aside__icon > * { display: none; }
+.starlight-aside__content a { color: var(--accent); }
+.starlight-aside :not(pre) > code { background: color-mix(in srgb, var(--fg-strong) 8%, transparent); }
 
 /* ---------- Figures in manuals: a light and a dark drawing, shown by theme ---------- */
 .pfm-fig { margin: 1.6rem 0; }

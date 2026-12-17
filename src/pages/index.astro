@@ -38,7 +38,7 @@ const description = 'The field manual library for platform engineers: one manual
     <meta name="description" content={description} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta name="theme-color" content="#f6f8fb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
@@ -51,9 +51,9 @@ const description = 'The field manual library for platform engineers: one manual
         <GlassBook />
         <h1>Built first for platform engineers at the edge.</h1>
         <div class="cta">
-          <a class="btn btn-primary" href={library.url}>Read the Complete Edition</a>
-          <a class="btn btn-primary" href="/manuals/">Browse All Manuals</a>
-          <a class="btn btn-primary" href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener"><svg class="btn-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.35 2.85 1-6L3.3 9.6l6-.9z"/></svg>Star on GitHub</a>
+          <a class="btn" href={library.url}>Read the Complete Edition</a>
+          <a class="btn" href="/manuals/">Browse All Manuals</a>
+          <a class="btn" href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener"><svg class="btn-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.35 2.85 1-6L3.3 9.6l6-.9z"/></svg>Star on GitHub</a>
         </div>
       </section>
 
@@ -62,7 +62,7 @@ const description = 'The field manual library for platform engineers: one manual
           <div class="band-head">
             <h2 id="catHeading">Choose a Category</h2>
             <span class="rule" aria-hidden="true"></span>
-            <a class="btn btn-primary btn-small" href="/manuals/">View All {bySlug.size} Manuals</a>
+            <a class="btn btn-small" href="/manuals/">View All {bySlug.size} Manuals</a>
           </div>
           {start && (
             <div class="start-row">
@@ -93,9 +93,9 @@ const description = 'The field manual library for platform engineers: one manual
                   <h3>{e.title}</h3>
                   <p>{e.text}</p>
                   <div class="complete-actions">
-                    <a class="btn btn-primary btn-small" href={e.url} aria-label={`Read ${e.title} online`}>Read Online</a>
-                    <a class="btn btn-primary btn-small" href={e.pdf} aria-label={`Download ${e.title} as a PDF`} download>Download PDF</a>
-                    <a class="btn btn-primary btn-small" href={e.epub} aria-label={`Download ${e.title} as an EPUB`} download>Download EPUB</a>
+                    <a class="btn btn-small" href={e.url} aria-label={`Read ${e.title} online`}>Read Online</a>
+                    <a class="btn btn-small" href={e.pdf} aria-label={`Download ${e.title} as a PDF`} download>Download PDF</a>
+                    <a class="btn btn-small" href={e.epub} aria-label={`Download ${e.title} as an EPUB`} download>Download EPUB</a>
                   </div>
                 </div>
               </div>

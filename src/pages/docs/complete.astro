@@ -1,0 +1,125 @@
+---
+// The complete edition online: every manual in reading order, each opening on its own
+// page. The manuals are not combined here, because one page holding all of them is
+// about 28 MB and crashes phone browsers. The PDF and EPUB are the single volume.
+import '../../styles/fonts.css';
+import '../../styles/pro.css';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import SiteNav from '../../components/SiteNav.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import ThemeBoot from '../../components/ThemeBoot.astro';
+import Cover from '../../components/Cover.astro';
+import { loadCatalog } from '../../lib/catalog';
+import { CATEGORIES } from '../../lib/categories.mjs';
+
+const { modules, pdfs, epubs } = await loadCatalog();
+const bySlug = new Map(modules.map((m) => [m.url.replace(/^\/docs\//, '').replace(/\/$/, ''), m]));
+
+// Each row keeps the anchor the manual had on the old single page, so old links land on it.
+const anchor = (title: string) => title.toLowerCase().replace(/[^\w\- ]/g, '').replace(/ /g, '-');
+let n = 0;
+const shelves = CATEGORIES.map((c) => ({
+  key: c.key,
+  title: c.title,
+  books: c.slugs.map((slug) => {
+    const m = bySlug.get(slug);
+    if (!m) throw new Error(`categories.mjs lists "${slug}", which has no manual`);
+    return {
+      n: ++n,
+      id: anchor(m.title),
+      url: m.url,
+      short: m.title.replace(/\s*Field Manual$/, ''),
+      pdf: pdfs.includes(`${slug}.pdf`) ? `/field-manuals/${slug}.pdf` : null,
+      epub: epubs.includes(`${slug}.epub`) ? `/field-manuals/epub/${slug}.epub` : null,
+    };
+  }),
+}));
+const first = shelves[0].books[0];
+
+const size = (file: string) => {
+  const bytes = statSync(join(process.cwd(), 'public', file), { throwIfNoEntry: false })?.size;
+  return bytes ? ` (${Math.round(bytes / 1e6)} MB)` : '';
+};
+const pdf = '/field-manuals/complete-field-manual.pdf';
+const epub = '/field-manuals/epub/complete.epub';
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <ThemeBoot />
+    <title>The Complete Field Manual | Platform Field Manual</title>
+    <meta name="description" content={`All ${n} field manuals in reading order, online, or in one volume as a PDF or EPUB.`} />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <nav class="crumb" aria-label="Breadcrumb"><a href="/#categories">Library</a> <span>/</span> The Complete Field Manual</nav>
+        <section class="band" aria-labelledby="completeHeading" style="padding-top: 8px">
+          <div class="band-head">
+            <h1 id="completeHeading">The Complete Field Manual</h1>
+            <span class="rule" aria-hidden="true"></span>
+            <span class="band-link">{n} Manuals</span>
+          </div>
+          <div class="complete">
+            <div class="cover"><Cover slug="complete-field-manual" loading="eager" /></div>
+            <div class="complete-text">
+              <h2>Read It Online or Take It With You</h2>
+              <p>Start at the first manual and follow Next at the foot of each page, or pick any manual below. To keep the whole library offline, download the full set in one file. On a phone, the EPUB is the smaller download.</p>
+              <div class="complete-actions">
+                <a class="btn" href={first.url}>Start Reading</a>
+                <a class="btn" href={epub} download>Full Set EPUB{size(epub)}</a>
+                <a class="btn" href={pdf} download>Full Set PDF{size(pdf)}</a>
+              </div>
+            </div>
+          </div>
+          {shelves.map((s) => (
+            <section class="toc" aria-labelledby={`shelf-${s.key}`}>
+              <div class="toc-head">
+                <h2 id={`shelf-${s.key}`}>{s.title}</h2>
+                <span class="rule" aria-hidden="true"></span>
+              </div>
+              <ol start={s.books[0].n}>
+                {s.books.map((b) => (
+                  <li id={b.id}>
+                    <span class="toc-n" aria-hidden="true">{b.n}</span>
+                    <a class="toc-title" href={b.url}>{b.short}</a>
+                    <span class="vol-actions">
+                      {b.pdf && <a href={b.pdf} download aria-label={`Download the ${b.short} Field Manual PDF`}>PDF</a>}
+                      {b.epub && <a href={b.epub} download aria-label={`Download the ${b.short} Field Manual EPUB`}>EPUB</a>}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+  </body>
+</html>
+
+<style>
+  .band-head h1 { margin: 0; font-family: var(--font-display); font-size: clamp(22px, 5vw, 28px); color: var(--fg-strong); }
+  .complete-text h2 { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: 20px; color: var(--fg-strong); }
+  .toc { margin-top: 34px; }
+  .toc-head { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+  .toc-head h2 { margin: 0; font-family: var(--font-display); font-size: 20px; color: var(--accent); }
+  .toc-head .rule { flex: 1; height: 2px; background: var(--line-color); }
+  .toc ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); column-gap: 36px; }
+  .toc li { display: flex; align-items: center; gap: 12px; padding: 10px 6px 13px; border-bottom: 1px solid var(--line-soft); scroll-margin-top: 90px; }
+  .toc li:target { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: var(--radius-s); }
+  .toc-n { flex: none; width: 2.2em; text-align: right; font-family: var(--font-mono); font-size: 13px; color: var(--fg-muted); }
+  .toc-title { flex: 1; min-width: 0; padding: 4px 0; font-weight: 600; line-height: 1.35; color: var(--fg-strong); text-decoration: none; }
+  .toc-title:hover { color: var(--accent); text-decoration: underline; }
+  .toc .vol-actions { flex: none; margin: 0; padding: 0; }
+  /* The header wraps to several lines on phones, so linked rows stop lower. */
+  @media (max-width: 760px) { .toc li { scroll-margin-top: 190px; } }
+</style>

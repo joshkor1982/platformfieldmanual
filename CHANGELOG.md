@@ -22,14 +22,31 @@ Editions use semantic versioning, applied to a library:
   packages with kapp-controller and kctrl. With a figure of the path from
   repository to cluster.
 - Command Bible: the everyday Carvel commands.
-- A clear glass 3D book on the front page. It loads after the page does, and a
+- A 3D book on the front page, warm white in light mode and slate in dark. It
+  loads after the page does, and a
   still image stands in without scripting or for readers who ask for reduced
   motion.
 
 ### Changed
 
+- The Complete Field Manual page lists every manual in reading order, with a PDF
+  and an EPUB of each and of the full set. It used to hold all of them on one
+  page, which was large enough to crash phone browsers. Old links still work.
 - Buttons and cards across the site are shaped like keycaps that lift and
-  press, with backlit icons on the cards, in light and dark.
+  press, with backlit icons on the cards. Keys are warm white in light mode and
+  slate in dark.
+- Notes, tips, cautions and dangers in the manuals match the rest of the site:
+  neutral panels, with color only on the edge, icon and title.
+- Code, diagrams, search and the side menu in the manuals use the site's colors.
+  Code has four quiet tones instead of the default purple, teal and pink, and the
+  light diagrams are warm instead of blue.
+- Every page shares one white background in light mode, and the footer is one row.
+- Every book cover uses the colors of the rotating book: warm white with near-black
+  lettering, or slate with white lettering, and the site's red for the lines.
+- Text is near black or white with a neutral gray for descriptions, in place of
+  the old blue-gray.
+- On tablet-size windows the header of a manual fits, so the theme switch is no
+  longer cut off.
 - The A to Z keys on the All Manuals page stay in view while you scroll, as one
   swipeable row on phones.
 - The front page background is calmer: the moving glows are gone, and the icons

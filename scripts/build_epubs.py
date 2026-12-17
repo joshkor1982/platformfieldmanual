@@ -101,7 +101,7 @@ def clean_body(body: str, title: str, description: str) -> str:
 def resolve_paths(slug: str) -> dict[str, Path]:
     cover_slug = COVER_SLUG_OVERRIDES.get(slug, slug)
     return {
-        "md": DOCS_DIR / f"{slug}.md",
+        "md": (REPO_ROOT / "src" / "editions" if slug == "complete" else DOCS_DIR) / f"{slug}.md",
         "cover": COVERS_DIR / f"{cover_slug}.png",
         "out": OUT_DIR / f"{slug}.epub",
     }

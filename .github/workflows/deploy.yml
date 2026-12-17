@@ -37,9 +37,9 @@ jobs:
           sudo apt-get install -y -q pandoc
           pip install --quiet pypdf img2pdf pyyaml
       - name: Build every EPUB
-        run: find src/content/docs/docs -maxdepth 1 -name '*.md' ! -name index.md -exec basename {} .md \; | sort | xargs python3 scripts/build_epubs.py
+        run: find src/content/docs/docs -maxdepth 1 -name '*.md' ! -name index.md -exec basename {} .md \; | sort | xargs python3 scripts/build_epubs.py && python3 scripts/build_epubs.py complete
       - name: Build every PDF
-        run: find src/content/docs/docs -maxdepth 1 -name '*.md' ! -name index.md ! -name complete.md -exec basename {} .md \; | sort | xargs python3 scripts/build_pdfs.py && python3 scripts/build_pdfs.py complete
+        run: find src/content/docs/docs -maxdepth 1 -name '*.md' ! -name index.md -exec basename {} .md \; | sort | xargs python3 scripts/build_pdfs.py && python3 scripts/build_pdfs.py complete
       - name: Build with Astro
         uses: withastro/action@v4
 

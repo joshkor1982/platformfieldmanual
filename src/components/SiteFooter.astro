@@ -17,21 +17,13 @@ try {
 ---
 <footer class="site">
   <div class="foot-inner">
-    <span>Platform Field Manual · Free Platform Engineering Manuals</span>
-    <span class="foot-links">
-      <a href="/#categories">Library</a>
-      <a href="/manuals/">All Manuals</a>
-      <a href="/resources/">Cool Resources</a>
-      <a href="/about/">About</a>
-      <a href="/about/#sources-policy">Sources Policy</a>
-      <a href="/changelog/">Changelog</a>
-      <a href={REPO} rel="noopener">GitHub</a>
+    <span>
+      Platform Field Manual · <a href="/changelog/">Edition {pkg.version}</a> · Updated {updated}{commit && <> · <a href={`${REPO}/commit/${commit}`} rel="noopener" aria-label={`Built from commit ${commit}`}><code>{commit}</code></a></>}
     </span>
-    <div class="foot-meta">
-      <span>
-        <a href="/changelog/">Edition {pkg.version}</a> · Last updated {updated}{commit && <> from commit <a href={`${REPO}/commit/${commit}`} rel="noopener"><code>{commit}</code></a></>}
-      </span>
+    <span class="foot-links">
+      <a href="/about/#sources-policy">Sources Policy</a>
+      <a href={REPO} rel="noopener">GitHub</a>
       <a href={`${REPO}/issues/new`} rel="noopener">Report a Problem</a>
-    </div>
+    </span>
   </div>
 </footer>

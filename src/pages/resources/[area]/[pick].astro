@@ -46,8 +46,8 @@ const parts = (text) => {
           <p class="d-what">{p.what}</p>
           <p class="d-why">{p.why}</p>
           <div class="d-actions">
-            <a class="btn btn-primary btn-small" href={p.url} rel="noopener">Open {p.name}</a>
-            {p.docs && p.docs !== p.url && <a class="btn btn-primary btn-small" href={p.docs} rel="noopener">Read the Docs</a>}
+            <a class="btn btn-small" href={p.url} rel="noopener">Open {p.name}</a>
+            {p.docs && p.docs !== p.url && <a class="btn btn-small" href={p.docs} rel="noopener">Read the Docs</a>}
           </div>
         </header>
 
@@ -104,7 +104,7 @@ const parts = (text) => {
   .d-sec h2 { font-family: var(--font-display); font-size: 21px; margin: 0 0 12px; color: var(--fg-strong); }
   .d-step { margin-bottom: 14px; }
   .d-step p { margin: 0 0 8px; color: var(--fg-body); display: flex; gap: 10px; align-items: center; }
-  .d-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--radius-s); background: var(--btn-primary-bg); color: var(--btn-primary-ink); font-family: var(--font-display); font-weight: 600; font-size: 14px; }
+  .d-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--radius-s); background: var(--key-top); box-shadow: inset 0 0 0 1px var(--cover-edge); color: var(--key-ink); font-family: var(--font-display); font-weight: 600; font-size: 14px; }
   .d-code { position: relative; }
   .d-code pre { margin: 0; padding: 14px 90px 14px 14px; border-radius: var(--radius-s); background: var(--bg-raised); border: 1px solid var(--line-color); overflow-x: auto; }
   .d-code code { font-family: var(--font-mono); font-size: 13.5px; color: var(--fg-strong); white-space: pre-wrap; word-break: break-word; }
