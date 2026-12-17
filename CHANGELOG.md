@@ -22,6 +22,17 @@ Editions use semantic versioning, applied to a library:
   packages with kapp-controller and kctrl. With a figure of the path from
   repository to cluster.
 - Command Bible: the everyday Carvel commands.
+- A clear glass 3D book on the front page. It loads after the page does, and a
+  still image stands in without scripting or for readers who ask for reduced
+  motion.
+
+### Changed
+
+- Buttons and cards across the site are shaped like keycaps that lift and
+  press, with backlit icons on the cards, in light and dark.
+- The front page background is calmer: the moving glows are gone, and the icons
+  drift at one slow speed and fade out around the book.
+- Button hover color and the copy icon in light mode have better contrast.
 
 ## [1.8.0] - 2026-12-16
 

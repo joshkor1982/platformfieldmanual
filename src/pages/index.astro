@@ -8,6 +8,7 @@ import ThemeBoot from '../components/ThemeBoot.astro';
 import Cover from '../components/Cover.astro';
 import CategoryIcon from '../components/CategoryIcon.astro';
 import HeroDrift from '../components/HeroDrift.astro';
+import GlassBook from '../components/GlassBook.astro';
 import { loadCatalog } from '../lib/catalog';
 import { CATEGORIES } from '../lib/categories.mjs';
 
@@ -47,8 +48,7 @@ const description = 'The field manual library for platform engineers: one manual
     <main id="main">
       <section class="hero">
         <HeroDrift />
-        <img class="hero-logo pfm-l" src="/pfm-logo-ink.png" alt="PFM: Platform Field Manual" width="1146" height="431" />
-        <img class="hero-logo pfm-d" src="/pfm-logo-new.png" alt="PFM: Platform Field Manual" width="1146" height="431" />
+        <GlassBook />
         <h1>Built first for platform engineers at the edge.</h1>
         <div class="cta">
           <a class="btn btn-primary" href={library.url}>Read the Complete Edition</a>
