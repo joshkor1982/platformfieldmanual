@@ -58,13 +58,25 @@
   --brand-gold:    var(--c-gold-deep);   /* gold-toned text (kickers) */
 
   --btn-primary-bg:    var(--c-gold-rule);    /* the gold key action, both themes */
-  --btn-primary-bg-hi: #ea6f62;
+  --btn-primary-bg-hi: #c54f48;
   --btn-primary-ink: #ffffff;
 
   --cover-shadow: 0 10px 24px rgb(10 16 23 / .14), 0 14px 34px -14px rgb(184 69 63 / .22);
   --card-shadow:  0 1px 2px rgb(10 16 23 / .05), 0 6px 20px rgb(10 16 23 / .05), 0 16px 36px -18px rgb(184 69 63 / .20);
-  --hero-glow-1:  rgba(224, 85, 73, 0.20);
-  --hero-glow-2:  rgba(224, 85, 73, 0.22);
+  /* Keycaps: the top, the sloped edge around it, the side from near to deep, the soft shadow */
+  --btn-top:    linear-gradient(180deg, #c1504a, #b8453f);
+  --btn-body:   linear-gradient(180deg, #b4433d, #a13a34 55%, #8a2f2a 82%, #5f1e1b);
+  --btn-cast:   0 2px 3px rgb(70 20 17 / .20), 0 5px 10px rgb(70 20 17 / .16), 0 10px 20px rgb(70 20 17 / .08);
+  --card-top:   linear-gradient(180deg, #ffffff, #f7f9fb);
+  --card-slope: linear-gradient(180deg, #c9564f, #b8453f 60%, #a43b35); /* a red key with a white or slate top */
+  --card-cap:   1px 1.5px 2px;
+  --lit:        #d02a20;  /* backlit icons: the lit color, its glow, and the glow on hover */
+  --lit-glow:   drop-shadow(0 0 2px rgb(232 62 48 / .50)) drop-shadow(0 0 7px rgb(232 62 48 / .42));
+  --lit-hot:    drop-shadow(0 0 2px rgb(232 62 48 / .75)) drop-shadow(0 0 9px rgb(232 62 48 / .70));
+  --card-near:  #a43b35; /* same as the end of the slope, so edge and side are one piece */
+  --card-deep:  #5f1e1b;
+  --card-lip:   #ffffff;
+  --card-cast:  rgb(60 24 21 / .16);
   --hero-dot:     rgba(10, 16, 23, 0.05);
 
   --font-sans: 'Saira', ui-sans-serif, system-ui, sans-serif;
@@ -77,6 +89,16 @@
 
 /* Dark theme: swap the semantic values, same token names. */
 :root[data-theme='dark'] {
+  --btn-cast:   0 2px 3px rgb(0 0 0 / .40), 0 5px 10px rgb(0 0 0 / .30), 0 10px 20px rgb(0 0 0 / .18);
+  --card-top:   linear-gradient(180deg, #252f3a, #1d252e);
+  --card-slope: linear-gradient(180deg, #b0453e, #a03c36 60%, #8c322d);
+  --lit:        #ff8073;
+  --lit-glow:   drop-shadow(0 0 2px rgb(255 92 76 / .75)) drop-shadow(0 0 8px rgb(255 72 56 / .60));
+  --lit-hot:    drop-shadow(0 0 2px rgb(255 120 104 / 1)) drop-shadow(0 0 10px rgb(255 72 56 / .95)) drop-shadow(0 0 18px rgb(255 72 56 / .45));
+  --card-near:  #8c322d;
+  --card-deep:  #4a1613;
+  --card-lip:   rgb(255 255 255 / .09);
+  --card-cast:  rgb(0 0 0 / .34);
   --bg-page:    var(--c-slate-950);
   --bg-surface: var(--c-slate-900);
   --bg-raised:  var(--c-slate-850);
@@ -93,13 +115,11 @@
   --brand-gold:    var(--c-gold);
 
   --btn-primary-bg:    var(--c-gold-rule);
-  --btn-primary-bg-hi: #ea6f62;
+  --btn-primary-bg-hi: #c54f48;
   --btn-primary-ink: #ffffff;
 
   --cover-shadow: 0 10px 26px rgb(0 0 0 / .5), 0 14px 40px -12px rgb(224 85 73 / .20);
   --card-shadow:  0 1px 2px rgb(0 0 0 / .4), 0 16px 40px -16px rgb(224 85 73 / .18);
-  --hero-glow-1:  rgba(224, 85, 73, 0.10);
-  --hero-glow-2:  rgba(224, 85, 73, 0.11);
   --hero-dot:     rgba(232, 237, 242, 0.05);
 }
 
@@ -214,25 +234,6 @@ body.pfm {
   padding: var(--space-8) var(--space-5) var(--space-7);
   border-bottom: 1px solid var(--line-soft);
 }
-/* Subtle movement behind the lockup: drifting glows. */
-.pfm .hero::before {
-  content: "";
-  position: absolute;
-  inset: -14%;
-  z-index: -1;
-  pointer-events: none;
-}
-.pfm .hero::before {
-  background:
-    radial-gradient(42% 56% at 24% 36%, var(--hero-glow-1), transparent 70%),
-    radial-gradient(38% 52% at 78% 28%, var(--hero-glow-2), transparent 70%),
-    radial-gradient(52% 62% at 56% 92%, var(--hero-glow-1), transparent 72%);
-  animation: hero-drift 38s ease-in-out infinite alternate;
-}
-@keyframes hero-drift {
-  from { transform: translate3d(-2%, -1.2%, 0) scale(1.02); }
-  to { transform: translate3d(2%, 1.2%, 0) scale(1.06); }
-}
 .pfm .hero .hero-logo {
   width: min(440px, 82%); height: auto; display: block; margin: 0 auto var(--space-5);
   /* a very soft brand-red halo that follows the letter shapes */
@@ -270,7 +271,7 @@ body.pfm {
 }
 .pfm .hero .cta {
   margin-top: var(--space-6);
-  display: flex; gap: var(--space-3); justify-content: center; flex-wrap: wrap;
+  display: flex; gap: var(--space-4) 18px; justify-content: center; flex-wrap: wrap;
 }
 
 /* ---------- Buttons ---------- */
@@ -280,11 +281,9 @@ body.pfm {
   border-radius: var(--radius-s);
   font-family: var(--font-sans); font-size: 14.5px; font-weight: 600;
   text-decoration: none; cursor: pointer;
-  border: 1px solid transparent;
-  transition: background var(--speed), border-color var(--speed), color var(--speed), transform var(--speed);
+  border: 0;
+  transition: background var(--speed), border-color var(--speed), color var(--speed), translate var(--speed), box-shadow var(--speed);
 }
-.pfm .btn-primary { background: var(--btn-primary-bg); color: var(--btn-primary-ink); box-shadow: 0 1px 2px rgb(10 16 23 / .12); }
-.pfm .btn-primary:hover { background: var(--btn-primary-bg-hi); transform: translateY(-1px); }
 .pfm .btn-small { height: 32px; padding: 0 14px; font-size: 13px; }
 .pfm .btn-star { width: 16px; height: 16px; fill: currentColor; flex: none; }
 
@@ -325,27 +324,22 @@ body.pfm {
 .pfm .vol-meta { color: var(--fg-muted); font-size: 12.5px; margin-top: 4px; font-family: var(--font-mono); }
 .pfm .vol-actions { margin-top: auto; padding-top: var(--space-2); display: flex; gap: var(--space-2); align-items: center; }
 .pfm .vol-actions a {
-  color: var(--btn-primary-ink); background: var(--btn-primary-bg);
   font-size: 12.5px; font-weight: 600; text-decoration: none;
-  display: inline-block; padding: 4px 9px; border: 1px solid transparent; border-radius: var(--radius-s);
-  box-shadow: 0 1px 2px rgb(10 16 23 / .12);
-  transition: background var(--speed), transform var(--speed);
+  display: inline-block; padding: 4px 10px 6px;
+  transition: background var(--speed), transform var(--speed), box-shadow var(--speed);
 }
-.pfm .vol-actions a:hover { background: var(--btn-primary-bg-hi); color: var(--btn-primary-ink); transform: translateY(-1px); }
 
 /* The complete-edition card at the head of the manuals shelf */
 .pfm .editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-5); }
 .pfm .complete {
   display: flex; gap: var(--space-6); align-items: center;
-  background: var(--bg-surface); border: 1px solid var(--line-color);
   border-radius: var(--radius-l); padding: var(--space-6);
   margin-bottom: var(--space-6);
-  box-shadow: var(--card-shadow);
   flex-wrap: wrap;
 }
 .pfm .complete .cover { width: 148px; flex: 0 0 auto; }
 .pfm .complete .cover img { width: 100%; height: auto; border-radius: var(--radius-s); border: 2.5px solid var(--line-color); box-shadow: var(--cover-shadow); }
-.pfm .complete-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.pfm .complete-actions { display: flex; gap: var(--space-4); flex-wrap: wrap; }
 .pfm .complete .complete-text { flex: 1; min-width: 240px; }
 .pfm .complete h3 { margin: 0 0 var(--space-2); color: var(--fg-strong); font-size: 20px; font-family: var(--font-display); }
 .pfm .complete p { margin: 0 0 var(--space-4); color: var(--fg-muted); font-size: 14.5px; }
@@ -423,23 +417,16 @@ body.pfm {
 .pfm .tile {
   display: flex; flex-direction: column; gap: var(--space-2);
   text-decoration: none;
-  background: var(--bg-surface);
-  border: 1.5px solid var(--line-color);
   border-radius: var(--radius-l);
   padding: var(--space-5);
-  box-shadow: var(--card-shadow);
   transition: border-color var(--speed), background var(--speed), transform var(--speed), box-shadow var(--speed);
 }
-.pfm .tile:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: 0 14px 30px rgb(10 16 23 / .12); }
+/* The icon is printed flat on the key, like a legend: no box and no shadow. */
 .pfm .tile-icon {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 48px; height: 48px; margin-bottom: var(--space-2);
-  border-radius: var(--radius-s); color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  transition: background var(--speed);
+  display: inline-flex; align-items: center; justify-content: flex-start;
+  width: 34px; height: 34px; margin-bottom: var(--space-2); color: var(--accent);
 }
-.pfm .tile-icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.pfm .tile:hover .tile-icon { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.pfm .tile-icon svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .pfm .tile h3 { margin: 0; font-size: 17px; color: var(--fg-strong); font-family: var(--font-display); }
 .pfm .tile p { margin: 0; font-size: 13.5px; color: var(--fg-muted); line-height: 1.55; flex: 1; }
 
@@ -479,23 +466,24 @@ body.pfm {
 :root[data-theme='dark'] .pfm .cover img.cover-d { display: block; }
 .pfm .band-head .tile-icon { margin-bottom: 0; }
 
-/* ---------- Hero: CNCF project icons drifting right to left ---------- */
+/* ---------- Hero: CNCF project icons drifting right to left ----------
+   All three lanes move at one slow speed, and the icons fade out before they reach the
+   book and the headline, so the book is the only thing moving in the middle. */
 .pfm .hero > :not(.hero-drift) { position: relative; z-index: 1; }
 .pfm .hero-drift {
   position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
-          mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 24%, transparent 38%, transparent 62%, #000 76%, #000 88%, transparent);
+          mask-image: linear-gradient(to right, transparent, #000 12%, #000 24%, transparent 38%, transparent 62%, #000 76%, #000 88%, transparent);
 }
 .pfm .drift-lane {
   position: absolute; left: 0; display: flex; align-items: center; width: max-content;
   animation: pfm-drift linear infinite; will-change: transform;
 }
-.pfm .drift-lane-1 { top: 9%;  animation-duration: 150s; }
-.pfm .drift-lane-2 { top: 43%; animation-duration: 115s; }
-.pfm .drift-lane-3 { top: 77%; animation-duration: 185s; }
+.pfm .drift-lane-1 { top: 9%;  animation-duration: 220s; }
+.pfm .drift-lane-2 { top: 43%; animation-duration: 270s; }
+.pfm .drift-lane-3 { top: 77%; animation-duration: 220s; }
 .pfm .drift-item {
   display: block; object-fit: contain; flex: 0 0 auto;
-  animation: pfm-bob 9s ease-in-out infinite alternate; animation-delay: var(--bob-delay, 0s);
 }
 .pfm .drift-lane-1 .drift-item { width: 34px; height: 34px; margin-right: 128px; opacity: .07; }
 .pfm .drift-lane-2 .drift-item { width: 46px; height: 46px; margin-right: 176px; opacity: .055; }
@@ -505,25 +493,13 @@ body.pfm {
 :root[data-theme='dark'] .pfm .drift-lane-2 .drift-item { opacity: .045; }
 :root[data-theme='dark'] .pfm .drift-lane-3 .drift-item { opacity: .07; }
 @keyframes pfm-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
-@keyframes pfm-bob { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
 @media (prefers-reduced-motion: reduce) {
-  .pfm .drift-lane, .pfm .drift-item { animation: none; }
+  .pfm .drift-lane { animation: none; }
 }
 /* Book cards in a row share one height, so their action buttons line up. */
 .pfm .shelf-grid { align-items: stretch; }
 
 /* ---------- Docs pages: every button uses the red style ---------- */
-:root starlight-menu-button button,
-:root .pagination-links a,
-:root .expressive-code .copy button {
-  background: var(--btn-primary-bg); color: var(--btn-primary-ink);
-  border-color: transparent; box-shadow: 0 1px 2px rgb(10 16 23 / .12);
-}
-:root starlight-menu-button button:hover,
-:root .pagination-links a:hover,
-:root .expressive-code .copy button:hover {
-  background: var(--btn-primary-bg-hi); color: var(--btn-primary-ink);
-}
 :root .pagination-links a * { color: var(--btn-primary-ink); }
 
 
@@ -560,6 +536,68 @@ body.pfm {
   .pfm .start-row { grid-template-columns: 1fr; }
   .pfm .start-row .tile-start { grid-column: 1; }
 }
+
+/* ---------- Keycaps: every card and button ----------
+   Each key is two layers behind its own text. ::after is the body, whose color fades from
+   near to deep and ends in a soft shadow. ::before is the cap: its border is the sloped edge
+   and its padding box is the top, so both share one smooth outline with no seams.
+   --d is the height of the side. Hover raises the key and a press sinks it. */
+.pfm .tile, .pfm .pick, .pfm .complete, .pfm .btn-primary, .pfm .vol-actions a, .pfm .az-jump a, .pfm .d-copy, :root .pagination-links a {
+  background: none; border: 0; border-radius: var(--r); isolation: isolate;
+  transition: translate var(--speed);
+}
+.pfm .tile, .pfm .pick, .pfm .complete, .pfm .btn-primary, .pfm .vol-actions a, .pfm .az-jump a, :root .pagination-links a { position: relative; }
+.pfm .tile::before, .pfm .pick::before, .pfm .complete::before, .pfm .btn-primary::before, .pfm .vol-actions a::before, .pfm .az-jump a::before, .pfm .d-copy::before, :root .pagination-links a::before, .pfm .tile::after, .pfm .pick::after, .pfm .complete::after, .pfm .btn-primary::after, .pfm .vol-actions a::after, .pfm .az-jump a::after, .pfm .d-copy::after, :root .pagination-links a::after { content: ''; position: absolute; pointer-events: none; }
+.pfm .tile::before, .pfm .pick::before, .pfm .complete::before, .pfm .btn-primary::before, .pfm .vol-actions a::before, .pfm .az-jump a::before, .pfm .d-copy::before, :root .pagination-links a::before {
+  inset: 0; z-index: -1; border-radius: var(--r); border: solid transparent; border-width: var(--cap);
+  background: var(--top) padding-box, var(--slope) border-box;
+  box-shadow: inset 0 1px 0 var(--lip);
+}
+.pfm .tile::after, .pfm .pick::after, .pfm .complete::after, .pfm .btn-primary::after, .pfm .vol-actions a::after, .pfm .az-jump a::after, .pfm .d-copy::after, :root .pagination-links a::after { z-index: -2; transition: inset var(--speed), box-shadow var(--speed); }
+
+/* Cards and buttons are seen from the same angle, straight on: the side sits directly below. */
+.pfm .tile, .pfm .pick, .pfm .complete { --d: 8px; --r: var(--radius-l); --cap: var(--card-cap); --top: var(--card-top); --slope: var(--card-slope); --lip: var(--card-lip); }
+.pfm .pick { --d: 6px; --r: 10px; }
+.pfm .tile::after, .pfm .pick::after, .pfm .complete::after {
+  inset: 6px 0 calc(var(--d) * -1); border-radius: var(--r);
+  background: linear-gradient(0deg, var(--card-deep), var(--card-near) calc(var(--d) + 2px));
+  box-shadow: 0 2px 4px var(--card-cast), 0 8px 16px var(--card-cast);
+}
+.pfm .tile:hover { --d: 11px; translate: 0 -3px; }
+.pfm .tile:active { --d: 2px; translate: 0 6px; }
+.pfm .pick:hover { --d: 8px; translate: 0 -2px; }
+.pfm .pick:active { --d: 2px; translate: 0 4px; }
+
+/* Backlight: the icon on a key glows steadily, and brightens under the pointer. */
+.pfm :is(.tile, .pick) .tile-icon { color: var(--lit); }
+.pfm :is(.tile, .pick) .tile-icon svg { overflow: visible; filter: var(--lit-glow); transition: filter var(--speed); }
+.pfm :is(.tile, .pick):is(:hover, :focus-visible) .tile-icon svg { filter: var(--lit-hot); }
+
+/* Buttons */
+.pfm .btn-primary, .pfm .vol-actions a, .pfm .az-jump a, .pfm .d-copy, :root .pagination-links a, :root starlight-menu-button button, :root .expressive-code .copy button {
+  --d: 4px; --r: 8px; --cap: 2px 3px 3px 3px; --top: var(--btn-top); --slope: linear-gradient(180deg, #b4433d, #a43b35); --lip: rgb(255 255 255 / .2);
+  color: var(--btn-primary-ink);
+}
+.pfm .btn-primary::after, .pfm .vol-actions a::after, .pfm .az-jump a::after, .pfm .d-copy::after, :root .pagination-links a::after {
+  inset: 0 0 calc(var(--d) * -1); border-radius: var(--r);
+  background: var(--btn-body); box-shadow: var(--btn-cast);
+}
+.pfm .vol-actions a { --d: 3px; }
+.pfm .btn-primary:hover, .pfm .vol-actions a:hover, .pfm .az-jump a:hover, .pfm .d-copy:hover, :root .pagination-links a:hover, :root starlight-menu-button button:hover, :root .expressive-code .copy button:hover { --top: linear-gradient(180deg, #cb5a53, #c04b45); color: var(--btn-primary-ink); translate: 0 -1px; }
+.pfm .btn-primary:hover, .pfm .vol-actions a:hover, .pfm .az-jump a:hover, .pfm .d-copy:hover, :root .pagination-links a:hover { --d: 5px; }
+.pfm .vol-actions a:hover { --d: 4px; }
+.pfm .btn-primary:active, .pfm .vol-actions a:active, .pfm .az-jump a:active, .pfm .d-copy:active, :root .pagination-links a:active, :root starlight-menu-button button:active, :root .expressive-code .copy button:active { --d: 1px; translate: 0 3px; }
+.pfm .vol-actions a:active { translate: 0 2px; }
+:root .expressive-code .copy button::after { background-color: var(--btn-primary-ink); }
+/* These two already use their own ::before, so the same fade is drawn with shadows. */
+:root starlight-menu-button button, :root .expressive-code .copy button {
+  background: var(--top); border: 0; border-radius: var(--r); transition: translate var(--speed);
+  box-shadow: inset 0 0 0 2px #a83d37, 0 1px 0 #8a2f2a, 0 2px 0 #742622, 0 3px 0 #5f1e1b, var(--btn-cast);
+}
+.pfm .btn:focus-visible { outline-offset: 3px; }
+.pfm .btn { padding-bottom: 2px; }
+.pfm .tiles, .pfm .start-row, .pfm .editions { gap: 26px 20px; }
+.pfm .start-row { margin-bottom: 26px; }
 
 /* ---------- Figures in manuals: a light and a dark drawing, shown by theme ---------- */
 .pfm-fig { margin: 1.6rem 0; }
