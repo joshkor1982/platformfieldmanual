@@ -22,8 +22,8 @@ Editions use semantic versioning, applied to a library:
   packages with kapp-controller and kctrl. With a figure of the path from
   repository to cluster.
 - Command Bible: the everyday Carvel commands.
-- A 3D book on the front page, warm white in light mode and slate in dark. It
-  loads after the page does, and a
+- A 3D hardcover on the front page, warm white in light mode and slate in dark,
+  with white pages. It loads after the page does, and a
   still image stands in without scripting or for readers who ask for reduced
   motion.
 
