@@ -1,0 +1,4 @@
+bin/
+internal/library/data/*.gz
+release/
+internal/library/data/licenses.txt

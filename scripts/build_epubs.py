@@ -147,6 +147,7 @@ def build_one(slug: str, run_epubcheck: bool) -> bool:
             f"--metadata=title:{title}",
             f"--metadata=author:{AUTHOR}",
             f"--metadata=lang:{LANGUAGE}",
+            "--metadata=rights:CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
             f"--metadata=date:{edition.built_on()}",
             f"--metadata=subtitle:{edition.label()}",
             f"--metadata=identifier:urn:pfm:{slug}",

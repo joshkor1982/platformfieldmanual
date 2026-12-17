@@ -5824,6 +5824,186 @@
    ]
   }
  ],
+ "aws_cli": [
+  {
+   "topic": "Install and Update",
+   "commands": [
+    {
+     "label": "Download the Linux Package",
+     "cmd": "curl -fsSL \"https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip\" -o awscliv2.zip"
+    },
+    {
+     "label": "Verify the Package Signature",
+     "cmd": "gpg --verify awscliv2.sig awscliv2.zip"
+    },
+    {
+     "label": "Install on Linux",
+     "cmd": "sudo ./aws/install"
+    },
+    {
+     "label": "Show the Version",
+     "cmd": "aws --version"
+    },
+    {
+     "label": "Update an Official Install",
+     "cmd": "aws update"
+    },
+    {
+     "label": "Run a Pinned Container Image",
+     "cmd": "docker run --rm public.ecr.aws/aws-cli/aws-cli:2.44.2 --version"
+    }
+   ]
+  },
+  {
+   "topic": "Sign In and Out",
+   "commands": [
+    {
+     "label": "Create an Identity Center Profile",
+     "cmd": "aws configure sso"
+    },
+    {
+     "label": "Sign In With Identity Center",
+     "cmd": "aws sso login --profile dev"
+    },
+    {
+     "label": "Sign In From a Remote Shell",
+     "cmd": "aws sso login --profile dev --use-device-code"
+    },
+    {
+     "label": "Sign In With Console Credentials",
+     "cmd": "aws login --profile console-dev"
+    },
+    {
+     "label": "Export Credentials for Another Tool",
+     "cmd": "aws configure export-credentials --profile dev --format env"
+    },
+    {
+     "label": "Sign Out of Identity Center",
+     "cmd": "aws sso logout"
+    },
+    {
+     "label": "Sign Out of Console Sessions",
+     "cmd": "aws logout --all"
+    }
+   ]
+  },
+  {
+   "topic": "Check Identity and Settings",
+   "commands": [
+    {
+     "label": "Show Who You Are",
+     "cmd": "aws sts get-caller-identity"
+    },
+    {
+     "label": "Print the Account Number",
+     "cmd": "aws sts get-caller-identity --query Account --output text"
+    },
+    {
+     "label": "Show Where Settings Come From",
+     "cmd": "aws configure list"
+    },
+    {
+     "label": "List Profiles",
+     "cmd": "aws configure list-profiles"
+    },
+    {
+     "label": "Set a Profile Region",
+     "cmd": "aws configure set region eu-west-1 --profile dev"
+    }
+   ]
+  },
+  {
+   "topic": "Find Commands and Shape Output",
+   "commands": [
+    {
+     "label": "Read Help for One Operation",
+     "cmd": "aws ec2 describe-instances help"
+    },
+    {
+     "label": "List Help Topics",
+     "cmd": "aws help topics"
+    },
+    {
+     "label": "Filter at AWS",
+     "cmd": "aws ec2 describe-instances --filters Name=tag:env,Values=dev Name=instance-state-name,Values=running"
+    },
+    {
+     "label": "Pick Fields Into a Table",
+     "cmd": "aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType]' --output table"
+    },
+    {
+     "label": "List Running Instance IDs",
+     "cmd": "aws ec2 describe-instances --query \"Reservations[].Instances[?State.Name=='running'][].InstanceId\" --output text"
+    },
+    {
+     "label": "Find Your Newest Image",
+     "cmd": "aws ec2 describe-images --owners self --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text"
+    }
+   ]
+  },
+  {
+   "topic": "Script and Wait",
+   "commands": [
+    {
+     "label": "Wait for an Instance to Run",
+     "cmd": "aws ec2 wait instance-running --instance-ids i-0123456789abcdef0"
+    },
+    {
+     "label": "Generate an Input Template",
+     "cmd": "aws ec2 run-instances --generate-cli-skeleton yaml-input > run.yaml"
+    },
+    {
+     "label": "Run From an Input File",
+     "cmd": "aws ec2 run-instances --cli-input-yaml file://run.yaml"
+    },
+    {
+     "label": "Check Permission Without Acting",
+     "cmd": "aws ec2 terminate-instances --instance-ids i-0123456789abcdef0 --dry-run"
+    },
+    {
+     "label": "Print Errors as JSON",
+     "cmd": "aws s3api head-object --bucket amzn-s3-demo-bucket --key missing.txt --cli-error-format json"
+    },
+    {
+     "label": "Write a Debug Log",
+     "cmd": "aws s3 ls --debug 2> debug.txt"
+    }
+   ]
+  },
+  {
+   "topic": "Everyday Tasks",
+   "commands": [
+    {
+     "label": "Preview a Sync to S3",
+     "cmd": "aws s3 sync ./site s3://amzn-s3-demo-bucket/site --dryrun"
+    },
+    {
+     "label": "Create a Download Link",
+     "cmd": "aws s3 presign s3://amzn-s3-demo-bucket/reports/report.csv --expires-in 3600"
+    },
+    {
+     "label": "Follow a Log Group",
+     "cmd": "aws logs tail /aws/lambda/<function-name> --since 1h --follow --format short"
+    },
+    {
+     "label": "Read a Secret",
+     "cmd": "aws secretsmanager get-secret-value --secret-id prod/db --query SecretString --output text"
+    },
+    {
+     "label": "Add an EKS Cluster to kubeconfig",
+     "cmd": "aws eks update-kubeconfig --name <cluster-name> --region eu-west-1 --alias dev-cluster"
+    },
+    {
+     "label": "Log Docker In to ECR",
+     "cmd": "aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin 111122223333.dkr.ecr.eu-west-1.amazonaws.com"
+    },
+    {
+     "label": "Open a Shell on an Instance",
+     "cmd": "aws ssm start-session --target i-0123456789abcdef0"
+    }
+   ]
+  }
+ ],
  "gcp": [
   {
    "topic": "Install, Sign In and Configure",
@@ -5901,6 +6081,205 @@
    ]
   }
  ],
+ "gcloud_cli": [
+  {
+   "topic": "Install and Update",
+   "commands": [
+    {
+     "label": "Show Version and Components",
+     "cmd": "gcloud version"
+    },
+    {
+     "label": "Move to an Exact Version",
+     "cmd": "gcloud components update --version 596.0.0"
+    },
+    {
+     "label": "Stop Update Checks Machine-Wide",
+     "cmd": "gcloud config set component_manager/disable_update_check true --installation"
+    },
+    {
+     "label": "Add Beta Commands and the GKE Plugin",
+     "cmd": "gcloud components install beta gke-gcloud-auth-plugin"
+    },
+    {
+     "label": "Pin the APT Package",
+     "cmd": "sudo apt-get update && sudo apt-get install google-cloud-cli=596.0.0-0"
+    }
+   ]
+  },
+  {
+   "topic": "Sign In and Credentials",
+   "commands": [
+    {
+     "label": "Sign In the CLI",
+     "cmd": "gcloud auth login"
+    },
+    {
+     "label": "Sign In Without a Local Browser",
+     "cmd": "gcloud auth login --no-browser"
+    },
+    {
+     "label": "Sign In Code and Terraform (ADC)",
+     "cmd": "gcloud auth application-default login"
+    },
+    {
+     "label": "Test ADC",
+     "cmd": "gcloud auth application-default print-access-token"
+    },
+    {
+     "label": "Sign In From a Credential File",
+     "cmd": "gcloud auth login --cred-file=gcp-credentials.json"
+    },
+    {
+     "label": "Revoke Every Stored Account",
+     "cmd": "gcloud auth revoke --all",
+     "warn": "Signs out every stored account on this machine."
+    },
+    {
+     "label": "Revoke and Delete ADC",
+     "cmd": "gcloud auth application-default revoke",
+     "warn": "Local code and Terraform lose their sign-in."
+    }
+   ]
+  },
+  {
+   "topic": "Impersonation and CI",
+   "commands": [
+    {
+     "label": "Impersonate for One Command",
+     "cmd": "gcloud storage buckets list --impersonate-service-account=deployer@example-project.iam.gserviceaccount.com"
+    },
+    {
+     "label": "Impersonate by Default",
+     "cmd": "gcloud config set auth/impersonate_service_account deployer@example-project.iam.gserviceaccount.com"
+    },
+    {
+     "label": "Write an Impersonated ADC File",
+     "cmd": "gcloud auth application-default login --impersonate-service-account deployer@example-project.iam.gserviceaccount.com"
+    },
+    {
+     "label": "Create a Federation Credential File",
+     "cmd": "gcloud iam workload-identity-pools create-cred-config projects/123456789/locations/global/workloadIdentityPools/ci-pool/providers/ci-provider --credential-source-file=/run/ci/oidc-token --output-file=gcp-credentials.json"
+    }
+   ]
+  },
+  {
+   "topic": "Configurations and Projects",
+   "commands": [
+    {
+     "label": "Create a Configuration",
+     "cmd": "gcloud config configurations create prod"
+    },
+    {
+     "label": "List Configurations",
+     "cmd": "gcloud config configurations list"
+    },
+    {
+     "label": "Show Effective Settings",
+     "cmd": "gcloud config list"
+    },
+    {
+     "label": "Pick a Configuration for This Shell",
+     "cmd": "export CLOUDSDK_ACTIVE_CONFIG_NAME=dev"
+    },
+    {
+     "label": "Set the Quota Project",
+     "cmd": "gcloud config set billing/quota_project example-project"
+    },
+    {
+     "label": "Set the ADC Quota Project",
+     "cmd": "gcloud auth application-default set-quota-project example-project"
+    },
+    {
+     "label": "List Set CLOUDSDK Variables by Name",
+     "cmd": "env | grep -o '^CLOUDSDK_[A-Z_]*'"
+    }
+   ]
+  },
+  {
+   "topic": "Help and Output",
+   "commands": [
+    {
+     "label": "Search All Help Offline",
+     "cmd": "gcloud help -- iap tunnel"
+    },
+    {
+     "label": "Read Filter Syntax",
+     "cmd": "gcloud topic filters"
+    },
+    {
+     "label": "Find a Resource's Field Names",
+     "cmd": "gcloud compute instances list --limit=1 --format=json"
+    },
+    {
+     "label": "Table With Short Zone Names",
+     "cmd": "gcloud compute instances list --format=\"table(name, zone.basename(), status)\""
+    },
+    {
+     "label": "List Unattached Disks",
+     "cmd": "gcloud compute disks list --filter=\"-users:*\" --format=\"table(name, zone.basename(), sizeGb)\""
+    },
+    {
+     "label": "List Project Owners",
+     "cmd": "gcloud projects get-iam-policy example-project --flatten=\"bindings[].members\" --filter=\"bindings.role=roles/owner\" --format=\"value(bindings.members)\""
+    }
+   ]
+  },
+  {
+   "topic": "Scripting",
+   "commands": [
+    {
+     "label": "Turn Off Prompts for a Job",
+     "cmd": "export CLOUDSDK_CORE_DISABLE_PROMPTS=1"
+    },
+    {
+     "label": "Enable APIs Without Waiting",
+     "cmd": "gcloud services enable container.googleapis.com artifactregistry.googleapis.com --async"
+    },
+    {
+     "label": "Wait for a Service Operation",
+     "cmd": "gcloud services operations wait operations/<operation-id>"
+    },
+    {
+     "label": "Create a VM From a Flags File",
+     "cmd": "gcloud compute instances create example-vm --flags-file=vm-flags.yaml"
+    },
+    {
+     "label": "Show HTTP Traffic",
+     "cmd": "gcloud projects describe example-project --log-http"
+    }
+   ]
+  },
+  {
+   "topic": "Everyday Tasks",
+   "commands": [
+    {
+     "label": "SSH Through IAP",
+     "cmd": "gcloud compute ssh example-vm --zone=europe-west4-a --tunnel-through-iap"
+    },
+    {
+     "label": "Forward a Port Through IAP",
+     "cmd": "gcloud compute start-iap-tunnel example-vm 5432 --local-host-port=localhost:5432 --zone=europe-west4-a"
+    },
+    {
+     "label": "Copy a File to a Bucket",
+     "cmd": "gcloud storage cp report.csv gs://example-bucket/reports/"
+    },
+    {
+     "label": "Preview a Sync",
+     "cmd": "gcloud storage rsync ./site gs://example-bucket/site --recursive --dry-run"
+    },
+    {
+     "label": "Get GKE Credentials",
+     "cmd": "gcloud container clusters get-credentials example-cluster --location=europe-west4 --project=example-project"
+    },
+    {
+     "label": "Set Up the Docker Helper",
+     "cmd": "gcloud auth configure-docker europe-west4-docker.pkg.dev"
+    }
+   ]
+  }
+ ],
  "azure": [
   {
    "topic": "Install, Sign In and Configure",
@@ -5966,6 +6345,182 @@
     {
      "label": "Check if AKS Can Pull from a Container Registry",
      "cmd": "az aks check-acr --name <cluster-name> --resource-group <resource-group> --acr <registry-name>.azurecr.io"
+    }
+   ]
+  }
+ ],
+ "azure_cli": [
+  {
+   "topic": "Install and Pin",
+   "commands": [
+    {
+     "label": "Pin a Version on apt",
+     "cmd": "sudo apt-get install azure-cli=2.94.1-1~noble"
+    },
+    {
+     "label": "Hold the Package",
+     "cmd": "sudo apt-mark hold azure-cli"
+    },
+    {
+     "label": "Install on macOS",
+     "cmd": "brew install --cask azure-cli"
+    },
+    {
+     "label": "Pin a Version on Windows",
+     "cmd": "winget install --exact --id Microsoft.AzureCLI --version 2.94.1"
+    },
+    {
+     "label": "Show CLI and Extension Versions",
+     "cmd": "az version"
+    },
+    {
+     "label": "Install an Extension From a File",
+     "cmd": "az extension add --source ./<extension-name>-<version>-py3-none-any.whl --yes"
+    }
+   ]
+  },
+  {
+   "topic": "Sign In and Out",
+   "commands": [
+    {
+     "label": "Sign In as a Person",
+     "cmd": "az login"
+    },
+    {
+     "label": "Sign In Without a Browser",
+     "cmd": "az login --use-device-code"
+    },
+    {
+     "label": "Sign In to One Tenant",
+     "cmd": "az login --tenant <tenant-id>"
+    },
+    {
+     "label": "Sign In as a Managed Identity",
+     "cmd": "az login --identity"
+    },
+    {
+     "label": "Sign In From CI With OIDC",
+     "cmd": "az login --service-principal --username <client-id> --tenant <tenant-id> --federated-token \"$ID_TOKEN\""
+    },
+    {
+     "label": "Sign In With a Certificate",
+     "cmd": "az login --service-principal --username <client-id> --certificate ./sp.pem --tenant <tenant-id>"
+    },
+    {
+     "label": "Sign Out",
+     "cmd": "az logout"
+    }
+   ]
+  },
+  {
+   "topic": "Tenants and Subscriptions",
+   "commands": [
+    {
+     "label": "Show the Active Context",
+     "cmd": "az account show --query \"{subscription:name, id:id, tenant:tenantId, identity:user.name}\" --output table"
+    },
+    {
+     "label": "Set the Active Subscription",
+     "cmd": "az account set --subscription <subscription-id>"
+    },
+    {
+     "label": "Aim One Command",
+     "cmd": "az group list --subscription <subscription-id> --output table"
+    },
+    {
+     "label": "Refresh the Subscription List",
+     "cmd": "az account list --refresh --output table"
+    },
+    {
+     "label": "Separate a Context",
+     "cmd": "export AZURE_CONFIG_DIR=\"$HOME/.azure-prod\""
+    }
+   ]
+  },
+  {
+   "topic": "Configuration and Help",
+   "commands": [
+    {
+     "label": "Show All Settings",
+     "cmd": "az config get"
+    },
+    {
+     "label": "Set a Folder Default",
+     "cmd": "az config set defaults.group=rg-web --local"
+    },
+    {
+     "label": "Stop Runtime Extension Installs",
+     "cmd": "az config set extension.use_dynamic_install=no"
+    },
+    {
+     "label": "Turn Off Telemetry",
+     "cmd": "az config set core.collect_telemetry=false"
+    },
+    {
+     "label": "Help on a Command",
+     "cmd": "az vm create --help"
+    },
+    {
+     "label": "Search for a Command",
+     "cmd": "az find \"storage account network rules\""
+    }
+   ]
+  },
+  {
+   "topic": "Output and Scripting",
+   "commands": [
+    {
+     "label": "One Bare Value",
+     "cmd": "az group show --name rg-web --query location --output tsv"
+    },
+    {
+     "label": "Filter and Rename Fields",
+     "cmd": "az vm list --resource-group rg-web --show-details --query \"[?powerState=='VM running'].{Name:name, Size:hardwareProfile.vmSize}\" --output table"
+    },
+    {
+     "label": "Act on Many IDs",
+     "cmd": "az vm list --resource-group rg-web --show-details --query \"[?powerState=='VM deallocated'].id\" --output tsv | az vm start --ids @-"
+    },
+    {
+     "label": "Wait for Creation",
+     "cmd": "az vm wait --resource-group rg-web --name vm-web-01 --created --timeout 1200"
+    },
+    {
+     "label": "Preview a Deployment",
+     "cmd": "az deployment group what-if --resource-group rg-web --template-file main.bicep"
+    },
+    {
+     "label": "Lock a Resource Group",
+     "cmd": "az lock create --name keep-rg-data --lock-type CanNotDelete --resource-group rg-data --notes \"Holds production data\""
+    }
+   ]
+  },
+  {
+   "topic": "Everyday Jobs and Raw APIs",
+   "commands": [
+    {
+     "label": "Read a Secret Into a Variable",
+     "cmd": "db_password=\"$(az keyvault secret show --vault-name <vault> --name db-password --query value --output tsv)\""
+    },
+    {
+     "label": "Upload a Folder to Blob Storage",
+     "cmd": "az storage blob upload-batch --account-name <account> --destination <container> --source ./site --auth-mode login"
+    },
+    {
+     "label": "Get AKS Credentials",
+     "cmd": "az aks get-credentials --resource-group rg-k8s --name aks-prod --file ~/.kube/aks-prod"
+    },
+    {
+     "label": "Sign In to a Registry",
+     "cmd": "az acr login --name <registry>"
+    },
+    {
+     "label": "Call Resource Manager Directly",
+     "cmd": "az rest --method get --url \"/subscriptions/{subscriptionId}/resourcegroups?api-version=2021-04-01\" --query \"value[].name\""
+    },
+    {
+     "label": "Switch to Azure Government",
+     "cmd": "az cloud set --name AzureUSGovernment"
     }
    ]
   }
@@ -8990,6 +9545,54 @@
     {
      "label": "Check a Service Account's Permission",
      "cmd": "kubectl auth can-i update configmaps --as=system:serviceaccount:<namespace>:<serviceaccount> -n <namespace>"
+    }
+   ]
+  }
+ ],
+ "pfm_cli": [
+  {
+   "topic": "Open and Update",
+   "commands": [
+    {
+     "label": "Open the Library",
+     "cmd": "pfm"
+    },
+    {
+     "label": "Open in Light Colors",
+     "cmd": "pfm --theme light"
+    },
+    {
+     "label": "Show the Edition",
+     "cmd": "pfm --version"
+    }
+   ]
+  },
+  {
+   "topic": "Find and Print",
+   "commands": [
+    {
+     "label": "Search Commands and Pages",
+     "cmd": "pfm search rotate certificates"
+    },
+    {
+     "label": "Search Only Commands",
+     "cmd": "pfm commands rollout restart"
+    },
+    {
+     "label": "List a Manual's Sections",
+     "cmd": "pfm contents kubernetes"
+    },
+    {
+     "label": "Print One Section",
+     "cmd": "pfm show kubernetes --section \"Pod Stuck Terminating\""
+    },
+    {
+     "label": "Read a Whole Manual in a Pager",
+     "cmd": "pfm show helm | less"
+    },
+    {
+     "label": "Get the Best Command as Plain Text",
+     "cmd": "pfm commands rollout restart --json | jq -r '.[0].command'"
     }
    ]
   }

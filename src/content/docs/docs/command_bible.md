@@ -10,7 +10,7 @@ Download the [Command Bible PDF](/field-manuals/command_bible.pdf) for offline u
 
 ## About This Manual
 
-This manual is the library with the prose taken out: 1,688 everyday commands from 128 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
+This manual is the library with the prose taken out: 1,810 everyday commands from 132 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
 
 Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.8.0, verified against those manuals on 2026-12-16. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
@@ -128,6 +128,68 @@ $ git log -1 --format=%cs -- docs/adr/<file>.md
 
 ```console
 $ ls docs/adr | cut -c1-4 | sort | uniq -d
+```
+
+### PFM CLI
+
+The full [PFM CLI manual](/docs/pfm_cli/) explains each of these.
+
+#### Open and Update
+
+**Open the Library**
+
+```console
+$ pfm
+```
+
+**Open in Light Colors**
+
+```console
+$ pfm --theme light
+```
+
+**Show the Edition**
+
+```console
+$ pfm --version
+```
+
+#### Find and Print
+
+**Search Commands and Pages**
+
+```console
+$ pfm search rotate certificates
+```
+
+**Search Only Commands**
+
+```console
+$ pfm commands rollout restart
+```
+
+**List a Manual's Sections**
+
+```console
+$ pfm contents kubernetes
+```
+
+**Print One Section**
+
+```console
+$ pfm show kubernetes --section "Pod Stuck Terminating"
+```
+
+**Read a Whole Manual in a Pager**
+
+```console
+$ pfm show helm | less
+```
+
+**Get the Best Command as Plain Text**
+
+```console
+$ pfm commands rollout restart --json | jq -r '.[0].command'
 ```
 
 ## Orchestration and Management
@@ -7718,6 +7780,244 @@ Warning: Marks the skipped resource as rolled back without reverting it, which c
 $ aws cloudformation continue-update-rollback --stack-name <stack> --resources-to-skip <logical-resource-id>
 ```
 
+### AWS CLI
+
+The full [AWS CLI manual](/docs/aws_cli/) explains each of these.
+
+#### Install and Update
+
+**Download the Linux Package**
+
+```console
+$ curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip
+```
+
+**Verify the Package Signature**
+
+```console
+$ gpg --verify awscliv2.sig awscliv2.zip
+```
+
+**Install on Linux**
+
+```console
+$ sudo ./aws/install
+```
+
+**Show the Version**
+
+```console
+$ aws --version
+```
+
+**Update an Official Install**
+
+```console
+$ aws update
+```
+
+**Run a Pinned Container Image**
+
+```console
+$ docker run --rm public.ecr.aws/aws-cli/aws-cli:2.44.2 --version
+```
+
+#### Sign In and Out
+
+**Create an Identity Center Profile**
+
+```console
+$ aws configure sso
+```
+
+**Sign In With Identity Center**
+
+```console
+$ aws sso login --profile dev
+```
+
+**Sign In From a Remote Shell**
+
+```console
+$ aws sso login --profile dev --use-device-code
+```
+
+**Sign In With Console Credentials**
+
+```console
+$ aws login --profile console-dev
+```
+
+**Export Credentials for Another Tool**
+
+```console
+$ aws configure export-credentials --profile dev --format env
+```
+
+**Sign Out of Identity Center**
+
+```console
+$ aws sso logout
+```
+
+**Sign Out of Console Sessions**
+
+```console
+$ aws logout --all
+```
+
+#### Check Identity and Settings
+
+**Show Who You Are**
+
+```console
+$ aws sts get-caller-identity
+```
+
+**Print the Account Number**
+
+```console
+$ aws sts get-caller-identity --query Account --output text
+```
+
+**Show Where Settings Come From**
+
+```console
+$ aws configure list
+```
+
+**List Profiles**
+
+```console
+$ aws configure list-profiles
+```
+
+**Set a Profile Region**
+
+```console
+$ aws configure set region eu-west-1 --profile dev
+```
+
+#### Find Commands and Shape Output
+
+**Read Help for One Operation**
+
+```console
+$ aws ec2 describe-instances help
+```
+
+**List Help Topics**
+
+```console
+$ aws help topics
+```
+
+**Filter at AWS**
+
+```console
+$ aws ec2 describe-instances --filters Name=tag:env,Values=dev Name=instance-state-name,Values=running
+```
+
+**Pick Fields Into a Table**
+
+```console
+$ aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType]' --output table
+```
+
+**List Running Instance IDs**
+
+```console
+$ aws ec2 describe-instances --query "Reservations[].Instances[?State.Name=='running'][].InstanceId" --output text
+```
+
+**Find Your Newest Image**
+
+```console
+$ aws ec2 describe-images --owners self --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text
+```
+
+#### Script and Wait
+
+**Wait for an Instance to Run**
+
+```console
+$ aws ec2 wait instance-running --instance-ids i-0123456789abcdef0
+```
+
+**Generate an Input Template**
+
+```console
+$ aws ec2 run-instances --generate-cli-skeleton yaml-input > run.yaml
+```
+
+**Run From an Input File**
+
+```console
+$ aws ec2 run-instances --cli-input-yaml file://run.yaml
+```
+
+**Check Permission Without Acting**
+
+```console
+$ aws ec2 terminate-instances --instance-ids i-0123456789abcdef0 --dry-run
+```
+
+**Print Errors as JSON**
+
+```console
+$ aws s3api head-object --bucket amzn-s3-demo-bucket --key missing.txt --cli-error-format json
+```
+
+**Write a Debug Log**
+
+```console
+$ aws s3 ls --debug 2> debug.txt
+```
+
+#### Everyday Tasks
+
+**Preview a Sync to S3**
+
+```console
+$ aws s3 sync ./site s3://amzn-s3-demo-bucket/site --dryrun
+```
+
+**Create a Download Link**
+
+```console
+$ aws s3 presign s3://amzn-s3-demo-bucket/reports/report.csv --expires-in 3600
+```
+
+**Follow a Log Group**
+
+```console
+$ aws logs tail /aws/lambda/<function-name> --since 1h --follow --format short
+```
+
+**Read a Secret**
+
+```console
+$ aws secretsmanager get-secret-value --secret-id prod/db --query SecretString --output text
+```
+
+**Add an EKS Cluster to kubeconfig**
+
+```console
+$ aws eks update-kubeconfig --name <cluster-name> --region eu-west-1 --alias dev-cluster
+```
+
+**Log Docker In to ECR**
+
+```console
+$ aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin 111122223333.dkr.ecr.eu-west-1.amazonaws.com
+```
+
+**Open a Shell on an Instance**
+
+```console
+$ aws ssm start-session --target i-0123456789abcdef0
+```
+
 ### Google Cloud
 
 The full [Google Cloud manual](/docs/gcp/) explains each of these.
@@ -7818,6 +8118,268 @@ $ gcloud projects add-iam-policy-binding <project-id> --member="user:<email>" --
 $ gcloud services enable compute.googleapis.com
 ```
 
+### Google Cloud CLI
+
+The full [Google Cloud CLI manual](/docs/gcloud_cli/) explains each of these.
+
+#### Install and Update
+
+**Show Version and Components**
+
+```console
+$ gcloud version
+```
+
+**Move to an Exact Version**
+
+```console
+$ gcloud components update --version 596.0.0
+```
+
+**Stop Update Checks Machine-Wide**
+
+```console
+$ gcloud config set component_manager/disable_update_check true --installation
+```
+
+**Add Beta Commands and the GKE Plugin**
+
+```console
+$ gcloud components install beta gke-gcloud-auth-plugin
+```
+
+**Pin the APT Package**
+
+```console
+$ sudo apt-get update && sudo apt-get install google-cloud-cli=596.0.0-0
+```
+
+#### Sign In and Credentials
+
+**Sign In the CLI**
+
+```console
+$ gcloud auth login
+```
+
+**Sign In Without a Local Browser**
+
+```console
+$ gcloud auth login --no-browser
+```
+
+**Sign In Code and Terraform (ADC)**
+
+```console
+$ gcloud auth application-default login
+```
+
+**Test ADC**
+
+```console
+$ gcloud auth application-default print-access-token
+```
+
+**Sign In From a Credential File**
+
+```console
+$ gcloud auth login --cred-file=gcp-credentials.json
+```
+
+**Revoke Every Stored Account**
+
+Warning: Signs out every stored account on this machine.
+
+```console
+$ gcloud auth revoke --all
+```
+
+**Revoke and Delete ADC**
+
+Warning: Local code and Terraform lose their sign-in.
+
+```console
+$ gcloud auth application-default revoke
+```
+
+#### Impersonation and CI
+
+**Impersonate for One Command**
+
+```console
+$ gcloud storage buckets list --impersonate-service-account=deployer@example-project.iam.gserviceaccount.com
+```
+
+**Impersonate by Default**
+
+```console
+$ gcloud config set auth/impersonate_service_account deployer@example-project.iam.gserviceaccount.com
+```
+
+**Write an Impersonated ADC File**
+
+```console
+$ gcloud auth application-default login --impersonate-service-account deployer@example-project.iam.gserviceaccount.com
+```
+
+**Create a Federation Credential File**
+
+```console
+$ gcloud iam workload-identity-pools create-cred-config projects/123456789/locations/global/workloadIdentityPools/ci-pool/providers/ci-provider --credential-source-file=/run/ci/oidc-token --output-file=gcp-credentials.json
+```
+
+#### Configurations and Projects
+
+**Create a Configuration**
+
+```console
+$ gcloud config configurations create prod
+```
+
+**List Configurations**
+
+```console
+$ gcloud config configurations list
+```
+
+**Show Effective Settings**
+
+```console
+$ gcloud config list
+```
+
+**Pick a Configuration for This Shell**
+
+```console
+$ export CLOUDSDK_ACTIVE_CONFIG_NAME=dev
+```
+
+**Set the Quota Project**
+
+```console
+$ gcloud config set billing/quota_project example-project
+```
+
+**Set the ADC Quota Project**
+
+```console
+$ gcloud auth application-default set-quota-project example-project
+```
+
+**List Set CLOUDSDK Variables by Name**
+
+```console
+$ env | grep -o '^CLOUDSDK_[A-Z_]*'
+```
+
+#### Help and Output
+
+**Search All Help Offline**
+
+```console
+$ gcloud help -- iap tunnel
+```
+
+**Read Filter Syntax**
+
+```console
+$ gcloud topic filters
+```
+
+**Find a Resource's Field Names**
+
+```console
+$ gcloud compute instances list --limit=1 --format=json
+```
+
+**Table With Short Zone Names**
+
+```console
+$ gcloud compute instances list --format="table(name, zone.basename(), status)"
+```
+
+**List Unattached Disks**
+
+```console
+$ gcloud compute disks list --filter="-users:*" --format="table(name, zone.basename(), sizeGb)"
+```
+
+**List Project Owners**
+
+```console
+$ gcloud projects get-iam-policy example-project --flatten="bindings[].members" --filter="bindings.role=roles/owner" --format="value(bindings.members)"
+```
+
+#### Scripting
+
+**Turn Off Prompts for a Job**
+
+```console
+$ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+```
+
+**Enable APIs Without Waiting**
+
+```console
+$ gcloud services enable container.googleapis.com artifactregistry.googleapis.com --async
+```
+
+**Wait for a Service Operation**
+
+```console
+$ gcloud services operations wait operations/<operation-id>
+```
+
+**Create a VM From a Flags File**
+
+```console
+$ gcloud compute instances create example-vm --flags-file=vm-flags.yaml
+```
+
+**Show HTTP Traffic**
+
+```console
+$ gcloud projects describe example-project --log-http
+```
+
+#### Everyday Tasks
+
+**SSH Through IAP**
+
+```console
+$ gcloud compute ssh example-vm --zone=europe-west4-a --tunnel-through-iap
+```
+
+**Forward a Port Through IAP**
+
+```console
+$ gcloud compute start-iap-tunnel example-vm 5432 --local-host-port=localhost:5432 --zone=europe-west4-a
+```
+
+**Copy a File to a Bucket**
+
+```console
+$ gcloud storage cp report.csv gs://example-bucket/reports/
+```
+
+**Preview a Sync**
+
+```console
+$ gcloud storage rsync ./site gs://example-bucket/site --recursive --dry-run
+```
+
+**Get GKE Credentials**
+
+```console
+$ gcloud container clusters get-credentials example-cluster --location=europe-west4 --project=example-project
+```
+
+**Set Up the Docker Helper**
+
+```console
+$ gcloud auth configure-docker europe-west4-docker.pkg.dev
+```
+
 ### Azure
 
 The full [Azure manual](/docs/azure/) explains each of these.
@@ -7904,6 +8466,238 @@ $ az lock delete --name <lock-name> --resource-group <resource-group>
 
 ```console
 $ az aks check-acr --name <cluster-name> --resource-group <resource-group> --acr <registry-name>.azurecr.io
+```
+
+### Azure CLI
+
+The full [Azure CLI manual](/docs/azure_cli/) explains each of these.
+
+#### Install and Pin
+
+**Pin a Version on apt**
+
+```console
+$ sudo apt-get install azure-cli=2.94.1-1~noble
+```
+
+**Hold the Package**
+
+```console
+$ sudo apt-mark hold azure-cli
+```
+
+**Install on macOS**
+
+```console
+$ brew install --cask azure-cli
+```
+
+**Pin a Version on Windows**
+
+```console
+$ winget install --exact --id Microsoft.AzureCLI --version 2.94.1
+```
+
+**Show CLI and Extension Versions**
+
+```console
+$ az version
+```
+
+**Install an Extension From a File**
+
+```console
+$ az extension add --source ./<extension-name>-<version>-py3-none-any.whl --yes
+```
+
+#### Sign In and Out
+
+**Sign In as a Person**
+
+```console
+$ az login
+```
+
+**Sign In Without a Browser**
+
+```console
+$ az login --use-device-code
+```
+
+**Sign In to One Tenant**
+
+```console
+$ az login --tenant <tenant-id>
+```
+
+**Sign In as a Managed Identity**
+
+```console
+$ az login --identity
+```
+
+**Sign In From CI With OIDC**
+
+```console
+$ az login --service-principal --username <client-id> --tenant <tenant-id> --federated-token "$ID_TOKEN"
+```
+
+**Sign In With a Certificate**
+
+```console
+$ az login --service-principal --username <client-id> --certificate ./sp.pem --tenant <tenant-id>
+```
+
+**Sign Out**
+
+```console
+$ az logout
+```
+
+#### Tenants and Subscriptions
+
+**Show the Active Context**
+
+```console
+$ az account show --query "{subscription:name, id:id, tenant:tenantId, identity:user.name}" --output table
+```
+
+**Set the Active Subscription**
+
+```console
+$ az account set --subscription <subscription-id>
+```
+
+**Aim One Command**
+
+```console
+$ az group list --subscription <subscription-id> --output table
+```
+
+**Refresh the Subscription List**
+
+```console
+$ az account list --refresh --output table
+```
+
+**Separate a Context**
+
+```console
+$ export AZURE_CONFIG_DIR="$HOME/.azure-prod"
+```
+
+#### Configuration and Help
+
+**Show All Settings**
+
+```console
+$ az config get
+```
+
+**Set a Folder Default**
+
+```console
+$ az config set defaults.group=rg-web --local
+```
+
+**Stop Runtime Extension Installs**
+
+```console
+$ az config set extension.use_dynamic_install=no
+```
+
+**Turn Off Telemetry**
+
+```console
+$ az config set core.collect_telemetry=false
+```
+
+**Help on a Command**
+
+```console
+$ az vm create --help
+```
+
+**Search for a Command**
+
+```console
+$ az find "storage account network rules"
+```
+
+#### Output and Scripting
+
+**One Bare Value**
+
+```console
+$ az group show --name rg-web --query location --output tsv
+```
+
+**Filter and Rename Fields**
+
+```console
+$ az vm list --resource-group rg-web --show-details --query "[?powerState=='VM running'].{Name:name, Size:hardwareProfile.vmSize}" --output table
+```
+
+**Act on Many IDs**
+
+```console
+$ az vm list --resource-group rg-web --show-details --query "[?powerState=='VM deallocated'].id" --output tsv | az vm start --ids @-
+```
+
+**Wait for Creation**
+
+```console
+$ az vm wait --resource-group rg-web --name vm-web-01 --created --timeout 1200
+```
+
+**Preview a Deployment**
+
+```console
+$ az deployment group what-if --resource-group rg-web --template-file main.bicep
+```
+
+**Lock a Resource Group**
+
+```console
+$ az lock create --name keep-rg-data --lock-type CanNotDelete --resource-group rg-data --notes "Holds production data"
+```
+
+#### Everyday Jobs and Raw APIs
+
+**Read a Secret Into a Variable**
+
+```console
+$ db_password="$(az keyvault secret show --vault-name <vault> --name db-password --query value --output tsv)"
+```
+
+**Upload a Folder to Blob Storage**
+
+```console
+$ az storage blob upload-batch --account-name <account> --destination <container> --source ./site --auth-mode login
+```
+
+**Get AKS Credentials**
+
+```console
+$ az aks get-credentials --resource-group rg-k8s --name aks-prod --file ~/.kube/aks-prod
+```
+
+**Sign In to a Registry**
+
+```console
+$ az acr login --name <registry>
+```
+
+**Call Resource Manager Directly**
+
+```console
+$ az rest --method get --url "/subscriptions/{subscriptionId}/resourcegroups?api-version=2021-04-01" --query "value[].name"
+```
+
+**Switch to Azure Government**
+
+```console
+$ az cloud set --name AzureUSGovernment
 ```
 
 ## Data and Storage

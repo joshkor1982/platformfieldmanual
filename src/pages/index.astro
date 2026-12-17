@@ -1,29 +1,13 @@
 ---
-// The front door: the >PFM_ lockup, then the library as category tiles.
+// The front door: the book, the ways in, and pfm in action.
 import '../styles/fonts.css';
 import '../styles/pro.css';
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import ThemeBoot from '../components/ThemeBoot.astro';
-import Cover from '../components/Cover.astro';
-import CategoryIcon from '../components/CategoryIcon.astro';
 import HeroDrift from '../components/HeroDrift.astro';
 import GlassBook from '../components/GlassBook.astro';
-import { loadCatalog } from '../lib/catalog';
-import { CATEGORIES } from '../lib/categories.mjs';
-
-const { modules } = await loadCatalog();
-const bySlug = new Map(modules.map((m) => [m.url.replace(/^\/docs\//, '').replace(/\/$/, ''), m]));
-const start = CATEGORIES.find((c) => c.featured);
-const tiles = CATEGORIES.filter((c) => !c.featured).map((c) => ({
-  ...c,
-  count: c.slugs.filter((s) => bySlug.has(s)).length,
-}));
-const library = { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: 'complete-field-manual' };
-const editions = [
-  { ...library, title: 'The Complete Field Manual', text: 'Every manual in one bound edition, in reading order, with a single index. The whole library offline.' },
-  { url: '/docs/command_bible/', pdf: '/field-manuals/command_bible.pdf', epub: '/field-manuals/epub/command_bible.epub', cover: 'command_bible', title: 'The Command Bible', text: 'The everyday commands from across the library, grouped by tool and topic, with the prose taken out. Look one up and run it.' },
-];
+import CliVideo from '../components/CliVideo.astro';
 
 const title = 'Platform Field Manual';
 const description = 'The field manual library for platform engineers: one manual per tool, organized by CNCF category, readable online or as PDFs.';
@@ -32,6 +16,10 @@ const description = 'The field manual library for platform engineers: one manual
 <html lang="en" class="pfm" data-theme="light">
   <head>
     <meta charset="utf-8" />
+    <script is:inline>
+      // The categories used to be on this page. Send old links to their new home.
+      if (location.hash === '#categories') location.replace('/library/');
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <ThemeBoot />
     <title>{title}</title>
@@ -51,56 +39,16 @@ const description = 'The field manual library for platform engineers: one manual
         <GlassBook />
         <h1>Built first for platform engineers at the edge.</h1>
         <div class="cta">
-          <a class="btn" href={library.url}>Read the Complete Edition</a>
-          <a class="btn" href="/manuals/">Browse All Manuals</a>
+          <a class="btn" href="/library/">Open the Library</a>
+          <a class="btn" href="/docs/complete/">Read the Complete Edition</a>
+          <a class="btn" href="/cli/">Download the CLI</a>
           <a class="btn" href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener"><svg class="btn-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6L12 17l-5.35 2.85 1-6L3.3 9.6l6-.9z"/></svg>Star on GitHub</a>
         </div>
       </section>
 
       <div class="page">
-        <section class="band" id="categories" aria-labelledby="catHeading">
-          <div class="band-head">
-            <h2 id="catHeading">Choose a Category</h2>
-            <span class="rule" aria-hidden="true"></span>
-            <a class="btn btn-small" href="/manuals/">View All {bySlug.size} Manuals</a>
-          </div>
-          {start && (
-            <div class="start-row">
-              <a class="tile tile-start" href={`/category/${start.key}/`}>
-                <CategoryIcon name={start.key} />
-                <h3>{start.title}</h3>
-                <p>{start.blurb}</p>
-              </a>
-            </div>
-          )}
-          <div class="tiles">
-            {tiles.map((t) => (
-              <a class="tile" href={`/category/${t.key}/`}>
-                <CategoryIcon name={t.key} />
-                <h3>{t.title}</h3>
-                <p>{t.blurb}</p>
-              </a>
-            ))}
-          </div>
-        </section>
-
-        <section class="band" aria-label="Complete editions">
-          <div class="editions">
-            {editions.map((e) => (
-              <div class="complete">
-                <Cover slug={e.cover} />
-                <div class="complete-text">
-                  <h3>{e.title}</h3>
-                  <p>{e.text}</p>
-                  <div class="complete-actions">
-                    <a class="btn btn-small" href={e.url} aria-label={`Read ${e.title} online`}>Read Online</a>
-                    <a class="btn btn-small" href={e.pdf} aria-label={`Download ${e.title} as a PDF`} download>Download PDF</a>
-                    <a class="btn btn-small" href={e.epub} aria-label={`Download ${e.title} as an EPUB`} download>Download EPUB</a>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+        <section class="band" aria-label="The library in your terminal">
+          <CliVideo />
         </section>
       </div>
     </main>

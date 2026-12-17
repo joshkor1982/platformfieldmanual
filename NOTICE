@@ -1,0 +1,18 @@
+Platform Field Manual
+Copyright 2026 joshkor1982
+https://platformfieldmanual.com
+
+The code in this repository is licensed under the Apache License 2.0 (LICENSE):
+the pfm program, the scripts, and the code of the site.
+
+The manuals are licensed under Creative Commons Attribution 4.0 International
+(LICENSE-MANUALS): their text, diagrams and covers, wherever they appear,
+including the PDFs, the EPUBs and the copy inside pfm.
+
+Neither license covers work that belongs to others:
+
+- Short passages quoted from other sources, which are credited where they appear.
+- Project names and logos, which are trademarks of their owners.
+- The fonts in public/fonts and .github/readme/fonts, which are under the SIL
+  Open Font License. Its text is beside them.
+- The libraries built into pfm. Run "pfm licenses" to read their notices.

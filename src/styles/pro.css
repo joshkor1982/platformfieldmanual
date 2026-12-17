@@ -299,7 +299,7 @@ body.pfm {
 .pfm section.band { padding: var(--space-7) 0; }
 .pfm section.band + section.band { border-top: 1px solid var(--line-soft); }
 .pfm .band-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); flex-wrap: wrap; }
-.pfm .band-head h2 {
+.pfm .band-head :is(h1, h2) {
   margin: 0; font-size: 23px; font-weight: 700; color: var(--fg-strong);
   letter-spacing: .005em; font-family: var(--font-display);
 }
@@ -537,7 +537,7 @@ body.pfm {
 }
 .docs-nav a { white-space: nowrap; }
 /* Tablet widths: keep the two main links and the theme switch. The logo leads to the rest. */
-@media (max-width: 1079px) { .docs-nav a:is([href='/#categories'], [href='/about/'], [href='/changelog/']) { display: none; } }
+@media (max-width: 1079px) { .docs-nav a:is([href='/library/'], [href='/cli/'], [href='/about/'], [href='/changelog/']) { display: none; } }
 @media (max-width: 920px) { .docs-nav a.nav-github { display: none; } }
 @media (max-width: 1300px) { .docs-nav { gap: 0; } .docs-nav a { padding-inline: 7px; font-size: 14px; } }
 .docs-nav a:hover { color: var(--fg-strong); background: var(--bg-hover); }

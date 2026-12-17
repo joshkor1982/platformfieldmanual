@@ -53,7 +53,7 @@ A typical structure looks like this:
 
 ## Set Up the `gcloud` CLI
 
-The Google Cloud CLI, `gcloud`, is how you work with a project from a terminal, and the rest of this manual uses it. This section installs it, signs it in, points it at a project, and runs the first commands you use to look around.
+The Google Cloud CLI, `gcloud`, is how you work with a project from a terminal, and the rest of this manual uses it. This section installs it, signs it in, points it at a project, and runs the first commands you use to look around. [The Google Cloud CLI manual](/docs/gcloud_cli/) covers the tool in depth: components, configurations, output, scripting and its errors.
 
 ### Install and Sign In
 

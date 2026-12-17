@@ -95,7 +95,7 @@ Most resources accept **tags**: key-value pairs such as `team=payments` or `env=
 
 ## Getting Started With the AWS CLI
 
-The AWS CLI (command line interface) is how you explore an account from a terminal, and the rest of this manual uses it. This section installs it, signs you in, and shows the commands you run every day.
+The AWS CLI (command line interface) is how you explore an account from a terminal, and the rest of this manual uses it. This section installs it, signs you in, and shows the commands you run every day. [The AWS CLI manual](/docs/aws_cli/) covers the tool in depth: pinning, profiles, output, scripting and its errors.
 
 ### Install and Check the CLI
 

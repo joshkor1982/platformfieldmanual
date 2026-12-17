@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 134 field manuals, one page per tool."
+description: "The online edition of all 138 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 134 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 138 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all 134 manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all 138 manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -21,6 +21,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) lists
 | ADRs and Design Docs | Record a technical decision so the next engineer knows what was decided, why, and when to decide again: write ADRs and design docs, compare options in a weighted table, supersede old decisions, and check the ADR folder in CI | [Read](/docs/adrs_design_docs/) | [Download](/field-manuals/adrs_design_docs.pdf) | [Download](/field-manuals/epub/adrs_design_docs.epub) |
 | Systems Engineering | Write requirements you can test, define interfaces between teams, choose between options with a weighted trade study, find failures early with FMEA, and verify, baseline and review a platform without drowning in documents | [Read](/docs/systems_engineering/) | [Download](/field-manuals/systems_engineering.pdf) | [Download](/field-manuals/epub/systems_engineering.epub) |
 | Command Bible | The everyday commands from every manual in the library, one line each under a label that says what it does, grouped by shelf and tool | [Read](/docs/command_bible/) | [Download](/field-manuals/command_bible.pdf) | [Download](/field-manuals/epub/command_bible.epub) |
+| PFM CLI | Install pfm, the whole library in one offline program, then search it in plain words, read, copy and run commands, and let scripts and coding agents use it | [Read](/docs/pfm_cli/) | [Download](/field-manuals/pfm_cli.pdf) | [Download](/field-manuals/epub/pfm_cli.epub) |
 
 ## Orchestration and Management
 
@@ -147,8 +148,11 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) lists
 | Manual | Covers | Online | PDF | EPUB |
 | --- | --- | --- | --- | --- |
 | AWS | AWS in plain words: how accounts, Regions and IAM fit together, the services you meet every week, the CLI, the bills that surprise you, and the same service on Google Cloud and Azure | [Read](/docs/aws/) | [Download](/field-manuals/aws.pdf) | [Download](/field-manuals/epub/aws.epub) |
+| AWS CLI | Install and pin AWS CLI version 2, sign in without stored keys, keep accounts apart, shape output with --query and jq, script it safely, and read its errors | [Read](/docs/aws_cli/) | [Download](/field-manuals/aws_cli.pdf) | [Download](/field-manuals/epub/aws_cli.epub) |
 | Google Cloud | Google Cloud in plain words: how projects, the resource hierarchy and IAM fit together, the services you meet every week, gcloud, the bills that surprise you, and the same service on AWS and Azure | [Read](/docs/gcp/) | [Download](/field-manuals/gcp.pdf) | [Download](/field-manuals/epub/gcp.epub) |
+| Google Cloud CLI | Install and pin gcloud, sign in without keys, keep projects apart with configurations, find any command, shape output for scripts, and recognize the errors you will meet | [Read](/docs/gcloud_cli/) | [Download](/field-manuals/gcloud_cli.pdf) | [Download](/field-manuals/epub/gcloud_cli.epub) |
 | Azure | Microsoft Azure in plain words: how tenants, subscriptions, resource groups and RBAC fit together, the services you meet every week, the az CLI, the bills that surprise you, and the same service on AWS and Google Cloud | [Read](/docs/azure/) | [Download](/field-manuals/azure.pdf) | [Download](/field-manuals/epub/azure.epub) |
+| Azure CLI | Install, pin and sign in to the az command line, keep tenants and subscriptions apart, find any command, shape output with JMESPath for scripts, and recognize the failures you meet in a terminal and in CI | [Read](/docs/azure_cli/) | [Download](/field-manuals/azure_cli.pdf) | [Download](/field-manuals/epub/azure_cli.epub) |
 
 ## Data and Storage
 

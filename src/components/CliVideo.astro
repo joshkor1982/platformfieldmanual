@@ -1,0 +1,54 @@
+---
+// The pfm demo, in the colors of the page. scripts/build_cli_video.py records
+// it. It loads when it is about to be seen, plays without sound, and has a pause
+// button. Readers who ask for reduced motion see the still until they press play.
+---
+<figure class="cli-video">
+  <video muted loop playsinline preload="none" width="1440" height="1026" poster="/videos/pfm-light.png"
+    aria-label="pfm in a terminal: a Kubernetes rollout is stuck. The problems list leads to the fix, a command shows that the image tag does not exist, a search finds the rollback, and the app recovers."></video>
+  <button type="button" class="btn btn-small" style="visibility: hidden">Pause</button>
+</figure>
+
+<style>
+  .cli-video { max-width: 900px; margin: 0 auto; text-align: center; }
+  .cli-video video {
+    display: block; width: 100%; height: auto; aspect-ratio: 1440 / 1026; box-sizing: border-box;
+    border: 1px solid var(--line-color); border-radius: 14px; background: var(--bg-page);
+    box-shadow: 0 18px 44px rgb(10 16 23 / .16);
+  }
+  .cli-video button { margin-top: 18px; }
+</style>
+
+<script>
+  for (const figure of document.querySelectorAll<HTMLElement>('.cli-video')) {
+    const video = figure.querySelector('video')!;
+    const button = figure.querySelector('button')!;
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    let wanted = !still.matches; // the reader's choice, kept while the video is off screen
+    let seen = false;
+
+    const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+    const play = () => { if (wanted && seen) video.play().catch(() => {}); else video.pause(); };
+    const load = () => {
+      const at = video.currentTime;
+      video.poster = `/videos/pfm-${theme()}.png`;
+      if (!seen) return;
+      video.src = `/videos/pfm-${theme()}.mp4`;
+      video.currentTime = at;
+      play();
+    };
+    const label = () => { button.textContent = wanted ? 'Pause' : 'Play'; };
+
+    button.style.visibility = 'visible';
+    button.addEventListener('click', () => { wanted = !wanted; label(); play(); });
+    still.addEventListener('change', () => { wanted = !still.matches; label(); play(); });
+    new MutationObserver(load).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    new IntersectionObserver(([entry]) => {
+      const first = entry.isIntersecting && !video.src;
+      seen = entry.isIntersecting;
+      if (first) load(); else play();
+    }, { rootMargin: '120px' }).observe(video);
+    label();
+    load();
+  }
+</script>

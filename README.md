@@ -1,21 +1,25 @@
 <div align="center">
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/header-dark.svg?v=6"/><img src=".github/readme/header-light.svg?v=6" width="100%" alt="Platform Field Manual: built first for platform engineers at the edge"/></picture>
+<a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/header-dark.svg"/><img src=".github/readme/header-light.svg" width="100%" alt="Platform Field Manual. Built first for platform engineers at the edge."/></picture></a>
 
-<a href="https://platformfieldmanual.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-site-dark.svg?v=6"/><img src=".github/readme/chip-site-light.svg?v=6" alt="Visit the Site"/></picture></a>
-<a href="https://platformfieldmanual.com/manuals/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-library-dark.svg?v=9"/><img src=".github/readme/chip-library-light.svg?v=9" alt="Browse All Manuals"/></picture></a>
-<a href="https://platformfieldmanual.com/resources/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-resources-dark.svg?v=1"/><img src=".github/readme/chip-resources-light.svg?v=1" alt="Cool Resources"/></picture></a>
-<a href="https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-pdf-dark.svg?v=6"/><img src=".github/readme/chip-pdf-light.svg?v=6" alt="The Complete Field Manual PDF"/></picture></a>
-<a href="https://platformfieldmanual.com/field-manuals/epub/complete.epub"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-epub-dark.svg?v=6"/><img src=".github/readme/chip-epub-light.svg?v=6" alt="The Complete Field Manual EPUB"/></picture></a>
+<a href="https://platformfieldmanual.com/library/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-library-dark.svg"/><img src=".github/readme/button-library-light.svg" alt="Open the Library"/></picture></a>
+&nbsp;
+<a href="https://platformfieldmanual.com/docs/complete/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-complete-dark.svg"/><img src=".github/readme/button-complete-light.svg" alt="Read the Complete Edition"/></picture></a>
+&nbsp;
+<a href="https://platformfieldmanual.com/cli/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-cli-dark.svg"/><img src=".github/readme/button-cli-light.svg" alt="Download the CLI"/></picture></a>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/library-dark.svg?v=12"/><img src=".github/readme/library-light.svg?v=12" width="100%" alt="134 field manuals in 17 categories, readable online, as PDFs and as EPUBs, every book built in CI"/></picture>
+<a href="https://platformfieldmanual.com/cli/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/pfm-dark.gif"/><img src=".github/readme/pfm-light.gif" width="820" alt="pfm, the library in a terminal: a stuck Kubernetes rollout is looked up, diagnosed and rolled back"/></picture></a>
 
 </div>
 
-Source for [platformfieldmanual.com](https://platformfieldmanual.com): one terse,
-version-checked field manual per tool, written for platform engineers who work where
-the network is slow, hostile, or gone. New here? Start with the
+One short, checked field manual per tool, for platform engineers who work where the
+network is slow, closed or gone. Read them at
+[platformfieldmanual.com](https://platformfieldmanual.com), carry them as PDFs and EPUBs,
+or take the whole library offline as one terminal program, `pfm`. New here? Start with the
 [Platform Engineering manual](https://platformfieldmanual.com/docs/platform_engineering/).
+
+This repository holds the manuals, the site and [the source of `pfm`](cli/). To report a
+vulnerability, see [the security policy](SECURITY.md).
 
 ## How It Builds
 
@@ -58,6 +62,17 @@ Tag the edition and push the tag:
 git tag -s v1.1.0 -m "Edition 1.1.0" && git push origin v1.1.0
 ```
 
+The pictures above are drawn by scripts. After you change the site's look or `pfm`'s
+screens, draw them again with `npm run render:readme` and
+`python3 scripts/build_cli_video.py`.
+
+## License
+
+The code is under the [Apache License 2.0](LICENSE). The manuals are under [Creative Commons
+Attribution 4.0](LICENSE-MANUALS): share and adapt them for any purpose, with credit.
+Quoted passages, project names and logos belong to their owners. [NOTICE](NOTICE) has the
+details.
+
 ## Run It Locally
 
 Install the dependencies:
@@ -81,12 +96,13 @@ python3 scripts/build_pdfs.py kubernetes
 ## Layout
 
 ```
-src/pages/              home, category shelves, the all manuals page
+src/pages/              front page, library, CLI page, category shelves
 src/content/docs/       the manuals, about
 src/editions/           the complete edition, source of its PDF and EPUB
 src/lib/categories.mjs  categories and slugs, the single source of truth
 src/styles/             design tokens and page styles
-scripts/                book pipeline: covers, PDFs, EPUBs, these README panels, brand
+scripts/                book pipeline: covers, PDFs, EPUBs, the pfm demo, this README's pictures
+cli/                    pfm, the library as a terminal program
 public/field-manuals/   cover art; PDFs and EPUBs are CI-built, not tracked
 .github/workflows/      build the books, build the site, deploy Pages
 ```

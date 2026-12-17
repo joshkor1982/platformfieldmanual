@@ -1,0 +1,130 @@
+---
+// Download pfm, the library as a terminal program, and its manual.
+import '../styles/fonts.css';
+import '../styles/pro.css';
+import PageHead from '../components/PageHead.astro';
+import SiteNav from '../components/SiteNav.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import CategoryIcon from '../components/CategoryIcon.astro';
+import CliVideo from '../components/CliVideo.astro';
+import CopyLine from '../components/CopyLine.astro';
+import Cover from '../components/Cover.astro';
+
+// The release workflow attaches these files to every edition, under these names.
+const latest = 'https://github.com/joshkor1982/platformfieldmanual/releases/latest';
+const downloads = [
+  { title: 'Mac, Apple Silicon', text: 'M1 and newer', file: 'pfm-macos-arm64.tar.gz' },
+  { title: 'Mac, Intel', text: 'Macs from before the M1', file: 'pfm-macos-intel.tar.gz' },
+  { title: 'Linux, x86-64', text: 'Most PCs and servers', file: 'pfm-linux-amd64.tar.gz' },
+  { title: 'Linux, ARM', text: 'Raspberry Pi, Jetson and ARM servers', file: 'pfm-linux-arm64.tar.gz' },
+  { title: 'Windows', text: '64-bit, in Windows Terminal', file: 'pfm-windows-amd64.zip' },
+];
+const uses = [
+  { icon: 'p-search', title: 'Find', text: 'Press s and say what you need in plain words. Typing slips are fine.' },
+  { icon: 'p-book', title: 'Read', text: 'Press enter to open the answer in its manual, at the right section.' },
+  { icon: 'p-note', title: 'Copy', text: 'Press c to copy the command and use it somewhere else.' },
+  { icon: 'linux', title: 'Run', text: 'Press r. Fill in the blanks, check the line, then it runs on your computer.' },
+  { icon: 'p-siren', title: 'Fix', text: 'Press 4 for what goes wrong, from every manual, and how to fix it.' },
+  { icon: 'p-box', title: 'Install', text: 'Press 5 for handy tools, then r to install one. The list works offline; installing needs a connection.' },
+];
+const get = (file) => `curl -fsSL ${latest}/download/${file} | tar -xz`;
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <PageHead title="PFM CLI | Platform Field Manual" description="The whole library in one offline program: search, read, copy and run commands in your terminal. For Mac, Linux and Windows." />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <section class="band" aria-labelledby="cliHeading">
+          <div class="band-head">
+            <h1 id="cliHeading">The Library in Your Terminal</h1>
+            <span class="rule" aria-hidden="true"></span>
+            <a class="btn btn-small" href="#download">Download</a>
+          </div>
+          <p class="band-sub">pfm is one file with every manual and command inside. It works offline.</p>
+          <CliVideo />
+        </section>
+
+        <section class="band" id="download" aria-labelledby="downloadHeading">
+          <div class="band-head">
+            <h2 id="downloadHeading">Download</h2>
+            <span class="rule" aria-hidden="true"></span>
+            <a class="btn btn-small" href={latest} rel="noopener">All Files and Checksums</a>
+          </div>
+          <div class="tiles downloads">
+            {downloads.map((d) => (
+              <a class="tile" href={`${latest}/download/${d.file}`}>
+                <CategoryIcon name="linux" />
+                <h3>{d.title}</h3>
+                <p>{d.text}</p>
+              </a>
+            ))}
+          </div>
+        </section>
+
+        <section class="band" aria-labelledby="installHeading">
+          <div class="band-head">
+            <h2 id="installHeading">Install</h2>
+            <span class="rule" aria-hidden="true"></span>
+          </div>
+          <p>On a Mac with Apple silicon, download and unpack it in one step. A Mac blocks a copy that a browser downloaded until you allow it in System Settings, so this way is easier:</p>
+          <CopyLine command={get('pfm-macos-arm64.tar.gz')} />
+          <p>On Linux, x86-64:</p>
+          <CopyLine command={get('pfm-linux-amd64.tar.gz')} />
+          <p>Then make it available from any directory:</p>
+          <CopyLine command="sudo mv pfm /usr/local/bin/" />
+          <p>Open it:</p>
+          <CopyLine command="pfm" />
+        </section>
+
+        <section class="band" aria-labelledby="useHeading">
+          <div class="band-head">
+            <h2 id="useHeading">Use It</h2>
+            <span class="rule" aria-hidden="true"></span>
+          </div>
+          <div class="uses">
+            {uses.map((u) => (
+              <div>
+                <CategoryIcon name={u.icon} />
+                <h3>{u.title}</h3>
+                <p>{u.text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section class="band" aria-labelledby="docsHeading">
+          <div class="band-head">
+            <h2 id="docsHeading">Documentation</h2>
+            <span class="rule" aria-hidden="true"></span>
+          </div>
+          <div class="complete">
+            <Cover slug="pfm_cli" />
+            <div class="complete-text">
+              <h3>PFM CLI Field Manual</h3>
+              <p>The pocket guide to pfm: install it, find anything, run commands safely, and use it from scripts and coding agents.</p>
+              <div class="complete-actions">
+                <a class="btn btn-small" href="/docs/pfm_cli/" aria-label="Read the PFM CLI Field Manual online">Read Online</a>
+                <a class="btn btn-small" href="/field-manuals/pfm_cli.pdf" aria-label="Download the PFM CLI Field Manual as a PDF" download>Download PDF</a>
+                <a class="btn btn-small" href="/field-manuals/epub/pfm_cli.epub" aria-label="Download the PFM CLI Field Manual as an EPUB" download>Download EPUB</a>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+  </body>
+</html>
+
+<style>
+  .band > p { margin: 0; color: var(--fg-body); max-width: 760px; }
+  .band > .band-sub { color: var(--fg-muted); margin-bottom: var(--space-5); }
+  .tiles.downloads { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .uses { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 26px 28px; }
+  .uses h3 { margin: 10px 0 4px; font-family: var(--font-display); font-size: 18px; color: var(--fg-strong); }
+  .uses p { margin: 0; font-size: 14.5px; color: var(--fg-muted); }
+</style>

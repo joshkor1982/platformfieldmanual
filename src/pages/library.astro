@@ -1,0 +1,78 @@
+---
+// The library: every category as a tile, then the two complete editions.
+import '../styles/fonts.css';
+import '../styles/pro.css';
+import PageHead from '../components/PageHead.astro';
+import SiteNav from '../components/SiteNav.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import Cover from '../components/Cover.astro';
+import CategoryIcon from '../components/CategoryIcon.astro';
+import { loadCatalog } from '../lib/catalog';
+import { CATEGORIES } from '../lib/categories.mjs';
+
+const { modules } = await loadCatalog();
+const start = CATEGORIES.find((c) => c.featured);
+const tiles = CATEGORIES.filter((c) => !c.featured);
+const editions = [
+  { url: '/docs/complete/', pdf: '/field-manuals/complete-field-manual.pdf', epub: '/field-manuals/epub/complete.epub', cover: 'complete-field-manual', title: 'The Complete Field Manual', text: 'Every manual in one bound edition, in reading order, with a single index. The whole library offline.' },
+  { url: '/docs/command_bible/', pdf: '/field-manuals/command_bible.pdf', epub: '/field-manuals/epub/command_bible.epub', cover: 'command_bible', title: 'The Command Bible', text: 'The everyday commands from across the library, grouped by tool and topic, with the prose taken out. Look one up and run it.' },
+];
+---
+<!doctype html>
+<html lang="en" class="pfm" data-theme="light">
+  <head>
+    <PageHead title="Library | Platform Field Manual" description="Every field manual by category, readable online, as PDFs and as EPUBs." />
+  </head>
+  <body class="pfm">
+    <SiteNav />
+    <main id="main">
+      <div class="page">
+        <section class="band" id="categories" aria-labelledby="catHeading">
+          <div class="band-head">
+            <h1 id="catHeading">Choose a Category</h1>
+            <span class="rule" aria-hidden="true"></span>
+            <a class="btn btn-small" href="/manuals/">View All {modules.length} Manuals</a>
+          </div>
+          {start && (
+            <div class="start-row">
+              <a class="tile tile-start" href={`/category/${start.key}/`}>
+                <CategoryIcon name={start.key} />
+                <h3>{start.title}</h3>
+                <p>{start.blurb}</p>
+              </a>
+            </div>
+          )}
+          <div class="tiles">
+            {tiles.map((t) => (
+              <a class="tile" href={`/category/${t.key}/`}>
+                <CategoryIcon name={t.key} />
+                <h3>{t.title}</h3>
+                <p>{t.blurb}</p>
+              </a>
+            ))}
+          </div>
+        </section>
+
+        <section class="band" aria-label="Complete editions">
+          <div class="editions">
+            {editions.map((e) => (
+              <div class="complete">
+                <Cover slug={e.cover} />
+                <div class="complete-text">
+                  <h3>{e.title}</h3>
+                  <p>{e.text}</p>
+                  <div class="complete-actions">
+                    <a class="btn btn-small" href={e.url} aria-label={`Read ${e.title} online`}>Read Online</a>
+                    <a class="btn btn-small" href={e.pdf} aria-label={`Download ${e.title} as a PDF`} download>Download PDF</a>
+                    <a class="btn btn-small" href={e.epub} aria-label={`Download ${e.title} as an EPUB`} download>Download EPUB</a>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </main>
+    <SiteFooter />
+  </body>
+</html>
