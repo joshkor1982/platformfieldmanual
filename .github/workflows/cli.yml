@@ -83,7 +83,7 @@ jobs:
         env:
           NAME: ${{ matrix.name }}
         run: |
-          if [ "$NAME" = windows-amd64 ]; then unzip -q "pfm-$NAME.zip"; else tar -xzf "pfm-$NAME.tar.gz"; fi
+          if [ "$NAME" = windows-amd64 ]; then pwsh -Command "Expand-Archive pfm-$NAME.zip ."; else tar -xzf "pfm-$NAME.tar.gz"; fi
           ./pfm --version
           ./pfm search restart a deployment | grep -F 'kubectl rollout restart'
           ./pfm problems image will not pull | grep -F 'ImagePullBackOff'
