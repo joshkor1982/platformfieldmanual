@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 134 field manuals in one volume, grouped by category."
+description: "All 138 field manuals in one volume, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,7 +9,7 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 134 field manuals in one volume, grouped the same way the library is organized. Each manual is its own section under its category; search the book to jump straight to a command.
+All 138 field manuals in one volume, grouped the same way the library is organized. Each manual is its own section under its category; search the book to jump straight to a command.
 
 ## Contents
 
@@ -22,6 +22,7 @@ All 134 field manuals in one volume, grouped the same way the library is organiz
 - [Architecture Decisions: ADRs and Design Docs Field Manual](#architecture-decisions-adrs-and-design-docs-field-manual)
 - [Systems Engineering for Platform Engineers Field Manual](#systems-engineering-for-platform-engineers-field-manual)
 - [Command Bible Field Manual](#command-bible-field-manual)
+- [PFM CLI Field Manual](#pfm-cli-field-manual)
 
 **Orchestration and Management**
 
@@ -130,8 +131,11 @@ All 134 field manuals in one volume, grouped the same way the library is organiz
 **Cloud Providers**
 
 - [AWS Field Manual](#aws-field-manual)
+- [AWS CLI Field Manual](#aws-cli-field-manual)
 - [Google Cloud Field Manual](#google-cloud-field-manual)
+- [Google Cloud CLI Field Manual](#google-cloud-cli-field-manual)
 - [Azure Field Manual](#azure-field-manual)
+- [Azure CLI Field Manual](#azure-cli-field-manual)
 
 **Data and Storage**
 
@@ -4366,7 +4370,7 @@ $ python3 scripts/fmea.py systems/fmea_backup.csv
 
 #### About This Manual
 
-This manual is the library with the prose taken out: 1,688 everyday commands from 128 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
+This manual is the library with the prose taken out: 1,810 everyday commands from 132 manuals, each under a short label that says what it does. It is for the moment you know what you need to do and want the exact command, whether that is pinging a host, following a pod's logs or undoing a commit. It leaves out the why, the setup and the rare cases; each tool's section links its full manual, which explains every command here and covers the rest.
 
 Every command is taken from its tool's manual, which names the version it was written against and the date it was checked against the official documentation. This collection matches the library's edition 1.8.0, verified against those manuals on 2026-12-16. You need a shell; [the Shell and Coreutils manual](/docs/shell_coreutils/) covers one.
 
@@ -4484,6 +4488,68 @@ $ git log -1 --format=%cs -- docs/adr/<file>.md
 
 ```console
 $ ls docs/adr | cut -c1-4 | sort | uniq -d
+```
+
+##### PFM CLI
+
+The full [PFM CLI manual](/docs/pfm_cli/) explains each of these.
+
+###### Open and Update
+
+**Open the Library**
+
+```console
+$ pfm
+```
+
+**Open in Light Colors**
+
+```console
+$ pfm --theme light
+```
+
+**Show the Edition**
+
+```console
+$ pfm --version
+```
+
+###### Find and Print
+
+**Search Commands and Pages**
+
+```console
+$ pfm search rotate certificates
+```
+
+**Search Only Commands**
+
+```console
+$ pfm commands rollout restart
+```
+
+**List a Manual's Sections**
+
+```console
+$ pfm contents kubernetes
+```
+
+**Print One Section**
+
+```console
+$ pfm show kubernetes --section "Pod Stuck Terminating"
+```
+
+**Read a Whole Manual in a Pager**
+
+```console
+$ pfm show helm | less
+```
+
+**Get the Best Command as Plain Text**
+
+```console
+$ pfm commands rollout restart --json | jq -r '.[0].command'
 ```
 
 #### Orchestration and Management
@@ -12074,6 +12140,244 @@ Warning: Marks the skipped resource as rolled back without reverting it, which c
 $ aws cloudformation continue-update-rollback --stack-name <stack> --resources-to-skip <logical-resource-id>
 ```
 
+##### AWS CLI
+
+The full [AWS CLI manual](/docs/aws_cli/) explains each of these.
+
+###### Install and Update
+
+**Download the Linux Package**
+
+```console
+$ curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip
+```
+
+**Verify the Package Signature**
+
+```console
+$ gpg --verify awscliv2.sig awscliv2.zip
+```
+
+**Install on Linux**
+
+```console
+$ sudo ./aws/install
+```
+
+**Show the Version**
+
+```console
+$ aws --version
+```
+
+**Update an Official Install**
+
+```console
+$ aws update
+```
+
+**Run a Pinned Container Image**
+
+```console
+$ docker run --rm public.ecr.aws/aws-cli/aws-cli:2.44.2 --version
+```
+
+###### Sign In and Out
+
+**Create an Identity Center Profile**
+
+```console
+$ aws configure sso
+```
+
+**Sign In With Identity Center**
+
+```console
+$ aws sso login --profile dev
+```
+
+**Sign In From a Remote Shell**
+
+```console
+$ aws sso login --profile dev --use-device-code
+```
+
+**Sign In With Console Credentials**
+
+```console
+$ aws login --profile console-dev
+```
+
+**Export Credentials for Another Tool**
+
+```console
+$ aws configure export-credentials --profile dev --format env
+```
+
+**Sign Out of Identity Center**
+
+```console
+$ aws sso logout
+```
+
+**Sign Out of Console Sessions**
+
+```console
+$ aws logout --all
+```
+
+###### Check Identity and Settings
+
+**Show Who You Are**
+
+```console
+$ aws sts get-caller-identity
+```
+
+**Print the Account Number**
+
+```console
+$ aws sts get-caller-identity --query Account --output text
+```
+
+**Show Where Settings Come From**
+
+```console
+$ aws configure list
+```
+
+**List Profiles**
+
+```console
+$ aws configure list-profiles
+```
+
+**Set a Profile Region**
+
+```console
+$ aws configure set region eu-west-1 --profile dev
+```
+
+###### Find Commands and Shape Output
+
+**Read Help for One Operation**
+
+```console
+$ aws ec2 describe-instances help
+```
+
+**List Help Topics**
+
+```console
+$ aws help topics
+```
+
+**Filter at AWS**
+
+```console
+$ aws ec2 describe-instances --filters Name=tag:env,Values=dev Name=instance-state-name,Values=running
+```
+
+**Pick Fields Into a Table**
+
+```console
+$ aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType]' --output table
+```
+
+**List Running Instance IDs**
+
+```console
+$ aws ec2 describe-instances --query "Reservations[].Instances[?State.Name=='running'][].InstanceId" --output text
+```
+
+**Find Your Newest Image**
+
+```console
+$ aws ec2 describe-images --owners self --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text
+```
+
+###### Script and Wait
+
+**Wait for an Instance to Run**
+
+```console
+$ aws ec2 wait instance-running --instance-ids i-0123456789abcdef0
+```
+
+**Generate an Input Template**
+
+```console
+$ aws ec2 run-instances --generate-cli-skeleton yaml-input > run.yaml
+```
+
+**Run From an Input File**
+
+```console
+$ aws ec2 run-instances --cli-input-yaml file://run.yaml
+```
+
+**Check Permission Without Acting**
+
+```console
+$ aws ec2 terminate-instances --instance-ids i-0123456789abcdef0 --dry-run
+```
+
+**Print Errors as JSON**
+
+```console
+$ aws s3api head-object --bucket amzn-s3-demo-bucket --key missing.txt --cli-error-format json
+```
+
+**Write a Debug Log**
+
+```console
+$ aws s3 ls --debug 2> debug.txt
+```
+
+###### Everyday Tasks
+
+**Preview a Sync to S3**
+
+```console
+$ aws s3 sync ./site s3://amzn-s3-demo-bucket/site --dryrun
+```
+
+**Create a Download Link**
+
+```console
+$ aws s3 presign s3://amzn-s3-demo-bucket/reports/report.csv --expires-in 3600
+```
+
+**Follow a Log Group**
+
+```console
+$ aws logs tail /aws/lambda/<function-name> --since 1h --follow --format short
+```
+
+**Read a Secret**
+
+```console
+$ aws secretsmanager get-secret-value --secret-id prod/db --query SecretString --output text
+```
+
+**Add an EKS Cluster to kubeconfig**
+
+```console
+$ aws eks update-kubeconfig --name <cluster-name> --region eu-west-1 --alias dev-cluster
+```
+
+**Log Docker In to ECR**
+
+```console
+$ aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin 111122223333.dkr.ecr.eu-west-1.amazonaws.com
+```
+
+**Open a Shell on an Instance**
+
+```console
+$ aws ssm start-session --target i-0123456789abcdef0
+```
+
 ##### Google Cloud
 
 The full [Google Cloud manual](/docs/gcp/) explains each of these.
@@ -12174,6 +12478,268 @@ $ gcloud projects add-iam-policy-binding <project-id> --member="user:<email>" --
 $ gcloud services enable compute.googleapis.com
 ```
 
+##### Google Cloud CLI
+
+The full [Google Cloud CLI manual](/docs/gcloud_cli/) explains each of these.
+
+###### Install and Update
+
+**Show Version and Components**
+
+```console
+$ gcloud version
+```
+
+**Move to an Exact Version**
+
+```console
+$ gcloud components update --version 596.0.0
+```
+
+**Stop Update Checks Machine-Wide**
+
+```console
+$ gcloud config set component_manager/disable_update_check true --installation
+```
+
+**Add Beta Commands and the GKE Plugin**
+
+```console
+$ gcloud components install beta gke-gcloud-auth-plugin
+```
+
+**Pin the APT Package**
+
+```console
+$ sudo apt-get update && sudo apt-get install google-cloud-cli=596.0.0-0
+```
+
+###### Sign In and Credentials
+
+**Sign In the CLI**
+
+```console
+$ gcloud auth login
+```
+
+**Sign In Without a Local Browser**
+
+```console
+$ gcloud auth login --no-browser
+```
+
+**Sign In Code and Terraform (ADC)**
+
+```console
+$ gcloud auth application-default login
+```
+
+**Test ADC**
+
+```console
+$ gcloud auth application-default print-access-token
+```
+
+**Sign In From a Credential File**
+
+```console
+$ gcloud auth login --cred-file=gcp-credentials.json
+```
+
+**Revoke Every Stored Account**
+
+Warning: Signs out every stored account on this machine.
+
+```console
+$ gcloud auth revoke --all
+```
+
+**Revoke and Delete ADC**
+
+Warning: Local code and Terraform lose their sign-in.
+
+```console
+$ gcloud auth application-default revoke
+```
+
+###### Impersonation and CI
+
+**Impersonate for One Command**
+
+```console
+$ gcloud storage buckets list --impersonate-service-account=deployer@example-project.iam.gserviceaccount.com
+```
+
+**Impersonate by Default**
+
+```console
+$ gcloud config set auth/impersonate_service_account deployer@example-project.iam.gserviceaccount.com
+```
+
+**Write an Impersonated ADC File**
+
+```console
+$ gcloud auth application-default login --impersonate-service-account deployer@example-project.iam.gserviceaccount.com
+```
+
+**Create a Federation Credential File**
+
+```console
+$ gcloud iam workload-identity-pools create-cred-config projects/123456789/locations/global/workloadIdentityPools/ci-pool/providers/ci-provider --credential-source-file=/run/ci/oidc-token --output-file=gcp-credentials.json
+```
+
+###### Configurations and Projects
+
+**Create a Configuration**
+
+```console
+$ gcloud config configurations create prod
+```
+
+**List Configurations**
+
+```console
+$ gcloud config configurations list
+```
+
+**Show Effective Settings**
+
+```console
+$ gcloud config list
+```
+
+**Pick a Configuration for This Shell**
+
+```console
+$ export CLOUDSDK_ACTIVE_CONFIG_NAME=dev
+```
+
+**Set the Quota Project**
+
+```console
+$ gcloud config set billing/quota_project example-project
+```
+
+**Set the ADC Quota Project**
+
+```console
+$ gcloud auth application-default set-quota-project example-project
+```
+
+**List Set CLOUDSDK Variables by Name**
+
+```console
+$ env | grep -o '^CLOUDSDK_[A-Z_]*'
+```
+
+###### Help and Output
+
+**Search All Help Offline**
+
+```console
+$ gcloud help -- iap tunnel
+```
+
+**Read Filter Syntax**
+
+```console
+$ gcloud topic filters
+```
+
+**Find a Resource's Field Names**
+
+```console
+$ gcloud compute instances list --limit=1 --format=json
+```
+
+**Table With Short Zone Names**
+
+```console
+$ gcloud compute instances list --format="table(name, zone.basename(), status)"
+```
+
+**List Unattached Disks**
+
+```console
+$ gcloud compute disks list --filter="-users:*" --format="table(name, zone.basename(), sizeGb)"
+```
+
+**List Project Owners**
+
+```console
+$ gcloud projects get-iam-policy example-project --flatten="bindings[].members" --filter="bindings.role=roles/owner" --format="value(bindings.members)"
+```
+
+###### Scripting
+
+**Turn Off Prompts for a Job**
+
+```console
+$ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+```
+
+**Enable APIs Without Waiting**
+
+```console
+$ gcloud services enable container.googleapis.com artifactregistry.googleapis.com --async
+```
+
+**Wait for a Service Operation**
+
+```console
+$ gcloud services operations wait operations/<operation-id>
+```
+
+**Create a VM From a Flags File**
+
+```console
+$ gcloud compute instances create example-vm --flags-file=vm-flags.yaml
+```
+
+**Show HTTP Traffic**
+
+```console
+$ gcloud projects describe example-project --log-http
+```
+
+###### Everyday Tasks
+
+**SSH Through IAP**
+
+```console
+$ gcloud compute ssh example-vm --zone=europe-west4-a --tunnel-through-iap
+```
+
+**Forward a Port Through IAP**
+
+```console
+$ gcloud compute start-iap-tunnel example-vm 5432 --local-host-port=localhost:5432 --zone=europe-west4-a
+```
+
+**Copy a File to a Bucket**
+
+```console
+$ gcloud storage cp report.csv gs://example-bucket/reports/
+```
+
+**Preview a Sync**
+
+```console
+$ gcloud storage rsync ./site gs://example-bucket/site --recursive --dry-run
+```
+
+**Get GKE Credentials**
+
+```console
+$ gcloud container clusters get-credentials example-cluster --location=europe-west4 --project=example-project
+```
+
+**Set Up the Docker Helper**
+
+```console
+$ gcloud auth configure-docker europe-west4-docker.pkg.dev
+```
+
 ##### Azure
 
 The full [Azure manual](/docs/azure/) explains each of these.
@@ -12260,6 +12826,238 @@ $ az lock delete --name <lock-name> --resource-group <resource-group>
 
 ```console
 $ az aks check-acr --name <cluster-name> --resource-group <resource-group> --acr <registry-name>.azurecr.io
+```
+
+##### Azure CLI
+
+The full [Azure CLI manual](/docs/azure_cli/) explains each of these.
+
+###### Install and Pin
+
+**Pin a Version on apt**
+
+```console
+$ sudo apt-get install azure-cli=2.94.1-1~noble
+```
+
+**Hold the Package**
+
+```console
+$ sudo apt-mark hold azure-cli
+```
+
+**Install on macOS**
+
+```console
+$ brew install --cask azure-cli
+```
+
+**Pin a Version on Windows**
+
+```console
+$ winget install --exact --id Microsoft.AzureCLI --version 2.94.1
+```
+
+**Show CLI and Extension Versions**
+
+```console
+$ az version
+```
+
+**Install an Extension From a File**
+
+```console
+$ az extension add --source ./<extension-name>-<version>-py3-none-any.whl --yes
+```
+
+###### Sign In and Out
+
+**Sign In as a Person**
+
+```console
+$ az login
+```
+
+**Sign In Without a Browser**
+
+```console
+$ az login --use-device-code
+```
+
+**Sign In to One Tenant**
+
+```console
+$ az login --tenant <tenant-id>
+```
+
+**Sign In as a Managed Identity**
+
+```console
+$ az login --identity
+```
+
+**Sign In From CI With OIDC**
+
+```console
+$ az login --service-principal --username <client-id> --tenant <tenant-id> --federated-token "$ID_TOKEN"
+```
+
+**Sign In With a Certificate**
+
+```console
+$ az login --service-principal --username <client-id> --certificate ./sp.pem --tenant <tenant-id>
+```
+
+**Sign Out**
+
+```console
+$ az logout
+```
+
+###### Tenants and Subscriptions
+
+**Show the Active Context**
+
+```console
+$ az account show --query "{subscription:name, id:id, tenant:tenantId, identity:user.name}" --output table
+```
+
+**Set the Active Subscription**
+
+```console
+$ az account set --subscription <subscription-id>
+```
+
+**Aim One Command**
+
+```console
+$ az group list --subscription <subscription-id> --output table
+```
+
+**Refresh the Subscription List**
+
+```console
+$ az account list --refresh --output table
+```
+
+**Separate a Context**
+
+```console
+$ export AZURE_CONFIG_DIR="$HOME/.azure-prod"
+```
+
+###### Configuration and Help
+
+**Show All Settings**
+
+```console
+$ az config get
+```
+
+**Set a Folder Default**
+
+```console
+$ az config set defaults.group=rg-web --local
+```
+
+**Stop Runtime Extension Installs**
+
+```console
+$ az config set extension.use_dynamic_install=no
+```
+
+**Turn Off Telemetry**
+
+```console
+$ az config set core.collect_telemetry=false
+```
+
+**Help on a Command**
+
+```console
+$ az vm create --help
+```
+
+**Search for a Command**
+
+```console
+$ az find "storage account network rules"
+```
+
+###### Output and Scripting
+
+**One Bare Value**
+
+```console
+$ az group show --name rg-web --query location --output tsv
+```
+
+**Filter and Rename Fields**
+
+```console
+$ az vm list --resource-group rg-web --show-details --query "[?powerState=='VM running'].{Name:name, Size:hardwareProfile.vmSize}" --output table
+```
+
+**Act on Many IDs**
+
+```console
+$ az vm list --resource-group rg-web --show-details --query "[?powerState=='VM deallocated'].id" --output tsv | az vm start --ids @-
+```
+
+**Wait for Creation**
+
+```console
+$ az vm wait --resource-group rg-web --name vm-web-01 --created --timeout 1200
+```
+
+**Preview a Deployment**
+
+```console
+$ az deployment group what-if --resource-group rg-web --template-file main.bicep
+```
+
+**Lock a Resource Group**
+
+```console
+$ az lock create --name keep-rg-data --lock-type CanNotDelete --resource-group rg-data --notes "Holds production data"
+```
+
+###### Everyday Jobs and Raw APIs
+
+**Read a Secret Into a Variable**
+
+```console
+$ db_password="$(az keyvault secret show --vault-name <vault> --name db-password --query value --output tsv)"
+```
+
+**Upload a Folder to Blob Storage**
+
+```console
+$ az storage blob upload-batch --account-name <account> --destination <container> --source ./site --auth-mode login
+```
+
+**Get AKS Credentials**
+
+```console
+$ az aks get-credentials --resource-group rg-k8s --name aks-prod --file ~/.kube/aks-prod
+```
+
+**Sign In to a Registry**
+
+```console
+$ az acr login --name <registry>
+```
+
+**Call Resource Manager Directly**
+
+```console
+$ az rest --method get --url "/subscriptions/{subscriptionId}/resourcegroups?api-version=2021-04-01" --query "value[].name"
+```
+
+**Switch to Azure Government**
+
+```console
+$ az cloud set --name AzureUSGovernment
 ```
 
 #### Data and Storage
@@ -16135,6 +16933,380 @@ Each tool's manual lists the sources for its own commands. These are the officia
 - [systemd manual pages](https://www.freedesktop.org/software/systemd/man/latest/): systemctl, journalctl and resolvectl.
 - [OpenSSL command documentation](https://docs.openssl.org/master/man1/): openssl x509, req, verify and s_client.
 - [GNU Coreutils manual](https://www.gnu.org/software/coreutils/manual/): the core shell utilities.
+
+
+### PFM CLI Field Manual
+
+#### About This Manual
+
+This manual covers `pfm`, the Platform Field Manual as a terminal program: installing it, finding things, reading, copying and running commands, and using it from scripts and coding agents. It does not teach the tools the commands belong to; each has its own manual. You need a terminal and a little shell ([the Shell and Coreutils manual](/docs/shell_coreutils/)). To download it, go to [the PFM CLI page](/cli/). If something is wrong, go to [When It Breaks](#when-it-breaks).
+
+It was written against the `pfm` in **edition 1.9.0** of the library, the first edition to include it, and checked against that program and its source on 2026-12-17.
+
+#### What It Is
+
+`pfm` is one file that holds the whole library: every manual, every command, and the search. You copy it to a machine and run it. It has no installer, no database and nothing else to download, and it never uses the network itself, so it works the same on a plane, in a closed network or on a server you reached over SSH.
+
+It works in two ways:
+
+- **On screen.** `pfm` on its own opens a full-screen view. You search, read, copy a command or run it, and you stay in one place.
+- **In a shell.** `pfm search`, `pfm commands` and `pfm show` print text or JSON and exit. Scripts and coding agents use these.
+
+A few words come up throughout:
+
+- A **manual** covers one tool or topic, such as Kubernetes or Git.
+- A **shelf** is a group of manuals, such as Networking. The shelves are the categories on this site.
+- An **everyday command** is one from [the Command Bible](/docs/command_bible/): short, common and labeled with what it does. `pfm` also holds every other command in the manuals.
+- A **blank** is a name in angle brackets, such as `<namespace>`, that you replace with your own.
+- A **problem** is one entry from a manual's "When It Breaks" section: what you see, why, and the fix.
+- A **tool** is a program worth installing, from this site's [Cool Resources](/resources/). `pfm` holds those that a terminal can use.
+- A **caution** says what a command can destroy or break.
+
+##### From a Question to a Result
+
+The figure follows one question, "restart a deployment", from your words to a command that has run.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/pfm_cli-light.svg" alt="From a question to a result in pfm. 1: you type what you need, such as restart a deployment, and pfm searches the manuals packed inside it, with no network. 2: enter opens the best answer in its manual. There, c copies the command. 3: r takes the command to a screen where you fill in the blanks and check the line. 4: enter runs it in a shell on your computer, with your own tools and sign-ins. 5: the output appears in your terminal, and enter returns you to the manual." width="760" height="356" loading="lazy" />
+  <img class="fig-d" src="/diagrams/pfm_cli-dark.svg" alt="" aria-hidden="true" width="760" height="356" loading="lazy" />
+  <figcaption>Search, then enter to read (1, 2), r to check (3), enter to run (4), and the output comes back to your terminal (5).</figcaption>
+</figure>
+
+Nothing runs until you press `enter` on the finished line. A command then uses the tools, files and sign-ins already on your machine, as if you had typed it yourself.
+
+#### Install It
+
+Each edition has a ready-made file for each kind of computer. These links always lead to the newest edition.
+
+##### Mac
+
+Download and unpack it in one step, for a Mac with Apple silicon (use `pfm-macos-intel.tar.gz` for an Intel Mac):
+
+```console
+$ curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-macos-arm64.tar.gz | tar -xz
+```
+
+Move it to a directory on your `PATH`, so `pfm` works from anywhere:
+
+```console
+$ sudo mv pfm /usr/local/bin/
+```
+
+Use `curl` as shown. The program is not notarized by Apple, so macOS blocks a copy that a web browser downloaded until you allow it under System Settings, Privacy & Security.
+
+##### Linux
+
+Download and unpack it, for an x86-64 machine (use `pfm-linux-arm64.tar.gz` for ARM):
+
+```console
+$ curl -fsSL https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-linux-amd64.tar.gz | tar -xz
+```
+
+Put it on your `PATH`:
+
+```console
+$ sudo install -m 0755 pfm /usr/local/bin/pfm
+```
+
+It is a static program, so it needs no packages and does not care which distribution you run.
+
+##### Windows
+
+Download `pfm-windows-amd64.zip` from [the release page](https://github.com/joshkor1982/platformfieldmanual/releases/latest), unpack it, and run `pfm.exe` in Windows Terminal. Commands run in Bash if you have it and in `cmd` if you do not. The manuals are written for Bash, so many commands need it.
+
+##### A Machine With No Internet
+
+Download the file on a connected computer, along with the checksums:
+
+```console
+$ curl -fsSLO https://github.com/joshkor1982/platformfieldmanual/releases/latest/download/pfm-checksums.txt
+```
+
+Carry both across, then check that the file arrived intact (on a Mac, use `shasum -a 256` in place of `sha256sum`):
+
+```console
+$ sha256sum --check --ignore-missing pfm-checksums.txt
+```
+
+A checksum shows that the file is whole, not who made it. Each download is also signed with the workflow and commit that built it. Before you carry it across, check that with the [GitHub CLI](https://cli.github.com/):
+
+```console
+$ gh attestation verify pfm-linux-amd64.tar.gz --repo joshkor1982/platformfieldmanual
+```
+
+##### Check, Update and Remove
+
+Print the edition you have:
+
+```console
+$ pfm --version
+```
+
+`pfm` never checks for updates, because it never uses the network. To get newer manuals, download the newer edition over the old file. To remove it, delete the file. The only thing it leaves behind is the settings file in [Settings](#settings).
+
+#### Find What You Need
+
+`pfm` opens on a start screen with seven choices. Pick one with the arrow keys and `enter`, or press the key printed beside it, which works from the other screens too:
+
+```console
+$ pfm
+```
+
+##### Search in Plain Words
+
+Press `s` and type what you need, such as `undo last commit` or `disk full`. Results appear as you type, best first, from commands and from the text of every manual. You do not need exact words: the search knows common synonyms and forgives a typing slip. Adding a word narrows the answer.
+
+Use `up` and `down` to choose a result and read it under the list. Press `enter` once when you are done typing and again to open the result in its manual.
+
+##### Find Out Why Something Broke
+
+Press `4` for every problem in every manual, then `/` and what you see, such as `notready` or `x509`. Each row gives the symptom and the manual. `enter` opens the fix, and `r` there runs its first command.
+
+Search finds problems too. Words that describe a failure, such as `image will not pull`, put the fix above the everyday commands.
+
+##### Filter a List
+
+Press `/` in a list to keep only the rows that contain every word you type. Press `esc` to clear it. In the command list, `a` switches between the everyday commands and all of them.
+
+##### Go Straight to a Manual
+
+Press `:` and type a name. Short names work, so `:k8s` opens Kubernetes. Press `tab` to complete a name.
+
+#### Read a Manual
+
+`enter` on a manual opens it. These keys move around in it:
+
+| Key | What it does |
+| --- | --- |
+| `up` `down`, `pgup` `pgdn` | Scroll |
+| `]` `[` | Next and previous section |
+| `i` | Contents |
+| `/` then `n` `N` | Find words, then the next and previous match |
+| `l` | Links to other manuals |
+| `x` | Every command in this manual |
+| `esc` | Back to where you were |
+
+#### Copy or Run a Command
+
+In a manual, press `tab` to pick a command and `tab` again for the next one. In a list of commands, the selected row is the one picked.
+
+Press `c` to copy it. Over SSH, `pfm` asks your own terminal to set the clipboard, so the command lands on the computer in front of you.
+
+Press `r` to run it. `pfm` takes you through three steps:
+
+1. **Fill in the blanks.** It asks for each one, such as `<namespace>`.
+2. **Check the line.** You see the finished command and the directory it will run in. Edit it here. Many commands carry example values, such as `registry.example.test`, which you must change to your own.
+3. **Press `enter`.** If the command has a caution, you read it and type `yes` first.
+
+The output appears in your terminal, and `enter` brings you back to the manual. `ctrl+c` stops the command and not `pfm`.
+
+Three things to know before you run one:
+
+- **It is real.** The command acts on whatever your machine is signed in to. Before a `kubectl` or `helm` command, check which cluster that is:
+
+```console
+$ kubectl config current-context
+```
+
+- **The tool must be installed.** `pfm` holds the manuals, not `helm` or `terraform`.
+- **Each command gets its own shell.** `cd` and `export` end with it. Start `pfm` in the directory you want to work in, and copy such commands instead of running them.
+
+#### Install a Tool
+
+Press `5` for the tools, and `/` to narrow them down, such as `yaml`. `enter` opens a tool's page: what it is for, each way to install it, and the first commands to try.
+
+`r` installs the selected tool. `pfm` picks the command that fits your system from those on the page: a package manager you have first, then a download script, then a container or a cluster. You see the command before it runs, and a script from the internet also needs a typed `yes`. If none of them fits, `pfm` says so, and the page still shows them all.
+
+The list works offline. Installing needs a connection, because the install command downloads the tool, so without one you see that command's own error.
+
+#### Use It From a Shell
+
+These commands print and exit.
+
+Find commands and pages that match:
+
+```console
+$ pfm search rotate certificates
+```
+
+Find only commands:
+
+```console
+$ pfm commands rollout restart
+```
+
+Find the fix for a failure:
+
+```console
+$ pfm problems image will not pull
+```
+
+Find a tool and every way to install it:
+
+```console
+$ pfm tools yaml
+```
+
+List the section names of a manual:
+
+```console
+$ pfm contents kubernetes
+```
+
+Print one section:
+
+```console
+$ pfm show kubernetes --section "Pod Stuck Terminating"
+```
+
+Print a whole manual through a pager:
+
+```console
+$ pfm show helm | less
+```
+
+`pfm search`, `pfm commands` and `pfm problems` print the best 20 matches; add `--all` for the rest.
+
+##### Structured Output
+
+Add `--json` to `search`, `commands`, `problems`, `tools`, `contents`, `show` or `list`. Each command comes with its manual, its section and, if it has one, its caution. This prints only the command text of the best match, using [jq](/docs/jq_yq/):
+
+```console
+$ pfm commands rollout restart --json | jq -r '.[0].command'
+```
+
+The exit status tells a script what happened:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Something matched |
+| 1 | Nothing matched |
+| 2 | A mistake in the command, such as an unknown manual |
+
+#### Use It With a Coding Agent
+
+A coding agent can guess at a flag or look it up. With `pfm` it looks up a checked command, offline, and reads one section instead of a whole manual. Put this in the project's instructions file, such as `AGENTS.md` or `CLAUDE.md`:
+
+```text
+For platform tools (Kubernetes, Helm, Terraform, AWS and others), look up commands
+with `pfm` before relying on memory. It is offline and only prints text.
+  pfm search <words> --json                  commands and sections that match
+  pfm problems <words> --json                what goes wrong, and which section fixes it
+  pfm contents <manual>                      section names
+  pfm show <manual> --section "<name>"       read one section
+Tell me about any "caution" before you run that command.
+```
+
+These subcommands only print. They never run a command from a manual, so they are safe to allow without asking each time. [The Coding Agent Teams manual](/docs/coding_agent_teams/) covers instructions files and permissions.
+
+#### Settings
+
+`pfm` remembers one thing: the colors. Press `t` to go from light to dark to automatic, which follows your terminal. To choose for one run only:
+
+```console
+$ pfm --theme light
+```
+
+The choice is saved here:
+
+| System | File |
+| --- | --- |
+| Mac | `~/Library/Application Support/pfm/config.json` |
+| Linux | `~/.config/pfm/config.json`, or under `$XDG_CONFIG_HOME` |
+| Windows | `%AppData%\pfm\config.json` |
+
+#### When It Breaks
+
+##### `pfm` Is Not Found
+
+The shell prints `command not found: pfm`. The file is not in a directory on your `PATH`, or the shell started before you moved it there. Show the directories your shell searches:
+
+```console
+$ echo "$PATH"
+```
+
+Move the file into one of them and open a new terminal, or run it by its path, such as `./pfm`.
+
+##### macOS Will Not Open It
+
+A message says Apple could not verify the program. A web browser marks what it downloads, and macOS checks marked files. Download it again with `curl` as in [Mac](#mac), or allow it under System Settings, Privacy & Security.
+
+##### `cannot execute binary file` or `bad CPU type`
+
+You have the file for another kind of processor. Show yours, then download the match:
+
+```console
+$ uname -m
+```
+
+`arm64` and `aarch64` need the ARM file; `x86_64` needs the Intel or `amd64` one.
+
+##### It Says to Make the Window Bigger
+
+The screens need at least 40 columns and 11 rows. Make the window larger or the font smaller. The logo appears from 65 by 24.
+
+##### `browsing needs a terminal`
+
+You ran `pfm` in a script or a pipe, where there is no screen to draw on. Use `pfm search`, `pfm commands` or `pfm show` there.
+
+##### The Copied Command Does Not Paste
+
+On Linux, copying needs `wl-copy`, `xclip` or `xsel`; install one of them. Without one, and over SSH, `pfm` asks the terminal to set the clipboard, and some terminals ignore the request or need it turned on in their settings. Inside tmux, allow it:
+
+```console
+$ tmux set -s set-clipboard on
+```
+
+##### A Command Fails When You Run It
+
+`pfm` reports the exit status, and the real message is the tool's own output above it. Check, in order: the tool is installed, every example value in the line was changed to yours, you are signed in to the right place, and any file the command reads, such as `values.yaml`, is in the directory where you started `pfm`.
+
+##### The Colors Are Wrong or Hard to Read
+
+Automatic mode asks the terminal for its background, and a few terminals do not answer. Press `t` until it looks right; the choice is saved.
+
+#### Quick Reference
+
+| Key | What it does |
+| --- | --- |
+| `s` | Search everything |
+| `0` | Start screen |
+| `1` `2` `3` | Manuals, commands, shelves |
+| `4` | Problems and their fixes |
+| `5` | Tools to install |
+| `:` | Go to a manual by name |
+| `/` | Filter a list, or find words in a manual |
+| `tab` | Pick the next command in a manual |
+| `c` | Copy the command |
+| `r` | Run the command, or install the tool |
+| `t` | Light, dark or automatic colors |
+| `?` | Every key |
+| `esc` | Back |
+| `q` | Back, or quit from the start screen |
+
+| Type | To get |
+| --- | --- |
+| `pfm` | The start screen |
+| `pfm kubernetes` | That manual |
+| `pfm rotate certificates` | That search |
+| `pfm search <words>` | Matches, printed |
+| `pfm commands <words>` | Matching commands, printed |
+| `pfm problems <words>` | Matching problems, printed |
+| `pfm tools <words>` | Matching tools and how to install them |
+| `pfm contents <manual>` | Its section names |
+| `pfm show <manual> --section "<name>"` | One section |
+| `pfm list` | Every manual |
+| `--json` | Structured output |
+| `--theme light` | Colors for this run; also `dark` and `auto` |
+
+#### Sources
+
+- [The `pfm` source and its README](https://github.com/joshkor1982/platformfieldmanual/tree/main/cli): every key, option and behavior in this manual.
+- [Platform Field Manual releases](https://github.com/joshkor1982/platformfieldmanual/releases): the downloads and their checksums.
+- [Go `os.UserConfigDir`](https://pkg.go.dev/os#UserConfigDir): where settings are kept on each system.
+- [Apple, open an app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac): allowing a program that is not notarized.
+- [xterm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html): OSC 52, the request that sets the clipboard through the terminal.
+- [tmux, the clipboard](https://github.com/tmux/tmux/wiki/Clipboard): `set-clipboard` and terminal support.
 
 
 ## Orchestration and Management
@@ -98816,7 +99988,7 @@ Most resources accept **tags**: key-value pairs such as `team=payments` or `env=
 
 #### Getting Started With the AWS CLI
 
-The AWS CLI (command line interface) is how you explore an account from a terminal, and the rest of this manual uses it. This section installs it, signs you in, and shows the commands you run every day.
+The AWS CLI (command line interface) is how you explore an account from a terminal, and the rest of this manual uses it. This section installs it, signs you in, and shows the commands you run every day. [The AWS CLI manual](/docs/aws_cli/) covers the tool in depth: pinning, profiles, output, scripting and its errors.
 
 ##### Install and Check the CLI
 
@@ -99507,6 +100679,946 @@ The AWS Health Dashboard shows two views: events affecting your own account's re
 - [AWS GovCloud (US)](https://aws.amazon.com/govcloud-us/): Regions, operator and screening requirements, compliance scope.
 
 
+### AWS CLI Field Manual
+
+#### About This Manual
+
+This manual covers the AWS Command Line Interface (AWS CLI) version 2 as a tool: installing and pinning it, signing in as a person, a workload or a pipeline, keeping accounts apart, finding commands, shaping output for scripts, everyday jobs and its errors. It does not teach the AWS services; [the AWS manual](/docs/aws/) explains accounts, Regions, IAM and the service catalog. It leaves out the SDKs, AWS CloudShell and AWS Tools for PowerShell. You need a shell ([the Bash manual](/docs/bash/)) and, for the pipeline examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [When It Breaks](#when-it-breaks).
+
+It was checked against docs.aws.amazon.com and the `aws/aws-cli` version 2 changelog on 2026-12-17, and written against **AWS CLI 2.44.2**, released 2026-12-16, the newest release on that date. Version 1 entered maintenance mode on 2026-07-15 and reaches end of support on 2027-07-15. The offline examples (help pages, `aws configure list`, and the error text for a missing profile, Region or credentials) were run against release 2.36.47 on macOS with an empty configuration.
+
+#### What It Is
+
+The AWS CLI is one program, `aws`, that turns a command line into a signed HTTPS request to an AWS service API and prints the response.
+
+Most commands are generated from AWS's JSON service models, one command per API operation: `aws ec2 describe-instances` is the EC2 `DescribeInstances` operation, and `--instance-ids` is its `InstanceIds` parameter. So the CLI covers nearly every API, and new operations arrive in new CLI releases, which ship several times a week. A few commands are hand-written on top of the APIs: `aws s3`, `aws logs tail`, `aws eks update-kubeconfig`, `aws ecr get-login-password`, `aws configure`, `aws sso` and `aws login`.
+
+The rest of this manual uses these terms:
+
+- A **profile** is a named group of settings in `~/.aws/config`: which account and role, which Region. You pick one per command or per shell.
+- A **Region** is an AWS location such as `eu-west-1`. Most endpoints are regional, so the same command in another Region sees different resources.
+- **Credentials** are an access key ID, a secret access key and, when temporary, a session token. Temporary credentials expire, usually within an hour; an IAM user's long-term keys never do.
+- **STS** (AWS Security Token Service) hands out temporary credentials when you assume an IAM role.
+- A **partition** is a group of Regions with its own accounts and endpoints: commercial AWS (`aws`), AWS GovCloud (US) (`aws-us-gov`), China (`aws-cn`). An account belongs to one partition.
+
+##### How One Command Becomes an API Call
+
+The figure follows `aws ec2 describe-instances --profile dev` from your keyboard to the EC2 endpoint and back.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/aws_cli-light.svg" alt="How one AWS CLI command becomes an API call. You type a command such as aws ec2 describe-instances. 1: the CLI parses it against the service model built into the CLI. 2: it resolves the profile and Region from flags, environment variables and the config file. 3: it finds credentials, taking the first source that answers; for a role, an IAM Identity Center profile or a console sign-in it first trades a token for temporary keys with AWS STS or the sign-in service. 4: it signs the request with Signature Version 4. 5: it sends the request over HTTPS to the regional service endpoint, here ec2.eu-west-1. 6: the JSON response comes back and is filtered by --query and formatted by --output. 7: the result goes to your terminal through the pager, or to a pipe." width="760" height="452" loading="lazy" />
+  <img class="fig-d" src="/diagrams/aws_cli-dark.svg" alt="" aria-hidden="true" width="760" height="452" loading="lazy" />
+  <figcaption>Settings and credentials (steps 2 and 3) decide which account you act in. Shaping the output happens on your machine, after AWS has already sent the response.</figcaption>
+</figure>
+
+The signature (Signature Version 4, or SigV4) is a hash of the request made with your secret key and the current time. AWS recomputes it and rejects the call if the key or your clock is wrong; the secret key never leaves your machine.
+
+#### How the CLI Chooses Settings and Credentials
+
+Most surprises come from the CLI using a setting or credential you did not expect. It looks in several places and stops at the first that answers. The official order is:
+
+| Order | Source | What sets it |
+| --- | --- | --- |
+| 1 | Command line options | `--profile`, `--region`, `--output` |
+| 2 | Environment variables | `AWS_ACCESS_KEY_ID`, `AWS_PROFILE`, `AWS_REGION` and others |
+| 3 | Assume role | `role_arn` in the selected profile |
+| 4 | Assume role with web identity | `web_identity_token_file` in the profile, or `AWS_ROLE_ARN` with `AWS_WEB_IDENTITY_TOKEN_FILE` |
+| 5 | IAM Identity Center | `sso_session` in the profile, after `aws sso login` |
+| 6 | Credentials file | `~/.aws/credentials` |
+| 7 | Custom process | `credential_process` in the profile |
+| 8 | Config file | `~/.aws/config` |
+| 9 | Container credentials | An Amazon ECS task role or Amazon EKS Pod Identity |
+| 10 | EC2 instance profile | The role attached to the instance, read from the instance metadata service |
+
+A profile made by `aws login` holds a `login_session` setting and resolves from the config file like the profile types above.
+
+The Region follows the same idea: `--region`, then `AWS_REGION`, then the older `AWS_DEFAULT_REGION`, then `region` in the profile. On an EC2 instance with nothing set, the CLI reads the instance's own Region from instance metadata.
+
+Three consequences catch people:
+
+- **Exported keys beat `AWS_PROFILE`.** If `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are set, the CLI uses them even when `AWS_PROFILE` names another profile. A `--profile` flag skips those variables. Old keys left in a shell are the usual way people act in the wrong account.
+- **No profile means `[default]`.** If that profile can reach production, every forgotten flag reaches production.
+- **On AWS compute, the machine's role is the fallback.** On an EC2 instance or in a container, a missing profile does not fail; it uses the instance or task role.
+
+Show what the CLI resolved and where each value came from. The `TYPE` column names the source, `LOCATION` names the variable or file, and `--profile <name>` checks a named profile:
+
+```console
+$ aws configure list
+```
+
+In a shell with no configuration at all, every row is empty:
+
+```text
+NAME       : VALUE                    : TYPE             : LOCATION
+profile    : <not set>                : None             : None
+access_key : <not set>                : None             : None
+secret_key : <not set>                : None             : None
+region     : <not set>                : None             : None
+```
+
+Then confirm the account and identity with a call that needs no IAM permission:
+
+```console
+$ aws sts get-caller-identity
+```
+
+#### Install and Pin the CLI
+
+Install from AWS's own packages, which bundle their own Python. AWS maintains no package repository except the Linux `snap`, so distribution packages and Homebrew can lag behind.
+
+##### Linux
+
+AWS recommends its install script (`https://awscli.amazonaws.com/v2/install.sh`), which verifies and installs for the current user. The manual method below lets you verify the package yourself and pin a version.
+
+Download the package for x86_64 (use `awscli-exe-linux-aarch64.zip` on ARM):
+
+```console
+$ curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip
+```
+
+Download its signature:
+
+```console
+$ curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip.sig" -o awscliv2.sig
+```
+
+Import the AWS CLI Team public key. Copy the key block from the installation page into `aws-cli.asc`, then check that its fingerprint is `FB5D B77F D5C1 18B8 0511 ADA8 A631 0ACC 4672 475C`:
+
+```console
+$ gpg --import aws-cli.asc
+```
+
+Verify the package. The output must include `Good signature from "AWS CLI Team <aws-cli@amazon.com>"`. A warning that the key is not certified with a trusted signature is expected, because your keyring has no chain of trust to the AWS key:
+
+```console
+$ gpg --verify awscliv2.sig awscliv2.zip
+```
+
+Unpack it:
+
+```console
+$ unzip -q awscliv2.zip
+```
+
+Install to `/usr/local/aws-cli` with a link in `/usr/local/bin`. Use `-i` and `-b` to choose other directories, and add `--update` to replace an earlier manual install:
+
+```console
+$ sudo ./aws/install
+```
+
+Confirm the version. The line starts with `aws-cli/2.`:
+
+```console
+$ aws --version
+```
+
+##### macOS
+
+The same script works on macOS 11 or later. For an all-users install, download the package:
+
+```console
+$ curl -fsSL "https://awscli.amazonaws.com/AWSCLIV2.pkg" -o AWSCLIV2.pkg
+```
+
+Install it to `/usr/local/aws-cli`, linked from `/usr/local/bin/aws`:
+
+```console
+$ sudo installer -pkg ./AWSCLIV2.pkg -target /
+```
+
+##### Windows
+
+The `AWSCLIV2.msi` package installs for all users and needs administrator rights; `AWSCLIV2-User.msi` installs for the current user only. For an unattended install, run the MSI silently from an elevated prompt:
+
+```powershell
+msiexec.exe /i https://awscli.amazonaws.com/AWSCLIV2.msi /qn
+```
+
+The PowerShell install script, `install.ps1`, carries an Authenticode signature. Download it and check that `Status` is `Valid` and that the signer is an Amazon organization before you run it:
+
+```powershell
+Get-AuthenticodeSignature .\install.ps1
+```
+
+##### Pin a Version
+
+Pinning keeps a pipeline from changing behavior the day AWS ships a release. Every installer has a versioned form: add a hyphen and the version to the file name. Download the Linux package for 2.44.2:
+
+```console
+$ curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.44.2.zip" -o awscliv2.zip
+```
+
+The signature is `awscli-exe-linux-x86_64-2.44.2.zip.sig`; the macOS and Windows packages are `AWSCLIV2-2.44.2.pkg` and `AWSCLIV2-2.44.2.msi`. The official container images take the version as a tag:
+
+```console
+$ docker run --rm public.ecr.aws/aws-cli/aws-cli:2.44.2 --version
+```
+
+The same image is on Docker Hub as `amazon/aws-cli`. `latest` carries no compatibility promise.
+
+##### Upgrade
+
+Since release 2.36.0, an install made by the script or an official installer updates itself to the newest release. It takes no version argument, so do not use it where you pin. Use `sudo` or an Administrator prompt for an all-users install:
+
+```console
+$ aws update
+```
+
+For a pinned install, repeat the verified download with the new version and run `sudo ./aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli --update` with your existing directories. Read the changelog first: entries marked `feature` or `enhancement` can change defaults, as release 2.40.0 did for retries.
+
+##### Turn On Tab Completion
+
+The installer ships a completer, `aws_completer`, beside `aws`. Find it:
+
+```console
+$ which aws_completer
+```
+
+For `zsh`, add these lines to the end of `~/.zshrc`, using the path that `which` printed. `bash` needs only the `complete` line in `~/.bashrc`:
+
+```zsh
+autoload bashcompinit && bashcompinit
+autoload -Uz compinit && compinit
+complete -C '/usr/local/bin/aws_completer' aws
+```
+
+Completion fills in services, operations, parameters and, for some parameters, resource names from your account.
+
+##### Install on a Disconnected Machine
+
+The packages are self-contained, so an offline install is a file copy. Download the versioned package and its `.sig` on a connected machine, carry both and `aws-cli.asc` across, verify on the target, and install. Upgrades follow the same path, because `aws update` needs the internet. `help` and completion work offline; everything else needs a route to the AWS endpoints, directly, through a proxy or through VPC endpoints.
+
+#### Sign In
+
+The right kind of credentials depends on who is calling: a person, a workload on AWS, or a pipeline. In each case the goal is temporary credentials that expire on their own, with no long-term key stored anywhere.
+
+##### People With IAM Identity Center
+
+IAM Identity Center is AWS's single sign-on service. You sign in once in a browser, and the CLI gets temporary credentials for any account and role you are allowed. Create a profile with the wizard:
+
+```console
+$ aws configure sso
+```
+
+It asks for a session name, your start URL (`https://<portal>.awsapps.com/start`), the Identity Center Region and the scopes (accept the default), opens a browser, lists your accounts and roles, and asks for a Region, output format and profile name. In `~/.aws/config`, the `sso-session` section is the sign-in, shared by every profile that names it; each `profile` section picks one account and role:
+
+```ini
+[profile dev]
+sso_session = example-sso
+sso_account_id = 111122223333
+sso_role_name = ReadOnly
+region = eu-west-1
+output = json
+
+[sso-session example-sso]
+sso_start_url = https://<portal>.awsapps.com/start
+sso_region = us-east-1
+sso_registration_scopes = sso:account:access
+```
+
+Sign in at the start of the day; one sign-in serves every profile on the session:
+
+```console
+$ aws sso login --profile dev
+```
+
+The sign-in lasts 8 hours by default (an administrator can set 15 minutes to 90 days), and the CLI renews role credentials within it. Since release 2.22.0 the CLI uses an authorization code flow, PKCE (Proof Key for Code Exchange), whose URL must open on the same machine. Over SSH, use the device flow, which prints a URL and code to open on any device:
+
+```console
+$ aws sso login --profile dev --use-device-code
+```
+
+`--no-browser` prints the URL instead of opening it.
+
+##### People Without IAM Identity Center
+
+Release 2.32.0 added `aws login`, which reuses an AWS Management Console sign-in (an IAM user, a federated role or the root user) to get temporary credentials; AWS now lists it first among its recommended methods. The identity needs the `SignInLocalDevelopmentAccess` managed policy, and a session lasts at most 12 hours:
+
+```console
+$ aws login --profile console-dev
+```
+
+Without a browser, `--remote` prints a URL to open elsewhere and asks for the code it shows. The profile holds `login_session`, the ARN of the signed-in identity.
+
+Long-term keys still work through `aws configure`, which writes them to `~/.aws/credentials` in plain text. Avoid them. If you must use one, `aws configure mfa-login` trades it and an MFA code for temporary credentials in a separate profile.
+
+##### Workloads Running on AWS
+
+Code on AWS should use the role of what it runs on, with no profile and no key. The CLI finds these by itself, at the end of the [order above](#how-the-cli-chooses-settings-and-credentials):
+
+- **EC2 instance:** the instance profile role, from the instance metadata service (IMDS) at `169.254.169.254`. `AWS_EC2_METADATA_DISABLED=true` stops the CLI asking.
+- **ECS task:** the task role. ECS sets `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` in the container.
+- **EKS Pod Identity:** EKS sets `AWS_CONTAINER_CREDENTIALS_FULL_URI` and `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` in the pod.
+- **EKS IAM roles for service accounts:** EKS sets `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` for the web identity flow described next.
+
+To assume another role from such a machine, use `credential_source` (`Ec2InstanceMetadata`, `EcsContainer` or `Environment`) in place of `source_profile`:
+
+```ini
+[profile deployer]
+role_arn = arn:aws:iam::444455556666:role/Deployer
+credential_source = Ec2InstanceMetadata
+region = eu-west-1
+```
+
+##### Pipelines Without Stored Keys
+
+A CI system that issues OpenID Connect (OIDC) tokens needs no stored secret. The job receives a signed token naming its repository and branch, and STS swaps it for temporary credentials for a role whose trust policy accepts that token. [The AWS manual](/docs/aws/#let-a-ci-pipeline-deploy-without-stored-keys) sets up the role and trust policy, and [the Pipelines manual](/docs/pipelines/#actions-secrets-environments-and-oidc-cloud-logins) covers the GitHub Actions side.
+
+On any CI system, the CLI needs only the token in a file and two variables. In this job script, `CI_OIDC_TOKEN` and `CI_JOB_ID` stand for the variables your CI system uses for the token and the job ID:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+token_file=$(mktemp)
+printf '%s' "$CI_OIDC_TOKEN" > "$token_file"
+export AWS_ROLE_ARN=arn:aws:iam::111122223333:role/ci-deploy
+export AWS_WEB_IDENTITY_TOKEN_FILE="$token_file"
+export AWS_ROLE_SESSION_NAME="ci-$CI_JOB_ID"
+export AWS_REGION=eu-west-1
+export AWS_PAGER=""
+aws sts get-caller-identity
+```
+
+The session name appears in CloudTrail, so each call can be traced to its run.
+
+##### Assume a Role From a Profile
+
+To work in another account, or with more rights than your daily role, put the role in a profile. The CLI uses the source profile to call STS `AssumeRole`, caches the result and refreshes it:
+
+```ini
+[profile prod-admin]
+role_arn = arn:aws:iam::444455556666:role/Admin
+source_profile = dev
+role_session_name = <your-name>
+duration_seconds = 3600
+mfa_serial = arn:aws:iam::111122223333:mfa/<your-name>
+region = eu-west-1
+```
+
+`source_profile` can be an Identity Center profile. `duration_seconds` runs from 900 to the role's maximum (at most 43200) and defaults to 3600. `mfa_serial` makes the CLI ask for a one-time code; `external_id` serves roles that require one. Since release 2.42.0, `credential_cache = memory` keeps a role profile's credentials out of `~/.aws/cli/cache`.
+
+##### Get Credentials From Another Program
+
+`credential_process` runs a program and reads credentials from its standard output, so a password manager or company tool can supply them. It must print JSON with `"Version": 1`, `AccessKeyId`, `SecretAccessKey` and, when temporary, `SessionToken` and `Expiration`. Use full paths; the setting expands neither `~` nor variables:
+
+```ini
+[profile vault-dev]
+credential_process = /usr/local/bin/creds-helper --account dev
+region = eu-west-1
+```
+
+The CLI does not cache the result, and the helper must not write secrets to standard error, which the CLI can log.
+
+In reverse, `aws configure export-credentials` prints any profile's credentials, so an older tool that understands only `credential_process` or environment variables can use your Identity Center or `aws login` session. Print them as `export` lines:
+
+```console
+$ aws configure export-credentials --profile dev --format env
+```
+
+Other formats include `process`, `powershell`, `windows-cmd` and `fish`.
+
+##### Where Credentials Live on Disk
+
+Every method leaves something in your home directory. Treat these paths as secrets and never commit them:
+
+| Path | What it holds | Written by |
+| --- | --- | --- |
+| `~/.aws/config` | Profiles and settings; no secrets unless someone put keys here | `aws configure`, the wizards |
+| `~/.aws/credentials` | Long-term keys, in plain text | `aws configure`, `aws configure mfa-login` |
+| `~/.aws/sso/cache/` | The Identity Center access and refresh tokens | `aws sso login` |
+| `~/.aws/login/cache/` | The console sign-in tokens | `aws login` |
+| `~/.aws/cli/cache/` | Temporary role credentials | Role and web identity profiles |
+| `~/.aws/cli/history/history.db` | Commands and their parameters, if `cli_history` is on | Every command |
+
+`AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE` and `AWS_LOGIN_CACHE_DIRECTORY` move the first, second and fourth. AWS Credential Daemon, a local service that seals credentials instead of keeping plain files, is a developer preview.
+
+##### Sign Out and Revoke
+
+Signing out deletes the cached tokens on your machine. Sign out of every Identity Center session:
+
+```console
+$ aws sso logout
+```
+
+Sign out of every `aws login` profile:
+
+```console
+$ aws logout --all
+```
+
+Neither revokes credentials already copied elsewhere; they stay valid until they expire. If a role's credentials leak, revoke the role's active sessions in the IAM console, which denies every token issued before that moment, and delete `~/.aws/cli/cache`. Deactivate a leaked long-term key at once, then delete it:
+
+```console
+$ aws iam update-access-key --user-name <user> --access-key-id <access-key-id> --status Inactive
+```
+
+#### Keep Accounts Apart
+
+Most teams work in several accounts. The CLI acts in whichever account the resolved credentials belong to, and nothing on screen says which. These habits keep development commands out of production.
+
+- **Leave `[default]` without credentials,** so a command with no profile fails instead of acting somewhere.
+- **Name profiles for account and power:** `dev`, `dev-admin`, `prod-readonly`, `prod-admin`. Use the read-only role all day.
+- **Pass `--profile` in scripts and runbooks.** It is explicit, it shows in history, and it skips stray key variables.
+- **Show `$AWS_PROFILE` in your shell prompt,** so the account is on screen before you press Enter.
+- **Check the account before anything destructive.** A script can refuse to run anywhere else:
+
+```bash
+expected=111122223333
+actual=$(aws sts get-caller-identity --query Account --output text)
+if [ "$actual" != "$expected" ]; then
+  echo "refusing to run: this is account $actual, expected $expected" >&2
+  exit 1
+fi
+```
+
+List every profile you have defined:
+
+```console
+$ aws configure list-profiles
+```
+
+#### Find the Command You Need
+
+The CLI has hundreds of services and thousands of operations, and its built-in help covers all of them offline. Every command has one shape:
+
+```text
+aws <service> <operation> [parameters] [global options]
+```
+
+The service is the API's short name (`ec2`, `iam`, `secretsmanager`) and the operation is the API operation in lower case with hyphens (`DescribeInstances` becomes `describe-instances`); parameters follow the same rule. Start from the API operation you need and translate the name.
+
+List every service:
+
+```console
+$ aws help
+```
+
+List the operations of one service, including any `wait` subcommands:
+
+```console
+$ aws ec2 help
+```
+
+Read one operation: its parameters, which are required, examples and the output shape:
+
+```console
+$ aws ec2 describe-instances help
+```
+
+Since release 2.39.6, `--help` works the same. Since 2.31.0, `cli_help_output = browser` or `url` sends help to a browser or prints the online reference URL. The topic guides cover configuration variables, return codes and S3 transfer settings:
+
+```console
+$ aws help topics
+```
+
+Auto-prompt is an interactive mode that completes services, operations, parameters and some resource names as you type, with help on F3. Start it for one command:
+
+```console
+$ aws ec2 run-instances --cli-auto-prompt
+```
+
+`cli_auto_prompt = on-partial` in a profile starts it only when a command is incomplete or invalid. Never set `on` for a profile that scripts use.
+
+Do not shorten parameter names. The CLI accepts an unambiguous prefix (`--change-set-n`), but a parameter added later can make it ambiguous and break the script.
+
+#### Shape the Output
+
+Scripts need one value and people need a table. Four controls shape the result: the format, server-side filters, `--query` and paging.
+
+##### Choose a Format
+
+`--output` (or the `output` setting, or `AWS_DEFAULT_OUTPUT`) chooses the format:
+
+| Format | Use it for |
+| --- | --- |
+| `json` | The default; pipe it to `jq` or save it |
+| `text` | Tab-separated values for `cut`, `read` and `xargs` |
+| `table` | Reading at a terminal |
+| `yaml` and `yaml-stream` | Reading nested data; `yaml-stream` starts printing before the last page arrives |
+| `off` | Nothing on standard output; errors still reach standard error. Added in release 2.34.0 |
+
+##### Filter at AWS With `--filters`
+
+A server-side filter is an API parameter: AWS returns only matching items, which saves time on large accounts. The name varies (`--filters` in EC2 and RDS, `--filter` in Cost Explorer, `--filter-expression` in DynamoDB). List running instances tagged `env=dev`:
+
+```console
+$ aws ec2 describe-instances --filters Name=tag:env,Values=dev Name=instance-state-name,Values=running
+```
+
+##### Filter on Your Machine With `--query`
+
+`--query` takes a JMESPath expression, a small query language for JSON, and applies it to the response on your machine. It can pick, rename, sort and count fields. Each expression below was checked against sample output.
+
+Print one row per instance with three fields:
+
+```console
+$ aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType]' --output table
+```
+
+Give the fields names, and pull the `Name` tag out of the tag list:
+
+```console
+$ aws ec2 describe-instances --query "Reservations[].Instances[].{Id:InstanceId,Type:InstanceType,Name:Tags[?Key=='Name']|[0].Value}"
+```
+
+Keep only running instances and print their IDs:
+
+```console
+$ aws ec2 describe-instances --query "Reservations[].Instances[?State.Name=='running'][].InstanceId" --output text
+```
+
+Find the newest image you own, sorted by creation date:
+
+```console
+$ aws ec2 describe-images --owners self --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text
+```
+
+`[]` flattens a list, `[?...]` filters it, `{...}` builds an object, `|` pipes to the next expression, and `&` marks an expression a function such as `sort_by` applies to each item. Use `--filters` to cut the data at AWS and `--query` to pick fields.
+
+With `--output text`, `--query` runs on each page separately, so `[0]` returns the first item of every page. Use `json` when the expression must see the whole result.
+
+##### Hand Off to `jq`
+
+Use `jq` for logic JMESPath lacks, such as defaults for missing fields. Print a tab-separated line per instance, with `-` for a missing `Name` tag:
+
+```console
+$ aws ec2 describe-instances --output json | jq -r '.Reservations[].Instances[] | [.InstanceId, .State.Name, ((.Tags // []) | from_entries | .Name // "-")] | @tsv'
+```
+
+##### Paging
+
+List operations return results a page at a time, and the CLI follows every page by default, so one command can make many calls. `--page-size <n>` makes each call smaller without changing the output, which helps when calls time out. `--max-items <n>` prints at most n items plus a `NextToken` to pass to `--starting-token`; give `--page-size` the same number, or items can be skipped or repeated. `--no-paginate` makes one call.
+
+##### The Pager
+
+Version 2 sends output to `less` (`more` on Windows), which can stop a script at `(END)`. Turn it off for one command with `--no-cli-pager`, or for good with `AWS_PAGER=""` or in the profile:
+
+```ini
+[default]
+cli_pager =
+```
+
+#### Script It Safely
+
+In scripts, know how the CLI reports failure, how it waits and where it leaks secrets. Start in strict mode, as [the Bash manual](/docs/bash/#start-every-script-in-strict-mode) describes, and set `AWS_PAGER=""`.
+
+##### Exit Codes and Errors
+
+Check the exit code, not the text:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | `aws s3` only: one or more transfers failed |
+| 2 | Parse failure; for `aws s3`, some files were skipped and the rest transferred |
+| 130 | Interrupted with Ctrl+C |
+| 252 | Invalid syntax, an unknown parameter or a bad parameter value |
+| 253 | Bad environment or configuration, such as no credentials or no Region |
+| 254 | The request reached AWS and the service returned an error |
+| 255 | Any other failure, including a waiter that gave up |
+
+Errors go to standard error. Since release 2.34.0, `--cli-error-format json` (or `cli_error_format`, or `AWS_CLI_ERROR_FORMAT`) prints the code and message as JSON so a script can branch on the code; `enhanced` is the default and `legacy` the old form:
+
+```console
+$ aws s3api head-object --bucket amzn-s3-demo-bucket --key missing.txt --cli-error-format json
+```
+
+##### Wait for Long Operations
+
+Create calls return long before the resource is ready. A waiter polls until it reaches the state you name. `instance-running` checks every 15 seconds and exits 255 after 40 checks:
+
+```console
+$ aws ec2 wait instance-running --instance-ids i-0123456789abcdef0
+```
+
+Each waiter's help gives its interval and limit; `cloudformation stack-create-complete` checks every 30 seconds up to 120 times. `aws cloudformation deploy` waits by itself.
+
+##### Build Complex Input From a File
+
+Nested parameters are easier in a file. Any generated command prints a template of its inputs:
+
+```console
+$ aws ec2 run-instances --generate-cli-skeleton yaml-input > run.yaml
+```
+
+Fill in what you need, delete the rest, and run it. The file uses API names (`InstanceType`, not `--instance-type`):
+
+```console
+$ aws ec2 run-instances --cli-input-yaml file://run.yaml
+```
+
+`--cli-input-json` takes JSON; `aws s3` has no skeletons. Any single parameter can also read its value from a file with `file://` (text) or `fileb://` (raw bytes), which avoids quoting trouble.
+
+##### Quote for Your Shell
+
+In `bash` and `zsh`, single-quote a `--query`, or double-quote it when it holds JMESPath string literals in single quotes. Single-quote inline JSON. PowerShell and `cmd.exe` differ; the AWS quoting page covers them, and `file://` avoids them.
+
+##### Preview Before You Change Things
+
+EC2 operations accept `--dry-run`, which checks permissions and parameters without acting and reports as an error: `DryRunOperation` (`Request would have succeeded, but DryRun flag is set`) means the call would work, `UnauthorizedOperation` that it would be denied:
+
+```console
+$ aws ec2 terminate-instances --instance-ids i-0123456789abcdef0 --dry-run
+```
+
+`aws s3` transfers take `--dryrun` (one word) and print what they would do. `aws cloudformation deploy --no-execute-changeset` creates a change set and stops.
+
+##### Make Retries Safe
+
+The CLI retries throttling and transient errors: the default `standard` mode makes up to 3 attempts in total, set by `max_attempts` and `retry_mode` or `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE`. Connects and reads time out after 60 seconds (`--cli-connect-timeout`, `--cli-read-timeout`).
+
+A retry must not create a second resource. `run-instances` takes `--client-token`, and a repeat with the same token returns the first result. Since release 2.33.0, `--no-overwrite` on `aws s3 cp`, `mv` and `sync` skips objects that already exist.
+
+##### Work on Many Resources at Once
+
+One call that lists and one that acts on many beat a loop of single calls, which is slow and draws throttling. Stop every running development instance, 50 IDs per call:
+
+```console
+$ aws ec2 describe-instances --filters Name=tag:env,Values=dev Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text | xargs -n 50 aws ec2 stop-instances --instance-ids
+```
+
+Run the left side alone first and read the list before you add the pipe.
+
+##### Keep Secrets Out of History and Logs
+
+The CLI prints what AWS returns, and CI systems keep what you print.
+
+- Pass secret values with `file://`, so they stay out of the command line, history and process list.
+- Select only the field you need with `--query`, or use `--output off` when only the exit code matters.
+- Leave `cli_history` off on shared machines; it records every command with its parameters.
+- Never run `--debug` in CI; its log includes the session token and full response bodies.
+
+##### Shorten What You Repeat With Aliases
+
+Aliases live in `~/.aws/cli/alias`, which starts with `[toplevel]`. An alias names another command, a `[command <service>]` section adds one under a service, and a value starting with `!` runs a shell command. This file adds `aws whoami` and `aws ec2 regions`:
+
+```ini
+[toplevel]
+whoami = sts get-caller-identity
+
+[command ec2]
+regions = describe-regions --query Regions[].RegionName
+```
+
+Keep aliases out of shared scripts; the file is personal.
+
+#### Everyday Tasks by Job
+
+These are the commands people run most, by job. [The AWS manual](/docs/aws/) explains each service.
+
+##### Who Am I
+
+Print only the account number:
+
+```console
+$ aws sts get-caller-identity --query Account --output text
+```
+
+##### Compute
+
+Open a shell on an instance through Systems Manager, with no SSH key or open port. It needs the Session Manager plugin locally; [the AWS manual](/docs/aws/#compute) lists the instance side:
+
+```console
+$ aws ssm start-session --target i-0123456789abcdef0
+```
+
+##### Storage: `aws s3` Versus `aws s3api`
+
+S3 has two command sets. `aws s3` is hand-written for moving files: it walks directories, uploads large files in parallel parts and compares source with destination. `aws s3api` maps the S3 API one to one, for policies, versioning, lifecycle, tags and conditional writes. Use `s3` to move data and `s3api` to configure buckets.
+
+List the objects under a prefix with readable sizes:
+
+```console
+$ aws s3 ls s3://amzn-s3-demo-bucket/logs/ --recursive --human-readable --summarize
+```
+
+Preview a directory sync, which copies new and changed files only:
+
+```console
+$ aws s3 sync ./site s3://amzn-s3-demo-bucket/site --dryrun
+```
+
+This sync deletes every object under the prefix that is missing from `./site`. Read the `delete:` lines of a `--dryrun` first:
+
+```console
+$ aws s3 sync ./site s3://amzn-s3-demo-bucket/site --delete
+```
+
+`sync` compares size and modification time; `--exact-timestamps` and `--size-only` change that. Create a download link that expires in one hour (at most 604800 seconds, seven days):
+
+```console
+$ aws s3 presign s3://amzn-s3-demo-bucket/reports/report.csv --expires-in 3600
+```
+
+Turn on versioning, which only `s3api` can do:
+
+```console
+$ aws s3api put-bucket-versioning --bucket amzn-s3-demo-bucket --versioning-configuration Status=Enabled
+```
+
+[The Object Storage manual](/docs/object_storage/) covers S3 concepts across providers.
+
+##### Logs
+
+Follow a CloudWatch Logs group from one hour ago, in short format:
+
+```console
+$ aws logs tail /aws/lambda/<function-name> --since 1h --follow --format short
+```
+
+Without `--since`, it starts ten minutes back; without `--follow`, it exits when done. `--filter-pattern` keeps matching events.
+
+##### Secrets and Parameters
+
+Read a secret from Secrets Manager. Capture the value in a variable or pipe it on, rather than printing it into a log:
+
+```console
+$ aws secretsmanager get-secret-value --secret-id prod/db --query SecretString --output text
+```
+
+Read an encrypted Systems Manager parameter:
+
+```console
+$ aws ssm get-parameter --name /prod/db/password --with-decryption --query Parameter.Value --output text
+```
+
+Store a secret from a file, so the value never touches the command line:
+
+```console
+$ aws secretsmanager create-secret --name prod/db --secret-string file://db-secret.json
+```
+
+[The Secrets manual](/docs/secrets/) compares ways to deliver secrets to workloads.
+
+##### Kubernetes Credentials
+
+Add an EKS cluster to your kubeconfig under a short context name instead of its ARN:
+
+```console
+$ aws eks update-kubeconfig --name <cluster-name> --region eu-west-1 --alias dev-cluster
+```
+
+The entry runs `aws eks get-token` whenever `kubectl` needs a token, so `kubectl` acts as whatever identity that resolves. With `--profile dev`, the entry sets `AWS_PROFILE=dev`. `--dry-run` prints instead of writing. [The Kubernetes manual](/docs/kubernetes/) covers `kubectl`.
+
+##### Container Registry
+
+Log Docker in to Amazon ECR without the password passing through a variable. The token lasts 12 hours, and the Region must be the registry's:
+
+```console
+$ aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin 111122223333.dkr.ecr.eu-west-1.amazonaws.com
+```
+
+##### Cost
+
+Show spending per service for the month so far. The end date is exclusive, so on 2026-12-17 use 2026-12-18. Each Cost Explorer request costs USD 0.01:
+
+```console
+$ aws ce get-cost-and-usage --time-period Start=2026-12-01,End=2026-12-18 --granularity MONTHLY --metrics UnblendedCost --group-by Type=DIMENSION,Key=SERVICE
+```
+
+#### Call What the CLI Does Not Cover, and Debug It
+
+Sometimes you need an operation the CLI lacks, or to see exactly what it sent.
+
+##### An Operation Your CLI Does Not Know
+
+`Found invalid choice` for an operation that exists in the API reference means your CLI is older than it; upgrade. For a service model you received ahead of release, `aws configure add-model` installs it under `~/.aws/models` and its commands then work like built-in ones:
+
+```console
+$ aws configure add-model --service-model file://service-2.json --service-name example-preview
+```
+
+Your own APIs behind Amazon API Gateway with IAM authorization have no command at all. `curl` 7.75.0 and later signs requests with SigV4. Load your profile's temporary credentials into the shell:
+
+```console
+$ eval "$(aws configure export-credentials --profile dev --format env)"
+```
+
+Send the signed request, naming the Region and service (`execute-api` for API Gateway) and passing the session token as a header. `curl` hides `--user` from the process list only after it starts, so on a shared machine others can still catch it:
+
+```console
+$ curl --aws-sigv4 "aws:amz:eu-west-1:execute-api" --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" -H "x-amz-security-token: $AWS_SESSION_TOKEN" https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/items
+```
+
+##### See What the CLI Did
+
+`--debug` logs to standard error where the CLI looked for credentials and which source answered, how it parsed your parameters, the endpoint, and every request and raw response. Save it:
+
+```console
+$ aws s3 ls --debug 2> debug.txt
+```
+
+The log contains secrets: the headers carry your access key ID and session token, and the bodies carry whatever the call returned. Delete it when done, and strip the token and returned values before sharing any of it. The credential line and the endpoint URL line tell you which identity and Region the call used.
+
+#### Networks, Endpoints and Partitions
+
+The defaults assume direct internet access to commercial AWS. Proxies, private certificate authorities, VPC endpoints and other partitions each need a setting.
+
+**Proxies.** The CLI honors `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, with Basic authentication in the URL but not NTLM or Kerberos. On EC2, add `169.254.169.254` to `NO_PROXY`, or the CLI cannot read the instance role.
+
+**Private certificate authorities.** A TLS-inspecting proxy presents certificates from a company CA. Give the CLI a PEM bundle that includes it with `ca_bundle`, `AWS_CA_BUNDLE` or `--ca-bundle`, never `--no-verify-ssl`, which turns verification off. [The TLS Certificates manual](/docs/tls_certificates/) covers bundles.
+
+**Endpoints.** `--endpoint-url` sends one command elsewhere, such as a VPC endpoint's DNS name or a local emulator. `endpoint_url` does it for a profile, and a `services` section or a variable such as `AWS_ENDPOINT_URL_S3` for one service; the flag wins, and `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true` ignores the rest. `use_fips_endpoint = true` (`AWS_USE_FIPS_ENDPOINT`) selects FIPS 140 validated endpoints where they exist, and `use_dualstack_endpoint` selects IPv6-capable ones.
+
+**Partitions.** The Region selects the partition: `us-gov-west-1` and `us-gov-east-1` for AWS GovCloud (US), `cn-north-1` and `cn-northwest-1` for China, `eusc-de-east-1` for the AWS European Sovereign Cloud (`aws-eusc`, endpoints under `amazonaws.eu`). Accounts, credentials and ARNs do not cross partitions, so give each its own profiles. [The AWS manual](/docs/aws/#government-and-sovereign-clouds) describes GovCloud.
+
+**Telemetry.** The AWS CLI documentation describes no usage reporting and no setting to turn it off. Each request carries a `User-Agent` header with the CLI, Python and operating system versions, visible in `--debug` output; `sdk_ua_app_id` adds your own application name.
+
+#### Move From Version 1
+
+Version 1 has been in maintenance mode since 2026-07-15, with critical fixes only and no new services, operations or Regions; support ends on 2027-07-15. Both versions install `aws`, so check which one runs:
+
+```console
+$ aws --version
+```
+
+Version 1 prints `aws-cli/1.`. The changes that most often break version 1 scripts:
+
+| Version 1 behavior | Version 2 behavior | Fix |
+| --- | --- | --- |
+| Binary parameters took raw text | Binary parameters take base64 | Use `fileb://`, or `--cli-binary-format raw-in-base64-out` |
+| Output went straight to the terminal | Output goes through a pager | `AWS_PAGER=""` |
+| Timestamps as the service sent them | ISO 8601 | `cli_timestamp_format = wire` to keep the old form |
+| `http://` and `https://` parameter values were fetched | URLs are passed as plain strings | Download the file and use `file://` |
+| `aws ecr get-login` | Removed | `aws ecr get-login-password` with `--password-stdin` |
+| Python package from `pip` | Self-contained installer | Remove the `pip` install to avoid two `aws` commands on the path |
+
+Version 1.44.0 and later have an upgrade debug mode that flags commands that will behave differently, and AWS publishes a tool that lints Bash scripts and rewrites most findings. The migration guide lists all 16 breaking changes.
+
+#### When It Breaks
+
+Start with `aws sts get-caller-identity` (who you are) and `aws configure list` (where each setting came from). Most failures below come down to one of them differing from what you assumed.
+
+##### `Unable to locate credentials`
+
+Exit code 253. Causes, most likely first: no profile is selected and `[default]` has no credentials; `AWS_PROFILE` was set in another shell; on EC2, the instance has no role or `AWS_EC2_METADATA_DISABLED` is set. Check which profile this shell uses:
+
+```console
+$ aws configure list
+```
+
+Pass `--profile`, export `AWS_PROFILE`, or attach a role to the instance.
+
+##### `The config profile (dev) could not be found`
+
+The name in `--profile` or `AWS_PROFILE` is not in the config file being read. Compare with `aws configure list-profiles` and check `AWS_CONFIG_FILE`. In `~/.aws/config` named profiles need the prefix (`[profile dev]`); in `~/.aws/credentials` they do not (`[dev]`).
+
+##### `You must specify a region`
+
+No Region came from a flag, a variable or the profile. Set it in the profile:
+
+```console
+$ aws configure set region eu-west-1 --profile dev
+```
+
+##### The Identity Center Session Expired
+
+The messages are `The SSO session associated with this profile has expired or is otherwise invalid` and `Token has expired and refresh failed`. The sign-in reached its session length. Sign in again:
+
+```console
+$ aws sso login --profile dev
+```
+
+On a remote machine, add `--use-device-code`.
+
+##### `ExpiredToken` From a Call
+
+`An error occurred (ExpiredToken)` means expired temporary credentials. If `aws configure list` shows `env`, they are exported in your shell, and the CLI cannot refresh keys it did not fetch. Clear them:
+
+```console
+$ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+```
+
+For a role profile, the sessions may have been revoked; delete `~/.aws/cli/cache` and retry.
+
+##### Calls Fail With `SignatureDoesNotMatch` or `InvalidClientTokenId`
+
+Causes, most likely first: the clock is off by minutes, often in a virtual machine after a suspend; the keys were mistyped or mangled, especially secrets containing `+` or `/`; the keys belong to another partition. Check the clock:
+
+```console
+$ date -u
+```
+
+##### Calls Fail With `AccessDenied` or `UnauthorizedOperation`
+
+Check the identity before the policy. If `aws sts get-caller-identity` shows the wrong account or role, fix the profile. `is not authorized to perform: sts:AssumeRole` means the target role's trust policy does not accept you. Otherwise a policy denies the action; [the AWS manual](/docs/aws/#access-denied-on-a-call-that-should-work) shows how to decode and simulate it.
+
+##### `CERTIFICATE_VERIFY_FAILED`
+
+The message is `[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed`. A proxy is re-signing TLS with a company CA; set `AWS_CA_BUNDLE` to a PEM file containing it. `SSL validation failed ... No such file or directory` means the bundle path is wrong.
+
+##### A Script Stops at `(END)`
+
+The pager is waiting for a key. Set `AWS_PAGER=""` in the script or job, or add `--no-cli-pager`.
+
+##### `Invalid base64`
+
+`Invalid base64:` followed by your value, typically from `aws lambda invoke --payload '{...}'`. Version 2 reads binary parameters as base64; add `--cli-binary-format raw-in-base64-out`, or pass the payload with `fileb://`.
+
+##### `Found invalid choice`
+
+Exit code 252. The name is mistyped (the message lists close matches under `Maybe you meant`), or your CLI is older than the operation; check the changelog and upgrade.
+
+##### `aws --version` Shows the Wrong Version
+
+Two installs are on the path, often version 1 from `pip` beside version 2, or Homebrew beside an official install. List them:
+
+```console
+$ which -a aws
+```
+
+Remove all but one and open a new terminal.
+
+#### Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Show version | `aws --version` |
+| Update an official install | `aws update` |
+| Set up an Identity Center profile | `aws configure sso` |
+| Sign in | `aws sso login --profile <profile>` or `aws login --profile <profile>` |
+| Sign out | `aws sso logout`, `aws logout --all` |
+| Who am I | `aws sts get-caller-identity` |
+| Where settings come from | `aws configure list --profile <profile>` |
+| Credentials for another tool | `aws configure export-credentials --profile <profile> --format env` |
+| Help for one operation | `aws <service> <operation> help` |
+| Input template | `aws <service> <operation> --generate-cli-skeleton yaml-input` |
+| Wait for a state | `aws <service> wait <condition>` |
+| Preview | `--dry-run` (EC2), `--dryrun` (`aws s3`) |
+| Debug log | `aws <command> --debug 2> debug.txt` |
+
+| Setting | Variable | Option | Effect |
+| --- | --- | --- | --- |
+| `region` | `AWS_REGION` | `--region` | Region to call |
+| (profile name) | `AWS_PROFILE` | `--profile` | Profile to use |
+| `output` | `AWS_DEFAULT_OUTPUT` | `--output` | Output format |
+| `cli_pager` | `AWS_PAGER` | `--no-cli-pager` | Pager; empty turns it off |
+| `cli_error_format` | `AWS_CLI_ERROR_FORMAT` | `--cli-error-format` | Error format |
+| `ca_bundle` | `AWS_CA_BUNDLE` | `--ca-bundle` | Extra trusted CAs |
+| `endpoint_url` | `AWS_ENDPOINT_URL` | `--endpoint-url` | Another endpoint |
+| `max_attempts` | `AWS_MAX_ATTEMPTS` | | Total attempts per call |
+
+#### Sources
+
+- [AWS CLI version 2 changelog](https://github.com/aws/aws-cli/blob/v2/CHANGELOG.rst) and [tags](https://github.com/aws/aws-cli/tags): release 2.44.2 and its date, and the releases that added each feature named here.
+- [CLI v1 maintenance mode announcement](https://aws.amazon.com/blogs/developer/cli-v1-maintenance-mode-announcement/): version 1 dates.
+- [Installing or updating the AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and [past releases](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-version.html): installers, signature checks, versioned names, `aws update`.
+- [Authentication and access credentials](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-authentication.html): recommended methods and the precedence order.
+- [IAM Identity Center authentication](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) and [console credentials](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html): `aws sso login`, `aws login`, caches and sign-out.
+- [Using an IAM role](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html) and [external processes](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sourcing-external.html): role profiles, web identity, `credential_process`.
+- [Container credential provider](https://docs.aws.amazon.com/sdkref/latest/guide/feature-container-credentials.html): ECS and EKS Pod Identity variables.
+- [Config file settings](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html), [environment variables](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-envvars.html) and [command line options](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-options.html): every setting, variable and default named here.
+- [Filtering](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-filter.html), [output formats](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-output-format.html), [pagination](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-pagination.html) and [error output](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-error-format.html).
+- [Return codes](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-returncodes.html) and [retries](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-retries.html).
+- [Skeletons](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-skeleton.html), [aliases](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-alias.html), [auto-prompt](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-parameters-prompting.html) and [completion](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-completion.html).
+- [Proxies](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-proxy.html) and [endpoints](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-endpoints.html).
+- [Troubleshooting](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-troubleshooting.html): `--debug` contents and common errors.
+- [Migration guide](https://docs.aws.amazon.com/cli/latest/userguide/cliv2-migration.html) and [breaking changes](https://docs.aws.amazon.com/cli/latest/userguide/cliv2-migration-changes.html): version 1 to 2.
+- [AWS CLI command reference](https://docs.aws.amazon.com/cli/latest/reference/): every command and flag, waiter intervals, `--dry-run` results, the ECR token lifetime.
+- [Opening the AWS European Sovereign Cloud](https://aws.amazon.com/blogs/aws/opening-the-aws-european-sovereign-cloud/): the `aws-eusc` partition and its Region.
+- [curl manual](https://curl.se/docs/manpage.html#--aws-sigv4): `--aws-sigv4`, added in 7.75.0.
+
+
 ### Google Cloud Field Manual
 
 #### About This Manual
@@ -99554,7 +101666,7 @@ A typical structure looks like this:
 
 #### Set Up the `gcloud` CLI
 
-The Google Cloud CLI, `gcloud`, is how you work with a project from a terminal, and the rest of this manual uses it. This section installs it, signs it in, points it at a project, and runs the first commands you use to look around.
+The Google Cloud CLI, `gcloud`, is how you work with a project from a terminal, and the rest of this manual uses it. This section installs it, signs it in, points it at a project, and runs the first commands you use to look around. [The Google Cloud CLI manual](/docs/gcloud_cli/) covers the tool in depth: components, configurations, output, scripting and its errors.
 
 ##### Install and Sign In
 
@@ -100271,6 +102383,946 @@ These are the commands from this manual that you come back for. The body of the 
 - [Google Cloud sovereign cloud portfolio](https://cloud.google.com/blog/products/identity-security/delivering-a-secure-open-sovereign-digital-world): Data Boundary, Dedicated and Air-Gapped offerings.
 
 
+### Google Cloud CLI Field Manual
+
+#### About This Manual
+
+This manual teaches the Google Cloud CLI as a tool: the `gcloud` command, its companions `gcloud storage` and `bq`, and the status of the older `gsutil`. You learn to install and pin it, sign in safely, keep accounts and projects apart, find commands, shape output for scripts, and read its errors. It does not teach Google Cloud services; [the Google Cloud manual](/docs/gcp/) covers projects, IAM and the services, and this manual links there for concepts. You need a shell ([the Bash manual](/docs/bash/)) and, for the JSON examples, `jq` ([the jq and yq manual](/docs/jq_yq/)). If a command is failing now, go to [When It Breaks](#when-it-breaks).
+
+It was checked against docs.cloud.google.com and the Google Cloud CLI release notes on 2026-12-17, and written against **Google Cloud CLI 596.0.0**, released 2026-12-15, the newest release on that date. The configuration, filter and format examples were run against a local install of release 582.0.0 with an empty configuration directory and no signed-in account, so no output here comes from a real project. Replace `example-project` with your own project ID. The [AWS CLI manual](/docs/aws_cli/) and the [Azure CLI manual](/docs/azure_cli/) cover the other two clouds the same way.
+
+#### What It Is
+
+The Google Cloud CLI is a set of command-line tools that call Google Cloud's APIs (application programming interfaces) for you. Every Google Cloud service exposes an HTTPS API, such as `compute.googleapis.com` for Compute Engine. When you run `gcloud compute instances list`, the CLI works out which project and account to use, gets an OAuth 2.0 access token (a bearer credential that lasts one hour by default), sends HTTPS requests to the API, and prints the result. A `curl` call with the same token could do the same; the CLI builds the requests for you.
+
+The download is a bundle of separate programs:
+
+| Tool | What it does | Status on 2026-12-17 |
+| --- | --- | --- |
+| `gcloud` | Manages almost every Google Cloud service | The main tool |
+| `gcloud storage` | Copies, syncs and lists Cloud Storage objects | Current; replaces `gsutil` |
+| `bq` | Queries and manages BigQuery | Current |
+| `gsutil` | The older Cloud Storage tool | Legacy; leaves the default install after March 2027, then only on PyPI |
+| `gke-gcloud-auth-plugin` | Gives `kubectl` tokens for GKE clusters | Optional component |
+
+`gcloud` is a Python program, and the installers bundle their own Python. Release 596.0.0 set the minimum to Python 3.11, and announced that 32-bit platforms stop receiving updates at the end of January 2027 and that from February 2027 the CLI ignores `CLOUDSDK_PYTHON`.
+
+The rest of this manual uses six terms:
+
+- A **property** is one named setting, such as `core/project` or `compute/region`. The `core/` prefix is optional.
+- A **configuration** is a named set of properties, like a profile. One is active at a time.
+- A **component** is an installable part of the bundle, such as `beta` or `kubectl`.
+- A **release level** marks a command's stability: general availability (no prefix), `beta`, `alpha` or `preview`.
+- A **principal** is the identity a call runs as: a user account, a service account (an identity for software) or a federated identity from another provider.
+- **Application Default Credentials (ADC)** is the search that Google's client libraries and Terraform use to find credentials. It is separate from the `gcloud` sign-in, and that separation causes more confusion than anything else in this manual.
+
+The figure follows one command from your shell to the API and back.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/gcloud_cli-light.svg" alt="How one gcloud command becomes an API call. You type a command such as gcloud compute instances list, with flags and CLOUDSDK_ environment variables. 1: gcloud resolves its settings: a flag beats an environment variable, which beats the active configuration. 2: gcloud picks a credential: an access token, a credential file, or the account you signed in with gcloud auth login. 3: if impersonation is set, gcloud trades that credential for a short-lived service account token. 4: gcloud sends an HTTPS request to the service API, such as compute.googleapis.com, which checks that the API is enabled in the project and that IAM allows the call. 5: the response comes back, and gcloud applies --filter and --format. 6: gcloud prints the result and exits 0 on success or non-zero on error. Separately, Terraform and the client libraries never read the gcloud sign-in; they read Application Default Credentials, a different file written by gcloud auth application-default login." width="760" height="459" loading="lazy" />
+  <img class="fig-d" src="/diagrams/gcloud_cli-dark.svg" alt="" aria-hidden="true" width="760" height="459" loading="lazy" />
+  <figcaption>gcloud resolves settings, then a credential, then calls the API. Terraform and client libraries take a separate path through Application Default Credentials.</figcaption>
+</figure>
+
+#### How `gcloud` Decides What to Use
+
+Most surprises come from a setting or credential you forgot you had. Two separate orders decide them.
+
+For any **property**, the first source with a value wins: a command-line flag (`--project=example-project`), then an environment variable named `CLOUDSDK_<SECTION>_<PROPERTY>` (`CLOUDSDK_CORE_PROJECT`), then the active configuration, then a property set for the whole installation with `gcloud config set --installation`. The active configuration comes from `--configuration`, then `CLOUDSDK_ACTIVE_CONFIG_NAME`, then the one you last activated.
+
+You can watch the order work. With a configuration whose project is `example-project-dev`, this prints `example-project-prod`, because the flag beats the variable, which beats the configuration:
+
+```console
+$ CLOUDSDK_CORE_PROJECT=example-project gcloud config get project --project=example-project-prod
+```
+
+For **credentials**, `gcloud` uses one principal per command and takes the first it finds:
+
+| Order | Source |
+| --- | --- |
+| 1 | `CLOUDSDK_AUTH_ACCESS_TOKEN`, a raw access token |
+| 2 | An access token file: `--access-token-file`, then `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`, then the `auth/access_token_file` property |
+| 3 | A credential file: `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`, then the `auth/credential_file_override` property |
+| 4 | The active account from `gcloud auth login` or `core/account` (`--account` overrides it) |
+
+On a Compute Engine VM, Cloud Run service or Cloud Build step with none of these set, `gcloud` uses the attached service account through the metadata server. After choosing a credential, `gcloud` checks for impersonation: the `--impersonate-service-account` flag, then `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT`, then the `auth/impersonate_service_account` property.
+
+`gcloud auth list` shows only stored accounts, not tokens, credential files or impersonation set through variables. A stray `CLOUDSDK_AUTH_ACCESS_TOKEN` makes every command run as someone the list does not mention.
+
+**ADC** has its own order: the file named in `GOOGLE_APPLICATION_CREDENTIALS`, then the local ADC file from `gcloud auth application-default login`, then the attached service account from the metadata server.
+
+#### Install and Pin the CLI
+
+The install method decides how you update, pin and add components later, so choose it once per fleet.
+
+| Method | Best for | `gcloud components` works |
+| --- | --- | --- |
+| Versioned archive (`.tar.gz` or `.zip`) | Pinned versions, CI images, proxies, disconnected sites | Yes |
+| APT (Debian, Ubuntu) or DNF (RHEL, Fedora) | Servers run by the package manager | No; install parts as packages |
+| Homebrew cask `gcloud-cli` | macOS workstations | Yes |
+| Windows installer | Windows workstations | Yes |
+| Snap `google-cloud-cli` | Ubuntu desktops that want automatic updates | No; fixed contents |
+| Docker image | Pinned CI jobs and throwaway runs | Depends on the tag |
+
+##### Linux or macOS From a Versioned Archive
+
+The archive holds a self-contained `google-cloud-sdk` directory, and each release has its own file name, so the same URL always returns the same bytes. Download 596.0.0 for Linux on x86_64:
+
+```console
+$ curl -fsSLO https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-596.0.0-linux-x86_64.tar.gz
+```
+
+The install page publishes the SHA-256 checksum of the current release; for this file it is `c64d50ea75c37c62eff280e5915f39b53603426759b5fdcc53c24c3f86ff472d`. On macOS, the archives end in `darwin-arm.tar.gz` for Apple silicon and `darwin-x86_64.tar.gz` for Intel, and `shasum -a 256` replaces `sha256sum`. Compute the checksum of your download and compare:
+
+```console
+$ sha256sum google-cloud-cli-596.0.0-linux-x86_64.tar.gz
+```
+
+Older releases stay in the public `cloud-sdk-release` bucket, which returns MD5 and CRC32C hashes in its `x-goog-hash` response header. Read them without downloading the file:
+
+```console
+$ curl -sI https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-596.0.0-linux-x86_64.tar.gz
+```
+
+A matching hash proves the file is intact. The archives carry no separate signature, so who published it rests on the HTTPS connection to Google's domain.
+
+Extract the archive where the CLI will live:
+
+```console
+$ tar -xf google-cloud-cli-596.0.0-linux-x86_64.tar.gz
+```
+
+Run the installer without prompts, with usage reporting off and the `PATH` and shell completion added to your profile:
+
+```console
+$ ./google-cloud-sdk/install.sh --quiet --usage-reporting=false --path-update=true --command-completion=true
+```
+
+Open a new shell and confirm the version:
+
+```console
+$ gcloud version
+```
+
+If you skipped the profile changes, source `path.zsh.inc` and `completion.zsh.inc` (or the `.bash.inc` files) from the install root in your shell profile. `gcloud info --format="value(installation.sdk_root)"` prints that root.
+
+##### Debian and Ubuntu
+
+The APT repository is signed with Google's package key, so `apt-get` checks every package. Install the key:
+
+```console
+$ curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
+```
+
+Add the repository, bound to that key:
+
+```console
+$ echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | sudo tee -a /etc/apt/sources.list.d/google-cloud-sdk.list
+```
+
+Install a pinned version. Package versions take the form `<version>-0`, and the repository keeps the last 365 days of releases:
+
+```console
+$ sudo apt-get update && sudo apt-get install google-cloud-cli=596.0.0-0
+```
+
+Stop routine upgrades from moving it:
+
+```console
+$ sudo apt-mark hold google-cloud-cli
+```
+
+On RHEL-family systems, Google publishes a DNF repository at `packages.cloud.google.com/yum/repos/cloud-sdk-el9-x86_64` (with `el10` and `aarch64` variants), checked with its RPM key; the install guide gives the `.repo` file, and `sudo dnf install google-cloud-cli` installs it.
+
+##### macOS, Windows and Containers
+
+On macOS, Homebrew installs the `gcloud-cli` cask, and you update it afterward with the component manager:
+
+```console
+$ brew install --cask gcloud-cli
+```
+
+On Windows, `GoogleCloudSDKInstaller.exe` from `dl.google.com/dl/cloudsdk/channels/rapid/` is signed by Google LLC; check that `Get-AuthenticodeSignature` reports `Valid` before you run it. The installer always fetches the newest release, so pin with the versioned `.zip` archive and its `install.bat`.
+
+Google publishes images at `gcr.io/google.com/cloudsdktool/google-cloud-cli`. The `:<version>-stable` tag is the small recommended image, and `:<version>` adds components. Pin a version tag, not the floating `:stable`:
+
+```console
+$ docker run --rm gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.0-stable gcloud version
+```
+
+##### Pin, Upgrade and Roll Back
+
+Google ships a new release most weeks, and the release notes mark breaking changes. Pin the version on every server and CI image, and upgrade on purpose after reading the notes. For archive, Homebrew and Windows installs, move to an exact version, forward or back:
+
+```console
+$ gcloud components update --version 596.0.0
+```
+
+Stop update checks on a pinned machine, for every configuration:
+
+```console
+$ gcloud config set component_manager/disable_update_check true --installation
+```
+
+In GitHub Actions, `google-github-actions/setup-gcloud@v3` takes an exact `version` input; its default, `latest`, is unpinned.
+
+##### Add Components
+
+The default install has `gcloud` (general availability commands only), `bq`, `gsutil` and the core libraries. List the rest:
+
+```console
+$ gcloud components list
+```
+
+Install the beta commands and the GKE token plugin:
+
+```console
+$ gcloud components install beta gke-gcloud-auth-plugin
+```
+
+On an APT or DNF install, the component manager is turned off: `gcloud components install` refuses with `You cannot perform this action because the Google Cloud CLI component manager is disabled for this installation.` and names the package to install instead:
+
+```console
+$ sudo apt-get install google-cloud-cli-gke-gcloud-auth-plugin
+```
+
+##### Install on a Disconnected Machine
+
+Components download from the internet, so build the install on a connected machine with the same operating system and CPU architecture, then carry the whole directory. Extract the versioned archive there and add the components you need:
+
+```console
+$ ./google-cloud-sdk/install.sh --quiet --usage-reporting=false --path-update=false --additional-components beta gke-gcloud-auth-plugin
+```
+
+Pack the finished directory:
+
+```console
+$ tar -czf gcloud-596.0.0-offline.tar.gz google-cloud-sdk
+```
+
+On the disconnected machine, extract it, add `<sdk-root>/bin` to the `PATH`, and set `component_manager/disable_update_check` as above. `--help` and `gcloud topic` pages come from the installed code, so help works offline. A fleet with a package mirror can mirror the APT or DNF repository instead. Commands that do real work still need a path to Google's APIs.
+
+#### Sign In
+
+Google keeps two credentials on your machine, and each tool reads only one of them. Learn which is which first.
+
+##### Two Credentials, Not One
+
+| | `gcloud auth login` | `gcloud auth application-default login` |
+| --- | --- | --- |
+| Read by | `gcloud`, `gcloud storage`, `bq`, the GKE plugin | Client libraries, Terraform, most SDKs, your code |
+| Stored in | The credential database in the configuration directory | `application_default_credentials.json` in the configuration directory |
+| Follows the active configuration | Yes, each configuration names its account | No, one ADC file per user |
+| Test it | `gcloud auth list` | `gcloud auth application-default print-access-token` |
+
+So `gcloud` can work while Terraform fails, and switching configurations never changes what Terraform uses. `gcloud auth login --update-adc` writes both at once and overwrites any existing ADC file.
+
+##### Sign In as a Person
+
+`gcloud init` signs you in and creates a first configuration in one guided step. To sign in an account directly, run this; it opens a browser:
+
+```console
+$ gcloud auth login
+```
+
+On a machine with no browser, such as a server over SSH, add `--no-browser`. It prints a `gcloud auth login --remote-bootstrap=` command to run on a trusted machine that has a browser and the CLI, then asks for the `https://localhost` URL that machine returns:
+
+```console
+$ gcloud auth login --no-browser
+```
+
+If the other machine has only a browser, `--no-launch-browser` prints a URL to open there and asks for the verification code it shows.
+
+Sign in local code and Terraform separately:
+
+```console
+$ gcloud auth application-default login
+```
+
+If your identity lives in an outside provider such as Okta, sign in through Workforce Identity Federation with `gcloud auth login --login-config=<file>`, using the login configuration file your administrator creates. Keep that file read-only; whoever can edit it can redirect your sign-in.
+
+Anyone who can read your home directory can use stored credentials. Do not run `gcloud auth login` for automation on shared or long-lived machines.
+
+##### Act as a Service Account Without a Key
+
+A **service account key** is a downloadable private key that works until someone deletes it. **Impersonation** replaces it: you stay signed in as yourself, and `gcloud` asks the IAM Service Account Credentials API for a short-lived token for the service account. It needs a signed-in identity first, and the credential it creates does not persist.
+
+You need the Service Account Token Creator role (`roles/iam.serviceAccountTokenCreator`) on the service account itself, and the Service Account Credentials API enabled. An administrator grants the role:
+
+```console
+$ gcloud iam service-accounts add-iam-policy-binding deployer@example-project.iam.gserviceaccount.com --member="user:<email>" --role="roles/iam.serviceAccountTokenCreator"
+```
+
+Impersonate for one command:
+
+```console
+$ gcloud storage buckets list --impersonate-service-account=deployer@example-project.iam.gserviceaccount.com
+```
+
+Impersonate for every command in the active configuration, and undo it later with `gcloud config unset auth/impersonate_service_account`:
+
+```console
+$ gcloud config set auth/impersonate_service_account deployer@example-project.iam.gserviceaccount.com
+```
+
+Give local code the same identity with an impersonated ADC file, which the C#, Go, Java, Node.js and Python libraries support:
+
+```console
+$ gcloud auth application-default login --impersonate-service-account deployer@example-project.iam.gserviceaccount.com
+```
+
+For temporary extra privilege for a person, Google recommends Privileged Access Manager, its time-bound access request service, over impersonation.
+
+##### Workloads on Google Cloud
+
+On a VM, a GKE node, Cloud Run or Cloud Build, do not sign in. `gcloud` and ADC both use the attached service account, limited by any access scopes on a VM. Give that account only the roles the workload needs, as [the Google Cloud manual](/docs/gcp/#identity-and-secrets) describes.
+
+##### CI Without Stored Keys
+
+**Workload Identity Federation** lets a CI job trade the token its platform already issues, such as a GitHub Actions OIDC (OpenID Connect) token, for a short-lived Google token, so no secret is stored in CI. An administrator creates a workload identity pool and a provider that trusts the platform's token issuer, with an attribute condition that limits which repositories it accepts; [the Google Cloud manual](/docs/gcp/#identity-and-secrets) explains why GitHub needs that condition. The job then acts as the federated principal directly, which Google recommends, or impersonates a service account.
+
+In GitHub Actions, `google-github-actions/auth@v3` does the exchange and writes a credential configuration file. It exports `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` for `gcloud` and `GOOGLE_APPLICATION_CREDENTIALS` for libraries, and deletes the file when the job ends. The checkout step must come first:
+
+```yaml
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: example-project
+          workload_identity_provider: projects/123456789/locations/global/workloadIdentityPools/ci-pool/providers/github
+      - uses: google-github-actions/setup-gcloud@v3
+        with:
+          version: "596.0.0"
+      - run: gcloud storage ls gs://example-bucket
+```
+
+On other platforms, write the platform's token to a file and generate a credential configuration that reads it. The positional argument is the provider's full name; add `--service-account=<email>` only if the job must impersonate:
+
+```console
+$ gcloud iam workload-identity-pools create-cred-config projects/123456789/locations/global/workloadIdentityPools/ci-pool/providers/ci-provider --credential-source-file=/run/ci/oidc-token --output-file=gcp-credentials.json
+```
+
+Point `gcloud` at the file:
+
+```console
+$ gcloud auth login --cred-file=gcp-credentials.json
+```
+
+`--cred-file` also accepts a service account key, and older guides use `gcloud auth activate-service-account --key-file`. Use a key only where federation is impossible, keep it in a secret manager, and rotate it.
+
+##### Where Credentials Live
+
+Everything sits in the configuration directory: `~/.config/gcloud` on Linux and macOS, `%APPDATA%\gcloud` on Windows, or the directory in `CLOUDSDK_CONFIG`.
+
+| Path | Holds |
+| --- | --- |
+| `credentials.db` | Stored accounts and their refresh tokens |
+| `access_tokens.db` | Cached access tokens |
+| `application_default_credentials.json` | The ADC refresh token, in plain text |
+| `configurations/config_<name>` | Each configuration's properties |
+| `logs/` | A log of every command, kept 30 days by default |
+
+Treat the whole directory as a secret; malware aimed at developers collects it. Organization administrators can set a Google Cloud session length between 1 and 24 hours so a stolen refresh token stops working.
+
+##### Sign Out and Revoke
+
+Revoking invalidates the credential at Google's authorization server and removes it locally. Revoke every account `gcloud` has stored (or name one account in place of `--all`):
+
+```console
+$ gcloud auth revoke --all
+```
+
+`gcloud auth revoke` does not touch ADC. Revoke and delete the ADC file:
+
+```console
+$ gcloud auth application-default revoke
+```
+
+To cut off the CLI on every device, remove the Google Cloud SDK connection under Third-party apps and services in your Google Account. None of these revokes a leaked service account key; delete the key in IAM.
+
+#### Keep Accounts and Projects Apart
+
+The costliest CLI mistake is a correct command run against the wrong project. Configurations, per-shell variables and a few habits prevent it.
+
+##### Named Configurations
+
+Create one configuration per project or environment. Names use lowercase letters, digits and hyphens, and the new one becomes active unless you pass `--no-activate`:
+
+```console
+$ gcloud config configurations create prod
+```
+
+A new configuration starts empty. Set its account from those `gcloud auth list` shows:
+
+```console
+$ gcloud config set account <email>
+```
+
+Set its project:
+
+```console
+$ gcloud config set project example-project-prod
+```
+
+List all configurations:
+
+```console
+$ gcloud config configurations list
+```
+
+With a `dev` and a `prod` configuration and no account set, the output looks like this:
+
+```text
+NAME     IS_ACTIVE  ACCOUNT  PROJECT               COMPUTE_DEFAULT_ZONE  COMPUTE_DEFAULT_REGION
+default  False
+dev      True                example-project-dev
+prod     False               example-project-prod
+```
+
+Show the properties the next command will use. Run this before anything destructive:
+
+```console
+$ gcloud config list
+```
+
+##### Select a Configuration per Shell
+
+`gcloud config configurations activate` changes every terminal at once, which is how two windows end up pointing at production. Select the configuration per shell instead:
+
+```console
+$ export CLOUDSDK_ACTIVE_CONFIG_NAME=dev
+```
+
+Any property works the same way: `CLOUDSDK_CORE_PROJECT` or `CLOUDSDK_COMPUTE_REGION` overrides the configuration for that shell only. `direnv` can set `CLOUDSDK_ACTIVE_CONFIG_NAME` from a `.envrc` file, so the directory you are in decides the project. For a fully separate sandbox, such as a CI runner, point `CLOUDSDK_CONFIG` at another directory; it gets its own configurations and stored credentials.
+
+##### Quota Projects
+
+Most APIs charge quota and billing to the project that owns the resource. A few **client-based APIs** charge the caller's project instead, called the **quota project**. A service account's quota project is its own project; a user account has none, and calls fail or warn until you set one. You need the Service Usage Consumer role on that project, and the API must be enabled there.
+
+Set the quota project for `gcloud` (`--billing-project` does the same for one command and wins):
+
+```console
+$ gcloud config set billing/quota_project example-project
+```
+
+The ADC file has its own quota project, copied from your configuration when the file is created. Change it later:
+
+```console
+$ gcloud auth application-default set-quota-project example-project
+```
+
+##### Habits That Prevent the Wrong Project
+
+- Pass `--project` in every script, so it never depends on the configuration a person left active.
+- Name configurations after environments and show the active one in your shell prompt.
+- Do daily work as a low-privilege account and impersonate a deploy service account only for changes.
+- Never put `CLOUDSDK_AUTH_ACCESS_TOKEN` in a shell profile. List which `CLOUDSDK_` variables are set without printing their values:
+
+```console
+$ env | grep -o '^CLOUDSDK_[A-Z_]*'
+```
+
+#### Find the Right Command
+
+`gcloud` has thousands of commands. Learn the shape once and search for the rest.
+
+Every command follows the same pattern: an optional release level, a group for the product, subgroups for the resource, then a verb, then arguments and flags:
+
+```text
+gcloud [release-level] <group> [<subgroup> ...] <command> [POSITIONAL] [--flags]
+gcloud beta compute instances create example-vm --zone=europe-west4-a
+```
+
+The verbs repeat everywhere: `list`, `describe`, `create`, `update`, `delete`. Flags shown as `GCLOUD_WIDE_FLAG` in a synopsis, such as `--project`, `--format` and `--quiet`, work on every command.
+
+Print the full manual page for a command (`-h` prints a summary):
+
+```console
+$ gcloud compute instances create --help
+```
+
+Search the help text of every command when you know the job but not the name. The search runs against the installed help, so it works offline; here the first result is `gcloud compute start-iap-tunnel`:
+
+```console
+$ gcloud help -- iap tunnel
+```
+
+Read the supplementary topics, which explain the shared machinery. `gcloud topic --help` lists them; the ones you will use most are `configurations`, `filters`, `formats`, `projections`, `flags-file` and `escaping`:
+
+```console
+$ gcloud topic filters
+```
+
+**Release levels.** General availability commands change only with notice in the release notes. Beta commands can change without notice, and alpha and preview commands can change at any time. Their components are not in the default archive install, and an interactive run offers to install them. Install them ahead of time on machines that run scripts, and keep scripts on general availability commands where one exists.
+
+#### Shape the Output
+
+The default output is a table for people, and its columns can change between releases. Scripts must ask for a fixed format. `--format` chooses the printer and fields, `--filter` chooses the records, and `--flatten` turns a list inside each record into separate records.
+
+##### Formats and Projections
+
+| Format | Prints | Use it for |
+| --- | --- | --- |
+| `json` | The full resource | Piping to `jq` |
+| `yaml` | The full resource; the default for `describe` | Reading one resource |
+| `value(...)` | Tab-separated fields, no heading | Shell variables and loops |
+| `csv(...)` | Comma-separated fields with a heading | Spreadsheets |
+| `table(...)` | Aligned columns you choose | People |
+| `flattened` | One `key: value` line per field | Finding field names |
+| `none` | Nothing | Commands run for their effect |
+
+To discover the field names of a resource, print one record in full:
+
+```console
+$ gcloud compute instances list --limit=1 --format=json
+```
+
+The parentheses after a format are a **projection**: the fields to print. Each field can take **transforms**, small functions such as `basename()`, `date()` and `len()`; `gcloud topic projections` lists them. Print each VM's name with the short zone name instead of its full URL:
+
+```console
+$ gcloud compute instances list --format="table(name, zone.basename(), status)"
+```
+
+Read one value into a shell variable. `value()` prints it bare:
+
+```console
+$ PROJECT_NUMBER=$(gcloud projects describe example-project --format="value(projectNumber)")
+```
+
+##### Filters
+
+A filter is a Boolean expression over the same field names: `=`, `!=`, `<`, `>`, `:` (matches a word, or with `*` tests presence), `~` (regular expression), joined by uppercase `AND`, `OR` and `NOT`. Quote the whole filter for the shell and use the other kind of quote inside it.
+
+List running VMs labeled `env=dev`:
+
+```console
+$ gcloud compute instances list --filter="labels.env=dev AND status=RUNNING"
+```
+
+List disks no VM uses. `-users:*` means the `users` field is absent:
+
+```console
+$ gcloud compute disks list --filter="-users:*" --format="table(name, zone.basename(), sizeGb)"
+```
+
+List the owners of a project. `--flatten` turns the nested bindings into one record per member, so the filter and format can address each one:
+
+```console
+$ gcloud projects get-iam-policy example-project --flatten="bindings[].members" --filter="bindings.role=roles/owner" --format="value(bindings.members)"
+```
+
+The flags apply in a fixed order: `--flatten`, `--sort-by`, `--filter`, then `--limit`. Prefix a `--sort-by` field with `~` to sort descending, so this lists the five newest VMs:
+
+```console
+$ gcloud compute instances list --sort-by=~creationTimestamp --limit=5 --format="value(name, creationTimestamp)"
+```
+
+##### Server-Side Filtering and Paging
+
+Depending on the API, `gcloud` sends a filter to the server, applies it locally after downloading every record, or splits it. A local filter on a large list still downloads the whole list. Where a command has its own server-side query, prefer it: `gcloud logging read` takes a Cloud Logging query as its argument, and `gcloud asset search-all-resources` takes `--query`. Those use their service's syntax, not the `--filter` language.
+
+List commands follow the API's pages for you and print every result. `--page-size` sets the records per API request, and `--limit` stops after that many records.
+
+##### Worked Examples With `jq`
+
+`--format` covers most needs; use `jq` to reshape or compute. Print each VM's name, short zone and status as tab-separated values:
+
+```console
+$ gcloud compute instances list --format=json | jq -r '.[] | [.name, (.zone | split("/") | last), .status] | @tsv'
+```
+
+Show the active configuration's project. The configuration list is local, so this works without signing in:
+
+```console
+$ gcloud config configurations list --format=json | jq -r '.[] | select(.is_active) | .properties.core.project'
+```
+
+#### Script It Safely
+
+A script runs with nobody watching, so it must fail loudly, never stop at a prompt, and survive being run twice.
+
+##### Exit Status and Output Streams
+
+Depend on the exit status: zero is success, and anything else is an error with possibly incomplete output. An unknown flag exits 2 and a failed call exits 1, but test only zero against non-zero.
+
+Results go to standard output. Progress, warnings and errors go to standard error, and their wording changes between releases, so never parse them. `gcloud config get project` prints the project on standard output and `Your active configuration is: [dev]` on standard error. Start scripts with `set -euo pipefail`, which [the Bash manual](/docs/bash/) explains.
+
+##### No Prompts
+
+Deletes ask for confirmation, and a disabled API triggers an offer to enable it. `--quiet` (or `-q`) takes the default answer for every prompt and fails where there is none. Set it for a whole job:
+
+```console
+$ export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+```
+
+The default answer to "enable this API?" is no, so a quiet run fails instead of enabling anything, which is what automation should do.
+
+##### Long Operations
+
+Creating a cluster or enabling an API starts a long-running **operation** on the server. `gcloud` waits for it by default. `--async` returns once the server accepts the request and prints the operation's name, so you can start several and wait once. Enable two APIs without waiting:
+
+```console
+$ gcloud services enable container.googleapis.com artifactregistry.googleapis.com --async
+```
+
+Wait for the operation it printed:
+
+```console
+$ gcloud services operations wait operations/<operation-id>
+```
+
+Other services have their own, such as `gcloud container operations wait` and `gcloud sql operations wait`; `gcloud help -- operations wait` finds them. Compute Engine has none, so poll the resource with `describe`.
+
+##### Quoting and Flags Files
+
+List and dictionary flags use commas and equals signs as separators, so values containing them need escaping (`gcloud topic escaping`). When quoting gets hard, put the flags in YAML and pass `--flags-file`. Save this as `vm-flags.yaml`:
+
+```yaml
+--zone: europe-west4-a
+--machine-type: e2-small
+--labels:
+  env: dev
+  owner: platform
+--metadata:
+  startup-script: |
+    #!/bin/bash
+    echo "booted" > /var/tmp/booted
+```
+
+Create the VM. Flags after `--flags-file` on the command line override the file:
+
+```console
+$ gcloud compute instances create example-vm --flags-file=vm-flags.yaml
+```
+
+##### Make Reruns Safe
+
+Most `create` commands fail if the resource exists. Check first, so a rerun skips finished work:
+
+```console
+$ gcloud secrets describe app-db-password --project=example-project >/dev/null 2>&1 || gcloud secrets create app-db-password --replication-policy=automatic --project=example-project
+```
+
+Retry transient failures, such as HTTP 429 or 503, with a growing delay, and only for steps that are safe to repeat.
+
+##### Preview Before You Change
+
+There is no global dry-run flag. `gcloud storage rsync --dry-run` lists what it would copy and delete, and `gcloud compute ssh --dry-run` prints the `ssh` command it would run. Elsewhere, run the matching `list` with the same `--filter` and read what it selects before the change. For infrastructure that needs a reviewed plan, use [Terraform](/docs/terraform/) rather than a script of `gcloud` commands.
+
+##### Batch Work Over Many Resources
+
+Feed `value()` output into a loop. Stop every running VM labeled `env=dev`:
+
+```console
+$ gcloud compute instances list --project=example-project --filter="labels.env=dev AND status=RUNNING" --format="value(name, zone.basename())" | while read -r name zone; do gcloud compute instances stop "$name" --zone="$zone" --project=example-project --quiet; done
+```
+
+Run the loop one command at a time: Google's scripting guide states that running `gcloud` commands in parallel is not supported. `gcloud storage cp` and `rsync` already parallelize inside one command.
+
+To find resources across many projects, ask Cloud Asset Inventory once instead of looping. It needs the Cloud Asset API and read access at the scope you search:
+
+```console
+$ gcloud asset search-all-resources --scope=organizations/<organization-id> --asset-types=compute.googleapis.com/Instance --format="value(name, location)"
+```
+
+##### Keep Secrets Out of History and Logs
+
+A secret on the command line lands in shell history, in `ps` output and in the `gcloud` log file. Read it into a variable without echoing it:
+
+```console
+$ read -rs DB_PASSWORD
+```
+
+Pass it on standard input; `--data-file=-` reads from there:
+
+```console
+$ printf '%s' "$DB_PASSWORD" | gcloud secrets versions add app-db-password --data-file=- --project=example-project
+```
+
+The `private` format attribute, as in `--format="value[private](payload.data)"`, keeps output out of the log file. Pass proxy passwords through `CLOUDSDK_PROXY_USERNAME` and `CLOUDSDK_PROXY_PASSWORD`, not `gcloud config set`. [The Secrets manual](/docs/secrets/) covers the wider practice.
+
+#### Everyday Tasks by Job
+
+These come up week after week, grouped by job. [The Google Cloud manual](/docs/gcp/) explains the services behind them.
+
+##### Compute
+
+List VMs with their zone and status:
+
+```console
+$ gcloud compute instances list --project=example-project --format="table(name, zone.basename(), status)"
+```
+
+Open SSH to a VM. `gcloud` creates and uploads a key the first time, and if the VM has no external address, it connects through Identity-Aware Proxy (IAP) TCP forwarding. `--tunnel-through-iap` forces IAP even when it has one:
+
+```console
+$ gcloud compute ssh example-vm --zone=europe-west4-a --tunnel-through-iap
+```
+
+Forward another TCP port through IAP, here a database on 5432, to `localhost:5432`:
+
+```console
+$ gcloud compute start-iap-tunnel example-vm 5432 --local-host-port=localhost:5432 --zone=europe-west4-a
+```
+
+IAP needs a firewall rule for Google's IAP source range and the IAP-secured Tunnel User role; [the Google Cloud manual](/docs/gcp/#gcloud-compute-ssh-times-out-or-fails) walks through both. IAP closes sessions idle for an hour and is not for bulk transfer. [The SSH manual](/docs/ssh/) covers SSH itself.
+
+##### Copy and Sync Storage
+
+`gcloud storage` replaces `gsutil`, parallelizes by default and supports newer features such as soft delete. Most commands map one to one (`gsutil cp` to `gcloud storage cp`), but the output differs, so check scripts that parse it.
+
+Copy a file into a bucket:
+
+```console
+$ gcloud storage cp report.csv gs://example-bucket/reports/
+```
+
+Preview a sync of a directory to a bucket path:
+
+```console
+$ gcloud storage rsync ./site gs://example-bucket/site --recursive --dry-run
+```
+
+This command deletes every object under the destination that is not in the source. A swapped source and destination destroys data quickly, so run the `--dry-run` form first:
+
+```console
+$ gcloud storage rsync ./site gs://example-bucket/site --recursive --delete-unmatched-destination-objects
+```
+
+[The Object Storage manual](/docs/object_storage/) covers buckets and lifecycle rules.
+
+##### Logs and Secrets
+
+Read recent errors. The argument is a Cloud Logging query filtered on the server, and `--freshness` (default one day) limits how far back to look:
+
+```console
+$ gcloud logging read 'resource.type="k8s_container" AND severity>=ERROR' --freshness=1h --limit=50 --project=example-project
+```
+
+Read the newest version of a secret into a file. Run `umask 077` first so only you can read it. `--out-file` writes raw bytes; printing to the terminal converts to UTF-8, which corrupts binary secrets:
+
+```console
+$ gcloud secrets versions access latest --secret=app-db-password --project=example-project --out-file=db-password
+```
+
+##### Kubernetes Credentials
+
+`kubectl` gets GKE tokens from `gke-gcloud-auth-plugin`, which must be on the `PATH`; `gke-gcloud-auth-plugin --version` checks it. Write a kubeconfig entry and make it the current context. `--location` is the control plane's region or zone:
+
+```console
+$ gcloud container clusters get-credentials example-cluster --location=europe-west4 --project=example-project
+```
+
+Add `--dns-endpoint` to use the control plane's DNS-based endpoint, or `--internal-ip` for its private address. The plugin gets its token from your `gcloud` sign-in, so the active configuration decides who you are in the cluster. [The Kubernetes manual](/docs/kubernetes/) covers `kubectl`.
+
+##### Container Registry
+
+Register `gcloud` as Docker's credential helper for an Artifact Registry host. It writes a `credHelpers` entry in `~/.docker/config.json`, which wins over saved passwords. Run it as the user who runs `docker`:
+
+```console
+$ gcloud auth configure-docker europe-west4-docker.pkg.dev
+```
+
+This helper is slow with many registries, so CI often uses the standalone `docker-credential-gcr` helper, which reads ADC. Without a helper, log in with a 60-minute token from an impersonated service account:
+
+```console
+$ gcloud auth print-access-token --impersonate-service-account=deployer@example-project.iam.gserviceaccount.com | docker login -u oauth2accesstoken --password-stdin https://europe-west4-docker.pkg.dev
+```
+
+List images in a repository; the path is host, project, then repository:
+
+```console
+$ gcloud artifacts docker images list europe-west4-docker.pkg.dev/example-project/apps --include-tags
+```
+
+##### APIs and Cost
+
+Every API must be enabled in a project before anything can call it, which needs the Service Usage Admin role or equivalent. List what is on:
+
+```console
+$ gcloud services list --enabled --project=example-project
+```
+
+Enable one:
+
+```console
+$ gcloud services enable compute.googleapis.com --project=example-project
+```
+
+No `gcloud` command prints spend; that lives in Billing Reports and the billing export to BigQuery, which you can query with `bq`. The CLI shows which billing account a project uses:
+
+```console
+$ gcloud billing projects describe example-project
+```
+
+#### Call an API That Has No Command
+
+New API features often reach the REST API before `gcloud`. Call any Google API with `curl` and a token from the CLI. The token is your identity for its hour, so treat it like a password.
+
+Read a project from the Resource Manager API. `printf` is a shell builtin, so the token reaches `curl` on standard input and never appears in the process list:
+
+```console
+$ printf 'Authorization: Bearer %s\n' "$(gcloud auth print-access-token)" | curl -sS -H @- https://cloudresourcemanager.googleapis.com/v1/projects/example-project
+```
+
+For a client-based API called as a user, add the header `x-goog-user-project: example-project` to name the quota project. To call a Cloud Run service that requires authentication, send an identity token from `gcloud auth print-identity-token` in place of the access token.
+
+##### Debug With Verbose Output
+
+When an error does not say why, look at the HTTP traffic. `--log-http` prints every request and response to standard error:
+
+```console
+$ gcloud projects describe example-project --log-http
+```
+
+Since release 190.0.0, `--log-http` redacts OAuth tokens by default, but it prints full request and response bodies. On `gcloud secrets versions access`, the response body is the secret. The same traffic also goes to the log file under `logs/`. Read the output before you paste it into a ticket, and delete that log file after debugging anything sensitive.
+
+`--verbosity=debug` prints debug logging, including the output format a command uses by default. `gcloud info` prints the install path, Python, configuration directory, account and project; add `--anonymize` before you share it.
+
+#### Proxies, Private CAs, Endpoints and Sovereign Clouds
+
+Corporate networks and regulated environments change how the CLI reaches Google. These settings control that path.
+
+**Proxies.** `gcloud` honors `http_proxy`, `https_proxy` and `no_proxy`. The `https_proxy` value must start with `http://`, because the CLI talks to proxies over HTTP. To use a different proxy for `gcloud` only, set `proxy/type` (`http`, `http_no_tunnel`, `socks4` or `socks5`), `proxy/address` and `proxy/port`; these override the environment variables and ignore `no_proxy`. Behind a proxy, install from a versioned archive, because the interactive installers download parts during setup. Set the proxy's address, then its type and port the same way:
+
+```console
+$ gcloud config set proxy/address proxy.example.com
+```
+
+**Private certificate authorities.** A proxy that inspects TLS re-signs traffic with its own certificate authority (CA), which `gcloud` rejects until you trust it. Point the CLI at that CA's PEM file; [the TLS Certificates manual](/docs/tls_certificates/) explains private CAs:
+
+```console
+$ gcloud config set core/custom_ca_certs_file /etc/ssl/certs/corp-ca.pem
+```
+
+**Private endpoints.** Each command group's endpoint is a property under `api_endpoint_overrides/`, which is how you send traffic to a Private Service Connect endpoint inside your VPC. `gcloud topic endpoint-override` explains the rest:
+
+```console
+$ gcloud config set api_endpoint_overrides/storage https://storage-example.p.googleapis.com/
+```
+
+**Telemetry.** The CLI sends anonymous usage statistics only if you opted in at install. `gcloud config set disable_usage_reporting true` turns them off, and `survey/disable_prompts` stops survey prompts.
+
+**Government and sovereign clouds.** Google runs no separate government partition. Assured Workloads folders, including the FedRAMP and Impact Level packages, live in the ordinary cloud and use the same CLI; the controls apply to the folder, not the tool. Google Cloud Dedicated, the partner-operated sovereign offering, is a separate **universe** with its own API domain in place of `googleapis.com`. Set `core/universe_domain` to the domain the operator gives you (or pass `--universe-domain` to `install.sh` for the whole installation) and sign in with the workforce login configuration they provide. [The Google Cloud manual](/docs/gcp/#government-and-sovereign-clouds) describes the offerings.
+
+#### When It Breaks
+
+Read the line that starts with `ERROR: (gcloud.<command>)`: the part in parentheses names the command that failed, and the rest usually says which check refused it. [The Google Cloud manual](/docs/gcp/#when-it-breaks) covers service-side errors such as quota, IAM and networking.
+
+##### The Required Property Is Not Set
+
+The message is `The required property [project] is not currently set.` (or `[zone]` or `[region]`). The active configuration has no value and no flag supplied one, often because a new configuration was activated empty or a script runs as another user. Run `gcloud config list`, then pass `--project` in the script or set the property in the right configuration.
+
+##### You Do Not Have an Active Account Selected
+
+The message is `You do not currently have an active account selected.` A new configuration does not copy the account from the old one, and a fresh `CLOUDSDK_CONFIG` directory has no accounts at all. Run `gcloud auth list`, then `gcloud config set account <email>`, or sign in. If the message is `Your current active account [<email>] does not have any valid credentials`, the stored credential was revoked or deleted; run `gcloud auth login` again.
+
+##### Reauthentication Failed in a Script
+
+The message ends in `Reauthentication failed. cannot prompt during non-interactive execution.` Your organization's session length expired the user sign-in, and the script cannot open a browser. Run `gcloud auth login` interactively. For anything unattended, stop using a person's credential: use the attached service account on Google Cloud, or Workload Identity Federation elsewhere.
+
+##### `gcloud` Works but Terraform or Your Code Fails
+
+The library reports `Your default credentials were not found.` or an `invalid_grant` error. ADC is missing or expired, and `gcloud auth login` does not fix it, because it writes a different credential. Test ADC:
+
+```console
+$ gcloud auth application-default print-access-token
+```
+
+Renew it with `gcloud auth application-default login`. If `GOOGLE_APPLICATION_CREDENTIALS` is set, libraries read that file first and ignore your ADC file.
+
+##### Quota Project Warnings With User Credentials
+
+`gcloud` warns `Your active project does not match the quota project in your local Application Default Credentials file.`, or a client-based API refuses user credentials or reports an API disabled in a project you did not expect. Set the quota project with `gcloud config set billing/quota_project <project-id>` for `gcloud` and `gcloud auth application-default set-quota-project <project-id>` for ADC. The API must be enabled there, and you need `serviceusage.services.use` on it.
+
+##### Impersonation Is Denied
+
+The error includes `Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).` In order of likelihood: you lack the Token Creator role on that specific service account (Service Account User is a different role), the email is misspelled, or the Service Account Credentials API is off. Read who holds roles on the account:
+
+```console
+$ gcloud iam service-accounts get-iam-policy deployer@example-project.iam.gserviceaccount.com
+```
+
+##### An API Is Not Enabled
+
+Interactively, `gcloud` asks `API [<service>] not enabled on project [<project>]. Would you like to enable and retry (this will take a few minutes)?`. With `--quiet` the answer is no, and the command fails with the API's "has not been used in project ... or it is disabled" error. Enable it on purpose with `gcloud services enable <service>`, wait a minute or two, and retry.
+
+##### Certificate Verification Fails Behind a Proxy
+
+Commands fail with `[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed`. A TLS-inspecting proxy re-signs traffic; set `core/custom_ca_certs_file` to its CA. If the error is about the proxy connection, check that `https_proxy` starts with `http://`. Inspect the chain the CLI sees for one host:
+
+```console
+$ gcloud info --run-diagnostics --check-certs=compute.googleapis.com
+```
+
+##### Docker Push Is Denied
+
+`docker push` to `<location>-docker.pkg.dev` fails with a `denied:` message naming `artifactregistry.repositories.uploadArtifacts`. In order: Docker has no credential helper for that exact host (run `gcloud auth configure-docker` as the user who runs Docker), the repository does not exist (a push does not create it), the image path skips the repository segment, or the account lacks the Artifact Registry Writer role.
+
+##### A Command Changed the Wrong Project
+
+No error appears; the work landed elsewhere. A `CLOUDSDK_CORE_PROJECT` or `CLOUDSDK_ACTIVE_CONFIG_NAME` variable, another terminal's `activate`, or a flags file overrode what you expected. Run `gcloud config list` and the `env | grep -o '^CLOUDSDK_[A-Z_]*'` check, clean up where the change landed, and adopt the habits in [Keep Accounts and Projects Apart](#keep-accounts-and-projects-apart).
+
+#### Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Version and components | `gcloud version` |
+| Move to an exact version | `gcloud components update --version <version>` |
+| Sign in the CLI | `gcloud auth login` |
+| Sign in local code and Terraform | `gcloud auth application-default login` |
+| Sign in from a credential file | `gcloud auth login --cred-file=<file>` |
+| Impersonate for one command | `--impersonate-service-account=<email>` |
+| Revoke stored accounts | `gcloud auth revoke --all` |
+| New configuration | `gcloud config configurations create <name>` |
+| Configuration for one shell | `export CLOUDSDK_ACTIVE_CONFIG_NAME=<name>` |
+| Effective settings | `gcloud config list` |
+| Quota project | `gcloud config set billing/quota_project <project-id>` |
+| Search all help | `gcloud help -- <words>` |
+| Output for `jq` or one bare value | `--format=json`, `--format="value(<field>)"` |
+| No prompts | `--quiet` or `CLOUDSDK_CORE_DISABLE_PROMPTS=1` |
+| Do not wait for an operation | `--async` |
+| Show HTTP traffic | `--log-http` (bodies are not redacted) |
+| Preview a sync | `gcloud storage rsync <dir> gs://<bucket>/<path> --recursive --dry-run` |
+| GKE credentials | `gcloud container clusters get-credentials <cluster> --location=<location>` |
+| Docker helper | `gcloud auth configure-docker <location>-docker.pkg.dev` |
+| SSH through IAP | `gcloud compute ssh <vm> --zone=<zone> --tunnel-through-iap` |
+
+| Variable | Effect |
+| --- | --- |
+| `CLOUDSDK_CONFIG` | A different configuration directory |
+| `CLOUDSDK_ACTIVE_CONFIG_NAME` | The configuration for this shell |
+| `CLOUDSDK_CORE_PROJECT` | Override the project |
+| `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` | Use a credential file |
+| `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT` | Impersonate for this shell |
+| `CLOUDSDK_AUTH_ACCESS_TOKEN` | A raw token that wins over everything |
+| `GOOGLE_APPLICATION_CREDENTIALS` | The file ADC reads first |
+
+#### Sources
+
+- [Google Cloud SDK release notes](https://docs.cloud.google.com/sdk/docs/release-notes): release 596.0.0 of 2026-12-15 and the notices cited here.
+- [Install the gcloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk) and [versioned archives](https://docs.cloud.google.com/sdk/docs/downloads-versioned-archives): packages, checksums and repositories.
+- [Managing components](https://docs.cloud.google.com/sdk/docs/components): default and release-level components, rollback and package equivalents.
+- [Authenticate for the gcloud CLI](https://docs.cloud.google.com/sdk/docs/authorizing): sign-in, credential priority and revocation.
+- [How Application Default Credentials works](https://docs.cloud.google.com/docs/authentication/application-default-credentials) and [Troubleshoot your ADC setup](https://docs.cloud.google.com/docs/authentication/troubleshoot-adc): ADC order and errors.
+- [Use service account impersonation](https://docs.cloud.google.com/docs/authentication/use-service-account-impersonation): required role, API and impersonated ADC.
+- [Protecting developer credentials](https://docs.cloud.google.com/docs/security/bps-for-protecting-developer-credentials): what the CLI stores, token lifetimes and session length.
+- [Workload Identity Federation with deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines), [google-github-actions/auth](https://github.com/google-github-actions/auth) and [setup-gcloud](https://github.com/google-github-actions/setup-gcloud): CI federation.
+- [Configurations](https://docs.cloud.google.com/sdk/docs/configurations), [properties](https://docs.cloud.google.com/sdk/docs/properties) and [Set the quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project): precedence and quota projects.
+- [gcloud CLI overview](https://docs.cloud.google.com/sdk/gcloud) and [Scripting gcloud CLI commands](https://docs.cloud.google.com/sdk/docs/scripting-gcloud): release levels and scripting rules.
+- [gcloud topic filters](https://docs.cloud.google.com/sdk/gcloud/reference/topic/filters), [formats](https://docs.cloud.google.com/sdk/gcloud/reference/topic/formats) and [flags-file](https://docs.cloud.google.com/sdk/gcloud/reference/topic/flags-file): output and input syntax.
+- [Proxy settings](https://docs.cloud.google.com/sdk/docs/proxy-settings) and [usage statistics](https://docs.cloud.google.com/sdk/docs/usage-statistics): proxy properties, custom CA and telemetry.
+- [Transition from gsutil to gcloud storage](https://docs.cloud.google.com/storage/docs/gsutil-transition-to-gcloud): behavior differences and command mapping.
+- [Artifact Registry Docker authentication](https://docs.cloud.google.com/artifact-registry/docs/docker/authentication), [GKE cluster access for kubectl](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cluster-access-for-kubectl) and [IAP TCP forwarding](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding): registry, cluster and SSH tasks.
+- [Cloud SDK Docker images](https://github.com/GoogleCloudPlatform/cloud-sdk-docker): image tags and pinning.
+
+
 ### Azure Field Manual
 
 #### About This Manual
@@ -100338,7 +103390,7 @@ $ az vm show --resource-group <resource-group> --name <vm-name> --query id --out
 
 #### Getting Started With the Azure CLI
 
-The Azure CLI, `az`, is how you explore a subscription from a terminal, and the rest of this manual uses it. Install it by following the [official installation guide](https://learn.microsoft.com/cli/azure/install-azure-cli) for your platform, then confirm the version:
+The Azure CLI, `az`, is how you explore a subscription from a terminal, and the rest of this manual uses it. [The Azure CLI manual](/docs/azure_cli/) covers the tool in depth: pinning, sign-in for pipelines, output, scripting and its errors. Install it by following the [official installation guide](https://learn.microsoft.com/cli/azure/install-azure-cli) for your platform, then confirm the version:
 
 ```console
 $ az version
@@ -100370,7 +103422,7 @@ As a fallback for an integration that cannot use federation, sign in as a servic
 $ az login --service-principal --username <app-id> --password "$AZURE_CLIENT_SECRET" --tenant <tenant-id>
 ```
 
-Azure has no profile file the way AWS does. Signing in stores tokens under `~/.azure`, and one sign-in sees every subscription the account can access in its tenant. Commands run against one **active subscription** at a time. Before you change anything, set the subscription you mean; do not trust whichever one was active last. List the subscriptions you can see:
+Azure has no profile file the way AWS does. Signing in stores tokens under `~/.azure`, and one sign-in sees every subscription the account can access, in every tenant it belongs to. Commands run against one **active subscription** at a time. Before you change anything, set the subscription you mean; do not trust whichever one was active last. List the subscriptions you can see:
 
 ```console
 $ az account list --output table
@@ -100935,6 +103987,939 @@ The public Azure status page shows broad incidents by service and region. **Azur
 - [Sentinel transition to the Defender portal](https://techcommunity.microsoft.com/t5/microsoft-sentinel-blog/update-new-timeline-for-transitioning-sentinel-experience-to/ba-p/4490464): the 2027-03-31 date.
 - [Azure Government overview](https://learn.microsoft.com/azure/azure-government/documentation-government-welcome): isolation, screening and regions.
 - [Microsoft Entra error codes](https://learn.microsoft.com/entra/identity-platform/reference-error-codes): `AADSTS700082` and `AADSTS70043`.
+
+
+### Azure CLI Field Manual
+
+#### About This Manual
+
+This manual teaches the Azure command-line interface, `az`, as a tool: install and pin it, sign in as a person, a workload or a pipeline, keep tenants and subscriptions apart, find commands from the built-in help, shape output for scripts, and read its failures. It does not teach the Azure services. For tenants, subscriptions, resource groups, role-based access control (RBAC) and locks, read [the Azure manual](/docs/azure/) first. You need a shell and basic JSON. If something is failing now, go to [When It Breaks](#when-it-breaks). The companion manuals cover [the AWS CLI](/docs/aws_cli/) and [the Google Cloud CLI](/docs/gcloud_cli/).
+
+It was checked against Microsoft Learn's Azure CLI documentation, the command reference and the `Azure/azure-cli` GitHub releases on 2026-12-17, and written against **Azure CLI 2.94.1**, the newest release on that date, published on GitHub on 2026-12-07. A new minor version ships about once a month, so compare `az version` with the release notes before you rely on a flag this manual marks as new.
+
+#### What It Is
+
+The Azure CLI is a Python program that turns a command such as `az vm list` into authenticated HTTPS calls to Azure's APIs and prints the JSON that comes back. It runs on Linux, macOS and Windows. Most commands call **Azure Resource Manager**, the control-plane API at `management.azure.com` that creates, changes and deletes resources. Some call a service's **data plane** instead, such as a storage account's blob endpoint, and the `az ad` commands call **Microsoft Graph**, the API for Microsoft Entra ID.
+
+A few terms carry the rest of the manual:
+
+- A **tenant** is one Microsoft Entra ID directory. A **subscription** is the billing and quota container that holds resource groups; each trusts one tenant, and most commands act inside exactly one subscription.
+- A **service principal** is the identity an application or pipeline signs in as. A **managed identity** is one that Azure creates for a resource and whose credentials you never see.
+- An **access token** proves who you are for about an hour. A **refresh token** gets new access tokens without asking you again. **MSAL**, the Microsoft Authentication Library, is the code in `az` that obtains and caches both.
+- The **configuration folder** holds settings, the accounts and subscriptions you signed in to, and the token cache. It is `~/.azure` unless the `AZURE_CONFIG_DIR` environment variable names another folder.
+- **JMESPath** is a query language for JSON, used by the `--query` option on every command.
+
+The figure follows one command from your shell to Azure and back.
+
+<figure class="pfm-fig">
+  <img class="fig-l" src="/diagrams/azure_cli-light.svg" alt="How one Azure CLI command runs. 1: you type an az command in your shell, such as az vm list with --query and --output. 2: az resolves its settings, with flags on the command line first, then AZURE_ environment variables, then the config file in the configuration folder, which also holds the active account, subscription and cloud. 3: az takes an access token from the token cache in the same folder; if the token has expired it asks Microsoft Entra ID for a new one. 4: az sends an HTTPS request with that token to Azure Resource Manager, or to a data-plane or Microsoft Graph endpoint of the active cloud. 5: the JSON reply is filtered by --query on your machine and printed in the --output format, and az exits with a status code your script can test." width="760" height="466" loading="lazy" />
+  <img class="fig-d" src="/diagrams/azure_cli-dark.svg" alt="" aria-hidden="true" width="760" height="466" loading="lazy" />
+  <figcaption>Everything that decides which identity, subscription and cloud a command uses lives in one folder on your disk. Point AZURE_CONFIG_DIR at another folder and you get a separate, signed-out CLI.</figcaption>
+</figure>
+
+##### How a Setting Is Chosen
+
+A setting such as the output format or a default resource group can come from several places. The CLI takes the first it finds:
+
+| Order | Source | Example |
+| --- | --- | --- |
+| 1 | A parameter on the command line | `--output table`, `--resource-group rg-web` |
+| 2 | An environment variable named `AZURE_{SECTION}_{NAME}` | `AZURE_CORE_OUTPUT=table` |
+| 3 | A local file from `az config set --local`, found by searching from the working directory up to the root | `defaults.group` for one project |
+| 4 | The global file, `$AZURE_CONFIG_DIR/config` | written by `az config set` |
+| 5 | The built-in default | JSON output |
+
+The identity is always the account `az login` stored in the configuration folder. Unlike the Azure SDKs, `az` does not sign in from variables such as `AZURE_CLIENT_SECRET`. The subscription is the `--subscription` parameter if you pass one, and otherwise the active subscription stored in that folder.
+
+#### Install and Pin the CLI
+
+Install from Microsoft's signed package repository, and pin the version in anything automated: the CLI changes monthly, and a default that moves under a script breaks pipelines that worked yesterday.
+
+##### Linux With apt
+
+On Debian and Ubuntu, add Microsoft's signed repository. Microsoft also offers a one-line script, `https://azurecliprod.blob.core.windows.net/$root/deb_install.sh`, that runs the same steps; read it before you pipe it to `sudo bash`.
+
+Install the tools the steps need:
+
+```console
+$ sudo apt-get install apt-transport-https ca-certificates curl gnupg lsb-release
+```
+
+Create the keyring folder if it is missing:
+
+```console
+$ sudo install -d -m 0755 /etc/apt/keyrings
+```
+
+Download Microsoft's signing key into a keyring used only for this repository:
+
+```console
+$ curl -sLS https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor | sudo tee /etc/apt/keyrings/microsoft.gpg > /dev/null
+```
+
+Make the key readable by `apt`:
+
+```console
+$ sudo chmod go+r /etc/apt/keyrings/microsoft.gpg
+```
+
+Save the repository definition as `/etc/apt/sources.list.d/azure-cli.sources`, replacing `noble` with the output of `lsb_release -cs` and `amd64` with the output of `dpkg --print-architecture`:
+
+```text
+Types: deb
+URIs: https://packages.microsoft.com/repos/azure-cli/
+Suites: noble
+Components: main
+Architectures: amd64
+Signed-by: /etc/apt/keyrings/microsoft.gpg
+```
+
+The `Signed-by` line is the verification: `apt` rejects this repository's packages unless Microsoft's key signed its index. Refresh the package lists:
+
+```console
+$ sudo apt-get update
+```
+
+List the versions on offer:
+
+```console
+$ apt-cache policy azure-cli
+```
+
+Install one exact version. The package version is the CLI version, `-1~`, and the code name:
+
+```console
+$ sudo apt-get install azure-cli=2.94.1-1~noble
+```
+
+Hold it so a routine upgrade does not move it:
+
+```console
+$ sudo apt-mark hold azure-cli
+```
+
+On RHEL and its relatives, import the key with `rpm --import`, add the `packages-microsoft-prod` repository and run `sudo dnf install azure-cli`; on Azure Linux, use `tdnf`. The apt and dnf packages carry their own embedded Python, so the system Python does not matter.
+
+##### macOS and Windows
+
+On macOS, use Homebrew. Since 2.85.0, Microsoft also publishes a Homebrew cask, a signed prebuilt package that is the route to broker sign-in on macOS:
+
+```console
+$ brew install --cask azure-cli
+```
+
+On Windows, WinGet installs the 64-bit package and `--version` pins it. Release 2.94.1 retired the 32-bit Windows packages. In PowerShell:
+
+```console
+$ winget install --exact --id Microsoft.AzureCLI --version 2.94.1
+```
+
+Each GitHub release lists SHA-256 hashes for its Linux and macOS `.tar.gz` builds, the x64 MSI and the x64 ZIP. When you download a file by hand, compare its hash with that list before you install it.
+
+Confirm the installed CLI and extension versions:
+
+```console
+$ az version
+```
+
+##### Upgrade on Purpose
+
+`az upgrade`, still a preview command, updates the CLI and by default every extension. On a workstation, run it when you choose to:
+
+```console
+$ az upgrade --yes
+```
+
+On a build agent, never run it: change the pinned version in the image and test it like any dependency. Container images at `mcr.microsoft.com/azure-cli` also carry per-version tags.
+
+##### Turn On Completion
+
+Most Linux packages enable Bash completion. For zsh with Homebrew, add these lines to `~/.zshrc`:
+
+```text
+autoload bashcompinit && bashcompinit
+source $(brew --prefix)/etc/bash_completion.d/az
+```
+
+For PowerShell, copy the completer block from Microsoft's Windows install page into your profile.
+
+##### Install on a Disconnected Machine
+
+A machine with no internet path needs the CLI, any extensions, and settings that never try to reach the internet. On a connected machine with the same distribution and architecture, download the package without installing it:
+
+```console
+$ apt-get download azure-cli=2.94.1-1~noble
+```
+
+On RHEL, `dnf download azure-cli` does the same. Record the file's SHA-256 hash, carry it across, check the hash and install it with `sudo apt-get install ./<file>.deb`. On Windows, the x64 ZIP package needs no administrator rights: unzip it and run `bin\az.cmd`.
+
+Extensions are Python wheel files. Download the wheel on the connected side and install it from the file:
+
+```console
+$ az extension add --source ./<extension-name>-<version>-py3-none-any.whl --yes
+```
+
+A team can host its own copy of Microsoft's extension index and point `extension.index_url` at it. Then turn off [dynamic install](#extensions) and [telemetry](#telemetry), which call out.
+
+#### Sign In
+
+Every command needs an identity, and the right sign-in depends on who runs the command. People sign in interactively. Workloads on Azure use a managed identity. Pipelines outside Azure use a federated token. A stored secret is the last resort.
+
+##### Sign In as a Person
+
+Start an interactive sign-in:
+
+```console
+$ az login
+```
+
+On Windows 10 and later, `az` has used **Web Account Manager (WAM)**, the sign-in broker built into Windows, by default since 2.61.0. On Linux and macOS, `az` opens a browser. Since 2.91.0, macOS has an opt-in broker in preview (`core.enable_broker_on_mac=true`) that needs a compatible broker such as Microsoft Intune Company Portal. If no browser can open, as over SSH, `az` falls back to the **device code flow**: it prints a code that you enter at `https://aka.ms/devicelogin` on another device. Force it:
+
+```console
+$ az login --use-device-code
+```
+
+If your account sees more than one subscription, `az` then shows the **subscription selector**, a numbered list across your tenants. Type a number, or press Enter to keep the one marked `*`. Service principals and managed identities never see it.
+
+Name the tenant when you belong to several, so `az` does not try each in turn:
+
+```console
+$ az login --tenant <tenant-id>
+```
+
+With thousands of subscriptions, skip discovery (since 2.86.0; needs `--tenant` and a subscription ID):
+
+```console
+$ az login --tenant <tenant-id> --skip-subscription-discovery --subscription <subscription-id>
+```
+
+##### What Mandatory MFA Broke
+
+Starting in September 2025, Microsoft requires multifactor authentication (MFA) for Microsoft Entra **user** accounts that use the Azure CLI and other command-line tools. Service principals and managed identities are not affected.
+
+The casualty is the old automation pattern `az login --username <user> --password <password>`. Its password flow cannot answer an MFA prompt, so a script signed in as a person, or as a "service account" synced from on-premises Active Directory, now fails with `AADSTS50076`. Move the script to a managed identity, a federated identity or a service principal with only the roles it needs, and delete the person's password from the pipeline.
+
+A quieter failure appears when Conditional Access demands MFA only for writes: reads work, and the first create fails with `RequestDisallowedByPolicy`. Since 2.76.0 that error prints the exact `az logout` and `az login ... --claims-challenge` commands to run.
+
+##### Sign In as a Workload on Azure
+
+A VM, container app, function or other resource with a managed identity signs in with no secret. Sign in as the system-assigned identity:
+
+```console
+$ az login --identity
+```
+
+Choose a user-assigned identity by client ID; `--object-id` and `--resource-id` select it the other ways:
+
+```console
+$ az login --identity --client-id <client-id>
+```
+
+If the identity has roles only on, say, a Key Vault and none on any subscription, add `--allow-no-subscriptions`.
+
+##### Sign In From CI Without Stored Keys
+
+**Workload identity federation** lets a pipeline outside Azure sign in with a short-lived OpenID Connect (OIDC) token from its own platform. A federated credential on an app registration says "trust tokens from this issuer with this subject", and `az` exchanges the pipeline's token for an Azure token. Nothing long-lived exists to leak.
+
+Create the federated credential from a JSON file. For GitHub Actions, the issuer is `https://token.actions.githubusercontent.com`, the audience is `api://AzureADTokenExchange`, and the subject names a branch (`repo:<org>/<repo>:ref:refs/heads/main`) or an environment (`repo:<org>/<repo>:environment:Production`):
+
+```console
+$ az ad app federated-credential create --id <app-id> --parameters credential.json
+```
+
+In GitHub Actions, `azure/login` does the exchange. Version 3 is the supported major version; pin it to a commit SHA in production. The job needs permission to request an OIDC token:
+
+```yaml
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: az account show --query "{subscription:name, identity:user.name}" --output table
+```
+
+On other platforms that issue OIDC tokens, pass the token yourself from a variable, never echoing it:
+
+```console
+$ az login --service-principal --username <client-id> --tenant <tenant-id> --federated-token "$ID_TOKEN"
+```
+
+##### Sign In With a Secret or Certificate
+
+When federation is not possible, a service principal signs in with a certificate or a client secret. Prefer the certificate. The PEM file holds the private key followed by the certificate:
+
+```console
+$ az login --service-principal --username <client-id> --certificate ./sp.pem --tenant <tenant-id>
+```
+
+For a secret, keep it out of shell history. Read it without echo in Bash or zsh:
+
+```console
+$ read -rs AZURE_CLIENT_SECRET
+```
+
+Pass it joined to the flag with `=`, so a secret that starts with `-` is not read as an option:
+
+```console
+$ az login --service-principal --username <client-id> --password="$AZURE_CLIENT_SECRET" --tenant <tenant-id>
+```
+
+`--password` no longer accepts a certificate file; use `--certificate`.
+
+##### Where Tokens Live
+
+A sign-in writes files to the configuration folder, so treat the folder as a credential:
+
+| File | Holds |
+| --- | --- |
+| `azureProfile.json` | Signed-in accounts and subscriptions, and which is active |
+| `msal_token_cache.json` | Access and refresh tokens; `.bin` and encrypted on Windows |
+| `service_principal_entries.json` | Service principal secrets and certificate paths; `.bin` and encrypted on Windows |
+| `config`, `clouds.config` | Settings, and the active and custom clouds |
+| `cliextensions/` | Extensions, unless `AZURE_EXTENSION_DIR` points elsewhere |
+
+On Linux and macOS these files are plaintext, so a client secret passed to `az login` sits on disk until you sign out. Never copy `~/.azure` between machines or bake it into an image.
+
+##### Sign Out and Revoke
+
+Sign out removes the account and its tokens from the local cache:
+
+```console
+$ az logout
+```
+
+Remove every account from this configuration folder:
+
+```console
+$ az account clear
+```
+
+Both act only on your disk; they do not revoke a refresh token someone already copied. If a cache leaks, an administrator revokes the user's sessions in Microsoft Entra ID. If a service principal secret leaks, list the app's credentials to find the key ID:
+
+```console
+$ az ad app credential list --id <app-id>
+```
+
+Delete the leaked credential. Every system still using it stops working:
+
+```console
+$ az ad app credential delete --id <app-id> --key-id <key-id>
+```
+
+#### Keep Tenants and Subscriptions Apart
+
+The costliest `az` mistake is a correct command run against the wrong subscription. One sign-in can see many subscriptions in several tenants, and every command quietly uses the active one. The habits here make the target explicit.
+
+Show the active account, subscription and tenant:
+
+```console
+$ az account show --query "{subscription:name, id:id, tenant:tenantId, identity:user.name}" --output table
+```
+
+List everything you can see. Add `--refresh` when a newly granted subscription is missing:
+
+```console
+$ az account list --query "[].{name:name, id:id, tenant:tenantId, default:isDefault}" --output table
+```
+
+##### `az account set` or `--subscription`
+
+`az account set` changes the stored active subscription. It persists in the configuration folder and affects every later command in every terminal that shares the folder, including a script running at the same moment. Moving to a subscription in another tenant also moves the active tenant:
+
+```console
+$ az account set --subscription <subscription-id>
+```
+
+`--subscription` on one command overrides the active subscription for that command only and changes nothing on disk:
+
+```console
+$ az group list --subscription <subscription-id> --output table
+```
+
+In scripts, use subscription IDs, never names, and either pass `--subscription` on every change or assert the active one before you start:
+
+```bash
+expected="<subscription-id>"
+actual="$(az account show --query id --output tsv)"
+if [ "$actual" != "$expected" ]; then
+  echo "refusing to run: active subscription is $actual" >&2
+  exit 1
+fi
+```
+
+##### One Configuration Folder per Context
+
+`AZURE_CONFIG_DIR` gives each context its own sign-in, active subscription, settings and extensions. Production and development in two folders cannot leak into each other, and `az account set` in one terminal no longer changes another. Start a production shell with its own folder:
+
+```console
+$ export AZURE_CONFIG_DIR="$HOME/.azure-prod"
+```
+
+The first command finds no account and tells you to run `az login`, so you sign in to production on purpose. Tools that reuse the CLI sign-in follow the same variable: the SDKs' `AzureCliCredential` runs `az` itself, and `kubelogin` takes `--azure-config-dir`. Show the folder in your prompt.
+
+Separate folders also prevent a concurrency problem. Microsoft warns that commands running at the same time on one machine can conflict when they write the same MSAL token cache, and recommends one `AZURE_CONFIG_DIR` per concurrent script. On a shared build agent, give each job a temporary folder and delete it afterward.
+
+Three more habits help. Keep the subscription selector on for people, and set `core.login_experience_v2=off` only in an automation tool's own folder. Give people Reader in production by default, with change rights through a time-limited elevation. Put `CanNotDelete` locks on shared resource groups, as [the Azure manual](/docs/azure/#how-azure-is-organized) explains.
+
+#### Configure the CLI
+
+Configuration changes the CLI's defaults for a user, a folder or a shell. Use it to remove noise, but keep anything that picks a target, such as a resource group, visible in scripts.
+
+Set the default output for an interactive workstation:
+
+```console
+$ az config set core.output=table
+```
+
+Read every value and the file it came from:
+
+```console
+$ az config get
+```
+
+Set a default resource group for one project folder and the folders below it:
+
+```console
+$ az config set defaults.group=rg-web --local
+```
+
+Remove a value:
+
+```console
+$ az config unset defaults.group
+```
+
+Environment variables are the cleanest form in CI because nothing is written to disk. The keys you meet most:
+
+| Key | Effect |
+| --- | --- |
+| `core.output` | Default format: `json`, `jsonc`, `yaml`, `yamlc`, `table`, `tsv` or `none` |
+| `core.only_show_errors` | Hides warnings, including preview and deprecation notices |
+| `core.disable_confirm_prompt` | Answers yes to confirmation prompts |
+| `core.collect_telemetry` | Usage data sent to Microsoft; on unless set to `false` |
+| `core.login_experience_v2` | The subscription selector |
+| `core.enable_broker_on_windows` | WAM sign-in on Windows |
+| `core.output_newline` | `lf` or `native`; since 2.92.0, LF is the default under WSL and Git Bash |
+| `defaults.group`, `defaults.location` | Used when a command omits `--resource-group` or `--location` |
+| `extension.use_dynamic_install` | Whether a missing extension installs itself |
+
+:::caution
+`core.disable_confirm_prompt` also answers yes on `az group delete`. In scripts, pass `--yes` on the specific command instead, so the intent is visible where the deletion happens.
+:::
+
+##### Persisted Parameters
+
+**Persisted parameters** remember values such as a resource group from earlier commands in the same working directory and fill them in later. They are off until you run `az config param-persist on`. The reference now lists these commands as generally available, CLI versions from early 2026 such as 2.82.0 still print an experimental warning, and the separate how-to article was retired. Keep them off in scripts: a remembered value that no line of the script shows is a hidden target. Clear any stored values:
+
+```console
+$ az config param-persist delete --all --yes
+```
+
+##### Extensions
+
+Some command groups ship as **extensions**, Python wheels installed into `cliextensions`. The reference marks each group "Core", "Extension" or "Core and Extension"; `az graph`, `az costmanagement` and `az init` are extensions. Install one at a pinned version:
+
+```console
+$ az extension add --name resource-graph --version <version>
+```
+
+**Dynamic install** adds a missing extension the first time you run one of its commands. In a terminal, `az` asks first. With no terminal attached, as in most CI jobs, the default installs without asking, so a pipeline can download code at run time that you never tested. Turn it off in CI and install extensions at pinned versions when you build the image:
+
+```console
+$ az config set extension.use_dynamic_install=no
+```
+
+Extensions do not update with the CLI. `az upgrade` updates them by default; `az extension update --name <name>` updates one.
+
+#### Find the Command You Need
+
+The CLI has thousands of commands, and you do not need to remember them. Every command has the shape `az <group> [<subgroup>...] <command> --<parameter> <value>`, and help works at every level.
+
+Help on a group lists its subgroups and commands:
+
+```console
+$ az storage blob --help
+```
+
+Help on a command lists its arguments with defaults and allowed values, then examples:
+
+```console
+$ az vm create --help
+```
+
+Read the status first: **Preview** can change, **Experimental** can change or disappear, and **Deprecated** names the replacement. Arguments marked `[Required]` must appear; the global ones (`--debug`, `--only-show-errors`, `--output`, `--query`, `--subscription`, `--verbose`) work everywhere. The online reference at `learn.microsoft.com/cli/azure/` also covers extensions you have not installed.
+
+`az find` searches commands and examples by keyword. It sends your term to a Microsoft service, so it needs network access:
+
+```console
+$ az find "storage account network rules"
+```
+
+`az interactive` starts a shell with completion and inline help. It is in preview and installs an extension on first run; treat it as a learning aid. The preview `az validate` extension checks a command or a script for wrong names, parameters and `--query` syntax without running anything or signing in. It always exits 0, so read its JSON result.
+
+#### Shape the Output
+
+Scripts need values, not pages of JSON. Two global options do the work: `--query` picks what you want, and `--output` prints it in the right form.
+
+| Format | Use it for |
+| --- | --- |
+| `json` | The default; feeding `jq` or another program |
+| `jsonc`, `yamlc` | Colored JSON or YAML for reading |
+| `table` | Reading lists. Hides `id`, `type` and `etag` unless you rename them in a query |
+| `tsv` | Shell variables and loops: no quotes, no keys |
+| `none` | Commands whose output holds a secret you do not need |
+
+`tsv` has a trap: with several fields, the column order is not guaranteed. Name the fields in order with a list, such as `--query "[].[name, location]"`.
+
+##### Query With JMESPath
+
+`--query` runs on your machine after the whole response arrives; it does not shrink what Azure sends. The everyday pieces are a field path (`location`), a projection over a list (`[].name`), a filter (`[?location=='westeurope']`), a renamed selection (`{Name:name}`) and functions such as `contains()`, `sort_by()` and `length()`. Field names are case sensitive. Strings go in single quotes; numbers and booleans in backticks. Always quote the whole query: in zsh an unquoted `[?...]` is a glob and fails before `az` runs.
+
+Print one bare value for a variable:
+
+```console
+$ az group show --name rg-web --query location --output tsv
+```
+
+List running VMs with their sizes:
+
+```console
+$ az vm list --resource-group rg-web --show-details --query "[?powerState=='VM running'].{Name:name, Size:hardwareProfile.vmSize}" --output table
+```
+
+##### Filter on the Server First
+
+A `--query` filter still downloads everything. Narrow the request first where the command allows: `--resource-group` on most `list` commands, `--tag <key>=<value>` on `az resource list`, `--prefix` on `az storage blob list`. For questions across many subscriptions, use **Azure Resource Graph**, an indexed service that answers queries in KQL (Kusto Query Language). Its command comes from the `resource-graph` extension:
+
+```console
+$ az graph query --graph-query "Resources | where type =~ 'microsoft.compute/virtualmachines' | project name, location, resourceGroup" --first 1000
+```
+
+`--first` accepts 1 to 1,000 rows per call; page further with `--skip` or `--skip-token`. Data-plane lists page their own way: `az storage blob list` returns up to 5,000 blobs per call, and `--show-next-marker` adds a `nextMarker` that you pass to `--marker` on the next call.
+
+##### Hand Off to jq
+
+When JMESPath gets awkward, keep `az` on JSON and use `jq`, which [the jq and yq manual](/docs/jq_yq/) covers. Print one tab-separated line per VM:
+
+```console
+$ az vm list --output json | jq -r '.[] | [.name, .resourceGroup] | @tsv'
+```
+
+Count role assignments by role:
+
+```console
+$ az role assignment list --all --output json | jq 'group_by(.roleDefinitionName) | map({role: .[0].roleDefinitionName, count: length})'
+```
+
+#### Script Safely
+
+A script acts on real resources with nobody watching. This section covers what `az` promises a script: exit codes, waiting, bulk work, previews and keeping secrets out of logs.
+
+##### Exit Codes and Reruns
+
+`az` returns 0 on success and nonzero on failure. You meet three failure codes: 1 for most errors, including authentication and authorization failures; 2 when the parser rejects a command or argument; and 3 when a `show` command finds no such resource. Status 3 lets a script tell "missing" from "broken":
+
+```bash
+set -uo pipefail
+az group show --name rg-web --output none 2>/dev/null
+rc=$?
+if [ "$rc" -eq 3 ]; then
+  az group create --name rg-web --location westeurope --output none
+elif [ "$rc" -ne 0 ]; then
+  echo "az failed with status $rc" >&2
+  exit "$rc"
+fi
+```
+
+In PowerShell, a nonzero exit raises no exception; check `$LASTEXITCODE` after each call. Most create commands send a PUT that describes the desired resource, so a rerun converges rather than fails, but commands that generate credentials or role assignments can add a second copy. Move to Bicep or Terraform when a script grows past a few resources.
+
+##### Wait and Work in Bulk
+
+`--no-wait` returns as soon as Azure accepts a long operation, so a script can start several at once. `az <group> wait` then polls, every 30 seconds by default, for up to 3,600 seconds unless you set `--interval` and `--timeout`. Wait for a VM created with `--no-wait`:
+
+```console
+$ az vm wait --resource-group rg-web --name vm-web-01 --created --timeout 1200
+```
+
+Most commands accept `--ids` with one or more full resource IDs and process them in parallel; `@-` reads the IDs from standard input. Start every deallocated VM in a resource group, the state that `az vm deallocate` and a stop from the portal leave behind:
+
+```console
+$ az vm list --resource-group rg-web --show-details --query "[?powerState=='VM deallocated'].id" --output tsv | az vm start --ids @-
+```
+
+In zsh, a variable holding several IDs does not split into separate arguments as it does in Bash, so `--ids $ids` passes one long argument. Pipe to `--ids @-`, or split with `${(f)ids}`.
+
+##### Preview, Then Protect
+
+For template deployments, **what-if** asks Resource Manager to compare the template with what exists and print each change (Create, Delete, Modify, NoChange, NoEffect, Ignore, Deploy) without changing anything:
+
+```console
+$ az deployment group what-if --resource-group rg-web --template-file main.bicep
+```
+
+Preview and ask before applying, in one step:
+
+```console
+$ az deployment group create --resource-group rg-web --template-file main.bicep --confirm-with-what-if
+```
+
+What-if is a preview, not proof: defaults set during deployment can appear as false changes, it cannot resolve `reference()`, and Microsoft warns not to treat an empty change list as proof that everything was analyzed.
+
+Before a script deletes anything, lock what must survive. A `CanNotDelete` lock blocks deletion by anyone, whatever their role, until the lock is removed:
+
+```console
+$ az lock create --name keep-rg-data --lock-type CanNotDelete --resource-group rg-data --notes "Holds production data"
+```
+
+Deleting a resource group deletes everything in it, and most resource types have no recycle bin. Put `--yes` only on the line you mean:
+
+```console
+$ az group delete --name rg-scratch --yes --no-wait
+```
+
+##### Quoting in Bash, zsh, PowerShell and cmd
+
+Most failures in scripts copied between shells are quoting failures:
+
+| Shell | Inline JSON | Notes |
+| --- | --- | --- |
+| Bash, zsh | `'{"key":"value"}'` | Quote every `--query`; zsh globs brackets |
+| PowerShell | `'{\"key\":\"value\"}'` | Quote `@file` values; `--%` stops PowerShell parsing the rest of the line |
+| cmd | Double quotes only | Prefix each `az` line with `call` in a batch file |
+
+Two habits avoid most of this. Pass JSON from a file with `@<file>`, which no shell touches; inline JSON that a shell mangled fails with `Failed to parse string as JSON`. When unsure what `az` received, add `--debug` and read the `Command arguments` line.
+
+##### Keep Secrets Out of History and Logs
+
+- Read secrets from a secret store or with `read -rs`, never from the command line.
+- Use `--output none` when a command returns a secret you do not need.
+- Never use `--debug` in CI on a command that returns a secret; the log prints response bodies.
+- Give each CI job a fresh `AZURE_CONFIG_DIR`.
+
+#### Everyday Tasks by Job
+
+These are the commands that come up most, by job. [The Azure manual](/docs/azure/) explains the services behind them.
+
+##### Check Who You Are
+
+Show the identity type; `servicePrincipal` means an app or managed identity:
+
+```console
+$ az account show --query "{type:user.type, name:user.name, subscription:name}" --output table
+```
+
+For a person, print the user principal name from Microsoft Graph:
+
+```console
+$ az ad signed-in-user show --query userPrincipalName --output tsv
+```
+
+List your roles in the active subscription, including inherited ones:
+
+```console
+$ az role assignment list --assignee <principal-id> --all --include-inherited --output table
+```
+
+##### Compute
+
+List VMs with power state and addresses; `--show-details` is slower:
+
+```console
+$ az vm list --resource-group rg-web --show-details --output table
+```
+
+Stop paying for compute. Deallocate releases the hardware; a plain stop keeps billing:
+
+```console
+$ az vm deallocate --resource-group rg-web --name vm-web-01
+```
+
+##### Storage Copy and Sync
+
+Pass `--auth-mode login` so storage commands use your Entra identity and a role such as Storage Blob Data Contributor, not the account key. Upload a folder:
+
+```console
+$ az storage blob upload-batch --account-name <account> --destination <container> --source ./site --auth-mode login
+```
+
+Download only matching blobs:
+
+```console
+$ az storage blob download-batch --account-name <account> --source <container> --destination ./restore --pattern "2026-12-*" --auth-mode login
+```
+
+`az storage blob sync` mirrors a folder into a container through AzCopy. It is in preview, and `--delete-destination` defaults to `true`, so it deletes blobs that are not in the source unless you pass `--delete-destination false`.
+
+##### Logs
+
+Read who changed what in a resource group over the last day. The Activity Log returns 50 events unless you raise `--max-events`:
+
+```console
+$ az monitor activity-log list --resource-group rg-web --offset 1d --query "[].{time:eventTimestamp, op:operationName.value, who:caller}" --output table
+```
+
+Query a Log Analytics workspace in KQL. The command comes from the `log-analytics` extension, and `--workspace` takes the workspace GUID, not its resource ID:
+
+```console
+$ az monitor log-analytics query --workspace <workspace-guid> --analytics-query "AzureActivity | take 20" --timespan P1D
+```
+
+##### Secrets
+
+Read a Key Vault secret into a variable without printing it. You need a data-plane role such as Key Vault Secrets User; [the Azure manual](/docs/azure/#key-vault-returns-forbidden-although-you-own-the-vault) explains why owning the vault is not enough:
+
+```console
+$ db_password="$(az keyvault secret show --vault-name <vault> --name db-password --query value --output tsv)"
+```
+
+Store a secret from a file, so the value never appears in your history:
+
+```console
+$ az keyvault secret set --vault-name <vault> --name tls-key --file ./tls.key --output none
+```
+
+[The Secrets manual](/docs/secrets/) covers where secrets should live.
+
+##### Kubernetes Credentials
+
+Write an AKS cluster's credentials to their own kubeconfig file:
+
+```console
+$ az aks get-credentials --resource-group rg-k8s --name aks-prod --file ~/.kube/aks-prod
+```
+
+Clusters with Microsoft Entra ID sign-in need `kubelogin`, a kubectl credential plugin that `az aks install-cli` installs with `kubectl`. Make kubectl reuse your `az` sign-in:
+
+```console
+$ kubelogin convert-kubeconfig -l azurecli
+```
+
+[The Kubernetes manual](/docs/kubernetes/) covers kubectl.
+
+##### Container Registry
+
+Sign Docker in to Azure Container Registry with your Entra identity. The registry token lasts 3 hours:
+
+```console
+$ az acr login --name <registry>
+```
+
+With no Docker daemon, get the token and hand it to the tool. The username is the all-zero GUID:
+
+```console
+$ az acr login --name <registry> --expose-token --query accessToken --output tsv | docker login <registry>.azurecr.io --username 00000000-0000-0000-0000-000000000000 --password-stdin
+```
+
+Set `DOCKER_COMMAND=podman` to make `az acr login` drive Podman instead.
+
+##### Cost
+
+CLI cost support is thin. `az consumption usage list`, a preview command, returns usage records for a date range; use the portal's Cost Management for analysis, as [the Azure manual](/docs/azure/#charges-that-surprise-you) describes:
+
+```console
+$ az consumption usage list --start-date 2026-12-01 --end-date 2026-12-16 --output table
+```
+
+#### Call Any API With `az rest`
+
+New features often reach the REST API before they get commands. `az rest` sends any HTTP request with your sign-in. Without an `Authorization` header, it requests a token for the audience that matches the URL. A URL that starts with `/` goes to the active cloud's Resource Manager endpoint, and `{subscriptionId}` becomes the active subscription.
+
+List resource groups through the raw API:
+
+```console
+$ az rest --method get --url "/subscriptions/{subscriptionId}/resourcegroups?api-version=2021-04-01" --query "value[].name"
+```
+
+Call Microsoft Graph for your own profile:
+
+```console
+$ az rest --method get --url https://graph.microsoft.com/v1.0/me
+```
+
+Send a body from a file, which avoids every quoting problem:
+
+```console
+$ az rest --method put --url "/subscriptions/{subscriptionId}/resourceGroups/rg-web/providers/Microsoft.Network/publicIPAddresses/pip-web?api-version=2024-05-01" --body @pip.json
+```
+
+For an endpoint `az` does not recognize, pass `--resource` with the token audience. To call an API from another tool, `az account get-access-token` returns a bearer token: anyone holding it acts as you until it expires, so never print or log it. Check only its expiry, as a POSIX timestamp:
+
+```console
+$ az account get-access-token --query expires_on --output tsv
+```
+
+#### Debug, Proxies, Certificates and Clouds
+
+When a message does not explain a failure, or the network to Azure is not the open internet, these are the controls.
+
+##### See What Was Sent
+
+`--verbose` adds timing. `--debug` prints the parsed arguments and every request and response with headers and body. It masks the `Authorization` header but prints response bodies in full, so debugging a command that returns a secret or token writes it to the terminal and any CI log. Scrub the output before you share it:
+
+```console
+$ az group show --name rg-web --debug
+```
+
+##### Proxies and Private Certificate Authorities
+
+`az` honors `HTTPS_PROXY` and `HTTP_PROXY`. A proxy that inspects TLS presents certificates from its own certificate authority (CA), which the CLI's bundled CA list does not trust, and you see `certificate verify failed`. Build a PEM bundle with the public CAs plus the proxy's CA, and point `REQUESTS_CA_BUNDLE` at it:
+
+```console
+$ export REQUESTS_CA_BUNDLE=/etc/pki/azure-cli/ca-bundle.pem
+```
+
+Never turn off certificate verification instead; that hands your tokens to anyone in the path. [The TLS Certificates manual](/docs/tls_certificates/) covers building bundles.
+
+##### Telemetry
+
+The CLI sends anonymous usage data to Microsoft unless you turn it off. Turn it off for one configuration folder, or set `AZURE_CORE_COLLECT_TELEMETRY=false` in a CI job:
+
+```console
+$ az config set core.collect_telemetry=false
+```
+
+##### Sovereign and Government Clouds
+
+Azure runs separate clouds with their own sign-in and API endpoints. `AzureCloud` is the default; `AzureUSGovernment` and `AzureChinaCloud` are built in, and recent releases added `AzureBleuCloud` (2.85.0) and `AzureDelosCloud` (2.92.0). List the clouds this CLI knows:
+
+```console
+$ az cloud list --output table
+```
+
+Switch to Azure Government, then run `az login`, because tokens from one cloud do not work in another:
+
+```console
+$ az cloud set --name AzureUSGovernment
+```
+
+Show the active cloud's Resource Manager endpoint, where `az rest` sends relative URLs:
+
+```console
+$ az cloud show --query endpoints.resourceManager --output tsv
+```
+
+`az cloud register` adds a private cloud, such as Azure Stack Hub, from its endpoints. The active cloud is stored in the configuration folder, so give each cloud its own `AZURE_CONFIG_DIR`. [The Azure manual](/docs/azure/#government-and-sovereign-clouds) explains who may use Azure Government.
+
+#### Choosing the Azure CLI or Azure PowerShell
+
+Microsoft ships two command-line tools over the same APIs. The Azure CLI is one executable that runs in Bash, zsh, PowerShell and `cmd.exe` and prints JSON text. **Azure PowerShell** is the `Az` module, cmdlets that run only in PowerShell and return objects.
+
+Choose the CLI when your team works in POSIX shells, when one script must run on Linux agents and laptops alike, or when you process JSON with `jq`. Choose Azure PowerShell when your team lives in PowerShell and wants typed objects. Each keeps its own sign-in state. For many resources, declare them in Bicep or Terraform and keep the CLI for inspection and glue; [the Pipelines manual](/docs/pipelines/) covers where that automation runs.
+
+#### When It Breaks
+
+Start with `az account show` and `az version`. A wrong account, subscription, cloud or CLI version explains more failures than anything below.
+
+##### Every Command Says to Run `az login`
+
+`ERROR: Please run 'az login' to setup account.` means this shell's configuration folder holds no account, usually because `AZURE_CONFIG_DIR` points elsewhere or a CI step runs in a fresh container. Print the folder in use:
+
+```console
+$ echo "${AZURE_CONFIG_DIR:-$HOME/.azure}"
+```
+
+Sign in there. In CI, make sure sign-in and the command run in the same job and container.
+
+##### A Script That Used a User Account Now Fails Sign-In
+
+The message contains `AADSTS50076` or `Interactive authentication is needed`. Mandatory MFA applies to the user account the script signs in as. Move the script to a managed identity, a federated credential or a service principal, as in [Sign In](#sign-in).
+
+##### Writes Fail With RequestDisallowedByPolicy and MFA Is Required
+
+Reads work; creates or updates fail with `RequestDisallowedByPolicy` and `MFA is required`. Conditional Access wants MFA for that operation. Since 2.76.0 the error prints `az logout` and an `az login ... --claims-challenge` command; run them as printed. On an older CLI, upgrade first.
+
+##### Sign-In Warns About Another Tenant
+
+`Authentication failed against tenant <tenant-id>` during `az login` means one of your tenants requires something, such as MFA, that this sign-in did not do. If you need that tenant, sign in to it with `az login --tenant <tenant-id>`.
+
+##### The Subscription Does Not Exist
+
+`The subscription of '...' doesn't exist in cloud 'AzureCloud'.` If the value shows extra quotes (`'"`), a variable was filled without `--output tsv`. If the subscription is new, refresh the cached list:
+
+```console
+$ az account list --refresh --output table
+```
+
+Otherwise the active cloud is wrong; check `az cloud show --query name`.
+
+##### A Query Is Rejected
+
+`argument --query: invalid jmespath_type value` almost always means quoting: a field name with a dash needs quotes inside the expression, and string literals need single quotes. In zsh, `no matches found` means the query was not quoted at all. Add `--debug` and read the `Command arguments` line.
+
+##### A Command Is Not Recognized
+
+`'<name>' is misspelled or not recognized by the system.` exits with status 2. Either the name is wrong, and the message suggests the nearest match, or the command lives in an extension that is not installed and dynamic install is off. Check the reference for "Extension" and install it at a pinned version:
+
+```console
+$ az extension add --name <extension-name> --version <version>
+```
+
+If it is a new core command, compare `az version` with the release notes.
+
+##### Certificate Verify Failed Behind a Proxy
+
+The error contains `SSLError` and `certificate verify failed`. A TLS-inspecting proxy or private CA signed the certificate. Set `REQUESTS_CA_BUNDLE` as in [Proxies and Private Certificate Authorities](#proxies-and-private-certificate-authorities). If the variable is set but empty, upgrade: releases before 2.94.0 treated an empty value as an invalid file path.
+
+##### Windows Sign-In Fails With Accounts Control Operation
+
+`User cancelled the Accounts Control Operation` comes from the WAM broker, often in a remote desktop session. Run `az account clear`, fall back to browser sign-in, then run `az login`:
+
+```console
+$ az config set core.enable_broker_on_windows=false
+```
+
+#### Quick Reference
+
+| Task | Command |
+| --- | --- |
+| Sign in as a person | `az login` |
+| Sign in as a managed identity | `az login --identity` |
+| Sign in from CI with OIDC | `az login --service-principal --username <client-id> --tenant <tenant-id> --federated-token "$ID_TOKEN"` |
+| Who and where am I | `az account show` |
+| Set the active subscription | `az account set --subscription <subscription-id>` |
+| Separate a context | `export AZURE_CONFIG_DIR=<folder>` |
+| Set a default | `az config set <section>.<key>=<value>` |
+| Stop runtime extension installs | `az config set extension.use_dynamic_install=no` |
+| One value for a variable | `--query <path> --output tsv` |
+| Act on many resources | `... --output tsv \| az <group> <command> --ids @-` |
+| Preview a deployment | `az deployment group what-if --resource-group <rg> --template-file <file>` |
+| Call any API | `az rest --method get --url "<url>"` |
+| Switch cloud | `az cloud set --name AzureUSGovernment` |
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | An error, including authentication and authorization failures |
+| 2 | The parser rejected the command or an argument |
+| 3 | A `show` command found no such resource |
+
+#### Sources
+
+- [Azure CLI releases](https://github.com/Azure/azure-cli/releases): version 2.94.1, its date and artifact hashes.
+- [Azure CLI release notes](https://learn.microsoft.com/cli/azure/release-notes-azure-cli): the version-specific changes named in this manual.
+- [Install on Linux](https://learn.microsoft.com/cli/azure/install-azure-cli-linux), [macOS](https://learn.microsoft.com/cli/azure/install-azure-cli-macos) and [Windows](https://learn.microsoft.com/cli/azure/install-azure-cli-windows): repositories, pinning, completion.
+- [Sign in interactively](https://learn.microsoft.com/cli/azure/authenticate-azure-cli-interactively) and [MFA and automation](https://learn.microsoft.com/cli/azure/authenticate-azure-cli-mfa): WAM, brokers, the subscription selector, the MFA requirement.
+- [Managed identity sign-in](https://learn.microsoft.com/cli/azure/authenticate-azure-cli-managed-identity) and [service principal sign-in](https://learn.microsoft.com/cli/azure/authenticate-azure-cli-service-principal): `--identity`, `--certificate`, secrets that start with a dash.
+- [MSAL-based Azure CLI](https://learn.microsoft.com/cli/azure/msal-based-azure-cli): the token cache and plaintext storage on Linux and macOS.
+- [GitHub Actions with OpenID Connect](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect) and [azure/login](https://github.com/Azure/login): `id-token: write`, inputs, supported version.
+- [Manage subscriptions](https://learn.microsoft.com/cli/azure/manage-azure-subscriptions-azure-cli): tenants, `az account set`, per-command `--subscription`.
+- [Configuration](https://learn.microsoft.com/cli/azure/azure-cli-configuration) and [az config](https://learn.microsoft.com/cli/azure/config): precedence, keys, environment variables, `--local`, `param-persist`.
+- [Extensions](https://learn.microsoft.com/cli/azure/azure-cli-extensions-overview): sources, private indexes, dynamic install.
+- [The az reference index](https://learn.microsoft.com/cli/azure/reference-index): `az login`, `az find`, `az interactive`, `az rest`, `az upgrade`, `az validate`.
+- [Output formats](https://learn.microsoft.com/cli/azure/format-output-azure-cli) and [JMESPath queries](https://learn.microsoft.com/cli/azure/use-azure-cli-successfully-query): formats and query syntax.
+- [Tips for the Azure CLI](https://learn.microsoft.com/cli/azure/use-azure-cli-successfully): `--ids @-`, `--no-wait`, wait commands, `AZURE_CONFIG_DIR` for concurrency.
+- [Quoting](https://learn.microsoft.com/cli/azure/use-azure-cli-successfully-quoting) and [Troubleshooting](https://learn.microsoft.com/cli/azure/use-azure-cli-successfully-troubleshooting): shell rules, `--debug`, MFA policy errors, proxies.
+- [What-if](https://learn.microsoft.com/azure/azure-resource-manager/templates/deploy-what-if) and [az deployment group](https://learn.microsoft.com/cli/azure/deployment/group): change types, limits, `--confirm-with-what-if`.
+- [az vm](https://learn.microsoft.com/cli/azure/vm), [az storage blob](https://learn.microsoft.com/cli/azure/storage/blob), [az graph](https://learn.microsoft.com/cli/azure/graph), [az lock](https://learn.microsoft.com/cli/azure/lock) and [az monitor activity-log](https://learn.microsoft.com/cli/azure/monitor/activity-log): flags and defaults in the task sections.
+- [Container Registry authentication](https://learn.microsoft.com/azure/container-registry/container-registry-authentication) and [kubelogin with AKS](https://learn.microsoft.com/azure/aks/kubelogin-authentication): `--expose-token` and `convert-kubeconfig -l azurecli`.
+- [Manage clouds](https://learn.microsoft.com/cli/azure/manage-clouds-azure-cli) and [Choose a command-line tool](https://learn.microsoft.com/cli/azure/choose-the-right-azure-command-line-tool): cloud switching; CLI compared with Azure PowerShell.
 
 
 ## Data and Storage
@@ -115489,11 +119474,11 @@ The first stage after detection is a decision: is this an incident? This section
 
 Declaring an incident starts the process: a commander, a channel, a timeline and updates. Declaring costs a few minutes. Not declaring costs much more when a small problem grows and nobody is coordinating. The Google SRE workbook says to "declare incidents early and often."
 
-The Google SRE book gives three questions. If the answer to any of them is yes, declare an incident:
+Agree on a short test in advance. This one follows the Google SRE book. Declare an incident when any of these is true:
 
-- Do you need to involve a second team in fixing the problem?
-- Is the outage visible to customers?
-- Is the issue unsolved even after an hour's concentrated analysis?
+- The fix needs people from another team.
+- Customers can see the effect.
+- You have worked on it with full attention for an hour and it is still broken.
 
 Add questions that fit your platform. For example: is data at risk, has a backup or a redundant copy stopped working, or does a security control appear to have failed?
 
@@ -115816,13 +119801,13 @@ With the timeline and the contributing factors in hand, write the postmortem. Wr
 
 ##### Decide Which Incidents Get a Postmortem
 
-Decide in advance which incidents get a postmortem, so the decision is not made under pressure or by the person who wants to avoid one. The Google SRE book lists these triggers:
+Decide in advance which incidents get a postmortem, so the decision is not made under pressure or by the person who wants to avoid one. These triggers are based on the Google SRE book:
 
-- User-visible downtime or degradation beyond a certain threshold
-- Data loss of any kind
-- On-call engineer intervention (release rollback, rerouting of traffic, and so on)
-- A resolution time above some threshold
-- A monitoring failure (which usually means the incident was found by a person, not an alert)
+- Users lost service, or had slow or faulty service, for longer than the limit you set.
+- Any data was lost, however little.
+- The person on call had to step in, for example to roll back a release or move traffic elsewhere.
+- The repair took longer than your target.
+- Monitoring missed it, and a person noticed first.
 
 Add your own: every SEV-1 and SEV-2, every near miss that a team member asks to review, and every failure that has happened before. Anyone may request a postmortem for any incident.
 

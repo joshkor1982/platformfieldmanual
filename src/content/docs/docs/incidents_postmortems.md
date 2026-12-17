@@ -77,11 +77,11 @@ The first stage after detection is a decision: is this an incident? This section
 
 Declaring an incident starts the process: a commander, a channel, a timeline and updates. Declaring costs a few minutes. Not declaring costs much more when a small problem grows and nobody is coordinating. The Google SRE workbook says to "declare incidents early and often."
 
-The Google SRE book gives three questions. If the answer to any of them is yes, declare an incident:
+Agree on a short test in advance. This one follows the Google SRE book. Declare an incident when any of these is true:
 
-- Do you need to involve a second team in fixing the problem?
-- Is the outage visible to customers?
-- Is the issue unsolved even after an hour's concentrated analysis?
+- The fix needs people from another team.
+- Customers can see the effect.
+- You have worked on it with full attention for an hour and it is still broken.
 
 Add questions that fit your platform. For example: is data at risk, has a backup or a redundant copy stopped working, or does a security control appear to have failed?
 
@@ -404,13 +404,13 @@ With the timeline and the contributing factors in hand, write the postmortem. Wr
 
 ### Decide Which Incidents Get a Postmortem
 
-Decide in advance which incidents get a postmortem, so the decision is not made under pressure or by the person who wants to avoid one. The Google SRE book lists these triggers:
+Decide in advance which incidents get a postmortem, so the decision is not made under pressure or by the person who wants to avoid one. These triggers are based on the Google SRE book:
 
-- User-visible downtime or degradation beyond a certain threshold
-- Data loss of any kind
-- On-call engineer intervention (release rollback, rerouting of traffic, and so on)
-- A resolution time above some threshold
-- A monitoring failure (which usually means the incident was found by a person, not an alert)
+- Users lost service, or had slow or faulty service, for longer than the limit you set.
+- Any data was lost, however little.
+- The person on call had to step in, for example to roll back a release or move traffic elsewhere.
+- The repair took longer than your target.
+- Monitoring missed it, and a person noticed first.
 
 Add your own: every SEV-1 and SEV-2, every near miss that a team member asks to review, and every failure that has happened before. Anyone may request a postmortem for any incident.
 

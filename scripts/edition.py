@@ -29,5 +29,6 @@ def built_on() -> str:
 
 
 def label() -> str:
-    """The line printed under a book's title, for example 'Edition 1.0.0, 2026-12-13'."""
-    return f"Edition {version()}, {built_on()}"
+    """The line printed under a book's title, for example
+    'Edition 1.0.0, 2026-12-13. License: CC BY 4.0'."""
+    return f"Edition {version()}, {built_on()}. License: CC BY 4.0"

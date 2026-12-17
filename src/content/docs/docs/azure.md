@@ -73,7 +73,7 @@ $ az vm show --resource-group <resource-group> --name <vm-name> --query id --out
 
 ## Getting Started With the Azure CLI
 
-The Azure CLI, `az`, is how you explore a subscription from a terminal, and the rest of this manual uses it. Install it by following the [official installation guide](https://learn.microsoft.com/cli/azure/install-azure-cli) for your platform, then confirm the version:
+The Azure CLI, `az`, is how you explore a subscription from a terminal, and the rest of this manual uses it. [The Azure CLI manual](/docs/azure_cli/) covers the tool in depth: pinning, sign-in for pipelines, output, scripting and its errors. Install it by following the [official installation guide](https://learn.microsoft.com/cli/azure/install-azure-cli) for your platform, then confirm the version:
 
 ```console
 $ az version
@@ -105,7 +105,7 @@ As a fallback for an integration that cannot use federation, sign in as a servic
 $ az login --service-principal --username <app-id> --password "$AZURE_CLIENT_SECRET" --tenant <tenant-id>
 ```
 
-Azure has no profile file the way AWS does. Signing in stores tokens under `~/.azure`, and one sign-in sees every subscription the account can access in its tenant. Commands run against one **active subscription** at a time. Before you change anything, set the subscription you mean; do not trust whichever one was active last. List the subscriptions you can see:
+Azure has no profile file the way AWS does. Signing in stores tokens under `~/.azure`, and one sign-in sees every subscription the account can access, in every tenant it belongs to. Commands run against one **active subscription** at a time. Before you change anything, set the subscription you mean; do not trust whichever one was active last. List the subscriptions you can see:
 
 ```console
 $ az account list --output table

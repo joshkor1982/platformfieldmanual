@@ -1,0 +1,6 @@
+# Shown when someone opens an issue, so a vulnerability does not become a public one.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/joshkor1982/platformfieldmanual/security/advisories/new
+    about: Report it privately. Only the maintainer can read it until a fix is out.

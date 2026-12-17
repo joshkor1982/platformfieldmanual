@@ -1,0 +1,93 @@
+# Check pfm, build it once, and run the finished files on each system. The
+# release workflow calls this one, so people download the files tested here.
+name: pfm
+
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - cli/**
+      - scripts/build_cli_data.py
+      - scripts/build_cli_licenses.py
+      - NOTICE
+      - scripts/build_command_bible.py
+      - src/content/docs/docs/**
+      - src/data/**
+      - src/lib/categories.mjs
+      - package.json
+      - .github/workflows/cli.yml
+  pull_request:
+    paths: *inputs
+  schedule:
+    - cron: '17 6 * * 1' # weekly, to meet new vulnerabilities and new runner images
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - name: Check the code
+        run: make -C cli check
+      - name: Build the downloads
+        run: make -C cli release
+      - name: Keep them for the next jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pfm
+          path: cli/release/pfm-*
+          if-no-files-found: error
+          retention-days: 7
+
+  run:
+    name: Run on ${{ matrix.name }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, runner: macos-latest }
+          - { name: macos-intel, runner: macos-15-intel }
+          - { name: linux-amd64, runner: ubuntu-latest }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm }
+          - { name: windows-amd64, runner: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Fetch the downloads
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pfm
+      - name: Unpack and use it
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          if [ "$NAME" = windows-amd64 ]; then unzip -q "pfm-$NAME.zip"; else tar -xzf "pfm-$NAME.tar.gz"; fi
+          ./pfm --version
+          ./pfm search restart a deployment | grep -F 'kubectl rollout restart'
+          ./pfm problems image will not pull | grep -F 'ImagePullBackOff'
+          ./pfm tools kubectx | grep -F 'brew install kubectx'
+          ./pfm licenses | grep -F 'Apache License 2.0'
+          ./pfm show kubernetes > manual.txt
+          test "$(wc -l < manual.txt)" -gt 1000

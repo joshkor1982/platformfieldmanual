@@ -76,6 +76,18 @@ $ python3 scripts/build_epubs.py kubernetes
 The book builders strip each page's "Download the ... PDF" line, so it never prints
 inside a book. Keep that line's wording when you edit a manual's opening.
 
+## Record the CLI Video
+
+The front page and the CLI page show a recording of `pfm`. The script drives the real
+program, which fixes a broken app on a small Kubernetes cluster. The script makes that
+cluster with kind and deletes it at the end. It needs Docker, kind, kubectl, ffmpeg,
+Chrome and `pip install pyte`. Build `pfm` first with
+`make -C cli build`, then record again when its screens change:
+
+```console
+$ python3 scripts/build_cli_video.py
+```
+
 ## Build the Site
 
 Confirm the pages render:

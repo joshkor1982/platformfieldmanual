@@ -14,8 +14,33 @@ Editions use semantic versioning, applied to a library:
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-17
+
+The library becomes a terminal program, with five new manuals.
+
 ### Added
 
+- `pfm`, the library as a terminal program, in `cli/`. It searches every manual
+  and command offline, shows the manuals, copies or runs commands, prints JSON
+  for scripts and agents, and uses the site's light and dark colors. It lists
+  every "When It Breaks" entry in one place, and the Cool Resources a terminal
+  can use, which it installs with the command that fits your computer. Each
+  edition now carries it as a download for Mac, Linux and Windows.
+- A pipeline for `pfm`: every change is tested and scanned for known
+  vulnerabilities, and the finished files run on Mac, Linux and Windows before
+  they are published. Each download is signed with where it came from.
+- Licenses: Apache 2.0 for the code, and Creative Commons Attribution 4.0 for
+  the manuals. `pfm licenses` prints the terms, with those of its libraries.
+- A security policy, in `SECURITY.md`, and a private way to report a
+  vulnerability, linked from the site's footer.
+- A page for `pfm`, with the downloads, how to install it and a short video, and
+  the PFM CLI Field Manual on the Start Here shelf.
+- AWS CLI, Google Cloud CLI and Azure CLI Field Manuals, on the Cloud Providers
+  shelf. Each covers one tool: install and pin it, sign in as a person, a
+  workload or a pipeline without stored keys, keep accounts apart, find
+  commands, shape output, script safely, and read its errors. Each has a figure
+  of how one command becomes an API call.
+- Command Bible: the everyday commands of the three cloud CLIs.
 - Carvel Field Manual, on the App Definition and Delivery shelf: template with
   ytt, pin images with kbld, deploy with kapp, carry bundles across an airgap
   with imgpkg, vendor upstream files with vendir, and reconcile and publish
@@ -29,6 +54,8 @@ Editions use semantic versioning, applied to a library:
 
 ### Changed
 
+- The front page is the book, four buttons and a video of `pfm`. The categories
+  moved to their own Library page. Old links to them still work.
 - The Complete Field Manual page lists every manual in reading order, with a PDF
   and an EPUB of each and of the full set. It used to hold all of them on one
   page, which was large enough to crash phone browsers. Old links still work.

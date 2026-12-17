@@ -44,6 +44,17 @@ limit points to the page that states it.
   Every change is visible in the
   [repository history](https://github.com/joshkor1982/platformfieldmanual/commits/main).
 
+## License
+
+You may copy, share, translate and adapt the manuals, for any purpose, under
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
+Credit the Platform Field Manual, link to this site, and say what you changed.
+The code, including `pfm`, is under the [Apache License 2.0](https://github.com/joshkor1982/platformfieldmanual/blob/main/LICENSE).
+
+These licenses cover this library's own work. Passages quoted from other sources
+stay under their owners' terms, and are credited where they appear. The
+[notice in the repository](https://github.com/joshkor1982/platformfieldmanual/blob/main/NOTICE) has the details.
+
 ## Trademarks
 
 Project names and logos on this site are trademarks of their respective owners. They appear only to refer to the projects these manuals cover, and their use does not imply endorsement.
