@@ -1,14 +1,14 @@
 ---
 title: "Docs"
-description: "The online edition of all 133 field manuals, one page per tool."
+description: "The online edition of all 134 field manuals, one page per tool."
 sidebar:
   label: "Overview"
   order: 0
 ---
 
-This is the online edition of all 133 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
+This is the online edition of all 134 field manuals. Each page here covers one tool: commands first, with the failure modes called out. Read online when you have a connection; carry the PDF or EPUB when you will not.
 
-Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 133 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
+Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all 134 manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an [EPUB](/field-manuals/epub/complete.epub) edition of the same set.
 
 ## Start Here
 
@@ -20,7 +20,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Patterns and Anti-Patterns | Recognize the common platform anti-patterns by their symptoms, pick the pattern that replaces each one, and find the manual section that teaches it in depth | [Read](/docs/platform_patterns/) | [Download](/field-manuals/platform_patterns.pdf) | [Download](/field-manuals/epub/platform_patterns.epub) |
 | ADRs and Design Docs | Record a technical decision so the next engineer knows what was decided, why, and when to decide again: write ADRs and design docs, compare options in a weighted table, supersede old decisions, and check the ADR folder in CI | [Read](/docs/adrs_design_docs/) | [Download](/field-manuals/adrs_design_docs.pdf) | [Download](/field-manuals/epub/adrs_design_docs.epub) |
 | Systems Engineering | Write requirements you can test, define interfaces between teams, choose between options with a weighted trade study, find failures early with FMEA, and verify, baseline and review a platform without drowning in documents | [Read](/docs/systems_engineering/) | [Download](/field-manuals/systems_engineering.pdf) | [Download](/field-manuals/epub/systems_engineering.epub) |
-| Command Bible | The everyday commands from every manual in the library, one line each under a label that says what it does, grouped by shelf and tool | [Read](/docs/command_bible/) |  |  |
+| Command Bible | The everyday commands from every manual in the library, one line each under a label that says what it does, grouped by shelf and tool | [Read](/docs/command_bible/) | [Download](/field-manuals/command_bible.pdf) | [Download](/field-manuals/epub/command_bible.epub) |
 
 ## Orchestration and Management
 
@@ -140,6 +140,7 @@ Want everything in one place? [The Complete Field Manual](/docs/complete/) puts 
 | Backstage | Stand up Backstage's software catalog, scaffold a service with a template, render its docs, sign users in, and deploy, upgrade and back it up in production | [Read](/docs/backstage/) | [Download](/field-manuals/backstage.pdf) | [Download](/field-manuals/epub/backstage.epub) |
 | Knative | Install Knative Serving and Eventing in a lab cluster, deploy a scale-to-zero Service, split traffic across Revisions, wire a Source through a Broker and Trigger, and find why a cold start or an event never arrives | [Read](/docs/knative/) | [Download](/field-manuals/knative.pdf) | [Download](/field-manuals/epub/knative.epub) |
 | Dapr | Deploy the Dapr control plane, run an application with an injected sidecar, and use Dapr's building blocks for service invocation, state, pub/sub, bindings, secrets and resiliency | [Read](/docs/dapr/) | [Download](/field-manuals/dapr.pdf) | [Download](/field-manuals/epub/dapr.epub) |
+| Carvel | Template with ytt, pin images with kbld, deploy with kapp, move bundles with imgpkg, vendor files with vendir, and reconcile with kapp-controller | [Read](/docs/carvel/) | [Download](/field-manuals/carvel.pdf) | [Download](/field-manuals/epub/carvel.epub) |
 
 ## Cloud Providers
 

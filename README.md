@@ -8,7 +8,7 @@
 <a href="https://platformfieldmanual.com/field-manuals/complete-field-manual.pdf"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-pdf-dark.svg?v=6"/><img src=".github/readme/chip-pdf-light.svg?v=6" alt="The Complete Field Manual PDF"/></picture></a>
 <a href="https://platformfieldmanual.com/field-manuals/epub/complete.epub"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/chip-epub-dark.svg?v=6"/><img src=".github/readme/chip-epub-light.svg?v=6" alt="The Complete Field Manual EPUB"/></picture></a>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/library-dark.svg?v=11"/><img src=".github/readme/library-light.svg?v=11" width="100%" alt="133 field manuals in 17 categories, readable online, as PDFs and as EPUBs, every book built in CI"/></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/library-dark.svg?v=12"/><img src=".github/readme/library-light.svg?v=12" width="100%" alt="134 field manuals in 17 categories, readable online, as PDFs and as EPUBs, every book built in CI"/></picture>
 
 </div>
 

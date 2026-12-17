@@ -56,7 +56,7 @@ export const CATEGORIES = [
     key: 'delivery',
     title: 'App Definition and Delivery',
     blurb: 'Git to running software: pipelines, GitOps and releases.',
-    slugs: ['git', 'gitlab', 'pipelines', 'delivery_discipline', 'golden_path', 'argocd', 'flux', 'backstage', 'knative', 'dapr'],
+    slugs: ['git', 'gitlab', 'pipelines', 'delivery_discipline', 'golden_path', 'argocd', 'flux', 'backstage', 'knative', 'dapr', 'carvel'],
   },
   {
     key: 'cloud',
