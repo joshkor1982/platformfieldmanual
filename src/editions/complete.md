@@ -1,6 +1,6 @@
 ---
 title: "The Complete Field Manual"
-description: "All 134 field manuals on one page, grouped by category."
+description: "All 134 field manuals in one volume, grouped by category."
 sidebar:
   label: "The Complete Field Manual"
   order: 1
@@ -9,7 +9,7 @@ tableOfContents:
   maxHeadingLevel: 2
 ---
 
-All 134 field manuals on one page, grouped the same way the library is organized. Each manual is its own section under its category; search the page with your browser's find to jump straight to a command. The same content as a single bookmarked PDF is [The Complete Field Manual PDF](/field-manuals/complete-field-manual.pdf).
+All 134 field manuals in one volume, grouped the same way the library is organized. Each manual is its own section under its category; search the book to jump straight to a command.
 
 ## Contents
 

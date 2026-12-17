@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Render the site edition of a cover in the brand lockup's language:
 the platform mark, a heavy title, the red rule, gray mono details.
-theme="dark" draws it on the logo's own dark slate; theme="light" draws the
-same cover on light paper with the ink lockup. Writes a 570x900 PNG at 2x."""
+theme="dark" draws it on slate with white lettering; theme="light" draws the
+same cover on warm white with near-black lettering. Writes a 570x900 PNG at 2x."""
 import subprocess, sys, tempfile
 from html import escape as html_escape
 from pathlib import Path
@@ -11,12 +11,10 @@ SITE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from chrome_path import find_chrome  # noqa: E402
 CHROME = find_chrome()
-RED = "#b8453f"
+# The same cover stock and lettering as the rotating book on the front page.
 PALETTES = {
-    "dark":  dict(bg="#0e1116", body="#e6ebf0", top_b="#aab6c2", top_s="#67737f", mark="pfm-logo-new.png",
-                  title="#f4f6f8", sub="#aab6c2", dek="#8d99a6", foot_line="#39434e", foot_b="#e6ebf0", foot_s="#67737f"),
-    "light": dict(bg="#f6f8fa", body="#18242c", top_b="#51606e", top_s="#8a96a2", mark="pfm-logo-ink.png",
-                  title="#18242c", sub="#51606e", dek="#5b6773", foot_line="#d4dde6", foot_b="#18242c", foot_s="#8a96a2"),
+    "dark":  dict(bg="#39444f", ink="#ffffff", soft="#d9dee3", line="#5a6671", red="#e05549", mark="pfm-logo-new.png"),
+    "light": dict(bg="#f5f1eb", ink="#0a1017", soft="#4d4a46", line="#d3cabe", red="#b8453f", mark="pfm-logo-ink.png"),
 }
 
 def render(out, title, subtitle, dek, foot_right, edition, theme="dark"):
@@ -29,20 +27,20 @@ def render(out, title, subtitle, dek, foot_right, edition, theme="dark"):
 @font-face {{ font-family:'Saira'; src:url('{fonts}/Saira-Variable.ttf'); font-weight:100 900; }}
 @font-face {{ font-family:'IBM Plex Mono'; src:url('{fonts}/IBMPlexMono-Medium.ttf'); font-weight:500; }}
 * {{ margin:0; box-sizing:border-box; }}
-body {{ width:570px; height:900px; background:{P['bg']}; color:{P['body']}; font-family:Saira,sans-serif; position:relative; overflow:hidden; }}
-.top {{ display:flex; justify-content:space-between; align-items:baseline; margin:40px 40px 0; padding:0 0 12px; border-bottom:2px solid {RED}; }}
-.top b {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:11.5px; letter-spacing:.14em; color:{P['top_b']}; }}
-.top span {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:10px; letter-spacing:.14em; color:{P['top_s']}; }}
+body {{ width:570px; height:900px; background:{P['bg']}; color:{P['ink']}; font-family:Saira,sans-serif; position:relative; overflow:hidden; }}
+.top {{ display:flex; justify-content:space-between; align-items:baseline; margin:40px 40px 0; padding:0 0 12px; border-bottom:2px solid {P['red']}; }}
+.top b {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:11.5px; letter-spacing:.14em; color:{P['ink']}; }}
+.top span {{ font-family:'IBM Plex Mono'; font-weight:500; font-size:10px; letter-spacing:.14em; color:{P['soft']}; }}
 .mark {{ display:block; margin:135px auto 0; width:330px; }}
 .block {{ position:absolute; left:40px; right:40px; bottom:152px; }}
-.title {{ font-family:Saira; font-weight:800; font-size:{big}px; line-height:1.06; color:{P['title']}; letter-spacing:.01em; }}
-.rule {{ margin:18px 0 0; height:4px; width:150px; background:{RED}; }}
-.sub {{ margin:18px 0 0; font-family:'IBM Plex Mono'; font-weight:500; font-size:15px; letter-spacing:.08em; color:{P['sub']}; text-transform:uppercase; }}
-.dek {{ margin:16px 0 0; font-size:14.5px; line-height:1.5; color:{P['dek']}; max-width:470px; }}
-.foot {{ position:absolute; left:40px; right:40px; bottom:72px; border-top:1px solid {P['foot_line']}; padding-top:13px;
+.title {{ font-family:Saira; font-weight:800; font-size:{big}px; line-height:1.06; color:{P['ink']}; letter-spacing:.01em; }}
+.rule {{ margin:18px 0 0; height:4px; width:150px; background:{P['red']}; }}
+.sub {{ margin:18px 0 0; font-family:'IBM Plex Mono'; font-weight:500; font-size:15px; letter-spacing:.08em; color:{P['ink']}; text-transform:uppercase; }}
+.dek {{ margin:16px 0 0; font-size:14.5px; line-height:1.5; color:{P['soft']}; max-width:470px; }}
+.foot {{ position:absolute; left:40px; right:40px; bottom:72px; border-top:1px solid {P['line']}; padding-top:13px;
   display:flex; justify-content:space-between; align-items:flex-end; }}
-.foot b {{ display:block; font-size:14.5px; color:{P['foot_b']}; }}
-.foot small {{ font-family:'IBM Plex Mono'; font-size:9.5px; letter-spacing:.12em; color:{P['foot_s']}; }}
+.foot b {{ display:block; font-size:14.5px; color:{P['ink']}; }}
+.foot small {{ font-family:'IBM Plex Mono'; font-size:9.5px; letter-spacing:.12em; color:{P['soft']}; }}
 </style></head><body>
 <div class="top"><b>&nbsp;</b><span>{edition}</span></div>
 <img class="mark" src="{mark}" alt="" />

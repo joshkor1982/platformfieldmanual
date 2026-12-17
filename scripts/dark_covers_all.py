@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate every PFM cover, dark and light, into covers-dark/ and covers-light/."""
 import re, sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from dark_cover import render
@@ -13,11 +14,11 @@ def field(text, key):
     return m.group(1) if m else ""
 
 def render_all(themes=("dark", "light")):
-    n = 0
+    jobs = []
     for theme in themes:
         out_dir = SITE / "public/field-manuals" / f"covers-{theme}"
         out_dir.mkdir(parents=True, exist_ok=True)
-        for p in sorted(DOCS.glob("*.md")):
+        for p in [*sorted(DOCS.glob("*.md")), SITE / "src/editions/complete.md"]:
             slug = p.stem
             if slug in ("overview", "index"):
                 continue
@@ -26,9 +27,10 @@ def render_all(themes=("dark", "light")):
             dek = field(t, "description")
             name = "complete-field-manual" if slug == "complete" else slug
             sub = "The Complete Edition" if slug == "complete" else "Field Manual"
-            render(out_dir / f"{name}.png", short, sub, dek, "PLATFORMFIELDMANUAL.COM", "FIELD EDITION", theme=theme)
-            n += 1
-    print("covers rendered:", n)
+            jobs.append((out_dir / f"{name}.png", short, sub, dek, "PLATFORMFIELDMANUAL.COM", "FIELD EDITION", theme))
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda job: render(*job), jobs))
+    print("covers rendered:", len(jobs))
 
 if __name__ == "__main__":
     render_all()

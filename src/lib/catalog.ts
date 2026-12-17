@@ -16,7 +16,7 @@ export async function loadCatalog(): Promise<{ modules: Module[]; pdfs: string[]
   const modules: Module[] = docs
     .filter((e) => {
       const id = e.id.replace(/\.mdx?$/, '');
-      return id.startsWith('docs/') && id !== 'docs/index' && id !== 'docs/complete';
+      return id.startsWith('docs/') && id !== 'docs/index';
     })
     .map((e) => {
       const id = e.id.replace(/\.mdx?$/, '');

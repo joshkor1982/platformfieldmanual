@@ -34,14 +34,14 @@ FONTS = REPO / "public" / "fonts"
 # ---------------------------------------------------------------- palettes
 PALETTES = {
     "light": {
-        "panel": "#eef2f7", "slab_top": "#e2e8ef", "slab_edge": "#cdd6e0", "slab_line": "#d4dde6",
-        "zone": "#51606e", "label": "#16202b", "halo": "#eef2f7", "note": "#51606e",
+        "panel": "#f8f6f2", "slab_top": "#ece7df", "slab_edge": "#d3cabe", "slab_line": "#ddd6cb",
+        "zone": "#51606e", "label": "#16202b", "halo": "#f8f6f2", "note": "#51606e",
         "acc_top": "#f7dcd8", "acc_left": "#b8453f", "acc_right": "#c9655f", "acc_stroke": "#8f1f1c",
         "acc_detail": "#ffffff", "acc_line": "#b8453f",
         "neu_top": "#ffffff", "neu_left": "#8d9aa7", "neu_right": "#aab6c1", "neu_stroke": "#51606e",
         "neu_detail": "#ffffff",
-        "ghost_fill": "#f6f8fb", "ghost_stroke": "#51606e",
-        "card": "#ffffff", "card_stroke": "#cdd6e0", "card_acc": "#fbecea",
+        "ghost_fill": "#fcfbf9", "ghost_stroke": "#51606e",
+        "card": "#ffffff", "card_stroke": "#d3cabe", "card_acc": "#fbecea",
         "arrow": "#35424f", "arrow_acc": "#b8453f", "bad": "#8f1f1c",
     },
     "dark": {

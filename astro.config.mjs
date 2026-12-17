@@ -2,6 +2,7 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { CATEGORIES } from './src/lib/categories.mjs';
+import { CODE_THEMES } from './src/lib/code_themes.mjs';
 
 // https://astro.build/config
 export default defineConfig({
@@ -29,6 +30,8 @@ export default defineConfig({
       },
       customCss: ['./src/styles/fonts.css', './src/styles/pro.css'],
       expressiveCode: {
+        themes: CODE_THEMES,
+        useStarlightUiThemeColors: true,
         styleOverrides: {
           borderRadius: '4px',
           borderColor: 'var(--doc-code-edge)',
@@ -51,7 +54,7 @@ export default defineConfig({
           label: 'The Library',
           items: [
             { label: 'Overview', slug: 'docs' },
-            { label: 'The Complete Field Manual', slug: 'docs/complete' },
+            { label: 'The Complete Field Manual', link: '/docs/complete/' },
           ],
         },
         ...CATEGORIES.map((c) => ({

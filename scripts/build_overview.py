@@ -119,8 +119,8 @@ def main() -> int:
         f"This is the online edition of all {total} field manuals. Each page here covers one tool: "
         "commands first, with the failure modes called out. Read online when you have a connection; "
         "carry the PDF or EPUB when you will not.\n\n"
-        "Want everything in one place? [The Complete Field Manual](/docs/complete/) puts all "
-        f"{total} manuals on one page, with a [PDF](/field-manuals/complete-field-manual.pdf) and an "
+        "Want everything in one place? [The Complete Field Manual](/docs/complete/) lists all "
+        f"{total} manuals in reading order, with a [PDF](/field-manuals/complete-field-manual.pdf) and an "
         "[EPUB](/field-manuals/epub/complete.epub) edition of the same set."
     )
 

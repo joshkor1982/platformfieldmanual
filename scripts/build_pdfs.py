@@ -106,7 +106,7 @@ def strip_boilerplate(body: str) -> str:
 def resolve(slug: str) -> dict[str, Path]:
     if slug == "complete":
         return {
-            "md": DOCS_DIR / "complete.md",
+            "md": REPO_ROOT / "src" / "editions" / "complete.md",
             "cover": COVERS_DIR / "complete-field-manual.png",
             "out": PDF_DIR / "complete-field-manual.pdf",
         }

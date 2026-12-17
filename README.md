@@ -82,7 +82,8 @@ python3 scripts/build_pdfs.py kubernetes
 
 ```
 src/pages/              home, category shelves, the all manuals page
-src/content/docs/       the manuals, the complete edition, about
+src/content/docs/       the manuals, about
+src/editions/           the complete edition, source of its PDF and EPUB
 src/lib/categories.mjs  categories and slugs, the single source of truth
 src/styles/             design tokens and page styles
 scripts/                book pipeline: covers, PDFs, EPUBs, these README panels, brand
