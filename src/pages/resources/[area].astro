@@ -6,6 +6,7 @@ import SiteNav from '../../components/SiteNav.astro';
 import SiteFooter from '../../components/SiteFooter.astro';
 import PageHead from '../../components/PageHead.astro';
 import CategoryIcon from '../../components/CategoryIcon.astro';
+import { pageLanguage } from '../../lib/i18n.mjs';
 import { AREAS, groupsIn, iconFor } from '../../lib/resources.mjs';
 
 export function getStaticPaths() {
@@ -13,33 +14,35 @@ export function getStaticPaths() {
 }
 const { area } = Astro.props;
 const groups = groupsIn(area.key);
+const { lang, t: tr, link, description: blurb } = pageLanguage(Astro.url);
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="light">
+<html lang={lang} class="pfm" data-theme="light">
   <head>
-    <PageHead title={`${area.title} | Cool Resources | Platform Field Manual`} description={area.blurb} />
+    <PageHead title={`${tr(area.title)} | ${tr('Cool Resources')} | Platform Field Manual`} description={blurb(area)} />
   </head>
   <body class="pfm">
     <SiteNav />
     <main id="main">
       <div class="page">
-        <nav class="crumb" aria-label="Breadcrumb"><a href="/library/">Library</a> <span>/</span> <a href="/resources/">Cool Resources</a> <span>/</span> {area.title}</nav>
+        {lang !== 'en' && <p lang={lang} class="band-sub">{tr('This content is in English.')}</p>}
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/library/')}>{tr('Library')}</a> <span>/</span> <a href={link('/resources/')}>{tr('Cool Resources')}</a> <span>/</span> {tr(area.title)}</nav>
         <section class="band" aria-labelledby="areaHeading" style="padding-top: 8px">
           <div class="band-head">
             <CategoryIcon name={area.icon} />
-            <h2 id="areaHeading">{area.title}</h2>
+            <h2 id="areaHeading">{tr(area.title)}</h2>
             <span class="rule" aria-hidden="true"></span>
           </div>
           {groups.map((g) => (
             <div class="pick-group">
-              <h3>{g.name}</h3>
+              <h3 lang="en">{g.name}</h3>
               <div class="pick-grid">
                 {g.picks.map((p) => (
-                  <a class="pick" href={`/resources/${area.key}/${p.slug}/`}>
+                  <a class="pick" href={link(`/resources/${area.key}/${p.slug}/`)}>
                     <CategoryIcon name={iconFor(p)} />
                     <span class="pick-text">
                       <span class="pick-name">{p.name}</span>
-                      <span class="pick-what">{p.what}</span>
+                      <span lang="en" class="pick-what">{p.what}</span>
                     </span>
                   </a>
                 ))}

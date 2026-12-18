@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/library"
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/locale"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/markdown"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
@@ -19,6 +20,7 @@ const (
 
 // reader shows one manual, or the help page when manual is nil.
 type reader struct {
+	lang   locale.Language
 	manual *library.Manual
 	name   string
 	body   string
@@ -44,9 +46,28 @@ func newReader(m *library.Manual, section string) *reader {
 	return &reader{manual: m, name: m.Label, body: m.Body, pick: -1, want: section}
 }
 
-func (r *reader) crumb() string                { return r.name }
-func (r *reader) title() (string, string, int) { return r.name, r.section(), -1 }
-func (r *reader) query() string                { return r.q }
+func (r *reader) setLanguage(lang locale.Language) {
+	if r.lang != lang && r.manual == nil {
+		*r = reader{name: helpTitle, body: helpFor(lang), pick: -1}
+	}
+	r.lang = lang
+}
+
+func (r *reader) crumb() string {
+	if r.manual == nil {
+		return r.lang.Text(helpTitle)
+	}
+	return r.name
+}
+
+func (r *reader) title() (string, string, int) {
+	name := r.crumb()
+	if r.manual != nil && r.lang != "" && r.lang != locale.English {
+		name += r.lang.Text(" (English)")
+	}
+	return name, r.section(), -1
+}
+func (r *reader) query() string { return r.q }
 
 func (r *reader) hints() []hint {
 	if r.manual == nil {
@@ -226,18 +247,24 @@ func (r *reader) match(from, dir int) bool {
 	return true
 }
 
+func (r *reader) pickedOnScreen() bool {
+	if r.pick < 0 || r.pick >= len(r.doc.Commands) {
+		return false
+	}
+	c := r.doc.Commands[r.pick]
+	return c.First < r.first+r.height && c.End > r.first
+}
+
 // choose moves to the next or previous command and keeps it on screen.
 func (r *reader) choose(dir int) {
 	cmds := r.doc.Commands
 	if len(cmds) == 0 {
 		return
 	}
-	visible := func(i int) bool {
-		return i >= 0 && i < len(cmds) && cmds[i].First < r.first+r.height && cmds[i].End > r.first
-	}
-	if visible(r.pick) {
+	switch {
+	case r.pickedOnScreen():
 		r.pick = max(0, min(r.pick+dir, len(cmds)-1))
-	} else if dir > 0 {
+	case dir > 0:
 		r.pick = len(cmds) - 1
 		for i, c := range cmds {
 			if c.First >= r.first {
@@ -245,7 +272,7 @@ func (r *reader) choose(dir int) {
 				break
 			}
 		}
-	} else {
+	default:
 		r.pick = 0
 		for i, c := range cmds {
 			if c.First < r.first {
@@ -259,7 +286,8 @@ func (r *reader) choose(dir int) {
 	}
 }
 
-func (r *reader) key(a *App, key string) tea.Cmd {
+// move handles navigation shared by manuals and the help page.
+func (r *reader) move(key string) {
 	page := max(r.height-2, 1)
 	switch key {
 	case "up", "k":
@@ -282,6 +310,14 @@ func (r *reader) key(a *App, key string) tea.Cmd {
 		r.choose(1)
 	case "shift+tab":
 		r.choose(-1)
+	case "]", "[":
+		r.step(key == "]")
+	}
+	r.clamp()
+}
+
+func (r *reader) key(a *App, key string) tea.Cmd {
+	switch key {
 	case "n", "N":
 		dir := 1
 		if key == "N" {
@@ -290,28 +326,15 @@ func (r *reader) key(a *App, key string) tea.Cmd {
 		if !r.match(r.first+dir, dir) {
 			return a.warn("No matches. Press / and type what to find.")
 		}
-	case "]", "[":
-		r.step(key == "]")
+	default:
+		r.move(key)
 	}
-	r.clamp()
 	if r.manual == nil {
 		return nil
 	}
 	switch key {
 	case "c", "y", "r":
-		if r.pick < 0 {
-			r.choose(1)
-		}
-		if r.pick < 0 {
-			return a.warn("This manual has no commands.")
-		}
-		label, warning := r.about(r.pick)
-		text := r.doc.Commands[r.pick].Text
-		if key == "r" {
-			a.push(newRunner(text, label, warning))
-			return nil
-		}
-		return copyText(text, warning)
+		return r.useCommand(a, key == "r")
 	case "l":
 		if len(a.lib.Links(r.manual)) == 0 {
 			return a.warn("This manual links to no others.")
@@ -323,6 +346,23 @@ func (r *reader) key(a *App, key string) tea.Cmd {
 		a.push(commandsTable(a.lib, r.manual, true))
 	}
 	return nil
+}
+
+// Never act on a previous selection after it has scrolled out of view.
+func (r *reader) useCommand(a *App, run bool) tea.Cmd {
+	if !r.pickedOnScreen() {
+		r.choose(1)
+	}
+	if r.pick < 0 {
+		return a.warn("This manual has no commands.")
+	}
+	label, warning := r.about(r.pick)
+	text := r.doc.Commands[r.pick].Text
+	if run {
+		a.push(newRunner(text, label, warning))
+		return nil
+	}
+	return copyText(text, warning)
 }
 
 // about is what the picked command is for and its caution. The reader and the
@@ -401,7 +441,7 @@ func (r *reader) contents(t theme.Theme) []markdown.Line {
 	rows := r.height - 1
 	from := max(0, min(now-rows/3, len(r.doc.Headings)-rows))
 	bar := markdown.Span{Text: "│ ", Style: t.Line}
-	out := []markdown.Line{{Spans: []markdown.Span{bar, {Text: "On This Page", Style: t.Strong}}}}
+	out := []markdown.Line{{Spans: []markdown.Span{bar, {Text: r.lang.Text("On This Page"), Style: t.Strong}}}}
 	for i := from; i < min(from+rows, len(r.doc.Headings)); i++ {
 		style, mark := t.Muted, bar
 		if i == now {

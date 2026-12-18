@@ -5,6 +5,7 @@ import '../../../styles/pro.css';
 import SiteNav from '../../../components/SiteNav.astro';
 import SiteFooter from '../../../components/SiteFooter.astro';
 import PageHead from '../../../components/PageHead.astro';
+import { pageLanguage } from '../../../lib/i18n.mjs';
 import { AREAS, PICKS } from '../../../lib/resources.mjs';
 
 export function getStaticPaths() {
@@ -29,35 +30,37 @@ const parts = (text) => {
   if (last < text.length) out.push({ t: text.slice(last) });
   return out;
 };
+const { lang, t: tr, link } = pageLanguage(Astro.url);
 ---
 <!doctype html>
-<html lang="en" class="pfm" data-theme="light">
+<html lang={lang} class="pfm" data-theme="light">
   <head>
-    <PageHead title={`${p.name} | Cool Resources | Platform Field Manual`} description={p.what} />
+    <PageHead title={`${p.name} | ${tr('Cool Resources')} | Platform Field Manual`} description={p.what} />
   </head>
   <body class="pfm">
     <SiteNav />
     <main id="main">
       <div class="page detail">
-        <nav class="crumb" aria-label="Breadcrumb"><a href="/resources/">Cool Resources</a> <span>/</span> <a href={`/resources/${area.key}/`}>{area.title}</a> <span>/</span> {p.name}</nav>
+        {lang !== 'en' && <p lang={lang} class="band-sub">{tr('This content is in English.')}</p>}
+        <nav class="crumb" aria-label={tr('Breadcrumb')}><a href={link('/resources/')}>{tr('Cool Resources')}</a> <span>/</span> <a href={link(`/resources/${area.key}/`)}>{tr(area.title)}</a> <span>/</span> {p.name}</nav>
         <header class="d-head">
-          <p class="d-group">{p.group}</p>
+          <p lang="en" class="d-group">{p.group}</p>
           <h1>{p.name}</h1>
-          <p class="d-what">{p.what}</p>
-          <p class="d-why">{p.why}</p>
+          <p lang="en" class="d-what">{p.what}</p>
+          <p lang="en" class="d-why">{p.why}</p>
           <div class="d-actions">
-            <a class="btn btn-small" href={p.url} rel="noopener">Open {p.name}</a>
-            {p.docs && p.docs !== p.url && <a class="btn btn-small" href={p.docs} rel="noopener">Read the Docs</a>}
+            <a class="btn btn-small" href={p.url} rel="noopener">{tr('Open {name}').replace('{name}', p.name)}</a>
+            {p.docs && p.docs !== p.url && <a class="btn btn-small" href={p.docs} rel="noopener">{tr('Read the Docs')}</a>}
           </div>
         </header>
 
         {install.length > 0 && (
           <section class="d-sec">
-            <h2>Install</h2>
+            <h2>{tr('Install')}</h2>
             {install.map((s) => (
               <div class="d-step">
-                <p><span>{parts(s.label).map((x) => x.href ? <a href={x.href} rel="noopener">{x.t}</a> : x.t)}</span></p>
-                {hasCmd(s) && <div class="d-code"><pre><code>{s.cmd}</code></pre><button type="button" class="d-copy">Copy</button></div>}
+                <p lang="en"><span>{parts(s.label).map((x) => x.href ? <a href={x.href} rel="noopener">{x.t}</a> : x.t)}</span></p>
+                {hasCmd(s) && <div class="d-code"><pre><code>{s.cmd}</code></pre><button type="button" class="d-copy" data-copied={tr('Copied')} data-select={tr('Select it')}>{tr('Copy')}</button></div>}
               </div>
             ))}
           </section>
@@ -65,27 +68,32 @@ const parts = (text) => {
 
         {(quick.length > 0 || tryFallback.length > 0) && (
           <section class="d-sec">
-            <h2>{quick.some(hasCmd) || tryFallback.length ? 'First Commands' : 'Where to Start'}</h2>
+            <h2>{tr(quick.some(hasCmd) || tryFallback.length ? 'First Commands' : 'Where to Start')}</h2>
             {[...quick, ...tryFallback].map((s, i) => (
               <div class="d-step">
-                <p><span class="d-num">{i + 1}</span><span>{parts(s.label).map((x) => x.href ? <a href={x.href} rel="noopener">{x.t}</a> : x.t)}{s.keys && <>: press <kbd>{s.keys}</kbd></>}</span></p>
-                {hasCmd(s) && <div class="d-code"><pre><code>{s.cmd}</code></pre><button type="button" class="d-copy">Copy</button></div>}
+                <p lang="en"><span class="d-num">{i + 1}</span><span>{parts(s.label).map((x) => x.href ? <a href={x.href} rel="noopener">{x.t}</a> : x.t)}{s.keys && <>: press <kbd>{s.keys}</kbd></>}</span></p>
+                {hasCmd(s) && <div class="d-code"><pre><code>{s.cmd}</code></pre><button type="button" class="d-copy" data-copied={tr('Copied')} data-select={tr('Select it')}>{tr('Copy')}</button></div>}
               </div>
             ))}
           </section>
         )}
 
-        <p class="d-back"><a href={`/resources/${area.key}/`}>Back to {area.title}</a></p>
+        <p class="d-back"><a href={link(`/resources/${area.key}/`)}>{tr('Back to {name}').replace('{name}', tr(area.title))}</a></p>
       </div>
     </main>
     <SiteFooter />
     <script is:inline>
       document.querySelectorAll('.d-copy').forEach(function (b) {
-        b.addEventListener('click', function () {
-          var code = b.parentElement.querySelector('code').innerText;
-          navigator.clipboard.writeText(code).then(function () {
-            b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500);
-          });
+        var original = b.textContent;
+        b.addEventListener('click', async function () {
+          var code = b.parentElement.querySelector('code').textContent;
+          try {
+            await navigator.clipboard.writeText(code);
+            b.textContent = b.dataset.copied;
+          } catch {
+            b.textContent = b.dataset.select;
+          }
+          setTimeout(function () { b.textContent = original; }, 1500);
         });
       });
     </script>

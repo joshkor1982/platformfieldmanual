@@ -49,6 +49,9 @@ type layout struct {
 // Render lays out Markdown in a column of the given width.
 func Render(md string, width int, t theme.Theme) Doc {
 	l := &layout{theme: t, width: max(width, 20)}
+	// Bytes that are not text have no width a terminal agrees on, so each
+	// becomes the replacement character before anything is measured.
+	md = strings.ToValidUTF8(md, "\uFFFD")
 	l.blocks(strings.Split(strings.TrimRight(md, "\n"), "\n"))
 	for len(l.doc.Lines) > 0 && len(l.doc.Lines[len(l.doc.Lines)-1].Spans) == 0 {
 		l.doc.Lines = l.doc.Lines[:len(l.doc.Lines)-1]
@@ -92,7 +95,7 @@ func (l *layout) blocks(src []string) {
 			l.add(Line{Spans: []Span{{strings.Repeat("─", l.width), l.theme.Line}}, Fill: l.theme.Body})
 			i++
 		default:
-			end := until(src, i+1, func(s string) bool { return starts(s) })
+			end := until(src, i+1, starts)
 			l.paragraph(src[i:end])
 			i = end
 		}
@@ -116,9 +119,16 @@ func starts(s string) bool {
 
 func indent(s string) int { return len(s) - len(strings.TrimLeft(s, " ")) }
 
+// inset is how far to draw text that the source indents by n. Text nested
+// deeper than half the page would have no room left, so it stops there.
+func (l *layout) inset(n int) int { return min(n, l.width/2) }
+
 func (l *layout) heading(level int, title string) {
-	l.blank()
 	plain := strings.ReplaceAll(title, "`", "")
+	if strings.TrimSpace(plain) == "" {
+		return // "### " alone draws nothing, so there is no row to point a heading at
+	}
+	l.blank()
 	l.doc.Headings = append(l.doc.Headings, Heading{Title: plain, Line: len(l.doc.Lines)})
 	style := l.theme.Title
 	mark := Span{"", l.theme.Rule}
@@ -150,11 +160,14 @@ func (l *layout) paragraph(src []string) {
 		case strings.HasPrefix(strings.ToLower(body), "[x] "):
 			mark, body = "☑ ", body[4:]
 		}
-		pad := strings.Repeat(" ", len(m[1]))
+		pad := strings.Repeat(" ", l.inset(len(m[1])))
 		prefix = []Span{{pad, l.theme.Body}, {mark, l.theme.Accent}}
 		hang, text = len(pad)+ansi.StringWidth(mark), body
-	} else if n := indent(src[0]); n > 0 {
+	} else if n := l.inset(indent(src[0])); n > 0 {
 		hang, prefix = n, []Span{{strings.Repeat(" ", n), l.theme.Body}}
+	}
+	if hang > l.width/2 { // a mark wider than half the page is not a list; draw it as text
+		prefix, hang, text = nil, 0, strings.TrimSpace(src[0])
 	}
 	for _, s := range src[1:] {
 		text += " " + strings.TrimSpace(s)
@@ -174,7 +187,8 @@ func (l *layout) code(lang string, src []string, margin int) {
 	lang = strings.TrimSpace(lang)
 	t := l.theme
 	pad := Span{"  ", t.CodeBlock}
-	width := l.width - 4 - margin
+	shown := min(margin, max(l.width-16, 0)) // leave the code at least 12 cells and its padding
+	width := l.width - 4 - shown
 	cmd, until := -1, ""
 	for _, raw := range src {
 		if len(raw) >= margin && strings.TrimSpace(raw[:margin]) == "" {
@@ -183,20 +197,10 @@ func (l *layout) code(lang string, src []string, margin int) {
 		raw = strings.ReplaceAll(raw, "\t", "    ")
 		spans := []Span{{raw, t.CodeBlock}}
 		if lang == "console" {
-			switch {
-			case cmd < 0 && strings.HasPrefix(raw, "$ "):
-				spans = []Span{{"$ ", t.CodePrompt}, {raw[2:], t.Code}}
-				l.doc.Commands = append(l.doc.Commands, Command{Text: raw[2:], First: len(l.doc.Lines)})
-				cmd = len(l.doc.Commands) - 1
-			case cmd >= 0:
-				spans[0].Style = t.Code
-				l.doc.Commands[cmd].Text += "\n" + raw
-			default:
-				spans[0].Style = t.CodeMuted
-			}
+			spans, cmd = l.console(raw, cmd)
 		}
 		for i, line := range wrapCode(spans, width, t.CodeBlock) {
-			lead := []Span{{strings.Repeat(" ", margin), t.Body}, pad}
+			lead := []Span{{strings.Repeat(" ", shown), t.Body}, pad}
 			if i > 0 {
 				lead = append(lead, Span{"    ", t.CodeBlock})
 			}
@@ -215,6 +219,23 @@ func (l *layout) code(lang string, src []string, margin int) {
 			}
 		}
 	}
+}
+
+// console styles one line of a console block. A line that starts with the
+// prompt begins a command, the lines after it belong to that command while it
+// lasts, and the rest is what the command printed. cmd is the command being
+// read, or -1.
+func (l *layout) console(raw string, cmd int) ([]Span, int) {
+	t := l.theme
+	switch {
+	case cmd < 0 && strings.HasPrefix(raw, "$ "):
+		l.doc.Commands = append(l.doc.Commands, Command{Text: raw[2:], First: len(l.doc.Lines)})
+		return []Span{{"$ ", t.CodePrompt}, {raw[2:], t.Code}}, len(l.doc.Commands) - 1
+	case cmd >= 0:
+		l.doc.Commands[cmd].Text += "\n" + raw
+		return []Span{{raw, t.Code}}, cmd
+	}
+	return []Span{{raw, t.CodeMuted}}, cmd
 }
 
 // wrapCode keeps indentation and spacing, unlike Wrap, and breaks at a space

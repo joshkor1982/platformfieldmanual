@@ -1,4 +1,6 @@
 ---
+import { pageLanguage } from '../lib/i18n.mjs';
+const { t, link } = pageLanguage(Astro.url);
 // The shared footer. "Last updated" is the date and short hash of the commit
 // the site was built from, read from git at build time, so it is always true.
 import { execSync } from 'node:child_process';
@@ -18,14 +20,14 @@ try {
 <footer class="site">
   <div class="foot-inner">
     <span>
-      Platform Field Manual · <a href="/changelog/">Edition {pkg.version}</a> · Updated {updated}{commit && <> · <a href={`${REPO}/commit/${commit}`} rel="noopener" aria-label={`Built from commit ${commit}`}><code>{commit}</code></a></>}
+      Platform Field Manual · <a href={link('/changelog/')}>{t('Edition')} {pkg.version}</a> · {t('Updated')} {updated}{commit && <> · <a href={`${REPO}/commit/${commit}`} rel="noopener" aria-label={t('Built from commit')+' '+commit}><code>{commit}</code></a></>}
     </span>
     <span class="foot-links">
-      <a href="/about/#sources-policy">Sources Policy</a>
-      <a href="/about/#license">License</a>
+      <a href={link('/about/#sources-policy')}>{t('Sources Policy')}</a>
+      <a href={link('/about/#license')}>{t('License')}</a>
       <a href={REPO} rel="noopener">GitHub</a>
-      <a href={`${REPO}/issues/new`} rel="noopener">Report a Problem</a>
-      <a href={`${REPO}/security/policy`} rel="noopener">Report a Vulnerability</a>
+      <a href={`${REPO}/issues/new`} rel="noopener">{t('Report a Problem')}</a>
+      <a href={`${REPO}/security/policy`} rel="noopener">{t('Report a Vulnerability')}</a>
     </span>
   </div>
 </footer>

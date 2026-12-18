@@ -1,38 +1,43 @@
 ---
+import LanguageSelect from './LanguageSelect.astro';
+import { pageLanguage } from '../lib/i18n.mjs';
+const { t, link, core } = pageLanguage(Astro.url);
 // The shared top navigation for landing and category pages.
 ---
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" href="#main">{t('Skip to content')}</a>
 <header class="topnav">
   <div class="topnav-inner">
-    <a class="brand" href="/" aria-label="Platform Field Manual, home">
+    <a class="brand" href={link('/')} aria-label={t('Platform Field Manual, home')}>
       <img class="pfm-l" src="/pfm-mark-ink.png" alt="" width="1146" height="272" />
       <img class="pfm-d" src="/pfm-mark-new.png" alt="" width="1146" height="272" />
     </a>
-    <nav aria-label="Site">
-      <a href="/library/">Library</a>
-      <a href="/manuals/">All Manuals</a>
-      <a href="/cli/">CLI</a>
-      <a href="/resources/">Cool Resources</a>
-      <a href="/about/">About</a>
-      <a href="/changelog/">Changelog</a>
+    <nav aria-label={t('Site')}>
+      <a href={link('/library/')}>{t('Library')}</a>
+      <a href={link('/manuals/')}>{t('All Manuals')}</a>
+      <a href={link('/cli/')}>CLI</a>
+      <a href={link('/resources/')}>{t('Cool Resources')}</a>
+      <a href={link('/about/')}>{t('About')}</a>
+      <a href={link('/changelog/')}>{t('Changelog')}</a>
       <a class="nav-github" href="https://github.com/joshkor1982/platformfieldmanual" rel="noopener">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 0 0-3 18.5c.5.1.7-.2.7-.5v-1.8c-2.6.6-3.2-1.1-3.2-1.1-.4-1.1-1-1.4-1-1.4-.9-.6 0-.6 0-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.1-.2-4.3-1-4.3-4.7 0-1 .4-1.9 1-2.6-.1-.2-.4-1.2.1-2.6 0 0 .8-.3 2.6 1a9 9 0 0 1 4.8 0c1.8-1.3 2.6-1 2.6-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.6 0 3.7-2.3 4.5-4.4 4.7.3.3.6.9.6 1.8v2.7c0 .3.2.6.7.5A9.5 9.5 0 0 0 12 2.5Z"/></svg>
         GitHub
       </a>
-      <div id="themeSeg" class="theme-seg" role="group" aria-label="Color theme">
-        <button type="button" data-mode="light" aria-label="Light theme" aria-pressed="false" title="Light">
+      <LanguageSelect />
+      <div id="themeSeg" class="theme-seg" role="group" aria-label={t('Color theme')}>
+        <button type="button" data-mode="light" aria-label={t('Light theme')} aria-pressed="false" title={t('Light')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"/></svg>
         </button>
-        <button type="button" data-mode="dark" aria-label="Dark theme" aria-pressed="false" title="Dark">
+        <button type="button" data-mode="dark" aria-label={t('Dark theme')} aria-pressed="false" title={t('Dark')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
         </button>
-        <button type="button" data-mode="system" aria-label="System theme" aria-pressed="false" title="System">
+        <button type="button" data-mode="system" aria-label={t('System theme')} aria-pressed="false" title={t('System')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20"/></svg>
         </button>
       </div>
     </nav>
   </div>
 </header>
+{core && <p class="translation-note">{t('This content is in English.')}</p>}
 <script is:inline>
   (function () {
     var KEY = 'starlight-theme';

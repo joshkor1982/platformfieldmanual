@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/joshkor1982/platformfieldmanual/cli/internal/locale"
 	"github.com/joshkor1982/platformfieldmanual/cli/internal/theme"
 )
 
@@ -18,7 +19,11 @@ const (
 )
 
 // prompt is the line that opens under the header for ":", "/" and search.
-type prompt struct{ kind, text string }
+type prompt struct {
+	kind, text   string
+	previous     string
+	openedSearch bool
+}
 
 func (p prompt) active() bool { return p.kind != "" }
 
@@ -26,11 +31,13 @@ func (a *App) openPrompt(kind string) {
 	a.prompt = prompt{kind: kind}
 	if kind == searchPrompt {
 		if t, ok := a.top().(*table); !ok || !t.live {
+			a.prompt.openedSearch = true
 			a.push(searchTable(a.lib, ""))
 		}
 	}
 	if kind != goPrompt {
-		a.prompt.text = a.top().query()
+		a.prompt.previous = a.top().query()
+		a.prompt.text = a.prompt.previous
 	}
 	a.relayout()
 }
@@ -40,8 +47,21 @@ func (a *App) closePrompt() {
 	a.relayout()
 }
 
+// Japanese input methods can use the ideographic space between words.
+// Normalize it in search and navigation only. Never rewrite shell input.
+func promptText(text string) string {
+	text = strings.ReplaceAll(text, "\u3000", " ")
+	return strings.ReplaceAll(text, "\u200c", "")
+}
+
 // typed replaces the text. A filter or a search applies while you type.
 func (a *App) typed(text string) tea.Cmd {
+	if a.prompt.kind != goPrompt || !strings.HasPrefix(strings.ToLower(strings.TrimLeft(text, " ")), "run ") {
+		text = promptText(text)
+	}
+	if !printable(text) {
+		return a.warn("Use plain text without control characters.")
+	}
 	a.prompt.text = text
 	if a.prompt.kind != goPrompt {
 		a.top().setQuery(text)
@@ -53,30 +73,43 @@ func (a *App) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 	text := a.prompt.text
 	switch key := msg.String(); key {
 	case "esc":
-		if a.prompt.kind == filterPrompt {
-			a.top().setQuery("")
+		leave := a.prompt.openedSearch
+		if !leave && a.prompt.kind != goPrompt && a.top().query() != a.prompt.previous {
+			a.top().setQuery(a.prompt.previous)
 		}
-		leave := a.prompt.kind == searchPrompt
 		a.closePrompt()
 		if leave {
 			a.back()
 		}
 	case "enter":
-		kind := a.prompt.kind
-		a.closePrompt()
-		if kind == goPrompt {
-			return a.run(text)
-		}
-		if kind == searchPrompt && strings.TrimSpace(text) == "" {
-			a.back()
-		}
+		return a.submitPrompt(text)
+	default:
+		return a.editPrompt(msg, text)
+	}
+	return nil
+}
+
+func (a *App) submitPrompt(text string) tea.Cmd {
+	kind := a.prompt.kind
+	a.closePrompt()
+	if kind == goPrompt {
+		return a.run(text)
+	}
+	if kind == searchPrompt && strings.TrimSpace(text) == "" {
+		a.back()
+	}
+	return nil
+}
+
+func (a *App) editPrompt(msg tea.KeyPressMsg, text string) tea.Cmd {
+	switch msg.String() {
 	case "tab", "right":
 		if s := a.suggestion(); s != "" {
 			return a.typed(s)
 		}
 	case "up", "down", "pgup", "pgdown":
 		if a.prompt.kind != goPrompt {
-			return a.top().key(a, key)
+			return a.top().key(a, msg.String())
 		}
 	case "backspace", "ctrl+h":
 		if text == "" {
@@ -109,53 +142,78 @@ func (a *App) search(q string) tea.Cmd {
 	return nil
 }
 
-var verbs = []string{"start", "manuals", "commands", "shelves", "problems", "tools", "all", "search", "theme", "help", "quit"}
+var verbs = []string{"start", "manuals", "commands", "shelves", "problems", "tools", "all", "search", "theme", "lang", "help", "run", "shell", "quit"}
 
 // run carries out a ":" command. Anything that is not a command or a manual is
 // treated as a search, because that is what was meant.
 func (a *App) run(text string) tea.Cmd {
-	verb, rest, _ := strings.Cut(strings.TrimSpace(text), " ")
+	verb, rest, _ := strings.Cut(strings.TrimLeft(text, " "), " ")
+	if strings.EqualFold(verb, "run") {
+		return a.manualCommand(rest)
+	}
 	rest = strings.TrimSpace(rest)
 	switch strings.ToLower(verb) {
-	case "":
-		return nil
-	case "q", "q!", "quit", "exit":
+	case "q!":
 		return tea.Quit
+	case "q", "quit", "exit":
+		return a.quit()
 	case "help", "h", "?":
 		a.push(newHelp())
 		return nil
+	case "shell":
+		return a.togglePane()
 	case "start", "home":
 		a.home()
 		return nil
-	case "manuals", "manual", "m":
-		a.home(filtered(manualsTable(a.lib, nil), rest))
-		return nil
-	case "commands", "cmd", "c":
-		a.home(filtered(commandsTable(a.lib, nil, false), rest))
-		return nil
-	case "all":
-		a.home(filtered(commandsTable(a.lib, nil, true), rest))
-		return nil
-	case "shelves", "shelf":
-		a.home(filtered(shelvesTable(a.lib), rest))
-		return nil
-	case "problems", "problem":
-		a.home(filtered(problemsTable(a.lib), rest))
-		return nil
-	case "tools", "tool", "install":
-		a.home(filtered(toolsTable(a.lib), rest))
-		return nil
 	case "search", "s":
 		return a.search(rest)
+	case "lang":
+		if rest == "" {
+			return a.chooseLanguage()
+		}
+		lang, err := locale.Parse(rest)
+		if err != nil {
+			return a.warn("Use :lang with one of %s.", locale.Codes())
+		}
+		return a.setLanguage(lang)
 	case "theme":
 		if rest == "" {
 			return a.setMode(a.mode.Next())
 		}
 		m, err := theme.ParseMode(rest)
 		if err != nil {
-			return a.warn("%v", err)
+			return a.warn("unknown theme %q: use light, dark or auto", rest)
 		}
 		return a.setMode(m)
+	}
+	if list := a.listNamed(strings.ToLower(verb)); list != nil {
+		a.home(filtered(list, rest))
+		return nil
+	}
+	return a.findPage(strings.TrimSpace(text), verb, rest)
+}
+
+func (a *App) listNamed(verb string) *table {
+	switch verb {
+	case "manuals", "manual", "m":
+		return manualsTable(a.lib, nil)
+	case "commands", "cmd", "c":
+		return commandsTable(a.lib, nil, false)
+	case "all":
+		return commandsTable(a.lib, nil, true)
+	case "shelves", "shelf":
+		return shelvesTable(a.lib)
+	case "problems", "problem":
+		return problemsTable(a.lib)
+	case "tools", "tool", "install":
+		return toolsTable(a.lib)
+	}
+	return nil
+}
+
+func (a *App) findPage(text, verb, rest string) tea.Cmd {
+	if text == "" {
+		return nil
 	}
 	if m := a.lib.Manual(text); m != nil {
 		a.home(manualsTable(a.lib, nil), newReader(m, ""))
@@ -186,6 +244,9 @@ func (a *App) suggestion() string {
 		return ""
 	}
 	options := slices.Clone(verbs)
+	for _, code := range locale.Languages() {
+		options = append(options, "lang "+string(code))
+	}
 	for _, m := range []theme.Mode{theme.Light, theme.Dark, theme.Auto} {
 		options = append(options, "theme "+string(m))
 	}

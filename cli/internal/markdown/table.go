@@ -11,7 +11,8 @@ const (
 	columnLeast = 9 // narrower than this, words break up and the table is unreadable
 )
 
-func (l *layout) table(src []string) {
+// tableRows styles each cell of a Markdown table, the heading row in bold.
+func (l *layout) tableRows(src []string) [][][]Span {
 	var rows [][][]Span
 	for i, line := range src {
 		if tableBar.MatchString(line) {
@@ -27,6 +28,23 @@ func (l *layout) table(src []string) {
 		}
 		rows = append(rows, row)
 	}
+	return rows
+}
+
+// wraps reports whether any cell under the heading needs more than one line.
+func (l *layout) wraps(rows [][][]Span, widths []int) bool {
+	for _, row := range rows[1:] {
+		for c, cell := range row {
+			if len(Wrap(cell, widths[c], l.theme.Body)) > 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (l *layout) table(src []string) {
+	rows := l.tableRows(src)
 	if len(rows) == 0 {
 		return
 	}
@@ -35,12 +53,7 @@ func (l *layout) table(src []string) {
 		l.records(rows)
 		return
 	}
-	ruled := false // rows that wrap need a rule to tell them apart
-	for _, row := range rows[1:] {
-		for c, cell := range row {
-			ruled = ruled || len(Wrap(cell, widths[c], l.theme.Body)) > 1
-		}
-	}
+	ruled := l.wraps(rows, widths) // rows that wrap need a rule to tell them apart
 	for i, row := range rows {
 		l.row(row, widths)
 		style := l.theme.Line

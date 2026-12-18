@@ -45,8 +45,13 @@ jobs:
         with:
           go-version-file: cli/go.mod
           cache-dependency-path: cli/go.sum
+      - name: Install pinned golangci-lint
+        run: make -C cli install-lint
       - name: Check the code
         run: make -C cli check
+      - name: Fuzz parsers, search and rendering
+        if: github.event_name == 'schedule'
+        run: make -C cli fuzz FUZZTIME=30s
       - name: Build the downloads
         run: make -C cli release
       - name: Keep them for the next jobs
@@ -84,7 +89,31 @@ jobs:
           NAME: ${{ matrix.name }}
         run: |
           if [ "$NAME" = windows-amd64 ]; then pwsh -Command "Expand-Archive pfm-$NAME.zip ."; else tar -xzf "pfm-$NAME.tar.gz"; fi
+          export LC_ALL=C
           ./pfm --version
+          ./pfm --lang ja --help | grep -F 'オフラインで閲覧'
+          ./pfm --lang ja search ディスク容量不足 --json > ja.json
+          ./pfm --lang en search disk full --json > en.json
+          cmp en.json ja.json
+          ./pfm languages > languages.txt
+          grep -F 'Português' languages.txt
+          ./pfm --lang pt-BR search disco cheio --json > pt.json
+          ./pfm --lang hi search डिस्क भर गई --json > hi.json
+          cmp en.json pt.json
+          cmp en.json hi.json
+          ./pfm commands force delete pod --json > commands.json
+          grep -F '"caution":' commands.json
+          grep -F -- '--grace-period=0' commands.json
+          status=0
+          ./pfm search zzzqqq > out.txt 2> err.txt || status=$?
+          test "$status" -eq 1
+          test ! -s out.txt
+          grep -F 'nothing matches' err.txt
+          status=0
+          ./pfm show helm --section= > out.txt 2> err.txt || status=$?
+          test "$status" -eq 2
+          test ! -s out.txt
+          grep -F -- '--section' err.txt
           ./pfm search restart a deployment | grep -F 'kubectl rollout restart'
           ./pfm problems image will not pull | grep -F 'ImagePullBackOff'
           ./pfm tools kubectx | grep -F 'brew install kubectx'
