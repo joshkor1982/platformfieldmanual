@@ -62,8 +62,8 @@ a connection.
 
 ### Work beside the manual
 
-The split shell, custom command editor and language picker are in the
-[development build](cli/README.md#build-it-yourself). To try them from this checkout,
+The split shell, custom command editor and language picker require `pfm` 1.12.0
+or later. Check your copy with `pfm --version`. To [build from source](cli/README.md#build-it-yourself),
 use Go 1.26 or later, Python 3 and Make.
 
 ```sh
@@ -85,7 +85,7 @@ documents this checkout.
 
 ## Choose a language
 
-The site and CLI in this checkout offer **65 languages**. Use the language menu
+The site and CLI offer **65 languages**. Use the language menu
 on the site or press `L` in `pfm`. Type `/` to filter by name or code, then press
 `Enter` to save. To try Japanese for one session, run `./cli/bin/pfm --lang ja`.
 Run `./cli/bin/pfm languages` to list the codes.
@@ -168,9 +168,11 @@ version for new manuals or sections, and a patch for corrections and figure fixe
 1. Update the version and add a `## [x.y.z] - YYYY-MM-DD` entry to
    [`CHANGELOG.md`](CHANGELOG.md). The site and [RSS feed](https://platformfieldmanual.com/changelog.xml)
    read the same file.
-2. Run `python3 scripts/check_release.py`. Once the reviewed changes are on
+2. Run `python3 scripts/build_command_bible.py` and then `python3 scripts/build_complete.py`.
+   Commit the regenerated files with the version, lockfile and changelog.
+3. Run `python3 scripts/check_release.py`. Once the reviewed changes are on
    `main`, verify the site deployment and CLI checks for that commit.
-3. Create and push a signed tag matching the edition. The release workflow
+4. Create and push a signed tag matching the edition. The release workflow
    publishes the release notes, books, tested CLI downloads and checksums.
 
 ```sh
