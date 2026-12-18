@@ -23,7 +23,8 @@ import build_command_bible as bible  # noqa: E402
 
 ROOT = bible.ROOT
 OUT = ROOT / "cli" / "internal" / "library" / "data" / "library.json.gz"
-SKIP = {"command_bible"}  # the CLI's command view is the Command Bible
+# The CLI's command view is the Command Bible, so it skips the page and its volumes.
+SKIP = {"command_bible"} | {bible.volume_slug(n) for n in range(1, len(bible.VOLUMES) + 1)}
 FIGURE = re.compile(r"<figure class=\"pfm-fig\">.*?</figure>\n?", re.S)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 

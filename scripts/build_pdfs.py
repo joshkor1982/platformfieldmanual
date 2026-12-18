@@ -110,8 +110,10 @@ def resolve(slug: str) -> dict[str, Path]:
             "cover": COVERS_DIR / "complete-field-manual.png",
             "out": PDF_DIR / "complete-field-manual.pdf",
         }
+    # The site splits the Command Bible into volumes; its book holds them all.
+    source_dir = REPO_ROOT / "src" / "editions" if slug == "command_bible" else DOCS_DIR
     return {
-        "md": DOCS_DIR / f"{slug}.md",
+        "md": source_dir / f"{slug}.md",
         "cover": COVERS_DIR / f"{slug}.png",
         "out": PDF_DIR / f"{slug}.pdf",
     }
@@ -218,7 +220,8 @@ def build_one(slug: str, css_path: Path) -> bool:
         tmp_md.write_text(body, encoding="utf-8")
 
         # a manual may add print-assets/<slug>.css on top of the shared stylesheet
-        extra = CSS_TEMPLATE.parent / f"{slug}.css"
+        style = "command_bible" if slug.startswith("command_bible_volume_") else slug
+        extra = CSS_TEMPLATE.parent / f"{style}.css"
         html_path = html_from_markdown(tmp_md, title, tmp_dir, css_path,
                                        extra if extra.exists() else None)
         pdf_from_html(html_path, out_path, tmp_dir)
